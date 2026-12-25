@@ -48,15 +48,8 @@ const saveTailscaleLink = Effect.fnUntraced(function* (confirmed: UserRecord, lo
   return yield* auth.modifyEffect((latest) =>
     Effect.gen(function* () {
       const viewer = yield* sessions.optionalViewer(headers);
-      const { tailscaleLogin } = yield* users.find(confirmed.id);
 
-      const passwordChanged =
-        confirmed.passwordHash !== null && !(yield* users.passwordIsCurrent(confirmed));
-
-      const unlinked =
-        confirmed.tailscaleLogin !== null && tailscaleLogin !== confirmed.tailscaleLogin;
-
-      if (Option.isNone(viewer) || passwordChanged || unlinked) {
+      if (Option.isNone(viewer) || !(yield* users.ownerIsStillConfirmed(confirmed))) {
         return [yield* failed({ intent: "LinkTailscale", kind: "Expired" }), latest] as const;
       }
 
@@ -84,7 +77,9 @@ const linkProvider = HttpRouter.add(
     const { account, sessionHash, password } = linking;
 
     return yield* confirmOwner(account, password).pipe(
-      Effect.andThen(toProvider({ intent: "Link", sessionHash, redirect: profile })),
+      Effect.andThen(
+        toProvider({ intent: "Link", sessionHash, confirmed: account, redirect: profile }),
+      ),
       Effect.catchTag(["WrongPassword", "TooManyAttempts", "OwnerUnconfirmed"], ({ _tag }) =>
         failed({ intent: "Link", kind: _tag }),
       ),

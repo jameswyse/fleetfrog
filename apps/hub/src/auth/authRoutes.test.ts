@@ -1013,7 +1013,18 @@ test(
         yield* finish(elsewhere, yield* sessionOf(account.id)),
         "/account?failure=Expired",
       );
+
+      const beforeNewPassword = yield* begin.pipe(Effect.flatMap(returnFromProvider));
+      yield* users.setPasswordHash({
+        userId: account.id,
+        passwordHash: yield* hashPassword(randomUUID()),
+      });
+      assert.equal(yield* finish(beforeNewPassword, cookie), "/account?failure=Expired");
       assert.equal((yield* users.find(account.id)).oidc, null);
+      yield* users.setPasswordHash({
+        userId: account.id,
+        passwordHash: yield* hashPassword(password),
+      });
 
       const started = yield* begin;
       assert.equal(new URL(started.headers.location ?? "").searchParams.get("max_age"), "0");
@@ -1231,7 +1242,7 @@ test(
 );
 
 test(
-  "a Tailscale link isn't saved when the session or what confirmed the person changes first",
+  "a Tailscale link is saved only while the session and what confirmed the person still hold",
   liveEffect(() =>
     Effect.gen(function* () {
       const visit = yield* serveTailnet;
@@ -1245,12 +1256,11 @@ test(
       const linkDuring = Effect.fnUntraced(function* <E>(
         { id }: UserRecord,
         change: Effect.Effect<unknown, E>,
-        endsSessions: boolean,
       ) {
         const token = yield* sessions.start(id);
 
         const [, { location }] = yield* overlapWrites(
-          change.pipe(Effect.andThen(endsSessions ? sessions.endForUser(id) : Effect.void)),
+          change,
           visit(login, {
             cookie: `${sessions.cookie}=${token}`,
             route: "tailscale/link",
@@ -1269,13 +1279,11 @@ test(
         name: "Ada",
       });
 
-      for (const endsSessions of [true, false]) {
-        const linked = yield* visitor;
-        assert.deepEqual(
-          yield* linkDuring(linked, users.unlinkTailscale(linked.id), endsSessions),
-          refused,
-        );
-      }
+      const linked = yield* visitor;
+      const unlink = users.unlinkTailscale(linked.id);
+      const unlinkByAdmin = unlink.pipe(Effect.andThen(sessions.endForUser(linked.id)));
+      assert.deepEqual(yield* linkDuring(linked, unlinkByAdmin), refused);
+      assert.deepEqual(yield* linkDuring(yield* visitor, unlink), refused);
 
       const owner = yield* users.create({
         email: Email.make("owner@example.com"),
@@ -1284,19 +1292,22 @@ test(
         passwordHash: yield* hashPassword(password),
       });
 
-      const renamed = users.setDisplayName({ userId: owner.id, displayName: "Ada" });
-      assert.deepEqual(yield* linkDuring(owner, renamed, true), refused);
+      const signOutEverywhere = users
+        .recordSignIn(owner.id)
+        .pipe(Effect.andThen(sessions.endForUser(owner.id)));
+
+      assert.deepEqual(yield* linkDuring(owner, signOutEverywhere), refused);
 
       const passwordHash = yield* hashPassword(randomUUID());
       const reset = users.setPasswordHash({ userId: owner.id, passwordHash });
-      assert.deepEqual(yield* linkDuring(owner, reset, false), refused);
+      assert.deepEqual(yield* linkDuring(owner, reset), refused);
 
       yield* users.setPasswordHash({
         userId: owner.id,
         passwordHash: yield* hashPassword(password),
       });
       const alsoLinks = users.linkTailscale({ userId: owner.id, login });
-      assert.deepEqual(yield* linkDuring(owner, alsoLinks, false), {
+      assert.deepEqual(yield* linkDuring(owner, alsoLinks), {
         location: "/account",
         tailscaleLogin: login,
       });
