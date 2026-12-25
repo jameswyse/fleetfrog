@@ -2,12 +2,14 @@ use crate::cpu_temperature::read_cpu_celsius;
 use crate::cpu_usage::{SystemTicks, read_ticks};
 use crate::discovery::root_path;
 use crate::disks::DiskReader;
+use crate::memory_usage::{read_memory_used, read_total_memory};
 use crate::network_usage::{Interfaces, read_interfaces, speed_between};
 use crate::paths;
 use crate::process::run_tool;
 use crate::processor::processor_name;
 use crate::protocol::{
-    Cpu, GithubCli, MachineInfo, MachineModel, NetworkSpeed, SystemInfo, SystemUsage, Versions,
+    Cpu, GithubCli, LiveUsage, MachineInfo, MachineModel, NetworkSpeed, SystemInfo, SystemUsage,
+    Versions,
 };
 use crate::time::Utc;
 use std::sync::{Arc, Mutex};
@@ -152,49 +154,6 @@ pub fn parse_git_version(output: &str) -> Option<String> {
         .collect();
 
     Some(version).filter(|version| !version.is_empty())
-}
-
-/// Memory in use from `vm_stat`, counted as Activity Monitor does: app memory (anonymous pages
-/// that can't be purged), wired memory and the compressor's pages. File caches don't count.
-pub fn parse_vm_stat(output: &str) -> Option<u64> {
-    let page_bytes: u64 = {
-        let rest = &output[output.find("page size of ")? + "page size of ".len()..];
-
-        rest.split(' ').next()?.parse().ok()?
-    };
-    let pages = |name: &str| -> Option<u64> {
-        output.lines().find_map(|line| {
-            let (key, value) = line.split_once(':')?;
-
-            (key.trim_matches('"') == name).then(|| value.trim().strip_suffix('.')?.parse().ok())?
-        })
-    };
-    let anonymous = pages("Anonymous pages")?;
-    let purgeable = pages("Pages purgeable")?;
-    let wired = pages("Pages wired down")?;
-    let compressed = pages("Pages occupied by compressor")?;
-
-    Some((anonymous.saturating_sub(purgeable) + wired + compressed) * page_bytes)
-}
-
-fn parse_reclaimable_zfs_cache(arcstats: &str, mountinfo: &str) -> Option<u64> {
-    let meminfo_is_containers_own = mountinfo
-        .lines()
-        .any(|line| line.split(' ').nth(4) == Some("/proc/meminfo"));
-
-    if meminfo_is_containers_own {
-        return None;
-    }
-
-    let bytes = |name: &str| -> Option<u64> {
-        arcstats.lines().find_map(|line| {
-            let mut columns = line.split_whitespace();
-
-            (columns.next() == Some(name)).then(|| columns.nth(1)?.parse().ok())?
-        })
-    };
-
-    Some(bytes("size")?.saturating_sub(bytes("c_min")?))
 }
 
 /// The Mac's model from `ioreg`, as About This Mac shows it: "MacBook Pro (13-inch, M1, 2020)"
@@ -406,7 +365,7 @@ fn sysctl_number<T>(_name: &str) -> Option<T> {
 }
 
 #[cfg(target_os = "macos")]
-fn sysctl_number<T: Default + Copy>(name: &str) -> Option<T> {
+pub fn sysctl_number<T: Default + Copy>(name: &str) -> Option<T> {
     let name = std::ffi::CString::new(name).ok()?;
     let mut value = T::default();
     let mut length = std::mem::size_of::<T>();
@@ -507,30 +466,6 @@ fn cpu_model() -> String {
         .unwrap_or_else(|| "Unknown".into())
 }
 
-/// `/proc/meminfo`'s value for a key, in bytes.
-fn meminfo(key: &str) -> Option<u64> {
-    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let value = info
-        .lines()
-        .find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))?;
-
-    value
-        .trim()
-        .trim_end_matches("kB")
-        .trim()
-        .parse::<u64>()
-        .ok()
-        .map(|kilobytes| kilobytes * 1024)
-}
-
-fn total_memory() -> u64 {
-    if is_mac() {
-        sysctl_number::<u64>("hw.memsize").unwrap_or(0)
-    } else {
-        meminfo("MemTotal").unwrap_or(0)
-    }
-}
-
 fn uptime_seconds() -> f64 {
     if is_mac() {
         let boot = sysctl_number::<libc::timeval>("kern.boottime");
@@ -596,31 +531,10 @@ pub async fn read_system_info() -> SystemInfo {
                 .map(|count| count.get() as u64)
                 .unwrap_or(1),
         },
-        memory_bytes: total_memory(),
+        memory_bytes: read_total_memory().unwrap_or(0),
         booted_at: Utc::from_millis(now.millis() - (uptime_seconds().round() as i64) * 1000),
         versions: Versions { git },
     }
-}
-
-async fn read_memory_used() -> Option<u64> {
-    if is_mac() {
-        // Free pages alone are a sliver on macOS, which keeps its caches full.
-        return run_tool("vm_stat", &paths::home(), &[])
-            .await
-            .ok()
-            .and_then(|output| parse_vm_stat(&output));
-    }
-
-    let used = meminfo("MemTotal")?.saturating_sub(meminfo("MemAvailable")?);
-
-    Some(used.saturating_sub(read_reclaimable_zfs_cache().unwrap_or(0)))
-}
-
-fn read_reclaimable_zfs_cache() -> Option<u64> {
-    let arcstats = std::fs::read_to_string("/proc/spl/kstat/zfs/arcstats").ok()?;
-    let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
-
-    parse_reclaimable_zfs_cache(&arcstats, &mountinfo)
 }
 
 struct Counters {
@@ -652,12 +566,11 @@ impl Counters {
 }
 
 #[derive(Clone, Default)]
-pub struct UsageReader {
+pub struct LiveUsageReader {
     last_counters: Arc<Mutex<Option<Counters>>>,
-    disks: DiskReader,
 }
 
-impl UsageReader {
+impl LiveUsageReader {
     async fn read_rates(&self) -> (Option<f64>, Option<NetworkSpeed>) {
         let last = self.last_counters.lock().unwrap().take();
         let previous = match last {
@@ -678,25 +591,39 @@ impl UsageReader {
         *self.last_counters.lock().unwrap() = Some(current);
         rates
     }
+
+    pub async fn read(&self) -> LiveUsage {
+        let (cpu_used_share, network_speed) = self.read_rates().await;
+        let mut load = [0f64; 3];
+
+        // SAFETY: `getloadavg` writes at most three samples.
+        unsafe {
+            libc::getloadavg(load.as_mut_ptr(), 3);
+        }
+
+        LiveUsage {
+            cpu_used_share,
+            memory_used_bytes: read_memory_used(),
+            load_average: load,
+            network_speed,
+            cpu_celsius: read_cpu_celsius(),
+        }
+    }
 }
 
-pub async fn read_system_usage(reader: &UsageReader) -> SystemUsage {
-    let (cpu_used_share, network_speed) = reader.read_rates().await;
-    let mut load = [0f64; 3];
+#[derive(Clone, Default)]
+pub struct UsageReader {
+    live: LiveUsageReader,
+    disks: DiskReader,
+}
 
-    // SAFETY: `getloadavg` writes at most three samples.
-    unsafe {
-        libc::getloadavg(load.as_mut_ptr(), 3);
-    }
-
-    SystemUsage {
-        cpu_used_share,
-        disks: reader.disks.read().await,
-        memory_used_bytes: read_memory_used().await,
-        load_average: load,
-        network_speed,
-        cpu_celsius: read_cpu_celsius(),
-        sampled_at: Utc::now(),
+impl UsageReader {
+    pub async fn read(&self) -> SystemUsage {
+        SystemUsage {
+            live: self.live.read().await,
+            disks: self.disks.read().await,
+            sampled_at: Utc::now(),
+        }
     }
 }
 
@@ -748,26 +675,6 @@ mod tests {
             kind_from_firmware(Some("1"), Some("QEMU"), Some("Standard PC"))
                 .map(MachineKind::into_str),
             Some("cloud")
-        );
-
-        let vm_stat = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 10.\nAnonymous pages: 100.\nPages purgeable: 10.\nPages wired down: 5.\n\"Pages occupied by compressor\": 3.\n";
-
-        assert_eq!(parse_vm_stat(vm_stat), Some((90 + 5 + 3) * 16384));
-    }
-
-    #[test]
-    fn counts_the_zfs_cache_only_where_memory_figures_are_the_systems() {
-        let arcstats = "9 1 0x01 147 39984 4207128744 4166553934\nname                            type data\nhits                            4    81\nc_min                           4    8000\nc_max                           4    250000\nsize                            4    130000\n";
-        let system = "24 30 0:22 / /proc rw,nosuid shared:12 - proc proc rw\n";
-        let proxmox_container = "24 30 0:22 / /proc rw,nosuid shared:12 - proc proc rw\n120 24 0:50 /proc/meminfo /proc/meminfo rw,nosuid - fuse.lxcfs lxcfs rw\n";
-
-        assert_eq!(
-            parse_reclaimable_zfs_cache(arcstats, system),
-            Some(130_000 - 8_000)
-        );
-        assert_eq!(
-            parse_reclaimable_zfs_cache(arcstats, proxmox_container),
-            None
         );
     }
 }

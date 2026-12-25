@@ -1,4 +1,5 @@
 import { Context, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
+import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { Hub } from "#/rpc/Hub.ts";
@@ -17,27 +18,39 @@ const regularRows = {
 
 const dark = { colorScheme: "dark" } satisfies Partial<Preferences>;
 
+function memoryStorage() {
+  const items = new Map<string, string>();
+
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+  };
+}
+
 const browserPage = Effect.acquireRelease(
   Effect.sync(() => {
     const root = { dataset: {}, removeAttribute: () => {}, toggleAttribute: () => true };
     Object.assign(globalThis, {
       window: new EventTarget(),
+      localStorage: memoryStorage(),
       document: { documentElement: root },
     });
   }),
   () =>
     Effect.sync(() => {
       Reflect.deleteProperty(globalThis, "window");
+      Reflect.deleteProperty(globalThis, "localStorage");
       Reflect.deleteProperty(globalThis, "document");
     }),
 );
 
-const openPreferences = Effect.gen(function* () {
+const openPreferences = Effect.fnUntraced(function* (saved: Partial<Preferences> = {}) {
   yield* browserPage;
 
   const session: SessionState = {
     _tag: "Open",
-    preferences: defaultPreferences,
+    preferences: { ...defaultPreferences, ...saved },
     repositoryLayout: unsavedRepositoryLayout,
   };
 
@@ -62,7 +75,7 @@ test(
   "two quick changes both show at once and both reach the hub",
   testEffect(() =>
     Effect.gen(function* () {
-      const { service, requests, write } = yield* openPreferences;
+      const { service, requests, write } = yield* openPreferences();
       const both = { ...defaultPreferences, ...regularRows, ...dark };
 
       const first = yield* service.change(regularRows).pipe(Effect.forkChild);
@@ -94,7 +107,7 @@ test(
   "a change the hub refuses is dropped without undoing the one made after it",
   testEffect(() =>
     Effect.gen(function* () {
-      const { service, requests, write } = yield* openPreferences;
+      const { service, requests, write } = yield* openPreferences();
 
       const refused = yield* service.change(regularRows).pipe(Effect.exit, Effect.forkChild);
       const { id } = yield* Queue.take(requests);
@@ -129,7 +142,7 @@ test(
   "a change still shows after the page that made it closes",
   testEffect(() =>
     Effect.gen(function* () {
-      const { service, requests, write } = yield* openPreferences;
+      const { service, requests, write } = yield* openPreferences();
       const both = { ...defaultPreferences, ...regularRows, ...dark };
 
       const page = yield* service.change(regularRows).pipe(Effect.forkChild);
@@ -157,7 +170,7 @@ test(
   "a change made on another computer shows after the next save",
   testEffect(() =>
     Effect.gen(function* () {
-      const { service, requests, write } = yield* openPreferences;
+      const { service, requests, write } = yield* openPreferences();
       const both = { ...defaultPreferences, ...regularRows, ...dark };
 
       const saving = yield* service.change(dark).pipe(Effect.forkChild);
@@ -167,5 +180,35 @@ test(
       yield* Fiber.join(saving);
       assert.deepEqual(yield* service.current, both);
     }),
+  ),
+);
+
+test(
+  "a change in another tab keeps the scripts setting, and turning it off there shows here",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { service } = yield* openPreferences({ libraryScripts: true });
+      yield* TestHost.settle;
+
+      const changeInAnotherTab = (key: string, value: string | null) => {
+        if (value === null) {
+          localStorage.removeItem(key);
+        } else {
+          localStorage.setItem(key, value);
+        }
+
+        window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+      };
+
+      changeInAnotherTab("fleetfrog.colorScheme", "dark");
+      yield* TestHost.settle;
+      const themed = yield* service.current;
+      assert.equal(themed.colorScheme, "dark");
+      assert.equal(themed.libraryScripts, true);
+
+      changeInAnotherTab("fleetfrog.libraryScripts", null);
+      yield* TestHost.settle;
+      assert.equal((yield* service.current).libraryScripts, false);
+    }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

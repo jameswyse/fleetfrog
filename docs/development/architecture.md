@@ -60,6 +60,8 @@ The agent opens the connection, so machines don't need an open port. The hub ask
 
 An agent stops when the hub answers a request with `Unauthorised`, which means its machine was removed. If the connection itself is refused, it only tries again. So the hub gives an agent it doesn't know that answer, on a short-lived connection that accepts only small messages. When PostgreSQL is down, the hub must say it's unavailable, not that the agent isn't allowed.
 
+An agent reports its machine's readings once a minute, and the hub stores them. While a page that shows them is open and visible, the hub asks every agent for live readings every two seconds, through the same `Configure` command that sets its other timers. [`liveUsage.ts`](../../apps/hub/src/machines/liveUsage.ts) keeps those in memory only and sends each page the ones that changed, at most once a second. They aren't stored and never reach the fleet feed.
+
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
 ## Records, problems and sessions
@@ -71,6 +73,8 @@ An agent often doesn't know its own session ID. When it saves a record, a proble
 PostgreSQL holds titles, versions and checksums. The files go in a folder, one for each version, under their own names. A file with the installation's ID sits in that folder, and the hub checks it before every write. If a NAS goes offline, the hub refuses to save instead of writing to the empty mount point.
 
 Saved files can contain code from anyone. The hub serves them with headers that sandbox them, so they can't act as the person signed in.
+
+A web page opens in a sandboxed frame. The browser sends no cookies from there, so the page and its files load from a signed address that covers one version. It lasts an hour in the dashboard, and in a chat as long as the address of the item's files. The page's policy lets it load only from that address, and the dashboard's policy stops the frame moving anywhere else. In a chat, scripts never run, because FleetFrog doesn't control the page around the frame.
 
 In a chat, the MCP App is a small script that loads the viewer from the hub. The address of the item's files travels in `_meta`, which the client gives to the page and not to the agent.
 
