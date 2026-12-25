@@ -12,6 +12,10 @@ import { pumpSession, valveSession } from "../testSessions.ts";
 const link = (name: RegExp | string) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
+const sidebar = HtmlLocator.role("navigation", { name: "Prompts" });
+const searchRow = HtmlLocator.role("search", { name: "This session" });
+const nextIn = (place: Locator.Locator) => Locator.inside(place, button("Your next prompt"));
+
 const pumpAt = (at?: number) =>
   AppRoute.Session({ params: { session: pumpSession }, search: at === undefined ? {} : { at } });
 
@@ -20,15 +24,31 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, address } = yield* openPage(pumpAt(), (hub) => hub.addAgentMessages(100, 200));
-      const next = button("Your next prompt");
+      const next = nextIn(sidebar);
       yield* play.click(next);
       assert.equal(address(), `/sessions/${pumpSession}?at=500`);
       yield* play.expect(next).toBeFocused();
       yield* play.expect(Locator.text("Prompt 4: Order the spare valves")).toExist();
       assert.equal(play.root.get(next).attrs?.["aria-disabled"], "true");
 
-      yield* play.click(button("Your previous prompt"));
+      yield* play.click(Locator.inside(sidebar, button("Your previous prompt")));
       assert.equal(address(), `/sessions/${pumpSession}?at=0`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the row that stays in view steps between prompts until a search takes its place",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, address } = yield* openPage(pumpAt(), (hub) => hub.addAgentMessages(100, 200));
+      const next = nextIn(searchRow);
+      yield* play.click(next);
+      assert.equal(address(), `/sessions/${pumpSession}?at=500`);
+      yield* play.expect(next).toBeFocused();
+
+      yield* play.type(HtmlLocator.role("searchbox", { name: "Search this session" }), "pump");
+      yield* play.expect(next).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -41,11 +61,11 @@ test(
       const { play, go } = yield* openPage(opened, (hub) => hub.addAgentMessages(600));
       const first = button(/Order the spare valves/);
       assert.equal(play.root.get(first).attrs?.["aria-current"], "true");
-      assert.equal(play.root.get(button("Your next prompt")).attrs?.["aria-disabled"], "true");
+      assert.equal(play.root.get(nextIn(sidebar)).attrs?.["aria-disabled"], "true");
 
       yield* go(`/sessions/${valveSession}?at=0`);
       assert.equal(play.root.get(first).attrs?.["aria-current"], undefined);
-      assert.equal(play.root.get(button("Your next prompt")).attrs?.["aria-disabled"], undefined);
+      assert.equal(play.root.get(nextIn(sidebar)).attrs?.["aria-disabled"], undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

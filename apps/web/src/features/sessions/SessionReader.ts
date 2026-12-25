@@ -37,8 +37,9 @@ import { compactNumber, describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationEvents, conversationTurn } from "./conversation.ts";
 import { movedPlace, numbered } from "./eventPlace.ts";
 import { providersOn } from "./otherProviders.ts";
-import { listPrompts, openingText } from "./outline/promptDays.ts";
+import { listPrompts, openingText, ownPrompts } from "./outline/promptDays.ts";
 import { PromptsSidebar } from "./outline/PromptsSidebar.ts";
+import { PromptSteps } from "./outline/PromptSteps.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import {
   listArgs,
@@ -718,6 +719,7 @@ export const SessionReader = Html.component({
           ? undefined
           : listedPrompts.findLast(({ ordinal }) => ordinal <= place);
 
+      const own = ownPrompts(listedPrompts);
       const title = sessionTitle(session);
       const from = instant(session.startedAt);
       const until = instant(session.activeAt);
@@ -844,6 +846,20 @@ export const SessionReader = Html.component({
               step("Previous match", previous, ChevronUp),
               step("Next match", next, ChevronDown),
             ],
+            !isSearchable(text) &&
+              own.length > 0 &&
+              h.div
+                .key("prompts")
+                .class("-me-1.5 md:hidden")
+                .children(
+                  PromptSteps(h, {
+                    props: { prompts: own, current: current?.ordinal ?? null },
+                    onEmit: {
+                      Opened: ({ at: chosen }) =>
+                        Message.Opened({ at: chosen, match: null, keepFocus: true }),
+                    },
+                  }),
+                ),
             h.p
               .key("status")
               .attr("role", "status")
