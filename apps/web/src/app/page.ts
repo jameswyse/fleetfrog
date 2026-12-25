@@ -15,6 +15,7 @@ import { CleanupSettings } from "#/features/settings/cleanup/CleanupSettings.ts"
 import { ClientSettings } from "#/features/settings/clients/ClientSettings.ts";
 import { GithubPage } from "#/features/settings/github/GithubPage.ts";
 import { LibrarySettings } from "#/features/settings/library/LibrarySettings.ts";
+import { PriceSettings } from "#/features/settings/prices/PriceSettings.ts";
 import { BoatPage } from "#/features/settings/sandboxes/BoatPage.ts";
 import { ExeDevPage } from "#/features/settings/sandboxes/ExeDevPage.ts";
 import { FlyPage } from "#/features/settings/sandboxes/FlyPage.ts";
@@ -69,6 +70,7 @@ export function page<M>(
     Scanning: (route) => ScanningSettings(h, { key, props: { route } }),
     CleanupSettings: (route) => CleanupSettings(h, { key, props: { route } }),
     SessionSettings: () => owner && h.div.key(key).children(SessionSettings(h, { owner })),
+    PriceSettings: () => owner && PriceSettings(h, { key, props: { owner } }),
     LibrarySettings: () => owner && LibrarySettings(h, { key, props: { owner } }),
     BackupSettings: () => BackupsPage(h, { key, props: {} }),
     GithubSettings: () => GithubPage(h, { key, props: {} }),

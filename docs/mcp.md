@@ -73,6 +73,7 @@ Ask in your own words, such as:
 - "Which commands fail most, and is it getting better?"
 - "Why did that prompt take so long?"
 - "Which sessions cost the most, and how much of it was subagents?"
+- "What are the most common reasons my agents' commands fail?"
 - "Which machine has the most free disk space?"
 - "Which repos have changes I haven't committed?"
 
