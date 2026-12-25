@@ -23,7 +23,7 @@ type Fragment = Statement.Fragment;
 
 const maxCountedEvents = 5000;
 
-const firstGroup = 100;
+const firstGroup = { sessions: 100, events: 50_000 };
 const largestGroup = 800;
 const sessionsPerLookup = 100;
 const millisPerGroup = 400;
@@ -43,6 +43,7 @@ const decodeMatches = Schema.decodeUnknownEffect(Schema.Array(Match));
 const Searchable = Schema.Struct({
   session: SessionId,
   at: Schema.NullOr(Schema.String),
+  events: Schema.Int,
 });
 
 type Searchable = typeof Searchable.Type;
@@ -161,18 +162,35 @@ interface Found {
   readonly stoppedAfter: Searchable | null;
 }
 
+function nextGroup(sessions: readonly Searchable[], most: typeof firstGroup) {
+  let events = 0;
+  let size = 0;
+
+  for (const session of sessions.slice(0, most.sessions)) {
+    events += session.events;
+
+    if (size > 0 && events > most.events) {
+      break;
+    }
+
+    size += 1;
+  }
+
+  return sessions.slice(0, size);
+}
+
 export const findNewestMatches = Effect.fnUntraced(function* (search: Search) {
   const sql = yield* SqlClient.SqlClient;
   const { visible, order, remaining, limit } = search;
 
   const sessions =
-    yield* sql`select s.session,${isoTime(sql, sql`s.${sql(orderedBy[order])}`)} as at
+    yield* sql`select s.session,${isoTime(sql, sql`s.${sql(orderedBy[order])}`)} as at,s.events
     from retained_history_sessions s where ${visible} and ${remaining.sessions}
     order by ${newestFirst(sql, order)}`.pipe(Effect.flatMap(decodeSearchable));
 
   const matches: Match[] = [];
   let searched = 0;
-  let size = firstGroup;
+  let most = firstGroup;
   let elapsed = 0;
   let limited = Infinity;
 
@@ -194,19 +212,23 @@ export const findNewestMatches = Effect.fnUntraced(function* (search: Search) {
         limited = longestRead;
       }
 
-      const [duration, found] = yield* matchesWithin(
-        search,
-        sessions.slice(searched, searched + size),
-      ).pipe(Effect.timed);
+      const isFirst = searched === 0;
+      const group = nextGroup(sessions.slice(searched), most);
+      const [duration, found] = yield* matchesWithin(search, group).pipe(Effect.timed);
 
       const millis = Math.max(Duration.toMillis(duration), 1);
       matches.push(...found);
-      searched += size;
+      searched += group.length;
       elapsed += millis;
-      size = Math.min(Math.ceil((size * millisPerGroup) / millis), largestGroup);
+
+      const events = group.reduce((total, session) => total + session.events, 0);
+      most = {
+        sessions: largestGroup,
+        events: Math.ceil((events * millisPerGroup) / millis),
+      };
 
       if (
-        searched === firstGroup &&
+        isFirst &&
         matches.length === 0 &&
         sessions.length - searched > largestGroup &&
         elapsed < longestWithoutMatches - millisPerGroup &&

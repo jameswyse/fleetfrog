@@ -18,7 +18,7 @@ import { executorCalls, executorResult } from "./executorCalls.ts";
 import { findNewestMatches, listedAfter, matchRows, newestFirst } from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
-import { containsText, inSessions, matchedText, runSearch } from "./searchText.ts";
+import { containsText, inSessions, matchedText, runSearch, withoutWorkers } from "./searchText.ts";
 import { isoTime, recordedAt, startedBy } from "./sessionHeader.ts";
 import { sessionUsage } from "./sessionUsage.ts";
 import { toolCounterparts } from "./toolCounterparts.ts";
@@ -138,7 +138,9 @@ export const searchHistory = Effect.fnUntraced(function* (
       limit: limit + 1,
     });
 
-    return { found: yield* readHits(matchRows(sql, reader.owner, matches)), stoppedAfter };
+    const hits = yield* readHits(matchRows(sql, reader.owner, matches)).pipe(withoutWorkers);
+
+    return { found: hits, stoppedAfter };
   });
 
   const { found, stoppedAfter } = yield* findIn(session).pipe(runSearch);
