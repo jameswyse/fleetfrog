@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -13,11 +13,13 @@ use super::sources::{SessionFile, Source, session_file};
 use super::sqlite;
 use crate::config::is_uuid;
 use crate::protocol::{HistoryOrigin, HistoryTool, Recording};
+use crate::sha256_hex;
 use crate::time::Utc;
 
 const LOG: &str = ".system_generated/logs/transcript_full.jsonl";
 const LOG_DEPTH: usize = 4;
 const FORK: u64 = 2;
+const DIGEST_LENGTH: usize = 12;
 
 pub(super) const USER_INPUT: &str = "USER_INPUT";
 pub(super) const REPLY: &str = "PLANNER_RESPONSE";
@@ -49,7 +51,7 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
         .collect()
 }
 
-fn database(log: &str) -> Option<std::path::PathBuf> {
+fn database(log: &str) -> Option<PathBuf> {
     let session = Path::new(log).ancestors().nth(LOG_DEPTH - 1)?;
     let home = session.parent()?.parent()?;
     let name = format!("{}.db", session.file_name()?.to_str()?);
@@ -338,7 +340,9 @@ impl Transcript {
         };
         let mut reply_usage = Vec::new();
 
-        for generation in conversation.generated_by(step) {
+        let generations = (!is_result(row)).then(|| conversation.generated_by(step));
+
+        for generation in generations.into_iter().flatten() {
             let is_reply = kind == REPLY && generation.step == step;
 
             self.next_generation = generation.index + 1;
@@ -428,10 +432,12 @@ impl Transcript {
                 events.push(json!({"kind":"gap"}));
                 continue;
             };
-            let id = format!("antigravity:{step}:{place}");
+            let arguments = call["args"].to_string();
+            let digest = &sha256_hex(arguments.as_bytes())[..DIGEST_LENGTH];
+            let id = format!("antigravity:{step}:{place}:{digest}");
 
             events.push(json!({
-                "kind":"call","call":id,"name":name,"body":clean(&call["args"].to_string())
+                "kind":"call","call":id,"name":name,"body":clean(&arguments)
             }));
             self.calls.push(OpenCall {
                 id,
@@ -466,4 +472,27 @@ impl Transcript {
             },
         )
     }
+}
+
+#[cfg(test)]
+pub(super) fn example(home: &crate::test_support::Sandbox) -> SessionFile {
+    let session = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    let brain = PathBuf::from(home.path("brain"));
+    let conversations = PathBuf::from(home.path("conversations"));
+    let log = brain.join(session).join(LOG);
+
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(&conversations).unwrap();
+    std::fs::write(
+        &log,
+        include_str!("../../tests/fixtures/activity/antigravity.jsonl"),
+    )
+    .unwrap();
+    Connection::open(conversations.join(format!("{session}.db")))
+        .unwrap()
+        .execute_batch(include_str!(
+            "../../tests/fixtures/activity/antigravity.sql"
+        ))
+        .unwrap();
+    list(&brain).remove(0)
 }

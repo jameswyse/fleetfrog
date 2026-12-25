@@ -185,10 +185,13 @@ impl Reader {
         let made = row["tool_calls"].as_array().map_or(&[][..], Vec::as_slice);
 
         for call in &emitted.calls {
-            let arguments = call
+            let place = call
                 .id
-                .rsplit_once(':')
-                .and_then(|(_, place)| made.get(place.parse::<usize>().ok()?))
+                .split(':')
+                .nth(2)
+                .and_then(|place| place.parse().ok());
+            let arguments = place
+                .and_then(|place: usize| made.get(place))
                 .map_or(&Value::Null, |call| &call["args"]);
             let written = arguments["CodeContent"].as_str().map_or(0, line_count);
             let file = arguments["TargetFile"].as_str().map(|path| ChangedFile {
