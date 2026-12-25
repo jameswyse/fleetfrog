@@ -9,6 +9,8 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { itemId, savedFile, savedItem, withVersion } from "../testLibrary.ts";
 import { openPage } from "../testLibraryPage.ts";
 
+import type { SavedFile } from "./compareFiles.ts";
+
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const picker = (name: string) => HtmlLocator.role("combobox", { name });
@@ -136,39 +138,64 @@ test(
   ),
 );
 
+type SavedFiles = readonly [SavedFile, ...SavedFile[]];
+
+const comparedRows = (before: SavedFiles, after: SavedFiles) =>
+  Effect.gen(function* () {
+    const earlier = savedItem(1, { title: "Tank notes", kind: "document", files: before });
+
+    const { play } = yield* openPage(compare(1, 2), {
+      items: [withVersion(earlier, after)],
+      text: reports,
+    });
+
+    const headings = play.root.all(Locator.tag("h2")).map(Locator.textOf);
+
+    const rows = play.root
+      .all(Locator.inside(HtmlLocator.role("list", { name: "Changed files" }), Locator.tag("li")))
+      .map(Locator.textOf);
+
+    return { headings, rows };
+  }).pipe(Effect.provide(TestHost.layer()));
+
 test(
-  "missing files are unknown, and a replaced image isn't a rename",
+  "missing files are unknown, each under its own name",
   testEffect(() =>
     Effect.gen(function* () {
       const kept = savedFile("notes.pdf", 40, "1");
+      const lost = { ...savedFile("lost.txt", 40, "1"), missing: true };
 
-      const earlier = savedItem(1, {
-        title: "Tank notes",
-        kind: "document",
-        files: [
-          kept,
-          savedFile("tank.png", 40, "1"),
-          { ...savedFile("lost.txt", 40, "1"), missing: true },
-        ],
-      });
-
-      const later = withVersion(earlier, [
-        { ...kept, missing: true },
-        savedFile("valve.png", 40, "2"),
-      ]);
-
-      const { play } = yield* openPage(compare(1, 2), { items: [later] });
-
-      const rows = play.root
-        .all(Locator.inside(HtmlLocator.role("list", { name: "Changed files" }), Locator.tag("li")))
-        .map(Locator.textOf);
+      const { rows } = yield* comparedRows(
+        [kept, lost],
+        [{ ...kept, missing: true }, savedFile("new.txt", 40, "2")],
+      );
 
       assert.deepEqual(rows, [
         "notes.pdfMissing from version 2Unknown",
-        "valve.png40 bytesAdded",
-        "tank.png40 bytesRemoved",
+        "new.txt40 bytesAdded",
         "lost.txtMissing from version 1Unknown",
       ]);
-    }).pipe(Effect.provide(TestHost.layer())),
+    }),
+  ),
+);
+
+test(
+  "a renamed document shows its changes, and a replaced image isn't called a rename",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const renamed = yield* comparedRows(
+        [savedFile("notes.md", 40, "1")],
+        [savedFile("guide.md", 40, "2")],
+      );
+
+      assert.deepEqual(renamed, { headings: ["guide.md, renamed from notes.md"], rows: [] });
+
+      const replaced = yield* comparedRows(
+        [savedFile("tank.png", 40, "1")],
+        [savedFile("valve.png", 40, "2")],
+      );
+
+      assert.deepEqual(replaced.rows, ["valve.png40 bytesAdded", "tank.png40 bytesRemoved"]);
+    }),
   ),
 );
