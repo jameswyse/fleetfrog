@@ -59,6 +59,7 @@ import {
 import { describeEdit, type ProjectEntry } from "./describeEdit.ts";
 import { listProjects } from "./projectAccess.ts";
 import { projectRunner } from "./projectRunner.ts";
+import { finishAppearance } from "./saveAppearance.ts";
 
 import type { CommandIdReused } from "@alchemy.run/domain";
 
@@ -324,7 +325,10 @@ export const domainStore = Layer.effect(ProjectStore)(
 
       if (caller._tag === "Owner") {
         yield* caller.write;
-      } else if (caller._tag === "Grant" && (edit._tag === "Delete" || caller.access !== "edit")) {
+      } else if (
+        caller._tag === "Grant" &&
+        (edit._tag === "Delete" || "appearance" in edit || caller.access !== "edit")
+      ) {
         return yield* new Denied();
       }
 
@@ -359,7 +363,7 @@ export const domainStore = Layer.effect(ProjectStore)(
       matchSessions(owner).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
     const finishProject = Effect.fnUntraced(function* (
-      { owner, project_id: projectId, attempt, pending_by: by }: Pending,
+      { owner, project_id: projectId, attempt, pending_by: by, pending }: Pending,
       saved: SavedProject | null,
       entry: ProjectEntry | null,
     ) {
@@ -376,13 +380,25 @@ export const domainStore = Layer.effect(ProjectStore)(
           : Effect.void;
 
       if (saved) {
-        yield* sql`update projects
+        const finished = yield* sql`update projects
           set saved=${JSON.stringify(saved)},pending=null,attempt=null,pending_by=null
           where owner=${owner} and project_id=${projectId} and attempt=${attempt} returning 1`.pipe(
-          Effect.flatMap(recordFinished),
+          Effect.tap(recordFinished),
         );
 
-        return yield* matchOwnerSessions(owner);
+        yield* matchOwnerSessions(owner);
+
+        if ("appearance" in pending) {
+          return yield* finishAppearance(
+            sql,
+            owner,
+            projectId,
+            pending.appearance,
+            finished.length && entry ? "saved" : "replayed",
+          );
+        }
+
+        return undefined;
       }
 
       yield* sql`update users set directory_revision=directory_revision+1 where id=${owner}
@@ -395,7 +411,9 @@ export const domainStore = Layer.effect(ProjectStore)(
       );
       yield* undoMovesInto(owner, projectId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
-      return yield* matchOwnerSessions(owner);
+      yield* matchOwnerSessions(owner);
+
+      return undefined;
     });
 
     const settle = Effect.fn("Projects.commit", diagnostic("commit"))(
@@ -442,7 +460,7 @@ export const domainStore = Layer.effect(ProjectStore)(
 
         const entry = Result.isSuccess(answer) ? describeEdit(edit, saved, next) : null;
 
-        yield* finishProject(row, next, entry).pipe(
+        const directoryRevision = yield* finishProject(row, next, entry).pipe(
           sql.withTransaction,
           Effect.tap(notices.publish(owner, ["saves", "sessions"])),
           Effect.onExit((exit) =>
@@ -454,7 +472,7 @@ export const domainStore = Layer.effect(ProjectStore)(
           Effect.withSpan("Projects.view", diagnostic("step")),
         );
 
-        return answer;
+        return { answer, directoryRevision };
       },
       Effect.timeoutOrElse({ duration: "8 seconds", orElse: () => Effect.fail(unavailable) }),
     );
@@ -574,7 +592,7 @@ export const domainStore = Layer.effect(ProjectStore)(
       execute: Effect.fnUntraced(function* (caller, edit) {
         yield* requireReady;
 
-        const result = yield* reserve(caller, edit).pipe(
+        const { answer: result, directoryRevision } = yield* reserve(caller, edit).pipe(
           Effect.repeat({
             schedule: Schedule.spaced("50 millis"),
             until: (row) => row !== undefined,
@@ -593,6 +611,7 @@ export const domainStore = Layer.effect(ProjectStore)(
           projectId: edit.projectId,
           commandId: edit.commandId,
           revision: receipt.version,
+          ...(directoryRevision !== undefined && { directoryRevision }),
         };
 
         if (edit._tag !== "Delete") {

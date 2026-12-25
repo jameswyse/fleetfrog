@@ -2,19 +2,25 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Html } from "effect/ui/html";
 
-import { fleetQuery } from "#/rpc/fleetQuery.ts";
+import { repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 
 import { LibraryTrash } from "./LibraryTrash.ts";
 import { RepositoryTrash } from "./RepositoryTrash.ts";
+import { LoadingTrash } from "./trashSection.ts";
 
 export const TrashPage = Html.component({
   name: "TrashPage",
   props: Schema.Struct({ owner: Schema.NullOr(Schema.String), admin: Schema.Boolean }),
   model: Schema.Null,
   message: Schema.Never,
-  queries: { fleet: fleetQuery },
+  queries: {
+    fleet: {
+      ...repositoryQuery,
+      args: ({ props: { admin } }) => (admin ? repositoryQuery.args() : undefined),
+    },
+  },
 }).make({
   init: () => null,
   update: () => null,
@@ -29,7 +35,7 @@ export const TrashPage = Html.component({
       opensAtFragment: true,
       content: [
         admin && connecting
-          ? waitingForHub(h, h.queries.fleet, "page")
+          ? LoadingTrash(h, { key: "loading" })
           : h.div.class("mx-auto w-full max-w-4xl space-y-10").children(
               admin &&
                 (fleet === null

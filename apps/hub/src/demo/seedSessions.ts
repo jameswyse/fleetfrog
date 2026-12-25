@@ -28,6 +28,7 @@ interface Upload {
   readonly session: typeof NativeSessionId.Type;
   readonly subagent: typeof SubagentId.Type | null;
   readonly origin: HistoryOrigin;
+  readonly branch: string;
   readonly events: ReadonlyArray<Event>;
 }
 
@@ -73,7 +74,16 @@ function activityOf(events: ReadonlyArray<Event>): ReadonlyArray<SessionActivity
   });
 }
 
-const upload = Effect.fnUntraced(function* ({ machineId, events, origin, ...recording }: Upload) {
+const branchTools: ReadonlySet<HistoryTool> = new Set(["claude-code", "codex"]);
+
+function settingsOf({ tool, branch, events }: Upload): ReadonlyArray<SessionActivity> {
+  const at = events.find((event) => event.at !== null)?.at ?? null;
+
+  return at === null || !branchTools.has(tool) ? [] : [{ kind: "settings", key: at, at, branch }];
+}
+
+const upload = Effect.fnUntraced(function* (item: Upload) {
+  const { machineId, events, origin, branch: _, ...recording } = item;
   const history = yield* HistoryIngest;
   const target = events.length;
   let position = { pieces: 0, chain: "" };
@@ -96,7 +106,7 @@ const upload = Effect.fnUntraced(function* ({ machineId, events, origin, ...reco
     ({ position } = reply);
   }
 
-  const rows = activityOf(events);
+  const rows = [...settingsOf(item), ...activityOf(events)];
   const read = { reader: 1, events: 0, rows: 0, chain: "" };
 
   const activity = yield* history.saveActivity(machineId, {
@@ -176,7 +186,8 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
       minutes: Math.round((hoursAgo + hoursAway) * 60) + minutes,
     });
 
-    const recording = { machineId, tool, session: NativeSessionId.make(id) };
+    const { branch = "main" } = demo;
+    const recording = { machineId, tool, branch, session: NativeSessionId.make(id) };
     const thread = demo.thread === undefined ? null : demoThreadId(demo);
     const copied = NativeSessionId.make(uuidFrom("copy", id));
 
@@ -234,6 +245,7 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
 
         return {
           machineId,
+          branch,
           tool: demoAgents[handover.agent].tool,
           session: NativeSessionId.make(handedOver),
           subagent: null,

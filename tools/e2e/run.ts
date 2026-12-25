@@ -43,6 +43,8 @@ try {
         ...process.env,
         FLEETFROG_E2E_DIR: environment.directory,
         FLEETFROG_E2E_URL: environment.url,
+        FLEETFROG_E2E_POSTGRES_CONTAINER: environment.database.id,
+        FLEETFROG_E2E_DATABASE_URL: environment.database.url,
         E2E_TELEMETRY_DISABLED: "1",
       },
       detached: true,

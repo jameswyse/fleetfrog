@@ -58,6 +58,7 @@ import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { keepReadingSandboxes } from "../sandboxes/keepReadingSandboxes.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
+import { keepReadingTailscale } from "../tailscale/keepReadingTailscale.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { UsageCounter } from "../usage/usageCounter.ts";
 import { ClientServer } from "./clientServer.ts";
@@ -65,6 +66,7 @@ import { ClientServer } from "./clientServer.ts";
 import type { ChangeTopic } from "@fleetfrog/protocol/dashboard/changeTopic";
 import type { ClientGrant, ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { ActivityFilter } from "@fleetfrog/protocol/domain/activity";
+import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { Role } from "@fleetfrog/protocol/domain/user";
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 
@@ -296,6 +298,7 @@ function* serveInstallation(
     database,
     sql: Context.get(context, SqlClient.SqlClient),
     keepReadingGithub: keepReadingGithub.pipe(Effect.provideContext(context)),
+    keepReadingTailscale: keepReadingTailscale.pipe(Effect.provideContext(context)),
     keepReadingSandboxes: keepReadingSandboxes.pipe(Effect.provideContext(context)),
     grant,
     setSessionAccess,
@@ -356,7 +359,11 @@ export const machineInstallation = Effect.fnUntraced(function* (store: typeof co
     discoveryRoots: [],
   });
 
-  const scan = (repository: string, placement: "Repositories" | "Archive" = "Repositories") =>
+  const scan = (
+    repository: string,
+    placement: "Repositories" | "Archive" = "Repositories",
+    github: Checkout["github"] = null,
+  ) =>
     checkouts
       .replace({
         machineId,
@@ -371,7 +378,7 @@ export const machineInstallation = Effect.fnUntraced(function* (store: typeof co
               placement === "Repositories"
                 ? { _tag: "Repositories" }
                 : { _tag: "Archive", originalPath: null, archivedAt: null },
-            github: null,
+            github,
             scannedAt: now,
             status: { _tag: "Failed", message: "Unreadable" },
           },

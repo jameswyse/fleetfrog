@@ -66,6 +66,37 @@ async function itemIdFromAddress(browser: Browser) {
 }
 
 testOwner(
+  "[deterministic] a missing page after a version check reloads the requested section",
+  async ({ fleet, screen, browser }) => {
+    const home = /^https?:\/\/[^/]+\/$/;
+    const checked = browser.waitForResponse(home);
+
+    await browser.goto(`${fleet.url}/library`);
+    await checked;
+    await browser.evaluate(
+      `void (document.querySelector('script[type="module"][src]').src = "/previous.js")`,
+    );
+
+    let missing = true;
+    await browser.route(/\/TrashPage-[^/]+\.js$/, (route) => {
+      if (!missing) {
+        return route.continue();
+      }
+
+      missing = false;
+
+      return route.abort();
+    });
+
+    await screen.getByRole("main").getByRole("link", { name: "Trash", exact: true }).click();
+    await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
+    expect(
+      await browser.evaluate<string>('() => performance.getEntriesByType("navigation")[0].type'),
+    ).toBe("reload");
+  },
+);
+
+testOwner(
   "[deterministic] Library adds a PDF and a 3D model by hand, shows both, and restores a deleted item",
   async ({ fleet, browser, screen }) => {
     await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Check the lid." });
@@ -76,8 +107,9 @@ testOwner(
     await screen.getByRole("button", { name: /^manual\.pdf/ }).click();
     await expect(screen.getByRole("region", { name: "Page 1 of 1" })).toContainText("Pump manual");
 
-    await button(screen, "Delete item").click();
+    await button(screen, "Move item to the trash").click();
     await link(screen, "trash").click();
+    await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
     await button(screen, "Restore Pump lid").click();
     await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
 
@@ -89,8 +121,11 @@ testOwner(
     await browser.evaluate(`(() => {
       Object.defineProperty(document, "fullscreenEnabled", { value: false });
       scrollTo(0, 100);
+      addEventListener("click", () => { window.leftAt = scrollY; }, { capture: true, once: true });
     })()`);
     await lid.click();
+    const leftAt = Number(await browser.evaluate("leftAt"));
+    assert(leftAt >= 100);
     await button(screen, "Fill the screen").click();
     await expect(link(screen, "Back to the Library")).toBeHidden();
     await expect(screen.getByRole("region", { name: "Preview" })).toBeVisible();
@@ -99,7 +134,7 @@ testOwner(
     await expect(screen.getByRole("heading", { name: "Pump notes" })).toBeVisible();
     await link(screen, "Back to the Library").click();
     await expect(lid).toBeVisible();
-    await expect.poll(() => browser.evaluate("scrollY")).toBe(100);
+    await expect.poll(() => browser.evaluate("scrollY")).toBe(leftAt);
   },
 );
 
@@ -185,6 +220,45 @@ async function connectReader({
   const token = await screen.getByRole("textbox", { name: "Token" }).inputValue();
 
   return { address, token };
+}
+
+async function saveVersion(
+  browser: Browser,
+  item: string,
+  { file, text, after }: { readonly file: string; readonly text: string; readonly after: number },
+) {
+  const saved = await browser.evaluate(
+    async (version: { item: string; file: string; text: string; after: number }) => {
+      const body = new Blob([version.text]);
+
+      const request = JSON.stringify({
+        _tag: "Request",
+        id: "1",
+        tag: "StartLibrarySave",
+        payload: {
+          save: crypto.randomUUID(),
+          to: { _tag: "Version", item: version.item, expectedVersion: version.after },
+          files: [{ path: version.file, size: body.size }],
+        },
+        headers: [],
+      });
+
+      const start = async () => {
+        const headers = { "content-type": "application/x-ndjson" };
+        const response = await fetch("/client", { method: "POST", headers, body: `${request}\n` });
+
+        return response.text();
+      };
+
+      const address = /"address":"([^"]+)"/u.exec(await start())?.[1] ?? "";
+      await fetch(`${address}/${encodeURIComponent(version.file)}`, { method: "PUT", body });
+
+      return start();
+    },
+    { item, file, text, after },
+  );
+
+  assert.match(saved, /"_tag":"Saved"/);
 }
 
 const attack = "parent.postMessage('attack', '*')";
@@ -414,6 +488,190 @@ testOwner(
   },
 );
 
+testOwner(
+  "[deterministic] an open document follows new versions without moving the reader",
+  async ({ fleet, browser, screen }) => {
+    const line = (number: number) => `Check valve ${number} before the pump starts.`;
+    const lines = Array.from({ length: 80 }, (_, index) => line(index + 1));
+
+    const guide = (start: string, reading: string) =>
+      [
+        "# Pumps",
+        start,
+        ...lines.slice(0, 40),
+        reading,
+        "<details>\n<summary>Workings</summary>\n\nAdd 10% for bends.\n\n</details>",
+        ...lines.slice(40),
+      ].join("\n\n");
+
+    const file = "guide.md";
+    await addItem({ fleet, browser, screen }, "Pump guide", {
+      [file]: guide("Start here.", "Lift by hand."),
+    });
+    const item = await itemIdFromAddress(browser);
+
+    for (const width of [1280, 390]) {
+      await browser.setViewport({ width, height: 800 });
+      await browser.goto(`${fleet.url}/library/${item}`);
+      await screen.getByText("Workings").click();
+      const workings = screen.getByText("Add 10% for bends.");
+      await expect(workings).toBeVisible();
+
+      const placeOf = (text: string) =>
+        browser.evaluate<number>(
+          `Math.round(Array.from(document.querySelectorAll("[data-printed-document] p")).find(({ textContent }) => textContent === ${JSON.stringify(text)}).getBoundingClientRect().top)`,
+        );
+
+      const read = line(41);
+      const before = await placeOf(read);
+      const first = width === 1280 ? 1 : 4;
+
+      for (const step of [0, 1, 2]) {
+        const added = Array.from({ length: step * 6 + 3 }, () => `Added at ${width}.`);
+        const start = [`Edition ${width + step}.`, ...added].join("\n\n");
+        const text = guide(start, `Lift with ${width + step} hands.`);
+        await saveVersion(browser, item, { file, text, after: first + step });
+      }
+
+      await expect(screen.getByText(`Lift with ${width + 2} hands.`)).toBeInViewport();
+      await expect(screen.getByRole("button", { name: /^Updated by you/ })).toBeVisible();
+      await expect(workings).toBeVisible();
+      assert(Math.abs((await placeOf(read)) - before) <= 2);
+    }
+
+    await expect(button(screen, "+6 versions saved around the same time")).toBeVisible();
+    await screen.getByRole("button", { name: /^Updated by you/ }).click();
+    await expect(screen.getByText("Edition 392.")).toBeInViewport();
+  },
+);
+
+testOwner(
+  "[deterministic] a document is ticked and edited on its page, and nothing typed is lost",
+  async ({ fleet, browser, screen }) => {
+    const file = "chores.md";
+    await addItem({ fleet, browser, screen }, "Pump chores", {
+      [file]: "# Chores\n\n- [ ] Prime the pump\n- [ ] Order a hose\n",
+    });
+    const item = await itemIdFromAddress(browser);
+    const editor = screen.getByRole("textbox", { name: `Text of ${file}` });
+    const task = (name: string) => screen.getByRole("checkbox", { name });
+
+    await task("Prime the pump").click();
+    await task("Order a hose").click();
+    await expect(screen.getByText("Version 2", { exact: false }).first()).toBeVisible();
+    await expect(screen.getByText("Saved", { exact: true }).first()).toBeVisible();
+    assert.equal(
+      await browser.evaluate<number>(`document.querySelectorAll("[data-changed]").length`),
+      0,
+    );
+    await browser.reload();
+    await expect(task("Prime the pump")).toBeChecked();
+    await expect(task("Order a hose")).toBeChecked();
+
+    await browser.setViewport({ width: 1280, height: 800 });
+    await button(screen, "Edit").click();
+    await editor.fill("# Chores\n\nAll done on Friday.\n");
+    await expect(screen.getByRole("region", { name: "Preview" })).toContainText(
+      "All done on Friday.",
+    );
+    await saveVersion(browser, item, { file, text: "# Chores\n\nSwept the shed.\n", after: 2 });
+    await expect(
+      screen.getByText("Version 3 was saved while you were editing.", { exact: false }),
+    ).toBeVisible();
+    await expect(editor).toHaveValue("# Chores\n\nAll done on Friday.\n");
+
+    const drafts = () =>
+      browser.evaluate<number>(
+        `Object.keys(localStorage).filter((key) => key.startsWith("fleetfrog.draft.")).length`,
+      );
+
+    await browser.evaluate(`(() => {
+      document.querySelector("textarea").readOnly = true;
+      const otherTab = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
+      Object.keys(otherTab).filter((key) => key.startsWith("fleetfrog.draft.")).forEach((key) => otherTab.removeItem(key));
+    })()`);
+    await expect.poll(drafts).toBe(1);
+    await browser.evaluate(`void (document.querySelector("textarea").readOnly = false)`);
+
+    await browser.setViewport({ width: 390, height: 800 });
+    await button(screen, "Preview").click();
+    await expect(editor).toBeHidden();
+    await button(screen, "Write").click();
+    await browser.reload();
+    await button(screen, "Continue editing").click();
+    await expect(editor).toHaveValue("# Chores\n\nAll done on Friday.\n");
+
+    await browser.setNetwork("offline");
+    await button(screen, "Save").click();
+    await expect(button(screen, "Saving…")).toBeVisible();
+    await browser.setNetwork("online");
+    await expect(editor).toBeHidden({ timeout: 60_000 });
+    await expect(screen.getByText("All done on Friday.")).toBeVisible();
+    await expect(button(screen, "Edit")).toBeVisible();
+    await browser.goto(`${fleet.url}/library/${item}/versions/3`);
+    await expect(screen.getByText("Swept the shed.")).toBeVisible();
+
+    await browser.goto(`${fleet.url}/library/${item}`);
+    await browser.evaluate(
+      `void (Storage.prototype.setItem = () => { throw new DOMException("Full", "QuotaExceededError") })`,
+    );
+    await button(screen, "Edit").click();
+    await editor.fill("Not kept by this browser.");
+    await button(screen, "Close editor").click();
+    await button(screen, "Keep editing").click();
+    await expect(editor).toHaveValue("Not kept by this browser.");
+  },
+);
+
+testOwner(
+  "[deterministic] an open text file keeps the reader's line when lines change around it",
+  async ({ fleet, browser, screen }) => {
+    const lines = Array.from({ length: 200 }, (_, index) =>
+      index === 99
+        ? `Reading 100 ${"is a long paragraph that wraps ".repeat(60)}`
+        : `Reading ${index + 1}`,
+    );
+
+    const file = "readings.txt";
+    await addItem({ fleet, browser, screen }, "Pump readings", { [file]: lines.join("\n") });
+    const item = await itemIdFromAddress(browser);
+    await expect(screen.getByText("Reading 100", { exact: false }).first()).toBeVisible();
+
+    const placeOfLine = () =>
+      browser.evaluate<number>(`(() => {
+        const walker = document.createTreeWalker(document.querySelector("[data-text-revision]"), NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const place = walker.currentNode.data.indexOf("Reading 100 ");
+          if (place !== -1) {
+            const range = document.createRange();
+            range.setStart(walker.currentNode, place);
+            range.setEnd(walker.currentNode, place + 1);
+            return Math.round(range.getBoundingClientRect().top);
+          }
+        }
+      })()`);
+
+    await browser.evaluate(
+      `document.querySelector("[data-text-revision]").closest("[data-link-scroller]").scrollTop = 2200`,
+    );
+    const before = await placeOfLine();
+
+    const text = [
+      ...Array.from({ length: 30 }, () => "Before the first reading"),
+      ...lines.slice(0, 100),
+      ...lines.slice(130),
+      "After the last reading",
+    ].join("\n");
+
+    await saveVersion(browser, item, { file, text, after: 1 });
+    await expect(screen.getByRole("button", { name: /^Updated by you/ })).toBeVisible();
+    await expect(
+      screen.getByText("After the last reading", { exact: false }).first(),
+    ).toBeVisible();
+    assert(Math.abs((await placeOfLine()) - before) <= 2);
+  },
+);
+
 async function startOtherSite() {
   const requests: string[] = [];
 
@@ -567,5 +825,29 @@ testOwner(
     } finally {
       otherSite.close();
     }
+  },
+);
+
+testOwner(
+  "[deterministic] choosing versions to compare keeps your place in the page",
+  async ({ fleet, browser, screen }) => {
+    const file = "guide.md";
+    await addItem({ fleet, browser, screen }, "Priming notes", { [file]: "Use clean water.\n" });
+    const item = await itemIdFromAddress(browser);
+    await saveVersion(browser, item, { file, text: "Use cold water.\n", after: 1 });
+    await saveVersion(browser, item, { file, text: "Use cold tank water.\n", after: 2 });
+
+    await browser.goto(`${fleet.url}/library/${item}`);
+    await link(screen, "Compare versions").click();
+    await expect(screen.getByRole("heading", { name: "Compare versions" })).toBeFocused();
+    await expect(screen.getByText("tank", { exact: true })).toBeVisible();
+
+    const from = screen.getByRole("combobox", { name: "From" });
+    await from.focus();
+    await from.selectOption({ value: "1" });
+
+    await expect(screen.getByText("clean", { exact: true })).toBeVisible();
+    await expect(from).toBeFocused();
+    assert.match(await browser.url(), /\/compare\?from=1&to=3$/u);
   },
 );

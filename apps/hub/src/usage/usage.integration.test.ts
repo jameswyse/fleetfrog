@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import { Array, Effect, Logger, Record } from "effect";
+import { Array, Effect, Layer, Logger, Record } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { BranchKey } from "@fleetfrog/protocol/domain/branchKey";
 import { NativeSessionId, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
 import recorded from "@fleetfrog/protocol/domain/history.recorded.json" with { type: "json" };
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -12,12 +13,14 @@ import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
+import { execute } from "../client/testInstallation.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 import { hubSessionId } from "../history/recordingId.ts";
 import {
   claudeResponse as response,
   common,
   correction,
+  folder,
   header,
   line,
   orchard,
@@ -30,6 +33,7 @@ import {
   withEarlierClaudeUsage,
 } from "../history/testHistory.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
+import { PriceStore } from "../settings/priceStore.ts";
 import { readUsage } from "./readUsage.ts";
 import { sessionTotals } from "./sessionTotals.ts";
 
@@ -498,6 +502,88 @@ test(
   ),
 );
 
+test(
+  "a price an admin sets covers every speed, prompt size and dated name, beats FleetFrog's, and can be removed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { update } = yield* PriceStore;
+      const owner = UserId.make(randomUUID());
+      const session = SessionId.make(randomUUID());
+
+      yield* sql`insert into users(id,email,display_name,role,created_at)
+        values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00.000Z')`;
+      yield* sql`insert into history_sessions(owner,session,machine,events,target,chain,counted_chain)
+        values (${owner},${session},${randomUUID()},1,1,'one','one')`;
+
+      const million = 1_000_000;
+
+      const spend = (model: string, speed: string | null, promptOver: number, start: string) =>
+        sql`insert into history_usage
+          (owner,session,start,model,speed,prompt_over,input,cache_read,cache_write,cache_write_hour,output)
+          values (${owner},${session},${start},${model},${speed},${promptOver},
+            ${million},${million},${million},${million / 2},${million})`;
+
+      yield* spend("orchard-large", null, 0, "2026-06-03T10:00:00Z");
+      yield* spend("orchard-large-20260101-20260202", "fast", 272_000, "2026-06-04T10:00:00Z");
+      yield* spend("claude-haiku-4-5", null, 0, "2026-06-05T10:00:00Z");
+      yield* spend("gemini-3.1-pro", null, 200_000, "2026-06-06T10:00:00Z");
+      yield* spend("kimi-code/k3", null, 0, "2026-06-07T10:00:00Z");
+
+      const modelCosts = readUsage({ owner, projects: "all" }, { ...usageRead, by: "model" }).pipe(
+        Effect.map(
+          ({ groups }) => new Map(groups.map(({ id, cost, unpriced }) => [id, [cost, unpriced]])),
+        ),
+      );
+
+      const listed = 1 + 0.1 + (1.25 + 2) / 2 + 5;
+
+      const unset = new Map([
+        ["orchard-large", [null, 4 * million]],
+        ["orchard-large-20260101-20260202", [null, 4 * million]],
+        ["claude-haiku-4-5", [listed, 0]],
+        ["gemini-3.1-pro", [4 + 0.4 + (4 + 8) / 2 + 18, 0]],
+        ["kimi-code/k3", [3 + 0.3 + (3 + 6) / 2 + 15, 0]],
+      ]);
+
+      assert.deepEqual(yield* modelCosts, unset);
+
+      const blank = { cacheRead: null, cacheWrite: null };
+      yield* update({
+        model: "orchard-large-20260101-20260202",
+        price: { input: 2, output: 7, ...blank },
+      });
+      yield* update({
+        model: "claude-haiku-4-5",
+        price: { input: 0, output: 3, cacheRead: 0.5, cacheWrite: 4 },
+      });
+      yield* Effect.forEach(["gemini-3.1-pro", "kimi-code/k3"], (model) =>
+        update({ model, price: { input: 1, output: 2, ...blank } }),
+      );
+
+      assert.deepEqual(
+        yield* modelCosts,
+        new Map([
+          ["orchard-large", [13, 0]],
+          ["orchard-large-20260101-20260202", [13, 0]],
+          ["claude-haiku-4-5", [7.5, 0]],
+          ["gemini-3.1-pro", [5, 0]],
+          ["kimi-code/k3", [5, 0]],
+        ]),
+      );
+
+      const { cost } = yield* sessionTotals({ owner, projects: "all" }, [session]);
+      assert.deepEqual(cost, { known: 43.5, complete: true });
+
+      yield* Effect.forEach(
+        ["orchard-large", "claude-haiku-4-5", "gemini-3.1-pro", "kimi-code/k3"],
+        (model) => update({ model, price: null }),
+      );
+      assert.deepEqual(yield* modelCosts, unset);
+    }).pipe(Effect.provide(PriceStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
+  ),
+);
+
 const spentSessions = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const owner = UserId.make(randomUUID());
@@ -567,7 +653,7 @@ test(
 );
 
 test(
-  "a top session includes the usage of its subagents, unless the reader can't see it",
+  "a top session includes the usage of its subagents and says how much it was, unless the reader can't see it",
   liveEffect(() =>
     Effect.gen(function* () {
       const { spend, top } = yield* spentSessions;
@@ -583,9 +669,13 @@ test(
       const everyone = yield* top();
       const limited = yield* top([project]);
 
-      assert.match(everyone.tokens, [{ session: hidden, tokens: 3211 }]);
+      assert.match(everyone.tokens, [
+        { session: hidden, tokens: 3211, subagents: { sessions: 3, tokens: 3210, cost: null } },
+      ]);
       assert.equal(everyone.tokens.length, 1);
-      assert.match(limited.tokens, [{ session: main, project, tokens: 3210 }]);
+      assert.match(limited.tokens, [
+        { session: main, project, tokens: 3210, subagents: { sessions: 2, tokens: 3200 } },
+      ]);
       assert.equal(limited.tokens.length, 1);
     }).pipe(Effect.provide(TestDatabase)),
   ),
@@ -612,8 +702,11 @@ test(
         ["all", 71],
         [[project], 31],
       ] as const) {
-        const ranked = (yield* top(projects)).cost.find(({ session }) => session === main);
-        assert.deepEqual(ranked?.wholeCost, { known, complete: true });
+        const { subagents = [] } = yield* top(projects);
+        assert.match(subagents, [
+          { session: main, wholeCost: { known, complete: true }, subagents: { cost: known - 20 } },
+        ]);
+        assert.equal(subagents.length, 1);
       }
 
       const unpriced = yield* spend("heron", 100, { project, parent: main });
@@ -690,6 +783,213 @@ test(
   ),
 );
 
+const settings = (at: string, branch: string) =>
+  ({ kind: "settings", key: at, at, branch }) as const;
+
+test(
+  "each response counts towards the branch recorded when it ran, which can arrive after it was counted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, position, reader } = hub;
+
+      const saved = yield* history.append(machineId, {
+        ...hub.claude,
+        position,
+        target: 5,
+        pieces: [
+          header,
+          response("one", "2026-06-03T10:00:00Z", 1),
+          response("two", "2026-06-03T10:01:00Z", 2),
+          response("three", "2026-06-03T10:02:00Z", 4),
+          response("four", "2026-06-03T10:03:00Z", 8),
+        ],
+      });
+
+      assert(saved._tag === "Position");
+
+      const outputs = Effect.fnUntraced(function* (filters: UsageFilters = {}) {
+        yield* hub.usageCounter.countStale;
+        const report = yield* reader.client("Usage", { ...usageRead, by: "branch", ...filters });
+
+        return Object.fromEntries(report.groups.map(({ id, output }) => [String(id), output]));
+      });
+
+      assert.deepEqual(yield* outputs(), { null: 15 });
+
+      yield* history.activity(machineId, {
+        ...hub.claude,
+        transcript: saved.position,
+        rows: [
+          settings("2026-06-03T10:00:00.000Z", "main"),
+          settings("2026-06-03T10:01:00.000Z", "feat/gates"),
+          settings("2026-06-03T10:03:00.000Z", "HEAD"),
+        ],
+      });
+
+      const gates = BranchKey.make(`${orchard}:feat/gates`);
+      assert.deepEqual(yield* outputs(), { [`${orchard}:main`]: 1, [gates]: 6, null: 8 });
+      assert.deepEqual(yield* outputs({ branch: gates }), { [gates]: 6 });
+      assert.deepEqual(yield* outputs({ branch: null }), { null: 8 });
+
+      const again = yield* history.append(machineId, {
+        ...hub.claude,
+        position,
+        target: 5,
+        pieces: [
+          header,
+          ...["five", "six", "seven", "eight"].map((message) =>
+            response(message, "2026-06-03T10:02:00Z", 4),
+          ),
+        ],
+      });
+
+      assert(again._tag === "Position");
+      assert.deepEqual(yield* outputs(), { null: 16 });
+
+      yield* history.activity(machineId, {
+        ...hub.claude,
+        transcript: again.position,
+        rows: [],
+      });
+      assert.deepEqual(yield* outputs(), { null: 16 });
+    }),
+  ),
+);
+
+const codexTurn = (command: string, minute: number) => {
+  const at = `2026-06-03T10:0${minute}:00Z`;
+  const last = { input: 0, cached: 0, output: 1, reasoning: 0 };
+
+  return [
+    line({
+      ...common,
+      at,
+      kind: "call",
+      call: `call-${minute}`,
+      name: "exec_command",
+      body: JSON.stringify({ cmd: command }),
+    }),
+    line({
+      ...common,
+      at,
+      kind: "usage",
+      model: "swift",
+      request: null,
+      last,
+      total: { ...last, output: minute + 1 },
+    }),
+  ];
+};
+
+for (const { command, moves } of [
+  { command: "git switch -c feat/gates", moves: true },
+  { command: "rg 'git switch' docs", moves: false },
+]) {
+  test(
+    `Codex usage after "${command}" ${moves ? "has an unknown branch" : "stays on the session's first branch"}`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const hub = yield* setup;
+        const { history, machineId, position, reader } = hub;
+        const pieces = [header, ...codexTurn("ls", 0), ...codexTurn(command, 1)];
+
+        const saved = yield* history.append(machineId, {
+          ...hub.key,
+          position,
+          target: pieces.length,
+          pieces,
+        });
+
+        assert(saved._tag === "Position");
+        yield* history.activity(machineId, {
+          ...hub.key,
+          transcript: saved.position,
+          rows: [settings("2026-06-03T10:00:00.000Z", "main")],
+        });
+        yield* hub.usageCounter.countStale;
+        const { groups } = yield* reader.client("Usage", { ...usageRead, by: "branch" });
+
+        assert.deepEqual(
+          Object.fromEntries(groups.map(({ id, output }) => [id, output])),
+          moves ? { [`${orchard}:main`]: 1, null: 1 } : { [`${orchard}:main`]: 2 },
+        );
+      }),
+    ),
+  );
+}
+
+test(
+  "a branch names its newest known pull request, unless the reader can't see the repository",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, position, reader, owner, rpc } = hub;
+      const folderOnly = ProjectId.make(randomUUID());
+      yield* hub.create(folderOnly, hub.editor.client, "remote:example.test/meadow");
+      yield* execute(hub.editor.client, {
+        _tag: "AddReference",
+        projectId: folderOnly,
+        commandId: randomUUID(),
+        linkId: randomUUID(),
+        target: { _tag: "Folder", machineId, path: folder },
+        label: "Folder",
+        purpose: "Work",
+      });
+      const url = (number: number) => `https://example.test/orchard/pull/${number}`;
+
+      yield* hub.scan("orchard", "Repositories", {
+        defaultBranch: "main",
+        remoteSha: "a",
+        trackingSha: null,
+        pullRequests: [
+          { number: 9, title: "Gates", url: url(9), branch: "fork:feat/gates", draft: false },
+        ],
+        mergedPullRequests: [3, 7].map((number) => ({
+          number,
+          url: url(number),
+          branch: "feat/gates",
+          sha: "b",
+        })),
+        checkedAt: hub.now,
+      });
+
+      const saved = yield* history.append(machineId, {
+        ...hub.claude,
+        position,
+        target: 2,
+        pieces: [header, response("one", "2026-06-03T10:00:00Z", 1)],
+      });
+
+      assert(saved._tag === "Position");
+      yield* history.activity(machineId, {
+        ...hub.claude,
+        transcript: saved.position,
+        rows: [settings("2026-06-03T10:00:00.000Z", "feat/gates")],
+      });
+      yield* hub.usageCounter.countStale;
+
+      const pullRequests = reader
+        .client("Usage", { ...usageRead, by: "branch" })
+        .pipe(Effect.map(({ groups }) => groups.map(({ pullRequest }) => pullRequest)));
+
+      assert.deepEqual(yield* pullRequests, [{ number: 7, url: url(7) }]);
+
+      const limited = yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 2,
+        projects: [folderOnly],
+        historyRead: true,
+        label: "Planner",
+      });
+
+      assert.equal(limited.outcome, "Success");
+      assert.deepEqual(yield* pullRequests, [undefined]);
+    }),
+  ),
+);
+
 test(
   "every breakdown adds up to the same total, to the cent, with work in and out of projects and repositories",
   liveEffect(() =>
@@ -702,26 +1002,42 @@ test(
         place: Partial<typeof HistoryOrigin.Encoded>,
         pieces: readonly string[],
         tool: HistoryTool = "claude-code",
-      ) =>
-        history.append(machineId, {
-          ...hub.key,
-          tool,
-          session: NativeSessionId.make(randomUUID()),
-          position,
-          target: pieces.length + 1,
-          pieces: [header, ...pieces],
-          origin: { ...origin, ...place },
-        });
+      ) => {
+        const recording = { ...hub.key, tool, session: NativeSessionId.make(randomUUID()) };
+
+        return history
+          .append(machineId, {
+            ...recording,
+            position,
+            target: pieces.length + 1,
+            pieces: [header, ...pieces],
+            origin: { ...origin, ...place },
+          })
+          .pipe(Effect.map((reply) => ({ recording, reply })));
+      };
 
       const third = { uncached: 1111, cached: 3333, cacheWrite: 777, output: 333 };
       const shared = priced("shared", "claude-opus-5-6", third);
 
       yield* save({}, [shared, priced("one", "claude-haiku-5-5", third)]);
-      yield* save({}, [shared, priced("two", "claude-sonnet-5-6", third)]);
+      const onBranch = yield* save({}, [shared, priced("two", "claude-sonnet-5-6", third)]);
+      assert(onBranch.reply._tag === "Position");
+      yield* history.activity(machineId, {
+        ...onBranch.recording,
+        transcript: onBranch.reply.position,
+        rows: [settings("2026-06-03T09:00:00.000Z", "feat/gates")],
+      });
       yield* save({ repository: { _tag: "Remote", host: "example.test", path: "meadow" } }, [
         priced("three", "claude-opus-5-6", third),
         priced("four", "heron", third),
+        priced("five", "swift", third),
       ]);
+      yield* PriceStore.use(({ update }) =>
+        update({
+          model: "swift",
+          price: { input: 3700, output: 19_000, cacheRead: null, cacheWrite: null },
+        }),
+      ).pipe(Effect.provide(PriceStore.layer.pipe(Layer.provide(hub.database))));
       const codexCounts = { input: 4444, cached: 3333, output: 333, reasoning: 0 };
       yield* save(
         { folder: "/elsewhere", repository: null },
@@ -767,6 +1083,9 @@ test(
           );
         }
       }
+
+      const byModel = reports[UsageGrouping.literals.indexOf("model")]?.groups;
+      assert.equal(byModel?.find(({ id }) => id === "swift")?.cost, 25.6447);
 
       const byRepository = { by: "repository" } as const;
 
@@ -1181,6 +1500,118 @@ test(
         Object.fromEntries(groups.map(({ id, unpriced, cost }) => [id, [unpriced, cents(cost)]])),
         { "claude-opus-5-5": [0, 0.02084], "local/coder": [1239, null] },
       );
+    }),
+  ),
+);
+
+test(
+  "a Kimi Code session and its fork cost Kimi's list prices once, with cache writes at the input price",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const reports = recorded["kimi-code"]
+        .filter(({ kind }) => kind === "usage")
+        .map((report) => line({ ...report, at: report.at.replace("2026-12-18", "2026-06-03") }));
+
+      for (const session of [randomUUID(), randomUUID()]) {
+        yield* hub.history.append(hub.machineId, {
+          ...hub.key,
+          tool: "kimi-code",
+          session: NativeSessionId.make(session),
+          position: hub.position,
+          target: reports.length + 1,
+          pieces: [header, ...reports],
+        });
+      }
+
+      yield* hub.usageCounter.countStale;
+      const { groups, total } = yield* hub.reader.client("Usage", { ...usageRead, by: "model" });
+
+      assert.match(total, { input: 4_992, cacheRead: 14_650, cacheWrite: 300, output: 361 });
+      assert.deepEqual(Object.fromEntries(groups.map(({ id, cost }) => [id, cents(cost)])), {
+        "kimi-code/k3": 0.024096,
+        "kimi-code/k3.2-flash": 0.000157,
+      });
+    }),
+  ),
+);
+
+test(
+  "ZCode counts the original and fork once, including background work and reasoning within output",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const pieces = recorded.zcode.map((event) => line(event));
+
+      for (const session of [randomUUID(), randomUUID()]) {
+        yield* hub.history.append(hub.machineId, {
+          ...hub.key,
+          tool: "zcode",
+          session: NativeSessionId.make(session),
+          position: hub.position,
+          target: pieces.length,
+          pieces,
+        });
+      }
+
+      yield* hub.usageCounter.countStale;
+      const { groups, total } = yield* hub.reader.client("Usage", { ...usageRead, by: "model" });
+
+      assert.match(total, { input: 1200, cacheRead: 700, cacheWrite: 100, output: 200 });
+      assert.deepEqual(
+        groups.map(({ id, cost }) => [id, cents(cost)]),
+        [["zai/glm-5.3", 0.002882]],
+      );
+    }),
+  ),
+);
+
+test(
+  "Antigravity's Gemini replies cost Google's list prices, and Gemini 3.1 Pro costs more past 200,000 tokens",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const report = (model: string, message: string, uncached: number) =>
+        line({
+          kind: "usage",
+          at: "2026-06-03T09:00:00.000Z",
+          model,
+          turn: null,
+          request: null,
+          last: null,
+          total: null,
+          response: {
+            message,
+            uncached,
+            cached: 100_000,
+            cacheWrite: 0,
+            output: 1_000,
+            reasoning: 0,
+          },
+        });
+
+      const reports = [
+        report("gemini-3.8-flash", "flash", 200_000),
+        report("gemini-3.1-pro", "short", 100_000),
+        report("gemini-3.1-pro", "long", 100_001),
+      ];
+
+      yield* hub.history.append(hub.machineId, {
+        ...hub.key,
+        tool: "antigravity",
+        position: hub.position,
+        target: reports.length + 1,
+        pieces: [header, ...reports],
+      });
+      yield* hub.usageCounter.countStale;
+      const { groups } = yield* hub.reader.client("Usage", { ...usageRead, by: "model" });
+
+      assert.deepEqual(Object.fromEntries(groups.map(({ id, cost }) => [id, cents(cost)])), {
+        "gemini-3.1-pro": 0.690004,
+        "gemini-3.8-flash": 0.3225,
+      });
     }),
   ),
 );

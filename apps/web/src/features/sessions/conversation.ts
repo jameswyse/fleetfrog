@@ -1,6 +1,8 @@
 import { Html } from "effect/ui/html";
 import { ChevronRight } from "lucide";
 
+import { AppRoute } from "#/app/routes.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -13,13 +15,15 @@ import { EventText, type EventProps } from "./EventText.ts";
 import { FormattedReply } from "./FormattedReply.ts";
 import { startedLinks } from "./outline/startedLinks.ts";
 import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
+import { senderName } from "./promptSender.ts";
 import { disclosureRow, SessionSteps } from "./SessionSteps.ts";
-import { instant } from "./sessionsView.ts";
+import { instant, sessionTitle } from "./sessionsView.ts";
 import { ordinalOf } from "./sessionTurns.ts";
 
 import type { View } from "effect/ui";
 
 import type { SessionOrigin } from "#/app/routes.ts";
+import type { HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
 
 import type { ListedPrompt } from "./outline/promptDays.ts";
 import type { Message, Turn } from "./sessionTurns.ts";
@@ -66,12 +70,24 @@ function messageText<M>(h: Html.H<M>, message: Message, event: EventProps) {
       });
 }
 
+function copyButton<M>(
+  h: Html.H<M>,
+  { message, label, event }: { message: Message; label: string; event: EventProps },
+) {
+  const { ordinal, text, length } = message;
+  const { owner, session } = event;
+
+  return CopyMessage(h, {
+    key: String(ordinal),
+    props: { label, owner, session, ordinal, text, length },
+  });
+}
+
 function messageHeading<M>(
   h: Html.H<M>,
-  { message, name, event }: { message: Message; name: View.Content<M>; event: EventProps },
+  { message, name, event }: { message: Message; name: View.Children<M, never>; event: EventProps },
 ) {
-  const { ordinal, text, length, at, kind } = message;
-  const { owner, session } = event;
+  const { at, kind } = message;
 
   return h.div
     .key("heading")
@@ -81,20 +97,12 @@ function messageHeading<M>(
     )
     .children(
       name,
-      h.span.class("tabular-nums").children(timeOf(h, at)),
-      h.span.class("-me-1.5 ms-auto").children(
-        CopyMessage(h, {
-          key: String(ordinal),
-          props: {
-            label: kind === "user" ? "Copy prompt" : "Copy reply",
-            owner,
-            session,
-            ordinal,
-            text,
-            length,
-          },
-        }),
-      ),
+      h.span.class("whitespace-nowrap tabular-nums").children(timeOf(h, at)),
+      h.span
+        .class("-me-1.5 ms-auto")
+        .children(
+          copyButton(h, { message, label: kind === "user" ? "Copy prompt" : "Copy reply", event }),
+        ),
     );
 }
 
@@ -113,12 +121,16 @@ export function conversationTurn<M>(
   { start, prompt, blocks }: Turn,
   event: EventProps,
   options: {
-    readonly agent: string;
+    readonly tool: HistoryTool;
+    readonly starter: typeof SessionId.Type | null;
     readonly sent: ListedPrompt | undefined;
     readonly within: SessionOrigin;
   },
 ) {
-  const { agent, sent, within } = options;
+  const { tool, starter, sent, within } = options;
+  const agent = agentNames[tool];
+  const from = sent?.sender?.kind === "agent" ? sent.sender.session : null;
+  const sender = from?.session === starter ? null : from;
   const started = sent?.started ?? [];
   const answer = blocks.at(-1);
 
@@ -130,7 +142,24 @@ export function conversationTurn<M>(
         anchor(h, prompt.ordinal).children(
           messageHeading(h, {
             message: prompt,
-            name: h.h2.class(speaker).children(sent?.fromAgent ? "From an agent" : "You"),
+            name: [
+              h.h2
+                .key("name")
+                .class(sender === null ? speaker : `shrink-0 ${speaker}`)
+                .children(sent === undefined ? "You" : senderName(sent, tool)),
+              sender !== null &&
+                h.a
+                  .key("sender")
+                  .attrs({
+                    href: AppRoute.Session.href({
+                      params: { session: sender.session },
+                      search: within,
+                    }),
+                    dir: "auto",
+                  })
+                  .class("min-w-0 truncate py-1 text-accent-text hover:underline")
+                  .children(sessionTitle(sender)),
+            ],
             event,
           }),
           h.div
@@ -180,11 +209,23 @@ export function conversationTurn<M>(
         const { message } = item;
 
         return anchor(h, ordinal)
-          .class("text-[0.9375rem] leading-relaxed")
+          .class("group/note flow-root text-[0.9375rem] leading-relaxed")
           .children(
             item === answer
-              ? messageHeading(h, { message, name: h.h3.class(speaker).children(agent), event })
-              : h.h3.key("heading").class("sr-only").children(agent),
+              ? messageHeading(h, {
+                  message,
+                  name: [h.h3.key("name").class(speaker).children(agent)],
+                  event,
+                })
+              : [
+                  h.h3.key("heading").class("sr-only").children(agent),
+                  h.div
+                    .key("copy")
+                    .class(
+                      "float-end -my-0.5 ms-2 -me-1.5 not-any-pointer-coarse:opacity-0 not-any-pointer-coarse:group-hover/note:opacity-100 not-any-pointer-coarse:focus-within:opacity-100",
+                    )
+                    .children(copyButton(h, { message, label: "Copy note", event })),
+                ],
             h.div.key("text").children(messageText(h, message, event)),
           );
       }),

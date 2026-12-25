@@ -20,8 +20,12 @@ const decodeFailure = Schema.decodeUnknownSync(
 const run = Effect.fnUntraced(function* (
   args: readonly string[],
   env: Record<string, string> = {},
+  cwd?: string,
 ) {
-  const child = yield* ChildProcess.make(process.execPath, [cliPath, ...args], { env });
+  const child = yield* ChildProcess.make(process.execPath, [path.resolve(cliPath), ...args], {
+    env,
+    cwd,
+  });
 
   const [output, errors, exitCode] = yield* Effect.all(
     [
@@ -53,6 +57,61 @@ test(
 
       assert.contains(results[1]?.errors ?? "", "session: Required");
       assert.contains(results[2]?.errors ?? "", "Did you mean --session?");
+      assert.notContains(results[2]?.errors ?? "", "--sesion");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a flag that belongs to another command is named, and one that no command has isn't",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const [elsewhere, nowhere] = yield* Effect.all(
+        [run(["read", "--item", "private"]), run(["read", "--files", "private"])],
+        { concurrency: 2 },
+      );
+
+      assert.contains(decodeFailure(elsewhere.errors).message, "This command doesn't have --item.");
+      assert.notContains(elsewhere.errors, "private");
+      assert.notContains(nowhere.errors, "--files");
+      assert.notContains(nowhere.errors, "private");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a malformed ID is refused without printing it, even by a command that prints its IDs for a retry",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { output, errors } = yield* run([
+        "create",
+        "--name=Orchard",
+        "--project=private-project",
+        "--command-id=private-command",
+      ]);
+
+      assert.equal(output, "");
+      assert.contains(decodeFailure(errors).message, "project: Expected a UUID");
+      assert.notContains(errors, "private");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a file named like an earlier flag is saved under its own name",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const folder = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(path.join(folder, "--project-id"), "Pears.");
+
+      const { errors } = yield* run(
+        ["library-save", "--title", "Orchard", "--", "--project-id"],
+        {},
+        folder,
+      );
+
+      assert.contains(errors, '"reason":"Configuration"');
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -87,7 +146,10 @@ test(
     Effect.gen(function* () {
       const { output } = yield* run(["history-usage", "--help"]);
       const option = output.split("\n").find((line) => line.includes("--by"));
-      assert.contains(option ?? "", "Use agent, model, project, repository, machine or day.");
+      assert.contains(
+        option ?? "",
+        "Use agent, model, project, repository, branch, machine or day.",
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -155,8 +217,10 @@ test(
           ["history-search", "--text", "pond", "--project", unknown],
           ["history-sessions", "--project", unknown],
           ["history-usage", "--project", unknown],
+          ["read", "--project", unknown],
+          ["problems", "--project", unknown],
           ["read", "--project-id", unknown],
-          ["problems", "--project-id", unknown],
+          ["library-search", `--project-id=${unknown}`],
         ],
         (args) => run(args, env),
         { concurrency: 4 },

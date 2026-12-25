@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -6,15 +6,15 @@ import { Html } from "effect/ui/html";
 import { LoginPage } from "#/features/account/LoginPage.ts";
 import { SetUpPage } from "#/features/account/SetUpPage.ts";
 import { ClientSignInPage } from "#/features/clientSignIn/ClientSignInPage.ts";
-import { AppShell, Reload } from "#/features/shell/AppShell.ts";
+import { AppShell } from "#/features/shell/AppShell.ts";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
 import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
-import { isEditing } from "#/ui/isEditing.ts";
-import { pageLoadingMark, settingsLoadingMark } from "#/ui/Loading.ts";
 
+import { firstLoading } from "./PageFallback.ts";
 import { redirectFor } from "./redirectFor.ts";
-import { AppRoute, besideSettingsMenu, titles } from "./routes.ts";
+import { Reload, ReloadUnlessEditing } from "./reload.ts";
+import { AppRoute, titles } from "./routes.ts";
 
 class ReplaceLocation extends Command.Service<ReplaceLocation>()("web/ReplaceLocation", {
   args: { href: Schema.String },
@@ -27,18 +27,6 @@ class ReplaceLocation extends Command.Service<ReplaceLocation>()("web/ReplaceLoc
           router.navigate(href, { replace: true }).pipe(Effect.asVoid),
     ),
   );
-}
-
-const ReloadUnlessEditing = Command.make("web/ReloadUnlessEditing", { args: {} }, () =>
-  Effect.sync(() => {
-    if (!isEditing(document)) {
-      window.location.reload();
-    }
-  }),
-);
-
-function firstLoading<M>(h: Html.H<M>, route: AppRoute) {
-  return besideSettingsMenu(route) ? settingsLoadingMark(h) : pageLoadingMark(h);
 }
 
 const Redirect = Html.component({
@@ -147,10 +135,14 @@ export const App = Html.component({
         );
     }
 
-    const href = redirectFor(route, state._tag === "SignedIn" ? state.user.role : state._tag, hash);
+    const redirect = redirectFor(
+      route,
+      state._tag === "SignedIn" ? state.user.role : state._tag,
+      hash,
+    );
 
-    if (href !== null) {
-      return Redirect(h, { key: href, props: { href, route } });
+    if (Predicate.isString(redirect)) {
+      return Redirect(h, { key: redirect, props: { href: redirect, route } });
     }
 
     if (state._tag === "NotSetUp" || (state._tag === "SignedOut" && route._tag === "SetUp")) {
@@ -171,7 +163,11 @@ export const App = Html.component({
 
     return AppShell(h, {
       key: viewer(state) ?? "open",
-      props: { route, account: state._tag === "SignedIn" ? state.user : state._tag },
+      props: {
+        route: redirect?.fallback ?? route,
+        denied: redirect?._tag === "Denied",
+        account: state._tag === "SignedIn" ? state.user : state._tag,
+      },
     });
   },
 });

@@ -80,6 +80,7 @@ pub struct State {
     pub held: Vec<String>,
     pub batches: Vec<Value>,
     pub requests: Vec<String>,
+    pub target_version: Option<&'static str>,
     pub reports: Vec<Value>,
     pub unanswered_report: Option<String>,
     pub limits: Option<Value>,
@@ -96,6 +97,7 @@ pub struct State {
     pub bytes_received: usize,
     pub configuration: Value,
     pub t3_reports: Vec<Value>,
+    pub usage_reports: Vec<Value>,
     pub t3_threads: VecDeque<&'static str>,
 }
 
@@ -261,6 +263,7 @@ impl State {
         let payload = &request["payload"];
         self.requests.push(tag.to_string());
         match tag {
+            "TargetVersion" => Answer::Reply(json!({"version": self.target_version})),
             "HistoryPositions" => self.positions(payload),
             "HistoryBatch" => self.append(payload),
             "HistoryActivity" => self.save_activity(payload),
@@ -293,6 +296,10 @@ impl State {
                     Some(thread) => json!({"_tag": "Read", "thread": thread}),
                     None => json!({"_tag": "Wait", "seconds": 600}),
                 })
+            }
+            "ReportUsage" => {
+                self.usage_reports.push(payload.clone());
+                Answer::Reply(Value::Null)
             }
             _ => Answer::Reply(Value::Null),
         }
@@ -441,6 +448,13 @@ impl World {
         self.agent = Some(command.spawn().unwrap());
     }
 
+    pub async fn with_a_dashboard_open() -> Self {
+        let world = World::new().await;
+
+        world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
+        world
+    }
+
     pub async fn stop(&mut self) {
         let mut agent = self.agent.take().unwrap();
         agent.kill().await.unwrap();
@@ -498,6 +512,7 @@ impl World {
 
     pub fn git_never_answers_in_documents(&self) {
         let script = r#"#!/bin/sh
+[ "$1" = -C ] && cd "$2"
 case "$(pwd)" in */Documents/*) exec sleep 40 ;; esac
 PATH="${PATH#*:}" exec git "$@"
 "#;
@@ -579,6 +594,7 @@ async fn serve(
         let reply = match request["_tag"].as_str().unwrap() {
             "Ping" => json!({"_tag":"Pong"}),
             "Request" if request["tag"] == "Connect" => {
+                state.lock().unwrap().requests.push("Connect".into());
                 commands = Some(request["id"].clone());
                 sending.mark_changed();
                 continue;

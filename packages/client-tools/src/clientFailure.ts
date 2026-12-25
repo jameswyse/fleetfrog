@@ -10,6 +10,7 @@ import {
   LibraryChecksumNeeded,
   LibraryFileMissing,
   LibraryFileTooLarge,
+  LibraryFolderNeedsProject,
   LibraryFull,
   LibraryItemArchived,
   LibraryItemMissing,
@@ -75,6 +76,11 @@ export class LocalFolderLinked extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("LocalFolderLinked", { path: Schema.String }) {}
 
+export class LocalGitFolderRefused extends Schema.TaggedError<
+  LocalGitFolderRefused,
+  { readonly brand: unique symbol }
+>()("LocalGitFolderRefused", { path: Schema.String }) {}
+
 export class SaveIdReused extends Schema.TaggedError<
   SaveIdReused,
   { readonly brand: unique symbol }
@@ -88,6 +94,7 @@ const LibraryRefusal = Schema.Union([
   LibraryChecksumNeeded,
   LibraryFileMissing,
   LibraryFileTooLarge,
+  LibraryFolderNeedsProject,
   LibraryFull,
   LibraryItemArchived,
   LibraryItemMissing,
@@ -126,6 +133,7 @@ export type ClientFailure =
   | LocalFileUnreadable
   | LocalFileUnwritable
   | LocalFolderLinked
+  | LocalGitFolderRefused
   | NothingToSave
   | SaveIdReused
   | Rejected
@@ -150,6 +158,8 @@ const messages = {
   LibraryFileTooLarge:
     "A file is over the maximum upload size. An admin can raise it in Settings › Library.",
   LibraryFileUnexpected: "That file wasn't listed when the save started. Start a new save.",
+  LibraryFolderNeedsProject:
+    "Folders belong to a project, and this item has none, so give a project too. Nothing was changed.",
   LibraryFull:
     "The hub doesn't have enough free space. Tell the owner, because nothing else can be saved until there is.",
   LibraryItemArchived:
@@ -167,6 +177,8 @@ const messages = {
   LocalFileUnwritable: "That file can't be written. Check the folder and its free space.",
   LocalFolderLinked:
     "That folder is a link, so files would land somewhere else. Nothing was downloaded. Choose another folder.",
+  LocalGitFolderRefused:
+    "Some of this item's files belong in a .git folder, so it can't be downloaded as a folder. Nothing was downloaded. Its files still open in the dashboard.",
   SaveIdReused:
     "This save ID already belongs to a save with different files or details. Use a new ID.",
   NothingToSave: "There are no files to save there. Hidden files and links are left out.",

@@ -9,7 +9,7 @@ import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { controlledHub, fleet, machine } from "../fleet/testFleet.ts";
+import { controlledHub, fleet, machine, tailscaleDevice } from "../fleet/testFleet.ts";
 import { HubStatus } from "./HubStatus.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -146,7 +146,7 @@ test(
 );
 
 test(
-  "every agent the hub can update starts updating from the notice, which then closes",
+  "a fleet update skips machines that failed on this version and includes them on later releases",
   testEffect(() =>
     Effect.gen(function* () {
       const { hub, sent } = yield* controlledHub;
@@ -159,12 +159,17 @@ test(
           update: { _tag: "Failed", version: "1.1.0", message: "No space left." },
         });
 
+        const earlier = named(4, "Cherry", {
+          ...outdated,
+          update: { _tag: "Failed", version: "1.0.1", message: "No space left." },
+        });
+
         const play = yield* status({
-          machines: [atlas, failed, named(3, "Asleep", { ...outdated, ...seenAtStart })],
+          machines: [atlas, failed, earlier, named(3, "Asleep", { ...outdated, ...seenAtStart })],
         });
 
         yield* play.click(button("Agent update failed, and 1 more"));
-        yield* play.expect(link(/^2 agents are out of date.*Atlas and Beacon/u)).toExist();
+        yield* play.expect(link(/^2 agents are out of date.*Atlas and Cherry/u)).toExist();
         yield* play.click(button("Update to 1.1.0"));
 
         const asked = [yield* Queue.take(sent), yield* Queue.take(sent)];
@@ -172,7 +177,7 @@ test(
         assert.deepEqual(
           new Set(asked.map(({ tag, payload }) => ({ tag, payload }))),
           new Set(
-            [atlas, failed].map(({ id }) => ({
+            [atlas, earlier].map(({ id }) => ({
               tag: "UpdateAgent" as const,
               payload: { machineId: id },
             })),
@@ -196,6 +201,31 @@ test(
 
       yield* play.click(button("GitHub token not accepted"));
       assert.equal(play.root.get(link(/token/)).attrs?.href, "/settings/github");
+    }).pipe(Effect.provide(connected)),
+  ),
+);
+
+const keyExpiring = (days: number): Partial<Machine> => ({
+  tailscale: { ...tailscaleDevice, keyExpiresAt: DateTime.add(start, { days }) },
+});
+
+test(
+  "a Tailscale key is reported from two weeks before it expires, and still once it has",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* status({
+        machines: [
+          named(1, "Atlas", keyExpiring(14)),
+          named(2, "Barn", keyExpiring(15)),
+          named(3, "Cellar", keyExpiring(-1)),
+          named(4, "Dairy"),
+        ],
+      });
+
+      yield* play.click(button("Tailscale key expired, and 1 more"));
+      assert.match(play.root.get(link(/Cellar/)).attrs?.href ?? "", /0003$/);
+      assert.match(play.root.get(link(/Atlas/)).attrs?.href ?? "", /0001$/);
+      yield* play.expect(link(/Barn|Dairy/)).toBeAbsent();
     }).pipe(Effect.provide(connected)),
   ),
 );

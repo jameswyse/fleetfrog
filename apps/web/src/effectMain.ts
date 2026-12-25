@@ -7,8 +7,12 @@ import { BrowserHost, BrowserRouter } from "effect/ui/html";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 
 import { App } from "./app/App.ts";
+import { registerServiceWorker } from "./app/registerServiceWorker.ts";
 import { AppRoute, routing } from "./app/routes.ts";
 import { FileUpload } from "./features/library/adding/FileUpload.ts";
+import { SaveText } from "./features/library/editing/SaveText.ts";
+import { TaskTicks } from "./features/library/editing/TaskTicks.ts";
+import { warnUnsavedTicks } from "./features/library/editing/warnUnsavedTicks.ts";
 import {
   CurrentPreferences,
   PreferencesService,
@@ -44,6 +48,11 @@ const dashboard = Layer.mergeAll(
   LiveRuns.layer,
   CurrentPreferences.layer,
   CurrentLayout.layer,
+  warnUnsavedTicks.pipe(
+    Layer.provideMerge(TaskTicks.layer),
+    Layer.provideMerge(SaveText.layer),
+    Layer.provide([FetchHttpClient.layer, FileUpload.layer, OwnerClient.layer]),
+  ),
 ).pipe(Layer.provideMerge(services));
 
 const root = document.getElementById("root");
@@ -71,6 +80,7 @@ BrowserHost.mount(
   root,
 ).pipe(
   Layer.provide([BrowserRouter.layer(routing), dashboard]),
+  Layer.merge(registerServiceWorker),
   Layer.launch,
   Effect.withTracerEnabled(false),
   Effect.runFork,

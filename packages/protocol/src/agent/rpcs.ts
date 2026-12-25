@@ -93,7 +93,9 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("Advertise", { payload: { capabilities: AgentCapabilities } }),
   Rpc.make("ReportAction", { payload: { runId: RunId, update: ActionUpdate } }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),
-  Rpc.make("ReportUsage", { payload: { usage: ReportedUsage } }),
+  Rpc.make("ReportUsage", {
+    payload: { usage: ReportedUsage, tailscaleNode: Schema.optionalKey(ReportedText) },
+  }),
   Rpc.make("ReportLiveUsage", { payload: { usage: LiveUsage } }),
   Rpc.make("ReportInspection", {
     payload: { requestId: Schema.String, result: InspectionResult },

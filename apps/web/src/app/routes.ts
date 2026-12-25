@@ -13,6 +13,7 @@ import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.
 import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clientSignIn";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { BranchKey } from "@fleetfrog/protocol/domain/branchKey";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
@@ -29,7 +30,7 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
-import { LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryFolder, LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
 import {
   ClosedAs,
   ProjectProblem,
@@ -89,6 +90,7 @@ const shownItem = {
 };
 
 const { item, version } = LibraryRead.Item.fields;
+const LibraryFolders = Schema.Array(Schema.NullOr(LibraryFolder));
 
 const failure = Schema.optionalKey(Schema.String);
 
@@ -140,6 +142,7 @@ export const AppRoute = Route.union({
       status: Schema.optionalKey(ClosedAs),
       problem: Schema.optionalKey(ProjectProblem.fields.problemId),
       type: Schema.optionalKey(LibraryType),
+      folders: Schema.optionalKey(Schema.fromJsonString(LibraryFolders)),
       machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(MachineId)))),
       agents: Schema.optionalKey(Schema.fromJsonString(Schema.Array(HistoryTool))),
       period: Schema.optionalKey(SessionPeriod),
@@ -177,6 +180,7 @@ export const AppRoute = Route.union({
   Library: Route.make("/library", {
     search: {
       type: Schema.optionalKey(LibraryType),
+      folders: Schema.optionalKey(Schema.fromJsonString(LibraryFolders)),
       projects: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(ProjectId)))),
       machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(MachineId)))),
       period: Schema.optionalKey(SessionPeriod),
@@ -194,6 +198,14 @@ export const AppRoute = Route.union({
     params: { item, version: Schema.requiredKey(version) },
     search: shownItem,
   }),
+  LibraryCompare: Route.make("/library/:item/compare", {
+    params: { item },
+    search: {
+      from: Schema.requiredKey(version),
+      to: Schema.requiredKey(version),
+      project: shownItem.project,
+    },
+  }),
   Usage: Route.make("/usage", {
     search: {
       by: Schema.optionalKey(UsageGrouping),
@@ -203,6 +215,7 @@ export const AppRoute = Route.union({
       to: Schema.optionalKey(UsageDay),
       project: Schema.optionalKey(orNone(ProjectId)),
       repository: Schema.optionalKey(orNone(RepositoryKey)),
+      branch: Schema.optionalKey(orNone(BranchKey)),
       machine: Schema.optionalKey(MachineId),
       model: Schema.optionalKey(orNone(Schema.String)),
       agent: Schema.optionalKey(HistoryTool),
@@ -227,7 +240,9 @@ export const AppRoute = Route.union({
   BoatSettings: Route.make("/settings/boat"),
   ExeDevSettings: Route.make("/settings/exe-dev"),
   FlySettings: Route.make("/settings/fly"),
+  TailscaleSettings: Route.make("/settings/tailscale"),
   CleanupSettings: Route.make("/settings/cleanup"),
+  PriceSettings: Route.make("/settings/prices"),
   AuditLog: Route.make("/settings/audit-log", { search: auditLog }),
   Running: Route.make("/settings/audit-log/running", { search: auditLog }),
   Authentication: Route.make("/settings/authentication", { search: { failure } }),
@@ -274,7 +289,9 @@ export const titles = {
   BoatSettings: "Boat",
   ExeDevSettings: "exe.dev",
   FlySettings: "Fly.io",
+  TailscaleSettings: "Tailscale",
   CleanupSettings: "Cleanup",
+  PriceSettings: "Prices",
   SessionSettings: "Sessions",
   LibrarySettings: "Library",
   BackupSettings: "Backups",
@@ -296,6 +313,7 @@ export const titles = {
   LibraryTrash: "Trash",
   LibraryItem: "Library item",
   LibraryVersion: "Library item",
+  LibraryCompare: "Compare versions",
   Usage: "Usage",
   Projects: "Projects",
   Project: "Project",

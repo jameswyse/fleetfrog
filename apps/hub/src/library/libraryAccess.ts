@@ -6,7 +6,7 @@ import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 
-import type { SqlClient } from "effect/sql";
+import type { SqlClient, Statement } from "effect/sql";
 
 import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -58,6 +58,15 @@ export function openItems(
   return sql`i.owner=${owner} and i.last_version>0
     ${projects === "all" ? sql`` : sql`and i.project_id=any(${projects}::text[])`}`;
 }
+
+export const clientLabel = (
+  sql: SqlClient.SqlClient,
+  caller: CurrentCaller["Service"],
+  grant: Statement.Fragment,
+) =>
+  caller._tag === "Grant"
+    ? sql`null`
+    : sql`(select label from project_grants where owner=i.owner and id=${grant})`;
 
 export const requireProject = Effect.fnUntraced(function* (
   owner: UserId,

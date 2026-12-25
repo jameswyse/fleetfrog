@@ -1,0 +1,98 @@
+import { Effect, Schedule } from "effect";
+
+import { formatBytes } from "#/ui/formatBytes.ts";
+
+import { describeFailure, unavailableReasons } from "../libraryFailure.ts";
+
+import type { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import type {
+  LibraryChecksumNeeded,
+  LibraryFileTooLarge,
+  LibrarySave,
+  LibraryUploadError,
+} from "@fleetfrog/protocol/library/libraryItem";
+
+import type { FileUnreadable, UploadInterrupted } from "./FileUpload.ts";
+
+export type SaveRefusal =
+  | ClientError
+  | FileUnreadable
+  | LibraryChecksumNeeded
+  | LibraryFileTooLarge
+  | LibraryUploadError
+  | UploadInterrupted;
+
+export const reconnecting = Schedule.exponential("1 second").pipe(Schedule.upTo({ times: 6 }));
+
+const passing: ReadonlySet<string> = new Set<SaveRefusal["_tag"]>([
+  "ConnectionFailed",
+  "StorageUnavailable",
+  "UploadInterrupted",
+]);
+
+export const mayPass = ({ _tag }: { readonly _tag: string }) => passing.has(_tag);
+
+export const startSave = Effect.fnUntraced(function* (
+  api: OwnerClient["Service"],
+  owner: string,
+  input: LibrarySave,
+) {
+  const answer = yield* api.request(owner, (client) =>
+    client("StartLibrarySave", input).pipe(
+      Effect.catchTags({
+        LibraryChecksumNeeded: (refusal) => Effect.succeed(refusal),
+        LibraryFileTooLarge: (refusal) => Effect.succeed(refusal),
+        LibraryFull: (refusal) => Effect.succeed(refusal),
+        LibraryUnavailable: (refusal) => Effect.succeed(refusal),
+        LibraryVersionOutOfDate: (refusal) => Effect.succeed(refusal),
+      }),
+    ),
+  );
+
+  return answer._tag === "Uploading" || answer._tag === "Saved" ? answer : yield* answer;
+});
+
+export const cancelSave = (api: OwnerClient["Service"], owner: string, save: string) =>
+  api
+    .write(owner, ({ request }) => request((client) => client("CancelLibrarySave", { save })))
+    .pipe(Effect.ignore({ log: "Debug" }));
+
+export function describeRefusal(refusal: SaveRefusal) {
+  if (refusal._tag === "LibraryFileTooLarge") {
+    return `${refusal.path} is ${formatBytes(refusal.size)}. The maximum upload size is ${formatBytes(refusal.limit)}.`;
+  }
+
+  if (refusal._tag === "LibraryFull") {
+    return "The Library’s storage is nearly full. Free some space, then try again.";
+  }
+
+  if (refusal._tag === "LibraryUnavailable") {
+    return `${unavailableReasons[refusal.reason]} to save files.`;
+  }
+
+  if (refusal._tag === "FileUnreadable") {
+    return `Couldn’t read ${refusal.path}. Remove it, then choose it again. If it’s a folder, choose the files inside it instead.`;
+  }
+
+  if (refusal._tag === "LibraryUploadDamaged") {
+    return `${refusal.path} changed while it uploaded. Remove it, choose it again, then try again.`;
+  }
+
+  if (refusal._tag === "ProjectsUnavailable") {
+    return "Projects aren’t available right now. Try again soon, or choose No project.";
+  }
+
+  if (refusal._tag === "LibraryVersionOutOfDate") {
+    return `The latest version is now version ${refusal.latest}. Close this and check it before you add yours.`;
+  }
+
+  if (refusal._tag === "LibraryItemMissing") {
+    return refusal.archived
+      ? "This item has been archived. Restore it, then try again."
+      : "This item has been deleted. If it’s in the trash, restore it, then try again.";
+  }
+
+  return refusal._tag === "LibraryUploadClosed"
+    ? "The upload timed out. Try again."
+    : describeFailure(refusal, "save this item");
+}

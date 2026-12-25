@@ -38,8 +38,12 @@ mod repository_tests;
 mod scan_pace;
 mod scanner;
 mod service;
+mod silent_drives;
+#[cfg(target_os = "macos")]
+mod startup_volume;
 mod store;
 mod t3_code;
+mod tailscale;
 #[cfg(test)]
 mod test_support;
 mod time;
@@ -48,6 +52,7 @@ mod update;
 use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use protocol::Tier;
 
@@ -213,6 +218,8 @@ fn pair(arguments: &[String]) -> ExitCode {
     }
 }
 
+const LONGEST_WAIT_FOR_LAST_READS: Duration = Duration::from_secs(1);
+
 /// Being unpaired or removed are finished states rather than crashes, so `run` stops with a zero
 /// exit code and the installed service does not restart it every few seconds. Stopping by signal
 /// exits with 130 once running actions have finished.
@@ -247,6 +254,8 @@ fn run() -> ExitCode {
         stopped
     });
 
+    runtime.shutdown_timeout(LONGEST_WAIT_FOR_LAST_READS);
+
     match stopped {
         agent::AgentStopped::NotPaired => {
             eprintln!(
@@ -265,10 +274,7 @@ fn run() -> ExitCode {
             error.path, error.message
         )),
         agent::AgentStopped::Stopped => ExitCode::from(130),
-        agent::AgentStopped::Updated { executable } => {
-            runtime.shutdown_background();
-            restart(&executable)
-        }
+        agent::AgentStopped::Updated { executable } => restart(&executable),
     }
 }
 
@@ -577,6 +583,16 @@ fn update_command(arguments: &[String]) -> ExitCode {
     }
 }
 
+fn checked_version(mode: update::Check) -> ExitCode {
+    match runtime().block_on(update::check(mode)) {
+        Ok(()) => {
+            println!("{}", machine::AGENT_VERSION);
+            ExitCode::SUCCESS
+        }
+        Err(message) => report_failure(message),
+    }
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let rest = arguments.get(1..).unwrap_or_default();
@@ -596,7 +612,14 @@ fn main() -> ExitCode {
         Some("allow") => set_tier(rest, true),
         Some("deny") => set_tier(rest, false),
         Some("update") => update_command(rest),
+        Some("check-update") => checked_version(update::Check::Update),
         Some("-v" | "--version") => {
+            if let Some(mode) = update::staged_check() {
+                return checked_version(match rest.first().map(String::as_str) {
+                    Some("--pair") => update::Check::Pair,
+                    _ => mode,
+                });
+            }
             println!("{}", machine::AGENT_VERSION);
             ExitCode::SUCCESS
         }

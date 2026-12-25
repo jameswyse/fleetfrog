@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
 
 import { NodeHttpClient } from "@effect/platform-node";
-import { Effect, Option, Stream } from "effect";
+import { Effect, Fiber, Option, Stream } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
-import { liveEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { findBucket, openBucket, partSizeFor } from "./bucket.ts";
 import { BucketFailure } from "./bucketFailure.ts";
@@ -177,6 +178,21 @@ test(
 );
 
 test(
+  "a folder with more files than the storage lists at once is listed whole",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { location, addEmptyFiles } = yield* testStorage();
+      yield* addEmptyFiles("garden", 1500);
+      yield* addEmptyFiles("meadow", 1);
+
+      const listed = yield* openBucket(location).list("garden/");
+      assert.equal(new Set(listed).size, 1500);
+      assert(listed.every((key) => key.startsWith("garden/")));
+    }).pipe(overHttp),
+  ),
+);
+
+test(
   "a full bucket refuses the upload",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -237,3 +253,31 @@ test("a backup of any size fits in the 10,000 parts that S3 allows", () => {
     assert(bytes / size <= 10_000 && size >= 5 * mebibyte);
   }
 });
+
+test(
+  "a download fails after a minute when the storage never answers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const bucket = openBucket({
+        endpoint: "https://s3.example.test",
+        region: "us-east-1",
+        bucket: "orchard",
+        accessKeyId: "gardener",
+        secretAccessKey: "gardener-secret",
+        addressing: "path",
+      });
+
+      const downloading = yield* bucket
+        .download("garden/plan.tar")
+        .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
+
+      yield* TestClock.adjust("1 minute");
+      assert.match(yield* Fiber.join(downloading), { _tag: "BucketFailure", passing: true });
+    }).pipe(
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.never),
+      ),
+    ),
+  ),
+);

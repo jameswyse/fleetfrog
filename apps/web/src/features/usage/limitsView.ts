@@ -15,13 +15,11 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 const hour = 60;
 const day = 24 * hour;
-const week = 7 * day;
 
 const minuteMillis = 60 * 1000;
 const hourMillis = hour * minuteMillis;
 const dayMillis = day * minuteMillis;
 const expiresSoonMillis = 2 * dayMillis;
-const passedBeforePredicting = 0.1;
 
 const weekdayFormat = new Intl.DateTimeFormat(undefined, {
   weekday: "short",
@@ -37,33 +35,8 @@ const weekdayHourFormat = new Intl.DateTimeFormat(undefined, {
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
-const longUnit = (unit: "minute" | "hour" | "day") =>
-  new Intl.NumberFormat(undefined, { style: "unit", unit, unitDisplay: "long" });
-
 const shortUnit = (unit: "minute" | "hour") =>
   new Intl.NumberFormat(undefined, { style: "unit", unit, unitDisplay: "short" });
-
-const lengths = [
-  { minutes: day, format: longUnit("day") },
-  { minutes: hour, format: longUnit("hour") },
-  { minutes: 1, format: longUnit("minute") },
-] as const;
-
-function describeLength(minutes: number) {
-  if (minutes === week) {
-    return "Week";
-  }
-
-  const unit = lengths.find((length) => minutes % length.minutes === 0);
-
-  return unit ? unit.format.format(minutes / unit.minutes) : null;
-}
-
-export function describeWindow({ minutes, name }: LimitWindow) {
-  const length = minutes === null ? null : describeLength(minutes);
-
-  return [length, name].filter((part) => part !== null).join(", ") || "Limit";
-}
 
 function describeDay(at: DateTime.Utc, now: number, nearFormat = weekdayFormat) {
   const left = DateTime.toEpochMillis(at) - now;
@@ -85,34 +58,6 @@ export function describeReset({ resetsAt }: LimitWindow, now: number) {
   const when = left < dayMillis ? `in ${formatDuration(left)}` : describeDay(resetsAt, now);
 
   return { over: false, text: `Resets ${when}` };
-}
-
-export function paceWhenRead(
-  { minutes, usedPercent, resetsAt }: LimitWindow,
-  readAt: DateTime.Utc,
-  now: number,
-) {
-  if (minutes === null || resetsAt === null || Math.round(usedPercent) >= 100) {
-    return null;
-  }
-
-  const endsAt = DateTime.toEpochMillis(resetsAt);
-  const length = minutes * minuteMillis;
-  const startedAt = endsAt - length;
-  const elapsed = DateTime.toEpochMillis(readAt) - startedAt;
-  const passed = elapsed / length;
-
-  if (endsAt <= now || !(passed > 0 && passed < 1)) {
-    return null;
-  }
-
-  const ahead =
-    passed >= passedBeforePredicting && Math.round(usedPercent) > Math.round(passed * 100);
-
-  return {
-    passed,
-    runsOutAt: ahead ? DateTime.makeUnsafe(startedAt + elapsed / (usedPercent / 100)) : null,
-  };
 }
 
 const estimates = [

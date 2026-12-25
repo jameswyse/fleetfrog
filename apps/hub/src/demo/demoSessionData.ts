@@ -1,4 +1,5 @@
-import { fireworksFlash } from "../usage/prices.ts";
+import { fireworksFlash } from "@fleetfrog/protocol/domain/modelPrices";
+
 import { checkoutStepsSaved, nodeUpgradeSaved, webhooksSaved } from "./demoLibrary.ts";
 import { checkout, retries, resend, seedProblem } from "./demoRecords.ts";
 
@@ -49,6 +50,7 @@ export interface DemoEarlierCopy {
 
 export interface DemoSession {
   readonly repository: string;
+  readonly branch?: string;
   readonly machine: DemoMachineKey;
   readonly agent: keyof typeof demoAgents;
   readonly hoursAgo: number;
@@ -65,6 +67,7 @@ const day = 24;
 export const demoSessions: ReadonlyArray<DemoSession> = [
   {
     repository: "lilypad-api",
+    branch: "fix/webhook-retries",
     machine: "macbook",
     agent: "opus",
     hoursAgo: 1.4,
@@ -262,6 +265,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
   },
   {
     repository: "lilypad-web",
+    branch: "feat/checkout-v2",
     machine: "studio",
     agent: "astra",
     hoursAgo: 2.2,
@@ -298,6 +302,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
   },
   {
     repository: "fleetfrog",
+    branch: "feat/demo-fleet",
     machine: "macbook",
     agent: "opus",
     hoursAgo: 4,
@@ -391,6 +396,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
   },
   {
     repository: "lilypad-api",
+    branch: "feat/rate-limits",
     machine: "devbox",
     agent: "astra",
     hoursAgo: 1.2 * day,
@@ -476,6 +482,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
   },
   {
     repository: "fleetfrog",
+    branch: "fix/sticky-header",
     machine: "studio",
     agent: "astra",
     hoursAgo: 3.1 * day,
@@ -505,6 +512,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
   },
   {
     repository: "lilypad-api",
+    branch: "fix/webhook-retries",
     machine: "macbook",
     agent: "opus",
     hoursAgo: 4.2 * day,
@@ -595,6 +603,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
   },
   {
     repository: "fleetfrog",
+    branch: "feat/trash-sizes",
     machine: "workstation",
     agent: "opus",
     hoursAgo: 7.3 * day,
@@ -610,6 +619,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
   },
   {
     repository: "design-system",
+    branch: "feat/tokens-v2",
     machine: "studio",
     agent: "astra",
     hoursAgo: 8.4 * day,

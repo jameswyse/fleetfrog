@@ -4,13 +4,12 @@ import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
-import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { Hub, watchResult } from "#/rpc/Hub.ts";
 import { notice } from "#/ui/notice.ts";
 import { save, SaveState } from "#/ui/SaveState.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
-import { waitingForHub } from "#/ui/waitingForHub.ts";
 import {
   GithubOwner,
   GithubStatus,
@@ -18,6 +17,7 @@ import {
 } from "@fleetfrog/protocol/domain/github";
 
 import { disconnectDialog } from "../connections/disconnectDialog.ts";
+import { unreadSettings } from "../unreadSettings.ts";
 import { disconnectButton, GithubOwners, tokenButton } from "./GithubOwners.ts";
 import { TokenForm } from "./TokenForm.ts";
 
@@ -79,7 +79,7 @@ export const GithubPage = Html.component({
   model: Schema.Struct({ dialog: Schema.NullOr(OwnerDialog), saving: Schema.Boolean }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
-  queries: { fleet: fleetQuery, github: { query: LiveGithub, args: () => ({}) } },
+  queries: { fleet: repositoryQuery, github: { query: LiveGithub, args: () => ({}) } },
 })
   .make({
     init: () => ({ dialog: null, saving: false }),
@@ -122,12 +122,7 @@ export const GithubPage = Html.component({
         title: "GitHub",
         heading,
         content: [
-          read === null && waitingForHub(h, h.queries.fleet, "settings"),
-          read?._tag === "Failed" &&
-            h.p
-              .attr("role", "alert")
-              .class("py-16 text-center text-sm text-danger")
-              .children(read.message),
+          unreadSettings(h, read, h.queries.fleet),
           status !== null &&
             GithubOwners(h, {
               status,

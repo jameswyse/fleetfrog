@@ -1,29 +1,35 @@
-import { Schema } from "effect";
-import { Mount, UiSchema } from "effect/ui";
+import { Array as Arr, Effect, Schema, Stream } from "effect";
+import { Command, Component, Mount, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { AppWindow, CloudOff, CodeXml, FileX, Maximize, Minimize } from "lucide";
+import { AppWindow, CloudOff, CodeXml, FileX, Maximize, Minimize, Pencil } from "lucide";
 
+import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
-import {
-  addressUnder,
-  libraryFolderAddress,
-  LibraryItem,
-} from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 
 import { DocumentHeading } from "../../markdown/documentHeadings.ts";
+import { Tick } from "../../markdown/tasks.ts";
+import { KeptDraft } from "../editing/KeptDraft.ts";
+import { isEditable, isText } from "../editing/readWholeText.ts";
+import { CurrentTicks, RetryTicks, TickTask, NoteShownVersion } from "../editing/TaskTicks.ts";
 import { refreshItem } from "../libraryQueries.ts";
+import { addressIn, FileVersions, followFiles } from "./fileVersions.ts";
 import { FileView } from "./FileView.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
 import { needsOutline, OutlineMenu } from "./markdown/OutlineMenu.ts";
 import { ScriptsOffer } from "./page/ScriptsOffer.ts";
 import { previewKind } from "./previewKind.ts";
 import { previewNotice } from "./previewNotice.ts";
+import { showChange } from "./showChange.ts";
 
+import type { DateTime } from "effect";
 import type { View } from "effect/ui";
 
-import type { ShownFile } from "@fleetfrog/protocol/library/shownItem";
+import type { PreviewFile } from "./previewFile.ts";
 
 const Message = UiSchema.TaggedEnum({
   Pictured: { image: UploadedImage },
@@ -32,7 +38,14 @@ const Message = UiSchema.TaggedEnum({
   ShowedSource: { path: Schema.String },
   ShowedPage: {},
   ChangedScreen: { filled: Schema.Boolean },
-  ReadHeadings: { source: Schema.String, headings: Schema.Array(DocumentHeading) },
+  ReadHeadings: { path: Schema.String, headings: Schema.Array(DocumentHeading) },
+  Shown: { path: Schema.String, version: Schema.Int, freshly: Schema.Boolean },
+  FollowedFiles: { newer: Schema.Boolean, sameFile: Schema.Boolean },
+  Changed: { path: Schema.String, marked: Schema.Boolean },
+  Ticked: { path: Schema.String, tick: Tick },
+  RetriedTicks: { path: Schema.String },
+  Edited: { path: Schema.String },
+  Announced: {},
   ToggledOutline: { open: Schema.Boolean },
 });
 type Message = typeof Message.Type;
@@ -40,6 +53,7 @@ type Message = typeof Message.Type;
 const Events = UiSchema.TaggedEnum({
   ChoseFile: { path: Schema.String },
   Pictured: { image: UploadedImage },
+  Edited: { path: Schema.String },
 });
 
 const frameClass = "flex size-full flex-col overflow-hidden border-line bg-surface text-ink ";
@@ -59,12 +73,7 @@ export function loadingFrame<M>(h: Html.H<M>, mark: View.Content<M>) {
   return previewSpace(h, h.div.class(frameClass + insetClass).children(mark));
 }
 
-function imageStrip(
-  h: Html.H<Message>,
-  images: ReadonlyArray<ShownFile>,
-  shown: string,
-  folder: string,
-) {
+function imageStrip(h: Html.H<Message>, images: ReadonlyArray<PreviewFile>, shown: string) {
   return h.ul
     .key("images")
     .attr("aria-label", "Images")
@@ -72,7 +81,7 @@ function imageStrip(
       "flex shrink-0 gap-2 overflow-x-auto overscroll-x-contain border-t border-line bg-surface p-2.5",
     )
     .children(
-      images.map(({ path, missing }) =>
+      images.map(({ path, address, missing }) =>
         h.li.key(path).children(
           h.button
             .attrs({
@@ -90,7 +99,7 @@ function imageStrip(
                 ? Icon(h, FileX, "size-5")
                 : h.img
                     .attrs({
-                      src: addressUnder(folder, path),
+                      src: address,
                       alt: "",
                       loading: "lazy",
                       decoding: "async",
@@ -102,155 +111,341 @@ function imageStrip(
     );
 }
 
+function updateLabel(
+  h: Html.H<Message>,
+  {
+    savedBy,
+    savedAt,
+    leads,
+  }: {
+    readonly savedBy: string;
+    readonly savedAt: DateTime.Utc | null;
+    readonly leads: boolean;
+  },
+) {
+  const words = [
+    `Updated by ${savedBy} `,
+    savedAt !== null && RelativeTime(h, { key: "updated", props: { at: savedAt } }),
+  ];
+
+  return leads
+    ? h.button
+        .key("updated")
+        .attrs({ type: "button", title: "Show the change" })
+        .onMount(showChange())
+        .class(
+          "relative min-w-0 truncate rounded-sm font-medium text-accent-text after:absolute after:-inset-y-2 after:inset-x-0 hover:underline",
+        )
+        .children(words)
+    : h.p.key("updated").class("min-w-0 truncate").children(words);
+}
+
+const Props = Schema.Struct({
+  owner: Schema.String,
+  editable: Schema.Boolean,
+  item: Schema.String,
+  title: Schema.String,
+  kind: LibraryKind,
+  version: Schema.Int,
+  versions: Schema.Array(Schema.Int),
+  savedBy: Schema.String,
+  savedAt: Schema.NullOr(Schema.DateTimeUtc),
+  path: Schema.String,
+  files: LibraryItem.fields.shown.fields.files,
+  available: Schema.Boolean,
+  wantsPicture: Schema.Boolean,
+});
+type Props = typeof Props.Type;
+
+const placeWhere = (allows: typeof isText, { owner, item, editable, files, path }: Props) => {
+  const file = files.find((other) => other.path === path);
+
+  return editable && file && allows(file) ? { owner, item, path } : undefined;
+};
+
 export const FilePreview = Html.component({
   name: "FilePreview",
-  props: Schema.Struct({
-    item: Schema.String,
-    title: Schema.String,
-    kind: LibraryKind,
-    version: Schema.Int,
-    path: Schema.String,
-    files: LibraryItem.fields.shown.fields.files,
-    available: Schema.Boolean,
-    wantsPicture: Schema.Boolean,
-  }),
+  props: Props,
   model: Schema.Struct({
     filled: Schema.Boolean,
     sourceOf: Schema.NullOr(Schema.String),
     outline: Schema.Struct({
-      source: Schema.NullOr(Schema.String),
+      path: Schema.NullOr(Schema.String),
       headings: Schema.Array(DocumentHeading),
       open: Schema.Boolean,
     }),
+    followed: FileVersions,
+    updated: Schema.Boolean,
+    announced: Schema.String,
+    changedIn: Schema.NullOr(Schema.String),
   }),
   message: Message,
   events: Events,
-}).make({
-  init: () => ({
-    filled: false,
-    sourceOf: null,
-    outline: { source: null, headings: [], open: false },
-  }),
-  update: {
-    ChoseFile: ($, { path }) => $.emit(Events.ChoseFile({ path })),
-    Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
-    Retried: ($) => $.run(refreshItem.make({})),
-    ShowedSource: ($, { path }) => $.evolve({ sourceOf: path }),
-    ShowedPage: ($) => $.evolve({ sourceOf: null }),
-    ChangedScreen: ($, { filled }) => $.evolve({ filled }),
-    ReadHeadings: ($, { source, headings }) =>
-      $.evolve({ outline: { source, headings, open: false } }),
-    ToggledOutline: ($, { open }) => $.evolve({ outline: { ...$.model.outline, open } }),
+  queries: {
+    ticks: { query: CurrentTicks, args: ({ props }) => placeWhere(isEditable, props) },
+    draft: { query: KeptDraft, args: ({ props }) => placeWhere(isText, props) },
   },
-  view: (h, { filled, sourceOf, outline }) => {
-    const { item, title, kind, version, path, files, available, wantsPicture } = h.props;
-    const folder = libraryFolderAddress(item, version);
-    const file = files.find((other) => other.path === path) ?? files[0];
-    const images = files.filter((other) => previewKind(other) === "image");
-    const showsSource = sourceOf === file.path;
-    const isPage = available && !file.missing && previewKind(file) === "page";
-    const position = images.findIndex((other) => other.path === file.path);
+})
+  .make({
+    init: ($) => ({
+      filled: false,
+      sourceOf: null,
+      outline: { path: null, headings: [], open: false },
+      followed: followFiles(new Map(), $.props),
+      updated: false,
+      announced: "",
+      changedIn: null,
+    }),
+    onPropsChange: (props, previous) =>
+      props.files === previous.files &&
+      props.versions === previous.versions &&
+      props.path === previous.path
+        ? undefined
+        : Message.FollowedFiles({
+            newer: props.version > previous.version,
+            sameFile: props.path === previous.path,
+          }),
+    update: {
+      ChoseFile: ($, { path }) => $.emit(Events.ChoseFile({ path })),
+      Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
+      Retried: ($) => $.run(refreshItem.make({})),
+      ShowedSource: ($, { path }) => $.evolve({ sourceOf: path }),
+      ShowedPage: ($) => $.evolve({ sourceOf: null, changedIn: null }),
+      ChangedScreen: ($, { filled }) => $.evolve({ filled }),
+      ReadHeadings: ($, { path, headings }) =>
+        $.evolve({
+          outline: { path, headings, open: $.model.outline.open && path === $.model.outline.path },
+        }),
+      Shown: ($, { path, version, freshly }) => {
+        const { owner, item } = $.props;
 
-    const hasOutline =
-      available &&
-      outline.source === addressUnder(folder, file.path) &&
-      needsOutline(outline.headings, file.size);
+        return $.run(
+          NoteShownVersion.make({ place: { owner, item, path }, shown: { version, freshly } }).pipe(
+            Command.asNoop,
+          ),
+        );
+      },
+      ToggledOutline: ($, { open }) => $.evolve({ outline: { ...$.model.outline, open } }),
+      FollowedFiles: ($, { newer, sameFile }) => {
+        const followed = followFiles($.model.followed, $.props);
+        const { savedBy, version } = $.props;
+        const ticks = loadedValue($.queries.ticks);
 
-    const frame = h.section
-      .attrs({ "aria-label": "Preview", [previewFrame]: "" })
-      .class(frameClass + (filled ? "" : insetClass))
-      .children(
-        h.div
-          .key("bar")
-          .class(
-            "flex min-h-11 shrink-0 items-center gap-3 border-b border-line ps-4 pe-1.5 max-xs:flex-wrap max-xs:gap-x-2 max-xs:gap-y-0",
-          )
-          .children(
-            h.p
-              .attrs({ dir: "ltr", title: file.path })
-              .class("min-w-0 flex-1 truncate text-[0.8125rem] text-ink-muted max-xs:basis-full")
-              .children(file.path),
-            images.length > 1 &&
-              position !== -1 &&
-              h.p
-                .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
-                .children(`${position + 1} of ${images.length}`),
-            hasOutline &&
-              OutlineMenu(h, {
-                headings: outline.headings,
-                open: outline.open,
-                onOpenChange: (open) => Message.ToggledOutline({ open }),
-                triggerClass: barButton,
-              }),
-            isPage &&
+        const ticked =
+          savedBy === "you" &&
+          ticks !== null &&
+          (ticks.status === "saving" || ticks.saved.some((saved) => saved.version === version));
+
+        return newer && !ticked
+          ? $.evolve({
+              followed,
+              updated: true,
+              announced: `Updated to version ${version} by ${savedBy}`,
+              changedIn: null,
+            })
+          : $.evolve({
+              followed,
+              updated: !ticked && $.model.updated,
+              changedIn: sameFile ? $.model.changedIn : null,
+            });
+      },
+      Changed: ($, { path, marked }) => $.evolve({ changedIn: marked ? path : null }),
+      Ticked: ($, { path, tick }) => {
+        const { owner, item } = $.props;
+
+        return $.evolve({ updated: false }).run(
+          TickTask.make({ place: { owner, item, path }, tick }).pipe(Command.asNoop),
+        );
+      },
+      RetriedTicks: ($, { path }) => {
+        const { owner, item } = $.props;
+
+        return $.run(RetryTicks.make({ place: { owner, item, path } }).pipe(Command.asNoop));
+      },
+      Edited: ($, edited) => $.emit(edited),
+      Announced: ($) => $.evolve({ announced: "" }),
+    },
+    subscriptions: ({ model, props }) => [
+      model.announced !== "" &&
+        Subscription.make("announcement", props.version, () =>
+          Stream.fromEffect(Effect.succeed(Message.Announced()).pipe(Effect.delay("10 seconds"))),
+        ),
+    ],
+    view: (h, model) => {
+      const { filled, sourceOf, outline, followed, updated, announced, changedIn } = model;
+
+      const { item, title, kind, version, savedBy, savedAt, path, available, wantsPicture } =
+        h.props;
+
+      const files = Arr.map(h.props.files, addressIn(item, version, followed));
+      const file = files.find((other) => other.path === path) ?? files[0];
+      const images = files.filter((other) => previewKind(other) === "image");
+      const showsSource = sourceOf === file.path;
+      const isPage = available && !file.missing && previewKind(file) === "page";
+      const position = images.findIndex((other) => other.path === file.path);
+
+      const shownProps = { ...h.props, path: file.path };
+      const canEdit = placeWhere(isEditable, shownProps) !== undefined;
+      const ticks = canEdit ? loadedValue(h.queries.ticks) : null;
+      const ticksSaved = ticks?.status === "saved";
+
+      const awaitsTicks =
+        ticks !== null &&
+        (ticks.status === "saving" || ticks.saved.some((saved) => saved.version > h.props.version));
+
+      const hasDraft =
+        placeWhere(isText, shownProps) !== undefined && loadedValue(h.queries.draft) === true;
+
+      const hasOutline =
+        available && outline.path === file.path && needsOutline(outline.headings, file.size);
+
+      const frame = h.section
+        .attrs({ "aria-label": "Preview", [previewFrame]: "" })
+        .class(frameClass + (filled ? "" : insetClass))
+        .children(
+          h.div
+            .key("bar")
+            .class(
+              "flex min-h-11 shrink-0 items-center gap-3 border-b border-line ps-4 pe-1.5 max-xs:flex-wrap max-xs:gap-x-2 max-xs:gap-y-0",
+            )
+            .children(
+              h.div
+                .class(
+                  "flex min-w-0 flex-1 items-center gap-3 text-[0.8125rem] text-ink-muted max-xs:basis-full max-xs:flex-wrap max-xs:gap-y-0",
+                )
+                .children(
+                  h.p
+                    .attrs({ dir: "ltr", title: file.path })
+                    .class("min-w-8 truncate")
+                    .children(file.path),
+                  updated
+                    ? updateLabel(h, { savedBy, savedAt, leads: changedIn === file.path })
+                    : (ticks?.status === "saving" || ticksSaved) &&
+                        h.p
+                          .key("ticks")
+                          .class("shrink-0")
+                          .children(ticksSaved ? "Saved" : "Saving…"),
+                  h.p
+                    .key("announced")
+                    .attr("role", "status")
+                    .class("sr-only")
+                    .children(announced || (ticksSaved && !updated && "Saved")),
+                ),
+              images.length > 1 &&
+                position !== -1 &&
+                h.p
+                  .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
+                  .children(`${position + 1} of ${images.length}`),
+              (canEdit || hasDraft) &&
+                Button(h, {
+                  size: "compact",
+                  tone: "quiet",
+                  disabled: awaitsTicks,
+                  focusableWhenDisabled: true,
+                  onPress: Message.Edited({ path: file.path }),
+                }).children(Icon(h, Pencil), hasDraft ? "Continue editing" : "Edit"),
+              hasOutline &&
+                OutlineMenu(h, {
+                  headings: outline.headings,
+                  open: outline.open,
+                  onOpenChange: (open) => Message.ToggledOutline({ open }),
+                  triggerClass: barButton,
+                }),
+              isPage &&
+                h.button
+                  .key("source")
+                  .attrs({
+                    type: "button",
+                    "aria-label": showsSource ? "Show the page" : "Show the source",
+                    title: showsSource ? "Show the page" : "Show the source",
+                  })
+                  .on(
+                    "click",
+                    showsSource ? Message.ShowedPage() : Message.ShowedSource({ path: file.path }),
+                  )
+                  .class(barButton)
+                  .children(Icon(h, showsSource ? AppWindow : CodeXml)),
               h.button
-                .key("source")
+                .key("screen")
                 .attrs({
                   type: "button",
-                  "aria-label": showsSource ? "Show the page" : "Show the source",
-                  title: showsSource ? "Show the page" : "Show the source",
+                  "aria-label": filled ? "Leave full screen" : "Fill the screen",
+                  title: filled ? "Leave full screen" : "Fill the screen",
                 })
-                .on(
-                  "click",
-                  showsSource ? Message.ShowedPage() : Message.ShowedSource({ path: file.path }),
-                )
                 .class(barButton)
-                .children(Icon(h, showsSource ? AppWindow : CodeXml)),
-            h.button
-              .key("screen")
-              .attrs({
-                type: "button",
-                "aria-label": filled ? "Leave full screen" : "Fill the screen",
-                title: filled ? "Leave full screen" : "Fill the screen",
-              })
-              .class(barButton)
-              .onMount(
-                fillScreen().pipe(Mount.map((fills) => Message.ChangedScreen({ filled: fills }))),
+                .onMount(
+                  fillScreen().pipe(Mount.map((fills) => Message.ChangedScreen({ filled: fills }))),
+                )
+                .children(Icon(h, filled ? Minimize : Maximize)),
+            ),
+          ticks !== null &&
+            ticks.problem !== null &&
+            h.div
+              .key("ticks-problem")
+              .attr("role", "alert")
+              .class(
+                "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2.5 text-[0.8125rem] text-danger",
               )
-              .children(Icon(h, filled ? Minimize : Maximize)),
-          ),
-        available
-          ? FileView(h, {
-              props: {
-                folder,
-                title,
-                kind,
-                file,
-                showsSource,
-                files,
-                place: "dashboard",
-                pageScrolls: false,
-                wantsPicture,
-              },
-              onEmit: {
-                ChoseFile: ({ path: chosen }) => Message.ChoseFile({ path: chosen }),
-                Pictured: ({ image }) => Message.Pictured({ image }),
-                Failed: () => undefined,
-                Retried: () => Message.Retried(),
-                Measured: () => undefined,
-                ReadHeadings: ({ source, headings }) => Message.ReadHeadings({ source, headings }),
-              },
-            })
-          : h.div
-              .key("unavailable")
-              .class("min-h-0 flex-1 overflow-auto overscroll-contain bg-canvas")
               .children(
-                previewNotice(
-                  h,
-                  CloudOff,
-                  "Preview unavailable",
-                  "The Library’s files are unavailable. The item’s details are still here.",
-                ),
+                ticks.problem,
+                ticks.waiting.length > 0 &&
+                  Button(h, {
+                    size: "compact",
+                    onPress: Message.RetriedTicks({ path: file.path }),
+                  }).children("Try again"),
               ),
-        isPage &&
-          !showsSource &&
-          ScriptsOffer(h, { key: "scripts", props: { source: addressUnder(folder, file.path) } }),
-        available &&
-          position !== -1 &&
-          images.length > 1 &&
-          imageStrip(h, images, file.path, folder),
-      );
+          available
+            ? FileView(h, {
+                props: {
+                  title,
+                  kind,
+                  file,
+                  showsSource,
+                  files,
+                  place: "dashboard",
+                  pageScrolls: false,
+                  wantsPicture,
+                  ticks: ticks && { waiting: ticks.waiting, saved: ticks.saved },
+                },
+                onEmit: {
+                  ChoseFile: ({ path: chosen }) => Message.ChoseFile({ path: chosen }),
+                  Pictured: ({ image }) => Message.Pictured({ image }),
+                  Failed: () => undefined,
+                  Retried: () => Message.Retried(),
+                  Measured: () => undefined,
+                  ReadHeadings: (read) => Message.ReadHeadings(read),
+                  Shown: (shown) => Message.Shown(shown),
+                  Ticked: ({ path: ticked, tick }) => Message.Ticked({ path: ticked, tick }),
+                  Changed: ({ path: changed, marked }) =>
+                    Message.Changed({ path: changed, marked }),
+                },
+              })
+            : h.div
+                .key("unavailable")
+                .class("min-h-0 flex-1 overflow-auto overscroll-contain bg-canvas")
+                .children(
+                  previewNotice(
+                    h,
+                    CloudOff,
+                    "Preview unavailable",
+                    "The Library’s files are unavailable. The item’s details are still here.",
+                  ),
+                ),
+          isPage &&
+            !showsSource &&
+            ScriptsOffer(h, { key: "scripts", props: { source: file.address } }),
+          available && position !== -1 && images.length > 1 && imageStrip(h, images, file.path),
+        );
 
-    return previewSpace(h, frame);
-  },
-});
+      return previewSpace(h, frame);
+    },
+  })
+  .pipe(
+    Component.provide([
+      CurrentTicks.layer,
+      KeptDraft.layer,
+      RetryTicks.layer,
+      TickTask.layer,
+      NoteShownVersion.layer,
+    ]),
+  );

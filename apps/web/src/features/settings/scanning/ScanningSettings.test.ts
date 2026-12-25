@@ -1,6 +1,6 @@
-import { Effect, Exit, Queue, Layer, SubscriptionRef } from "effect";
+import { Effect, Exit, Queue, Layer, Scope, SubscriptionRef } from "effect";
 import { HtmlCommand } from "effect/ui/html";
-import { HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -23,15 +23,24 @@ test("Enter blurs the interval and less than five seconds is rejected", () => {
     .expectNone();
 
   assert(scene.query(Locator.attr("aria-invalid", "true")));
-  assert(scene.query(Locator.text("at least 5 seconds")));
+  const error = HtmlLocator.role("alert");
+  assert.equal(Locator.textOf(scene.get(error)), "Enter an interval of at least 5 seconds.");
+  scene.type(field, "3");
+  assert(!scene.query(error));
+  scene.blur(field);
+  assert(scene.query(error));
 });
 
 const dashboard = Effect.gen(function* () {
   const { sent, write, hub, state } = yield* controlledHub;
 
-  const play = yield* HtmlPlay.make(ScanningSettings, { route: AppRoute.Scanning() }).pipe(
+  const page = yield* Scope.fork(yield* Effect.scope);
+
+  const open = HtmlPlay.make(ScanningSettings, { route: AppRoute.Scanning() }).pipe(
     Effect.provide(yield* Layer.build(hub)),
   );
+
+  const play = yield* open.pipe(Scope.provide(page));
 
   const edit = Effect.fnUntraced(function* (name: keyof typeof polling, value: string) {
     const field = Locator.attr("id", name);
@@ -58,7 +67,7 @@ const dashboard = Effect.gen(function* () {
   const interval = (name: keyof typeof polling) =>
     play.root.query(Locator.attr("id", name))?.props?.value;
 
-  return { play, edit, interval, report, reply };
+  return { play, edit, interval, report, reply, page, sent, open };
 });
 
 test(
@@ -84,22 +93,80 @@ test(
 );
 
 test(
-  "a refused interval goes back and its error stays while another interval saves",
+  "a refused interval stays ready to retry while other intervals save",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, edit, interval, reply } = yield* dashboard;
       yield* edit("watchingStatusSeconds", "20");
       yield* edit("discoverySeconds", "15");
       yield* reply(Exit.fail(new StorageUnavailable()));
-      assert.equal(interval("watchingStatusSeconds"), String(polling.watchingStatusSeconds));
+      assert.equal(interval("watchingStatusSeconds"), "20");
       assert(play.root.query(Locator.text(unconfirmed)));
       yield* reply();
       assert.equal(interval("discoverySeconds"), "15");
       assert(play.root.query(Locator.text(unconfirmed)));
       yield* edit("githubSeconds", "10");
       yield* reply();
+      assert(play.root.query(Locator.text(unconfirmed)));
+      const field = Locator.attr("id", "watchingStatusSeconds");
+      yield* play.focus(field);
+      yield* play.blur(field);
+      assert.deepEqual(yield* reply(), { patch: { watchingStatusSeconds: 20 } });
       assert.equal(play.root.query(Locator.text(unconfirmed)), undefined);
       assert(play.root.query(Locator.text("Saved", { exact: true })));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an equivalent edit while saving stays ready to retry if the save fails",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, edit, interval, reply } = yield* dashboard;
+      yield* edit("idleStatusSeconds", "7.5");
+      yield* edit("idleStatusSeconds", "7.50");
+      yield* reply(Exit.fail(new StorageUnavailable()));
+      assert.equal(interval("idleStatusSeconds"), "7.50");
+      assert(play.root.query(Locator.text(unconfirmed)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an earlier success for the same interval cannot clear a later failed edit",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, edit, interval, reply } = yield* dashboard;
+      yield* edit("idleStatusSeconds", "7.5");
+      yield* edit("idleStatusSeconds", "8");
+      yield* edit("idleStatusSeconds", "7.50");
+      yield* reply();
+      yield* reply();
+      yield* reply(Exit.fail(new StorageUnavailable()));
+      assert.equal(interval("idleStatusSeconds"), "7.50");
+      assert(play.root.query(Locator.text(unconfirmed)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "reopening Scanning keeps interval saves in the order they were submitted",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { edit, reply, page, sent, open } = yield* dashboard;
+      yield* edit("idleStatusSeconds", "7.5");
+      yield* edit("idleStatusSeconds", "8");
+      yield* Scope.close(page, Exit.void);
+
+      const reopened = yield* open;
+      const field = Locator.attr("id", "idleStatusSeconds");
+      yield* reopened.focus(field);
+      yield* reopened.type(field, "9");
+      yield* reopened.blur(field);
+      assert.deepEqual(yield* reply(), { patch: { idleStatusSeconds: 450 } });
+      assert.deepEqual(yield* reply(), { patch: { idleStatusSeconds: 480 } });
+      assert.equal(yield* Queue.size(sent), 1);
+      assert.deepEqual(yield* reply(), { patch: { idleStatusSeconds: 540 } });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -319,11 +319,12 @@ async fn checkout_in_trash(trash: &str, id: &str) -> Result<Option<CheckoutInTra
         return Ok(None);
     };
     let checkout = store::item_checkout_path(&root, id);
-    let mut worktrees = if store::deletion_began(&root, id) {
-        None
-    } else {
-        Some(git::read_linked_worktrees(&checkout, &paths::join(&checkout, ".git")).await?)
-    };
+    let mut worktrees =
+        if store::deletion_began(&root, id) || store::only_trash_metadata_remains(&root, id) {
+            None
+        } else {
+            Some(git::read_linked_worktrees(&checkout, &paths::join(&checkout, ".git")).await?)
+        };
     if root != trash {
         let alias = format!("{}/", store::item_directory(trash, id));
         let directory = store::item_directory(&root, id);
@@ -364,7 +365,7 @@ pub async fn restore_checkout(
     let planned = match super::moves::plan_with_worktrees(
         &trashed.checkout,
         &paths::join(&trashed.checkout, ".git"),
-        worktrees,
+        worktrees.clone(),
         &item.original_path,
         |worktree| {
             item.worktrees
@@ -373,7 +374,9 @@ pub async fn restore_checkout(
                 .map(|entry| entry.original_path.clone())
         },
         WhenTaken::Number,
-    )? {
+    )
+    .await?
+    {
         Ok(planned) => planned,
         Err(refused) => return Ok(refused),
     };
@@ -455,13 +458,16 @@ pub async fn purge_checkout(
     };
 
     let item = &trashed.item;
-    if let Some(worktrees) = &trashed.worktrees
-        && let Some(problem) = purge_problem(&trashed, worktrees, id).await?
-    {
-        return Ok(problem);
-    }
+    let checked_checkout = if let Some(worktrees) = &trashed.worktrees {
+        if let Some(problem) = purge_problem(&trashed, worktrees, id).await? {
+            return Ok(problem);
+        }
+        Some(trashed.checkout.as_str())
+    } else {
+        None
+    };
 
-    if let Err(problem) = store::remove_trash_item(&trashed.root, id).await {
+    if let Err(problem) = store::remove_trash_item(&trashed.root, id, checked_checkout).await {
         return Ok(failed(problem));
     }
 

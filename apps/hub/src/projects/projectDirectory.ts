@@ -6,6 +6,7 @@ import { DirectoryReceipt, ProjectDirectory } from "@fleetfrog/protocol/dashboar
 
 import { selectedProjectsExist } from "./projectAccess.ts";
 import { ProjectStore } from "./projectStore.ts";
+import { saveAppearance } from "./saveAppearance.ts";
 
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -90,29 +91,10 @@ const changeDirectory = Effect.fn("Directory.change")(function* (
     }
 
     case "SetAppearance": {
-      const { projectId, groupId, icon, revision } = input;
-
-      if (!(yield* selectedProjectsExist(owner, [projectId]))) {
-        return yield* conflict;
-      }
-
-      if (groupId !== null) {
-        const [group] =
-          yield* sql`select id from directory_groups where owner=${owner} and id=${groupId}`;
-
-        if (!group) {
-          return yield* conflict;
-        }
-      }
-
-      const [saved] =
-        revision === 0
-          ? yield* sql`insert into project_appearance(owner,project_id,group_id,icon)
-          values (${owner},${projectId},${groupId},${icon}) on conflict do nothing returning project_id`
-          : yield* sql`update project_appearance set group_id=${groupId},icon=${icon},revision=revision+1
-          where owner=${owner} and project_id=${projectId} and revision=${revision} returning project_id`;
-
-      if (!saved) {
+      if (
+        !(yield* selectedProjectsExist(owner, [input.projectId])) ||
+        !(yield* saveAppearance(sql, owner, input.projectId, input))
+      ) {
         return yield* conflict;
       }
 

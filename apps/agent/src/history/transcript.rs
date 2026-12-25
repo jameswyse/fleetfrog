@@ -10,7 +10,10 @@ use serde_json::{Value, json};
 use super::activity::{self, Emitted};
 use super::long_rows::LongRow;
 use super::sources::SessionFile;
-use super::{claude, codex, deepseek, grok, opencode, opencode_database, pi};
+use super::{
+    antigravity, claude, codex, deepseek, grok, kimi, opencode, opencode_database, pi, zcode,
+    zcode_database,
+};
 use crate::protocol::{ActivityPosition, HistoryPosition, HistoryTool};
 use crate::sha256_hex;
 
@@ -107,6 +110,9 @@ enum Transcript {
     GrokBuild(String),
     Pi(pi::Transcript),
     Opencode(opencode::Transcript),
+    Zcode(zcode::Transcript),
+    KimiCode(kimi::Transcript),
+    Antigravity(antigravity::Transcript),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,7 +168,10 @@ impl Checkpoint {
                 HistoryTool::GrokBuild => Transcript::GrokBuild(Default::default()),
                 HistoryTool::Deepseek => Transcript::Deepseek(Default::default()),
                 HistoryTool::Pi => Transcript::Pi(Default::default()),
+                HistoryTool::Zcode => Transcript::Zcode(Default::default()),
                 HistoryTool::Opencode => Transcript::Opencode(Default::default()),
+                HistoryTool::KimiCode => Transcript::KimiCode(Default::default()),
+                HistoryTool::Antigravity => Transcript::Antigravity(Default::default()),
                 HistoryTool::Codex => Transcript::Codex(Default::default()),
                 HistoryTool::ClaudeCode => Transcript::ClaudeCode(Default::default()),
             },
@@ -339,6 +348,7 @@ enum Rows<'a> {
         offset: u64,
     },
     Opencode(opencode_database::Messages<'a>),
+    Zcode(zcode_database::Messages<'a>, u64),
 }
 
 struct Row {
@@ -349,6 +359,13 @@ struct Row {
 impl<'a> Rows<'a> {
     fn open(file: &'a SessionFile, from: &Checkpoint, until: Option<u64>) -> io::Result<Self> {
         let offset = from.offset;
+
+        if let Some(session) = file.zcode() {
+            return Ok(Self::Zcode(
+                zcode_database::Messages::open(session, offset, until.is_none() && file.active)?,
+                offset,
+            ));
+        }
 
         Ok(match file.opencode() {
             Some(session) => {
@@ -383,6 +400,13 @@ impl<'a> Rows<'a> {
                     end: *offset,
                 }
             })),
+            Self::Zcode(messages, offset) => Ok(messages.next()?.map(|message| {
+                *offset += 1;
+                Row {
+                    value: Some(message),
+                    end: *offset,
+                }
+            })),
             Self::Opencode(messages) => Ok(messages.next()?.map(|message| Row {
                 value: Some(message.row),
                 end: message.seq + 1,
@@ -411,6 +435,13 @@ pub fn read(
             activity::grok::Reader::default(),
         )),
         None => None,
+    };
+
+    let mut conversation = match &from.transcript {
+        Transcript::Antigravity(transcript) => {
+            antigravity::Conversation::read(&file.path, transcript)?
+        }
+        _ => Default::default(),
     };
 
     end.activity = end.activity.filter(activity::Progress::is_current);
@@ -443,10 +474,19 @@ pub fn read(
                 transcript.visit(row, &file.key.recording.session, &file.path, &mut emit)?
             }
             Transcript::Pi(transcript) => transcript.visit(row, &file.path, &mut emit)?,
+            Transcript::Zcode(transcript) => {
+                if let (Some(row), Some(session)) = (row, file.zcode()) {
+                    transcript.visit(row, session, &mut emit)?;
+                }
+            }
             Transcript::Opencode(transcript) => {
                 if let (Some(row), Some(session)) = (row, file.opencode()) {
                     transcript.visit(offset, row, session, &mut emit)?;
                 }
+            }
+            Transcript::KimiCode(transcript) => transcript.visit(row, &mut emit)?,
+            Transcript::Antigravity(transcript) => {
+                transcript.visit(row, &mut conversation, &mut emit)?
             }
             Transcript::Codex(transcript) => transcript.visit(row, &mut emit)?,
             Transcript::ClaudeCode(transcript) => transcript.visit(row, main, &mut emit)?,
@@ -537,6 +577,80 @@ mod tests {
 
         for length in [2, 100, end / 2 + 100, end - 2] {
             assert!(read(&whole[..length]).is_err(), "{length} of {end}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod resuming_tests {
+    use super::*;
+    use crate::history::sources::{Source, session_file};
+    use crate::protocol::Recording;
+    use crate::test_support::Sandbox;
+
+    const FIXTURES: [(HistoryTool, &[u8]); 4] = [
+        (
+            HistoryTool::Codex,
+            include_bytes!("../../tests/fixtures/codex.jsonl"),
+        ),
+        (
+            HistoryTool::ClaudeCode,
+            include_bytes!("../../tests/fixtures/claude-code.jsonl"),
+        ),
+        (
+            HistoryTool::Deepseek,
+            include_bytes!("../../tests/fixtures/deepseek.jsonl"),
+        ),
+        (
+            HistoryTool::Pi,
+            include_bytes!("../../tests/fixtures/activity/pi.jsonl"),
+        ),
+    ];
+
+    fn damaged(contents: &[u8]) -> Vec<u8> {
+        contents
+            .iter()
+            .enumerate()
+            .map(|(index, byte)| if index % 211 == 210 { 0xff } else { *byte })
+            .collect()
+    }
+
+    #[test]
+    fn a_session_read_while_it_is_written_ends_as_one_read_whole() {
+        let home = Sandbox::new();
+
+        for (tool, contents) in FIXTURES {
+            for (kind, contents) in [("whole", contents.to_vec()), ("damaged", damaged(contents))] {
+                let path = std::path::PathBuf::from(home.path("session.jsonl"));
+                let recording = Recording {
+                    session: "0f8fad5b-d9cb-469f-a165-70867728950e".into(),
+                    subagent: None,
+                };
+                let read_from = |from: &Checkpoint, contents: &[u8]| {
+                    std::fs::write(&path, contents).unwrap();
+
+                    let file = session_file(path.clone(), tool, recording.clone(), Source::Log);
+
+                    read(&file.unwrap(), from, None, || false, |_| Ok(())).ok()
+                };
+                let start = Checkpoint::start(tool, EventForm::read_by(Some(2)));
+                let whole = read_from(&start, &contents);
+
+                assert!(
+                    whole.is_some() || kind == "damaged",
+                    "a whole {tool:?} session"
+                );
+
+                for written in (0..contents.len()).step_by(contents.len().div_ceil(60)) {
+                    let resumed = read_from(&start, &contents[..written])
+                        .and_then(|partly| read_from(&partly, &contents));
+
+                    assert!(
+                        resumed == whole,
+                        "a {kind} {tool:?} session cut at byte {written}"
+                    );
+                }
+            }
         }
     }
 }

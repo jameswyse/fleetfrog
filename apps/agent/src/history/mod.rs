@@ -1,4 +1,6 @@
 mod activity;
+mod antigravity;
+mod antigravity_results;
 mod claude;
 mod codex;
 mod content;
@@ -7,17 +9,21 @@ mod deepseek;
 mod event_examples;
 mod grok;
 mod grok_calls;
+mod kimi;
 mod long_rows;
 mod opencode;
 mod opencode_database;
 mod origin;
 mod pace;
 mod pi;
+mod protobuf;
 mod record;
 pub mod sources;
 mod sqlite;
 mod transcript;
 mod upload;
+mod zcode;
+mod zcode_database;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -45,8 +51,10 @@ use sources::{SessionFile, SessionKey};
 use transcript::{Checkpoint, EventForm, read};
 use upload::{BatchLimit, Ended, LARGEST_BATCH, LARGEST_PLAIN_BATCH, Upload};
 
-const POLL_INTERVAL: Duration = Duration::from_secs(15);
+const TURN: Duration = Duration::from_secs(15);
+const POLL_WHILE_UNWATCHED: Duration = Duration::from_secs(60);
 const SHORTEST_POLL_WHILE_WATCHED: Duration = Duration::from_secs(5);
+const LONGEST_POLL_WHILE_WATCHED: Duration = Duration::from_secs(15);
 const POLL_PER_PASS_TIME: u32 = 10;
 const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 const SAVE_INTERVAL: Duration = Duration::from_secs(5 * 60);
@@ -123,7 +131,7 @@ impl Progress {
 }
 
 fn poll_while_watched(pass: Duration) -> Duration {
-    (pass * POLL_PER_PASS_TIME).clamp(SHORTEST_POLL_WHILE_WATCHED, POLL_INTERVAL)
+    (pass * POLL_PER_PASS_TIME).clamp(SHORTEST_POLL_WHILE_WATCHED, LONGEST_POLL_WHILE_WATCHED)
 }
 
 fn group_copies(files: Vec<SessionFile>) -> Vec<Session> {
@@ -247,7 +255,7 @@ impl Collector {
             let pause = if *dashboard_visible.borrow_and_update() {
                 poll_while_watched(pass)
             } else {
-                POLL_INTERVAL
+                POLL_WHILE_UNWATCHED
             };
 
             tokio::select! {
@@ -354,7 +362,7 @@ impl Collector {
             return Pass::Unfinished;
         };
 
-        self.turn_ends = Instant::now() + POLL_INTERVAL;
+        self.turn_ends = Instant::now() + TURN;
 
         let mut rereading = Duration::ZERO;
         let mut retrying = false;

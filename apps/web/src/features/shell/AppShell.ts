@@ -1,15 +1,17 @@
-import { Effect, Schema } from "effect";
+import { Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { page } from "#/app/page.ts";
 import { startPage } from "#/app/redirectFor.ts";
+import { Reload } from "#/app/reload.ts";
 import { AppRoute, besideSettingsMenu } from "#/app/routes.ts";
 import { LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { Logo } from "#/ui/Logo.ts";
+import { notice } from "#/ui/notice.ts";
 import { SidebarLayout } from "#/ui/SidebarLayout.ts";
 import { User } from "@fleetfrog/protocol/domain/user";
 
@@ -35,13 +37,26 @@ const Message = UiSchema.TaggedEnum({
 
 const isSessionsPage = (route: AppRoute) => route._tag === "Sessions" || route._tag === "Session";
 
-export const Reload = Command.make("web/Reload", { args: {} }, () =>
-  Effect.sync(() => window.location.reload()),
-);
-
 const args = () => ({});
 
+const DeniedPage = Html.component({
+  name: "DeniedPage",
+  props: Schema.Struct({ route: AppRoute }),
+  model: Schema.Null,
+  message: Schema.Literal("Denied"),
+  reads: { toasts: ToastProvider },
+}).make({
+  init: () => null,
+  subscriptions: () => [Subscription.make("denied", Stream.make("Denied" as const))],
+  update: ($) =>
+    $.send(ToastProvider, notice("admin-only").failed("Only admins can open that page.")).run(
+      Router.replace(AppRoute, $.props.route).pipe(Command.asNoop),
+    ),
+  view: (h) => h.text(""),
+});
+
 const ShellProps = Schema.Struct({
+  denied: Schema.Boolean,
   route: AppRoute,
   account: Schema.Union([User, Schema.Literals(["Open", "Unreachable"])]),
 });
@@ -230,6 +245,7 @@ export const AppShell = Html.component({
                     : body,
                 ),
               BatchResults(h, { key: "batch-results", props: { route, userId: user?.id ?? null } }),
+              h.props.denied && DeniedPage(h, { props: { route } }),
               ReloadNotice(h, { key: "reload-notice" }),
               Toasts(h, toasts, { onReload: Message.RequestedReload() }),
             );

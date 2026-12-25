@@ -12,8 +12,8 @@ import { notice } from "#/ui/notice.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
-import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
+import { LiveProjects } from "../../projects/projectCommands.ts";
 import { action } from "./accessStyles.ts";
 import { ClientEditor, ClientResult, ClientTask } from "./ClientEditor.ts";
 import { clientList } from "./clientList.ts";
@@ -26,23 +26,11 @@ const Message = UiSchema.TaggedEnum({
   ClosedClient: { result: Schema.NullOr(ClientResult) },
 });
 
-const args = { owner: Schema.String, revision: Schema.Int };
-const options = { staleTime: "Infinity", idleTimeToLive: 0, error: ClientError } as const;
-
-class ClientProjects extends Query.Service<ClientProjects>()("Clients/projects", {
-  ...options,
-  args,
-  success: ProjectSnapshot,
-}) {
-  static readonly layer = this.toLayer(({ owner }) =>
-    OwnerClient.use((api) => api.request(owner, (client) => client("ReadProjects", {}))),
-  );
-}
-
 class ClientGrants extends Query.Service<ClientGrants>()("Clients/grants", {
-  ...options,
   ...pushed,
-  args,
+  idleTimeToLive: 0,
+  args: { owner: Schema.String, revision: Schema.Int },
+  error: ClientError,
   success: Schema.Array(ClientGrant),
   reactivityKeys: () => ["clients"],
 }) {
@@ -61,10 +49,6 @@ function checkAccess(result: AsyncResult.AsyncResult<unknown, ClientError>) {
     : undefined;
 }
 
-function settled<A>(query: AsyncResult.AsyncResult<A, ClientError>) {
-  return AsyncResult.isSuccess(query) && !query.waiting ? query.value : null;
-}
-
 export const ClientSettings = Html.component({
   name: "ClientSettings",
   props: Schema.Struct({ owner: Schema.String }),
@@ -78,9 +62,8 @@ export const ClientSettings = Html.component({
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     projects: {
-      query: ClientProjects,
-      args: ({ model, props }) =>
-        model.denied ? undefined : { owner: props.owner, revision: model.revision },
+      query: LiveProjects,
+      args: ({ model, props }) => (model.denied ? undefined : { owner: props.owner }),
       onChange: checkAccess,
     },
     grants: {
@@ -116,7 +99,8 @@ export const ClientSettings = Html.component({
     view: (h, { client, denied, lastResult }) => {
       const { origin } = window.location;
       const { projects, grants } = h.queries;
-      const data = settled(projects);
+      const data = AsyncResult.isSuccess(projects) ? projects.value : null;
+      const namesUnavailable = data === null && !AsyncResult.isInitial(projects);
       const clients = AsyncResult.isSuccess(grants) ? grants.value : null;
 
       const loading =
@@ -135,7 +119,7 @@ export const ClientSettings = Html.component({
 
       const content = () => {
         if (loading) {
-          return AsyncResult.isFailure(projects)
+          return namesUnavailable
             ? PanelLoading(h, "Loading client access…")
             : settingsLoadingMark(h);
         }
@@ -195,12 +179,14 @@ export const ClientSettings = Html.component({
             .children(
               !denied &&
                 !client &&
-                AsyncResult.isFailure(projects) &&
-                retry("Couldn’t load project names. You can still manage access."),
+                namesUnavailable &&
+                h.p
+                  .attr("role", "alert")
+                  .children("Couldn’t load project names. You can still manage access."),
               content(),
             ),
         ],
       });
     },
   })
-  .pipe(Component.provide([ClientProjects.layer, ClientGrants.layer]));
+  .pipe(Component.provide([LiveProjects.layer, ClientGrants.layer]));

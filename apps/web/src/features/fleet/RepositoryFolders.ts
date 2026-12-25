@@ -10,7 +10,12 @@ import { listEntry } from "#/ui/listEntry.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
-import { Machine, type FolderStatus } from "@fleetfrog/protocol/domain/fleet";
+import {
+  changeRoots,
+  DiscoveryRootChange,
+  Machine,
+  type FolderStatus,
+} from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import {
@@ -61,7 +66,7 @@ const Model = Schema.Struct({
   draft: Schema.String,
   problem: Schema.NullOr(Schema.String),
   submitted: Schema.Array(Paths),
-  saving: Schema.Boolean,
+  saving: Schema.NullOr(DiscoveryRootChange.fields.action),
   attempt: Schema.Int,
   creations: Schema.Record(Schema.String, FolderCreation),
 });
@@ -84,8 +89,7 @@ export const FolderMessage = UiSchema.TaggedEnum({
 export class SaveRoots extends Command.Service<SaveRoots>()("web/SaveRoots", {
   args: {
     machineId: MachineId,
-    roots: Paths,
-    added: Schema.NullOr(Schema.String),
+    ...DiscoveryRootChange.fields,
     create: Schema.NullOr(FolderAttempt),
   },
   success: FolderMessage,
@@ -95,16 +99,16 @@ export class SaveRoots extends Command.Service<SaveRoots>()("web/SaveRoots", {
     Effect.map(
       Hub,
       (hub) =>
-        ({ machineId, roots, added, create }) =>
+        ({ machineId, action, path, create }) =>
           saveFolder(
             hub,
             machineId,
-            (client) => client.SetDiscoveryRoots({ machineId, roots }),
+            (client) => client.SetDiscoveryRoots({ machineId, action, path }),
             create,
           ).pipe(
             Stream.map((result) =>
               result._tag === "FinishedSaving"
-                ? FolderMessage.FinishedSaving({ ...result, added })
+                ? FolderMessage.FinishedSaving({ ...result, added: action === "Add" ? path : null })
                 : result,
             ),
           ),
@@ -166,7 +170,7 @@ function row(
         !creating &&
         h.button
           .attrs({ type: "button", "aria-label": "Create " + path })
-          .disabled(model.saving)
+          .disabled(model.saving !== null)
           .on("click", FolderMessage.RequestedCreation({ path }))
           .class(
             "rounded-md px-2 py-1 text-xs text-accent-text pointer-coarse:min-h-9 hover:bg-surface-raised",
@@ -176,7 +180,7 @@ function row(
         ? Chip(h, "neutral").children("Default")
         : h.button
             .attrs({ type: "button", "aria-label": "Make " + path + " the default" })
-            .disabled(model.saving)
+            .disabled(model.saving !== null)
             .on("click", FolderMessage.SelectedDefault({ path }))
             .class(
               "rounded-md px-2 py-1 text-xs text-ink-muted pointer-coarse:min-h-9 hover:bg-surface-raised hover:text-ink",
@@ -184,7 +188,7 @@ function row(
             .children("Make default"),
       h.button
         .attrs({ type: "button", "aria-label": "Remove " + path, title: "Remove" })
-        .disabled(model.saving)
+        .disabled(model.saving !== null)
         .on("click", FolderMessage.RemovedFolder({ path }))
         .class(
           "grid size-8 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-danger",
@@ -206,7 +210,7 @@ export const RepositoryFolders = Html.component({
       attempt: 0,
       problem: null,
       submitted: [],
-      saving: false,
+      saving: null,
       creations: {},
     }),
     onPropsChange: ({ machine }, prev) =>
@@ -221,15 +225,20 @@ export const RepositoryFolders = Html.component({
 
       const paths = pathsFor(machine, $.model);
 
-      const update = (roots: ReadonlyArray<string>, added: string | null) => {
+      const update = (action: DiscoveryRootChange["action"], path: string) => {
         if ($.model.saving) {
           return $.model;
         }
 
+        const added = action === "Add" ? path : null;
+
         const change = $.evolve({
-          saving: true,
+          saving: action,
+          submitted:
+            action === "MakeDefault"
+              ? $.model.submitted
+              : [...$.model.submitted, changeRoots(paths, { action, path })],
           attempt,
-          submitted: [...$.model.submitted, roots],
           problem: null,
           draft: added === null ? $.model.draft : "",
         })
@@ -237,8 +246,8 @@ export const RepositoryFolders = Html.component({
           .run(
             SaveRoots.make({
               machineId,
-              roots,
-              added,
+              action,
+              path,
               create: added !== null && canCreate(machine, "git") ? { path: added, attempt } : null,
             }),
           );
@@ -269,7 +278,7 @@ export const RepositoryFolders = Html.component({
             ),
             submitted: afterReport($.model.submitted, saved(machine), {
               unchanged: report.unchanged,
-              pending: $.model.saving ? 1 : 0,
+              pending: 0,
             }),
           }),
         SubmittedFolder: () => {
@@ -277,27 +286,26 @@ export const RepositoryFolders = Html.component({
           const problem = path === "" ? "Enter a folder to add." : additionProblem(path, paths);
 
           return problem === null
-            ? update([...paths, path], path)
+            ? update("Add", path)
             : $.evolve({ problem }).run(HtmlCommand.focus(input, () => Component.noop));
         },
-        RemovedFolder: ({ path }) =>
-          update(
-            paths.filter((other) => other !== path),
-            null,
-          ),
-        SelectedDefault: ({ path }) =>
-          update([path, ...paths.filter((other) => other !== path)], null),
+        RemovedFolder: ({ path }) => update("Remove", path),
+        SelectedDefault: ({ path }) => update("MakeDefault", path),
         FinishedSaving: ({ state, added, creating }) => {
           if (state._tag === "Failed") {
             return $.evolve({
-              saving: false,
-              submitted: $.model.submitted.slice(0, -1),
+              saving: null,
+              submitted:
+                $.model.saving === "MakeDefault"
+                  ? $.model.submitted
+                  : $.model.submitted.slice(0, -1),
               draft: $.model.draft || added || "",
             }).emit(state);
           }
 
           return $.evolve({
-            saving: false,
+            saving: null,
+            submitted: Equal.equals(paths, saved(machine)) ? [] : $.model.submitted,
             ...(creating !== null &&
               !present(creating.path) && {
                 creations: {
@@ -329,7 +337,9 @@ export const RepositoryFolders = Html.component({
           paths.map((path, index) => row(h, model, h.props, path, index)),
         ),
         listEntry(h, {
-          ...model,
+          draft: model.draft,
+          problem: model.problem,
+          saving: model.saving !== null,
           id: "new-folder-" + h.props.machine.id,
           label: "New repository folder",
           placeholder: "~/Code",

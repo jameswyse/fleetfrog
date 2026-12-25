@@ -1,4 +1,4 @@
-import { DateTime, Effect, Layer, Queue, Schema, Stream } from "effect";
+import { Array, DateTime, Effect, Layer, Queue, Schema, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
@@ -9,11 +9,15 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
+import { CurrentSession } from "#/rpc/SessionService.ts";
 import { Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { testPreferences } from "../fleet/testFleet.ts";
+import { fleet, machine, repository } from "../actions/testActionTargets.ts";
+import { live as liveFleet, testPreferences } from "../fleet/testFleet.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
@@ -25,6 +29,7 @@ import { ReadUsage } from "./readUsage.ts";
 import { money, percent, wholeNumber } from "./usageLabels.ts";
 import { UsageView } from "./UsagePage.ts";
 
+import type { HubState } from "#/rpc/Hub.ts";
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
@@ -51,6 +56,7 @@ const counts = {
 const groupIds = {
   project: projectId,
   repository: null,
+  branch: null,
   model: "swift",
   machine: null,
   agent: "codex",
@@ -89,10 +95,20 @@ const RoutedUsage = Html.component({
   view: (h, route) => UsageView(h, { props: { owner: "tester", route } }),
 });
 
+const loadingFleet = (repositories: boolean): Stream.Stream<HubState> =>
+  repositories
+    ? Stream.make({ status: "Connecting" as const, snapshot: null }).pipe(
+        Stream.concat(
+          Stream.fromEffect(Effect.delay(Effect.succeed(liveFleet(fleet)), "1 second")),
+        ),
+      )
+    : Stream.make(liveFleet({ ...fleet, repositories: [] }));
+
 const openRoute = Effect.fnUntraced(function* (
   route: typeof UsageRoute.Type,
   usage: Layer.Layer<Layer.Success<typeof ReadUsage.layer>>,
-  live: Snapshot = orchard,
+  directory: Snapshot = orchard,
+  hub?: Stream.Stream<HubState>,
 ) {
   const preferences = yield* testPreferences;
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -102,8 +118,15 @@ const openRoute = Effect.fnUntraced(function* (
       usage,
       ReadLimits.toLayer(() => Effect.succeed([])),
       RefreshLimits.toLayer(() => Effect.succeed({ asked: true })),
-      LiveProjects.toLayer(() => Stream.make(live).pipe(Stream.concat(Stream.never))),
-      LiveFleet.toLayer(() => Stream.never),
+      LiveProjects.toLayer(() => Stream.make(directory).pipe(Stream.concat(Stream.never))),
+      LiveFleet.toLayer(({ repositories }) => hub ?? loadingFleet(repositories === true)),
+      CurrentSession.toLayer(() =>
+        Stream.make({
+          _tag: "Open",
+          preferences: defaultPreferences,
+          repositoryLayout: unsavedRepositoryLayout,
+        }),
+      ),
       Reactivity.layer,
       Today.toLayer(() =>
         Stream.make({ today: "2026-04-01", zone: DateTime.zoneMakeOffset(0) }).pipe(
@@ -183,6 +206,91 @@ test(
       history.go(-1);
       yield* play.expect(button("Show only Orchard")).toExist();
       assert.equal(play.root.query(button("Remove project filter, Orchard")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const openNamedGroups = () => {
+  const ids = {
+    ...groupIds,
+    repository: repository.key,
+    branch: `${repository.key}:feat/gates`,
+    machine: machine.id,
+  };
+
+  const pullRequest = { number: 12, url: "https://github.com/acme/shop/pull/12" };
+
+  return openPage(({ by }) =>
+    Effect.succeed({
+      ...report(by),
+      groups: [
+        { ...counts, id: ids[by], ...(by === "branch" && { pullRequest }) },
+        ...(by === "branch" ? [{ ...counts, id: null }] : []),
+      ],
+    }),
+  );
+};
+
+test(
+  "grouping usage by branch links each branch's pull request, and choosing the branch shows only its usage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, history } = yield* openNamedGroups();
+
+      yield* play.click(button("Branch"));
+      yield* TestClock.adjust("1 second");
+      assert(play.root.query(button("Show only Unknown branch")));
+
+      const branchPage = history.entries();
+      yield* play.click(HtmlLocator.role("link", { name: "#12 (opens in a new tab)" }));
+      yield* play.expectIgnored();
+      assert.deepEqual(history.entries(), branchPage);
+
+      yield* play.click(button("Show only feat/gates · shop"));
+      yield* play.expect(button("Remove branch filter, feat/gates · shop")).toExist();
+      yield* play.expect(button("Show only swift")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "grouping usage by repository shows the label from Repos",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openNamedGroups();
+
+      yield* play.click(button("Repository"));
+      yield* TestClock.adjust("1 second");
+      assert(play.root.query(button("Show only shop")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Filter keeps the machine name while it loads repository names",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openNamedGroups();
+
+      yield* play.click(button("Filter"));
+      assert(play.root.query(HtmlLocator.role("option", { name: machine.info.hostname })));
+      yield* TestClock.adjust("1 second");
+      assert(play.root.query(HtmlLocator.role("option", { name: "shop" })));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a link filtered by repository shows the Repos label",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openRoute(
+        AppRoute.Usage({ search: { repository: repository.key } }),
+        ReadUsage.toLayer(({ owner: _, by, ...scope }) => Effect.succeed({ ...report(by), scope })),
+      );
+
+      yield* TestClock.adjust("1 second");
+      assert(play.root.query(button("Remove repository filter, shop")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -386,6 +494,25 @@ test(
 );
 
 test(
+  "the table on the page can be downloaded as a CSV file",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(({ by }) => Effect.succeed(report(by)));
+
+      yield* play.click(button("Provider"));
+      yield* play.click(button("View options"));
+
+      const link = play.root.get(HtmlLocator.role("link", { name: "Download as CSV" }));
+      assert.equal(link.attrs?.["download"], "usage-by-provider-2026-03-30-to-2026-04-01.csv");
+
+      const [, csv = ""] = (link.attrs?.["href"] ?? "").split(",", 2);
+
+      assert.match(decodeURIComponent(csv), /^"Codex",2,5,90,0,5,,100,0,12\.5,40\r$/mu);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "choosing a row while another grouping loads filters by what the row showed",
   testEffect(() =>
     Effect.gen(function* () {
@@ -428,7 +555,7 @@ test(
 );
 
 test(
-  "figures dim while another period's load, but not while the same ones refresh",
+  "figures dim and can't be downloaded while another period's load, but not while the same ones refresh",
   testEffect(() =>
     Effect.gen(function* () {
       let reads = 0;
@@ -439,16 +566,21 @@ test(
 
       const figures = HtmlLocator.role("table");
       const outdated = Locator.attr("aria-busy", "true");
+      const download = HtmlLocator.role("link", { name: "Download as CSV" });
 
       yield* play.expect(figures).toExist();
       yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
       assert.equal(reads, 2);
       assert.equal(play.root.query(outdated), undefined);
+      yield* play.click(button("View options"));
+      yield* play.expect(download).toExist();
 
       yield* play.click(button(/^Time range/));
       yield* play.click(button("Last 7 days"));
       yield* play.expect(figures.pipe(Locator.inside(outdated))).toExist();
+      yield* play.click(button("View options"));
+      yield* play.expect(download).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -506,6 +638,63 @@ test(
       yield* play.expect(chart("Daily tokens")).toExist();
       yield* play.expect(HtmlLocator.role("cell", { name: percent.format(0.8) })).toBeAbsent();
       assert.equal(history.entries().at(-1), "/usage?measure=tokens");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the note on cost names each model without a price and each set price, and takes an admin to both",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const group = (id: string, cost: number | null, unpriced: number) => ({
+        ...counts,
+        id,
+        cost,
+        unpriced,
+      });
+
+      const { play } = yield* openRoute(
+        AppRoute.Usage(),
+        ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
+          Effect.succeed({
+            ...report(by),
+            total: { ...counts, unpriced: 75 },
+            groups:
+              by === "model"
+                ? [
+                    group("heron-20260101", null, 20),
+                    group("heron", null, 30),
+                    group("grok-4.7", 2, 25),
+                    group("swift", 4, 0),
+                    group("claude-opus-4-8", 6.5, 0),
+                  ]
+                : report(by).groups,
+            scope,
+          }),
+        ),
+        orchard,
+        Stream.make(
+          liveFleet({
+            ...fleet,
+            prices: ["swift", "claude-opus-4-8", "unused"].map((model) => ({
+              model,
+              input: 1,
+              output: 2,
+              cacheRead: null,
+              cacheWrite: null,
+            })),
+          }),
+        ).pipe(Stream.concat(Stream.never)),
+      );
+
+      yield* play.click(button("Some tokens have no price"));
+      const note = Locator.textOf(play.root.get(HtmlLocator.role("dialog")));
+
+      assert.contains(note, "An admin set the price of swift and claude-opus-4-8.");
+      assert.contains(note, "FleetFrog has its own price for claude-opus-4-8, which isn’t used.");
+      assert.contains(note, "heron50");
+      assert.contains(note, "grok-4.7 (some tokens)25");
+      yield* play.expect(HtmlLocator.role("link", { name: "Set prices" })).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -610,6 +799,32 @@ test(
 );
 
 test(
+  "a long table shows its largest groups first and the rest on request, with a total for them all",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const groups = Array.makeBy(150, (index) => ({
+        ...counts,
+        id: `swift-${index}`,
+        cost: index,
+      }));
+
+      const { play } = yield* openPage(({ by }) =>
+        Effect.succeed({ ...report(by), groups: by === "model" ? groups : report(by).groups }),
+      );
+
+      yield* play.click(button("Model"));
+      yield* play.expect(button("Show only swift-149")).toExist();
+      yield* play.expect(button("Show only swift-50")).toExist();
+      yield* play.expect(button("Show only swift-49")).toBeAbsent();
+
+      yield* play.click(button("Show more, 50 left"));
+      assert(play.root.query(button("Show only swift-0")));
+      yield* play.expect(button(/^Show more/)).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "Usage opens on projects and offers groups and filters in the same order",
   testEffect(() =>
     Effect.gen(function* () {
@@ -625,6 +840,7 @@ test(
         "Model",
         "Project",
         "Repository",
+        "Branch",
         "Machine",
         "Day",
       ]);

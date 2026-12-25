@@ -1,11 +1,13 @@
 import {
   BrushCleaning,
+  CircleDollarSign,
   Cloud,
   DatabaseBackup,
   GitPullRequest,
   KeyRound,
   LibraryBig,
   MessagesSquare,
+  Network,
   Plug,
   RefreshCw,
   ScrollText,
@@ -107,7 +109,8 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         settings: [
           {
             name: "Collection",
-            synonyms: "machines agents providers codex claude code deepseek grok build pi opencode",
+            synonyms:
+              "machines agents providers codex claude code deepseek grok build pi opencode kimi antigravity gemini google zcode zai glm",
           },
         ],
       },
@@ -126,6 +129,16 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         name: "Cleanup",
         icon: BrushCleaning,
         settings: [{ name: "Ignored branches", synonyms: "branch to ignore tidy skip" }],
+      },
+      {
+        route: AppRoute.PriceSettings(),
+        name: "Prices",
+        icon: CircleDollarSign,
+        synonyms: "costs usage money",
+        settings: [
+          { name: "Set prices", synonyms: "tokens private deployment" },
+          { name: "Models without a price", synonyms: "unpriced missing" },
+        ],
       },
     ],
   },
@@ -162,6 +175,16 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         icon: Cloud,
         synonyms: "cloud sandboxes sprites flyctl",
         settings: [{ name: "Token", synonyms: "api key connect" }],
+      },
+      {
+        route: AppRoute.TailscaleSettings(),
+        name: "Tailscale",
+        icon: Network,
+        synonyms: "tailnet vpn devices",
+        settings: [
+          { name: "Client secret", synonyms: "oauth connect" },
+          { name: "Not in FleetFrog", synonyms: "unpaired ignored devices add machine" },
+        ],
       },
     ],
   },
@@ -219,8 +242,9 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
           { name: "Folder" },
           { name: "Access key ID", synonyms: "credentials" },
           { name: "Secret access key", synonyms: "credentials" },
-          { name: "Schedule", synonyms: "every day at daily time hour" },
-          { name: "Backups to keep", synonyms: "retention" },
+          { name: "Schedule", synonyms: "every day at time hour frequency" },
+          { name: "Backups to keep", synonyms: "latest daily weekly monthly yearly retention" },
+          { name: "Encryption", synonyms: "encrypt backup key restore" },
         ],
       },
       {

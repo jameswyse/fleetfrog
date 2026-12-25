@@ -1,10 +1,10 @@
 # Sessions
 
-How the agent collects sessions and how the hub stores, matches and titles them. [Usage](usage.md) covers tokens and costs, and [Session formats](session-formats.md) covers what DeepSeek Harness, Grok Build, Pi and OpenCode write to disk.
+How the agent collects sessions and how the hub stores, matches and titles them. [Usage](usage.md) covers tokens and costs, and [Session formats](session-formats.md) covers what DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code, Antigravity and ZCode write to disk.
 
 ## Collecting
 
-1. The agent checks its own `sessions` permission and which tools the hub has turned on for the machine. Then it lists session files, sends what they gained and waits 15 seconds before it does that again. While a dashboard is on screen it waits 5 seconds, or longer when the last round took over half a second. Files that changed in the last 10 minutes go first, then the rest, newest first.
+1. The agent checks its own `sessions` permission and which tools the hub has turned on for the machine. Then it lists session files, sends what they gained and waits a minute before it does that again. While a dashboard is on screen it waits 5 seconds, or up to 15 when the last round took over half a second. Files that changed in the last 10 minutes go first, then the rest, newest first.
 2. It reads each file from where it stopped last time. It leaves out thinking and attachments and replaces credentials it recognises. When it withholds something, it records a gap. It keeps the beginning of a text over 8 MB and says how much it omitted.
 3. It sends `HistoryBatch` requests from the [agent protocol](../../packages/protocol/src/agent/rpcs.ts), one at a time. The [pace](../../apps/agent/src/history/pace.rs) sets each batch's size from how long the last reply took, so an upload never holds up the connection for long. When the hub says it can read compressed messages, the agent compresses them with [zstd](https://github.com/facebook/zstd), so each batch holds more text. After 15 seconds, a long upload stops at the end of a batch so the agent can list files again. It carries on from the last batch the hub confirmed.
 4. In one transaction, the hub checks the machine's owner, the tool's switch, whether the session was deleted and the expected position, then saves the events. It confirms the batch after the commit.
@@ -37,7 +37,7 @@ Conversation, Timeline and the `history` tools ask activity whether a call faile
 
 The summary a compaction leaves is a `compaction` event, which never counts as a prompt. Older agents send it as `user`, and it stops counting as a prompt when its activity arrives.
 
-`history-activity` and `history-failures` read calls from `history_tool_calls`, which the hub [prepares in the background](../../apps/hub/src/history/activity/callPreparer.ts) from the transcript and its activity. Changing either makes a session's rows stale, and the answer leaves it out and counts it in `uncounted` until it's prepared again. The rows don't say who can read them or which calls are copies. Each question decides both, so nobody learns that a session they can't open exists. A shell command is stored only as the [programs and subcommands in it](../../apps/hub/src/history/activity/shellPrograms.ts) that are in fixed lists, because anything else could be private. When you change those lists or what a row holds, add a migration that clears `calls_prepared_from`.
+`history-activity` and `history-failures` read calls from `history_tool_calls`, which the hub [prepares in the background](../../apps/hub/src/history/activity/callPreparer.ts) from the transcript and its activity. Changing either makes a session's rows stale, and the answer leaves it out and counts it in `uncounted` until it's prepared again. The rows don't say who can read them or which calls are copies. Each question decides both, so nobody learns that a session they can't open exists. A shell command is stored only as the [programs and subcommands in it](../../apps/hub/src/history/activity/shellPrograms.ts) that are in fixed lists, because anything else could be private. `reason` is [why a call didn't succeed](../../apps/hub/src/history/activity/failureReason.ts), or null when nothing in its exit code, error, result or programs says. When you change those lists, the reasons or what a row holds, add a migration that clears `calls_prepared_from`.
 
 ## Session IDs
 
@@ -63,7 +63,7 @@ Keep private data out of the fleet feed, which everyone on the hub can see.
 
 Search matches literal text with a PostgreSQL trigram index. Wildcards in the phrase count as ordinary characters. Words split across two uploaded parts of a result must still match, so the hub joins the parts before it indexes them.
 
-The index covers each event's session as well as its text. The [hub](../../apps/hub/src/history/newestMatches.ts) searches sessions in the order they're listed, a group at a time, and stops once it has a page. A search that runs long returns what it has found so far, with `searchedTo` saying how far back it got and `before` to carry on from there.
+The index covers each event's session as well as its text. The [hub](../../apps/hub/src/history/newestMatches.ts) searches sessions in the order they're listed, a group at a time, and stops once it has a page. If the first group has no matches, the hub can try the text index across the whole history. If that takes too long, it resumes with the next group. A search that runs long returns what it has found so far, with `searchedTo` saying how far back it got and `before` to carry on from there.
 
 Adding text to the index is the slowest part of storing it, and adding a lot at once costs little more than adding a little. PostgreSQL keeps new text in a list beside the index and reads that list on every search, so an event can be found as soon as it's stored. The [search indexer](../../apps/hub/src/history/searchIndexer.ts) moves the list into the index after every 3 MB of uploads, and once an upload pauses. The upload that reaches 3 MB waits for that to finish. Otherwise the list would keep growing, and each search would take longer to read it.
 

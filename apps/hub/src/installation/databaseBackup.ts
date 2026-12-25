@@ -11,6 +11,7 @@ const DetailsFile = Schema.fromJsonString(
     Schema.Struct({
       takenAt: Schema.DateTimeUtc,
       migration: Schema.Int,
+      backupKey: Schema.optionalKey(Schema.String),
     }),
   ),
 );
@@ -39,7 +40,7 @@ export const runTool = Effect.fnUntraced(function* (command: ChildProcess.Comman
 
 export const saveDatabase = Effect.fn("Installation.saveDatabase")(function* (
   directory: string,
-  migration: number,
+  details: Omit<BackupDetails, "takenAt">,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const { address, environment } = yield* connection;
@@ -66,7 +67,7 @@ export const saveDatabase = Effect.fn("Installation.saveDatabase")(function* (
 
   return yield* fs.writeFileString(
     path.join(directory, detailsFile),
-    yield* encodeDetails({ takenAt, migration }),
+    yield* encodeDetails({ ...details, takenAt }),
   );
 });
 

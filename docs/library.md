@@ -12,7 +12,11 @@ An item can have one file or several. FleetFrog doesn't collect files by itself,
 
 ## Find and open items
 
-Filter by type, project or machine, or search by title, file name and the text inside common text files.
+Items are grouped by project, with the latest activity first. Open a project to see its items, and FleetFrog remembers which ones you left open. When there are many projects, the ones with nothing saved in the last 30 days fold into one line at the bottom.
+
+**View** changes the layout, the order, and whether a project's items are split by folder, by date or not at all. On a wide screen it can also show a **Project panel** beside the list, for moving between projects and folders quickly.
+
+Filter by type, project or machine, or search by title, file name and the text inside common text files. A search lists the best matches first, from every project your filters allow.
 
 Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else.
 
@@ -20,9 +24,27 @@ A Markdown document shows pictures saved with it. Pictures from other sites appe
 
 A web page can use styles, images and other files saved with it, but nothing from other sites. Its scripts don't run until you choose **Enable scripts** under a page that has them, which turns them on for every page you open. A page that runs scripts can't reach FleetFrog, but it can send its own files to other sites. You can turn scripts off again in **Settings › Profile**.
 
+## Folders and pins
+
+When a project has a lot of items, put them in folders, such as Drawings and Reports. An item is in one folder, and folders don't go inside each other. Open an item and choose **Move** to pick a folder or type a new one. A folder disappears when its last item leaves.
+
+Pin the items you open most. They come first in their project.
+
+Agents see a project's folders and pins, and can move and pin items too.
+
 ## Versions
 
-Saving a changed file to the same item adds a new version, and the earlier ones stay. To add one yourself, open the item and choose **Add version**. **Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
+Saving a changed file to the same item adds a new version, and the earlier ones stay. To add one yourself, open the item and choose **Add** beside **Versions**.
+
+An open item follows new versions by itself. When an agent saves a change, the document updates in place, briefly highlights what's different and says who saved it. Choose that label to go to the change.
+
+To read an earlier version, choose it under **Versions**. The page stays on it when a new one arrives. **Follow the latest** takes you back. Versions saved a few minutes apart share a line, and choosing **+3**, or however many there are, shows each one.
+
+To see what changed, choose **Compare** beside **Versions**, then pick any two. Text files of up to 512 KB show each changed line with the changed words marked. Other files are listed as added, removed or changed.
+
+You can edit a Markdown or plain text file of up to 512 KB on its page. Choose **Edit**, change the text, then choose **Save**, which adds a new version. Your browser keeps what you typed until you save or discard it, so you can close the editor and choose **Continue editing** later. If a newer version arrives while you type, the editor tells you before you save. You can also tick tasks in a Markdown document without opening the editor.
+
+**Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
 
 ## Show an item in a chat
 

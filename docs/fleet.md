@@ -53,6 +53,16 @@ Move the group among your own in **Manage groups**.
 
 FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and the cost is Boat's own figure for machine time at list price, before anything your plan includes.
 
+## Watch your Tailscale network
+
+A machine drops off your Tailscale network when its key expires, after 180 days by default. Connect Tailscale in **Settings › Tailscale** and FleetFrog warns admins 14 days before. To renew a key, run `tailscale up --force-reauth` on the machine, or [turn off its key expiry](https://tailscale.com/docs/features/access-control/key-expiry) on Tailscale. The command can drop the machine's connection, so don't run it over Tailscale unless you have another way in.
+
+You need an OAuth credential with only **Read** for **Core**, under **Devices**, so FleetFrog can look but not change anything. An Owner, Admin or IT admin of the network can create one.
+
+Each machine's page then shows its Tailscale address, name and version. The settings page lists the Linux and macOS devices that aren't in FleetFrog, so you can add or ignore them. Only admins see any of this.
+
+FleetFrog recognises a machine by the device its agent reports, not by name, so update the machine's agent first. If a machine leaves your network, remove its device on Tailscale too.
+
 ## Choose what the hub can do
 
 You decide what the hub can ask each computer's agent to do. Everything is allowed by default.
@@ -80,6 +90,8 @@ The hub can never send its own commands. It can only ask for the actions above, 
 ## Update an agent
 
 Each agent should run the same version as the hub. When some are behind, update them all from the status menu in the header or the button at the top of Fleet. To update one, use its settings or run `fleetfrog update` on the computer.
+
+Before it replaces the current agent, the new one reads the saved pairing and policy and checks its version with the hub. If the check fails, the current agent stays in place. Updating the fleet skips machines that failed on this version. To retry, open the machine's settings.
 
 ## Reconnect or remove a machine
 

@@ -95,19 +95,29 @@ const { backup, setUpCode } = await step("The running installation was backed up
 
 const bucket = startStorage(hub, orchard);
 
-const fromBucket = await step("Backups in a bucket replaced only older ones", async () => {
-  await bucket.save();
-  const [first] = bucket.files();
-  assert(first !== undefined && first.endsWith(".tar"));
+const encrypted = await step(
+  "An encrypted backup in a bucket replaced only the older one",
+  async () => {
+    await bucket.save();
+    const [first] = bucket.files();
+    assert(first !== undefined && first.endsWith(".tar"));
 
-  bucket.write("garden/notes.txt");
-  await bucket.backUpAgain();
-  const files = bucket.files();
-  assert.equal(files.length, 2);
-  assert(files.includes("garden/notes.txt") && !files.includes(first));
+    bucket.write("garden/notes.txt");
+    const checkedBefore = await bucket.lastCheck();
+    const key = await bucket.encrypt();
+    await bucket.backUpAgain();
+    const files = bucket.files();
+    assert.equal(files.length, 2);
+    assert(files.includes("garden/notes.txt") && !files.includes(first));
 
-  return bucket.read(files.find((name) => name.endsWith(".tar")));
-});
+    const file = bucket.read(files.find((name) => name.endsWith(".tar.age")));
+    assert(!file.includes("database.dump"));
+
+    assert.notDeepEqual(await bucket.lastCheck(), checkedBefore);
+
+    return { key, file };
+  },
+);
 
 await step("A hub killed during an upload removed it, and the next backup worked", async () => {
   const before = bucket.files();
@@ -122,6 +132,15 @@ await step("A hub killed during an upload removed it, and the next backup worked
   assert.deepEqual(bucket.files(), before);
   library.shrink();
   await bucket.backUpAgain();
+});
+
+await step("A backup that couldn't be read back left the older one in place", async () => {
+  const older = bucket.files().find((name) => name.endsWith(".tar.age"));
+  assert.match(String(await bucket.refuseUnreadableBackup()), /couldn't read the backup back/);
+  assert(older !== undefined && bucket.files().includes(older));
+
+  await bucket.backUpAgain();
+  assert.equal(bucket.files().filter((name) => name.includes(".tar")).length, 1);
 });
 
 bucket.remove();
@@ -162,19 +181,32 @@ const signedInAgain = await step("A second installation restored the backup", as
 
 await step("A restore replaced nothing until it was told to", async () => {
   const refusal = () => refusalOf(restored, restore.join(" "), backup);
+
+  const backupId = () =>
+    restored.compose(["exec", "-T", "hub", "cat", "/data/backup-id"]).toString();
+
   assert.match(refusal(), /Stop the hub/);
 
   restored.compose(["stop", "hub"]);
   assert.match(refusal(), /already has people/);
   await restored.start();
   await checkOrchard(restored, signedInAgain, 4);
+  const idBefore = backupId();
 
   restored.compose(["stop", "hub"]);
   query(restored, "drop schema hub, runner cascade");
   assert.match(refusal(), /already holds a Library/);
 
-  const replacing = ["run", "--rm", "-T", "hub", ...restore, "--replace"];
-  assert.match(restored.compose(replacing, fromBucket).toString(), /keeps only the last 1 backup /);
+  const replace = [...restore, "--replace"];
+  assert.match(refusalOf(restored, replace.join(" "), encrypted.file), /this backup is encrypted/);
+
+  const withKey = ["--env", `FLEETFROG_BACKUP_KEY=${encrypted.key}`];
+  const replacing = ["run", "--rm", "-T", ...withKey, "hub", ...replace];
+  assert.match(
+    restored.compose(replacing, encrypted.file).toString(),
+    /never deletes the backups that are already there/,
+  );
   await restored.start();
   await checkOrchard(restored, { ...orchard, cookie: await recoverOwner(restored) }, 3);
+  assert.notEqual(backupId(), idBefore, "The hub would delete backups made before the restore");
 });

@@ -64,11 +64,6 @@ test("a project keeps its colour while filters change what's shown and in what o
 });
 
 test("a provider has the same colour whichever others are shown and whoever used the most", () => {
-  const agents = ["codex", "claude-code", "deepseek", "grok-build", "pi", "opencode"];
-
-  const everyone = agents.map((id, index) => group(id, 80 - index));
-  const reversed = agents.map((id, index) => group(id, 10 + index));
-
   const colors = {
     codex: "openai-1",
     "claude-code": "anthropic-1",
@@ -76,10 +71,23 @@ test("a provider has the same colour whichever others are shown and whoever used
     "grok-build": "xai-1",
     pi: "pi-1",
     opencode: "opencode-1",
+    "kimi-code": "kimi-1",
+    antigravity: "google-1",
+    zcode: "zai-1",
   } as const;
 
-  assert.deepEqual(assignColors({}, period(everyone, { by: "agent" }), "tokens"), colors);
-  assert.deepEqual(assignColors({}, period(reversed, { by: "agent" }), "tokens"), colors);
+  const providers = Object.entries(colors);
+
+  for (const start of providers.keys()) {
+    const shown = [...providers, ...providers].slice(start, start + 7);
+    const mostFirst = shown.map(([agent], index) => group(agent, 80 - index));
+    const leastFirst = shown.map(([agent], index) => group(agent, 10 + index));
+
+    for (const groups of [mostFirst, leastFirst]) {
+      const assigned = assignColors({}, period(groups, { by: "agent" }), "tokens");
+      assert.deepEqual(assigned, Object.fromEntries(shown));
+    }
+  }
 
   assert.deepEqual(assignColors({}, period([group("claude-code", 1)], { by: "agent" }), "tokens"), {
     "claude-code": "anthropic-1",
@@ -118,7 +126,7 @@ test("models take shades of their provider's colour, wherever they ran", () => {
     "claude-sonnet-5-6": "anthropic-2",
     "claude-haiku-5-5": "anthropic-3",
     "gpt-6.3-astra": "openai-1",
-    "glm-6": "chart-1",
+    "glm-6": "zai-1",
     "accounts/fireworks/models/deepseek-v4p1": "deepseek-1",
   });
 

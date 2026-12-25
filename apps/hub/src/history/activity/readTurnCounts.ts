@@ -3,9 +3,11 @@ import { SqlClient } from "effect/sql";
 
 import { TurnsReport } from "@fleetfrog/protocol/domain/activityReport";
 import { Count } from "@fleetfrog/protocol/domain/count";
+import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { latestCopy } from "../copies/conversationCopies.ts";
 import { chosenSessions, readableBy, visibleHistory } from "../visibleHistory.ts";
+import { activityFormats } from "./activityFormats.ts";
 import {
   groupFields,
   groupsByPeriod,
@@ -15,7 +17,7 @@ import {
   periodOf,
   placeInTime,
   rankedGroups,
-  sessionGroupings,
+  periodGroupings,
 } from "./activityGroups.ts";
 
 import type { Statement } from "effect/sql";
@@ -45,7 +47,9 @@ const decodeGroups = Schema.decodeUnknownEffect(
   ),
 );
 
-const recordsCompactions = ["claude-code", "codex", "pi", "opencode"];
+const compactingAgents = HistoryTool.literals.filter(
+  (agent) => activityFormats[agent].recordsCompactions,
+);
 
 export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader, read: TurnsRead) {
   const sql = yield* SqlClient.SqlClient;
@@ -56,7 +60,12 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
   const conversation = sql`coalesce(${latestCopy(sql, reader, "s")},s.session)`;
 
   const placed = (localTime: Statement.Fragment) => {
-    const groupings = sessionGroupings(sql, localTime);
+    const groupings = {
+      ...periodGroupings(sql, localTime),
+      agent: sql`s.tool`,
+      project: sql`s.project`,
+      machine: sql`s.machine`,
+    };
 
     return sql`${groupings[by]} as first,${split ? groupings[split] : sql`null`} as second`;
   };
@@ -115,7 +124,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
     counted: Statement.Fragment,
   ) =>
     sql`select a.kind,${placed(period.localTime(sql`a.happened`))},a.outcome,a.trigger,
-        ${counted} as conversation,a.happened as at,a.session,a.event
+        ${counted} as conversation,a.happened as at,a.session,a.event,s.numbering
       from ${everyCopy(kind, outcome)} a join retained_history_sessions s using(owner,session)
       where ${sql.and([
         sql`a.original`,
@@ -129,11 +138,11 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
     union all ${originals("compaction", outcomeAfterCompaction, conversation)}
     union all
     select 'conversation',${placed(sql`days.day`)},null,null,${conversation},
-      coalesce(s.started_at,'-infinity'),s.session,null
+      coalesce(s.started_at,'-infinity'),s.session,null,s.numbering
     from retained_history_sessions s cross join lateral ${
       groupsByPeriod(read) ? period.daysOverlapped : sql`(values(null::timestamp))`
     } as days(day)
-    where s.has_activity and s.tool=any(${recordsCompactions}::text[])
+    where s.has_activity and s.tool=any(${compactingAgents}::text[])
       and ${sql.and([visible, period.overlaps, ...chosen])}`;
 
   const count = (name: string, matches: Statement.Fragment) =>

@@ -363,7 +363,7 @@ export const SessionsOverview = Html.component({
           find: {
             shortcut: project === null,
             inputRef: searchRef,
-            label: "Search messages and tools",
+            label: "Search sessions",
             value: Redacted.value(text),
             maxLength: maxSearchLength,
             onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),

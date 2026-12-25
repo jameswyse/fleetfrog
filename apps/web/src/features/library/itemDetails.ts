@@ -1,16 +1,20 @@
-import { CircleCheck, CircleDashed, Download, FileX, Lock } from "lucide";
+import { ChevronDown, CircleCheck, CircleDashed, Download, FileDiff, FileX, Lock } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { numbered } from "../sessions/eventPlace.ts";
+import { noPlaces } from "../sessions/sessionList.ts";
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
+import { foldVersions } from "./foldVersions.ts";
 import { makerName, missingNote, versionLabel } from "./libraryLabels.ts";
 import { addedByHand } from "./libraryView.ts";
 
@@ -27,7 +31,7 @@ export type ItemVersion = LibraryItem["versions"][number];
 interface ItemFacts {
   readonly item: LibraryItem;
   readonly shown: ItemVersion;
-  readonly places: SessionPlaces;
+  readonly places: SessionPlaces | null;
   readonly search: OpenedFrom;
 }
 
@@ -77,13 +81,21 @@ function madeIn<M>(h: Html.H<M>, { shown, places, search }: Omit<ItemFacts, "ite
           .children(source.title ?? "Untitled session"),
         h.p
           .class("text-[0.8125rem] text-ink-muted")
-          .children(`${agentNames[source.tool]} on ${makerName(places, shown)}`),
+          .children(
+            places === null
+              ? agentNames[source.tool]
+              : `${agentNames[source.tool]} on ${makerName(places, shown)}`,
+          ),
       ];
 }
 
 export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
   const { item, shown, places } = options;
-  const project = projectLabel(h, "project", projectOf(places, item.project));
+
+  const project =
+    places === null && item.project !== null
+      ? "\u00A0"
+      : projectLabel(h, "project", projectOf(places ?? noPlaces, item.project));
 
   return h.section
     .key("facts")
@@ -94,7 +106,7 @@ export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
         fact(
           h,
           "Project",
-          item.project !== null && places.projects.has(item.project)
+          item.project !== null && places?.projects.has(item.project)
             ? [
                 h.a
                   .attr("href", AppRoute.Project.href({ params: { projectId: item.project } }))
@@ -103,6 +115,19 @@ export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
               ]
             : [project],
         ),
+        item.project !== null &&
+          item.folder !== null &&
+          fact(h, "Folder", [
+            h.a
+              .attrs({
+                href: AppRoute.Library.href({
+                  search: { projects: [ProjectId.make(item.project)], folders: [item.folder] },
+                }),
+                dir: "auto",
+              })
+              .class("block " + link)
+              .children(item.folder),
+          ]),
         fact(h, "Made in", madeIn(h, options)),
         fact(h, "Size", [
           formatBytes(shown.size),
@@ -218,77 +243,145 @@ export function itemFiles<M>(
   );
 }
 
+export function comparedVersions({ versions, shown }: Pick<LibraryItem, "versions" | "shown">) {
+  const newestFirst = versions.toSorted((left, right) => right.version - left.version);
+  const index = newestFirst.findIndex(({ version }) => version === shown.version);
+  const earlier = newestFirst[index + 1];
+  const later = newestFirst[index - 1];
+
+  if (earlier) {
+    return { from: earlier.version, to: shown.version };
+  }
+
+  return later ? { from: shown.version, to: later.version } : null;
+}
+
 export function itemVersions<M, R>(
   h: Html.H<M>,
   {
     item,
     search,
+    unfolded,
+    onUnfold,
+    compared,
     action,
   }: {
     readonly item: LibraryItem;
     readonly search: OpenedFrom;
+    readonly unfolded: ReadonlyArray<number>;
+    readonly onUnfold: (version: number) => M;
+    readonly compared: ReturnType<typeof comparedVersions>;
     readonly action: View.Input<M, R>;
   },
 ) {
-  const versions = item.versions.toSorted((left, right) => right.version - left.version);
+  const row = ({ version, savedAt, size, filesMissing, results }: ItemVersion, latest: boolean) => {
+    const saved = instant(savedAt);
+    const params = { item: item.item, version };
+
+    return h.a
+      .attrs({
+        href: latest
+          ? AppRoute.LibraryItem.href({ params: { item: item.item }, search })
+          : AppRoute.LibraryVersion.href({ params, search }),
+        "aria-current": version === item.shown.version ? "page" : undefined,
+      })
+      .class(
+        "flex min-h-10 min-w-0 flex-1 items-center gap-3 px-4 max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-2 hover:bg-surface-raised focus-visible:-outline-offset-2 in-[li:last-child]:rounded-ee-[0.6875rem] " +
+          chosenRow,
+      )
+      .children(
+        h.span
+          .class("w-9 shrink-0 font-semibold tabular-nums")
+          .children(
+            h.span.class("sr-only").children("Version "),
+            h.span.attr("aria-hidden", "true").children(versionLabel(version)),
+            h.span.class("sr-only").children(String(version)),
+          ),
+        h.span
+          .class("min-w-0 flex-1 truncate max-xs:flex-auto")
+          .children(
+            saved !== null && RelativeTime(h, { key: String(version), props: { at: saved } }),
+          ),
+        results.some(({ confirmed }) => confirmed) && [
+          Icon(h, CircleCheck, "size-4 text-clean"),
+          h.span.class("sr-only").children("Has a confirmed result"),
+        ],
+        h.span
+          .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
+          .children(filesMissing ? missingNote(h) : formatBytes(size)),
+      );
+  };
 
   return h.section
     .key("versions")
     .attr("aria-labelledby", "library-versions")
     .children(
-      h.div
-        .class(`${titleHeading} justify-between pe-2`)
-        .children(
-          h.h2
-            .attr("id", "library-versions")
-            .class(heading)
-            .children(
-              "Versions",
-              h.span.class(headingCount).children(versions.length.toLocaleString()),
-            ),
-          action,
-        ),
-      h.ol.class(listScroller).children(
-        versions.map(({ version, savedAt, size, filesMissing, results }, index) => {
-          const saved = instant(savedAt);
-          const params = { item: item.item, version };
-
-          return h.li.key(String(version)).children(
+      h.div.class(`${titleHeading} justify-between pe-2`).children(
+        h.h2
+          .attr("id", "library-versions")
+          .class(heading)
+          .children(
+            "Versions",
+            h.span.class(headingCount).children(item.versions.length.toLocaleString()),
+          ),
+        h.div.class("flex items-center gap-1").children(
+          compared &&
             h.a
+              .key("compare")
               .attrs({
-                href:
-                  index === 0
-                    ? AppRoute.LibraryItem.href({ params: { item: item.item }, search })
-                    : AppRoute.LibraryVersion.href({ params, search }),
-                "aria-current": version === item.shown.version ? "page" : undefined,
+                href: AppRoute.LibraryCompare.href({
+                  params: { item: item.item },
+                  search: { ...search, ...compared },
+                }),
+                "aria-label": "Compare versions",
               })
               .class(
-                "flex min-h-10 items-center gap-3 px-4 max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-2 hover:bg-surface-raised focus-visible:-outline-offset-2 in-[li:last-child]:rounded-ee-[0.6875rem] " +
-                  chosenRow,
+                "inline-flex min-h-8 items-center gap-2 rounded-md px-2.5 text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted hover:bg-surface-raised hover:text-ink",
               )
+              .children(Icon(h, FileDiff), "Compare"),
+          action,
+        ),
+      ),
+      h.ol.class(listScroller).children(
+        foldVersions(item).flatMap(([newest, ...folded], index) => {
+          const place = (folded.at(-1) ?? newest).version;
+          const showsFolded = folded.some(({ version }) => version === item.shown.version);
+          const open = showsFolded || unfolded.includes(place);
+
+          return [
+            h.li
+              .key(String(newest.version))
+              .class("flex")
               .children(
-                h.span
-                  .class("w-9 shrink-0 font-semibold tabular-nums")
-                  .children(
-                    h.span.class("sr-only").children("Version "),
-                    h.span.attr("aria-hidden", "true").children(versionLabel(version)),
-                    h.span.class("sr-only").children(String(version)),
-                  ),
-                h.span
-                  .class("min-w-0 flex-1 truncate max-xs:flex-auto")
-                  .children(
-                    saved !== null &&
-                      RelativeTime(h, { key: String(version), props: { at: saved } }),
-                  ),
-                results.some(({ confirmed }) => confirmed) && [
-                  Icon(h, CircleCheck, "size-4 text-clean"),
-                  h.span.class("sr-only").children("Has a confirmed result"),
-                ],
-                h.span
-                  .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
-                  .children(filesMissing ? missingNote(h) : formatBytes(size)),
+                row(newest, index === 0),
+                folded.length > 0 &&
+                  !showsFolded &&
+                  h.button
+                    .key("unfold")
+                    .attrs({
+                      type: "button",
+                      "aria-expanded": open ? "true" : "false",
+                      "aria-label": `+${plural(folded.length, "version")} saved around the same time`,
+                      title: "Versions saved around the same time",
+                    })
+                    .on("click", onUnfold(place))
+                    .class(
+                      "flex min-w-11 shrink-0 items-center justify-center gap-0.5 px-2 text-[0.8125rem] text-ink-muted tabular-nums hover:bg-surface-raised hover:text-ink focus-visible:-outline-offset-2",
+                    )
+                    .children(
+                      `+${folded.length}`,
+                      Icon(h, ChevronDown, "size-3.5 " + (open ? "rotate-180" : "")),
+                    ),
               ),
-          );
+            ...(open
+              ? folded.map((version) =>
+                  h.li
+                    .key(String(version.version))
+                    .class("flex bg-canvas")
+                    .children(row(version, false)),
+                )
+              : []),
+          ];
         }),
       ),
     );

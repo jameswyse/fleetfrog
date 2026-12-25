@@ -86,7 +86,12 @@ async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
     };
     let reading = async {
         match home.tool {
-            HistoryTool::Deepseek | HistoryTool::Pi | HistoryTool::Opencode => Ok(None),
+            HistoryTool::Deepseek
+            | HistoryTool::Pi
+            | HistoryTool::Opencode
+            | HistoryTool::KimiCode
+            | HistoryTool::Antigravity
+            | HistoryTool::Zcode => Ok(None),
             HistoryTool::ClaudeCode => claude::read(&selected).await,
             HistoryTool::Codex => codex::read(&selected).await,
             HistoryTool::GrokBuild => grok::read(&selected).await,
@@ -196,17 +201,17 @@ pub async fn report(
 
         let wait = match send(&client, entries).await {
             Ok(LimitsTurn::Read { home }) => {
-                let turn = homes.into_iter().nth(home);
+                if let Some(home) = homes.into_iter().nth(home) {
+                    if permitted_tools(&configured).contains(&home.tool) {
+                        let limits = check(&home, &failing).await;
 
-                if let Some(home) =
-                    turn.filter(|home| permitted_tools(&configured).contains(&home.tool))
-                {
-                    let limits = check(&home, &failing).await;
+                        checked = Some((home, limits));
+                    }
 
-                    checked = Some((home, limits));
+                    continue;
                 }
 
-                continue;
+                REPORT_RETRY_DELAY
             }
             Ok(LimitsTurn::Wait { seconds }) => Duration::from_secs(seconds),
             Err(error) => {
