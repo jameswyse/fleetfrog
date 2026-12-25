@@ -5,7 +5,7 @@ import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { recording } from "./testSaves.ts";
+import { recording, title } from "./testSaves.ts";
 
 import type { SessionId } from "@fleetfrog/protocol/domain/history";
 
@@ -137,6 +137,83 @@ test(
       assert.equal((yield* hub.rpc(hub.owner, change)).outcome, "Success");
       assert.deepEqual(yield* saves(parent), []);
       assert.match(yield* saves(parent, dashboard), [{ source: { session: child } }]);
+    }),
+  ),
+);
+
+test(
+  "a subagent's save links to the step that made it, not to the call that asked for it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { start, called, shown, upload, record, saves } = yield* outcomes;
+      const receipt = yield* record();
+      const native = randomUUID();
+      const request = JSON.stringify({ task: `Record "${receipt.recordId}": ${title}` });
+      const parent = yield* upload([start, called(-3, request, "delegate_task")], { native });
+      assert.match(yield* saves(parent), [{ source: { session: parent, from: 1 } }]);
+
+      const child = yield* upload([start, called(-2, "ls"), shown(-2, receipt)], {
+        parent: native,
+      });
+
+      assert.match(yield* saves(parent), [{ source: { session: child, from: 2 } }]);
+    }),
+  ),
+);
+
+test(
+  "a session opens the version it saved after another session saves a newer one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { start, shown, upload, saveVersion, saves } = yield* outcomes;
+      const drawing = yield* saveVersion({ "lid.md": "One" });
+      const { item } = drawing;
+      const first = yield* upload([start, shown(-3, drawing)]);
+
+      const redrawn = yield* saveVersion(
+        { "lid.md": "Two" },
+        { _tag: "Version", item, expectedVersion: 1 },
+      );
+
+      const second = yield* upload([start, shown(-2, redrawn)]);
+
+      assert.match(yield* saves(first), [
+        { item, version: 1, versions: 1, replaced: true, source: { session: first } },
+      ]);
+      assert.match(yield* saves(second), [{ item, version: 2, versions: 1, replaced: false }]);
+    }),
+  ),
+);
+
+test(
+  "a session someone can open leaves out what it saved to a project they can't",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* outcomes;
+      const { start, shown, upload, record, saveVersion, saves, dashboard, create, project } = hub;
+      const hidden = randomUUID();
+      yield* create(hidden, hub.editor.client, "remote:example.test/pond");
+
+      const secret = yield* record({
+        projectId: hidden,
+        title: "The pond leaks at the north wall",
+      });
+
+      const plan = yield* saveVersion(
+        { "pond.md": "Drain it" },
+        { _tag: "New", title: "Pond plan", project: hidden },
+      );
+
+      const open = yield* record();
+      const session = yield* upload([start, shown(-3, secret), shown(-2, plan), shown(-1, open)]);
+      const limited = yield* hub.grant(hub.owner, "read", [project]);
+      yield* hub.setSessionAccess(hub.owner, limited.id, true);
+
+      assert.equal((yield* saves(session, dashboard)).length, 3);
+      assert.deepEqual(
+        (yield* saves(session, limited.client)).map(({ title: shownTitle }) => shownTitle),
+        [title],
+      );
     }),
   ),
 );

@@ -7,7 +7,7 @@ import { openItems } from "../library/libraryAccess.ts";
 import { versionReceipt } from "../library/readLibrary.ts";
 import { recordReceipt } from "../projects/recordSource.ts";
 import { conversationSessions } from "./copies/conversationCopies.ts";
-import { readableSource, receiptPlace } from "./receiptSources.ts";
+import { readableSource } from "./receiptSources.ts";
 import { isoTime } from "./sessionHeader.ts";
 import { readableBy } from "./visibleHistory.ts";
 
@@ -72,8 +72,8 @@ export const readSaves = Effect.fnUntraced(function* (
   const version = versionReceipt(sql);
 
   const saves = yield* sql`with found as materialized (
-      select r.series::text as thing,r.recorded_at as at,${readableSource(sql, reader, record)} as source,
-        ${receiptPlace(sql, record, session)} as here,
+      select r.series::text as thing,r.recorded_at as at,r.sequence as rank,
+        ${readableSource(sql, reader, record, session)} as source,
         jsonb_build_object('kind',r.kind,'title',r.title,'project',r.project_id) ||
         case when r.kind in ('decision','result') then
           jsonb_build_object('record',r.record_id,'confirmed',r.confirmed_at is not null,
@@ -87,8 +87,8 @@ export const readSaves = Effect.fnUntraced(function* (
         and r.title is not null and r.kind<>'dismissed'
         ${projects === "all" ? sql`` : sql`and r.project_id=any(${projects}::text[])`}
       union all
-      select i.id::text,v.saved_at,${readableSource(sql, reader, version)},
-        ${receiptPlace(sql, version, session)},
+      select i.id::text,v.saved_at,v.number,
+        ${readableSource(sql, reader, version, session)},
         jsonb_build_object('kind','library','title',i.title,'item',i.id,
           'version',v.number,'replaced',exists (select 1 from library_versions newer
             where newer.item_id=i.id and newer.number>v.number and newer.trashed_at is null))
@@ -97,14 +97,10 @@ export const readSaves = Effect.fnUntraced(function* (
         and i.trashed_at is null and ${openItems(sql, reader)}
     ), mine as (
       select *,count(*) over (partition by thing) as versions,
-        row_number() over (partition by thing order by at desc) as latest
+        row_number() over (partition by thing order by rank desc) as latest
       from found where (source->>'session')::uuid=any(${family}::uuid[])
     )
-    select thing,save || jsonb_build_object('versions',versions,'at',${isoTime(sql, sql`at`)},'source',
-      case when here is null then source::jsonb
-        else jsonb_build_object('session',${session}::uuid,'from',here,'numbering',
-          (select numbering from retained_history_sessions where session=${session}))
-      end) as save
+    select thing,save || jsonb_build_object('versions',versions,'at',${isoTime(sql, sql`at`)},'source',source) as save
     from mine where latest=1 order by at`.pipe(Effect.flatMap(decodeSaves));
 
   return saves.map(({ save }) => save);
