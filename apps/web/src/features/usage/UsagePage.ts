@@ -6,7 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 import { ChartNoAxesColumn } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, fleetQuery, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
@@ -168,6 +168,18 @@ export const UsageView = Html.component({
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: fleetQuery,
+    details: {
+      ...repositoryQuery,
+      args: ({ props: { route }, model: { menu } }) => {
+        const { by, repository } = route.search;
+
+        return menu === "filter" ||
+          by === "repository" ||
+          (repository !== undefined && repository !== null)
+          ? repositoryQuery.args()
+          : undefined;
+      },
+    },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     day: { query: Today, args: () => ({}) },
     projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner }) },
@@ -298,7 +310,11 @@ export const UsageView = Html.component({
     const filtering = Object.keys(filters).length > 0;
     const period = loadedValue(usage);
     const snapshot = AsyncResult.isSuccess(projects) ? projects.value : null;
-    const names = { snapshot, fleet: currentFleet(h.queries.fleet) };
+
+    const names = {
+      snapshot,
+      fleet: currentFleet(h.queries.details) ?? currentFleet(h.queries.fleet),
+    };
 
     const { columns = usageColumns } = AsyncResult.isSuccess(preferences)
       ? preferences.value.usage

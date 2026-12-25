@@ -13,7 +13,8 @@ import { Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clien
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { testPreferences } from "../fleet/testFleet.ts";
+import { fleet, machine, repository } from "../actions/testActionTargets.ts";
+import { live as liveFleet, testPreferences } from "../fleet/testFleet.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
@@ -103,7 +104,15 @@ const openRoute = Effect.fnUntraced(function* (
       ReadLimits.toLayer(() => Effect.succeed([])),
       RefreshLimits.toLayer(() => Effect.succeed({ asked: true })),
       LiveProjects.toLayer(() => Stream.make(live).pipe(Stream.concat(Stream.never))),
-      LiveFleet.toLayer(() => Stream.never),
+      LiveFleet.toLayer(({ repositories }) =>
+        repositories
+          ? Stream.make({ status: "Connecting" as const, snapshot: null }).pipe(
+              Stream.concat(
+                Stream.fromEffect(Effect.delay(Effect.succeed(liveFleet(fleet)), "1 second")),
+              ),
+            )
+          : Stream.make(liveFleet({ ...fleet, repositories: [] })),
+      ),
       Reactivity.layer,
       Today.toLayer(() =>
         Stream.make({ today: "2026-04-01", zone: DateTime.zoneMakeOffset(0) }).pipe(
@@ -183,6 +192,56 @@ test(
       history.go(-1);
       yield* play.expect(button("Show only Orchard")).toExist();
       assert.equal(play.root.query(button("Remove project filter, Orchard")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const openNamedGroups = () => {
+  const ids = { ...groupIds, repository: repository.key, machine: machine.id };
+
+  return openPage(({ by }) =>
+    Effect.succeed({ ...report(by), groups: [{ ...counts, id: ids[by] }] }),
+  );
+};
+
+test(
+  "grouping usage by repository shows the label from Repos",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openNamedGroups();
+
+      yield* play.click(button("Repository"));
+      yield* TestClock.adjust("1 second");
+      assert(play.root.query(button("Show only shop")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Filter keeps the machine name while it loads repository names",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openNamedGroups();
+
+      yield* play.click(button("Filter"));
+      assert(play.root.query(HtmlLocator.role("option", { name: machine.info.hostname })));
+      yield* TestClock.adjust("1 second");
+      assert(play.root.query(HtmlLocator.role("option", { name: "shop" })));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a link filtered by repository shows the Repos label",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openRoute(
+        AppRoute.Usage({ search: { repository: repository.key } }),
+        ReadUsage.toLayer(({ owner: _, by, ...scope }) => Effect.succeed({ ...report(by), scope })),
+      );
+
+      yield* TestClock.adjust("1 second");
+      assert(play.root.query(button("Remove repository filter, shop")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
