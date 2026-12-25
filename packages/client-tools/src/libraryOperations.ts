@@ -32,6 +32,14 @@ import {
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 
 const mostFilesListed = 20;
+
+const listedFile = ({ path, size, mediaType, missing }: LibraryItem["shown"]["files"][number]) => ({
+  path,
+  size,
+  mediaType,
+  missing,
+});
+
 const newestFirst = { by: "saved", descending: true } as const;
 
 const Before = Schema.TemplateLiteralParser([Schema.Int, "/", LibraryRead.Item.fields.item]).pipe(
@@ -313,13 +321,13 @@ export const libraryOperations = [
         return yield* new LibraryFileMissing();
       }
 
-      const listed = files.map((saved) =>
-        Struct.pick(saved, ["path", "size", "mediaType", "missing"]),
-      );
-
       if (only === "details") {
         return {
-          value: { ...describeItem(names, origin, found), fileCount: files.length, files: listed },
+          value: {
+            ...describeItem(names, origin, found),
+            fileCount: files.length,
+            files: files.map(listedFile),
+          },
           image: null,
         };
       }
@@ -340,7 +348,7 @@ export const libraryOperations = [
           ? {
               ...describeItem(names, origin, found),
               fileCount: files.length,
-              files: listed.slice(0, mostFilesListed),
+              files: files.slice(0, mostFilesListed).map(listedFile),
             }
           : { item: found.item, ...describeStanding(origin, found), version };
 
