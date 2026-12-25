@@ -1,4 +1,4 @@
-import { Effect, Queue, Ref, SubscriptionRef } from "effect";
+import { Effect, Option, Queue, Ref, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -10,6 +10,8 @@ import { SavedPage, type PageScripts } from "@fleetfrog/protocol/library/savedPa
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { orchard, workshop } from "../sessions/testSessions.ts";
+import { filesFromInput } from "./adding/chosenFiles.ts";
+import { droppedFiles } from "./adding/droppedFiles.ts";
 import { watchFrame } from "./preview/page/watchFrame.ts";
 import {
   addedItem,
@@ -1225,6 +1227,36 @@ test(
             paths: ["index.html", "css/pond.css"],
           },
         ],
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a dropped folder is saved once it has been read, after the loose files chosen since",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(AppRoute.Library());
+      yield* play.click(button("Save item"));
+
+      const dropped = (...files: readonly File[]) =>
+        play.mounted(droppedFiles, Option.some(filesFromInput(files)));
+
+      yield* play.change(fileInput, { files: [chosenFile("notes.md", 20)] });
+      yield* play.drop(Locator.attr("id", "add-item-limit"), { files: [chosenFile("site", 0)] });
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("Still reading what you dropped.").pipe(adding)).toExist();
+      assert.deepEqual(hub.saves, []);
+
+      yield* dropped(chosenFile("site/README.md", 20));
+      yield* play.expect(Locator.text("Still reading").pipe(adding)).toBeAbsent();
+      yield* play.change(fileInput, { files: [chosenFile("brief.md", 20)] });
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.deepEqual(
+        hub.saves.map(({ files }) => files.map(({ path }) => path)),
+        [["notes.md", "brief.md", "site/README.md"]],
       );
     }).pipe(Effect.provide(TestHost.layer())),
   ),

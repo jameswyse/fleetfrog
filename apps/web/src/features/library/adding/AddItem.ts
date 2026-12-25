@@ -28,6 +28,7 @@ import {
   ChosenFile,
   describeProblems,
   filesFromInput,
+  inOrder,
   placeFiles,
   titleFrom,
   tooManyFiles,
@@ -39,7 +40,9 @@ import { Upload, UploadItem } from "./UploadItem.ts";
 const { save: Id } = LibrarySave.fields;
 
 const Message = UiSchema.TaggedEnum({
-  Chose: { choice: Schema.NullOr(Choice) },
+  Chose: { choice: Choice },
+  Dropped: {},
+  ReadDrop: { choice: Schema.NullOr(Choice) },
   Hovered: { over: Schema.Boolean },
   RemovedFile: { position: Schema.Int },
   Named: { title: Schema.String },
@@ -85,6 +88,25 @@ function describeProgress(upload: { sent: number; size: number; interrupted: boo
   return sent >= size ? "Saving…" : `${formatBytes(sent)} of ${formatBytes(size)} uploaded`;
 }
 
+function addChoice(
+  { files, leftOut, sent }: Choice & { readonly sent: number | null },
+  choice: Choice | null,
+) {
+  if (sent !== null) {
+    return {};
+  }
+
+  if (choice === null) {
+    return { problem: "Couldn’t read what you dropped. Try choosing it instead." };
+  }
+
+  const all = [...files, ...choice.files];
+
+  return all.length > maximumFiles
+    ? { problem: tooManyFiles }
+    : { files: inOrder(all), leftOut: leftOut || choice.leftOut, problem: null };
+}
+
 const offered = (project: string | null, projects: ReadonlyArray<{ readonly id: string }> | null) =>
   projects === null || projects.some(({ id }) => id === project) ? project : null;
 
@@ -99,6 +121,7 @@ export const AddItem = Html.component({
     files: Schema.Array(ChosenFile),
     leftOut: Schema.Boolean,
     over: Schema.Boolean,
+    reading: Schema.Int,
     title: Schema.NullOr(Schema.String),
     project: Schema.NullOr(Id),
     folder: FolderChoice,
@@ -121,6 +144,7 @@ export const AddItem = Html.component({
       files: [],
       leftOut: false,
       over: false,
+      reading: 0,
       title: null,
       project: saving._tag === "New" ? saving.project : null,
       folder: noFolder,
@@ -129,21 +153,10 @@ export const AddItem = Html.component({
       problem: null,
     }),
     update: {
-      Chose: ($, { choice }) => {
-        if ($.model.sent !== null) {
-          return $.model;
-        }
-
-        if (choice === null) {
-          return $.evolve({ problem: "Couldn’t read what you dropped. Try choosing it instead." });
-        }
-
-        const files = [...$.model.files, ...choice.files];
-
-        return files.length > maximumFiles
-          ? $.evolve({ problem: tooManyFiles })
-          : $.evolve({ files, leftOut: $.model.leftOut || choice.leftOut, problem: null });
-      },
+      Chose: ($, { choice }) => $.evolve(addChoice($.model, choice)),
+      Dropped: ($) => $.evolve({ over: false, reading: $.model.reading + 1 }),
+      ReadDrop: ($, { choice }) =>
+        $.evolve({ ...addChoice($.model, choice), reading: $.model.reading - 1 }),
       Hovered: ($, { over }) => $.evolve({ over }),
       RemovedFile: ($, { position }) => {
         const files = $.model.files.toSpliced(position, 1);
@@ -154,7 +167,14 @@ export const AddItem = Html.component({
       ChoseProject: ($, { project }) => $.evolve({ project, folder: noFolder }),
       ChoseFolder: ($, { folder }) => $.evolve({ folder }),
       Submitted: ($) => {
-        const { sent } = $.model;
+        const { sent, reading } = $.model;
+
+        if (sent === null && reading > 0) {
+          return $.evolve({
+            problem: "Still reading what you dropped. Save again once it’s listed.",
+          });
+        }
+
         const files = placeFiles($.model.files);
         const { owner, largest, saving } = $.props;
         const [first, ...others] = files;
@@ -218,10 +238,10 @@ export const AddItem = Html.component({
         .dropTarget({ accepts: ["Files"], dropEffect: "copy" })
         .on("dragenter", Message.Hovered({ over: true }))
         .on("dragleave", Message.Hovered({ over: false }))
-        .on("drop", Message.Hovered({ over: false }))
+        .on("drop", Message.Dropped())
         .onMount(
           droppedFiles().pipe(
-            Mount.map((choice) => Message.Chose({ choice: Option.getOrNull(choice) })),
+            Mount.map((choice) => Message.ReadDrop({ choice: Option.getOrNull(choice) })),
           ),
         )
         .class(

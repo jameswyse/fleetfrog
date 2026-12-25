@@ -3,7 +3,7 @@ import { Mount } from "effect/ui";
 
 import { maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
 
-import { inOrder, isLeftOut, type Choice, type ChosenFile } from "./chosenFiles.ts";
+import { isLeftOut, type Choice, type ChosenFile } from "./chosenFiles.ts";
 
 const isFolder = (entry: FileSystemEntry): entry is FileSystemDirectoryEntry => entry.isDirectory;
 const isFile = (entry: FileSystemEntry): entry is FileSystemFileEntry => entry.isFile;
@@ -53,7 +53,7 @@ export async function filesIn(dropped: readonly Dropped[]): Promise<Choice> {
     }
   }
 
-  return { files: inOrder(files), leftOut };
+  return { files, leftOut };
 }
 
 export const droppedFiles = Mount.makeStream("DroppedFiles", {}, (target: HTMLElement) =>

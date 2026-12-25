@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "ubqtest";
 
-import { describeProblems, filesFromInput, placeFiles, titleFrom } from "./chosenFiles.ts";
+import { describeProblems, filesFromInput, inOrder, placeFiles, titleFrom } from "./chosenFiles.ts";
 
 const chosen = (...paths: string[]) =>
   filesFromInput(
@@ -15,7 +15,8 @@ const chosen = (...paths: string[]) =>
     ),
   );
 
-const placed = (...paths: string[]) => placeFiles(chosen(...paths).files).map(({ path }) => path);
+const placed = (...paths: string[]) =>
+  placeFiles(inOrder(chosen(...paths).files)).map(({ path }) => path);
 
 test("one folder's files are kept as they were inside it, and it names the item", () => {
   assert.deepEqual(placed("pump/README.md", "pump/drawings/lid.stl"), [
@@ -67,5 +68,5 @@ test("the same name in different folders is fine, but not twice in one place", (
 
   assert.deepEqual(problems("pump/a/lid.stl", "pump/b/lid.stl"), [false, false]);
   assert.deepEqual(problems("pump/lid.stl", "pump/Lid.STL"), [false, true]);
-  assert.deepEqual(problems("pump/lid/a.stl", "pump/lid"), [true, false]);
+  assert.deepEqual(problems("pump/lid/a.stl", "pump/lid"), [false, true]);
 });
