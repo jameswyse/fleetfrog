@@ -78,7 +78,7 @@ export const CellPanel = Html.component({
           ),
           h.span.attr("aria-hidden", "true").class("font-normal text-ink-muted").children("/"),
           h.span
-            .class("flex min-w-0 shrink-0 items-center gap-1.5")
+            .class("flex min-w-0 shrink-0 items-center gap-1.5 max-xs:shrink")
             .children(
               MachineGlyph(h, { key: machine.id, machine }),
               h.span.class("truncate").children(machineLabel(machine)),

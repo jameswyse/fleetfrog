@@ -207,10 +207,10 @@ export function sortControl<M, By extends string>(
 
   return h.div.class(menuRow).children(
     h.label.attr("for", "overview-sort").children("Sort by"),
-    h.span.class("flex min-w-0 gap-1 max-xs:w-full").children(
+    h.span.class("flex min-w-0 gap-1 max-xs:w-full max-xs:flex-wrap").children(
       Select(h, {
         tone: "soft",
-        className: "w-40 max-xs:w-auto max-xs:min-w-0 max-xs:flex-1 sm:w-36",
+        className: "w-40 max-xs:w-full sm:w-36",
         element: h.select
           .attr("id", "overview-sort")
           .value(sort?.by ?? "")

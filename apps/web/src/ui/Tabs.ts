@@ -28,7 +28,7 @@ export function makeTabs<V extends string>(schema: Schema.Codec<V, string>) {
           .list(
             h.div
               .attr("aria-label", options.label)
-              .class("flex gap-x-4 max-xs:flex-wrap @max-[22rem]/page:gap-x-3"),
+              .class("flex gap-x-4 max-xs:flex-wrap @max-[21rem]/page:gap-x-3"),
           )
           .children(
             options.tabs.map(({ value, label }) =>

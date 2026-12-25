@@ -49,11 +49,13 @@ export function PanelHeader<M, R = never>(
 ) {
   const heading = h.h2
     .attrs({ id: headingId, tabindex: "-1" })
-    .class("flex min-w-0 items-center gap-1.5 text-base font-semibold outline-none");
+    .class(
+      "flex min-w-0 items-center gap-1.5 text-base font-semibold outline-none max-xs:flex-wrap",
+    );
 
   return h.div
     .class(
-      `sticky top-0 z-10 mb-4 border-b border-line bg-surface px-5 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
+      `sticky top-0 z-10 mb-4 max-xs:static border-b border-line bg-surface px-5 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
     )
     .children(
       h.div

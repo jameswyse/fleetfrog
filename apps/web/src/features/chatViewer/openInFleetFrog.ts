@@ -18,5 +18,5 @@ export const openInFleetFrog = <M>(h: Html.H<M>, link: string) =>
     )
     .children(
       Icon(h, ExternalLink),
-      h.span.class("@max-[30rem]/page:sr-only").children("Open in FleetFrog"),
+      h.span.class("@max-[29rem]/page:sr-only").children("Open in FleetFrog"),
     );

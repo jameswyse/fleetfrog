@@ -85,7 +85,7 @@ export function MachineRepositories<M>(
                           .children(cell.primary.checkout.path),
                       ),
                   ),
-                h.span.class("min-w-0 @max-[40rem]/page:ps-7").children(
+                h.span.class("min-w-0 @max-[39rem]/page:ps-7").children(
                   CellContent(h, { cell, activity: null, align: "Start" }),
                   cell.problem !== null &&
                     h.span

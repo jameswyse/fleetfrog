@@ -15,7 +15,7 @@ import type { Project, ProjectReference } from "@fleetfrog/protocol/projects";
 const mostTiles = 5;
 
 const tileClass =
-  "group flex h-full min-h-14 items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2 @max-[24rem]/page:gap-2 @max-[24rem]/page:px-2 hover:bg-surface-raised";
+  "group flex h-full min-h-14 items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2 @max-[23rem]/page:gap-2 @max-[23rem]/page:px-2 hover:bg-surface-raised";
 
 const tileWidth = "@min-[34rem]:max-w-72 @min-[34rem]:flex-1 @min-[34rem]:basis-48";
 
@@ -59,7 +59,7 @@ export function serviceTiles<M>(h: Html.H<M>, { projectId, references }: Project
                 .children(
                   h.span
                     .class(
-                      "grid size-9 shrink-0 place-items-center rounded-lg bg-fill @max-[24rem]/page:size-7",
+                      "grid size-9 shrink-0 place-items-center rounded-lg bg-fill @max-[23rem]/page:size-7",
                     )
                     .children(mark(h, path, tone)),
                   h.span

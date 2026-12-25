@@ -38,7 +38,7 @@ export function ListSection<M, R = never>(
     .attr("aria-label", title)
     .children(
       h.div
-        .class(`${sectionHeading} flex min-h-9 gap-2 px-3`)
+        .class(`${sectionHeading} flex min-h-9 gap-2 px-3 max-xs:flex-wrap max-xs:gap-y-0`)
         .children(
           h.h3.class("text-sm font-semibold").children(title),
           count !== undefined && CountPill(h, { count }),

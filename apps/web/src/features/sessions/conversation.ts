@@ -76,7 +76,7 @@ function messageHeading<M>(
     .key("heading")
     .class(
       "text-xs text-ink-muted " +
-        (kind === "user" ? titleHeading : "mb-1 flex min-h-7 items-center gap-2"),
+        (kind === "user" ? titleHeading : "mb-1 flex min-h-7 items-center gap-2 max-xs:flex-wrap"),
     )
     .children(
       name,

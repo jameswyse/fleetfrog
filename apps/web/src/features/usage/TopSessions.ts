@@ -78,7 +78,7 @@ export function TopSessions<M>(
         .children(
           heading
             .attr("id", "top-sessions")
-            .class("text-base font-semibold @max-[22rem]/page:text-sm")
+            .class("text-base font-semibold @max-[21rem]/page:text-sm")
             .children(headings[measure]),
           h.p
             .class("text-[0.8125rem] text-ink-muted")

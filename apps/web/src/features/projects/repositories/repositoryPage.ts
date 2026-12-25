@@ -43,7 +43,7 @@ export function repositoryHeading<M>(h: Html.H<M>, title: string) {
     .onMount(focusOnOpen({}))
     .attr("tabindex", "-1")
     .class(
-      "text-lg leading-tight font-semibold wrap-anywhere max-xs:wrap-break-word focus-visible:outline-none",
+      "text-lg leading-tight font-semibold max-xs:min-w-0 wrap-anywhere max-xs:wrap-break-word focus-visible:outline-none",
     )
     .children(title);
 }
