@@ -16,12 +16,13 @@ function describeOldTrash(machines: ReadonlyArray<Machine>, days: TrashDays, now
       (machine) =>
         machine.connection._tag === "Offline" || machineBlocker(machine, "Purge") === null,
     )
-    .flatMap(({ trash }) => trash)
-    .filter((trashed) => {
-      const keptUntil = trashKeptUntil(trashed, { emptyTrashDays: days });
+    .flatMap((machine) =>
+      machine.trash.filter((trashed) => {
+        const keptUntil = trashKeptUntil(trashed, machine, { emptyTrashDays: days });
 
-      return keptUntil !== null && keptUntil.epochMilliseconds <= now;
-    });
+        return keptUntil !== null && keptUntil.epochMilliseconds <= now;
+      }),
+    );
 
   if (old.length === 0) {
     return "There's nothing to delete yet.";

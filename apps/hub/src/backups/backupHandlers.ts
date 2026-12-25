@@ -1,14 +1,10 @@
 import { Effect, Equal, Struct, SubscriptionRef } from "effect";
 
-import {
-  BackupRpcs,
-  BucketRejected,
-  Forbidden,
-  isSignedInAdmin,
-} from "@fleetfrog/protocol/dashboard/rpcs";
+import { BackupRpcs, BucketRejected } from "@fleetfrog/protocol/dashboard/rpcs";
 import { BackupSettings } from "@fleetfrog/protocol/domain/backup";
 
 import { AuditLog } from "../activity/auditLog.ts";
+import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
@@ -56,9 +52,7 @@ export const BackupHandlers = BackupRpcs.toLayer(
           return yield* store.save(
             { ...settings, addressing },
             Effect.fnUntraced(function* (previous) {
-              if (!isSignedInAdmin(yield* sessions.viewer(headers, "write"))) {
-                return yield* new Forbidden();
-              }
+              yield* confirmSignedInAdmin(sessions, headers);
 
               if (!Equal.equals(previous, current)) {
                 return yield* new BucketRejected({

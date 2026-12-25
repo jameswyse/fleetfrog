@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, Command};
+use tokio::process::{Child, ChildStderr, ChildStdout, Command};
 use tokio::sync::watch;
 
 use crate::output::{ActionOutput, redact_credentials};
@@ -209,10 +209,45 @@ fn drop_unfinished_line(text: &mut Vec<u8>) {
     text.truncate(finished);
 }
 
-struct ToolProcesses(Child);
+async fn read_tool_output(pipe: ChildStdout) -> std::io::Result<Vec<u8>> {
+    let mut output = Vec::new();
+
+    pipe.take(LARGEST_OUTPUT + 1)
+        .read_to_end(&mut output)
+        .await?;
+
+    if output.len() as u64 > LARGEST_OUTPUT {
+        return Err(std::io::Error::other("It printed more than 128 MB."));
+    }
+
+    Ok(output)
+}
+
+async fn read_tool_errors(mut pipe: ChildStderr) -> std::io::Result<Vec<u8>> {
+    let mut errors = Vec::new();
+
+    (&mut pipe)
+        .take(LARGEST_ERROR_OUTPUT)
+        .read_to_end(&mut errors)
+        .await?;
+
+    if tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await? > 0 {
+        drop_unfinished_line(&mut errors);
+    }
+
+    Ok(errors)
+}
+
+pub fn signal_group(leader: u32, signal: i32) {
+    unsafe {
+        libc::kill(-(leader as i32), signal);
+    }
+}
+
+pub struct ToolProcesses(Child);
 
 impl ToolProcesses {
-    fn start(command: &mut Command) -> std::io::Result<ToolProcesses> {
+    pub fn start(command: &mut Command) -> std::io::Result<ToolProcesses> {
         command
             .process_group(0)
             .stdout(Stdio::piped())
@@ -221,40 +256,19 @@ impl ToolProcesses {
             .map(ToolProcesses)
     }
 
-    async fn finish(mut self) -> std::io::Result<Output> {
-        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-        let output = self.0.stdout.take();
-        let errors = self.0.stderr.take();
+    pub fn leader(&self) -> Option<u32> {
+        self.0.id()
+    }
 
-        tokio::try_join!(
-            async {
-                if let Some(pipe) = output {
-                    pipe.take(LARGEST_OUTPUT + 1)
-                        .read_to_end(&mut stdout)
-                        .await?;
-                }
-
-                if stdout.len() as u64 > LARGEST_OUTPUT {
-                    return Err(std::io::Error::other("It printed more than 128 MB."));
-                }
-
-                Ok(())
-            },
-            async {
-                if let Some(mut pipe) = errors {
-                    (&mut pipe)
-                        .take(LARGEST_ERROR_OUTPUT)
-                        .read_to_end(&mut stderr)
-                        .await?;
-
-                    if tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await? > 0 {
-                        drop_unfinished_line(&mut stderr);
-                    }
-                }
-
-                Ok(())
-            },
-        )?;
+    pub async fn finish(
+        mut self,
+        read_output: impl AsyncFnOnce(ChildStdout) -> std::io::Result<Vec<u8>>,
+        read_errors: impl AsyncFnOnce(ChildStderr) -> std::io::Result<Vec<u8>>,
+    ) -> std::io::Result<Output> {
+        let (Some(output), Some(errors)) = (self.0.stdout.take(), self.0.stderr.take()) else {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        };
+        let (stdout, stderr) = tokio::try_join!(read_output(output), read_errors(errors))?;
 
         Ok(Output {
             status: self.0.wait().await?,
@@ -266,10 +280,8 @@ impl ToolProcesses {
 
 impl Drop for ToolProcesses {
     fn drop(&mut self) {
-        if let Some(group) = self.0.id() {
-            unsafe {
-                libc::kill(-(group as i32), libc::SIGKILL);
-            }
+        if let Some(leader) = self.leader() {
+            signal_group(leader, libc::SIGKILL);
         }
     }
 }
@@ -298,7 +310,12 @@ pub async fn run_tool_bytes(
     let processes = ToolProcesses::start(&mut command).map_err(|error| CommandFailed {
         message: spawn_error(tool, &error),
     })?;
-    let output = match tokio::time::timeout(TOOL_TIMEOUT, processes.finish()).await {
+    let output = match tokio::time::timeout(
+        TOOL_TIMEOUT,
+        processes.finish(read_tool_output, read_tool_errors),
+    )
+    .await
+    {
         Err(_) => {
             return Err(CommandFailed {
                 message: format!("Command failed: {}", command_line()),
@@ -477,7 +494,7 @@ pub async fn run_git_action(action: GitAction<'_>, cancel: &Cancel) -> Result<()
     let mut child = command
         .spawn()
         .map_err(|error| GitError::Failed(spawn_error("git", &error)))?;
-    let pid = child.id().map(|pid| pid as i32);
+    let leader = child.id();
     let mut stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -524,11 +541,8 @@ pub async fn run_git_action(action: GitAction<'_>, cancel: &Cancel) -> Result<()
     let (status, tail) = match ended {
         Ended::Exited(status, tail) => (status, tail),
         stopped => {
-            if let Some(pid) = pid {
-                // SAFETY: signals the process group Git leads, which includes SSH.
-                unsafe {
-                    libc::kill(-pid, libc::SIGTERM);
-                }
+            if let Some(leader) = leader {
+                signal_group(leader, libc::SIGTERM);
             }
 
             let _ = child.wait().await;

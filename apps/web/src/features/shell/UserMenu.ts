@@ -10,6 +10,7 @@ import { releaseNotes } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { saveFailure } from "#/ui/SaveState.ts";
+import { buildName } from "@fleetfrog/protocol/domain/buildName";
 import { ColorScheme } from "@fleetfrog/protocol/domain/preferences";
 import { User } from "@fleetfrog/protocol/domain/user";
 
@@ -65,6 +66,7 @@ export const UserMenu = Html.component({
     user: Schema.NullOr(User),
     colorScheme: ColorScheme,
     version: Schema.NullOr(Schema.String),
+    commit: Schema.NullOr(Schema.String),
   }),
   model: Schema.Struct({
     open: Schema.Boolean,
@@ -88,7 +90,7 @@ export const UserMenu = Html.component({
       SavedTheme: ($) => $.model,
     },
     view: (h, model) => {
-      const { user, colorScheme, version } = h.props;
+      const { user, colorScheme, version, commit } = h.props;
       const close = Message.ChangedMenu({ open: false });
 
       const menu = Menu(h, {
@@ -177,7 +179,7 @@ export const UserMenu = Html.component({
                   "flex items-center justify-between gap-2.5 rounded px-3 py-1.5 text-xs text-ink-muted hover:bg-surface-raised hover:text-ink",
                 )
                 .children(
-                  "FleetFrog " + version,
+                  "FleetFrog " + buildName(version, commit),
                   Icon(h, ArrowUpRight, "size-3.5"),
                   h.span.class("sr-only").children(" (opens in a new tab)"),
                 ),

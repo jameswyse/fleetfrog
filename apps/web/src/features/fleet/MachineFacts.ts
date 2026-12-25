@@ -3,6 +3,7 @@ import { ArrowUpRight } from "lucide";
 import { CopyIconButton } from "#/ui/CopyIconButton.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { buildName } from "@fleetfrog/protocol/domain/buildName";
 
 import { FactTable } from "./FactTable.ts";
 import {
@@ -150,7 +151,7 @@ export function MachineFacts<M, R>(
       .class("min-w-0 space-y-6")
       .children(
         FactTable(h, "FleetFrog agent", [
-          ["Version", info.agentVersion],
+          ["Version", buildName(info.agentVersion, info.agentCommit)],
           ...(machine.features.repositories ? repositoryFacts(h, machine) : []),
         ]),
         codingAgents,

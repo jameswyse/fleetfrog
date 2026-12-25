@@ -1,7 +1,7 @@
 import { DateTime, Duration, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { T3CodeTurn, T3ThreadAnswer } from "@fleetfrog/protocol/domain/t3Code";
+import { T3CodeTurn, T3ThreadAnswer, ThreadSession } from "@fleetfrog/protocol/domain/t3Code";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { ChangeNotices } from "../../dashboard/changeNotices.ts";
@@ -28,7 +28,7 @@ const decodeOwners = Schema.decodeUnknownEffect(
 );
 
 const decodeDue = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ thread: Schema.String })),
+  Schema.Array(Schema.Struct({ thread: Schema.String, sessions: Schema.Array(ThreadSession) })),
 );
 
 const isCollected = (sql: SqlClient.SqlClient) =>
@@ -89,7 +89,13 @@ const findDue = Effect.fnUntraced(function* (machine: MachineId) {
   const seconds = (duration: Duration.Duration) =>
     sql`make_interval(secs => ${Duration.toSeconds(duration)}::double precision)`;
 
-  const [due] = yield* sql`select substr(thread,${t3Code.server.length + 2}::integer) as thread
+  const [due] = yield* sql`select substr(thread,${t3Code.server.length + 2}::integer) as thread,
+      (select jsonb_agg(distinct jsonb_build_object('tool',coalesce(h.source_tool,'codex'),
+          'session',coalesce(h.source_session,h.session)))
+        from machines m
+        join history_threads t on t.owner=m.owner and t.current and t.thread=held.thread
+        join history_sessions h on h.owner=t.owner and h.session=t.session and h.machine=m.id
+        where m.id=${machine}) as sessions
     from (
       select t.thread,bool_or(t.asked_at is null) as unasked,max(t.asked_at) as asked_at,
         max(t.failures) as failures,
@@ -108,7 +114,7 @@ const findDue = Effect.fnUntraced(function* (machine: MachineId) {
       else least(greatest(${seconds(shortestRecheck)},asked_at-active_at),${seconds(longestRecheck)}) end
     order by active_at desc,thread limit 1`.pipe(Effect.flatMap(decodeDue));
 
-  return due?.thread ?? null;
+  return due;
 });
 
 export const answerT3Code = Effect.fnUntraced(function* ({
@@ -124,9 +130,9 @@ export const answerT3Code = Effect.fnUntraced(function* ({
     yield* saveAnswer(machine, answer);
   }
 
-  const thread = version === null ? null : yield* findDue(machine);
+  const due = version === null ? undefined : yield* findDue(machine);
 
-  return thread === null
+  return due === undefined
     ? T3CodeTurn.cases.Wait.make({ seconds: idleWait })
-    : T3CodeTurn.cases.Read.make({ thread });
+    : T3CodeTurn.cases.Read.make(due);
 });

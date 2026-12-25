@@ -16,6 +16,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const AGENT_VERSION: &str = env!("FLEETFROG_AGENT_VERSION");
+const AGENT_COMMIT: Option<&str> = option_env!("FLEETFROG_AGENT_COMMIT");
+
+pub fn agent_build() -> String {
+    match AGENT_COMMIT {
+        Some(commit) => format!("{AGENT_VERSION} ({commit})"),
+        None => AGENT_VERSION.to_string(),
+    }
+}
 const FIRST_SAMPLE: Duration = Duration::from_secs(1);
 
 pub fn platform() -> &'static str {
@@ -102,6 +110,7 @@ pub async fn read_machine_info() -> MachineInfo {
         platform: platform(),
         home_directory: paths::home(),
         agent_version: AGENT_VERSION.to_string(),
+        agent_commit: AGENT_COMMIT,
         agent_runtime: "rust",
         github_cli: read_github_cli().await,
         system: read_system_info().await,

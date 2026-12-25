@@ -67,7 +67,7 @@ pub fn is_uuid(text: &str) -> bool {
 }
 
 /// Reads a file, or None when it doesn't exist. Any other read error is reported.
-fn read_optional(file: &str) -> Result<Option<String>, ConfigUnavailable> {
+pub fn read_optional(file: &str) -> Result<Option<String>, ConfigUnavailable> {
     match std::fs::read_to_string(file) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -268,7 +268,7 @@ fn create_policy_lock(file: &str) -> std::io::Result<()> {
     }
 }
 
-fn lock_policy() -> Result<std::fs::File, ConfigUnavailable> {
+pub fn lock_policy() -> Result<std::fs::File, ConfigUnavailable> {
     let file = paths::join(&config_directory(), "policy.lock");
     let unavailable = |error: std::io::Error| ConfigUnavailable {
         path: file.clone(),

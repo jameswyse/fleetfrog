@@ -76,7 +76,7 @@ export const ToolInput = Html.component({
     const drawParts = (drawn: ReadInput["parts"], label: string) =>
       drawn.map((part, index) =>
         part.kind === "edit"
-          ? fileEdit(h, part, { textAt, show }).key(String(index))
+          ? fileEdit(h, part, { textAt, show, phrase }).key(String(index))
           : toolOutput(h, {
               label,
               text: textAt(part.text),

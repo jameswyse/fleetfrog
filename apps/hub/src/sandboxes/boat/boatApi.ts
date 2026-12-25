@@ -15,6 +15,9 @@ const Listed = Schema.Struct({
   archiveAfter: Schema.NullOr(Schema.DateTimeUtcFromString),
   stoppedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   createdByApiKey: Schema.NullOr(Schema.Struct({ name: Schema.NullOr(Schema.String) })),
+  labels: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ ci: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+  ),
   cost: Schema.Struct({ seconds: Schema.Finite, dollars: Schema.Finite }),
 });
 export type ListedSandbox = typeof Listed.Type;

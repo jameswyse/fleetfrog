@@ -76,14 +76,22 @@ const diskUse: DiskUse = {
     },
     { kind: "trash", bytes: 0, incomplete: false, parts: [] },
   ],
-  checkouts: [copy("removed", 90, 60), copy("pump", 4, 2), copy("jam", 46, 45)],
+  checkouts: [
+    copy("removed", 90, 60),
+    copy("pump", 4, 2),
+    copy("jam", 46, 45),
+    { ...copy("part-read", 6, 45), incomplete: true },
+  ],
 };
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 
 const props = {
   machine,
-  fleet: { ...fleet, repositories: [repository("jam"), repository("pump")] },
+  fleet: {
+    ...fleet,
+    repositories: [repository("jam"), repository("pump"), repository("part-read")],
+  },
 };
 
 test(
@@ -120,11 +128,12 @@ test(
         const link = (name: RegExp) => HtmlLocator.role("link", { name });
         yield* play.expect(link(/removed/)).toBeAbsent();
         yield* play.expect(link(/pump/)).toExist();
-        yield* play.expect(Locator.text("2 working copies, 50 GB")).toExist();
+        yield* play.expect(Locator.text("3 working copies, 56 GB")).toExist();
 
         yield* play.click(button("Unchanged for a month"));
         yield* play.expect(link(/jam/)).toExist();
         yield* play.expect(link(/pump/)).toBeAbsent();
+        yield* play.expect(link(/part-read/)).toBeAbsent();
         yield* play.expect(Locator.text("1 working copy, 46 GB")).toExist();
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),

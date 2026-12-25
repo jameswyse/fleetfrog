@@ -5,8 +5,9 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
-import { TrashId, type TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
+import { TrashId, type RecordedTrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { controlledHub, fleet, live, machine } from "../../fleet/testFleet.ts";
@@ -60,7 +61,11 @@ test(
     Effect.gen(function* () {
       const { hub, state, sent, write } = yield* controlledHub;
 
-      const trashed = (days: number, id: string): TrashedCheckout => ({
+      const trashed = (
+        days: number,
+        id: string,
+        firstSeenDays = days,
+      ): RecordedTrashedCheckout => ({
         id: TrashId.make(`aaaaaaaa-0000-4000-8000-0000000000${id}`),
         originalPath: "/work/shop",
         identity: { _tag: "RootCommit", sha: "0123456789abcdef" },
@@ -68,6 +73,7 @@ test(
         branch: "main",
         lastCommit: null,
         trashedAt: DateTime.subtract(now, { days }),
+        firstSeenAt: DateTime.subtract(now, { days: firstSeenDays }),
         sizeBytes: 2_000_000_000,
         worktrees: [],
       });
@@ -81,7 +87,13 @@ test(
             {
               ...machine,
               connection: { _tag: "Offline", lastSeenAt: null },
-              trash: [trashed(31, "11"), trashed(29, "12")],
+              trash: [trashed(31, "11"), trashed(29, "12"), trashed(31, "13", 29)],
+            },
+            {
+              ...machine,
+              id: MachineId.make("bbbbbbbb-0000-4000-8000-000000000001"),
+              features: { repositories: false, sessions: true },
+              trash: [trashed(31, "14")],
             },
           ],
         }),

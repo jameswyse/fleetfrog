@@ -15,9 +15,9 @@ import { clientTools, mcpServer } from "@fleetfrog/client-tools/mcpTools";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
-import packageJson from "../../package.json" with { type: "json" };
 import { HistoryHandlers } from "../history/historyHandlers.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
+import { hubVersion } from "../hubBuild.ts";
 import { LibraryHandlers } from "../library/libraryHandlers.ts";
 import { NameHandlers } from "../names/nameHandlers.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
@@ -140,7 +140,7 @@ const McpRoutes = Layer.unwrap(
 
     return McpServer.layerHttp({
       ...mcpServer,
-      version: packageJson.version,
+      version: hubVersion,
       path: mcpPath,
       protocols: [
         McpProtocol.v2026_07_28,

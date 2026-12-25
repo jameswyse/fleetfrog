@@ -1,11 +1,6 @@
 import { Effect, Stream, SubscriptionRef } from "effect";
 
-import {
-  Forbidden,
-  isSignedInAdmin,
-  SandboxKeyRejected,
-  SandboxRpcs,
-} from "@fleetfrog/protocol/dashboard/rpcs";
+import { SandboxKeyRejected, SandboxRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import {
   SandboxProvider,
   sandboxProviderNames,
@@ -13,6 +8,7 @@ import {
 } from "@fleetfrog/protocol/domain/sandbox";
 
 import { AuditLog } from "../activity/auditLog.ts";
+import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { HubConfig } from "../hubConfig.ts";
@@ -68,9 +64,7 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
           return yield* connections[provider].store.save(
             () => ({ key }),
             Effect.fnUntraced(function* (previous) {
-              if (!isSignedInAdmin(yield* sessions.viewer(headers, "write"))) {
-                return yield* new Forbidden();
-              }
+              yield* confirmSignedInAdmin(sessions, headers);
 
               return yield* audit.record(
                 { ...audited[provider].connected, ...(previous !== null && { replaced: true }) },

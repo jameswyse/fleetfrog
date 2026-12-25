@@ -253,7 +253,7 @@ fn read_mounts() -> Vec<Mount> {
 const COPY_ON_WRITE: [&str; 3] = ["btrfs", "xfs", "bcachefs"];
 
 pub struct HomeDisk {
-    home: PathBuf,
+    pub home: PathBuf,
     mounts: Vec<Mount>,
 }
 
@@ -327,14 +327,11 @@ async fn read_filesystems(filesystems: Vec<Filesystem>, home: Option<&str>) -> V
     .collect()
 }
 
-async fn read_linux_disks() -> Vec<Disk> {
-    let mounts = read_mounts();
-    let home = std::fs::canonicalize(paths::home())
-        .map(|home| home.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| paths::home());
-    let home_mount = mount_holding(&mounts, &home);
+async fn read_linux_disks(HomeDisk { home, mounts }: &HomeDisk) -> Vec<Disk> {
+    let home = home.to_string_lossy().into_owned();
+    let home_mount = mount_holding(mounts, &home);
     let home_on_zfs = home_mount.is_some_and(Mount::is_zfs);
-    let filesystems = local_filesystems(&mounts);
+    let filesystems = local_filesystems(mounts);
     let no_filesystems = filesystems.is_empty();
 
     let (mut disks, pools) = tokio::join!(
@@ -352,7 +349,7 @@ async fn read_linux_disks() -> Vec<Disk> {
         Some(output) => disks.extend(
             parse_pools(&output)
                 .into_iter()
-                .filter(|pool| !only_boots(&pool.name, &mounts))
+                .filter(|pool| !only_boots(&pool.name, mounts))
                 .map(|pool| {
                     let holds_home =
                         home_on_zfs && home_mount.is_some_and(|mount| mount.pool() == pool.name);
@@ -405,7 +402,15 @@ pub async fn read_disks() -> Vec<Disk> {
     if cfg!(target_os = "macos") {
         read_startup_disk().await
     } else {
-        read_linux_disks().await
+        read_linux_disks(&HomeDisk::read(&paths::home())).await
+    }
+}
+
+pub async fn read_disks_with(home: &HomeDisk) -> Vec<Disk> {
+    if cfg!(target_os = "macos") {
+        read_startup_disk().await
+    } else {
+        read_linux_disks(home).await
     }
 }
 

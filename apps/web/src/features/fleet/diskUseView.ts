@@ -66,7 +66,8 @@ export function unchangedCopies(copies: ReadonlyArray<MeasuredCopy>, { measuredA
   const monthBefore = DateTime.subtract(measuredAt, { days: unchangedDays });
 
   return copies.filter(
-    ({ use }) => use.changedAt !== null && DateTime.isLessThan(use.changedAt, monthBefore),
+    ({ use: { changedAt, incomplete } }) =>
+      !incomplete && changedAt !== null && DateTime.isLessThan(changedAt, monthBefore),
   );
 }
 

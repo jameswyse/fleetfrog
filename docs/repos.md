@@ -48,7 +48,7 @@ To protect a branch from **Tidy branches**, add its name in **Settings › Clean
 
 ## See what happened
 
-When an action finishes, its result appears in the corner. **See details** shows what Git said. **Settings › Audit log** keeps every action for a year, with who started it.
+When an action finishes, its result appears in the corner. **See details** shows what Git said. **Settings › Audit log** keeps every action for a year, with who started it. Only admins see the actions that only admins can start.
 
 ## Change how often it checks
 
