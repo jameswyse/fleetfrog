@@ -170,7 +170,7 @@ function directory(
       .class("@container")
       .children(
         h.div
-          .class(`${titleHeading} justify-between pe-1.5`)
+          .class(`${titleHeading} flex-wrap justify-between pe-1.5`)
           .children(
             h.h3
               .class("flex items-baseline gap-2 text-base font-semibold")

@@ -3,6 +3,7 @@ import { Component, Mount } from "effect/ui";
 import { ArrowLeft, ChevronDown } from "lucide";
 
 import { backToList } from "#/ui/backToList.ts";
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
@@ -67,48 +68,51 @@ export function OverviewSidebar<M, R>(
   const words = memberWords[kind];
   const searching = search.trim() !== "";
 
-  return h.nav.attr("aria-label", words.title).children(
-    h.div.class(sidebarList.toolbar).children(
-      h.a
-        .attrs({ href: overviewUrl, "aria-label": words.all, title: words.all })
-        .class(toolClass)
-        .onMount(backToList())
-        .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
-      SearchBox(h, {
-        inputRef: searchRef,
-        label: words.search,
-        placeholder: "Search",
-        value: search,
-        className: "min-w-0 flex-1",
-        onSearch: options.onSearch,
-        onClear: options.onClearSearch,
-      }),
-      h.button
-        .attrs({
-          type: "button",
-          "aria-label": words.list,
-          "aria-expanded": listed ? "true" : "false",
-        })
-        .on("click", options.onToggleList)
-        .class(toolClass + " md:hidden")
-        .children(Icon(h, ChevronDown, "size-4.5 " + (listed ? "rotate-180" : ""))),
-    ),
-    h.div
-      .class(
-        "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
-          sidebarList.scroller +
-          " " +
-          (listed ? "" : "max-md:hidden"),
-      )
-      .onMount(revealCurrent({ current, loaded, listed, searching }))
-      .children(
-        h.p
-          .attr("role", "status")
-          .class("px-4 py-6 text-center text-ink-muted empty:sr-only empty:p-0")
-          .children(searching && sections.length === 0 && words.noMatch),
-        sections,
+  return h.nav
+    .attr("aria-label", words.title)
+    .class(clearsAppHeader)
+    .children(
+      h.div.class(sidebarList.toolbar).children(
+        h.a
+          .attrs({ href: overviewUrl, "aria-label": words.all, title: words.all })
+          .class(toolClass)
+          .onMount(backToList())
+          .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
+        SearchBox(h, {
+          inputRef: searchRef,
+          label: words.search,
+          placeholder: "Search",
+          value: search,
+          className: "min-w-0 flex-1",
+          onSearch: options.onSearch,
+          onClear: options.onClearSearch,
+        }),
+        h.button
+          .attrs({
+            type: "button",
+            "aria-label": words.list,
+            "aria-expanded": listed ? "true" : "false",
+          })
+          .on("click", options.onToggleList)
+          .class(toolClass + " md:hidden")
+          .children(Icon(h, ChevronDown, "size-4.5 " + (listed ? "rotate-180" : ""))),
       ),
-  );
+      h.div
+        .class(
+          "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
+            sidebarList.scroller +
+            " " +
+            (listed ? "" : "max-md:hidden"),
+        )
+        .onMount(revealCurrent({ current, loaded, listed, searching }))
+        .children(
+          h.p
+            .attr("role", "status")
+            .class("px-4 py-6 text-center text-ink-muted empty:sr-only empty:p-0")
+            .children(searching && sections.length === 0 && words.noMatch),
+          sections,
+        ),
+    );
 }
 
 export function SidebarGroup<M, R>(

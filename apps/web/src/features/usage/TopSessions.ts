@@ -68,17 +68,19 @@ export function TopSessions<M>(
 
   return h.section
     .attr("aria-labelledby", "top-sessions")
-    .class("pt-2")
+    .class("@container pt-2")
     .children(
       h.div
-        .class(`${titleHeading} justify-between max-sm:px-3`)
+        .class(
+          `${titleHeading} justify-between max-sm:px-3 @max-[44rem]:flex-col @max-[44rem]:items-start @max-[44rem]:py-1.5`,
+        )
         .children(
           heading
             .attr("id", "top-sessions")
             .class("text-base font-semibold max-[22rem]:text-sm")
             .children(headings[measure]),
           h.p
-            .class("text-[0.8125rem] text-ink-muted max-sm:pb-1")
+            .class("text-[0.8125rem] text-ink-muted")
             .children("Each one includes its subagents and earlier copies."),
         ),
       h.ol.class(`${sectionBody} divide-y divide-line`).children(
