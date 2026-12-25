@@ -241,7 +241,7 @@ const countMatches = Effect.fnUntraced(function* (
     owner: reader.owner,
     visible,
     text,
-    titles: sql`true`,
+    titles: true,
     isEarlierCopy: isEarlierCopy(sql, reader, "s"),
     shownFromEarlierCopy: noLaterCopyMatches(sql, reader, text, saidByAnyone(sql)),
   });

@@ -16,7 +16,7 @@ type Sql = SqlClient.SqlClient;
 
 export interface Said {
   readonly sessions: Statement.Fragment;
-  readonly titles: Statement.Fragment;
+  readonly titles: boolean;
   readonly events: (event: string) => Statement.Fragment;
   readonly among: (matches: Statement.Fragment) => Statement.Fragment;
   readonly recorded: Statement.Fragment;
@@ -25,7 +25,7 @@ export interface Said {
 export function saidByAnyone(sql: Sql): Said {
   return {
     sessions: sql`true`,
-    titles: sql`true`,
+    titles: true,
     events: () => sql`true`,
     among: (matches) => matches,
     recorded: sql`(select *,0 as skipped from history_events)`,
@@ -69,7 +69,7 @@ export function saidBy(sql: Sql, { owner }: HistoryReader, speaker: Speaker, tex
 
   return {
     sessions: speaker === "person" ? sql`s.parent is null` : sql`true`,
-    titles: sql`false`,
+    titles: false,
     events: saidEvents,
     among: (matches) => sql`(select m.session,m.ordinal from ${matches} m(session,ordinal)
       join history_events e on e.owner=${owner} and e.session=m.session and e.ordinal=m.ordinal

@@ -20,7 +20,7 @@ import {
 
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
-const searchBox = HtmlLocator.role("searchbox", { name: "Search messages and tools" });
+const searchBox = HtmlLocator.role("searchbox", { name: "Search sessions" });
 const readerSearch = HtmlLocator.role("searchbox", { name: "Search this session" });
 const list = AppRoute.Sessions();
 
@@ -734,9 +734,11 @@ test(
       assert.equal(hub.requests.length, before);
       yield* play.expect(Locator.text("Type at least 3 characters to search.")).toExist();
       yield* play.expect(link(/Print a lid/)).toExist();
+      yield* play.expect(Locator.tag("mark")).toBeAbsent();
       yield* play.type(searchBox, "pum");
       yield* pass("300 millis");
       yield* play.expect(link(/Print a lid/)).toBeAbsent();
+      assert(play.root.all(Locator.tag("mark")).length > 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

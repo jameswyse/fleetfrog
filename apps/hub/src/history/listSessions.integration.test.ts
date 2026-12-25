@@ -543,7 +543,7 @@ test(
   "a phrase only in a session's title finds that session, without a place in its text",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { rpc, owner, reader, database, record, otherProject, limitReader } =
+      const { rpc, owner, reader, database, record, project, otherProject, limitReader } =
         yield* sessionLibrary;
 
       const [titled, said, hidden] = yield* record([
@@ -566,8 +566,14 @@ test(
         ],
       });
 
-      const { value: counts } = yield* rpc(owner, { _tag: "SessionCounts", text: "drain" });
-      assert.match(counts, [{ sessions: 1 }, { sessions: 2 }]);
+      const counts = yield* reader.client("SessionCounts", { text: "drain" });
+      assert.deepEqual(
+        new Map(counts?.map((count) => [count.project, count.sessions])),
+        new Map([
+          [project, 2],
+          [otherProject, 1],
+        ]),
+      );
 
       const { value: byAgent } = yield* rpc(owner, {
         _tag: "Sessions",

@@ -24,7 +24,7 @@ import { numbered } from "./eventPlace.ts";
 import { highlighted, nearMatch } from "./highlighted.ts";
 import { otherProviders, providerMarks } from "./otherProviders.ts";
 import { shortDate } from "./sessionDates.ts";
-import { lengthOf } from "./sessionQueries.ts";
+import { isSearchable, lengthOf } from "./sessionQueries.ts";
 import {
   dayOf,
   instant,
@@ -214,7 +214,11 @@ function identity<M>(
             "min-w-0 leading-snug text-ink max-xs:wrap-break-word group-hover:text-accent-text " +
               size,
           )
-          .children(highlighted(h, sessionTitle(item), Redacted.value(text).trim())),
+          .children(
+            isSearchable(text)
+              ? highlighted(h, sessionTitle(item), Redacted.value(text).trim())
+              : sessionTitle(item),
+          ),
         match === undefined &&
           started > 0 &&
           h.span

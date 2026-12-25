@@ -325,7 +325,7 @@ test(
   "what only an earlier copy holds is found once and named in the latest",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, newer, older, latest } = yield* interrupted;
+      const { reader, database, newer, older, latest } = yield* interrupted;
       const { client } = reader;
       const search = { text: "heron nest" };
       const only = { session: newer.id, ordinal: 9 };
@@ -345,6 +345,21 @@ test(
       ]);
       assert.match((yield* client("Search", { ...search, session: older.id })).hits, [
         { session: older.id, ordinal: 9 },
+      ]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set title='Check the heron nest' where session=${latest.id}`,
+      ).pipe(Effect.provide(database));
+
+      const { sessions } = yield* client("Sessions", search);
+      assert.deepEqual(
+        sessions.map(({ session, match }) => ({ session, match })),
+        [{ session: latest.id, match: undefined }],
+      );
+      assert.match(yield* client("SessionCounts", search), [{ sessions: 1 }]);
+      assert.match((yield* client("Sessions", { ...search, saidBy: "person" })).sessions, [
+        { session: newer.id, match: { ordinal: 9 } },
       ]);
     }),
   ),
