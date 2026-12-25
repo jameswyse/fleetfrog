@@ -10,6 +10,7 @@ import type { SandboxProvider } from "@fleetfrog/protocol/domain/sandbox";
 const hosts = new Map<string, SandboxProvider>([
   ["boat.dev", "boat"],
   ["exe.dev", "exeDev"],
+  ["api.sprites.dev", "fly"],
 ]);
 
 export type TestProviders = Partial<
@@ -53,19 +54,23 @@ export const testSandboxReadings = Effect.fnUntraced(function* (providers: TestP
     };
   });
 
-  const boat = yield* connect("boat");
-  const exeDev = yield* connect("exeDev");
+  const connections = yield* Effect.all({
+    boat: connect("boat"),
+    exeDev: connect("exeDev"),
+    fly: connect("fly"),
+  });
+
   const context = yield* Layer.build(DashboardPresence.layer);
 
   return yield* Effect.gen(function* () {
     const presence = yield* DashboardPresence;
 
     yield* keepReadingSandboxes.pipe(
-      Effect.provideService(SandboxConnections, { boat, exeDev }),
+      Effect.provideService(SandboxConnections, connections),
       Effect.provideService(FetchHttpClient.Fetch, fetchFrom(providers)),
       Effect.forkScoped,
     );
 
-    return { boat, exeDev, open: Effect.forkScoped(Stream.runDrain(presence.watch)) };
+    return { ...connections, open: Effect.forkScoped(Stream.runDrain(presence.watch)) };
   }).pipe(Effect.provideContext(context));
 });
