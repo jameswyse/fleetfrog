@@ -1,10 +1,10 @@
-import { summariseCheckout } from "./checkoutSummary.ts";
+import { problemOf, summariseCheckout } from "@fleetfrog/protocol/domain/checkoutSummary";
+
 import { pullRequestFor } from "./githubSummary.ts";
 
+import type { CheckoutSummary } from "@fleetfrog/protocol/domain/checkoutSummary";
 import type { MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
-
-import type { CheckoutSummary } from "./checkoutSummary.ts";
 
 export type CellProblem = "Unreadable" | "Conflicts" | "Operation" | "UpstreamGone";
 
@@ -29,26 +29,6 @@ type ReadSummary = Extract<CheckoutSummary, { _tag: "Read" }>;
 
 function isMain(entry: MachineCheckout) {
   return entry.checkout.worktree._tag === "Main";
-}
-
-function problemOf(summaries: ReadonlyArray<CheckoutSummary>) {
-  if (summaries.some(({ _tag }) => _tag === "Unreadable")) {
-    return "Unreadable";
-  }
-
-  const read = summaries.filter((summary): summary is ReadSummary => summary._tag === "Read");
-
-  if (read.some(({ conflicts }) => conflicts)) {
-    return "Conflicts";
-  }
-
-  if (read.some(({ operation }) => operation !== null)) {
-    return "Operation";
-  }
-
-  return read.some(({ upstream, merged }) => upstream === "gone" && !merged)
-    ? "UpstreamGone"
-    : null;
 }
 
 export function summariseCell(

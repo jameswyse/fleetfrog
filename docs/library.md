@@ -12,7 +12,7 @@ An item can have one file or several. FleetFrog doesn't collect files by itself,
 
 ## Find and open items
 
-Filter by type, project or machine, or search by title, file name and the text inside common text files.
+Filter by type, project or machine, or search by title, file name and the text inside common text files. The best matches come first.
 
 Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else.
 
@@ -22,7 +22,13 @@ A web page can use styles, images and other files saved with it, but nothing fro
 
 ## Versions
 
-Saving a changed file to the same item adds a new version, and the earlier ones stay. To add one yourself, open the item and choose **Add version**. **Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
+Saving a changed file to the same item adds a new version, and the earlier ones stay. To add one yourself, open the item and choose **Add version**.
+
+An open item follows new versions by itself. When an agent saves a change, the document updates in place, briefly highlights what's different and says who saved it. Choose that label to go to the change.
+
+To read an earlier version, choose it under **Versions**. The page stays on it when a new one arrives. **Follow the latest** takes you back. Versions saved a few minutes apart share a line, and choosing **+3**, or however many there are, shows each one.
+
+**Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
 
 ## Show an item in a chat
 

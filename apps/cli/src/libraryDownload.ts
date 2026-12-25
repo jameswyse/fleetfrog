@@ -10,7 +10,11 @@ import {
   LocalFileUnwritable,
   LocalFolderLinked,
 } from "@fleetfrog/client-tools/clientFailure";
-import { describeStanding, libraryLink } from "@fleetfrog/client-tools/libraryOperations";
+import {
+  describeStanding,
+  libraryLink,
+  refuseGitFolders,
+} from "@fleetfrog/client-tools/libraryOperations";
 import { readFrom, requestResult } from "@fleetfrog/client-tools/operation";
 import {
   libraryFileAddress,
@@ -98,6 +102,8 @@ export const libraryDownload = Command.make(
     const { title, shown } = found;
 
     const folder = path.resolve(to);
+    yield* refuseGitFolders(shown.files);
+
     const targetOf = (name: string) => path.join(folder, ...name.split("/"));
 
     yield* refuseLinkedFolders(folder, shown.files);
@@ -132,7 +138,7 @@ export const libraryDownload = Command.make(
           title,
           ...describeStanding(origin, found),
           version: shown.version,
-          link: libraryLink(origin, item, shown.version),
+          link: libraryLink(origin, item, version),
           folder,
           files: shown.files.map((file) => file.path).filter((name) => !missing.includes(name)),
           ...(missing.length > 0 && { missing }),

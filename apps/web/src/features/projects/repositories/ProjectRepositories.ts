@@ -4,17 +4,17 @@ import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { fleetQuery, currentSnapshot } from "#/rpc/fleetQuery.ts";
+import { repositoryQuery, currentSnapshot } from "#/rpc/fleetQuery.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Project } from "@fleetfrog/protocol/projects";
 
 import { OverviewToolbar } from "../../overview/OverviewToolbar.ts";
-import { repositoryMatches } from "../../repositories/checkoutSummary.ts";
 import { Filter } from "../../repositories/gridLayout.ts";
 import { missingRepository } from "../../repositories/panel/missingRepository.ts";
 import { panelQueries, runsOf } from "../../repositories/panel/panelQueries.ts";
+import { repositoryMatches } from "../../repositories/repositoryFilter.ts";
 import { repositoryFleet } from "../../repositories/repositoryFleet.ts";
 import { RepositorySelection, selectionKey } from "../../repositories/RepositorySelection.ts";
 import { addTo } from "../addTo.ts";
@@ -31,7 +31,7 @@ import type { View } from "effect/ui";
 import type { Hub } from "#/rpc/Hub.ts";
 
 import type { OverviewChoice } from "../../overview/overviewSections.ts";
-import type { RepositoryFilter } from "../../repositories/checkoutSummary.ts";
+import type { RepositoryFilter } from "../../repositories/repositoryFilter.ts";
 import type { RepositoryCopies } from "../projectRepositories.ts";
 
 const Events = UiSchema.TaggedEnum({ Opened: { page: Page } });
@@ -79,7 +79,7 @@ export const ProjectRepositories = Html.component({
   model: Schema.Struct({ folded: Schema.Boolean }),
   message: Message,
   events: Events,
-  queries: { ...panelQueries, fleet: fleetQuery },
+  queries: { ...panelQueries, fleet: repositoryQuery },
 }).make({
   init: () => ({ folded: false }),
   onPropsChange: ({ route }, previous) => {

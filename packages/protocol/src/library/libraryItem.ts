@@ -97,6 +97,13 @@ export const LibraryArchived = Schema.Struct({
 });
 export type LibraryArchived = typeof LibraryArchived.Type;
 
+export const LibraryMatch = Schema.Struct({
+  version: Version,
+  path: Schema.String,
+  line: Schema.NullOr(Schema.String),
+});
+export type LibraryMatch = typeof LibraryMatch.Type;
+
 const savedVersion = {
   version: Version,
   kind: LibraryKind,
@@ -121,6 +128,7 @@ export const LibraryListing = Schema.Struct({
   ),
   decisions: noneFromOlderHubs(LibraryDecision),
   archived: Schema.optionalKey(LibraryArchived),
+  match: Schema.optionalKey(LibraryMatch),
 });
 export type LibraryListing = typeof LibraryListing.Type;
 
@@ -139,7 +147,11 @@ export const LibraryCounts = Schema.Array(
   }),
 );
 
-const SavedVersion = Schema.Struct({ ...savedVersion, results: Schema.Array(Result) });
+const SavedVersion = Schema.Struct({
+  ...savedVersion,
+  savedByLabel: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  results: Schema.Array(Result),
+});
 
 export const LibraryItem = Schema.Struct({
   item: Id,
@@ -216,7 +228,7 @@ export type LibrarySaveProgress = typeof LibrarySaveProgress.Type;
 export const LibrarySaveReceipt = Schema.Struct({
   item: Id,
   save: Id,
-  status: Schema.Literal("SavingToLibrary"),
+  status: Schema.Literals(["SavingToLibrary", "SavedToLibrary"]),
 });
 
 export const LibraryFileContent = Schema.TaggedUnion({

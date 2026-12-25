@@ -1,13 +1,12 @@
 import { DateTime, Effect, Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 
 import { AppRoute, type SessionOrigin } from "#/app/routes.ts";
 import { isNextRefused, keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
-import { agentNames } from "#/ui/agentNames.ts";
 import { backToList } from "#/ui/backToList.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
@@ -148,18 +147,10 @@ function show(ordinal: number, { keepFocus }: { readonly keepFocus: boolean }) {
     : [scroll, HtmlCommand.focus(event, () => Component.noop, { preventScroll: true })];
 }
 
-function returnToMessage(recording: typeof DecisionSource.Type | null) {
-  if (recording === null) {
-    return [];
-  }
-
-  const { ordinal } = recording.message;
-
-  return [
-    HtmlCommand.focus(conversationEvent.at(ordinal), () => Component.noop, { preventScroll: true }),
-    HtmlCommand.focus(recordDecision.at(ordinal), () => Component.noop),
-  ];
-}
+const returnToMessage = (recording: typeof DecisionSource.Type | null) =>
+  recording === null
+    ? []
+    : [HtmlCommand.focus(recordDecision.at(recording.message.ordinal), () => Component.noop)];
 
 const searchRef = Html.ref("Search this session", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop, { preventScroll: true });
@@ -680,6 +671,11 @@ export const SessionReader = Html.component({
       viewOf(props.route) === "conversation" &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
+    head: ({ queries }) => {
+      const outline = loadedValue(queries.outline);
+
+      return outline === null ? [] : [Head.title(sessionTitle(outline.session) + " · FleetFrog")];
+    },
     view: (h, { start, refused, opened, text, recording }) => {
       const { owner, purges, route, overview } = h.props;
       const { sessions, projects, preferences, day } = h.queries;
@@ -735,7 +731,6 @@ export const SessionReader = Html.component({
 
       const { matchedProject } = session;
       const places = loadedPlaces(projects) ?? noPlaces;
-      const agent = agentNames[session.tool];
       const shown = shownView(route, session.started);
       const timed = isTimed(shown);
       const reading = shown === "conversation";
@@ -1163,7 +1158,8 @@ export const SessionReader = Html.component({
                       .children(
                         sessionTurns(loaded.items).map((turn) =>
                           conversationTurn(h, turn, event, {
-                            agent,
+                            tool: session.tool,
+                            starter: session.startedBy?.session ?? null,
                             sent: promptAt.get(turn.start),
                             within,
                             record:

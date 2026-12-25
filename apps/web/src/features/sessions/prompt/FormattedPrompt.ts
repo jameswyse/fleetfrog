@@ -53,7 +53,7 @@ function leaf<M>(
 
       pieces.push(
         source.slice(cursor, from),
-        mark(h, { key: String(from), match: index, text: source.slice(from, to) }),
+        mark(h, { key: String(from), matches: [index], text: source.slice(from, to) }),
       );
       shown.add(index);
       cursor = to;
@@ -193,7 +193,7 @@ function labelled<M>(
     .children(
       h.span
         .class("font-medium")
-        .children(found === -1 ? label : mark(h, { key: "label", match: found, text: label })),
+        .children(found === -1 ? label : mark(h, { key: "label", matches: [found], text: label })),
       name !== null && h.bdi.key("name").class("ms-2 text-ink").children(name),
     );
 }

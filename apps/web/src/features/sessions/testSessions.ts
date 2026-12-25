@@ -32,6 +32,7 @@ import type {
   ConversationEntry,
   EventMoves,
   ListedSession,
+  PromptSender,
   PromptSteps,
   ReplyStep,
   SessionMatches,
@@ -173,6 +174,11 @@ export const wrappedPrompt = {
     "<runtime_info>\nYou run in the greenhouse.\n</runtime_info>",
 };
 
+export const longCall = {
+  ordinal: 511,
+  text: JSON.stringify({ content: "Water the orchard.\n".repeat(13_000), mode: "0644" }),
+};
+
 const longResult = {
   ordinal: 502,
   text: "Sent. Order 81 from event 502\n".padEnd(48_000, "-") + "Spare valves are out of stock.",
@@ -181,7 +187,7 @@ const longResult = {
 const conversation: ReadonlyArray<ConversationEntry> = [
   said(0, "user", "Which pump suits the orchard?"),
   { ordinal: 1, kind: "call", name: "Read", summary: "pumps.csv", result: 2, failure: null },
-  said(3, "assistant", "The diaphragm pump."),
+  said(3, "assistant", "The **diaphragm** pump."),
   said(4, "assistant", "It lifts 40 m."),
   said(500, "user", "Order the spare valves"),
   {
@@ -229,6 +235,12 @@ function outline(session: ListedSession): SessionOutline {
     counted: true,
   };
 }
+
+const sentBySession = ({ session, title, tool }: ListedSession): PromptSender => ({
+  kind: "agent",
+  app: "T3 Code",
+  session: { session, title, tool },
+});
 
 const span = (start: number, end: number) => ({ start: start * 1000, end: end * 1000 });
 
@@ -341,6 +353,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const copied = yield* Ref.make(false);
   const agentMessages = yield* Ref.make<ReadonlyArray<number>>([]);
   const pumpSaves = yield* Ref.make<SessionOutline["saves"]>([]);
+  const sender = yield* Ref.make<typeof SessionId.Type | null>(null);
   const continued = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
   const held = new Map<string, Deferred.Deferred<void>>();
 
@@ -693,11 +706,18 @@ export const makeTestHub = Effect.fnUntraced(function* (
             text: `Agent message ${ordinal}`,
           }));
 
+          const from = yield* Ref.get(sender);
+          const sentBy = (yield* visible).find(({ session: id }) => id === from);
+
           return {
             ...recorded,
-            prompts: [...recorded.prompts, ...fromAgents].toSorted(
-              (one, other) => one.ordinal - other.ordinal,
-            ),
+            prompts: [...recorded.prompts, ...fromAgents]
+              .map((prompt) =>
+                prompt.ordinal === 500 && sentBy
+                  ? { ...prompt, fromAgent: true, sender: sentBySession(sentBy) }
+                  : prompt,
+              )
+              .toSorted((one, other) => one.ordinal - other.ordinal),
             moves: moved,
             saves: session === pumpSession ? yield* Ref.get(pumpSaves) : [],
             started: (yield* visible)
@@ -752,9 +772,9 @@ export const makeTestHub = Effect.fnUntraced(function* (
           return { entries: rest.slice(0, 3), next: rest[3]?.ordinal ?? null };
         }),
       ),
-      Event: answer("Event", ({ session, ordinal, offset }) =>
+      Event: answer("Event", ({ session, ordinal, offset, size = windowSize }) =>
         Effect.map(open(session), () => {
-          const long = [longReply, longResult, wrappedPrompt].find(
+          const long = [longReply, longResult, longCall, wrappedPrompt].find(
             (event) => event.ordinal === ordinal,
           );
 
@@ -762,7 +782,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
           return {
             kind: long === longReply ? "assistant" : "result",
-            body: text.slice(offset, offset + windowSize),
+            body: text.slice(offset, offset + size),
             length: text.length,
           };
         }),
@@ -919,6 +939,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     renumber: Ref.set(moves, [[{ from: 100, by: 10 }]]),
     saveFromPump: (...saves: SessionOutline["saves"]) => Ref.set(pumpSaves, saves),
     addAgentMessages: (...ordinals: ReadonlyArray<number>) => Ref.set(agentMessages, ordinals),
+    sendFrom: (session: typeof SessionId.Type) => Ref.set(sender, session),
     addEvent: Ref.update(added, (count) => count + 1),
     recordFailure: Ref.set(recordsFailure, true),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),

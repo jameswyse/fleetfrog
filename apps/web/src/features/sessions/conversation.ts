@@ -1,6 +1,8 @@
 import { Html } from "effect/ui/html";
 import { ChevronRight, Split } from "lucide";
 
+import { AppRoute } from "#/app/routes.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -13,13 +15,15 @@ import { EventText, type EventProps } from "./EventText.ts";
 import { FormattedReply } from "./FormattedReply.ts";
 import { startedLinks } from "./outline/startedLinks.ts";
 import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
+import { senderName } from "./promptSender.ts";
 import { disclosureRow, SessionSteps } from "./SessionSteps.ts";
-import { instant } from "./sessionsView.ts";
+import { instant, sessionTitle } from "./sessionsView.ts";
 import { ordinalOf } from "./sessionTurns.ts";
 
 import type { View } from "effect/ui";
 
 import type { SessionOrigin } from "#/app/routes.ts";
+import type { HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
 
 import type { ListedPrompt } from "./outline/promptDays.ts";
 import type { Message, Turn } from "./sessionTurns.ts";
@@ -87,6 +91,33 @@ function recordButton<M>(
     .children(Icon(h, Split, "size-3.5"));
 }
 
+function messageActions<M>(
+  h: Html.H<M>,
+  options: {
+    readonly message: Message;
+    readonly noun: "prompt" | "reply" | "note";
+    readonly event: EventProps;
+    readonly record: RecordFrom<M> | null;
+  },
+) {
+  const { message, noun, event, record } = options;
+  const { ordinal, text, length } = message;
+  const { owner, session } = event;
+
+  return [
+    record !== null &&
+      recordButton(h, {
+        ordinal,
+        label: `Record a decision from this ${noun}`,
+        onPress: record(ordinal),
+      }),
+    CopyMessage(h, {
+      key: String(ordinal),
+      props: { label: `Copy ${noun}`, owner, session, ordinal, text, length },
+    }),
+  ];
+}
+
 function messageHeading<M>(
   h: Html.H<M>,
   {
@@ -96,13 +127,12 @@ function messageHeading<M>(
     record,
   }: {
     readonly message: Message;
-    readonly name: View.Content<M>;
+    readonly name: View.Children<M, never>;
     readonly event: EventProps;
     readonly record: RecordFrom<M> | null;
   },
 ) {
-  const { ordinal, text, length, at, kind } = message;
-  const { owner, session } = event;
+  const { at, kind } = message;
 
   return h.div
     .key("heading")
@@ -112,26 +142,12 @@ function messageHeading<M>(
     )
     .children(
       name,
-      h.span.class("tabular-nums").children(timeOf(h, at)),
-      h.span.class("-me-1.5 ms-auto inline-flex gap-1").children(
-        record !== null &&
-          recordButton(h, {
-            ordinal,
-            label: `Record a decision from this ${kind === "user" ? "prompt" : "reply"}`,
-            onPress: record(ordinal),
-          }),
-        CopyMessage(h, {
-          key: String(ordinal),
-          props: {
-            label: kind === "user" ? "Copy prompt" : "Copy reply",
-            owner,
-            session,
-            ordinal,
-            text,
-            length,
-          },
-        }),
-      ),
+      h.span.class("whitespace-nowrap tabular-nums").children(timeOf(h, at)),
+      h.span
+        .class("-me-1.5 ms-auto inline-flex gap-1")
+        .children(
+          messageActions(h, { message, noun: kind === "user" ? "prompt" : "reply", event, record }),
+        ),
     );
 }
 
@@ -150,13 +166,17 @@ export function conversationTurn<M>(
   { start, prompt, blocks }: Turn,
   event: EventProps,
   options: {
-    readonly agent: string;
+    readonly tool: HistoryTool;
+    readonly starter: typeof SessionId.Type | null;
     readonly sent: ListedPrompt | undefined;
     readonly within: SessionOrigin;
     readonly record: RecordFrom<M> | null;
   },
 ) {
-  const { agent, sent, within, record } = options;
+  const { tool, starter, sent, within, record } = options;
+  const agent = agentNames[tool];
+  const from = sent?.sender?.kind === "agent" ? sent.sender.session : null;
+  const sender = from?.session === starter ? null : from;
   const started = sent?.started ?? [];
   const answer = blocks.at(-1);
 
@@ -168,7 +188,24 @@ export function conversationTurn<M>(
         anchor(h, prompt.ordinal).children(
           messageHeading(h, {
             message: prompt,
-            name: h.h2.class(speaker).children(sent?.fromAgent ? "From an agent" : "You"),
+            name: [
+              h.h2
+                .key("name")
+                .class(sender === null ? speaker : `shrink-0 ${speaker}`)
+                .children(sent === undefined ? "You" : senderName(sent, tool)),
+              sender !== null &&
+                h.a
+                  .key("sender")
+                  .attrs({
+                    href: AppRoute.Session.href({
+                      params: { session: sender.session },
+                      search: within,
+                    }),
+                    dir: "auto",
+                  })
+                  .class("min-w-0 truncate py-1 text-accent-text hover:underline")
+                  .children(sessionTitle(sender)),
+            ],
             event,
             record,
           }),
@@ -219,16 +256,24 @@ export function conversationTurn<M>(
         const { message } = item;
 
         return anchor(h, ordinal)
-          .class("text-[0.9375rem] leading-relaxed")
+          .class("group/note flow-root text-[0.9375rem] leading-relaxed")
           .children(
             item === answer
               ? messageHeading(h, {
                   message,
-                  name: h.h3.class(speaker).children(agent),
+                  name: [h.h3.key("name").class(speaker).children(agent)],
                   event,
                   record,
                 })
-              : h.h3.key("heading").class("sr-only").children(agent),
+              : [
+                  h.h3.key("heading").class("sr-only").children(agent),
+                  h.div
+                    .key("copy")
+                    .class(
+                      "float-end -my-0.5 inline-flex gap-1 ms-2 -me-1.5 not-any-pointer-coarse:opacity-0 not-any-pointer-coarse:group-hover/note:opacity-100 not-any-pointer-coarse:focus-within:opacity-100",
+                    )
+                    .children(messageActions(h, { message, noun: "note", event, record })),
+                ],
             h.div.key("text").children(messageText(h, message, event)),
           );
       }),

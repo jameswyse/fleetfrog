@@ -21,7 +21,7 @@ const decodeReceipt = Schema.decodeUnknownOption(
 export function receiptKeys(event: Event) {
   if (
     event.kind !== "result" ||
-    !/"(?:Recorded|SavingToLibrary|ArchivedInLibrary)"/u.test(event.body)
+    !/"(?:Recorded|SavingToLibrary|SavedToLibrary|ArchivedInLibrary)"/u.test(event.body)
   ) {
     return null;
   }
@@ -35,7 +35,7 @@ export function receiptKeys(event: Event) {
       continue;
     }
 
-    if (receipt.value.status === "SavingToLibrary") {
+    if ("save" in receipt.value) {
       keys.push(`library:${receipt.value.item}:${receipt.value.save}`);
     } else if (receipt.value.status === "ArchivedInLibrary") {
       keys.push(`archive:${receipt.value.item}:${receipt.value.archive}`);

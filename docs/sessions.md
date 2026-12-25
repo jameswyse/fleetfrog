@@ -8,13 +8,13 @@ A computer's sessions belong to the person who added it to Fleet, so only add co
 
 ## Find a session
 
-Search finds words in messages and tool calls. Use an exact phrase that someone would have written. You can also filter by project, machine, agent and date.
+Search finds words in titles, messages and tool calls. Use an exact phrase that someone would have written. You can also filter by project, machine, agent and date.
 
 The list starts with the sessions that were active most recently. **View** changes that order and the columns. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
 
 ## Read a session
 
-- **Conversation** shows each prompt and reply, with the tool calls between them. It marks calls that failed and the points where the agent compacted the conversation.
+- **Conversation** shows each prompt and reply, with the tool calls between them. Open an edit to see the lines it changed. It marks calls that failed and the points where the agent compacted the conversation.
 - **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them ran.
 - **Saved** lists the Library versions, decisions, results and problems the agent saved, with a link to each one and to the step that saved it. It appears once the session has saved something.
 

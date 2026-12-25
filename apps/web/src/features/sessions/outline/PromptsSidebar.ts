@@ -14,13 +14,14 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { toggled } from "../../overview/overviewMenus.ts";
 import { revealCurrent } from "../../overview/OverviewSidebar.ts";
+import { senderName } from "../promptSender.ts";
 import { dayName } from "../sessionDates.ts";
 import { originOf } from "../sessionOrigin.ts";
 import { ReadOutline, ReadPromptTotals, Today } from "../sessionQueries.ts";
 import { instant } from "../sessionsView.ts";
 import { isTimed, shownView, viewOf, wholeSession } from "../SessionViewSwitch.ts";
 import { addSpending, describePromptTotal } from "../timeline/timelineLabels.ts";
-import { listPrompts, ownPrompts, promptDays } from "./promptDays.ts";
+import { isOwn, listPrompts, ownPrompts, promptDays } from "./promptDays.ts";
 import { PromptSteps } from "./PromptSteps.ts";
 import { startedLinks } from "./startedLinks.ts";
 import { toolClass } from "./toolClass.ts";
@@ -269,7 +270,10 @@ export const PromptsSidebar = Html.component({
                 )
                 .children(number === null ? "" : whole.format(number)),
               h.span.class("min-w-0 flex-1").children(
-                fromAgent && h.span.class("sr-only").children("From an agent: "),
+                number !== null &&
+                  !isOwn(prompt) &&
+                  outline !== null &&
+                  h.span.class("sr-only").children(`${senderName(prompt, outline.session.tool)}: `),
                 h.span
                   .attr("dir", "auto")
                   .class("line-clamp-2" + (fromAgent ? " text-ink-muted" : ""))

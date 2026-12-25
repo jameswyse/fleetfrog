@@ -6,7 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 import { ChartNoAxesColumn } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, fleetQuery, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
@@ -28,6 +28,7 @@ import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
 import { TopSessions } from "./TopSessions.ts";
+import { usageCsv } from "./usageCsv.ts";
 import { countingText, describeCoverage, describeDays } from "./usageLabels.ts";
 import { UsagePanel } from "./UsagePanel.ts";
 import { UsageTable } from "./UsageTable.ts";
@@ -168,6 +169,18 @@ export const UsageView = Html.component({
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: fleetQuery,
+    details: {
+      ...repositoryQuery,
+      args: ({ props: { route }, model: { menu } }) => {
+        const { by, repository } = route.search;
+
+        return menu === "filter" ||
+          by === "repository" ||
+          (repository !== undefined && repository !== null)
+          ? repositoryQuery.args()
+          : undefined;
+      },
+    },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     day: { query: Today, args: () => ({}) },
     projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner }) },
@@ -298,7 +311,11 @@ export const UsageView = Html.component({
     const filtering = Object.keys(filters).length > 0;
     const period = loadedValue(usage);
     const snapshot = AsyncResult.isSuccess(projects) ? projects.value : null;
-    const names = { snapshot, fleet: currentFleet(h.queries.fleet) };
+
+    const names = {
+      snapshot,
+      fleet: currentFleet(h.queries.details) ?? currentFleet(h.queries.fleet),
+    };
 
     const { columns = usageColumns } = AsyncResult.isSuccess(preferences)
       ? preferences.value.usage
@@ -306,6 +323,9 @@ export const UsageView = Html.component({
 
     const toggle = (name: typeof OpenMenu.Type) => (open: boolean) =>
       Message.ToggledMenu({ menu: name, open });
+
+    const isCurrent =
+      period !== null && period.by === by && isSameScope(period.scope, scopeOf(route));
 
     const page = h.div.class(pageClass).children(
       h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Usage"),
@@ -354,6 +374,13 @@ export const UsageView = Html.component({
           open: menu === "view",
           onOpenChange: toggle("view"),
           onChange: (next) => Message.ChoseColumns({ columns: next }),
+          csv:
+            menu === "view" && period !== null && isCurrent && period.groups.length > 0
+              ? usageCsv(period, {
+                  names,
+                  ...sortOf(route, shownMeasure(period, route.search.measure)),
+                })
+              : null,
         },
         onGroup: (next) => Message.Grouped({ by: next }),
       }),
@@ -381,9 +408,6 @@ export const UsageView = Html.component({
       return page.children(refined ? PanelLoading(h, "Loading usage…") : pageLoadingMark(h));
     }
 
-    const replacing =
-      usage.waiting && (period.by !== by || !isSameScope(period.scope, scopeOf(route)));
-
     const { total, uncounted, claudeUsageMayBeIncompleteBefore } = period;
     const measure = shownMeasure(period, route.search.measure);
     const colors = chartedColors(period.by === colored ? held : {}, period, measure);
@@ -398,7 +422,7 @@ export const UsageView = Html.component({
     const counting = uncounted > 0 ? countingText(uncounted) : null;
 
     const report = h.div
-      .attr("aria-busy", replacing ? "true" : undefined)
+      .attr("aria-busy", usage.waiting && !isCurrent ? "true" : undefined)
       .class("space-y-4 transition-opacity aria-busy:opacity-50");
 
     if (totalTokens(total) === 0) {

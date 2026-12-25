@@ -93,6 +93,7 @@ testCodexSession(
     expect(found.links).toHaveLength(1);
     await browser.goto(String(found.links?.[0]));
     await expect(screen.getByRole("heading", { name: /Find the failing revision/ })).toBeVisible();
+    await expect(browser).toHaveTitle(/^Find the failing revision.* · FleetFrog$/);
     const output = screen.getByRole("region", { name: "Output" });
     const match = output.getByText("Result_50%/end.ts", { exact: true });
     await expect(match).toBeInViewport();
@@ -262,9 +263,7 @@ testOwner(
     await browser.keyboard.press("Escape");
     await expect(session).toContainText("Fixed by switching to revision two.");
 
-    await screen
-      .getByRole("searchbox", { name: "Search messages and tools" })
-      .fill("result_50%/end.ts");
+    await screen.getByRole("searchbox", { name: "Search sessions" }).fill("result_50%/end.ts");
     await expect(session).toContainText("Result_50%/end.ts");
     expect(await browser.url()).toBe(`${fleet.url}/sessions`);
     await session.click();
@@ -435,13 +434,13 @@ testLongReply(
     await expect.poll(clipboard).toBe(reply);
 
     await link(screen, "All sessions").click();
-    await screen.getByRole("searchbox", { name: "Search messages and tools" }).fill("rule 33");
+    await screen.getByRole("searchbox", { name: "Search sessions" }).fill("rule 33");
     await expect(session).toContainText("Rule 33");
     await session.click();
     await expect(rule).toBeInViewport();
 
     await link(screen, "All sessions").click();
-    await screen.getByRole("searchbox", { name: "Search messages and tools" }).fill("caution");
+    await screen.getByRole("searchbox", { name: "Search sessions" }).fill("caution");
     await expect(session).toContainText(/caution/i);
     await session.click();
     await expect
@@ -550,9 +549,7 @@ testOwner(
     const width = () => browser.evaluate<number>("document.documentElement.scrollWidth");
     await expect.poll(width).toBe(320);
 
-    await screen
-      .getByRole("searchbox", { name: "Search messages and tools" })
-      .fill("ERR_MODULE_NOT_FOUND");
+    await screen.getByRole("searchbox", { name: "Search sessions" }).fill("ERR_MODULE_NOT_FOUND");
     await expect(screen.getByText(`No sessions match "ERR_MODULE_NOT_FOUND".`)).toBeVisible();
     await expect.poll(width).toBe(320);
 
