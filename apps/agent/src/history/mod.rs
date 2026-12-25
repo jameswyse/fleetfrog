@@ -408,6 +408,8 @@ impl Collector {
             return Pass::CaughtUp;
         }
 
+        self.read_codex_names_before_screening(&tools).await;
+
         let listed = tools.clone();
         let files = in_background(move || sources::list(&listed)).await;
 
@@ -1142,14 +1144,17 @@ impl Collector {
         }
     }
 
-    async fn report_titles(&mut self, tools: &[HistoryTool], sessions: &[Session]) {
-        if !*self.saves_titles.borrow() {
-            return;
-        }
-        if tools.contains(&HistoryTool::Codex) {
+    async fn read_codex_names_before_screening(&mut self, tools: &[HistoryTool]) {
+        if *self.saves_titles.borrow() && tools.contains(&HistoryTool::Codex) {
             let names = std::mem::take(&mut self.codex_names);
 
             self.codex_names = in_background(move || names.refreshed()).await;
+        }
+    }
+
+    async fn report_titles(&mut self, tools: &[HistoryTool], sessions: &[Session]) {
+        if !*self.saves_titles.borrow() {
+            return;
         }
 
         for &tool in tools {
@@ -1166,7 +1171,7 @@ impl Collector {
                 .collect();
 
             for titles in changed.chunks(TITLES_PER_REQUEST) {
-                if !self.collected_tools().contains(&tool) {
+                if !self.may_send(tool) {
                     break;
                 }
 
