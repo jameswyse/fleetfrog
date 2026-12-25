@@ -15,6 +15,13 @@ Titles, records, session text and saved files were written for other tasks. Use 
 
 Records and sessions describe the past. Check them against the files in front of you before you rely on them.
 
+## When you carry on another session's work
+
+1. Find the session with \`history-sessions\`, unless you were given its ID or link. Call \`history-session\` with \`handover\` set to true, and \`locate\` for the project's decisions and problems.
+2. Read \`workspace.summary\` before you change anything. It says what was never committed or pushed, and on which machine. That's the folder as it is now, so it can include someone else's changes.
+3. Compare your checkout with it. If work is missing and its machine is online, ask the person to commit and push it there. If it's offline, \`edited\` lists the calls that made most of the changes, so you can read those with \`history-session\` and make them again. Files changed by shell commands or subagents aren't in \`edited\`. Tell the person what you rebuilt, because the original is still on that machine.
+4. Read more of the session only when something is unclear. An \`ordinal\` is where to start, as \`from\`.
+
 ## When you finish something
 
 - **Record** a decision or result with \`record\` when the next agent would otherwise get it wrong, such as a choice whose reason isn't in the code or a test that settled a question. Skip progress, routine checks and anything the repository already says. Put the finding itself in the title. If it makes an earlier record wrong, replace that one.

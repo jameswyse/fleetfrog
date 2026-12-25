@@ -9,6 +9,7 @@ import {
   SessionTimeline,
   ToolCall,
 } from "@fleetfrog/protocol/domain/history";
+import { SessionHandover } from "@fleetfrog/protocol/domain/sessionHandover";
 import {
   Project,
   ProjectProblem,
@@ -125,6 +126,7 @@ export const SessionAnswer = Schema.Struct({
     }),
   ),
   link: Schema.String,
+  handover: Schema.optionalKey(SessionHandover.mapFields(Struct.omit(["session"]))),
 });
 
 const { duration, ...prompt } = SessionTimeline.fields.prompts.value.fields;

@@ -776,6 +776,9 @@ export const makeTestHub = Effect.fnUntraced(function* (
           },
         ]),
       ),
+      Handover: answer("Handover", ({ session }) =>
+        Effect.andThen(open(session), Effect.fail(new Denied())),
+      ),
       StartedTotals: answer("StartedTotals", ({ session }) =>
         Effect.zipWith(open(session), visible, (_session, items) =>
           items

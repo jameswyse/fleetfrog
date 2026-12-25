@@ -5,15 +5,19 @@ import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { HistoryRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { askForLimits, readLimits, readPlanLimits } from "../limits/machineLimits.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
+import { projectSnapshot } from "../projects/projectSnapshot.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { readUsage } from "../usage/readUsage.ts";
 import { readActivity } from "./activity/readActivity.ts";
 import { readFailedCalls } from "./activity/readFailedCalls.ts";
+import { readHandover } from "./handover/readHandover.ts";
+import { sessionWorkspace } from "./handover/sessionWorkspace.ts";
 import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { moveSession, purgeCount, purgeSession, collectionCounts } from "./manageHistory.ts";
@@ -37,6 +41,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const store = yield* ProjectStore;
     const sql = yield* SqlClient.SqlClient;
     const agents = yield* AgentSessions;
+    const feed = yield* FleetFeed;
     const timeZones = yield* databaseTimeZones;
     const knownTimeZone = (name: string) => Cache.get(timeZones, name).pipe(rpcStorage);
 
@@ -100,6 +105,24 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       Search: (input) => read((reader) => searchHistory(reader, input)),
       SessionMatches: (input) => read((reader) => findMatches(reader, input)),
       Session: (input) => read((reader) => readSession(reader, input)),
+      Handover: (input) =>
+        Effect.gen(function* () {
+          const caller = yield* CurrentCaller;
+          const handover = yield* read((reader) => readHandover(reader, input));
+          const saved = yield* store.list(caller.owner);
+          const fleet = yield* feed.current(caller.role);
+          const selection = yield* caller.projects;
+
+          return {
+            ...handover,
+            workspace: sessionWorkspace(
+              fleet,
+              projectSnapshot(saved, fleet, selection),
+              selection,
+              { machine: handover.session.machine, folder: handover.folder },
+            ),
+          };
+        }).pipe(rpcStorage),
       PurgeCount: () => manage(purgeCount, "read"),
       CollectionCounts: () => manage(collectionCounts, "read"),
       RepositoriesWithoutProject: () => manage(repositoriesWithoutProject, "read"),
