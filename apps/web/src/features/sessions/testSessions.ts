@@ -14,6 +14,7 @@ import {
   Denied,
   HistoryRpcs,
   LibraryRpcs,
+  NameRpcs,
   ProjectRpcs,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { NativeSessionId, SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
@@ -138,6 +139,21 @@ const sessions = [
     startedBy: { kind: "subagent", session: valveSession, title: "Compare the valves" },
   }),
 ];
+
+const named = (
+  known: ReadonlyArray<ListedSession>,
+  isWanted: (session: ListedSession & { readonly title: string }) => boolean,
+) => ({
+  sessions: known.flatMap((listing) => {
+    const { session, title, project, tool } = listing;
+
+    return title !== null && isWanted({ ...listing, title })
+      ? [{ session, title, project, tool }]
+      : [];
+  }),
+  items: [],
+  problems: [],
+});
 
 const pageSize = 50;
 
@@ -439,7 +455,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     return (yield* Ref.get(signedOut)) ? yield* new Denied() : yield* visible;
   });
 
-  const handlers = ProjectRpcs.merge(HistoryRpcs).toLayer(
+  const handlers = ProjectRpcs.merge(HistoryRpcs, NameRpcs).toLayer(
     ProjectRpcs.merge(HistoryRpcs).of({
       ReadProjects: answer("ReadProjects", () => Effect.succeed(snapshot)),
       ReadRecords: () => Effect.succeed([...records]),
@@ -844,6 +860,16 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ),
       Timeline: unexpected,
       Search: unexpected,
+      FindNames: answer("FindNames", ({ text }) =>
+        Effect.map(visible, (known) =>
+          named(known, ({ title }) => title.toLowerCase().includes(text.toLowerCase())),
+        ),
+      ),
+      ReadNames: answer("ReadNames", (asked) =>
+        Effect.map(visible, (known) =>
+          named(known, ({ session }) => asked.sessions.includes(session)),
+        ),
+      ),
       SessionMatches: answer("SessionMatches", ({ session }) =>
         Effect.andThen(open(session), Ref.get(matches)),
       ),
