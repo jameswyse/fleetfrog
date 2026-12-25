@@ -1,13 +1,10 @@
 import { Effect } from "effect";
 import { Command } from "effect/ui";
 
-import { decodedAddress } from "#/ui/decodedAddress.ts";
 import { isEditing } from "#/ui/isEditing.ts";
 
 function reload() {
-  const target = decodedAddress(window.location.hash.slice(1));
-
-  if (target !== "" && document.getElementById(target) === null) {
+  if (window.location.hash !== "") {
     window.history.replaceState(null, "");
   }
 
