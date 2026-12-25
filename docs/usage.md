@@ -15,7 +15,7 @@ You can see it by provider, model, project, repository, branch, machine or day. 
 
 Everything else is under **Unknown branch**, so a branch or pull request may have cost more than it shows.
 
-A cost with a `+` is at least that much. Some models have no known price, so FleetFrog counts their tokens and leaves them out of the cost. Choose **Some tokens have no price** to see which.
+A cost with a `+` is at least that much. Some models have no known price, so FleetFrog counts their tokens and leaves them out of the cost. Group by **Model** to see which.
 
 An admin can set a price for a model FleetFrog doesn't know, such as one you host yourself, in **Settings › Prices**. It changes the cost of past sessions too. If FleetFrog adds its own price for that model later, yours stays in use until you remove it.
 
