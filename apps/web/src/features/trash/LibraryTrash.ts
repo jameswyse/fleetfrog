@@ -149,6 +149,10 @@ export const LibraryTrash = Html.component({
       const failure = failureOf(trash);
       const busy = h.isRunning(ChangeItem);
 
+      if (h.props.holdsPage && failure === undefined && entries === null) {
+        return LoadingTrash(h, { key: "loading" });
+      }
+
       return trashSection(h, {
         id: libraryTrashId,
         title: "Library",
@@ -171,12 +175,7 @@ export const LibraryTrash = Html.component({
               ),
           failure === undefined &&
             entries === null &&
-            (h.props.holdsPage
-              ? LoadingTrash(h, { key: "loading" })
-              : h.div
-                  .key("loading")
-                  .class(sectionBody)
-                  .children(PanelLoading(h, "Loading the trash…"))),
+            h.div.key("loading").class(sectionBody).children(PanelLoading(h, "Loading the trash…")),
           entries !== null &&
             (entries.length === 0
               ? emptyTrash(h, "No deleted items or versions.")

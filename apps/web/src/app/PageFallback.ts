@@ -34,8 +34,9 @@ export const PageFallback = Html.component({
 }).make({
   init: () => null,
   update: {
-    RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
-    DashboardReplaced: ($) => $.run(ReloadUnlessEditing.make({}).pipe(Command.asNoop)),
+    RequestedReload: ($) => $.run(Reload.make({ from: "failed-page" }).pipe(Command.asNoop)),
+    DashboardReplaced: ($) =>
+      $.run(ReloadUnlessEditing.make({ from: "failed-page" }).pipe(Command.asNoop)),
   },
   subscriptions: ({ props }) => [props.status === "Initial" && Router.unsettled],
   view: (h) =>
