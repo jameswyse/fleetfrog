@@ -73,7 +73,7 @@ export const DeleteItem = Html.component({
           disabled: deleting,
           focusableWhenDisabled: true,
           onPress: Message.Requested({ deletion }),
-        }).children(Icon(h, Trash2), `Delete ${deletion.name}`);
+        }).children(Icon(h, Trash2), `Move ${deletion.name} to the trash`);
 
       return h.div.children(
         h.div.class("flex flex-wrap gap-1").children(
@@ -92,7 +92,7 @@ export const DeleteItem = Html.component({
         confirming !== null &&
           Dialog(h, {
             key: "confirm",
-            title: `Delete ${confirming.name}?`,
+            title: `Move ${confirming.name} to the trash?`,
             open: true,
             onClose: Message.Cancelled(),
             content: [
@@ -119,7 +119,7 @@ export const DeleteItem = Html.component({
                     disabled: deleting,
                     focusableWhenDisabled: true,
                     onPress: Message.Confirmed({ target: confirming.target }),
-                  }).children(`Delete ${confirming.name}`),
+                  }).children(`Move ${confirming.name} to the trash`),
                 ),
               ),
             ],

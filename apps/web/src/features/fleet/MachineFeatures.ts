@@ -2,9 +2,11 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
-import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { ArchiveFolderField } from "./ArchiveFolderField.ts";
 import { featureLabels } from "./featureLabels.ts";
@@ -20,9 +22,16 @@ const Message = UiSchema.TaggedEnum({ ChangedSave: LatestSave.fields });
 
 export const MachineFeatures = Html.component({
   name: "MachineFeatures",
-  props: Schema.Struct({ machine: Machine, fleet: Fleet, receivedAt: Schema.DateTimeUtc }),
+  props: Schema.Struct({ machine: Machine, receivedAt: Schema.DateTimeUtc }),
   model: LatestSave,
   message: Message,
+  queries: {
+    fleet: {
+      ...repositoryQuery,
+      args: ({ props: { machine } }) =>
+        machine.features.repositories ? repositoryQuery.args() : undefined,
+    },
+  },
 }).make({
   init: () => ({ field: "repositories", state: SaveState.Idle() }),
   update: {
@@ -30,14 +39,14 @@ export const MachineFeatures = Html.component({
       state._tag === "Saved" && field !== $.model.field ? $.model : $.set({ field, state }),
   },
   view: (h, latest) => {
-    const { machine, fleet, receivedAt } = h.props;
+    const { machine, receivedAt } = h.props;
     const { id: machineId, features } = machine;
     const repositoriesId = "repositories-" + machineId;
     const archiveId = "archive-" + machineId;
     const sessionsId = "sessions-" + machineId;
 
-    const repositoryPaths = fleet.repositories
-      .map(({ checkouts }) =>
+    const repositoryPaths = currentFleet(h.queries.fleet)
+      ?.repositories.map(({ checkouts }) =>
         checkouts.flatMap((entry) => (entry.machineId === machineId ? [entry.checkout.path] : [])),
       )
       .filter((paths) => paths.length > 0);
@@ -67,11 +76,13 @@ export const MachineFeatures = Html.component({
             title: "Repository folders",
             description: "Searched up to 5 levels deep.",
             children: [
-              RepositoryFolders(h, {
-                key: "roots",
-                props: { machine, repositoryPaths, receivedAt },
-                onEmit: (state) => Message.ChangedSave({ field: "roots", state }),
-              }),
+              repositoryPaths === undefined
+                ? waitingForHub(h, h.queries.fleet, "pane")
+                : RepositoryFolders(h, {
+                    key: "roots",
+                    props: { machine, repositoryPaths, receivedAt },
+                    onEmit: (state) => Message.ChangedSave({ field: "roots", state }),
+                  }),
             ],
           }),
         features.repositories &&

@@ -18,6 +18,7 @@ import {
   orchardItems,
   savedFile,
   savedItem,
+  type testLibraryHub,
   withVersion,
 } from "./testLibrary.ts";
 import { openPage } from "./testLibraryPage.ts";
@@ -98,7 +99,7 @@ test(
         pageSize: 1,
       });
 
-      yield* play.expect(button(/^Sort by Saved/)).toExist();
+      yield* play.expect(link("Water plan")).toExist();
       yield* play.type(searchBox, "pump");
       yield* TestClock.adjust("300 millis");
       yield* TestHost.settle;
@@ -188,11 +189,11 @@ test(
 );
 
 test(
-  "an item opened from a link steps through the whole Library",
+  "an item opened from a link steps through its project",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, follow, address } = yield* openPage(latest(2));
-      yield* play.expect(Locator.text("2 of 4")).toExist();
+      yield* play.expect(Locator.text("2 of 2")).toExist();
       yield* follow(link("Previous item"));
       assert.equal(address(), `/library/${itemId(1)}`);
       yield* play.expect(link("Previous item")).toHaveAttribute("aria-disabled", "true");
@@ -322,9 +323,9 @@ test(
   "nothing from the last item can be opened or downloaded while the next one loads",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, follow } = yield* openPage(latest(2));
+      const { play, hub, follow } = yield* openPage(latest(1));
       const target = (name: string) => play.root.get(link(name)).attrs?.href;
-      assert.equal(target("Download"), `/library-files/${itemId(2)}/2/report.md?download`);
+      assert.equal(target("Download"), `/library-files/${itemId(1)}/7/lid.stl?download`);
       yield* hub.answering.close;
       yield* follow(link("Next item"));
 
@@ -333,8 +334,8 @@ test(
 
       yield* hub.answering.open;
       yield* TestHost.settle;
-      assert.equal(target("Download"), `/library-files/${itemId(3)}/1/planting.md?download`);
-      assert.equal(target("Next item"), `/library/${itemId(4)}`);
+      assert.equal(target("Download"), `/library-files/${itemId(2)}/2/report.md?download`);
+      assert.equal(target("Previous item"), `/library/${itemId(1)}`);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -412,7 +413,7 @@ test(
       yield* play.click(button("View options"));
       yield* play.click(Locator.text("Grid"));
       yield* TestHost.settle;
-      yield* play.expect(HtmlLocator.role("list", { name: "Items" })).toExist();
+      yield* play.expect(HtmlLocator.role("button", { name: /^Sort by/u })).toBeAbsent();
       showsLatestOnly();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -422,16 +423,18 @@ test(
   "a new item appears in a list you have opened further",
   testEffect(() =>
     Effect.gen(function* () {
+      const sameProject = orchardItems.map((item) => ({ ...item, project: orchard }));
+
       const { play, hub } = yield* openPage(AppRoute.Library(), {
-        items: orchardItems.slice(1),
+        items: sameProject.slice(1),
         pageSize: 2,
       });
 
-      yield* play.click(button("Show more items"));
+      yield* play.click(button("Show 1 more"));
       yield* TestHost.settle;
       yield* play.expect(link("Site photos")).toExist();
 
-      yield* Ref.set(hub.items, orchardItems);
+      yield* Ref.set(hub.items, sameProject);
       yield* TestClock.adjust("30 seconds");
       yield* TestHost.settle;
       assert.equal(play.root.query(link("Connector lid")), undefined);
@@ -1013,7 +1016,6 @@ test(
       yield* play.click(Locator.text("Grid"));
       yield* TestHost.settle;
       assert.equal((yield* SubscriptionRef.get(preferences.state)).library.layout, "grid");
-      yield* play.expect(HtmlLocator.role("list", { name: "Items" })).toExist();
       yield* play.expect(Locator.text("2 files · v2", { exact: true })).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -1117,6 +1119,94 @@ test(
       assert.deepEqual(
         hub.saves.map(({ to }) => to),
         [{ _tag: "New", title: "notes", project }],
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const savedCopy = (hub: Effect.Success<ReturnType<typeof testLibraryHub>>, title: string) =>
+  Ref.get(hub.items).pipe(
+    Effect.flatMap((items) => Effect.fromNullishOr(items.find((item) => item.title === title))),
+  );
+
+const moveForm = Locator.tag("form").pipe(inDialog("Move item"));
+const field = (name: string) => Locator.attr("name", name);
+
+test(
+  "an item moves to a new folder in its project, and the project's list can be filtered to it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const project = ProjectId.make(orchard);
+      const { play, visit, hub } = yield* openPage(latest(2));
+
+      yield* play.expect(link("Reports")).toBeAbsent();
+      yield* play.click(button("Move"));
+      yield* TestHost.settle;
+      yield* play.change(field("folder"), "new");
+      yield* play.type(field("new-folder"), "Reports");
+      yield* play.submit(moveForm);
+      yield* TestHost.settle;
+      yield* play.expect(moveForm).toBeAbsent();
+      yield* play.expect(link("Reports")).toExist();
+      assert.equal((yield* savedCopy(hub, "Pump report")).folder, "Reports");
+
+      yield* visit(AppRoute.Library.href());
+      yield* play.click(button("Filter"));
+      yield* play.expect(Locator.text("Folders")).toBeAbsent();
+      yield* visit(AppRoute.Library.href({ search: { projects: [project] } }));
+      yield* play.expect(link("Connector lid")).toExist();
+      yield* play.click(HtmlLocator.role("checkbox", { name: /^Reports/u }));
+      yield* TestHost.settle;
+      yield* play.expect(link("Connector lid")).toBeAbsent();
+      yield* play.expect(link("Pump report")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item can be pinned and unpinned",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(latest(2));
+      yield* hub.answering.close;
+      yield* play.click(button("Pin"));
+      yield* play.expect(button("Move")).toHaveAttribute("aria-disabled", "true");
+      yield* hub.answering.open;
+      yield* TestHost.settle;
+      assert.equal((yield* savedCopy(hub, "Pump report")).pinned, true);
+      yield* play.click(button("Unpin"));
+      yield* TestHost.settle;
+      yield* play.expect(button("Pin")).toExist();
+      assert.equal((yield* savedCopy(hub, "Pump report")).pinned, false);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "saving an item offers folders only for a project that has them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(AppRoute.Library(), {
+        items: [
+          savedItem(1, {
+            title: "Bed plan",
+            kind: "document",
+            files: [savedFile("plan.md")],
+            folder: "Drawings",
+          }),
+        ],
+      });
+
+      yield* play.click(button("Save item"));
+      yield* play.change(fileInput, { files: [chosenFile("notes.md", 20)] });
+      yield* play.expect(field("folder").pipe(adding)).toBeAbsent();
+      yield* play.change(field("project").pipe(adding), orchard);
+      yield* play.change(field("folder").pipe(adding), "folder:Drawings");
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.deepEqual(
+        hub.saves.map(({ to }) => to),
+        [{ _tag: "New", title: "notes", project: orchard, folder: "Drawings" }],
       );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -1316,13 +1406,13 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub } = yield* openPage(latest(1));
-      yield* play.click(button("Delete item"));
+      yield* play.click(button("Move item to the trash"));
       yield* TestHost.settle;
-      const confirming = inDialog("Delete item?");
+      const confirming = inDialog("Move item to the trash?");
       yield* play.expect(Locator.text("Fits the connector").pipe(confirming)).toExist();
       assert.deepEqual(yield* Ref.get(hub.trashed), []);
 
-      yield* play.click(button("Delete item").pipe(confirming));
+      yield* play.click(button("Move item to the trash").pipe(confirming));
       yield* TestHost.settle;
       yield* play.expect(button("Restore")).toExist();
       assert.deepEqual(yield* Ref.get(hub.trashed), [{ item: itemId(1), version: null }]);
@@ -1338,7 +1428,7 @@ test(
         AppRoute.LibraryVersion({ params: { item: itemId(1), version: 3 } }),
       );
 
-      yield* play.click(button("Delete version 3"));
+      yield* play.click(button("Move version 3 to the trash"));
       yield* TestHost.settle;
       assert.equal(address(), `/library/${itemId(1)}`);
       yield* play.expect(link("Download")).toExist();
@@ -1362,7 +1452,7 @@ test(
 
       yield* Ref.set(hub.archives, [archivedByAgent(itemId(1), { reason: "The lid changed." })]);
 
-      yield* play.click(button("Delete version 3"));
+      yield* play.click(button("Move version 3 to the trash"));
       yield* TestHost.settle;
       yield* play.expect(button("Undo")).toExist();
       yield* play.expect(Locator.text("The lid changed.")).toExist();
@@ -1387,7 +1477,7 @@ test(
       yield* play.click(button("Restore"));
       yield* TestHost.settle;
       assert.deepEqual(yield* Ref.get(hub.trashed), []);
-      yield* play.expect(button("Delete version 3")).toExist();
+      yield* play.expect(button("Move version 3 to the trash")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -1516,6 +1606,151 @@ test(
       yield* play.expect(link("Buy the diaphragm pump")).toExist();
       yield* play.expect(link("Skip the solar kit")).toExist();
       assert.equal(play.root.all(Locator.text("About version 1")).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "projects open and close as groups, remembered for next time, and old ones fold into one line",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.UTC(2026, 8, 1, 7));
+
+      const quiet = Array.from({ length: 7 }, (_, index) =>
+        savedItem(400 + index, {
+          title: `Old plan ${index}`,
+          kind: "document",
+          files: [savedFile("a.md")],
+          project: itemId(700 + index),
+        }),
+      );
+
+      const { play, preferences } = yield* openPage(AppRoute.Library(), {
+        items: [...orchardItems, ...quiet],
+        opened: [],
+      });
+
+      const group = (name: RegExp) => HtmlLocator.role("button", { name });
+      yield* play.expect(link("Pump report")).toBeAbsent();
+      yield* play.click(group(/^Orchard/u));
+      yield* TestHost.settle;
+      yield* play.expect(link("Pump report")).toExist();
+      yield* play.expect(link("Site photos")).toBeAbsent();
+      assert.deepEqual((yield* SubscriptionRef.get(preferences.state)).openLibraryProjects, [
+        orchard,
+      ]);
+
+      assert.equal(play.root.all(group(/^Unknown project/u)).length, 2);
+      yield* play.click(button("5 older projects"));
+      assert.equal(play.root.all(group(/^Unknown project/u)).length, 7);
+
+      yield* play.click(group(/^Orchard/u));
+      yield* TestHost.settle;
+      yield* play.expect(link("Pump report")).toBeAbsent();
+
+      const { play: reopened } = yield* openPage(AppRoute.Library(), {
+        items: [...orchardItems, ...quiet],
+        opened: [itemId(706)],
+      });
+
+      yield* reopened.expect(link("Old plan 6")).toExist();
+
+      const filterBy = (name: RegExp) =>
+        reopened
+          .click(HtmlLocator.role("checkbox", { name }))
+          .pipe(Effect.andThen(TestHost.settle));
+
+      yield* reopened.click(button("Filter"));
+      yield* filterBy(/^Orchard/u);
+      yield* filterBy(/^Workshop/u);
+      yield* reopened.click(group(/^Orchard/u));
+      yield* TestHost.settle;
+      yield* reopened.expect(link("Old plan 6")).toBeAbsent();
+      yield* filterBy(/^Orchard/u);
+      yield* filterBy(/^Workshop/u);
+      yield* reopened.expect(link("Old plan 6")).toExist();
+
+      const older = () => reopened.root.all(group(/^Unknown project/u));
+      yield* reopened.click(
+        HtmlLocator.role("button", { name: /^Unknown project/u, expanded: true }),
+      );
+      yield* TestHost.settle;
+      yield* reopened.expect(link("Old plan 6")).toBeAbsent();
+      assert.equal(older().length, 7);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an open project shows its pinned items, then its folders, or dates when it has none",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const document = (index: number, title: string, changes = {}) =>
+        savedItem(index, { title, kind: "document", files: [savedFile("a.md")], ...changes });
+
+      const { play, follow } = yield* openPage(AppRoute.Library(), {
+        items: [
+          document(1, "Loose notes"),
+          document(2, "Site report", { folder: "Reports" }),
+          document(3, "Bed drawing", { folder: "Drawings" }),
+          document(4, "Start here", { folder: "Reports", pinned: true }),
+          document(5, "Workshop plan", { project: workshop }),
+        ],
+      });
+
+      const headings = () =>
+        play.root
+          .all(HtmlLocator.role("heading", { level: 3 }))
+          .map((node) => Locator.textOf(node));
+
+      assert.deepEqual(headings(), [
+        "Pinned",
+        "Drawings",
+        "Reports",
+        "No folder",
+        "Today and yesterday",
+      ]);
+      yield* follow(link("Bed drawing"));
+      yield* play.expect(Locator.text("2 of 4")).toExist();
+      yield* follow(link("Next item"));
+      yield* play.expect(HtmlLocator.role("heading", { name: "Site report" })).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the project panel narrows the page to a project and its folders",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, follow, address } = yield* openPage(AppRoute.Library(), {
+        items: [
+          ...orchardItems,
+          savedItem(5, {
+            title: "Bed drawing",
+            kind: "document",
+            files: [savedFile("a.md")],
+            folder: "Drawings",
+          }),
+        ],
+      });
+
+      const entry = (name: RegExp) =>
+        HtmlLocator.role("link", { name }).pipe(
+          Locator.inside(HtmlLocator.role("navigation", { name: "Library projects" })),
+        );
+
+      yield* play.expect(entry(/^Orchard/u)).toBeAbsent();
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("switch", { name: "Project panel" }));
+      yield* TestHost.settle;
+      yield* play.expect(entry(/^Drawings/u)).toBeAbsent();
+      yield* follow(entry(/^Orchard/u));
+      yield* follow(entry(/^Drawings/u));
+      assert.contains(decodeURIComponent(address() ?? ""), 'folders=["Drawings"]');
+      yield* play.expect(link("Bed drawing")).toExist();
+      yield* play.expect(link("Pump report")).toBeAbsent();
+      yield* follow(entry(/^All projects/u));
+      assert.equal(address(), "/library");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -17,6 +17,9 @@ export const longestTitle = 240;
 const Title = text(longestTitle);
 export const longestReason = 240;
 const Project = Schema.NullOr(Id);
+export const longestFolder = 60;
+export const LibraryFolder = text(longestFolder);
+const Folder = Schema.NullOr(LibraryFolder);
 const Instant = Schema.String.check(Schema.makeFilter((value) => !Number.isNaN(Date.parse(value))));
 
 const chosen = <Item extends Schema.Top>(item: Item, most: number) =>
@@ -34,6 +37,7 @@ export const LibraryFilter = Schema.Struct({
   projects: chosen(Project, 2000),
   machines: chosen(Schema.NullOr(MachineId), 256),
   kinds: chosen(LibraryKind, LibraryKind.literals.length),
+  folders: chosen(Folder, 200),
   confirmed: Schema.optionalKey(Schema.Boolean),
 });
 export type LibraryFilter = typeof LibraryFilter.Type;
@@ -47,6 +51,7 @@ export type LibrarySort = typeof LibrarySort.Type;
 export const LibraryCursor = Schema.Struct({
   key: Schema.Union([Schema.String.check(Schema.isMaxLength(longestTitle)), Count]),
   item: Id,
+  section: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(longestFolder * 3))),
 });
 
 const continuesSort = Schema.makeFilter(
@@ -56,10 +61,15 @@ const continuesSort = Schema.makeFilter(
 
 export const itemsPerPage = 60;
 
+export const LibrarySections = Schema.Literals(["pinned", "folder"]);
+export type LibrarySections = typeof LibrarySections.Type;
+const sections = Schema.optionalKey(LibrarySections);
+
 export const LibraryRead = {
   Items: Schema.Struct({
     ...LibraryFilter.fields,
     sort: LibrarySort,
+    sections,
     after: Schema.optionalKey(LibraryCursor),
     limit: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: itemsPerPage })),
@@ -73,7 +83,7 @@ export const LibraryRead = {
     path: FilePath,
     offset: Schema.optionalKey(Count),
   }),
-  Neighbours: Schema.Struct({ ...LibraryFilter.fields, sort: LibrarySort, item: Id }),
+  Neighbours: Schema.Struct({ ...LibraryFilter.fields, sort: LibrarySort, sections, item: Id }),
 };
 export type LibraryRead = {
   [Name in keyof typeof LibraryRead]: (typeof LibraryRead)[Name]["Type"];
@@ -115,10 +125,16 @@ const savedVersion = {
   filesMissing: Schema.Boolean,
 };
 
+const placed = {
+  folder: Folder.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  pinned: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+};
+
 export const LibraryListing = Schema.Struct({
   item: Id,
   title: Title,
   project: Project,
+  ...placed,
   ...savedVersion,
   lead: LibraryFile,
   excerpt: Schema.NullOr(Schema.String),
@@ -142,8 +158,10 @@ export const LibraryCounts = Schema.Array(
   Schema.Struct({
     kind: LibraryKind,
     project: Project,
+    folder: placed.folder,
     machine: Schema.NullOr(Schema.String),
     items: Count,
+    latest: Schema.optionalKey(Schema.String),
   }),
 );
 
@@ -157,6 +175,7 @@ export const LibraryItem = Schema.Struct({
   item: Id,
   title: Title,
   project: Project,
+  ...placed,
   createdAt: Schema.String,
   size: Count,
   trashedAt: Schema.NullOr(Schema.String),
@@ -197,7 +216,7 @@ export const LibraryNeighbours = Schema.Struct({
 export const LibrarySave = Schema.Struct({
   save: Id,
   to: Schema.TaggedUnion({
-    New: { title: Title, project: Project },
+    New: { title: Title, project: Project, folder: Schema.optionalKey(LibraryFolder) },
     Version: { item: Id, expectedVersion: Version, title: Schema.optionalKey(Title) },
   }),
   kind: Schema.optionalKey(LibraryKind),
@@ -217,6 +236,7 @@ export const LibrarySaveProgress = Schema.TaggedUnion({
     save: Id,
     item: Id,
     similar: Schema.optionalKey(Schema.NonEmptyArray(SimilarItem)),
+    folders: Schema.optionalKey(Schema.NonEmptyArray(LibraryFolder)),
     address: Schema.String,
     expiresAt: Schema.String,
     waiting: Schema.Array(LibraryFile.fields.path),
@@ -245,6 +265,8 @@ export const LibraryEdit = Schema.Struct({
   item: Id,
   title: Schema.optionalKey(Title),
   project: Schema.optionalKey(Project),
+  folder: Schema.optionalKey(Folder),
+  pinned: Schema.optionalKey(Schema.Boolean),
 });
 
 export const LibraryArchiving = Schema.Struct({
@@ -345,6 +367,11 @@ export class LibraryReplacementRefused extends Schema.TaggedError<
   LibraryReplacementRefused,
   { readonly brand: unique symbol }
 >()("LibraryReplacementRefused", { because: Schema.Literals(["Missing", "Archived"]) }) {}
+
+export class LibraryFolderNeedsProject extends Schema.TaggedError<
+  LibraryFolderNeedsProject,
+  { readonly brand: unique symbol }
+>()("LibraryFolderNeedsProject", {}) {}
 
 export class LibraryVersionMissing extends Schema.TaggedError<
   LibraryVersionMissing,

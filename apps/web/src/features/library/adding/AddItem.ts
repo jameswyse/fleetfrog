@@ -1,9 +1,10 @@
-import { Schema } from "effect";
+import { Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { FilePlus2, X } from "lucide";
 
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { FileButton } from "#/ui/FileButton.ts";
@@ -13,6 +14,14 @@ import { plural } from "#/ui/plural.ts";
 import { Select } from "#/ui/Select.ts";
 import { LibrarySave, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
+import {
+  chosenFolder,
+  FolderChoice,
+  folderField,
+  foldersIn,
+  noFolder,
+} from "../folders/folderField.ts";
+import { CountItems } from "../libraryQueries.ts";
 import { describeProblems, titleFrom, whyNotReady } from "./chosenFiles.ts";
 import { Upload, UploadItem } from "./UploadItem.ts";
 
@@ -25,6 +34,7 @@ const Message = UiSchema.TaggedEnum({
   RemovedFile: { position: Schema.Int },
   Named: { title: Schema.String },
   ChoseProject: { project: Schema.NullOr(Id) },
+  ChoseFolder: { folder: FolderChoice },
   Submitted: {},
   Uploaded: { upload: Upload },
   Closed: {},
@@ -79,12 +89,20 @@ export const AddItem = Html.component({
     over: Schema.Boolean,
     title: Schema.NullOr(Schema.String),
     project: Schema.NullOr(Id),
+    folder: FolderChoice,
     sent: Schema.NullOr(Schema.Int),
     interrupted: Schema.Boolean,
     problem: Schema.NullOr(Schema.String),
   }),
   message: Message,
   events: Events,
+  queries: {
+    counts: {
+      query: CountItems,
+      args: ({ props: { owner, saving } }) =>
+        saving._tag === "New" ? { owner, text: Redacted.make("") } : undefined,
+    },
+  },
 })
   .make({
     init: ({ props: { saving } }) => ({
@@ -92,6 +110,7 @@ export const AddItem = Html.component({
       over: false,
       title: null,
       project: saving._tag === "New" ? saving.project : null,
+      folder: noFolder,
       sent: null,
       interrupted: false,
       problem: null,
@@ -109,7 +128,8 @@ export const AddItem = Html.component({
       RemovedFile: ($, { position }) =>
         $.evolve({ files: (files) => files.toSpliced(position, 1), problem: null }),
       Named: ($, { title }) => $.evolve({ title }),
-      ChoseProject: ($, { project }) => $.evolve({ project }),
+      ChoseProject: ($, { project }) => $.evolve({ project, folder: noFolder }),
+      ChoseFolder: ($, { folder }) => $.evolve({ folder }),
       Submitted: ($) => {
         const { files, sent } = $.model;
         const { owner, largest, saving } = $.props;
@@ -126,11 +146,14 @@ export const AddItem = Html.component({
 
         const save = SecureRandom.uuidV4Unsafe();
 
+        const folder = chosenFolder($.model.folder);
+
         const to = Saving.match(saving, {
           New: ({ projects }) => ({
             _tag: "New" as const,
             title: ($.model.title ?? titleFrom(files)).trim(),
             project: offered($.model.project, projects),
+            ...(folder !== null && { folder }),
           }),
           Version: ({ item, expectedVersion }) => ({
             _tag: "Version" as const,
@@ -154,7 +177,7 @@ export const AddItem = Html.component({
         }),
       Closed: ($) => $.emit(Events.Closed()),
     },
-    view: (h, { files, over, title, project, sent, interrupted, problem }) => {
+    view: (h, { files, over, title, project, folder, sent, interrupted, problem }) => {
       const { largest, saving } = h.props;
       const action = saving._tag === "New" ? "Save item" : "Add version";
       const uploading = sent !== null;
@@ -232,8 +255,11 @@ export const AddItem = Html.component({
           }),
         );
 
-      const details = ({ projects }: Extract<typeof Saving.Type, { _tag: "New" }>) =>
-        h.div
+      const details = ({ projects }: Extract<typeof Saving.Type, { _tag: "New" }>) => {
+        const chosen = offered(project, projects);
+        const folders = foldersIn(loadedValue(h.queries.counts), chosen);
+
+        return h.div
           .key("details")
           .class("grid gap-4 sm:grid-cols-2")
           .children(
@@ -272,7 +298,15 @@ export const AddItem = Html.component({
                 ],
               }),
             ),
+            folders.length > 0 &&
+              folderField(h, {
+                folders,
+                choice: folder,
+                disabled: uploading,
+                onChange: (next) => Message.ChoseFolder({ folder: next }),
+              }),
           );
+      };
 
       const progress = h.div
         .key("progress")
@@ -350,4 +384,4 @@ export const AddItem = Html.component({
       });
     },
   })
-  .pipe(Component.provide(UploadItem.layer));
+  .pipe(Component.provide([UploadItem.layer, CountItems.layer]));

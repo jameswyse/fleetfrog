@@ -13,6 +13,7 @@ import {
   latestResults,
   showsFileCount,
   missingNote,
+  pinnedMark,
   resultNote,
   versionLabel,
 } from "./libraryLabels.ts";
@@ -22,6 +23,7 @@ import { kinds } from "./libraryTypes.ts";
 import type { Html } from "effect/ui/html";
 
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
+import type { LibraryView } from "@fleetfrog/protocol/domain/preferences";
 import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { SessionPlaces } from "../sessions/sessionsView.ts";
@@ -34,11 +36,13 @@ export function libraryCard<M>(
   {
     places,
     available,
+    view,
     project,
     typed,
   }: {
     readonly places: SessionPlaces;
     readonly available: boolean;
+    readonly view: Pick<LibraryView, "hiddenColumns">;
     readonly project: typeof ProjectId.Type | null;
     readonly typed: string;
   },
@@ -84,7 +88,7 @@ export function libraryCard<M>(
             .class(
               "line-clamp-2 text-[0.9375rem] leading-snug font-semibold group-hover:text-accent-text",
             )
-            .children(foundTitle(h, item, typed)),
+            .children(item.pinned && pinnedMark(h), foundTitle(h, item, typed)),
           h.span
             .attr("id", detailsId)
             .class("block space-y-1 text-[0.8125rem]")
@@ -97,7 +101,8 @@ export function libraryCard<M>(
               h.span
                 .class("flex items-center justify-between gap-3 text-ink-muted")
                 .children(
-                  project === null && projectLabel(h, item.item, projectOf(places, item.project)),
+                  !view.hiddenColumns.includes("project") &&
+                    projectLabel(h, item.item, projectOf(places, item.project)),
                   saved !== null &&
                     h.span
                       .class("shrink-0 tabular-nums")

@@ -11,6 +11,7 @@ import { AppRoute, routing } from "#/app/routes.ts";
 import { testPreferences } from "../fleet/testFleet.ts";
 import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { ProjectLibrary } from "../projects/tabs/ProjectLibrary.ts";
+import { orchard, workshop } from "../sessions/testSessions.ts";
 import { SaveText } from "./editing/SaveText.ts";
 import { TaskTicks } from "./editing/TaskTicks.ts";
 import { LibraryPage } from "./LibraryPage.ts";
@@ -59,6 +60,7 @@ export const openPage = Effect.fnUntraced(function* (
     readonly page?: (preferences: Preferences) => SavedPage;
     readonly held?: string;
     readonly unreadable?: boolean;
+    readonly opened?: Preferences["openLibraryProjects"];
     readonly unanswered?: string;
   } = {},
 ) {
@@ -69,6 +71,7 @@ export const openPage = Effect.fnUntraced(function* (
   yield* SubscriptionRef.update(preferences.state, (saved) => ({
     ...saved,
     library: { ...saved.library, layout: "list" as const, compact: false },
+    openLibraryProjects: options.opened ?? [orchard, workshop, null],
   }));
 
   if (options.held !== undefined) {
