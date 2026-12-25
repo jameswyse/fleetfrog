@@ -3487,6 +3487,53 @@ async fn opencode_carries_on_after_an_undo_removes_a_row_it_never_sent() {
     assert!(stored.text.contains("Count the plums instead"));
 }
 
+async fn choose_opencode_folder(world: &World, verb: &str) {
+    let chosen = world
+        .command(&[verb, "sessions", "/home/orchard/orchard-app"])
+        .status()
+        .await;
+
+    assert!(chosen.unwrap().success());
+}
+
+#[tokio::test]
+async fn opencode_keeps_undone_messages_after_its_folder_was_private_for_a_while() {
+    let mut world = World::new().await;
+    world.collect(&["opencode"]);
+    let db = opencode_database(&world, OPENCODE_DATABASE);
+    let id = key("opencode", opencode_key(OPENCODE_SESSION), None);
+    db.execute_batch(&format!(
+        "update session_v2 set time_updated={}",
+        milliseconds_now()
+    ))
+    .unwrap();
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+    db.execute_batch(&format!(
+        "begin;
+         delete from session_message where session_id='{OPENCODE_SESSION}' and seq>=114;
+         {};
+         commit",
+        opencode_prompt(OPENCODE_SESSION, 130, "Count the plums instead")
+    ))
+    .unwrap();
+    read_opencode_again(&world, &db).await;
+
+    choose_opencode_folder(&world, "deny").await;
+    read_opencode_again(&world, &db).await;
+    db.execute_batch(&opencode_prompt(OPENCODE_SESSION, 131, "Then the quinces"))
+        .unwrap();
+    choose_opencode_folder(&world, "allow").await;
+    world.check_again();
+    world
+        .until("the session is collected again", |state| {
+            state.stored[&id].text.contains("Then the quinces")
+        })
+        .await;
+
+    assert!(world.stored(&id).text.contains("Water slowly"));
+}
+
 #[tokio::test]
 async fn opencode_reads_an_older_copy_of_its_database_from_the_start() {
     let mut world = World::new().await;

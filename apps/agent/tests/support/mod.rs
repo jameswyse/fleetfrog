@@ -98,7 +98,8 @@ pub struct State {
     pub configuration: Value,
     pub t3_reports: Vec<Value>,
     pub usage_reports: Vec<Value>,
-    pub t3_threads: VecDeque<&'static str>,
+    pub t3_threads: VecDeque<Value>,
+    pub received: Vec<String>,
 }
 
 pub fn key(tool: &str, session: &str, subagent: Option<&str>) -> String {
@@ -293,7 +294,7 @@ impl State {
             "ReportT3Code" => {
                 self.t3_reports.push(payload.clone());
                 Answer::Reply(match self.t3_threads.pop_front() {
-                    Some(thread) => json!({"_tag": "Read", "thread": thread}),
+                    Some(thread) => thread,
                     None => json!({"_tag": "Wait", "seconds": 600}),
                 })
             }
@@ -591,6 +592,7 @@ async fn serve(
             return;
         };
         let request: Value = serde_json::from_str(&text).unwrap();
+        state.lock().unwrap().received.push(text);
         let reply = match request["_tag"].as_str().unwrap() {
             "Ping" => json!({"_tag":"Pong"}),
             "Request" if request["tag"] == "Connect" => {

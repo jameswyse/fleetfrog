@@ -1,3 +1,4 @@
+import { colourEdit } from "../../code/colourCode.ts";
 import { editCounts, editedLines } from "../../diff/editedLines.ts";
 
 import type { View } from "effect/ui";
@@ -17,7 +18,9 @@ export function fileEdit<M>(
   {
     textAt,
     show,
+    phrase,
   }: {
+    readonly phrase: string;
     readonly textAt: (text: number) => string;
     readonly show: (texts: readonly [number, ...number[]]) => View.Children<M, never>;
   },
@@ -41,6 +44,13 @@ export function fileEdit<M>(
         ),
       lines.length > 0 &&
         h.pre
+          .onMount(
+            colourEdit({
+              lines: lines.map(({ kind, texts: [text] }) => ({ kind, text: textAt(text) })),
+              path: path === null ? "" : textAt(path),
+              marks: phrase,
+            }),
+          )
           .attrs({
             dir: "ltr",
             tabindex: "0",

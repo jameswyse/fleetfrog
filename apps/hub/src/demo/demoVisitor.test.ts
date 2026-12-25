@@ -5,6 +5,7 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
@@ -33,6 +34,18 @@ test(
         .pipe(Effect.timeoutOption("300 millis"));
 
       assert(Option.isNone(closed));
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "a demo visitor can still save settings that only a signed-in admin can change",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sessions = yield* DashboardSessions;
+      const { role } = yield* confirmSignedInAdmin(sessions, Headers.empty);
+
+      assert.equal(role, "admin");
     }).pipe(Effect.provide(services)),
   ),
 );

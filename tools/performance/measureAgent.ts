@@ -238,12 +238,14 @@ async function measure(phase: string, agent: ChildProcess, work: () => Promise<v
   await work();
   const after = agentCounters(pid);
 
-  gitCommands[phase] = countGitCommands();
+  const commands = countGitCommands();
+
+  gitCommands[phase] = commands;
   results[phase] = {
     seconds: Math.round(after.at - before.at),
     "agent CPU s": Number((after.agent - before.agent).toFixed(2)),
     "Git CPU s": Number((after.git - before.git).toFixed(2)),
-    "Git runs": readdirSync(gitRuns).length,
+    "Git runs": Object.values(commands).reduce((sum, runs) => sum + runs, 0),
     "read MB": megabytes(after.read - before.read),
     "written MB": megabytes(after.written - before.written),
     "sent MB": megabytes(after.sent - (after.sent < before.sent ? 0 : before.sent)),

@@ -416,7 +416,7 @@ const testLongReply = createOwnerTest((directory) => {
 });
 
 testLongReply(
-  "[deterministic] a search opens the closed block its match is in, and prompts and long replies copy as they were written, even while code colours can't load",
+  "[deterministic] a search opens the closed block its match is in, and prompts and long replies copy as they were written, even while code colours can't load, and a match in code stays uncoloured",
   async ({ fleet, browser, screen }) => {
     const clipboard = () => browser.evaluate<string>("navigator.clipboard.readText()");
     const codeColours = /\/codeTokens-[^/]*\.js$/;
@@ -466,6 +466,21 @@ testLongReply(
     await expect
       .poll(() => browser.evaluate<string[]>("[...CSS.highlights.keys()]"))
       .toContain("code-keyword");
+
+    await link(screen, "All sessions").click();
+    await screen.getByRole("searchbox", { name: "Search sessions" }).fill("const revision");
+    await expect(session).toContainText("const revision");
+    await session.click();
+    await expect(browser.locator("mark[data-current]")).toHaveText("const revision");
+    await expect
+      .poll(() => browser.evaluate<number>("CSS.highlights.get('code-number')?.size ?? 0"))
+      .toBeGreaterThan(0);
+
+    const colouredMatches = await browser.evaluate<string[]>(
+      "[...CSS.highlights.values()].flatMap((ranges) => [...ranges]).filter(({ startContainer }) => startContainer.parentElement.closest('mark')).map(({ startContainer }) => startContainer.data)",
+    );
+
+    expect(colouredMatches).toEqual([]);
   },
 );
 

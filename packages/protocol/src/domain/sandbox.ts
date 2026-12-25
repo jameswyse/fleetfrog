@@ -37,6 +37,8 @@ const sandboxFields = {
   vcpus: Schema.NullOr(Schema.Finite),
   memoryBytes: Schema.NullOr(Schema.Finite),
   startedWith: Schema.NullOr(Schema.String),
+  ciRunner: Schema.optionalKey(Schema.Boolean),
+  diskLimitBytes: Schema.optionalKey(Schema.Finite),
   dollarsThisMonth: Schema.NullOr(Schema.Finite),
 };
 

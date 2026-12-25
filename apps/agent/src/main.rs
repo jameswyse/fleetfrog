@@ -31,6 +31,7 @@ mod network_usage;
 mod output;
 mod pairing;
 mod paths;
+mod private_folders;
 mod process;
 mod processor;
 mod protocol;
@@ -90,6 +91,8 @@ Commands:
   service uninstall       Stop the background agent and remove its service
   allow <tier>            Let the hub run a tier of actions here
   deny <tier>             Stop the hub from running a tier of actions here
+  deny sessions <folder>  Keep the sessions from a folder on this machine
+  allow sessions <folder> Send the sessions from that folder again
   update                  Update this agent to the version its hub runs
       -y, --yes           Update without asking first
 
@@ -305,6 +308,17 @@ fn restart(executable: &Path) -> ExitCode {
     ExitCode::FAILURE
 }
 
+fn print_private_folders() {
+    match private_folders::load() {
+        Ok(folders) if folders.is_empty() => {}
+        Ok(folders) => println!("Sessions kept here from: {}", folders.paths().join(", ")),
+        Err(error) => println!(
+            "No sessions are sent, because {} can't be read: {}",
+            error.path, error.message
+        ),
+    }
+}
+
 fn status() -> ExitCode {
     let (config, policy) = match (config::load_agent_config(), config::load_policy()) {
         (Err(error), _) | (_, Err(error)) => {
@@ -316,7 +330,7 @@ fn status() -> ExitCode {
     match config {
         None => println!(
             "FleetFrog agent {} (Rust)\nNot paired. Create a pairing code in the dashboard, under Fleet › Add machine, and run its command.",
-            machine::AGENT_VERSION
+            machine::agent_build()
         ),
         Some(config) => {
             let service = match runtime().block_on(service::is_running()) {
@@ -332,7 +346,7 @@ fn status() -> ExitCode {
 
             println!(
                 "FleetFrog agent {} (Rust)\nService: {service}\nService log: {}\nHub: {}\nMachine: {}\nHub certificate: {}\nCredentials: {}\nAllowed actions: {} ({})\nAudit log: {}",
-                machine::AGENT_VERSION,
+                machine::agent_build(),
                 service::log_location(),
                 config.agent_url,
                 config.machine_id,
@@ -352,6 +366,8 @@ fn status() -> ExitCode {
             );
         }
     }
+
+    print_private_folders();
 
     ExitCode::SUCCESS
 }
@@ -394,12 +410,90 @@ fn service_command(arguments: &[String]) -> ExitCode {
     }
 }
 
+fn list_not_updated(error: config::ConfigUnavailable) -> ExitCode {
+    let failed = report_failure(&format!(
+        "Could not update the list of folders. {}: {}",
+        error.path, error.message
+    ));
+
+    print_private_folders();
+    failed
+}
+
+fn full_path(folder: &str) -> Result<String, ExitCode> {
+    if folder.is_empty() || folder.starts_with('-') {
+        return Err(usage_error(&format!(
+            "Expected a folder, not \"{folder}\"."
+        )));
+    }
+
+    let current = std::env::current_dir()
+        .ok()
+        .and_then(|path| path.into_os_string().into_string().ok())
+        .unwrap_or_else(|| "/".into());
+
+    Ok(paths::resolve(
+        &current,
+        &paths::expand_home(folder, &paths::home()),
+    ))
+}
+
+fn keep_sessions(folder: &str) -> ExitCode {
+    if !private_folders::is_folder_or_missing(folder) {
+        return report_failure(&format!("{folder} is a file. Choose a folder."));
+    }
+
+    match private_folders::keep(folder) {
+        Err(error) => return list_not_updated(error),
+        Ok(false) => println!("Sessions from {folder} already stay on this machine."),
+        Ok(true) => println!(
+            "Sessions from {folder} now stay on this machine. Any already on the hub stay there until you delete them."
+        ),
+    }
+
+    if private_folders::is_missing(folder) {
+        println!("{folder} doesn't exist, so check its spelling.");
+    }
+
+    ExitCode::SUCCESS
+}
+
+fn share_sessions(folder: &str) -> ExitCode {
+    match private_folders::share(folder) {
+        Err(error) => list_not_updated(error),
+        Ok(Err(private_folders::NotShared::NotListed)) => report_failure(&format!(
+            "{folder} isn't a folder you chose. Run `fleetfrog status` to see them."
+        )),
+        Ok(Err(private_folders::NotShared::Inside(outer))) => report_failure(&format!(
+            "Sessions from {folder} still stay on this machine, because it's inside {outer}."
+        )),
+        Ok(Ok(())) => {
+            println!("Sessions from {folder} can be sent to the hub again.");
+            ExitCode::SUCCESS
+        }
+    }
+}
+
 /// Allows or denies one tier. A running agent picks the change up at its next heartbeat.
 fn set_tier(arguments: &[String], allow: bool) -> ExitCode {
     let tier = match parse_tier(arguments.first()) {
         Ok(tier) => tier,
         Err(code) => return code,
     };
+
+    match (tier, arguments.get(1..).unwrap_or_default()) {
+        (_, []) => {}
+        (Tier::Sessions, [folder]) => {
+            return match full_path(folder) {
+                Err(code) => code,
+                Ok(folder) if allow => share_sessions(&folder),
+                Ok(folder) => keep_sessions(&folder),
+            };
+        }
+        (Tier::Sessions, _) => return usage_error("Choose one folder at a time."),
+        _ => return usage_error("Only sessions can be allowed or denied for one folder."),
+    }
+
     let (allowed, denied, verb) = if allow {
         (vec![tier], vec![], "allowed")
     } else {
@@ -426,6 +520,10 @@ fn set_tier(arguments: &[String], allow: bool) -> ExitCode {
                 );
             } else {
                 println!("{} already {verb} on this machine.", tier.subject(false));
+            }
+
+            if allow && tier == Tier::Sessions {
+                print_private_folders();
             }
 
             ExitCode::SUCCESS
@@ -633,7 +731,7 @@ fn main() -> ExitCode {
                     _ => mode,
                 });
             }
-            println!("{}", machine::AGENT_VERSION);
+            println!("{}", machine::agent_build());
             ExitCode::SUCCESS
         }
         Some("-h" | "--help") | None => {

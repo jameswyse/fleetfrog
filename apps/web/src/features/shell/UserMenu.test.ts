@@ -114,6 +114,7 @@ test(
         user: before.user,
         colorScheme: "system",
         version: null,
+        commit: null,
       });
 
       const menu = HtmlLocator.role("button", { name: /Account menu/ });
@@ -156,7 +157,7 @@ test(
       const menu = HtmlLocator.role("button", { name: "Preferences" });
 
       const play = yield* playWithToasts((h) =>
-        UserMenu(h, { props: { user: null, colorScheme: "system", version: null } }),
+        UserMenu(h, { props: { user: null, colorScheme: "system", version: null, commit: null } }),
       ).pipe(
         Effect.provide(
           Layer.mergeAll(

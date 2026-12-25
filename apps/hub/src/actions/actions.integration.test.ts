@@ -81,7 +81,7 @@ test(
         ),
       );
 
-      assert.match((yield* store.batch(batchId)).runs, [
+      assert.match((yield* store.batch(batchId, { role: "admin" })).runs, [
         { run: { state: { _tag: "Finished", outcome: { _tag: "Interrupted" } } } },
       ]);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),

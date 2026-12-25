@@ -4,7 +4,32 @@ mod support;
 use std::fs;
 use std::time::Duration;
 
-use support::World;
+use serde_json::{Value, json};
+use support::{World, key};
+
+fn read(thread: &str, sessions: &[&str]) -> Value {
+    let sessions: Vec<_> = sessions
+        .iter()
+        .map(|session| json!({"tool":"codex","session":session}))
+        .collect();
+
+    json!({"_tag":"Read","thread":thread,"sessions":sessions})
+}
+
+fn codex(world: &World, session: &str, folder: &str) {
+    let rows = [
+        json!({"timestamp":"2026-12-20T00:00:00Z","type":"session_meta",
+            "payload":{"id":session,"cwd":folder}}),
+        json!({"timestamp":"2026-12-20T00:00:01Z","type":"response_item","payload":{
+            "type":"message","role":"user","content":[{"type":"input_text","text":"Prune"}]}}),
+    ];
+
+    world.write(
+        &format!(".codex/sessions/2026/12/rollout-2026-12-20T00-00-00-{session}.jsonl"),
+        rows.map(|row| format!("{row}\n")).concat(),
+        20,
+    );
+}
 
 #[tokio::test]
 async fn a_thread_waiting_its_turn_is_left_alone_once_sessions_are_denied() {
@@ -21,7 +46,9 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"Water the seedlings\"}}"
     {
         let mut state = world.state();
         state.configuration["readsT3Threads"] = true.into();
-        state.t3_threads.extend(["one", "two"]);
+        state
+            .t3_threads
+            .extend(["one", "two"].map(|thread| read(thread, &[])));
     }
     world.start();
     world
@@ -37,4 +64,69 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"Water the seedlings\"}}"
     assert!(denied.success());
     tokio::time::sleep(Duration::from_secs(8)).await;
     assert_eq!(fs::read_to_string(world.path("shown")).unwrap(), "one\n");
+}
+
+#[tokio::test]
+async fn a_thread_is_named_only_when_none_of_its_sessions_is_private() {
+    const PUBLIC: &str = "11111111-1111-4111-8111-111111111111";
+    const PRIVATE: &str = "22222222-2222-4222-8222-222222222222";
+    const UNKNOWN: &str = "33333333-3333-4333-8333-333333333333";
+
+    let mut world = World::new().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("work");
+
+    fs::create_dir_all(&private).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    codex(&world, PUBLIC, &elsewhere);
+    codex(&world, PRIVATE, &private);
+    world.program(
+        "t3",
+        r#"#!/bin/sh
+[ "$1" = --version ] && exec echo "t3 v0.1.17"
+[ "$3" = deleted ] && echo "Thread $3 is no longer available" >&2 && exit 1
+echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
+"#,
+    );
+    let denied = world
+        .command(&["deny", "sessions", &private])
+        .status()
+        .await
+        .unwrap();
+    assert!(denied.success());
+    world.start();
+    world.until_collected(&[key("codex", PUBLIC, None)]).await;
+    world.stop().await;
+    {
+        let mut state = world.state();
+        state.configuration["readsT3Threads"] = true.into();
+        state.t3_threads.extend([
+            read("private", &[PRIVATE]),
+            read("both", &[PUBLIC, PRIVATE]),
+            read("unknown", &[PUBLIC, UNKNOWN]),
+            read("unnamed", &[]),
+            read("deleted", &[PRIVATE]),
+            read("shared", &[PUBLIC]),
+        ]);
+    }
+    world.start();
+    world
+        .until("the last thread is reported", |state| {
+            state
+                .t3_reports
+                .iter()
+                .any(|report| report["answer"]["thread"] == "shared")
+        })
+        .await;
+
+    let state = world.state();
+    let titles: Vec<_> = state
+        .t3_reports
+        .iter()
+        .filter_map(|report| report["answer"]["title"].as_str())
+        .collect();
+    assert_eq!(titles, ["About shared"]);
+    assert!(state.t3_reports.iter().any(|report| {
+        report["answer"]["_tag"] == "Missing" && report["answer"]["thread"] == "deleted"
+    }));
 }

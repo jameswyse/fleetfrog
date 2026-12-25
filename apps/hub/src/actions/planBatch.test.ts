@@ -101,6 +101,7 @@ const shopKey = RepositoryKey.make("remote:github.com/acme/shop");
 function fleetWith(checkouts: Repository["checkouts"]) {
   return {
     hubVersion: "0.0.0",
+    hubCommit: null,
     newerVersion: null,
     failedBackup: null,
     rejectedGithubOwners: [],
@@ -564,6 +565,7 @@ describe("planBatch", () => {
               branch: "main",
               lastCommit: null,
               trashedAt: now,
+              firstSeenAt: now,
               sizeBytes: 0,
               worktrees: [],
             },
@@ -621,6 +623,7 @@ describe("planBatch", () => {
                   branch: "main",
                   lastCommit: null,
                   trashedAt: now,
+                  firstSeenAt: now,
                   sizeBytes: 0,
                   worktrees: [],
                 },

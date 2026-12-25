@@ -5,7 +5,7 @@
   "description": "The FleetFrog agent for Linux and macOS.",
   "license": "MIT",
   "scripts": {
-    "build": "cargo build --release --locked && mkdir -p dist && cp target/release/fleetfrog dist/fleetfrog.tmp && mv -f dist/fleetfrog.tmp dist/fleetfrog",
+    "build": "FLEETFROG_COMMIT=$(git describe --always --exclude='*' --abbrev=9 --dirty 2>/dev/null) cargo build --release --locked && mkdir -p dist && cp target/release/fleetfrog dist/fleetfrog.tmp && mv -f dist/fleetfrog.tmp dist/fleetfrog",
     "format": "cargo fmt",
     "format:check": "cargo fmt --check",
     "lint": "cargo clippy --locked --all-targets -- --deny warnings",

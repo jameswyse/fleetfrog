@@ -15,6 +15,7 @@ import {
   canUpdateAgent,
   willRetryUpdate,
 } from "@fleetfrog/protocol/domain/agentUpdate";
+import { buildName } from "@fleetfrog/protocol/domain/buildName";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -172,7 +173,7 @@ export function describeAgentUpdate(
 }
 
 function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
-  const { agentVersion } = machine.info;
+  const agent = buildName(machine.info.agentVersion, machine.info.agentCommit);
   const { update } = machine;
   const refusal = whyItCannotUpdate(machine);
 
@@ -185,7 +186,7 @@ function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
   }
 
   if (refusal !== null) {
-    return `Runs ${agentVersion}, older than the hub's ${hubVersion}. ${refusal}`;
+    return `Runs ${agent}, older than the hub's ${hubVersion}. ${refusal}`;
   }
 
   if (update?._tag === "Failed") {
@@ -195,12 +196,12 @@ function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
   }
 
   if (machine.connection._tag === "Offline") {
-    return `Runs ${agentVersion}, older than the hub's ${hubVersion}. It can update once the machine is online.`;
+    return `Runs ${agent}, older than the hub's ${hubVersion}. It can update once the machine is online.`;
   }
 
   return automation.updateAgents
-    ? `Runs ${agentVersion}. FleetFrog will update it to ${hubVersion} when its turn comes.`
-    : `Runs ${agentVersion}. The hub runs ${hubVersion}, which the agent should match.`;
+    ? `Runs ${agent}. FleetFrog will update it to ${hubVersion} when its turn comes.`
+    : `Runs ${agent}. The hub runs ${hubVersion}, which the agent should match.`;
 }
 
 export const agentsUpdate = notice("update-agents");
