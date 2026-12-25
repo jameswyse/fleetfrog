@@ -1564,8 +1564,13 @@ test(
       });
 
       yield* reopened.expect(link("Old plan 6")).toExist();
-      yield* reopened.click(button("5 older projects"));
+      const older = () => reopened.root.all(group(/^Unknown project/u));
+      yield* reopened.click(
+        HtmlLocator.role("button", { name: /^Unknown project/u, expanded: true }),
+      );
+      yield* TestHost.settle;
       yield* reopened.expect(link("Old plan 6")).toBeAbsent();
+      assert.equal(older().length, 7);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

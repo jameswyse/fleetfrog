@@ -98,7 +98,7 @@ const Message = UiSchema.TaggedEnum({
   ShowedAll: {},
   ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
   ChangedView: { view: LibraryView },
-  ToggledGroup: { opened: Schema.Array(Schema.NullOr(ProjectId)) },
+  ToggledGroup: { opened: Schema.Array(Schema.NullOr(ProjectId)), older: Schema.Boolean },
   ToggledOlder: { older: Schema.Boolean },
   FinishedSave: { state: SaveState },
   Folded: { folded: Schema.Boolean },
@@ -263,8 +263,8 @@ export const LibraryOverview = Html.component({
             Message.FinishedSave({ state }),
           ),
         ),
-      ToggledGroup: ($, { opened }) =>
-        $.run(
+      ToggledGroup: ($, { opened, older }) =>
+        $.evolve({ older }).run(
           Command.map(SavePreference.make({ patch: { openLibraryProjects: opened } }), (state) =>
             Message.FinishedSave({ state }),
           ),
@@ -392,30 +392,31 @@ export const LibraryOverview = Html.component({
 
       const opened = loadedValue(preferences)?.openLibraryProjects ?? [];
 
-      const band = (group: ProjectGroup) => {
-        const alone = counted.groups.length === 1;
-        const body = h.children.groups(group.key);
-        const known = opened.find((id) => groupKey(id) === group.key);
-
-        return groupBand(h, group, {
-          place:
-            alone && group.project === null
-              ? { ...projectOf(places, null), name: "Items" }
-              : projectOf(places, group.project),
-          body,
-          onToggle: alone
-            ? null
-            : Message.ToggledGroup({
-                opened: toggled(opened, known ?? group.project, known === undefined),
-              }),
-        });
-      };
-
       const groupList = (today: Day) => {
         const folds = foldOlder(counted.groups, today);
 
         const showsOlder =
           older ?? folds.older.some(({ key }) => opened.some((id) => groupKey(id) === key));
+
+        const band = (group: ProjectGroup) => {
+          const alone = counted.groups.length === 1;
+          const body = h.children.groups(group.key);
+          const known = opened.find((id) => groupKey(id) === group.key);
+
+          return groupBand(h, group, {
+            place:
+              alone && group.project === null
+                ? { ...projectOf(places, null), name: "Items" }
+                : projectOf(places, group.project),
+            body,
+            onToggle: alone
+              ? null
+              : Message.ToggledGroup({
+                  opened: toggled(opened, known ?? group.project, known === undefined),
+                  older: showsOlder,
+                }),
+          });
+        };
 
         return h.div
           .key("groups")

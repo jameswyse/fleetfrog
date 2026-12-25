@@ -236,6 +236,11 @@ test(
       const shown = items[0]?.match?.line ?? "";
       assert.match(shown, /^…(?:word )+🐸 heron(?: word)+…$/u);
       assert(shown.length < 180);
+
+      const counts = "3,".repeat(100);
+      yield* save({ "a.json": `[${counts}"egret",${counts}4]` }, { client: dashboard });
+      const packed = yield* dashboard("LibraryItems", { text: "egret", sort: newest });
+      assert.match(packed.items[0]?.match?.line ?? "", /^…[3,]{60,}"egret"[3,]{60,}…$/u);
     }),
   ),
 );
