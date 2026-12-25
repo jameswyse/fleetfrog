@@ -2,6 +2,7 @@ import { NodeRuntime } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 
 import { AgentServer } from "./agents/agentServer.ts";
+import { keepAgentsUpdated } from "./agents/keepAgentsUpdated.ts";
 import { announceAccess } from "./auth/announceAccess.ts";
 import { BucketBackups } from "./backups/bucketBackups.ts";
 import { DashboardServer } from "./dashboard/dashboardServer.ts";
@@ -28,11 +29,14 @@ const ReadConnections = Layer.effectDiscard(
   ]),
 );
 
+const UpdateAgents = Layer.effectDiscard(Effect.forkScoped(keepAgentsUpdated));
+
 const PairedHub = Layer.mergeAll(
   AgentServer,
   DashboardServer,
   BackUpToBucket,
   ReadConnections,
+  UpdateAgents,
 ).pipe(Layer.provide(Layer.effectDiscard(announceAccess)));
 
 const DemoHub = DashboardServer.pipe(

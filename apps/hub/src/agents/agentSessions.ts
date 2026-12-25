@@ -40,6 +40,7 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 export interface OnlineAgent {
   readonly since: DateTime.Utc;
+  readonly lastHeartbeatAt: number;
   readonly sessionId: string;
   readonly capabilities: AgentCapabilities;
 }
