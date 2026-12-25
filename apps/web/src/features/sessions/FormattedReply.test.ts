@@ -293,3 +293,14 @@ test("a footnote with no text to link stays as written", () => {
 test("an emoji code stays as the reply recorded it", () => {
   assert.equal(Locator.textOf(open("Done :tada:").root), "Done :tada:");
 });
+
+test("a diagram shows as a picture until a search matches its source", () => {
+  const body = "```mermaid\nflowchart LR\n  Dam --> Tank\n```";
+
+  assert(!Locator.textOf(open(body).root).includes("Dam --> Tank"));
+
+  const searched = open(body, "tank");
+  assert.equal(searched.all(marks).length, 1);
+  assert(Locator.textOf(searched.root).includes("Dam --> Tank"));
+  assert.equal(open(body, "mermaid").all(marks).length, 1);
+});
