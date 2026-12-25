@@ -104,9 +104,16 @@ for (const [reason, programs, exitCode, output] of [
     1,
     codexScript([0, ""], [1, "cat: a: No such file or directory\n"]),
   ],
+  [null, ["pnpm test", "rg"], 1, codexScript([0, "ok"], [1, ""])],
+  [
+    "failed-check",
+    ["pnpm typecheck", "cat"],
+    1,
+    `${codexScript([2, "pond.ts(3,1): error TS2322: Type 'string' is wrong.\n".repeat(9)]).slice(0, 300)}\n${codexScript([1, "cat: a: No such file or directory\n"]).slice(-90)}`,
+  ],
   ["nothing-found", ["pytest"], 5, codexScript([5, "== 1 warning ==\nno tests ran in 0.01s\n"])],
 ] as const) {
-  test(`a Codex script that ran ${programs.join(" and ")} fails for its failed command's reason, ${reason}`, () => {
+  test(`a Codex script that ran ${programs.join(" and ")} fails for its failed command's reason, ${reason ?? "unknown"}`, () => {
     assert.equal(failureReason({ ...call, programs, exitCode, output }), reason);
   });
 }

@@ -69,7 +69,7 @@ const searchPrograms = /^(?:rg|grep|pgrep|which|find|git grep)$/;
 const searchTools = /^(?:grep|glob|search|find|ripgrep)$/i;
 
 const codexCommand =
-  /"exit_code":(-?\d+)[^{}]*?"output":("(?:[^"\\\n]|\\(?:["\\/bfnrt]|u[0-9a-f]{4}))*")/gi;
+  /"exit_code":(-?\d+)[^{}]*?"output":"((?:[^"\\\p{Cc}]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*)/gu;
 
 const outputHeader =
   /^(?:(?:Chunk ID|Exit code|Wall time|Process exited|Original token count)[^\n]*\n)+Output:\n/;
@@ -77,19 +77,27 @@ const outputHeader =
 const emptyNotices =
   /^(?:exit code:? \d+|command exited with code \d+|\[exit code: \d+\]|\(?no (?:output|matches found|content)\)?)$/gim;
 
-function printedByFailedCommand(output: string) {
-  const commands = output.startsWith("Script completed\n") ? output.matchAll(codexCommand) : [];
+function failedCommand({ output, programs }: FailedCall) {
+  const commands = output.startsWith("Script completed\n")
+    ? [...output.matchAll(codexCommand)]
+    : [];
 
-  for (const [, exitCode, printed] of commands) {
-    if (Number(exitCode) !== 0 && printed !== undefined) {
-      return String(JSON.parse(printed));
-    }
-  }
+  const [, , printed] = commands.find(([, exitCode]) => Number(exitCode) !== 0) ?? [];
 
-  return output.replace(outputHeader, "").replace(emptyNotices, "");
+  return printed === undefined
+    ? { printed: output.replace(outputHeader, "").replace(emptyNotices, ""), programs }
+    : {
+        printed: String(JSON.parse(`"${printed}"`)),
+        programs: commands.length === 1 || new Set(programs).size === 1 ? programs : [],
+      };
 }
 
-function isSearchWithoutMatches({ exitCode, tool, programs }: FailedCall, printed: string) {
+type FailedCommand = ReturnType<typeof failedCommand>;
+
+function isSearchWithoutMatches(
+  { exitCode, tool }: FailedCall,
+  { printed, programs }: FailedCommand,
+) {
   const [program] = programs;
 
   return (
@@ -108,7 +116,7 @@ function byProgram(programs: readonly string[]): FailureReason | null {
 }
 
 export function failureReason(call: FailedCall): FailureReason | null {
-  const { outcome, exitCode, error, output, programs } = call;
+  const { outcome, exitCode, error } = call;
 
   if (outcome !== "failed") {
     return endings[outcome];
@@ -122,14 +130,14 @@ export function failureReason(call: FailedCall): FailureReason | null {
     return "timed-out";
   }
 
-  const printed = printedByFailedCommand(output);
+  const command = failedCommand(call);
 
-  if (isSearchWithoutMatches(call, printed)) {
+  if (isSearchWithoutMatches(call, command)) {
     return "nothing-found";
   }
 
-  const text = [error, printed].filter(Boolean).join("\n");
+  const text = [error, command.printed].filter(Boolean).join("\n");
   const sign = signs.find(([, pattern]) => pattern.test(text));
 
-  return sign?.[0] ?? byProgram(programs);
+  return sign?.[0] ?? byProgram(command.programs);
 }
