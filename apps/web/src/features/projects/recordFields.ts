@@ -26,7 +26,7 @@ export function describeLoadFailure(
 const saveFailures: Record<SaveFailure, string> = {
   Denied: refused,
   Changed: "This changed while you were saving. Try again.",
-  LibraryItemGone: "That item is no longer in the Library. Choose another, then save.",
+  LibraryItemGone: "That version is no longer in the Library. Choose another, then save.",
   Unavailable: "Couldn't save. Check your connection and try again.",
 };
 

@@ -110,12 +110,11 @@ const startProviderSignIn = Effect.provideService(
   ),
 );
 
-const returnFromProvider = Effect.fnUntraced(function* (
-  redirect: HttpServerResponse.HttpServerResponse,
+const signInAtProvider = Effect.fnUntraced(function* (
+  url: string | null | undefined,
+  setCookie: string | null | undefined,
 ) {
-  const { headers } = HttpServerResponse.toWeb(redirect);
-  const url = headers.get("location");
-  const state = headers.get("set-cookie")?.split(";")[0];
+  const state = setCookie?.split(";")[0];
   assert(url && state);
 
   const callback = yield* Effect.promise(async () =>
@@ -132,6 +131,14 @@ const returnFromProvider = Effect.fnUntraced(function* (
         new Request(callback, { headers: { cookie: cookie ? `${cookie}; ${state}` : state } }),
       ),
     );
+});
+
+const returnFromProvider = Effect.fnUntraced(function* (
+  redirect: HttpServerResponse.HttpServerResponse,
+) {
+  const { headers } = HttpServerResponse.toWeb(redirect);
+
+  return yield* signInAtProvider(headers.get("location"), headers.get("set-cookie"));
 });
 
 const providerSignIn = Effect.fnUntraced(function* (
@@ -200,7 +207,8 @@ const serveTailnet = Effect.gen(function* () {
       change,
       cookie = "",
       route = change === undefined ? "tailscale" : "methods",
-    }: { change?: MethodChange; cookie?: string; route?: string } = {},
+      password,
+    }: { change?: MethodChange; cookie?: string; route?: string; password?: string } = {},
   ) =>
     Effect.promise(async () => {
       const sent = request({
@@ -209,25 +217,32 @@ const serveTailnet = Effect.gen(function* () {
         method: "POST",
         headers: {
           cookie,
-          "content-type": "application/json",
+          "content-type":
+            password === undefined ? "application/json" : "application/x-www-form-urlencoded",
           "tailscale-user-login": login,
           "tailscale-user-name": "Ada",
-          "x-forwarded-host": "fleetfrog.tail1234.ts.net",
+          "x-forwarded-host": "127.0.0.1:7420",
           "x-forwarded-proto": "https",
         },
       });
 
-      sent.end(change === undefined ? "" : JSON.stringify(change));
+      sent.end(
+        password === undefined
+          ? change && JSON.stringify(change)
+          : new URLSearchParams({ password }).toString(),
+      );
 
       const response = await new Promise<IncomingMessage>((resolve, reject) => {
         sent.once("response", resolve).once("error", reject);
       });
 
       const body = await text(response);
-      const { location } = response.headers;
+      const { location, "set-cookie": setCookie } = response.headers;
 
       if (location !== undefined) {
-        return { status: response.statusCode, location };
+        return setCookie === undefined
+          ? { status: response.statusCode, location }
+          : { status: response.statusCode, location, setCookie };
       }
 
       if (response.statusCode !== 200) {
@@ -241,6 +256,7 @@ const serveTailnet = Effect.gen(function* () {
         userId: session._tag === "SignedIn" ? session.user.id : null,
         startedSession: response.headers["set-cookie"] !== undefined,
         tailscaleLogin: session._tag === "SignedIn" ? session.tailscaleLogin : undefined,
+        ownsTailscaleLogin: session._tag === "SignedIn" && session.ownsTailscaleLogin,
       };
     });
 });
@@ -811,7 +827,7 @@ test(
       assert.deepEqual(yield* asTailnet("ada@example.com"), {
         status: 409,
         refusal:
-          "Another FleetFrog user already has your email address. If that's you, sign in the way you did before, or ask an admin for help.",
+          "Another FleetFrog user already has your email address. If that's you, sign in the way you did before, then link Tailscale in your profile. If it's already linked, ask an admin to unlink it.",
       });
       assert.equal(yield* signIn, providerAccount);
     }).pipe(Effect.provide(Layer.merge(services, NodeFileSystem.layer))),
@@ -853,6 +869,7 @@ test(
         userId: admin.id,
         startedSession: false,
         tailscaleLogin: "ada@example.com",
+        ownsTailscaleLogin: true,
       });
       assert.match(yield* users.find(providerAccount), { role: "user", tailscaleLogin: null });
       assert.match(yield* asTailnet("ada@example.com"), { status: 200, userId: admin.id });
@@ -865,7 +882,7 @@ test(
       assert.deepEqual(yield* asTailnet("ada@github", turnOn), {
         status: 409,
         refusal:
-          "Your account is linked to the Tailscale login ada@example.com. Open the dashboard on a device signed in to Tailscale with it.",
+          "Your account is linked to the Tailscale login ada@example.com. Open the dashboard on a device signed in to Tailscale with it, or unlink it under Users.",
       });
       assert.equal((yield* auth.current).tailscale, false);
     }).pipe(Effect.provide(Layer.merge(services, NodeFileSystem.layer))),
@@ -894,14 +911,19 @@ test(
 
       assert.match(
         yield* asTailnet("ada@example.com", { change: { _tag: "DisableTailscale" }, cookie }),
-        { status: 200, userId: admin.id, tailscaleLogin: "ada@example.com" },
+        {
+          status: 200,
+          userId: admin.id,
+          tailscaleLogin: "ada@example.com",
+          ownsTailscaleLogin: false,
+        },
       );
       assert.deepEqual(
         yield* asTailnet("ada@example.com", { change: { _tag: "EnableTailscale" }, cookie }),
         {
           status: 409,
           refusal:
-            "The FleetFrog user ada@example.com already signs in with your Tailscale login. Turn on Tailscale sign-in as that user, who needs to be an admin, or delete them under Users if you don't need them.",
+            "The FleetFrog user ada@example.com already signs in with your Tailscale login. Unlink it from them under Users, then try again.",
         },
       );
       assert.equal((yield* auth.current).tailscale, false);
@@ -1142,6 +1164,127 @@ test(
 
       const started = yield* link("owner@example.com");
       assert.match(started.location ?? "", /\/authorize\?/);
+    }).pipe(Effect.provide(Layer.merge(services, NodeFileSystem.layer))),
+  ),
+);
+
+test(
+  "someone with a password links the Tailscale login they're visiting with",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const visit = yield* serveTailnet;
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+      const sessions = yield* DashboardSessions;
+      const password = randomUUID();
+
+      const create = (name: string) =>
+        hashPassword(password).pipe(
+          Effect.flatMap((passwordHash) =>
+            users.create({
+              email: Email.make(`${name}@example.com`),
+              displayName: name,
+              role: "user",
+              passwordHash,
+            }),
+          ),
+          Effect.flatMap(({ id }) =>
+            sessions
+              .start(id)
+              .pipe(Effect.map((token) => ({ id, cookie: "fleetfrog_session=" + token }))),
+          ),
+        );
+
+      const owner = yield* create("owner");
+      const colleague = yield* create("bo");
+
+      const link = (login: string, cookie: string, attempt = password) =>
+        visit(login, { cookie, route: "tailscale/link", password: attempt });
+
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+      assert.match(yield* link("orchard@github", owner.cookie), {
+        location: "/account?failure=TailscaleUnavailable",
+      });
+
+      yield* auth.update((current) => ({ ...current, tailscale: true }));
+      assert.match(yield* link("ada@tailnet.example", owner.cookie, randomUUID()), {
+        location: "/account?failure=WrongPassword",
+      });
+      assert.equal((yield* link("ada@tailnet.example", "")).status, 403);
+      assert.equal((yield* users.find(owner.id)).tailscaleLogin, null);
+
+      assert.match(yield* link("ada@tailnet.example", owner.cookie), { location: "/account" });
+      assert.match(yield* visit("ada@tailnet.example"), { status: 200, userId: owner.id });
+
+      assert.match(yield* link("ada@tailnet.example", colleague.cookie), {
+        location: "/account?failure=TailscaleLoginTaken",
+      });
+      assert.match(yield* link("other@tailnet.example", owner.cookie), {
+        location: "/account?failure=LinkedToAnotherTailscaleLogin",
+      });
+    }).pipe(
+      Effect.provide(Layer.merge(services, NodeFileSystem.layer)),
+      Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 }),
+    ),
+  ),
+);
+
+test(
+  "someone the provider created links Tailscale by signing in to that provider account again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { provider, signIn } = yield* providerSignIn({});
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const visit = yield* serveTailnet;
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+      const sessions = yield* DashboardSessions;
+      const owner = UserId.make((yield* signIn) ?? "");
+
+      const { user: colleague } = yield* users.signInFromProvider({
+        issuer: "https://issuer.example.test",
+        subject: "colleague",
+        email: Email.make("bo@example.com"),
+        name: "Bo",
+        picture: null,
+        emailVerified: false,
+        groupRole: null,
+        activating: false,
+      });
+
+      yield* auth.update((current) => ({ ...current, tailscale: true }));
+
+      const linkAs = Effect.fnUntraced(function* (userId: UserId) {
+        const cookie = "fleetfrog_session=" + (yield* sessions.start(userId));
+
+        const started = yield* visit("ada@example.com", { cookie, route: "tailscale/link" });
+        const url = started.location ?? "";
+        assert.equal(new URL(url).searchParams.get("max_age"), "0");
+        assert.equal((yield* users.find(userId)).tailscaleLogin, null);
+
+        const returned = yield* signInAtProvider(url, started.setCookie?.[0]);
+
+        return (yield* handler.pipe(returned(cookie))).headers.location;
+      });
+
+      const seconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+
+      const ada = {
+        subject: "e2e-provider-user",
+        email: "ada@example.com",
+        name: "E2E provider user",
+      };
+
+      assert.equal(yield* linkAs(owner), "/account?failure=UndatedProviderSignIn");
+      provider.signInAs({ ...ada, signedInAt: seconds - 3600 });
+      assert.equal(yield* linkAs(owner), "/account?failure=ReusedProviderSignIn");
+      provider.signInAs({ ...ada, signedInAt: seconds });
+
+      assert.equal(yield* linkAs(colleague.id), "/account?failure=OtherProviderAccount");
+      assert.equal((yield* users.find(colleague.id)).tailscaleLogin, null);
+
+      assert.equal(yield* linkAs(owner), "/account");
+      assert.match(yield* visit("ada@example.com"), { status: 200, userId: owner });
     }).pipe(Effect.provide(Layer.merge(services, NodeFileSystem.layer))),
   ),
 );

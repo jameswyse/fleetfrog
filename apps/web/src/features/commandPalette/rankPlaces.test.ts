@@ -60,6 +60,10 @@ test("the start of the word Machine doesn't list every machine", () => {
   assert.equal(machinesFor("machine").length, 4);
 });
 
+test("a main page is found by its name with the word page", () => {
+  assert.equal(rankPlaces(knownPlaces(known), "usage page", []).at(0)?.name, "Usage");
+});
+
 test("every word has to match, in any order", () => {
   assert.deepEqual(machinesFor("green orch"), ["Orchard greenhouse"]);
   assert.deepEqual(machinesFor("green lathe"), []);

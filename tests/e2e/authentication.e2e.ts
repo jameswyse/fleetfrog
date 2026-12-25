@@ -341,7 +341,7 @@ testOwner(
       await signIn({ fleet, browser, screen }, gardener);
       await browser.goto(`${fleet.url}/account`);
 
-      const refusal = screen.getByRole("alert").filter({ hasText: "Not linked." });
+      const refusal = screen.getByRole("alert").filter({ hasText: "Linking didn't work." });
 
       const linkWith = async (password: string) => {
         await screen.getByRole("button", { name: "Link… E2E provider", exact: true }).click();

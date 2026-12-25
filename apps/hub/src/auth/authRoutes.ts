@@ -4,6 +4,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { imageRoute } from "../images/imageRoute.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
 import { changeMethods } from "./changeMethods.ts";
+import { linkRoutes } from "./linkRoutes.ts";
 import { oidcRoutes } from "./oidcRoutes.ts";
 import { passwordSignIn } from "./passwordSignIn.ts";
 import { ProviderIconStore } from "./providerIconStore.ts";
@@ -45,6 +46,7 @@ export const AuthRoutes = Layer.mergeAll(
   tailscaleSignIn,
   changeMethods,
   oidcRoutes,
+  linkRoutes,
   providerIcon,
   avatars,
 );

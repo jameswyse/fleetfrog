@@ -1,10 +1,12 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { CurrentViewer, UserRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { CurrentViewer, OnlyWayToSignIn, UserRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { AuditLog } from "../activity/auditLog.ts";
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
+import { lockoutReason } from "../auth/lockoutReason.ts";
 import { hashPassword } from "../auth/passwords.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
@@ -16,6 +18,7 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 export const UserHandlers = UserRpcs.toLayer(
   Effect.gen(function* () {
     const users = yield* UserStore;
+    const auth = yield* AuthSettingsStore;
     const dashboardSessions = yield* DashboardSessions;
     const sql = yield* SqlClient.SqlClient;
     const audit = yield* AuditLog;
@@ -86,6 +89,35 @@ export const UserHandlers = UserRpcs.toLayer(
           ),
           rpcStorage,
         ),
+      UnlinkTailscale: ({ userId }) =>
+        Effect.gen(function* () {
+          const viewer = yield* CurrentViewer;
+          const account = yield* users.find(userId);
+
+          if (account.tailscaleLogin === null) {
+            return undefined;
+          }
+
+          const own = viewer._tag === "SignedIn" && viewer.userId === userId ? viewer : null;
+          const settings = yield* auth.current;
+
+          const reason =
+            own !== null && settings.tailscale
+              ? lockoutReason(settings, account, "tailscale", { tailscaleAvailable: true })
+              : null;
+
+          if (reason !== null) {
+            return yield* new OnlyWayToSignIn({ message: reason });
+          }
+
+          yield* users.unlinkTailscale(userId);
+          yield* recordChange(userId, ["Tailscale"]);
+
+          return yield* dashboardSessions.endForUser(
+            userId,
+            own === null ? undefined : { except: own.sessionHash },
+          );
+        }).pipe(sql.withTransaction, rpcStorage),
       DeleteUser: ({ userId }) =>
         Effect.gen(function* () {
           const by = yield* dashboardActor;

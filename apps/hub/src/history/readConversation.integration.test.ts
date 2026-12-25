@@ -268,6 +268,57 @@ test(
   ),
 );
 
+const patchOf = (...lines: readonly string[]) =>
+  ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
+
+test(
+  "a patch's summary names the first file it changes and counts the others",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const update = ["*** Update File: src/pump house.ts", "@@", "-lift(40);", "+lift(60);"];
+      const several = [...update, "*** Add File: valve.ts", "+open();", "*** Delete File: tap.ts"];
+      const mentions = [...update, "+*** Add File: valve.ts", " *** Delete File: tap.ts"];
+      const again = [...update, "*** Update File: src/pump house.ts", "@@", "+rest();"];
+
+      const expected = [
+        ["apply_patch", patchOf(...update), "src/pump house.ts"],
+        ["apply_patch", patchOf(...several), "src/pump house.ts and 2 more"],
+        [
+          "apply_patch",
+          patchOf(...several).replaceAll("\n", "\r\n"),
+          "src/pump house.ts and 2 more",
+        ],
+        ["apply_patch", patchOf(...mentions), "src/pump house.ts"],
+        ["apply_patch", patchOf(...again), "src/pump house.ts"],
+        [
+          "apply_patch",
+          JSON.stringify({ patchText: patchOf(...several) }),
+          "src/pump house.ts and 2 more",
+        ],
+        ["functions.apply_patch", patchOf(...update), "src/pump house.ts"],
+        ["ApplyPatch", patchOf(...update), "src/pump house.ts"],
+        ["apply_patch", "not a patch", "not a patch"],
+        [
+          "Write",
+          JSON.stringify({ file_path: "pump.patch", content: patchOf(...several) }),
+          "pump.patch",
+        ],
+      ] as const;
+
+      const { client, session } = yield* openRecording(
+        expected.map(([name, body], index) => ({ ...request(`call-${index}`, body), name })),
+      );
+
+      const { entries } = yield* client("Conversation", { session, from: 0 });
+
+      assert.deepEqual(
+        entries.map((entry) => "summary" in entry && entry.summary),
+        expected.map(([, , summary]) => summary),
+      );
+    }),
+  ),
+);
+
 for (const [name, length, pages] of [
   ["200 entries", 5, 3],
   ["about a megabyte of messages", 10_000, 4],

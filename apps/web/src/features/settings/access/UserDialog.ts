@@ -25,6 +25,12 @@ export const UserAction = Schema.TaggedUnion({
   Add: { passwordsOn: Schema.Boolean },
   Edit: { user: User, isMe: Schema.Boolean, roleFromGroup: Schema.NullOr(Schema.String) },
   Password: { user: User },
+  UnlinkTailscale: {
+    user: User,
+    isMe: Schema.Boolean,
+    passwordsOn: Schema.Boolean,
+    providerOn: Schema.Boolean,
+  },
   Delete: { user: User },
 });
 type Action = typeof UserAction.Type;
@@ -37,6 +43,7 @@ const Change = Schema.TaggedUnion({
   Create: { ...identity, role: Role, password: Schema.NullOr(Secret) },
   Update: { ...identity, role: Role, userId: UserId },
   SetPassword: { userId: UserId, password: Secret },
+  UnlinkTailscale: { userId: UserId },
   Delete: { userId: UserId },
 });
 
@@ -73,11 +80,17 @@ export class SaveUser extends Command.Service<SaveUser>()("web/SaveUser", {
               )
               .pipe(Effect.asVoid),
           Update: ({ userId, displayName, email, role }) =>
-            hub.write((client) => client.UpdateUser({ userId, displayName, email, role })),
+            hub
+              .write((client) => client.UpdateUser({ userId, displayName, email, role }))
+              .pipe(Effect.tap(session.refresh)),
           SetPassword: ({ userId, password }) =>
             hub.write((client) =>
               client.SetUserPassword({ userId, password: Redacted.value(password) }),
             ),
+          UnlinkTailscale: ({ userId }) =>
+            hub
+              .write((client) => client.UnlinkTailscale({ userId }))
+              .pipe(Effect.tap(session.refresh)),
           Delete: ({ userId }) => hub.write((client) => client.DeleteUser({ userId })),
         });
 
@@ -114,8 +127,8 @@ function roleLock(action: Extract<Action, { _tag: "Edit" }>) {
 }
 
 function submit(action: Action, { entries, fields }: Html.SubmitPayload) {
-  if (action._tag === "Delete") {
-    return Message.Submitted({ change: { _tag: "Delete", userId: action.user.id } });
+  if (action._tag === "Delete" || action._tag === "UnlinkTailscale") {
+    return Message.Submitted({ change: { _tag: action._tag, userId: action.user.id } });
   }
 
   const values = new FormData();
@@ -258,6 +271,34 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
     ];
   }
 
+  if (action._tag === "UnlinkTailscale") {
+    const { user, isMe, passwordsOn, providerOn } = action;
+
+    const canStillSignIn =
+      (passwordsOn && user.hasPassword) || (providerOn && user.linkedToProvider);
+
+    return [
+      h.p
+        .class("text-sm")
+        .children(
+          isMe
+            ? "This signs you out everywhere else. You can then link another Tailscale login in your profile."
+            : "This signs them out everywhere. They can then link another Tailscale login in their profile.",
+        ),
+      !isMe &&
+        !canStillSignIn &&
+        h.p
+          .class("text-sm")
+          .children(
+            passwordsOn
+              ? "They'd have no other way to sign in, so set them a password first."
+              : providerOn
+                ? "They'd have no other way to sign in, so have them link the provider in their profile first."
+                : "They'd have no other way to sign in, so turn on another sign-in method first.",
+          ),
+    ];
+  }
+
   if (action._tag === "Password") {
     return [
       h.p
@@ -361,6 +402,13 @@ export const UserDialog = Html.component({
           [
             "Set " + user.displayName + "'s password",
             pending ? "Setting…" : "Set password",
+          ] as const,
+        UnlinkTailscale: ({ user, isMe }) =>
+          [
+            isMe
+              ? "Unlink your Tailscale login"
+              : "Unlink " + user.displayName + "'s Tailscale login",
+            pending ? "Unlinking…" : "Unlink Tailscale",
           ] as const,
         Delete: ({ user }) =>
           ["Delete " + user.displayName + "?", pending ? "Deleting…" : "Delete user"] as const,
