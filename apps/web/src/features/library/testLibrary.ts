@@ -14,6 +14,7 @@ import {
   type LibraryListing,
   type LibraryRead,
   type LibrarySave,
+  type LibrarySections,
   type LibraryTarget,
 } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -195,6 +196,18 @@ const order = {
   files: (item: LibraryListing) => item.files,
 };
 
+function sectionOf({ pinned, folder }: LibraryListing, sections?: LibrarySections) {
+  if (sections === undefined) {
+    return "";
+  }
+
+  if (pinned) {
+    return "0";
+  }
+
+  return sections === "folder" && folder !== null ? "1" + folder.toLowerCase() : "2";
+}
+
 interface Archive {
   readonly item: string;
   readonly reason: string | null;
@@ -270,12 +283,21 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const matching = (
     filter: Pick<
       LibraryRead["Neighbours"],
-      "text" | "from" | "to" | "projects" | "machines" | "kinds" | "folders" | "sort" | "archived"
+      | "text"
+      | "from"
+      | "to"
+      | "projects"
+      | "machines"
+      | "kinds"
+      | "folders"
+      | "sort"
+      | "sections"
+      | "archived"
     >,
   ) =>
     Effect.map(Effect.all([Ref.get(items), Ref.get(trashed), Ref.get(archives)]), (state) => {
       const [all, targets, archived] = state;
-      const { text, from, to, projects, machines, kinds, folders, sort } = filter;
+      const { text, from, to, projects, machines, kinds, folders, sort, sections } = filter;
       const machineOf = (item: LibraryListing) => item.source?.machine ?? null;
       const key = order[sort.by];
 
@@ -297,6 +319,12 @@ export const testLibraryHub = Effect.fnUntraced(function* (
             (kinds === undefined || kinds.includes(item.kind)),
         )
         .toSorted((left, right) => {
+          const [first, second] = [sectionOf(left, sections), sectionOf(right, sections)];
+
+          if (first !== second) {
+            return first < second ? -1 : 1;
+          }
+
           const [a, b] = [key(left), key(right)];
           const ascending = a < b ? -1 : a > b ? 1 : left.item.localeCompare(right.item);
 
@@ -313,10 +341,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         return yield* new StorageUnavailable();
       }
 
-      const { after, ...filter } = wanted;
+      const { after, limit: _limit, ...filter } = wanted;
       const found = yield* matching(filter);
       const start = found.findIndex(({ item }) => item === after?.item) + 1;
-      const page = found.slice(start, start + pageSize);
+      const size = Math.min(pageSize, wanted.limit ?? pageSize);
+      const page = found.slice(start, start + size);
       const last = page.at(-1);
 
       return {
@@ -325,7 +354,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           archived: (yield* matching({ ...filter, archived: true })).length,
         }),
         next:
-          last === undefined || start + pageSize >= found.length
+          last === undefined || start + size >= found.length
             ? null
             : { key: order[filter.sort.by](last), item: last.item },
       };
@@ -340,12 +369,13 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           sort: { by: "saved", descending: true },
         }),
         (found) =>
-          found.map(({ kind, project, folder, source }) => ({
+          found.map(({ kind, project, folder, source, savedAt }) => ({
             kind,
             project,
             folder,
             machine: source?.machine ?? null,
             items: 1,
+            latest: savedAt,
           })),
       ),
     LibraryItem: Effect.fnUntraced(function* ({ item, version }) {
