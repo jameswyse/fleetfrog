@@ -4,8 +4,7 @@ import { waitingPage } from "./waitingPage.ts";
 
 const page = waitingPage({
   title: "Can't reach FleetFrog",
-  status: "Check your connection. FleetFrog opens here when it answers.",
-  stillWaiting: "Still trying. Check that the hub is running.",
+  status: "Check your connection, and that the hub is running.",
 });
 
 export const serviceWorker = `const page = ${JSON.stringify(page)};

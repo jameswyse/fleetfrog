@@ -16,7 +16,7 @@ export function waitingPage({
 }: {
   readonly title: string;
   readonly status: string;
-  readonly stillWaiting: string;
+  readonly stillWaiting?: string;
 }) {
   return `<!doctype html>
 <html lang="en">
@@ -24,6 +24,18 @@ export function waitingPage({
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: light)"
+      content="#f4f7f3"
+      data-scheme="light"
+    />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: dark)"
+      content="#131714"
+      data-scheme="dark"
+    />
     <link rel="icon" href="data:image/svg+xml,${favicon}" />
     <title>${title}</title>
     <style>
@@ -91,12 +103,12 @@ export function waitingPage({
       }
       @media (prefers-reduced-motion: no-preference) {
         .frog {
-          animation: hop 2.4s infinite;
+          animation: hop 2.2s 2;
         }
         .ripple,
         .ripple:nth-child(n) {
           opacity: 0;
-          animation: ripple 2.4s ease-out infinite;
+          animation: ripple 2.2s ease-out 2;
         }
         .ripple:nth-child(2) {
           animation-delay: 0.18s;
@@ -150,6 +162,10 @@ export function waitingPage({
 
         if (colorScheme === "light" || colorScheme === "dark") {
           document.documentElement.style.colorScheme = colorScheme;
+
+          for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+            meta.media = meta.dataset.scheme === colorScheme ? "all" : "not all";
+          }
         }
       } catch {}
     </script>
@@ -171,19 +187,30 @@ export function waitingPage({
       <p role="status">${status}</p>
     </main>
     <script>
-      setTimeout(() => {
+      ${
+        stillWaiting === undefined
+          ? ""
+          : `setTimeout(() => {
         document.querySelector("p").textContent = ${JSON.stringify(stillWaiting)};
       }, 600000);
-
-      setInterval(async () => {
+`
+      }
+      async function openWhenAnswered() {
         try {
-          const { status } = await fetch("/", { cache: "no-store" });
+          const { status } = await fetch("/", {
+            cache: "no-store",
+            signal: AbortSignal.timeout(10000),
+          });
 
           if (status < 500) {
-            location.reload();
+            return location.reload();
           }
         } catch {}
-      }, 2000);
+
+        setTimeout(openWhenAnswered, 2000);
+      }
+
+      setTimeout(openWhenAnswered, 2000);
     </script>
   </body>
 </html>

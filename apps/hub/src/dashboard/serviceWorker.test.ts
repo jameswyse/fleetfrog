@@ -81,7 +81,16 @@ describe("leaves to the browser", () => {
     ["scripts and data", { mode: "cors", destination: "" }],
   ] as const) {
     test(name, () => {
-      assert.equal(startWorker(offline)(request), null);
+      let sent = 0;
+
+      const answer = () => {
+        sent += 1;
+
+        return offline();
+      };
+
+      assert.equal(startWorker(answer)(request), null);
+      assert.equal(sent, 0);
     });
   }
 });

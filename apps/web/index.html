@@ -39,6 +39,10 @@
 
         if (colorScheme === "light" || colorScheme === "dark") {
           document.documentElement.dataset.colorScheme = colorScheme;
+
+          for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+            meta.media = meta.dataset.scheme === colorScheme ? "all" : "not all";
+          }
         }
 
         document.documentElement.toggleAttribute(
