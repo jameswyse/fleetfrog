@@ -504,10 +504,17 @@ async fn read_unpushed_tags(
 async fn count_submodules(location: &CheckoutLocation) -> Result<Count, CommandFailed> {
     let modules = paths::join(&location.common_directory, "modules");
 
-    Ok(ask(&location.common_directory, move || {
-        std::fs::read_dir(modules).map_or(0, |entries| entries.count() as Count)
+    ask(
+        &location.common_directory,
+        move || match std::fs::read_dir(modules) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+            entries => entries?.try_fold(0, |count, entry| entry.map(|_| count + 1)),
+        },
+    )
+    .await?
+    .map_err(|error: std::io::Error| CommandFailed {
+        message: format!("Couldn't check this checkout's submodules. {error}"),
     })
-    .await?)
 }
 
 /// Each path with its size, largest first.
