@@ -106,6 +106,6 @@ export const librarySave = Command.make(
   }, Effect.scoped),
 ).pipe(
   Command.withDescription(
-    `Save files to the Library, so people and other agents can open them from anywhere, even after this folder is gone. Save finished work worth keeping, such as a report, drawing, photo, recording, printable part or small website. Don't save source code that belongs in a repository, or anything containing secrets. Give --title for a new item, or --item with --expected-version to add a version. A newer version by someone else is refused, never replaced. Pass files, or a folder to keep its structure, up to ${maximumFiles} files. Hidden files and links inside a folder are left out and listed in leftOut. The save has finished once a receipt says SavedToLibrary.`,
+    `Save files to the Library, so people and other agents can open them from anywhere, even after this folder is gone. Save finished work worth keeping, such as a report, drawing, photo, recording, printable part or small website. Don't save source code that belongs in a repository, or anything containing secrets. Give --title for a new item, or --item with --expected-version to add a version. A newer version by someone else is refused, never replaced. Pass files, or a folder to keep its structure, up to ${maximumFiles} files. Hidden files and links inside a folder are left out and listed in leftOut. SavedToLibrary confirms the save.`,
   ),
 );

@@ -20,8 +20,12 @@ const decodeFailure = Schema.decodeUnknownSync(
 const run = Effect.fnUntraced(function* (
   args: readonly string[],
   env: Record<string, string> = {},
+  cwd?: string,
 ) {
-  const child = yield* ChildProcess.make(process.execPath, [cliPath, ...args], { env });
+  const child = yield* ChildProcess.make(process.execPath, [path.resolve(cliPath), ...args], {
+    env,
+    cwd,
+  });
 
   const [output, errors, exitCode] = yield* Effect.all(
     [
@@ -97,8 +101,17 @@ test(
   "a file named like an earlier flag is saved under its own name",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { errors } = yield* run(["library-save", "--title", "Orchard", "--", "--project-id"]);
-      assert.contains(errors, "--project-id");
+      const fs = yield* FileSystem.FileSystem;
+      const folder = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(path.join(folder, "--project-id"), "Pears.");
+
+      const { errors } = yield* run(
+        ["library-save", "--title", "Orchard", "--", "--project-id"],
+        {},
+        folder,
+      );
+
+      assert.contains(errors, '"reason":"Configuration"');
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

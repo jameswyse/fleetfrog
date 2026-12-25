@@ -1,11 +1,6 @@
 import { Effect, Schema, Struct } from "effect";
 
-import {
-  givesProblem,
-  ProblemClosing,
-  ProblemReport,
-  type ProjectProblem,
-} from "@fleetfrog/protocol/projects";
+import { ProblemClosing, ProblemReport, type ProjectProblem } from "@fleetfrog/protocol/projects";
 
 import { ProblemConflict } from "./clientFailure.ts";
 import { inProject, operation, requestResult } from "./operation.ts";
@@ -44,8 +39,7 @@ export const problemOperations = [
     "report-problem",
     ["commandId"],
     "Report something broken in the project that the next agent would hit too, such as a failing script, a misleading guide, a flaky test or a missing step. Skip your own mistakes and faults outside the project. Never include secrets or private data. First look for it in the problems from locate, and call problems if moreProblems isn't 0. If it's there, set problem to its problemId and leave out title, so it counts again. Add workaround only if yours is better. For a new one, say what goes wrong in title, in one short line without the cause. If you got past it, always give a workaround: start with the command or step that worked, then add the cause if you know it. Leave workaround out only if you found no way past. cost says in a few words what it cost you, such as two failed builds, never an amount of time. If you report from a script, print the whole answer, because it links the report to your session.",
-    Schema.Struct(inProject(ProblemReport.fields)).check(
-      givesProblem,
+    ProblemReport.mapFields(inProject, { unsafePreserveChecks: true }).check(
       Schema.makeFilter(({ problem, title }) => problem === undefined || title === undefined, {
         expected: "problem without title for a known one",
       }),

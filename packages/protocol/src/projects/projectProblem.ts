@@ -13,12 +13,6 @@ const cost = recordText(160);
 const note = recordText(500);
 export const ClosedAs = Schema.Literals(["fixed", "dismissed"]);
 
-export const givesProblem = Schema.makeFilter(
-  (report: { readonly problem?: string; readonly title?: string }) =>
-    report.problem !== undefined || report.title !== undefined,
-  { expected: "title for a new problem, or problem for a known one" },
-);
-
 export const ProblemReport = Schema.Struct({
   projectId: Id,
   commandId: Id,
@@ -26,7 +20,11 @@ export const ProblemReport = Schema.Struct({
   title: Schema.optionalKey(title),
   workaround: Schema.optionalKey(workaround),
   cost: Schema.optionalKey(cost),
-}).check(givesProblem);
+}).check(
+  Schema.makeFilter((report) => report.problem !== undefined || report.title !== undefined, {
+    expected: "title for a new problem, or problem for a known one",
+  }),
+);
 export type ProblemReport = typeof ProblemReport.Type;
 
 export const ProblemClosing = Schema.Struct({
