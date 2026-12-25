@@ -42,6 +42,26 @@ const decodeFound = Schema.decodeEffect(
   ),
 );
 
+const decodeMatches = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      items: Schema.Array(
+        Schema.Struct({
+          item: Schema.String,
+          match: Schema.optionalKey(
+            Schema.Struct({
+              version: Schema.Int,
+              path: Schema.String,
+              line: Schema.NullOr(Schema.String),
+            }),
+          ),
+        }),
+      ),
+      before: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
+
 const decodeRead = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -147,6 +167,46 @@ test(
       assert.deepEqual((yield* decodeSaved(repeated)).receipt, receipt);
       assert.contains(found, item);
       assert.contains(read, "Print the heron lid slowly.");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "an agent's search puts the best match first, says which line matched and pages in that order",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, fs, folder } = yield* clients;
+
+      const save = Effect.fnUntraced(function* (title: string, content: string) {
+        const file = path.join(folder, "notes.md");
+        yield* fs.writeFileString(file, content);
+
+        return (yield* decodeSaved(yield* cli("library-save", file, "--title", title))).receipt
+          .item;
+      });
+
+      const titled = yield* save("Heron pond liner", "Cut it to size.");
+      const mentioned = yield* save("Shopping", "Seeds\nA liner for the pond\nGravel");
+
+      const search = (...more: ReadonlyArray<string>) =>
+        cli("library-search", "--text", "pond liner", "--limit", "1", ...more).pipe(
+          Effect.flatMap(decodeMatches),
+        );
+
+      const first = yield* search();
+      assert.match(first, { items: [{ item: titled }] });
+      assert(first.before);
+      const second = yield* search("--before", first.before);
+
+      assert.deepEqual(second, {
+        items: [
+          {
+            item: mentioned,
+            match: { version: 1, path: "notes.md", line: "A liner for the pond" },
+          },
+        ],
+        before: null,
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

@@ -5,6 +5,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::silent_drives::Steps;
+
 const TIMESTAMP_GRANULARITY: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug)]
@@ -19,10 +21,14 @@ impl Fingerprint {
     }
 }
 
-pub fn fingerprint_repository(common_directory: &str) -> Option<Fingerprint> {
+pub fn fingerprint_repository(common_directory: &str, steps: &Steps) -> Result<Fingerprint> {
     let taken_at = SystemTime::now();
     let common = Path::new(common_directory);
-    let mut reading = Reading::default();
+    let mut reading = Reading {
+        hasher: DefaultHasher::new(),
+        newest_seconds: 0,
+        steps,
+    };
 
     for name in [
         "config",
@@ -31,28 +37,29 @@ pub fn fingerprint_repository(common_directory: &str) -> Option<Fingerprint> {
         "shallow",
         "reftable/tables.list",
     ] {
-        reading.add_file(&common.join(name)).ok()?;
+        reading.add_file(&common.join(name))?;
     }
 
-    reading.add_tree(&common.join("refs")).ok()?;
-    reading.add_worktrees(&common.join("worktrees")).ok()?;
+    reading.add_tree(&common.join("refs"))?;
+    reading.add_worktrees(&common.join("worktrees"))?;
 
     let newest = UNIX_EPOCH + Duration::from_secs(reading.newest_seconds);
 
-    Some(Fingerprint {
+    Ok(Fingerprint {
         digest: reading.hasher.finish(),
         settled: newest + TIMESTAMP_GRANULARITY < taken_at,
     })
 }
 
-#[derive(Default)]
-struct Reading {
+struct Reading<'a> {
     hasher: DefaultHasher,
     newest_seconds: u64,
+    steps: &'a Steps,
 }
 
-impl Reading {
+impl Reading<'_> {
     fn add(&mut self, path: &Path, metadata: Result<Metadata>) -> Result<()> {
+        self.steps.advance();
         path.hash(&mut self.hasher);
 
         match metadata {
@@ -166,7 +173,11 @@ mod tests {
         git(&main, &["config", "user.email", "fixture@example.com"]).await;
 
         let common = home.path("main/.git");
-        let read = || fingerprint_repository(&common).unwrap().digest;
+        let read = || {
+            fingerprint_repository(&common, &Steps::default())
+                .unwrap()
+                .digest
+        };
         let mut before = read();
         let changes: [(&str, &[&str]); 20] = [
             (&main, &["commit", "--allow-empty", "-m", "one"]),
@@ -243,7 +254,7 @@ mod tests {
         git(&home.path(""), &["init", "-q", "-b", "main", &main]).await;
 
         let common = home.path("main/.git");
-        let read = || fingerprint_repository(&common).unwrap();
+        let read = || fingerprint_repository(&common, &Steps::default()).unwrap();
         let fresh = read();
 
         assert!(!fresh.proves_unchanged(&read()));
@@ -261,6 +272,6 @@ mod tests {
         fs::rename(home.path("main/.git/refs"), home.path("refs")).unwrap();
         std::os::unix::fs::symlink(home.path("refs"), home.path("main/.git/refs")).unwrap();
 
-        assert!(fingerprint_repository(&home.path("main/.git")).is_none());
+        assert!(fingerprint_repository(&home.path("main/.git"), &Steps::default()).is_err());
     }
 }

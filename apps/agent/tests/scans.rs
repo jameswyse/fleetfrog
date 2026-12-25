@@ -1,7 +1,8 @@
 #[expect(dead_code, reason = "history tests use the rest")]
 mod support;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -28,6 +29,46 @@ async fn keeps_reporting_its_scans_while_nothing_changes() {
                 >= 2
         })
         .await;
+
+    world.stop().await;
+}
+
+fn make_named_pipe(path: &Path) {
+    let made = Command::new("mkfifo").arg(path).status().unwrap();
+
+    assert!(made.success());
+}
+
+#[tokio::test]
+async fn a_repository_that_never_answers_leaves_the_others_reported() {
+    let mut world = World::new().await;
+    let orchard = world.text_path("Projects/orchard");
+    world.repository("Projects/orchard", None);
+    world.repository("Archive/meadow", None);
+    make_named_pipe(&world.path("Archive/meadow/.git/fleetfrog-archive.json"));
+    world.state().configuration["archiveFolder"] = json!(world.path("Archive"));
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+
+    world
+        .until("the healthy repository is reported", |state| {
+            latest_status(state, &orchard).is_some_and(|status| status["untracked"]["total"] == 0)
+        })
+        .await;
+    world.write("Projects/orchard/apples.txt", "apples", 0);
+    world
+        .until("its new file is reported", |state| {
+            latest_status(state, &orchard).is_some_and(|status| status["untracked"]["total"] == 1)
+        })
+        .await;
+
+    assert!(
+        world
+            .state()
+            .reports
+            .iter()
+            .all(|report| report["_tag"] == "Status" && report["removedPaths"] == json!([]))
+    );
 
     world.stop().await;
 }
@@ -127,6 +168,7 @@ fn log_git(world: &World, costly_folder: &str) {
         "git",
         &format!(
             r#"#!/bin/sh
+[ "$1" = -C ] && cd "$2"
 echo "$(basename "$(pwd)") $*" >> "{log}"
 case "$(pwd) $*" in *{costly_folder}*status*)
   i=0; while [ -e "{costly}" ] && [ $i -lt 300000 ]; do i=$((i + 1)); done
@@ -269,6 +311,7 @@ fn hold_git(world: &World, in_orchard: &str) -> [PathBuf; 3] {
         "git",
         &format!(
             r#"#!/bin/sh
+[ "$1" = -C ] && cd "$2"
 case "$(pwd) $*" in
   *orchard*" status "*) {in_orchard} ;;
   *quiet*" status "*)

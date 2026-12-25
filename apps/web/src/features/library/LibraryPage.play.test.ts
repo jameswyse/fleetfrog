@@ -84,6 +84,43 @@ test(
 );
 
 test(
+  "a search shows the best matches first with the line that matched, and Next follows that order",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const document = (index: number, title: string, excerpt: string) =>
+        savedItem(index, { title, kind: "document", files: [savedFile("a.md")], excerpt });
+
+      const { play, follow, address } = yield* openPage(AppRoute.Library(), {
+        items: [
+          document(1, "Water plan", "# Plan\n\n## Prime the pump by hand"),
+          document(2, "Pump report", "It lifts 40 metres."),
+        ],
+        pageSize: 1,
+      });
+
+      yield* play.expect(button(/^Sort by Saved/)).toExist();
+      yield* play.type(searchBox, "pump");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* play.expect(button(/^Sort by Saved/)).toBeAbsent();
+      yield* play.click(button("Show more items"));
+      yield* TestHost.settle;
+
+      const listed = play.root
+        .all(HtmlLocator.role("link", { name: /^(?:Water plan|Pump report)$/u }))
+        .map((row) => Locator.textOf(row));
+
+      assert.match(listed, [/^Pump report/u, /Prime the pump by hand/u]);
+      assert(!listed[1]?.includes("##"));
+
+      yield* follow(link("Pump report"));
+      yield* follow(link("Next item"));
+      assert.equal(address(), `/library/${itemId(1)}`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a document with several files says how many it has, and a website doesn't",
   testEffect(() =>
     Effect.gen(function* () {

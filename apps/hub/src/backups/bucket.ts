@@ -1,5 +1,5 @@
 import { AwsV4Signer } from "aws4fetch";
-import { Array, ByteSize, Duration, Effect, Schedule, Stream } from "effect";
+import { Array, ByteSize, Duration, Effect, Option, Schedule, Stream } from "effect";
 import { HttpBody, HttpClient, HttpClientRequest, type HttpClientError } from "effect/http";
 
 import {
@@ -158,9 +158,19 @@ export function openBucket(location: BucketLocation) {
   });
 
   const list = (prefix: string) =>
-    read("ListBucketResult", { method: "GET", query: { "list-type": "2", prefix } }).pipe(
-      Effect.map((answer) => valuesOf(answer, "Key")),
-    );
+    Stream.paginate({}, (page: Readonly<Record<string, string>>) =>
+      read("ListBucketResult", {
+        method: "GET",
+        query: { "list-type": "2", prefix, ...page },
+      }).pipe(
+        Effect.map((answer) => [
+          valuesOf(answer, "Key"),
+          Option.map(Array.head(valuesOf(answer, "NextContinuationToken")), (token) => ({
+            "continuation-token": token,
+          })),
+        ]),
+      ),
+    ).pipe(Stream.runCollect);
 
   const remove = (key: string) => call({ method: "DELETE", key }).pipe(Effect.asVoid);
 
