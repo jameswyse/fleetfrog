@@ -141,7 +141,11 @@ test(
       const exact = yield* saveAs("Heron grass", { "a.md": "Planting" });
       const titled = yield* saveAs("Care of heron grass", { "a.md": "Watering" });
       const reversed = yield* saveAs("Grass for the heron", { "a.md": "Seeds" });
-      const file = yield* saveAs("Drawings", { "a.md": "Plans", "heron grass.svg": "<svg/>" });
+
+      const file = yield* saveAs("Drawings", {
+        "a.md": "Plans for a heron",
+        "heron grass.svg": "<svg/>",
+      });
 
       const nearly = yield* saveAs("Sketches", {
         "a.md": "Plans",
@@ -171,7 +175,7 @@ test(
           { item: titled, match: undefined },
           { item: reversed, match: undefined },
           { item: nearly, match: { path: "grass-for-heron.svg", line: null } },
-          { item: file, match: { path: "heron grass.svg", line: null } },
+          { item: file, match: { path: "a.md", line: "Plans for a heron" } },
           { item: often, match: { path: "a.md", line: "Heron grass" } },
           { item: page, match: { path: "a.html", line: "Cut the HERON grass & reeds" } },
           { item: scattered, match: { path: "a.md", line: "The heron stands" } },
@@ -492,6 +496,11 @@ test(
       const jams = yield* record("The plug jams", 2);
       yield* confirm(jams.recordId);
       assert.deepEqual(yield* find(), found(["The plug jams", 2], ["The plug fits", 1]));
+
+      assert.match(
+        yield* client("LibraryItems", { ...measured, text: "no clearance", kinds: ["model"] }),
+        { items: [{ match: { path: "notes.md", line: "0.4 mm of clearance" } }] },
+      );
 
       yield* record("Measured it wrongly", 2, { replaces: jams.recordId });
       assert.deepEqual(yield* find(), found(["Measured it wrongly", 2], ["The plug fits", 1]));
