@@ -148,7 +148,7 @@ describe("a command that can put the session on another branch is told from one 
     "gh pr view 12",
     "rg 'git switch' docs",
     "git commit -m 'git switch main'",
-    "cat <<EOF > notes.md\ngit switch main\nEOF",
+    "cat <<EOF >notes.md\ngit switch main\nEOF",
   ];
 
   for (const command of moves) {
