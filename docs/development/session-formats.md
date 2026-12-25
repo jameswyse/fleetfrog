@@ -131,7 +131,7 @@ Each session is a folder, `sessions/<workspace>/<session>` under `$KIMI_CODE_HOM
 
 A session's ID is `session_` or `ses_` and a UUID, and FleetFrog uses the UUID. For any other ID, the app shows a recording key, as it does for DeepSeek. The key is a UUID made from a hash of `fleetfrog:kimi-code:` and the ID.
 
-The first row of a log has the format's version, and every other row has a type and usually a time. FleetFrog keeps prompts, replies, tool calls and results, and compaction summaries. Text that Kimi Code added, such as a reminder or a finished background task, appears as setup text. So does the text of a skill or plugin command, after a prompt with the command as the person typed it. Reasoning, images, system prompts and the notes that Kimi Code adds to a tool's result for the model are left out.
+The first row of a log has the format's version, and every other row has a type and usually a time. FleetFrog keeps prompts, replies, tool calls and results, and compaction summaries. Text that Kimi Code added, such as a reminder, a finished background task or a skill's instructions, appears as setup text. So does the text of a skill or plugin command, after a prompt with the command as the person typed it. Reasoning, images, system prompts and the notes that Kimi Code adds to a tool's result for the model are left out.
 
 A provider can reuse a tool call's ID in one session, so the agent identifies each call by the row's own `uuid`.
 
@@ -143,10 +143,10 @@ A fork starts with a copy of the original's rows, with their IDs and times, and 
 
 ### Kimi Code's tokens and models
 
-Ordinary input, cache reads and cache writes are separate, and reasoning is part of output without a count of its own. Kimi Code writes a reply's usage before its text. The agent holds the usage until the text has gone, so both belong to the same reply. Usage that isn't for a reply, such as a compaction's, is marked as `background`.
+Ordinary input, cache reads and cache writes are separate, and reasoning is part of output without a count of its own. Kimi Code writes a reply's usage before its text. The agent holds the usage until the text has gone, so both belong to the same reply. If Kimi Code is killed between the two, that reply's usage arrives only when the session continues. Usage that isn't for a reply, such as a compaction's, is marked as `background`.
 
 A model that someone set up with their own key has the provider in front of its name, and a price only [as with Pi](#tokens-and-models). Models from a Kimi account start with `kimi-code/`. FleetFrog has prices for the ones on Kimi's price list. `kimi-for-coding` has none, because the name covers whichever model Kimi serves.
 
 ### Kimi Code's activity
 
-A command that runs past its time limit moves to the background, so its call has a result before the command ends. The agent takes the outcome from `task.terminated`. Replacing a whole file with `Write` reports no removed lines, because the log doesn't have the earlier text.
+A command can move to the background, such as when it runs past its time limit, so its call has a result before the command ends. The agent then takes the outcome from the `task.terminated` row with the same task ID. Replacing a whole file with `Write` reports no removed lines, because the log doesn't have the earlier text.

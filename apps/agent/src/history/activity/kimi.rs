@@ -11,7 +11,7 @@ use super::{
 };
 use crate::time::Utc;
 
-const KNOWN_ROWS: [&str; 52] = [
+const KNOWN_ROWS: [&str; 51] = [
     "agent.switched",
     "auto_review.ancestry_recorded",
     "auto_review.decision",
@@ -46,7 +46,6 @@ const KNOWN_ROWS: [&str; 52] = [
     "plan_mode.enter",
     "plan_mode.exit",
     "plugin.session_start",
-    "prompt.aborted",
     "prompt.completed",
     "subagent.started",
     "swarm_mode.enter",
@@ -72,13 +71,22 @@ struct Call {
     event: u64,
     at: Option<Utc>,
     files: Option<Vec<Value>>,
-    in_background: bool,
+    background_task: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Waiting {
     at: Option<Utc>,
     turn: Option<String>,
+}
+
+impl Waiting {
+    fn fact(self, id: &str, until: Option<Utc>, outcome: &str) -> Fact {
+        Fact::new("message", id, self.at)
+            .time("until", until)
+            .with("turn", self.turn)
+            .with("outcome", outcome)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +147,24 @@ fn changed_files(display: &Value) -> Option<Vec<Value>> {
     files.into_option()
 }
 
+fn replacements(output: &Value) -> u64 {
+    last_line(output)
+        .strip_prefix("Replaced ")
+        .and_then(|rest| rest.split(' ').next()?.parse().ok())
+        .unwrap_or(1)
+}
+
+fn repeated(mut files: Vec<Value>, times: u64) -> Vec<Value> {
+    for file in &mut files {
+        for count in ["added", "removed"] {
+            let once = file[count].as_u64().unwrap_or_default();
+
+            file[count] = json!(once.saturating_mul(times));
+        }
+    }
+    files
+}
+
 impl Reader {
     pub(super) fn visit(&mut self, row: &Value, emitted: &Emitted, facts: &mut Vec<Value>) {
         let at = instant(&row["time"]);
@@ -182,6 +208,13 @@ impl Reader {
                         .insert(message.to_owned(), Waiting { at, turn });
                 }
             }
+            Some("prompt.aborted") => {
+                if let Some(id) = identifier(&row["promptId"])
+                    && let Some(sent) = self.waiting.remove(id)
+                {
+                    facts.push(sent.fact(id, at, "cancelled").into_value());
+                }
+            }
             Some("context.append_message") => {
                 self.message(&row["message"], at, emitted, facts);
             }
@@ -217,7 +250,7 @@ impl Reader {
                     .as_str()
                     .and_then(|id| self.calls.get_mut(id))
                 {
-                    call.in_background = true;
+                    call.background_task = row["info"]["taskId"].as_str().map(str::to_owned);
                 }
             }
             Some("task.terminated") => self.finish_task(&row["info"], at, facts),
@@ -272,13 +305,7 @@ impl Reader {
         if let Some(id) = identifier(&message["id"])
             && let Some(sent) = self.waiting.remove(id)
         {
-            facts.push(
-                Fact::new("message", id, sent.at)
-                    .time("until", at)
-                    .with("turn", sent.turn)
-                    .with("outcome", "delivered")
-                    .into_value(),
-            );
+            facts.push(sent.fact(id, at, "delivered").into_value());
         }
     }
 
@@ -349,7 +376,7 @@ impl Reader {
                 event,
                 at,
                 files,
-                in_background: false,
+                background_task: None,
             },
         );
     }
@@ -369,7 +396,7 @@ impl Reader {
             return;
         };
         let decision = self.decisions.remove(native);
-        let running = call.in_background;
+        let running = call.background_task.is_some();
         let (outcome, code) = if result["isError"] == true {
             failure(decision.as_deref(), output)
         } else {
@@ -383,22 +410,27 @@ impl Reader {
             .exit_code(code)
             .with("permission", decision)
             .flag("background", running)
-            .with("files", call.files.filter(|_| outcome == Outcome::Ok))
+            .with(
+                "files",
+                call.files
+                    .filter(|_| outcome == Outcome::Ok)
+                    .map(|files| repeated(files, replacements(output))),
+            )
             .into_value();
 
-        if running {
-            self.background.insert(native.to_owned(), fact.clone());
+        if let Some(task) = call.background_task {
+            self.background.insert(task, fact.clone());
         }
         facts.push(fact);
     }
 
     fn finish_task(&mut self, task: &Value, at: Option<Utc>, facts: &mut Vec<Value>) {
-        let Some(native) = task["parentToolCallId"].as_str() else {
+        let Some(id) = task["taskId"].as_str() else {
             return;
         };
-        let Some(mut fact) = self.background.remove(native) else {
-            if let Some(call) = self.calls.get_mut(native) {
-                call.in_background = false;
+        let Some(mut fact) = self.background.remove(id) else {
+            for call in self.calls.values_mut() {
+                call.background_task.take_if(|task| task == id);
             }
             return;
         };
