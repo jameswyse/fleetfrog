@@ -12,10 +12,10 @@ export class FileUnreadable extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("FileUnreadable", { path: Schema.String }) {}
 
-const whyFailed = (file: File) =>
+const whyFailed = ({ path, file }: FileToSend) =>
   Effect.tryPromise({
     try: () => file.stream().getReader().read(),
-    catch: () => new FileUnreadable({ path: file.name }),
+    catch: () => new FileUnreadable({ path }),
   }).pipe(
     Effect.andThen(Effect.fail(new UploadInterrupted({ cause: "The connection was lost." }))),
   );
@@ -30,19 +30,21 @@ const refusal = (request: XMLHttpRequest) =>
 
 export interface FileToSend {
   readonly address: string;
+  readonly path: string;
   readonly file: File;
   readonly onProgress: (sentBytes: number) => void;
 }
 
-const send = ({ address, file, onProgress }: FileToSend) =>
+const send = (toSend: FileToSend) =>
   Effect.callback<void, FileUnreadable | LibraryUploadError | UploadInterrupted>((resume) => {
+    const { address, file, onProgress } = toSend;
     const request = new XMLHttpRequest();
     request.open("PUT", address);
     request.upload.addEventListener("progress", ({ loaded }) => onProgress(loaded));
     request.addEventListener("load", () => {
       resume(request.status === 200 ? Effect.void : refusal(request));
     });
-    request.addEventListener("error", () => resume(whyFailed(file)));
+    request.addEventListener("error", () => resume(whyFailed(toSend)));
     request.send(file);
 
     return Effect.sync(() => request.abort());

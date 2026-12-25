@@ -362,12 +362,18 @@ export const PaletteSearch = Html.component({
                             .children(
                               mark(h, place),
                               h.span
-                                .attr("dir", "auto")
-                                .class("min-w-0 flex-1 truncate")
-                                .children(place.name),
-                              h.span
-                                .class("max-w-2/5 shrink-0 truncate text-ink-muted")
-                                .children(place.within),
+                                .class("flex min-w-0 flex-1 max-sm:flex-col sm:gap-3")
+                                .children(
+                                  h.span
+                                    .attr("dir", "auto")
+                                    .class("min-w-0 truncate sm:flex-1")
+                                    .children(place.name),
+                                  h.span
+                                    .class(
+                                      "truncate text-ink-muted max-sm:text-[0.8125rem] sm:max-w-2/5 sm:shrink-0",
+                                    )
+                                    .children(place.within),
+                                ),
                             ),
                         ),
                     ),

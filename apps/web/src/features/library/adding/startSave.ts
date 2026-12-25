@@ -73,7 +73,7 @@ export function describeRefusal(refusal: SaveRefusal) {
   }
 
   if (refusal._tag === "FileUnreadable") {
-    return `Couldn’t read ${refusal.path}. Remove it, then choose it again. If it’s a folder, choose the files inside it instead.`;
+    return `Couldn’t read ${refusal.path}. Remove it, then choose it again.`;
   }
 
   if (refusal._tag === "LibraryUploadDamaged") {

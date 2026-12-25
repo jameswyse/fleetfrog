@@ -42,6 +42,7 @@ const failureMessages = {
     "Some project deletions may have finished or still be in progress. Try deleting the user again.",
   LastAdmin: "The hub needs at least one admin. Make someone else an admin first.",
   RoleManagedByGroup: "The provider's admin group sets roles, so change them there.",
+  OnlyWayToSignIn: "You couldn't sign in again without Tailscale.",
   CannotChangeOwnRole: "You can't change your own role.",
   WrongPassword: "Your current password is wrong.",
   ManagedByProvider: "Your sign-in provider sets this, so change it there.",
@@ -72,6 +73,7 @@ export function describeCause(cause: Cause.Cause<DashboardError>): string {
     error.success._tag === "GithubRejected" ||
     error.success._tag === "SandboxKeyRejected" ||
     error.success._tag === "TailscaleRejected" ||
+    error.success._tag === "OnlyWayToSignIn" ||
     error.success._tag === "TailscaleServeUnavailable"
     ? error.success.message
     : failureMessages[error.success._tag];
