@@ -5,6 +5,7 @@ mod priority;
 mod walk;
 
 use std::collections::{BTreeMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -45,14 +46,24 @@ struct Starts {
 
 struct Claims<'a> {
     disk: &'a HomeDisk,
+    home: PathBuf,
     claimed: HashSet<PathBuf>,
 }
 
 impl Claims<'_> {
     fn claim<Of>(&mut self, path: &Path, of: Of) -> Option<Start<Of>> {
-        let path = path.canonicalize().ok()?;
+        let (path, may_be_measured) = match path.canonicalize() {
+            Ok(path) => {
+                let is_on_disk = self.disk.holds(&path);
 
-        (self.disk.holds(&path) && self.claimed.insert(path.clone())).then_some(Start { path, of })
+                (path, is_on_disk)
+            }
+            Err(error) => (path.into(), error.kind() != ErrorKind::NotFound),
+        };
+        let is_wanted =
+            may_be_measured && !self.home.starts_with(&path) && self.claimed.insert(path.clone());
+
+        is_wanted.then_some(Start { path, of })
     }
 
     fn claim_places(&mut self, places: Vec<Place>) -> Vec<Start<&'static str>> {
@@ -65,13 +76,14 @@ impl Claims<'_> {
 
 impl Starts {
     fn claim(folders: MeasuredFolders, disk: &HomeDisk) -> (Starts, HashSet<PathBuf>) {
-        let mut claims = Claims {
-            disk,
-            claimed: HashSet::new(),
-        };
         let home = Path::new(&folders.home)
             .canonicalize()
             .unwrap_or_else(|_| folders.home.clone().into());
+        let mut claims = Claims {
+            disk,
+            home: home.clone(),
+            claimed: HashSet::new(),
+        };
         let mut checkouts: Vec<CheckoutLocation> = folders
             .checkouts
             .into_iter()
@@ -176,10 +188,8 @@ struct Measured {
 fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Stopped> {
     let package_caches = measure_places(walk, DiskUseKind::PackageCaches, &starts.package_caches)?;
     let mut rebuildable = Sizes::default();
-    let mut repositories = Sizes {
-        incomplete: starts.skipped_checkouts,
-        ..Sizes::default()
-    };
+    let mut repositories = Sizes::default();
+    let mut incomplete = starts.skipped_checkouts;
     let mut checkouts = Vec::new();
 
     for Start { path, of: checkout } in starts.checkouts {
@@ -198,7 +208,7 @@ fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Stopped> 
                 _ => "Main copies",
             })
             .or_default() += found.bytes - rebuildable_bytes;
-        repositories.incomplete |= found.incomplete;
+        incomplete |= found.incomplete;
         checkouts.push(CheckoutDiskUse {
             path: checkout.path,
             bytes: found.bytes,
@@ -211,6 +221,8 @@ fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Stopped> 
         });
     }
 
+    repositories.incomplete = incomplete;
+    rebuildable.incomplete = incomplete;
     checkouts.sort_by_key(|checkout| std::cmp::Reverse(checkout.bytes));
 
     Ok(Measured {
@@ -245,6 +257,19 @@ async fn measure_folders(
 }
 
 pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseResult> {
+    let failed = |message: &str| {
+        Some(DiskUseResult::Failed {
+            message: message.into(),
+        })
+    };
+    let Some(space) = DiskReader::default()
+        .read()
+        .await
+        .into_iter()
+        .find(|disk| disk.holds_home)
+    else {
+        return failed("The agent couldn't read this disk's size.");
+    };
     let disk = HomeDisk::read(&folders.home);
     let shares_blocks = disk.shares_blocks();
     let containers = containers::measure(&folders.home, &disk).await;
@@ -253,11 +278,6 @@ pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseR
 
     limit.cancel();
 
-    let failed = |message: &str| {
-        Some(DiskUseResult::Failed {
-            message: message.into(),
-        })
-    };
     let Measured {
         mut groups,
         checkouts,
@@ -270,19 +290,10 @@ pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseR
 
     groups.extend(containers);
 
-    let Some(disk) = DiskReader::default()
-        .read()
-        .await
-        .into_iter()
-        .find(|disk| disk.holds_home)
-    else {
-        return failed("The agent couldn't read this disk's size.");
-    };
-
     Some(DiskUseResult::Measured {
         r#use: DiskUse {
             measured_at: Utc::now(),
-            disk,
+            disk: space,
             shares_blocks,
             groups,
             checkouts,

@@ -1,4 +1,5 @@
-import { DateTime, Effect, Layer, Queue, Stream } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Layer, Queue, Stream } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -118,6 +119,57 @@ test(
       yield* report(stopped, 50);
       yield* report(yield* nextMeasuring(commands), 60);
       assert.deepEqual(yield* Queue.take(states), ["Idle", 60]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "keeps measuring when a stopped measurement finishes saving",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const measurements = yield* DiskUseMeasurements;
+      const commands = yield* connectPump;
+      const states = yield* watchedStates;
+      const locked = yield* Deferred.make<void>();
+      const released = yield* Deferred.make<void>();
+
+      const report = (requestId: string, bytes: number) =>
+        measurements.receive({
+          machineId,
+          requestId,
+          result: { _tag: "Measured", use: diskUse(bytes) },
+        });
+
+      assert.deepEqual(yield* Queue.take(states), ["Idle", null]);
+      yield* measurements.measure(machineId);
+      assert.deepEqual(yield* Queue.take(states), ["Measuring", null]);
+
+      const lock = yield* sql`lock table disk_use in exclusive mode`.pipe(
+        Effect.andThen(Deferred.succeed(locked, undefined)),
+        Effect.andThen(Deferred.await(released)),
+        sql.withTransaction,
+        Effect.forkChild,
+      );
+
+      yield* Deferred.await(locked);
+
+      const saving = yield* report(yield* nextMeasuring(commands), 40).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+
+      yield* measurements.stop(machineId);
+      assert.equal((yield* Queue.take(commands))._tag, "StopMeasuringDiskUse");
+      yield* measurements.measure(machineId);
+      yield* Deferred.succeed(released, undefined);
+      yield* Fiber.join(lock);
+      yield* Fiber.join(saving);
+      yield* report(yield* nextMeasuring(commands), 60);
+
+      const [last] = yield* measurements.watch(machineId).pipe(Stream.take(1), Stream.runCollect);
+
+      assert.equal(last?.latest?.groups[0]?.bytes, 60);
+      assert.equal(last?.measurement._tag, "Idle");
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );

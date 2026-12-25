@@ -69,8 +69,21 @@ export class DiskUseMeasurements extends Context.Service<
       const record = (machineId: MachineId, attempt: Attempt) =>
         SubscriptionRef.update(attempts, (current) => new Map(current).set(machineId, attempt));
 
-      const fail = (machineId: MachineId, message: string) =>
-        record(machineId, Attempt.Failed({ message }));
+      const finish = (
+        { machineId, requestId }: { readonly machineId: MachineId; readonly requestId: string },
+        problem: string | null,
+      ) =>
+        SubscriptionRef.update(attempts, (current) => {
+          const attempt = current.get(machineId);
+
+          if (attempt?._tag !== "Running" || attempt.requestId !== requestId) {
+            return current;
+          }
+
+          return problem === null
+            ? without(current, machineId)
+            : new Map(current).set(machineId, Attempt.Failed({ message: problem }));
+        });
 
       const latest = Effect.fn("DiskUseMeasurements.latest")(function* (machineId: MachineId) {
         const [row] = yield* sql`select measurement_json as measurement from disk_use
@@ -129,7 +142,7 @@ export class DiskUseMeasurements extends Context.Service<
           }
 
           if (session?.capabilities.measuresDiskUse !== true) {
-            yield* fail(machineId, "The machine isn't connected.");
+            yield* record(machineId, Attempt.Failed({ message: "The machine isn't connected." }));
 
             return;
           }
@@ -151,7 +164,7 @@ export class DiskUseMeasurements extends Context.Service<
           );
 
           if (reached !== session.sessionId) {
-            yield* fail(machineId, disconnected);
+            yield* finish({ machineId, requestId }, disconnected);
           }
         }),
         stop: Effect.fn("DiskUseMeasurements.stop")(function* (machineId) {
@@ -169,19 +182,19 @@ export class DiskUseMeasurements extends Context.Service<
             return;
           }
 
+          const request = { machineId, requestId };
+
           yield* DiskUseResult.match(result, {
-            Failed: ({ message }) => fail(machineId, message),
+            Failed: ({ message }) => finish(request, message),
             Measured: ({ use }) =>
               sql`insert into disk_use ${sql.insert({
                 machine_id: machineId,
                 measurement_json: encodeDiskUse(use),
               })} on conflict (machine_id) do update set measurement_json = excluded.measurement_json`.pipe(
                 Effect.tapError(() =>
-                  fail(machineId, "The hub couldn't save the measurement. Try again."),
+                  finish(request, "The hub couldn't save the measurement. Try again."),
                 ),
-                Effect.andThen(
-                  SubscriptionRef.update(attempts, (current) => without(current, machineId)),
-                ),
+                Effect.andThen(finish(request, null)),
               ),
           });
         }),

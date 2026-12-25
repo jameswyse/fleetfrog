@@ -37,9 +37,17 @@ pub struct Place {
     pub path: PathBuf,
 }
 
+fn is_linked(home: &Path, folder: &Path) -> bool {
+    folder
+        .ancestors()
+        .take_while(|ancestor| *ancestor != home)
+        .any(Path::is_symlink)
+}
+
 pub fn package_caches(home: &Path) -> Vec<Place> {
     PACKAGE_CACHES
         .iter()
+        .filter(|(_, folder)| !is_linked(home, &home.join(folder)))
         .map(|(name, folder)| Place {
             name,
             path: home.join(folder),

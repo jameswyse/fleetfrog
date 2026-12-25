@@ -407,20 +407,27 @@ impl Session {
 
         std::mem::replace(&mut *self.disk_use.lock().unwrap(), stop.clone()).cancel();
         self.track(tokio::spawn(async move {
-            session.scanner.discovered().await;
+            let measure = async {
+                session.scanner.discovered().await;
 
-            let folders = session.folders.lock().unwrap().clone();
-            let measured = disk_use::measure(
-                MeasuredFolders {
-                    checkouts: session.scanner.locations(),
-                    archive: folders.resolve().archive,
-                    trash: default_trash_directory(),
-                    home: session.home.clone(),
-                    sessions: disk_use::session_places(),
-                },
-                &stop,
-            )
-            .await;
+                let folders = session.folders.lock().unwrap().clone();
+
+                disk_use::measure(
+                    MeasuredFolders {
+                        checkouts: session.scanner.locations(),
+                        archive: folders.resolve().archive,
+                        trash: default_trash_directory(),
+                        home: session.home.clone(),
+                        sessions: disk_use::session_places(),
+                    },
+                    &stop,
+                )
+                .await
+            };
+            let measured = tokio::select! {
+                () = stop.cancelled() => None,
+                measured = measure => measured,
+            };
             let Some(result) = measured else {
                 return;
             };

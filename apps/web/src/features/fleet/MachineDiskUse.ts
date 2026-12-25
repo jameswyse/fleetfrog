@@ -154,7 +154,7 @@ function breakdown(h: Html.H<Message>, use: DiskUse, machine: Machine) {
         key: "other",
         label: "Everything else",
         href: null,
-        detail: "The system, apps, and files FleetFrog doesn't look at",
+        detail: "The system, apps, and anything FleetFrog didn't measure",
         size: formatDiskSize(otherBytes),
         share: shareOf(otherBytes),
       }),
@@ -271,7 +271,7 @@ function copies(
             .class("tabular-nums")
             .children(
               chosen.length === 0
-                ? "Every working copy changed in the month before this measurement."
+                ? "No working copies unchanged for a month."
                 : `${plural(chosen.length, "working copy", "working copies")}, ${formatDiskSize(copiesBytes(chosen))}`,
             ),
         ),

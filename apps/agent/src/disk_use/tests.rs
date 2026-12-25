@@ -146,6 +146,25 @@ async fn never_follows_a_link_out_of_a_folder() {
 }
 
 #[tokio::test]
+async fn measures_neither_a_linked_cache_nor_a_place_that_holds_the_whole_home_folder() {
+    let home = Sandbox::new();
+
+    write(&home.path("letters/private"), LARGE);
+    symlink(home.path("letters"), home.path(".npm")).unwrap();
+
+    let measured = measure_now(MeasuredFolders {
+        sessions: vec![Place {
+            name: "Codex",
+            path: home.path("").into(),
+        }],
+        ..folders(&home, Vec::new())
+    });
+
+    assert_eq!(measured.group(DiskUseKind::PackageCaches).bytes, 0);
+    assert_eq!(measured.group(DiskUseKind::Sessions).bytes, 0);
+}
+
+#[tokio::test]
 async fn says_when_a_folder_could_not_be_read() {
     let home = Sandbox::new();
     let plum = home.path("Projects/plum");
@@ -161,8 +180,27 @@ async fn says_when_a_folder_could_not_be_read() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
     assert_eq!(measured.checkout(&plum).incomplete, !reads_everything);
+
+    for kind in [DiskUseKind::Repositories, DiskUseKind::Rebuildable] {
+        assert_eq!(measured.group(kind).incomplete, !reads_everything);
+    }
+}
+
+#[tokio::test]
+async fn says_when_a_place_could_not_be_reached() {
+    let home = Sandbox::new();
+    let locked = home.path(".cargo");
+
+    write(&home.path(".cargo/registry/crate"), LARGE);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let reads_everything = fs::read_dir(&locked).is_ok();
+    let measured = measure_now(folders(&home, Vec::new()));
+
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+
     assert_eq!(
-        measured.group(DiskUseKind::Repositories).incomplete,
+        measured.group(DiskUseKind::PackageCaches).incomplete,
         !reads_everything
     );
 }

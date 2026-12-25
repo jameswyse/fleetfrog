@@ -113,7 +113,7 @@ test(
             "RepositoriesAt least 50 GBMain copies 50 GB",
             "Agent sessions20 GBCodex 20 GB",
             "ContainersUnknownCouldn't be read",
-            "Everything else130 GBThe system, apps, and files FleetFrog doesn't look at",
+            "Everything else130 GBThe system, apps, and anything FleetFrog didn't measure",
           ],
         );
 
