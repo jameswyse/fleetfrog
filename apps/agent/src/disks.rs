@@ -1,15 +1,13 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use futures_util::future::join_all;
 
 use crate::paths;
 use crate::process::run_tool;
 use crate::protocol::Disk;
+use crate::silent_drives::ask;
 
-const ANSWER_LIMIT: Duration = Duration::from_secs(10);
 const ZFS_POOLS: &str = "/proc/spl/kstat/zfs";
 const SYSTEM_TOOLS: &str = "/usr/local/sbin:/usr/sbin:/sbin";
 
@@ -307,114 +305,80 @@ async fn read_startup_disk() -> Vec<Disk> {
     }]
 }
 
-#[derive(Clone, Default)]
-pub struct DiskReader {
-    unanswered: Arc<Mutex<HashSet<String>>>,
+async fn ask_space(source: &str, folder: &str) -> Option<Space> {
+    let folder = folder.to_string();
+
+    ask(source, move || space_at(&folder)).await.ok()?
 }
 
-impl DiskReader {
-    async fn ask<Answer: Send + 'static>(
-        &self,
-        source: &str,
-        read: impl FnOnce() -> Answer + Send + 'static,
-    ) -> Option<Answer> {
-        if !self.unanswered.lock().unwrap().insert(source.to_string()) {
-            return None;
-        }
+async fn read_filesystems(filesystems: Vec<Filesystem>, home: Option<&str>) -> Vec<Disk> {
+    join_all(filesystems.into_iter().map(async |filesystem| {
+        let space = ask_space(&filesystem.id, &filesystem.point).await?;
+        let holds_home = home == Some(&filesystem.id);
 
-        let (sender, answer) = tokio::sync::oneshot::channel();
-        let unanswered = self.unanswered.clone();
-        let source = source.to_string();
+        Some(disk(filesystem.name, space, holds_home))
+    }))
+    .await
+    .into_iter()
+    .flatten()
+    .collect()
+}
 
-        std::thread::spawn(move || {
-            let answer = read();
+async fn read_linux_disks() -> Vec<Disk> {
+    let mountinfo = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+    let mounts = parse_mounts(&String::from_utf8_lossy(&mountinfo));
+    let home = std::fs::canonicalize(paths::home())
+        .map(|home| home.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| paths::home());
+    let home_mount = mount_holding(&mounts, &home);
+    let home_on_zfs = home_mount.is_some_and(Mount::is_zfs);
+    let filesystems = local_filesystems(&mounts);
+    let no_filesystems = filesystems.is_empty();
 
-            unanswered.lock().unwrap().remove(&source);
-            let _ = sender.send(answer);
-        });
-
-        tokio::time::timeout(ANSWER_LIMIT, answer).await.ok()?.ok()
-    }
-
-    async fn ask_space(&self, source: &str, folder: &str) -> Option<Space> {
-        let folder = folder.to_string();
-
-        self.ask(source, move || space_at(&folder)).await?
-    }
-
-    async fn read_filesystems(
-        &self,
-        filesystems: Vec<Filesystem>,
-        home: Option<&str>,
-    ) -> Vec<Disk> {
-        join_all(filesystems.into_iter().map(async |filesystem| {
-            let space = self.ask_space(&filesystem.id, &filesystem.point).await?;
-            let holds_home = home == Some(&filesystem.id);
-
-            Some(disk(filesystem.name, space, holds_home))
-        }))
-        .await
-        .into_iter()
-        .flatten()
-        .collect()
-    }
-
-    async fn read_linux_disks(&self) -> Vec<Disk> {
-        let mountinfo = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
-        let mounts = parse_mounts(&String::from_utf8_lossy(&mountinfo));
-        let home = std::fs::canonicalize(paths::home())
-            .map(|home| home.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| paths::home());
-        let home_mount = mount_holding(&mounts, &home);
-        let home_on_zfs = home_mount.is_some_and(Mount::is_zfs);
-        let filesystems = local_filesystems(&mounts);
-        let no_filesystems = filesystems.is_empty();
-
-        let (mut disks, pools) = tokio::join!(
-            self.read_filesystems(filesystems, home_mount.map(Mount::filesystem)),
-            async {
-                if has_pools() {
-                    self.ask("zfs", list_pools).await
-                } else {
-                    Some(None)
-                }
+    let (mut disks, pools) = tokio::join!(
+        read_filesystems(filesystems, home_mount.map(Mount::filesystem)),
+        async {
+            if has_pools() {
+                ask("zfs", list_pools).await.ok().flatten()
+            } else {
+                None
             }
-        );
-
-        match pools {
-            Some(Some(output)) => disks.extend(
-                parse_pools(&output)
-                    .into_iter()
-                    .filter(|pool| !only_boots(&pool.name, &mounts))
-                    .map(|pool| {
-                        let holds_home = home_on_zfs
-                            && home_mount.is_some_and(|mount| mount.pool() == pool.name);
-
-                        disk(pool.name, pool.space, holds_home)
-                    }),
-            ),
-            Some(None) | None if home_on_zfs || no_filesystems => {
-                let name = home_mount.map_or(home.clone(), |mount| mount.point.clone());
-
-                disks.extend(
-                    self.ask_space("home", &home)
-                        .await
-                        .map(|space| disk(name, space, true)),
-                );
-            }
-            Some(None) | None => {}
         }
+    );
 
-        disks.sort_by(|a, b| (!a.holds_home, &a.name).cmp(&(!b.holds_home, &b.name)));
-        disks
+    match pools {
+        Some(output) => disks.extend(
+            parse_pools(&output)
+                .into_iter()
+                .filter(|pool| !only_boots(&pool.name, &mounts))
+                .map(|pool| {
+                    let holds_home =
+                        home_on_zfs && home_mount.is_some_and(|mount| mount.pool() == pool.name);
+
+                    disk(pool.name, pool.space, holds_home)
+                }),
+        ),
+        None if home_on_zfs || no_filesystems => {
+            let name = home_mount.map_or(home.clone(), |mount| mount.point.clone());
+
+            disks.extend(
+                ask_space("home", &home)
+                    .await
+                    .map(|space| disk(name, space, true)),
+            );
+        }
+        None => {}
     }
 
-    pub async fn read(&self) -> Vec<Disk> {
-        if cfg!(target_os = "macos") {
-            read_startup_disk().await
-        } else {
-            self.read_linux_disks().await
-        }
+    disks.sort_by(|a, b| (!a.holds_home, &a.name).cmp(&(!b.holds_home, &b.name)));
+    disks
+}
+
+pub async fn read_disks() -> Vec<Disk> {
+    if cfg!(target_os = "macos") {
+        read_startup_disk().await
+    } else {
+        read_linux_disks().await
     }
 }
 
@@ -551,28 +515,5 @@ mod tests {
             parse_startup_volume("undefined\nundefined\n"),
             StartupVolume::default()
         );
-    }
-
-    #[tokio::test]
-    async fn a_disk_that_never_answered_is_left_out_until_it_does() {
-        let reader = DiskReader::default();
-        let (release, held) = std::sync::mpsc::channel::<()>();
-
-        tokio::select! {
-            biased;
-            _ = reader.ask("stuck", move || held.recv()) => panic!("a stuck disk answered"),
-            _ = std::future::ready(()) => {}
-        }
-
-        assert_eq!(reader.ask("stuck", || 1).await, None);
-        assert_eq!(reader.ask("healthy", || 1).await, Some(1));
-
-        release.send(()).unwrap();
-
-        while reader.unanswered.lock().unwrap().contains("stuck") {
-            std::thread::yield_now();
-        }
-
-        assert_eq!(reader.ask("stuck", || 2).await, Some(2));
     }
 }

@@ -3,10 +3,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
+use futures_util::future::try_join_all;
 use futures_util::stream;
 use tokio::sync::{OnceCell, watch};
 
@@ -25,6 +27,7 @@ use crate::protocol::{
     RepositoryIdentity, ScanReport,
 };
 use crate::scan_pace::{Finished, child_processor_time};
+use crate::silent_drives::{NOT_ANSWERING, PLACES_ASKED_AT_ONCE, Silent, ask, is_silent};
 use crate::store;
 use crate::time::Utc;
 
@@ -40,6 +43,51 @@ enum Refs {
 struct KnownRefs {
     fingerprint: Fingerprint,
     refs: Arc<OnceCell<RepositoryRefs>>,
+}
+
+struct Present {
+    checkouts: Vec<CheckoutLocation>,
+    removed_paths: Vec<String>,
+}
+
+async fn find_present(locations: &[CheckoutLocation]) -> Present {
+    let mut repositories: Vec<Vec<CheckoutLocation>> = Vec::new();
+
+    for location in locations {
+        match repositories
+            .iter_mut()
+            .find(|checkouts| checkouts[0].common_directory == location.common_directory)
+        {
+            Some(checkouts) => checkouts.push(location.clone()),
+            None => repositories.push(vec![location.clone()]),
+        }
+    }
+
+    let answered: Vec<Result<(Vec<_>, Vec<_>), Silent>> = stream::iter(repositories)
+        .map(|checkouts| async move {
+            ask(&checkouts[0].common_directory.clone(), move || {
+                checkouts
+                    .into_iter()
+                    .partition(|location| Path::new(&location.path).exists())
+            })
+            .await
+        })
+        .buffered(PLACES_ASKED_AT_ONCE)
+        .collect()
+        .await;
+    let mut found = Present {
+        checkouts: Vec::new(),
+        removed_paths: Vec::new(),
+    };
+
+    for (present, removed) in answered.into_iter().flatten() {
+        found.checkouts.extend(present);
+        found
+            .removed_paths
+            .extend(removed.into_iter().map(|location| location.path));
+    }
+
+    found
 }
 
 struct Followed {
@@ -121,18 +169,19 @@ fn content_key(checkout: &Checkout) -> String {
 
 /// What is at each discovery folder and the Archive folder, so the dashboard can point out a
 /// mistyped or missing one.
-fn inspect_roots(roots: &[String]) -> Vec<ReportedRoot> {
-    roots
-        .iter()
-        .map(|root| ReportedRoot {
-            path: root.clone(),
-            status: match std::fs::metadata(root_path(root)) {
-                Ok(found) if found.is_dir() => FolderStatus::Folder,
-                Ok(_) => FolderStatus::NotFolder,
-                Err(_) => FolderStatus::Missing,
-            },
+async fn inspect_roots(roots: &[String]) -> Result<Vec<ReportedRoot>, Silent> {
+    try_join_all(roots.iter().cloned().map(|path| async move {
+        let folder = root_path(&path);
+        let status = ask(&folder.clone(), move || match std::fs::metadata(folder) {
+            Ok(found) if found.is_dir() => FolderStatus::Folder,
+            Ok(_) => FolderStatus::NotFolder,
+            Err(_) => FolderStatus::Missing,
         })
-        .collect()
+        .await?;
+
+        Ok(ReportedRoot { path, status })
+    }))
+    .await
 }
 
 impl Scanner {
@@ -221,18 +270,20 @@ impl Scanner {
             .iter()
             .map(|location| location.common_directory.clone())
             .collect();
-        let fingerprints = tokio::task::spawn_blocking(move || {
-            directories
-                .into_iter()
-                .map(|directory| {
-                    let fingerprint = fingerprint_repository(&directory);
-
-                    (directory, fingerprint)
+        let fingerprints: Vec<(String, Option<Fingerprint>)> = stream::iter(directories)
+            .map(|directory| async move {
+                let common_directory = directory.clone();
+                let fingerprint = ask(&directory, move || {
+                    fingerprint_repository(&common_directory)
                 })
-                .collect::<Vec<_>>()
-        })
-        .await
-        .unwrap_or_default();
+                .await;
+
+                Some((directory, fingerprint.ok()?))
+            })
+            .buffer_unordered(PLACES_ASKED_AT_ONCE)
+            .filter_map(std::future::ready)
+            .collect()
+            .await;
         let mut state = self.state.lock().unwrap();
 
         fingerprints
@@ -271,22 +322,23 @@ impl Scanner {
         let repositories = self.repositories_of(targets, refs).await;
         let targets: Vec<_> = targets
             .iter()
-            .map(|location| {
-                let repository = repositories
-                    .get(&location.common_directory)
-                    .cloned()
-                    .unwrap_or_default();
+            .filter_map(|location| {
+                let repository = repositories.get(&location.common_directory)?;
 
-                (location.clone(), repository)
+                Some((location.clone(), repository.clone()))
             })
             .collect();
 
         stream::iter(targets)
             .map(|(location, repository)| async move {
-                self.read_checkout(&location, &repository, github_maximum_age)
-                    .await
+                let checkout = self
+                    .read_checkout(&location, &repository, github_maximum_age)
+                    .await;
+
+                (!is_silent(&location.common_directory)).then_some(checkout)
             })
             .buffered(READ_CONCURRENCY)
+            .filter_map(std::future::ready)
             .collect()
             .await
     }
@@ -409,9 +461,9 @@ impl Scanner {
         roots: &[String],
         archive_folder: Option<&str>,
         github_maximum_age: Duration,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<String>, String> {
         let Some(_pass) = self.begin_discovery().await else {
-            return Ok(());
+            return Ok(Vec::new());
         };
 
         look_behind_apple_git_launcher().await;
@@ -419,7 +471,15 @@ impl Scanner {
         let found = discover_checkouts(roots, archive_folder).await;
 
         // Actions can find the checkouts at once, while their status is still being read.
-        self.state.lock().unwrap().locations = found.locations.clone();
+        {
+            let mut state = self.state.lock().unwrap();
+
+            if found.silent.is_empty() {
+                state.locations = found.locations.clone();
+            } else {
+                state.follow(&found.locations);
+            }
+        }
         self.first_walk.send_replace(true);
         found.complete?;
 
@@ -428,6 +488,19 @@ impl Scanner {
             .read_all(&found.locations, github_maximum_age, Refs::ReadAgain)
             .await;
         let finished = Finished::now(child_processor_time().saturating_sub(before));
+        let silent: Vec<String> = found
+            .locations
+            .iter()
+            .map(|location| location.common_directory.clone())
+            .filter(|directory| is_silent(directory))
+            .chain(found.silent)
+            .collect();
+
+        if !silent.is_empty() {
+            self.report_changed(checkouts, Vec::new()).await?;
+            return Ok(silent);
+        }
+
         let mut reported_roots = roots.to_vec();
 
         reported_roots.extend(archive_folder.map(String::from));
@@ -439,12 +512,15 @@ impl Scanner {
 
         self.report(ScanReport::Discovery {
             checkouts,
-            roots: inspect_roots(&reported_roots),
+            roots: inspect_roots(&reported_roots)
+                .await
+                .map_err(|Silent| NOT_ANSWERING)?,
             completed_at: Utc::now(),
         })
         .await?;
         self.record_discovery(contents, &found.locations, finished);
-        self.report_trash().await
+        self.report_trash().await?;
+        Ok(Vec::new())
     }
 
     fn record_discovery(
@@ -489,14 +565,8 @@ impl Scanner {
         let known = self.state.lock().unwrap().locations.clone();
         let folders = self.folders.lock().unwrap().clone();
         let started = Instant::now();
-        let (unknown, archive) = tokio::task::spawn_blocking(move || {
-            let folders = folders.resolve();
-            let unknown = find_unknown_checkouts(&folders, &known);
-
-            (unknown, folders.archive)
-        })
-        .await
-        .unwrap_or_default();
+        let folders = folders.resolve().await;
+        let unknown = find_unknown_checkouts(&folders, &known).await;
         let cost = started.elapsed();
         let mut arrived: Vec<CheckoutLocation> = Vec::new();
 
@@ -514,7 +584,7 @@ impl Scanner {
                 continue;
             }
 
-            let found = repository_checkouts(&checkout.directory, archive.as_deref())
+            let found = repository_checkouts(&checkout.directory, folders.archive.as_deref())
                 .await
                 .unwrap_or_default();
 
@@ -579,25 +649,20 @@ impl Scanner {
         }
     }
 
-    fn followed_checkouts(&self) -> Followed {
+    async fn followed_checkouts(&self) -> Followed {
+        let locations = self.state.lock().unwrap().locations.clone();
+        let present = find_present(&locations).await;
         let state = self.state.lock().unwrap();
-        let (present, removed): (Vec<&CheckoutLocation>, Vec<&CheckoutLocation>) = state
-            .locations
-            .iter()
-            .partition(|location| std::path::Path::new(&location.path).exists());
         let (quiet, in_use) = present
+            .checkouts
             .into_iter()
             .filter(|location| location.placement == Placement::Repositories)
-            .cloned()
             .partition(|location| state.is_quiet(location));
 
         Followed {
             in_use,
             quiet,
-            removed_paths: removed
-                .into_iter()
-                .map(|location| location.path.clone())
-                .collect(),
+            removed_paths: present.removed_paths,
         }
     }
 
@@ -614,7 +679,7 @@ impl Scanner {
     }
 
     async fn report_in_use(&self, github_maximum_age: Duration) -> Result<(), String> {
-        let followed = self.followed_checkouts();
+        let followed = self.followed_checkouts().await;
         let before = child_processor_time();
         let checkouts = self
             .read_all(&followed.in_use, github_maximum_age, Refs::ReuseUnchanged)
@@ -630,7 +695,7 @@ impl Scanner {
             in_use,
             mut quiet,
             removed_paths,
-        } = self.followed_checkouts();
+        } = self.followed_checkouts().await;
 
         if !schedule.dashboard_visible {
             quiet.extend(in_use);
@@ -811,7 +876,7 @@ impl Scanner {
             Some(main) => {
                 let folders = self.folders.lock().unwrap().clone();
 
-                repository_checkouts(main, folders.resolve().archive.as_deref()).await?
+                repository_checkouts(main, folders.resolve().await.archive.as_deref()).await?
             }
         };
         let removed_paths: Vec<String> = {

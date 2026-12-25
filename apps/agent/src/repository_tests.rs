@@ -2416,7 +2416,7 @@ async fn a_worktree_linked_by_a_relative_path_is_already_known() {
         main.clone(),
         locate_checkout(&home.path("linked")).await.unwrap(),
     ];
-    let unknown = find_unknown_checkouts(&folders, &known);
+    let unknown = find_unknown_checkouts(&folders, &known).await;
 
     assert_eq!(
         unknown
@@ -2428,7 +2428,7 @@ async fn a_worktree_linked_by_a_relative_path_is_already_known() {
 
     let known = [&known[..], &[locate_checkout(&relative).await.unwrap()]].concat();
 
-    assert_eq!(find_unknown_checkouts(&folders, &known), []);
+    assert_eq!(find_unknown_checkouts(&folders, &known).await, []);
 }
 
 #[tokio::test]
@@ -2454,11 +2454,11 @@ async fn a_first_commit_shows_when_the_git_directory_is_elsewhere() {
     git(&main, &["config", "user.name", "Fixture"]).await;
     git(&main, &["config", "user.email", "fixture@example.com"]).await;
 
-    let before = find_unknown_checkouts(&folders, &[]);
+    let before = find_unknown_checkouts(&folders, &[]).await;
 
     git(&main, &["commit", "--allow-empty", "-m", "one"]).await;
 
-    let after = find_unknown_checkouts(&folders, &[]);
+    let after = find_unknown_checkouts(&folders, &[]).await;
 
     assert_eq!([before.len(), after.len()], [1, 1]);
     assert_ne!(before, after);

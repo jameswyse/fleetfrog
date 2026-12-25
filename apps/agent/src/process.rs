@@ -10,6 +10,7 @@ use tokio::process::Command;
 use tokio::sync::watch;
 
 use crate::output::{ActionOutput, redact_credentials};
+use crate::silent_drives::{NOT_ANSWERING, Silent};
 
 /// Settings every Git command runs with, so that reading a repository runs none of its hooks, its
 /// file system monitor or its signature checker. Actions add `core.askPass=` for the remotes they
@@ -32,6 +33,14 @@ const GIT_PROTOCOLS: &str = "file:git:http:https:ssh";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandFailed {
     pub message: String,
+}
+
+impl From<Silent> for CommandFailed {
+    fn from(Silent: Silent) -> Self {
+        CommandFailed {
+            message: NOT_ANSWERING.into(),
+        }
+    }
 }
 
 impl std::fmt::Display for CommandFailed {
@@ -155,7 +164,6 @@ fn tool_command(tool: &str, cwd: &str) -> Command {
     let mut command = Command::new(program);
 
     command
-        .current_dir(cwd)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ALLOW_PROTOCOL", GIT_PROTOCOLS)
@@ -164,7 +172,12 @@ fn tool_command(tool: &str, cwd: &str) -> Command {
         .kill_on_drop(true);
 
     if tool == "git" {
-        command.args(GIT_CONFIG_ARGS);
+        command
+            .current_dir("/")
+            .args(["-C", cwd])
+            .args(GIT_CONFIG_ARGS);
+    } else {
+        command.current_dir(cwd);
     }
 
     command
