@@ -59,6 +59,7 @@ const MachineRow = Schema.Struct({
   links_json: JsonColumn(MachineLinks),
   has_repositories: Schema.Boolean,
   has_sessions: Schema.Boolean,
+  t3_code_version: Schema.NullOr(Schema.String),
 });
 
 export interface MachineRecord {
@@ -81,6 +82,7 @@ export interface MachineRecord {
   readonly lastDiscoveryAt: DateTime.Utc | null;
   readonly lastStatusAt: DateTime.Utc | null;
   readonly sessionCollection: ReadonlyArray<SessionCollection>;
+  readonly t3CodeVersion: string | null;
 }
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MachineRow));
@@ -235,6 +237,10 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly folder: string | null;
     }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly recordT3CodeVersion: (report: {
+      readonly machineId: MachineId;
+      readonly version: string | null;
+    }) => Effect.Effect<boolean, StorageError>;
     readonly recordCollectionCounts: (report: {
       readonly machineId: MachineId;
       readonly counts: ReadonlyArray<CollectionCounts>;
@@ -278,6 +284,7 @@ export class MachineStore extends Context.Service<
                 tool,
                 enabled: !row.uncollected_tools.includes(tool),
               })),
+              t3CodeVersion: row.t3_code_version,
             })),
           ),
         );
@@ -509,6 +516,13 @@ export class MachineStore extends Context.Service<
             machineId,
             sql`update machines set archive_folder = ${folder} where id = ${machineId} returning id`,
           ),
+        ),
+        recordT3CodeVersion: Effect.fn("MachineStore.recordT3CodeVersion")(
+          ({ machineId, version }) =>
+            sql`update machines set t3_code_version = ${version}
+              where id = ${machineId} and t3_code_version is distinct from ${version}
+              returning id`,
+          Effect.map((changed) => changed.length > 0),
         ),
         recordCollectionCounts: Effect.fn("MachineStore.recordCollectionCounts")(
           ({ machineId, counts }) =>

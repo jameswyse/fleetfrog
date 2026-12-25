@@ -11,7 +11,7 @@ export const wrapperClosings = apps.map(({ wrapper }) => wrapper.after.source);
 export const appNotes = apps.flatMap(({ notes }) => notes.map(withoutAnchor));
 export const agentNotes = apps.flatMap(({ sentByAgent }) => sentByAgent.map(withoutAnchor));
 
-const threadKey = ({ server }: SessionApp, thread: string) => `${server}:${thread}`;
+export const threadKey = ({ server }: SessionApp, thread: string) => `${server}:${thread}`;
 
 export function readAppPrompt(prompt: string) {
   for (const app of apps) {

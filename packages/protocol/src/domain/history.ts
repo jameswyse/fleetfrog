@@ -406,6 +406,7 @@ export const SessionOutline = Schema.Struct({
     ...SessionPage.fields.session.fields,
     ...about,
     repository: Schema.NullOr(Schema.String),
+    threadLink: Schema.NullOr(Schema.String),
   }),
   moves: EventMoves,
   tokens: Schema.NullOr(Schema.Struct({ known: Count, complete: Schema.Boolean })),

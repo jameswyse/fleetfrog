@@ -39,6 +39,7 @@ mod scan_pace;
 mod scanner;
 mod service;
 mod store;
+mod t3_code;
 #[cfg(test)]
 mod test_support;
 mod time;

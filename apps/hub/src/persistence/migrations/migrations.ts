@@ -69,6 +69,7 @@ import { quickerGitStatus } from "./0069_quickerGitStatus.ts";
 import { marksBesideNames } from "./0070_marksBesideNames.ts";
 import { ignoredGithubOwners } from "./0071_ignoredGithubOwners.ts";
 import { libraryArchives } from "./0072_libraryArchives.ts";
+import { t3CodeThreads } from "./0073_t3CodeThreads.ts";
 import { exeDevConnection } from "./0074_exeDevConnection.ts";
 
 export const migrations = {
@@ -143,5 +144,6 @@ export const migrations = {
   "0070_marksBesideNames": marksBesideNames,
   "0071_ignoredGithubOwners": ignoredGithubOwners,
   "0072_libraryArchives": libraryArchives,
+  "0073_t3CodeThreads": t3CodeThreads,
   "0074_exeDevConnection": exeDevConnection,
 };
