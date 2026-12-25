@@ -123,32 +123,23 @@ async fn reports_live_usage_only_while_the_hub_asks_for_it() {
     world.stop().await;
 }
 
-fn latest_status<'a>(state: &'a support::State, path: &str) -> Option<&'a Value> {
-    let lists = state
+fn latest_checkout<'a>(state: &'a support::State, path: &str) -> Option<&'a Value> {
+    state
         .reports
         .iter()
         .rev()
-        .filter_map(|report| report.get("changed").or_else(|| report.get("checkouts")));
-
-    lists
+        .filter_map(|report| report.get("changed").or_else(|| report.get("checkouts")))
         .filter_map(Value::as_array)
         .flatten()
         .find(|checkout| checkout["path"] == path)
-        .map(|checkout| &checkout["status"]["git"])
+}
+
+fn latest_status<'a>(state: &'a support::State, path: &str) -> Option<&'a Value> {
+    latest_checkout(state, path).map(|checkout| &checkout["status"]["git"])
 }
 
 fn latest_main_path<'a>(state: &'a support::State, path: &str) -> Option<&'a str> {
-    let lists = state
-        .reports
-        .iter()
-        .rev()
-        .filter_map(|report| report.get("changed").or_else(|| report.get("checkouts")));
-
-    lists
-        .filter_map(Value::as_array)
-        .flatten()
-        .find(|checkout| checkout["path"] == path)
-        .and_then(|checkout| checkout["worktree"]["mainPath"].as_str())
+    latest_checkout(state, path)?["worktree"]["mainPath"].as_str()
 }
 
 fn names(list: &Value) -> Vec<&str> {
@@ -567,19 +558,6 @@ async fn corrects_a_report_that_was_abandoned_before_the_hub_confirmed_it() {
     world.stop().await;
 }
 
-fn reported_failure(state: &support::State, path: &str) -> Option<String> {
-    state
-        .reports
-        .iter()
-        .rev()
-        .filter_map(|report| report.get("changed").or_else(|| report.get("checkouts")))
-        .filter_map(Value::as_array)
-        .flatten()
-        .find(|checkout| checkout["path"] == path)
-        .and_then(|checkout| checkout["status"]["message"].as_str())
-        .map(String::from)
-}
-
 #[tokio::test]
 async fn says_when_a_repository_is_damaged() {
     let mut world = World::new().await;
@@ -601,6 +579,10 @@ async fn says_when_a_repository_is_damaged() {
         }
     }
 
+    world.git(
+        "Projects/no-objects",
+        &["worktree", "add", "-q", "../no-objects-linked"],
+    );
     std::fs::remove_dir_all(world.path("Projects/no-objects/.git/objects")).unwrap();
     std::fs::create_dir_all(world.path("Projects/not-a-repository/.git")).unwrap();
     world.start();
@@ -609,14 +591,18 @@ async fn says_when_a_repository_is_damaged() {
         .await;
 
     let failure = |name: &str| {
-        reported_failure(
-            &world.state(),
-            &world.text_path(&format!("Projects/{name}")),
-        )
+        let path = world.text_path(&format!("Projects/{name}"));
+
+        latest_checkout(&world.state(), &path)
+            .and_then(|checkout| checkout["status"]["message"].as_str().map(String::from))
     };
 
-    for (name, part) in [("emptied-head", "HEAD"), ("no-objects", "objects")] {
-        let part = world.text_path(&format!("Projects/{name}/.git/{part}"));
+    for (name, part) in [
+        ("emptied-head", "emptied-head/.git/HEAD"),
+        ("no-objects", "no-objects/.git/objects"),
+        ("no-objects-linked", "no-objects/.git/objects"),
+    ] {
+        let part = world.text_path(&format!("Projects/{part}"));
 
         assert_eq!(
             failure(name),
@@ -628,14 +614,14 @@ async fn says_when_a_repository_is_damaged() {
 
     assert_eq!(
         failure("emptied-branch").as_deref(),
-        Some("The repository is damaged. Git can't read the branch it's on.")
+        Some("The repository is damaged. Its current branch can't be read.")
     );
     assert_eq!(
         world.state().reports[0]["checkouts"]
             .as_array()
             .unwrap()
             .len(),
-        3
+        4
     );
 
     world.stop().await;

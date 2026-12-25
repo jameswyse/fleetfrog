@@ -240,7 +240,7 @@ async fn locate(candidate: String) -> Result<Option<CheckoutLocation>, Silent> {
         Some(location) => Ok(Some(location)),
         None => {
             ask_checkout(&candidate).await?;
-            Ok(git::locate_damaged_repository(&candidate).await)
+            Ok(git::locate_damaged_checkout(&candidate).await)
         }
     }
 }

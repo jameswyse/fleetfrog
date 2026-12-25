@@ -10,11 +10,10 @@ use crate::time::Utc;
 pub const LIST_LIMIT: usize = 200;
 
 pub struct ParsedStatus {
-    /// None when HEAD is detached.
+    /// None when HEAD is detached or its branch can't be read.
     pub head: Option<Head>,
     /// The checked-out commit, absent on an unborn branch.
     pub commit: Option<String>,
-    pub branch_is_unreadable: bool,
     pub changed: Capped<ChangedFile>,
     pub untracked: Capped<String>,
     pub stash_count: Count,
@@ -59,7 +58,10 @@ pub fn parse_status(output: &str) -> ParsedStatus {
 
             match key {
                 "branch.oid" => commit = (value != "(initial)").then_some(value),
-                "branch.head" => branch = (value != "(detached)").then_some(value),
+                "branch.head" => {
+                    branch =
+                        (!["(detached)", "(unknown)"].contains(&value.as_str())).then_some(value);
+                }
                 "branch.upstream" => upstream = Some(value),
                 "branch.ab" => {
                     let count = |part: Option<&&str>| {
@@ -119,7 +121,6 @@ pub fn parse_status(output: &str) -> ParsedStatus {
         index += 1;
     }
 
-    let branch_is_unreadable = commit.is_none() && branch.as_deref() == Some("(unknown)");
     let head = branch.map(|name| {
         if commit.is_none() {
             return Head::Unborn { name };
@@ -140,7 +141,6 @@ pub fn parse_status(output: &str) -> ParsedStatus {
     ParsedStatus {
         head,
         commit,
-        branch_is_unreadable,
         changed: Capped {
             items: changed,
             total: changed_total,

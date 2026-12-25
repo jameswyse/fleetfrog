@@ -5,7 +5,7 @@ pub mod parse;
 pub mod remote;
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -65,6 +65,13 @@ async fn identify(directory: &str, origin: Option<&str>) -> Option<RepositoryIde
     })
 }
 
+fn main_path_of(common_directory: &str) -> String {
+    common_directory
+        .strip_suffix("/.git")
+        .unwrap_or(common_directory)
+        .to_owned()
+}
+
 /// Identifies the working tree at `directory`. Returns None for bare repositories and for
 /// repositories with neither an `origin` remote nor any commits, which have no identity to share.
 pub async fn locate_checkout(directory: &str) -> Option<CheckoutLocation> {
@@ -88,10 +95,7 @@ pub async fn locate_checkout(directory: &str) -> Option<CheckoutLocation> {
     let main_path = if main {
         toplevel.clone()
     } else {
-        common_directory
-            .strip_suffix("/.git")
-            .unwrap_or(&common_directory)
-            .to_owned()
+        main_path_of(&common_directory)
     };
     let worktree = if main {
         Worktree::Main
@@ -130,61 +134,84 @@ fn is_commit_or_branch(head: &str) -> bool {
         || matches!(head.len(), 40 | 64) && head.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn unreadable_in_git_directory(git_directory: &Path) -> Option<&'static str> {
-    let has_head = std::fs::read_to_string(git_directory.join("HEAD"))
-        .is_ok_and(|head| is_commit_or_branch(&head));
+fn unreadable_part(git_directory: &Path, common_directory: &Path) -> Option<PathBuf> {
+    let head = git_directory.join("HEAD");
+    let has_head =
+        std::fs::read_to_string(&head).is_ok_and(|content| is_commit_or_branch(&content));
 
     if !has_head {
-        return Some("HEAD");
+        return Some(head);
     }
 
     ["objects", "refs"]
+        .map(|folder| common_directory.join(folder))
         .into_iter()
-        .find(|folder| !git_directory.join(folder).is_dir())
+        .find(|folder| !folder.is_dir())
 }
 
-/// Identifies a repository that Git no longer recognises, from the `origin` in its config file.
-pub async fn locate_damaged_repository(directory: &str) -> Option<CheckoutLocation> {
-    let git_directory = paths::join(directory, ".git");
-    let config = paths::join(&git_directory, "config");
-    let is_damaged = {
-        let git_directory = git_directory.clone();
+struct GitDirectories {
+    own: String,
+    common: String,
+}
 
-        silent_drives::ask(directory, move || {
-            Path::new(&git_directory).is_dir()
-                && unreadable_in_git_directory(Path::new(&git_directory)).is_some()
-        })
-        .await
-        .ok()?
+fn find_damaged_git_directories(directory: &str) -> Option<GitDirectories> {
+    let own = match git_file_target(directory) {
+        Some(target) => target.canonicalize().ok()?,
+        None => Path::new(directory).join(".git"),
+    };
+    let common = match std::fs::read_to_string(own.join("commondir")) {
+        Ok(target) => own.join(target.trim_end()).canonicalize().ok()?,
+        Err(_) => own.clone(),
     };
 
-    if !is_damaged {
-        return None;
-    }
+    unreadable_part(&own, &common)?;
 
+    Some(GitDirectories {
+        own: own.to_str()?.to_string(),
+        common: common.to_str()?.to_string(),
+    })
+}
+
+pub async fn locate_damaged_checkout(directory: &str) -> Option<CheckoutLocation> {
+    let checkout = directory.to_string();
+    let GitDirectories { own, common } =
+        silent_drives::ask(directory, move || find_damaged_git_directories(&checkout))
+            .await
+            .ok()??;
+    let config = paths::join(&common, "config");
     let origin = run_git(
         "/",
         &["config", "--file", &config, "--get", "remote.origin.url"],
     )
     .await
     .ok()?;
+    let main_path = if own == common {
+        directory.to_string()
+    } else {
+        main_path_of(&common)
+    };
 
     Some(CheckoutLocation {
         path: directory.to_string(),
         identity: remote::remote_identity(&origin)?,
         origin_url: remote::cloneable_url(&origin),
-        worktree: Worktree::Main,
-        directory_name: paths::basename(directory),
+        directory_name: paths::basename(&main_path),
+        worktree: if own == common {
+            Worktree::Main
+        } else {
+            Worktree::Linked { main_path }
+        },
         placement: Placement::Repositories,
-        git_directory: git_directory.clone(),
-        common_directory: git_directory,
+        git_directory: own,
+        common_directory: common,
     })
 }
 
 async fn explain_failure(location: &CheckoutLocation, error: CommandFailed) -> CommandFailed {
+    let git_directory = location.git_directory.clone();
     let common_directory = location.common_directory.clone();
     let unreadable = silent_drives::ask(&location.common_directory, move || {
-        unreadable_in_git_directory(Path::new(&common_directory))
+        unreadable_part(Path::new(&git_directory), Path::new(&common_directory))
     })
     .await;
 
@@ -192,7 +219,7 @@ async fn explain_failure(location: &CheckoutLocation, error: CommandFailed) -> C
         Ok(Some(part)) => CommandFailed {
             message: format!(
                 "The repository is damaged. {} is missing or can't be read.",
-                paths::join(&location.common_directory, part)
+                part.display()
             ),
         },
         _ => error,
@@ -649,13 +676,6 @@ async fn read_status_from_git(
         repository.get_or_try_init(|| read_repository_refs(location)),
     )?;
     let status = parse::parse_status(&status_output);
-
-    if status.branch_is_unreadable {
-        return Err(CommandFailed {
-            message: "The repository is damaged. Git can't read the branch it's on.".into(),
-        });
-    }
-
     let worktrees = if location.worktree == Worktree::Main && !files.never_linked {
         let records = shared
             .worktrees
@@ -676,9 +696,11 @@ async fn read_status_from_git(
         (None, Some(sha)) => Head::Detached {
             unpushed_commits: count_commits_only_in(&location.path, sha, &[]).await?,
         },
-        (None, None) => Head::Detached {
-            unpushed_commits: 0,
-        },
+        (None, None) => {
+            return Err(CommandFailed {
+                message: "The repository is damaged. Its current branch can't be read.".into(),
+            });
+        }
     };
     let last_commit = match &status.commit {
         None => None,
