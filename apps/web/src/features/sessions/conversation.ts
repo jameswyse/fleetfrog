@@ -1,5 +1,5 @@
 import { Html } from "effect/ui/html";
-import { ChevronRight } from "lucide";
+import { ChevronRight, Split } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
@@ -70,22 +70,67 @@ function messageText<M>(h: Html.H<M>, message: Message, event: EventProps) {
       });
 }
 
-function copyButton<M>(
+type RecordFrom<M> = (ordinal: number) => M;
+
+export const recordDecision = Html.ref("Record decision", "button");
+
+function recordButton<M>(
   h: Html.H<M>,
-  { message, label, event }: { message: Message; label: string; event: EventProps },
+  options: { readonly ordinal: number; readonly label: string; readonly onPress: M },
 ) {
+  const { ordinal, label, onPress } = options;
+
+  return h.button
+    .key(`record-${ordinal}`)
+    .ref(recordDecision.at(ordinal))
+    .attrs({ type: "button", "aria-label": label, title: label })
+    .on("click", () => onPress)
+    .class(
+      "relative grid size-7 place-items-center rounded-md text-ink-muted after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-fill-hover hover:text-ink",
+    )
+    .children(Icon(h, Split, "size-3.5"));
+}
+
+function messageActions<M>(
+  h: Html.H<M>,
+  options: {
+    readonly message: Message;
+    readonly noun: "prompt" | "reply" | "note";
+    readonly event: EventProps;
+    readonly record: RecordFrom<M> | null;
+  },
+) {
+  const { message, noun, event, record } = options;
   const { ordinal, text, length } = message;
   const { owner, session } = event;
 
-  return CopyMessage(h, {
-    key: String(ordinal),
-    props: { label, owner, session, ordinal, text, length },
-  });
+  return [
+    record !== null &&
+      recordButton(h, {
+        ordinal,
+        label: `Record a decision from this ${noun}`,
+        onPress: record(ordinal),
+      }),
+    CopyMessage(h, {
+      key: String(ordinal),
+      props: { label: `Copy ${noun}`, owner, session, ordinal, text, length },
+    }),
+  ];
 }
 
 function messageHeading<M>(
   h: Html.H<M>,
-  { message, name, event }: { message: Message; name: View.Children<M, never>; event: EventProps },
+  {
+    message,
+    name,
+    event,
+    record,
+  }: {
+    readonly message: Message;
+    readonly name: View.Children<M, never>;
+    readonly event: EventProps;
+    readonly record: RecordFrom<M> | null;
+  },
 ) {
   const { at, kind } = message;
 
@@ -99,9 +144,9 @@ function messageHeading<M>(
       name,
       h.span.class("whitespace-nowrap tabular-nums").children(timeOf(h, at)),
       h.span
-        .class("-me-1.5 ms-auto")
+        .class("-me-1.5 ms-auto inline-flex gap-1")
         .children(
-          copyButton(h, { message, label: kind === "user" ? "Copy prompt" : "Copy reply", event }),
+          messageActions(h, { message, noun: kind === "user" ? "prompt" : "reply", event, record }),
         ),
     );
 }
@@ -125,9 +170,10 @@ export function conversationTurn<M>(
     readonly starter: typeof SessionId.Type | null;
     readonly sent: ListedPrompt | undefined;
     readonly within: SessionOrigin;
+    readonly record: RecordFrom<M> | null;
   },
 ) {
-  const { tool, starter, sent, within } = options;
+  const { tool, starter, sent, within, record } = options;
   const agent = agentNames[tool];
   const from = sent?.sender?.kind === "agent" ? sent.sender.session : null;
   const sender = from?.session === starter ? null : from;
@@ -161,6 +207,7 @@ export function conversationTurn<M>(
                   .children(sessionTitle(sender)),
             ],
             event,
+            record,
           }),
           h.div
             .key("text")
@@ -216,15 +263,16 @@ export function conversationTurn<M>(
                   message,
                   name: [h.h3.key("name").class(speaker).children(agent)],
                   event,
+                  record,
                 })
               : [
                   h.h3.key("heading").class("sr-only").children(agent),
                   h.div
                     .key("copy")
                     .class(
-                      "float-end -my-0.5 ms-2 -me-1.5 not-any-pointer-coarse:opacity-0 not-any-pointer-coarse:group-hover/note:opacity-100 not-any-pointer-coarse:focus-within:opacity-100",
+                      "float-end -my-0.5 inline-flex gap-1 ms-2 -me-1.5 not-any-pointer-coarse:opacity-0 not-any-pointer-coarse:group-hover/note:opacity-100 not-any-pointer-coarse:focus-within:opacity-100",
                     )
-                    .children(copyButton(h, { message, label: "Copy note", event })),
+                    .children(messageActions(h, { message, noun: "note", event, record })),
                 ],
             h.div.key("text").children(messageText(h, message, event)),
           );

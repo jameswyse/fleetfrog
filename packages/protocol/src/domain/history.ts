@@ -156,6 +156,9 @@ export const SessionSource = Schema.Struct({
 });
 export type SessionSource = typeof SessionSource.Type;
 
+export const MessagePlace = Schema.Struct({ session: SessionId, ordinal, numbering: ordinal });
+export type MessagePlace = typeof MessagePlace.Type;
+
 const saved = {
   title: Schema.String,
   at: Schema.String,

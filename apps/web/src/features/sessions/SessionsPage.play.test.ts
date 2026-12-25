@@ -1592,3 +1592,58 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a decision added from a reply names that reply and no other text, and returns to its button",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(reader());
+      const record = button("Record a decision from this reply");
+      yield* play.click(record);
+      yield* play.expect(HtmlLocator.role("dialog")).toHaveText(/will link to this message/u);
+      const title = HtmlLocator.role("textbox", { name: "Title" });
+      yield* play.expect(title).toHaveValue("");
+      const explanation = HtmlLocator.role("textbox", { name: "Explanation (optional)" });
+      yield* play.expect(explanation).toHaveValue("");
+      yield* play.type(title, "Use the diaphragm pump");
+      yield* play.click(button("Add decision"));
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
+      yield* play.expect(record).toBeFocused();
+
+      assert.match(
+        hub.requests.findLast(({ tag }) => tag === "Record"),
+        {
+          payload: {
+            projectId: orchard,
+            title: "Use the diaphragm pump",
+            message: { session: pumpSession, ordinal: 3, numbering: 0 },
+          },
+        },
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a decision being written keeps its text and its message while the session grows",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, told } = yield* openPage(reader(500));
+      yield* play.expect(Locator.text("Ordered.")).toExist();
+      yield* play.click(button("Record a decision from this reply"));
+      const title = HtmlLocator.role("textbox", { name: "Title" });
+      yield* play.type(title, "Order twice as many");
+      yield* hub.addEvent;
+      yield* told("sessions");
+      yield* play.expect(Locator.text("Later reply 1.")).toExist();
+      yield* play.expect(title).toHaveValue("Order twice as many");
+
+      yield* play.click(button("Add decision"));
+      yield* TestHost.settle;
+      const added = hub.requests.findLast(({ tag }) => tag === "Record");
+      assert.match(added, { payload: { message: { ordinal: 503 } } });
+      yield* play.expect(button("Record a decision from this note")).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

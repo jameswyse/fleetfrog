@@ -23,15 +23,23 @@ import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
   maxSearchLength,
+  MessagePlace,
   minSearchLength,
   mostSessionMatches,
+  ProjectId,
   SessionCost,
 } from "@fleetfrog/protocol/domain/history";
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
+import { RecordForm } from "../projects/RecordForm.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
-import { conversationEvent, conversationEvents, conversationTurn } from "./conversation.ts";
+import {
+  conversationEvent,
+  conversationEvents,
+  conversationTurn,
+  recordDecision,
+} from "./conversation.ts";
 import { movedPlace, numbered } from "./eventPlace.ts";
 import { providersOn } from "./otherProviders.ts";
 import { listPrompts, openingText, ownPrompts } from "./outline/promptDays.ts";
@@ -102,6 +110,9 @@ const KnownOutline = Schema.Struct({
   cost: Schema.NullOr(SessionCost),
 });
 
+const DecisionSource = Schema.Struct({ project: ProjectId, message: MessagePlace });
+const recorded = notice("record-decision");
+
 const Message = UiSchema.TaggedEnum({
   Outlined: KnownOutline.fields,
   ReadOn: {},
@@ -112,6 +123,9 @@ const Message = UiSchema.TaggedEnum({
   ClearedSearch: {},
   ChangedPlace: { from: SessionView },
   RequestedMore: {},
+  StartedRecording: DecisionSource.fields,
+  StoppedRecording: {},
+  Recorded: { announcement: Schema.String },
   Retried: {},
   Moved: {},
   Outdated: {},
@@ -132,6 +146,11 @@ function show(ordinal: number, { keepFocus }: { readonly keepFocus: boolean }) {
     ? [scroll]
     : [scroll, HtmlCommand.focus(event, () => Component.noop, { preventScroll: true })];
 }
+
+const returnToMessage = (recording: typeof DecisionSource.Type | null) =>
+  recording === null
+    ? []
+    : [HtmlCommand.focus(recordDecision.at(recording.message.ordinal), () => Component.noop)];
 
 const searchRef = Html.ref("Search this session", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop, { preventScroll: true });
@@ -400,6 +419,7 @@ export const SessionReader = Html.component({
     refused: Schema.Boolean,
     opened: Schema.Boolean,
     text: SearchText,
+    recording: Schema.NullOr(DecisionSource),
   }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
@@ -467,6 +487,7 @@ export const SessionReader = Html.component({
       refused: false,
       opened: viewOf(props.route) !== "conversation",
       text: props.text,
+      recording: null,
     }),
     onPropsChange: ({ route }, previous) =>
       route.search.at === previous.route.search.at &&
@@ -625,6 +646,14 @@ export const SessionReader = Html.component({
       ClearedSearch: ($) =>
         $.evolve({ text: noText }).run(focusSearch, ...leavePlace($.props.route, noText)),
       RequestedMore: ($) => $.loadMore("conversation"),
+      StartedRecording: ($, { project, message }) =>
+        $.evolve({ recording: { project, message } }).send(ToastProvider, recorded.cleared),
+      StoppedRecording: ($) =>
+        $.evolve({ recording: null }).run(...returnToMessage($.model.recording)),
+      Recorded: ($, { announcement }) =>
+        $.evolve({ recording: null })
+          .run(...returnToMessage($.model.recording))
+          .send(ToastProvider, recorded.confirmed(announcement)),
       Retried: ($) => $.run(refreshReader.make({})),
       Moved: ($) =>
         $.send(ToastProvider, sessionMove.confirmed("Session moved with its token counts")).run(
@@ -647,7 +676,7 @@ export const SessionReader = Html.component({
 
       return outline === null ? [] : [Head.title(sessionTitle(outline.session) + " · FleetFrog")];
     },
-    view: (h, { start, refused, opened, text }) => {
+    view: (h, { start, refused, opened, text, recording }) => {
       const { owner, purges, route, overview } = h.props;
       const { sessions, projects, preferences, day } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
@@ -898,6 +927,9 @@ export const SessionReader = Html.component({
           : `Matched to ${projectOf(places, matchedProject).name}`,
       ].filter((fact) => fact !== null);
 
+      const linkedProject =
+        session.project !== null && places.projects.has(session.project) ? session.project : null;
+
       return ListPanelLayout(h, {
         heading: null,
         list: PromptsSidebar(h, {
@@ -965,11 +997,11 @@ export const SessionReader = Html.component({
                         "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted tabular-nums",
                       )
                       .children(
-                        session.project !== null && places.projects.has(session.project)
+                        linkedProject !== null
                           ? h.a
                               .attr(
                                 "href",
-                                AppRoute.Project.href({ params: { projectId: session.project } }),
+                                AppRoute.Project.href({ params: { projectId: linkedProject } }),
                               )
                               .class(
                                 "-my-1 min-w-0 py-1 font-medium text-accent-text underline underline-offset-2 hover:decoration-2",
@@ -1131,11 +1163,39 @@ export const SessionReader = Html.component({
                             starter: session.startedBy?.session ?? null,
                             sent: promptAt.get(turn.start),
                             within,
+                            record:
+                              linkedProject === null
+                                ? null
+                                : (ordinal) =>
+                                    Message.StartedRecording({
+                                      project: linkedProject,
+                                      message: {
+                                        session: id,
+                                        ordinal,
+                                        numbering: session.numbering ?? 0,
+                                      },
+                                    }),
                           }),
                         ),
                       ),
                     showMoreEvents(h, loaded.more),
                   ),
+          recording !== null &&
+            RecordForm(h, {
+              key: "record",
+              props: {
+                owner,
+                projectId: recording.project,
+                message: recording.message,
+                editing: null,
+                latest: null,
+              },
+              onEmit: {
+                Closed: () => Message.StoppedRecording(),
+                Confirmed: () => Message.StoppedRecording(),
+                Saved: Message.Recorded,
+              },
+            }),
         ],
       });
     },
