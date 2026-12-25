@@ -51,10 +51,10 @@ export function sessionDaySection<M>(
           .class(
             overviewCell +
               sessionNameWidth +
-              "col-span-6 flex min-h-9 items-center gap-2.5 @max-[10rem]:flex-wrap",
+              "col-span-6 flex min-h-9 flex-wrap items-center gap-2.5",
           )
           .children(
-            Icon(h, CalendarDays, "size-4.5 text-ink-muted @max-[10rem]:hidden"),
+            Icon(h, CalendarDays, "size-4.5 text-ink-muted @max-[13rem]:hidden"),
             headingRef === undefined ? title : title.ref(headingRef).attr("tabindex", "-1"),
             onShowLatest !== undefined &&
               Button(h, { size: "compact", onPress: onShowLatest }).children("Show latest"),

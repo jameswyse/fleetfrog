@@ -182,7 +182,10 @@ export const ProjectsOverview = Html.component({
 
       if (snapshot.projects.length === 0) {
         return h.div
-          .class("flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-sm")
+          .class(
+            "flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-sm",
+            clearsAppHeader,
+          )
           .children(
             firstProject(h, {
               blocked,
