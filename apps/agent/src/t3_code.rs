@@ -87,13 +87,16 @@ async fn read_output(mut pipe: impl AsyncRead + Unpin) -> io::Result<Vec<u8>> {
     let mut output = Vec::new();
 
     (&mut pipe)
-        .take(OUTPUT_LIMIT)
+        .take(OUTPUT_LIMIT + 1)
         .read_to_end(&mut output)
         .await?;
+    tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
 
-    let excess = tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
+    Ok(output)
+}
 
-    if excess > 0 {
+fn within_limit(output: Output) -> io::Result<Output> {
+    if output.stdout.len().max(output.stderr.len()) as u64 > OUTPUT_LIMIT {
         return Err(io::ErrorKind::FileTooLarge.into());
     }
 
@@ -123,7 +126,7 @@ async fn run(
 
     let stopped = tokio::select! {
         biased;
-        finished = &mut finishing => return finished,
+        finished = &mut finishing => return finished.and_then(within_limit),
         () = stop.cancelled() => io::ErrorKind::Interrupted,
         () = tokio::time::sleep(patience.answer) => io::ErrorKind::TimedOut,
     };

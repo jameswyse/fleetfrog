@@ -238,7 +238,6 @@ async fn read_tool_errors(mut pipe: ChildStderr) -> std::io::Result<Vec<u8>> {
 }
 
 pub fn signal_group(leader: u32, signal: i32) {
-    // SAFETY: signals only the process group that a program started by this agent leads.
     unsafe {
         libc::kill(-(leader as i32), signal);
     }
