@@ -1,4 +1,5 @@
-const openDialog = '[role="dialog"]:not([inert]), [role="alertdialog"]:not([inert])';
+const openDialog =
+  '[role="dialog"]:not([inert], [data-toast-root]), [role="alertdialog"]:not([inert])';
 
 const textField =
   "textarea, input:not(nav input[type=search], [type=checkbox], [type=radio], [type=range], [type=hidden])";
