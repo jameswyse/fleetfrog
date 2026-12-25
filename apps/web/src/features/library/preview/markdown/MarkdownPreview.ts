@@ -3,110 +3,101 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { ShownFile } from "@fleetfrog/protocol/library/shownItem";
+import { loadedValue, withPrevious } from "#/rpc/keepLoaded.ts";
+import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 
-import { documentAnchor, DocumentHeading } from "../../../markdown/documentHeadings.ts";
-import { drawMarkdown } from "../../../markdown/drawMarkdown.ts";
-import { followLinks } from "../../../markdown/followLinks.ts";
-import { readMarkdown } from "../../../markdown/readMarkdown.ts";
-import { countingHighlighter } from "../../../sessions/highlighted.ts";
+import { DocumentHeading } from "../../../markdown/documentHeadings.ts";
 import { cutNotice } from "../cutNotice.ts";
 import { measureHeight } from "../measureHeight.ts";
+import { PreviewFile } from "../previewFile.ts";
 import { previewEmpty, previewFailure, previewLoading } from "../previewNotice.ts";
 import { PreviewPlace } from "../previewPlace.ts";
-import { documentViews } from "./documentViews.ts";
-import { ReadDocument } from "./ReadDocument.ts";
+import { MarkdownDocument } from "./MarkdownDocument.ts";
+import { ReadDocument, SavedDocument } from "./ReadDocument.ts";
 
 const Message = UiSchema.TaggedEnum({
-  Read: { headings: Schema.Array(DocumentHeading) },
+  Read: { saved: SavedDocument },
+  Changed: { marked: Schema.Boolean },
   Failed: {},
   Retried: {},
   OpenedFile: { path: Schema.String },
   Measured: { height: Schema.Finite },
 });
-type Message = typeof Message.Type;
+
+const Events = UiSchema.TaggedEnum({
+  Read: { headings: Schema.Array(DocumentHeading) },
+  Changed: { marked: Schema.Boolean },
+  Failed: {},
+  Retried: {},
+  OpenedFile: { path: Schema.String },
+  Measured: { height: Schema.Finite },
+});
 
 export const MarkdownPreview = Html.component({
   name: "MarkdownPreview",
   props: Schema.Struct({
-    folder: Schema.String,
-    path: Schema.String,
-    size: Schema.Int,
-    files: Schema.Array(ShownFile),
+    file: PreviewFile,
+    files: Schema.Array(PreviewFile),
     place: PreviewPlace,
   }),
-  model: Schema.Null,
+  model: Schema.Struct({ last: Schema.NullOr(SavedDocument) }),
   message: Message,
-  events: Message,
+  events: Events,
   queries: {
     saved: {
       query: ReadDocument,
-      args: ({ props: { folder, path, size, files } }) => ({ folder, path, size, files }),
+      args: ({ props: { file, files } }) => ({ file, files }),
       onChange: (saved) =>
         AsyncResult.isFailure(saved)
           ? Message.Failed()
-          : AsyncResult.isSuccess(saved)
-            ? Message.Read({ headings: saved.value.headings })
+          : AsyncResult.isSuccess(saved) && !saved.waiting
+            ? Message.Read({ saved: saved.value })
             : undefined,
     },
   },
 })
   .make({
-    init: () => null,
+    init: () => ({ last: null }),
     update: {
-      Read: ($, read) => $.emit(read),
+      Read: ($, { saved }) =>
+        $.evolve({ last: saved }).emit(Events.Read({ headings: saved.headings })),
+      Changed: ($, changed) => $.emit(changed),
       Failed: ($, failed) => $.emit(failed),
       Retried: ($, retried) => $.emit(retried),
       OpenedFile: ($, opened) => $.emit(opened),
       Measured: ($, measured) => $.emit(measured),
     },
-    view: (h) => {
-      const { folder, path, size, files, place } = h.props;
-      const { saved } = h.queries;
+    view: (h, { last }) => {
+      const { file, place } = h.props;
+      const saved = withPrevious(h.queries.saved, last);
+      const shown = loadedValue(saved);
 
-      if (AsyncResult.isFailure(saved)) {
-        return previewFailure(h, { retrying: saved.waiting, retry: Message.Retried() });
+      if (shown === null) {
+        return AsyncResult.isFailure(saved)
+          ? previewFailure(h, { retrying: saved.waiting, retry: Message.Retried() })
+          : previewLoading(h);
       }
-
-      if (!AsyncResult.isSuccess(saved)) {
-        return previewLoading(h);
-      }
-
-      const { text, emoji } = saved.value;
-
-      if (text === "") {
-        return previewEmpty(h);
-      }
-
-      const highlighter = countingHighlighter("");
-
-      const views = documentViews<Message>(highlighter, saved.value, {
-        folder,
-        files,
-        path,
-        linksHeadings: place === "dashboard",
-        drawsDiagrams: place === "dashboard",
-        openFile: (opened) => Message.OpenedFile({ path: opened }),
-      });
 
       return h.div.class("min-h-full bg-surface").children(
-        h.div
-          .attr("data-printed-document", "")
-          .onMount(measureHeight().pipe(Mount.map((height) => Message.Measured({ height }))))
-          .class(
-            "mx-auto max-w-3xl space-y-4 px-5 py-6 max-xs:px-3 text-[0.9375rem] leading-relaxed sm:px-8",
-          )
-          .children(
-            drawMarkdown(h, readMarkdown(text, emoji), {
-              highlighter,
-              anchor: documentAnchor,
-              views,
-            })
-              .attr("dir", "auto")
-              .class("space-y-3 wrap-break-word")
-              .onMount(followLinks({ changesAddress: place === "dashboard" })),
-            cutNotice(h, size, place),
-          ),
+        RefreshNotice(h, { subject: "this file", results: [saved], onRetry: Message.Retried() }),
+        shown.text === ""
+          ? previewEmpty(h)
+          : h.div
+              .attr("data-printed-document", "")
+              .onMount(measureHeight().pipe(Mount.map((height) => Message.Measured({ height }))))
+              .class(
+                "mx-auto max-w-3xl space-y-4 px-5 py-6 max-xs:px-3 text-[0.9375rem] leading-relaxed sm:px-8",
+              )
+              .children(
+                MarkdownDocument(h, {
+                  props: { saved: shown, path: file.path, place },
+                  onEmit: {
+                    Changed: ({ marked }) => Message.Changed({ marked }),
+                    OpenedFile: ({ path }) => Message.OpenedFile({ path }),
+                  },
+                }),
+                cutNotice(h, file.size, place),
+              ),
       );
     },
   })

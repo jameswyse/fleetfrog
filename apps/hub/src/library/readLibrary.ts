@@ -22,7 +22,7 @@ import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { recordsAbout } from "../projects/projectRecords.ts";
 import { describeArchived, describeArchiver, isArchived } from "./archivedItems.ts";
-import { libraryReader, openItems } from "./libraryAccess.ts";
+import { clientLabel, libraryReader, openItems } from "./libraryAccess.ts";
 import { FoundFile, matchingLine } from "./matchingLine.ts";
 
 import type { Statement } from "effect/sql";
@@ -431,6 +431,7 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
   const saved = yield* sql`select v.number as version,v.lead,v.save_id as save,t.size,
       v.trashed_at is not null as trashed,
       json_build_object(${describeVersion(sql, yield* versionSource())},
+        'savedByLabel',${clientLabel(sql, yield* CurrentCaller, sql`v.saved_by`)},
         'results',(select coalesce(json_agg(r order by r.sequence desc),'[]')
           from (${recordsAbout(sql, "result", reader.projects, sql`s.save_id=v.save_id`)}) r)) as details
     from library_versions v join library_items i on i.id=v.item_id ${versionTotals(sql)}

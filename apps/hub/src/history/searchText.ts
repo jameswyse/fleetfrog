@@ -9,7 +9,7 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 
 export const snippetMargin = 80;
 const longestStatement = "10s";
-const hasTrigram = /[\p{L}\p{N}]{3}|[^\p{L}\p{N}][\p{L}\p{N}]|[\p{L}\p{N}]{2}[^\p{L}\p{N}]/u;
+export const hasTrigram = /[\p{L}\p{N}]{3}|[^\p{L}\p{N}][\p{L}\p{N}]|[\p{L}\p{N}]{2}[^\p{L}\p{N}]/u;
 
 export const phrasePattern = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 
