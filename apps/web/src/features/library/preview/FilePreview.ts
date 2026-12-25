@@ -289,6 +289,10 @@ export const FilePreview = Html.component({
       const ticks = canEdit ? loadedValue(h.queries.ticks) : null;
       const ticksSaved = ticks?.status === "saved";
 
+      const awaitsTicks =
+        ticks !== null &&
+        (ticks.status === "saving" || ticks.saved.some((saved) => saved.version > h.props.version));
+
       const hasDraft =
         placeWhere(isText, shownProps) !== undefined && loadedValue(h.queries.draft) === true;
 
@@ -336,6 +340,8 @@ export const FilePreview = Html.component({
                 Button(h, {
                   size: "compact",
                   tone: "quiet",
+                  disabled: awaitsTicks,
+                  focusableWhenDisabled: true,
                   onPress: Message.Edited({ path: file.path }),
                 }).children(Icon(h, Pencil), hasDraft ? "Continue editing" : "Edit"),
               hasOutline &&

@@ -149,11 +149,13 @@ const makeSaveText = Effect.gen(function* () {
       <E = never>(
         place: TextPlace,
         change: (latest: LatestText) => Effect.Effect<string | null, E>,
+        whenSaved: Effect.Effect<void> = Effect.void,
       ) =>
         runWrite(
           scope,
           saveOnce(place, change).pipe(
             Effect.retry({ times: 5, while: Predicate.isTagged("LibraryVersionOutOfDate") }),
+            Effect.tap(whenSaved),
           ),
         ),
     ),

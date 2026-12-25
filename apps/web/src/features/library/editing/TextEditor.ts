@@ -127,15 +127,15 @@ export const TextEditor = Html.component({
     update: {
       Answered: ($, { opening }) =>
         Opening.match(opening, {
-          Opened: ({ base, text }) =>
-            $.evolve({ base, text, problem: null, opening: false }).run(
+          Opened: ({ base, text, kept }) =>
+            $.evolve({ base, text, keeps: kept, problem: null, opening: false }).run(
               HtmlCommand.focus(writing, () => Component.noop),
             ),
           Closed: () => $.emit(Events.Closed()),
           Unopened: ({ message }) => $.evolve({ problem: message, opening: false }),
         }),
       RequestedLatest: ($) =>
-        $.evolve({ problem: null, opening: true }).run(
+        $.evolve({ files: $.props.files, problem: null, opening: true }).run(
           open($.props, $.model.base?.draftKey ?? null),
         ),
       Typed: ($, { text }) => $.evolve({ text, problem: null }),
@@ -152,9 +152,8 @@ export const TextEditor = Html.component({
                 SaveTyped.make({
                   place,
                   text,
-                  form: base.form,
+                  base,
                   known: latest.sha256,
-                  draftKey: base.draftKey,
                 }),
                 (outcome) => Message.Finished({ outcome }),
               ),
@@ -176,7 +175,9 @@ export const TextEditor = Html.component({
         }
 
         if (asking === "editing") {
-          return $.evolve({ asking: null, opening: true }).run(open($.props, base.draftKey));
+          return $.evolve({ files: $.props.files, asking: null, opening: true }).run(
+            open($.props, base.draftKey),
+          );
         }
 
         const leaving = $.evolve({ asking: null, keeps: true }).run(

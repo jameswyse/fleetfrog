@@ -15,7 +15,7 @@ export const Base = Schema.Struct({
 });
 
 export const Opening = UiSchema.TaggedEnum({
-  Opened: { base: Base, text: Schema.String },
+  Opened: { base: Base, text: Schema.String, kept: Schema.Boolean },
   Closed: {},
   Unopened: { message: Schema.String },
 });
@@ -58,7 +58,7 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
               const { key, text, form, sha256: startedFrom } = found;
 
               dropDraft(key);
-              keepDraft(draftKey, { text, form, sha256: startedFrom });
+              const kept = keepDraft(draftKey, { text, form, sha256: startedFrom });
 
               return Opening.Opened({
                 base: {
@@ -68,6 +68,7 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
                   draftKey,
                 },
                 text,
+                kept,
               });
             }
 
@@ -84,6 +85,7 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
             return Opening.Opened({
               base: { ...saved, sha256, draftKey },
               text: saved.text,
+              kept: true,
             });
           }).pipe(
             Effect.catchTag("TextNotEditable", (refusal) => {
@@ -118,9 +120,8 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
   args: {
     place: TextPlace,
     text: Schema.String,
-    form: TextForm,
+    base: Base,
     known: Schema.String,
-    draftKey: Schema.String,
   },
   success: SaveOutcome,
 }) {
@@ -128,10 +129,10 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
     Effect.map(
       SaveText,
       (saveText) =>
-        ({ place, text, form, known, draftKey }) =>
+        ({ place, text, base: { form, sha256, draftKey }, known }) =>
           Effect.gen(function* () {
             const whole = writeForm(text, form);
-            keepDraft(draftKey, { text, form, sha256: known });
+            keepDraft(draftKey, { text, form, sha256 });
 
             const version = yield* saveText.save(
               place,
@@ -142,9 +143,8 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
 
                 return (yield* latest.read) === whole ? null : yield* new NewerText();
               }),
+              Effect.sync(() => dropDraft(draftKey)),
             );
-
-            dropDraft(draftKey);
 
             return SaveOutcome.Saved({ version });
           }).pipe(

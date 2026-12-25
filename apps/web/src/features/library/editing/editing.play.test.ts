@@ -453,3 +453,106 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "editing waits for a tick to be saved, so it can't undo it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* play.expect(button("Edit")).toHaveAttribute("aria-disabled", "true");
+
+      yield* afterAMoment;
+      yield* change(yield* Ref.get(hub.items));
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue(chores.replace("[ ] Prime", "[x] Prime"));
+      assert.equal(hub.saves.length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "closing the editor during a save leaves no draft once the save finishes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, kept, newest } = yield* openReport("Lift by hand.\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "Lift with two people.\n");
+      yield* Ref.set(hub.failing, ["report.md"]);
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("2 seconds");
+      yield* play.click(button("Close editor"));
+      assert.equal(kept.size, 1);
+
+      yield* Ref.set(hub.failing, []);
+      yield* TestClock.adjust("1 minute");
+      yield* TestHost.settle;
+      assert.equal(newest(3), "Lift with two people.\n");
+      assert.equal(kept.size, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a draft still says a newer version was saved after a failed save, and shows that version's pictures once it's opened",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const picture = "![Flow](charts/flow.png)\n";
+
+      const { play, hub, saveElsewhere, visit } = yield* openReport(picture);
+
+      const drawn = Locator.tag("img").pipe(
+        Locator.inside(HtmlLocator.role("region", { name: "Preview" })),
+      );
+
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, `Mine. ${picture}`);
+      yield* saveElsewhere(`Theirs. ${picture}`);
+      yield* Ref.set(hub.failing, ["report.md"]);
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("10 minutes");
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text(unreachable)).toExist();
+
+      yield* visit("/library");
+      yield* visit(AppRoute.print(latest));
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text(savedMeanwhile)).toExist();
+
+      yield* saveElsewhere(`Theirs again. ${picture}`);
+      yield* discard(play);
+      yield* TestClock.adjust("1 second");
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue(`Theirs again. ${picture}`);
+      assert(String(play.root.get(drawn).attrs?.src).includes(`/${item}/4/`));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a draft the browser can't store again isn't left without asking",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, kept, visit } = yield* openReport("Lift by hand.\n");
+      const place = { owner: "tester", item, path: "report.md" };
+      const form = { marked: false, newline: "\n" };
+      keepDraft(newDraftKey(place), { text: "Lift with a hoist.\n", form, sha256: "0" });
+      yield* visit("/library");
+      yield* visit(AppRoute.print(latest));
+
+      kept.set = () => {
+        throw new Error("The storage is full.");
+      };
+
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue("Lift with a hoist.\n");
+      yield* play.click(button("Close editor"));
+      assert(play.root.query(HtmlLocator.role("dialog", { name: "Discard changes" })));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
