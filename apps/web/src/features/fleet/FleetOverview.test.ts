@@ -236,6 +236,42 @@ test(
 );
 
 test(
+  "a Raspberry Pi's row names its board, and a search for its processor still finds it",
+  testEffect(() => {
+    const system = {
+      os: "Debian 13",
+      model: { name: "Raspberry Pi 4 Model B Rev 1.5", detail: null },
+      kind: null,
+      hypervisor: null,
+      architecture: "arm64",
+      cpu: { model: "Cortex-A72", cores: 4 },
+      memoryBytes: 4 * 1024 ** 3,
+      bootedAt: machine.pairedAt,
+      versions: { git: null },
+    };
+
+    const pi = {
+      ...machine,
+      customName: "pi",
+      info: { ...machine.info, agentVersion: fleet.hubVersion, system },
+    };
+
+    return withFleet(
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.type(searchBox, "cortex");
+          yield* play.expect(link("pi")).toExist();
+          yield* play.expect(link("laptop")).toBeAbsent();
+          yield* play.expect(Locator.text("Raspberry Pi 4 Model B")).toExist();
+          yield* play.expect(Locator.text("Rev 1.5")).toBeAbsent();
+          assert(!play.root.query(Locator.text("Cortex-A72")));
+        }),
+      { shown: { ...fleet, machines: [pi, { ...machine, id: laptopId, customName: "laptop" }] } },
+    );
+  }),
+);
+
+test(
   "a row names the disk its figure is for, and any other disk that is nearly full, in both densities",
   testEffect(() =>
     withFleet(({ play, dashboard, preferences }) =>

@@ -14,7 +14,7 @@ const updateTones = { changes: "text-changes", sync: "text-sync", danger: "text-
 
 export function machineIdentity<M>(
   h: Html.H<M>,
-  { machine, name, processor, online }: FleetMachine,
+  { machine, name, hardware, online }: FleetMachine,
   {
     hubVersion,
     compact,
@@ -80,7 +80,7 @@ export function machineIdentity<M>(
                       "Offline, seen ",
                       RelativeTime(h, { key: machine.id, props: { at: connection.lastSeenAt } }),
                     ]
-                : (update?.label ?? processor),
+                : (update?.label ?? hardware),
             ),
         ),
     );
