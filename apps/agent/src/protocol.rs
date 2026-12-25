@@ -629,6 +629,7 @@ pub struct TrashedCheckout {
     pub last_commit: Option<Commit>,
     pub trashed_at: Utc,
     pub size_bytes: Count,
+    #[serde(default)]
     pub worktrees: Vec<TrashedWorktree>,
 }
 
@@ -1342,6 +1343,8 @@ pub enum AgentRequest {
     },
     ReportUsage {
         usage: SystemUsage,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tailscale_node: Option<String>,
     },
     ReportLiveUsage {
         usage: LiveUsage,

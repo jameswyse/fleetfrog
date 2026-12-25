@@ -1,3 +1,7 @@
+import { Option } from "effect";
+
+import { remoteKey } from "./repositoryIdentity.ts";
+
 import type { DiscoveryRoot, Machine, Repository } from "./fleet.ts";
 
 function stripTrailingSlashes(path: string) {
@@ -107,10 +111,13 @@ function mostCommon(values: ReadonlyArray<string>) {
   return [...counts].toSorted(([, left], [, right]) => right - left)[0]?.[0];
 }
 
-export function cloneSource(repository: Pick<Repository, "checkouts">): string | undefined {
+export function cloneSource({
+  key,
+  checkouts,
+}: Pick<Repository, "key" | "checkouts">): string | undefined {
   return mostCommon(
-    repository.checkouts.flatMap(({ checkout }) =>
-      checkout.originUrl === null ? [] : [checkout.originUrl],
+    checkouts.flatMap(({ checkout: { originUrl } }) =>
+      originUrl !== null && Option.contains(remoteKey(originUrl), key) ? [originUrl] : [],
     ),
   );
 }

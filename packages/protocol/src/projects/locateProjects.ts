@@ -27,15 +27,15 @@ const JiraKeyFromIssue = Schema.String.check(
 
 export const ProjectClue = Schema.Struct({
   path: Schema.optionalKey(ProjectLocation.fields.path),
-  machineId: Schema.optionalKey(ProjectLocation.fields.machineId),
+  machine: Schema.optionalKey(ProjectLocation.fields.machineId),
   remote: Schema.optionalKey(RepositoryKeyFromRemote),
   jira: Schema.optionalKey(JiraKeyFromIssue),
 }).check(
   Schema.makeFilter(
-    ({ path, machineId, remote, jira }) =>
+    ({ path, machine, remote, jira }) =>
       [path, remote, jira].filter((clue) => clue !== undefined).length === 1 &&
-      (machineId === undefined || path !== undefined),
-    { expected: "exactly one of path, remote and jira, and machineId only with path" },
+      (machine === undefined || path !== undefined),
+    { expected: "exactly one of path, remote and jira, and machine only with path" },
   ),
 );
 export type ProjectClue = typeof ProjectClue.Type;
@@ -44,11 +44,11 @@ const isFolderPath = Schema.is(ProjectLocation.fields.path);
 
 export function locateProjects(
   { projects }: ProjectSnapshot,
-  { path, machineId, remote, jira }: ProjectClue,
+  { path, machine, remote, jira }: ProjectClue,
 ) {
   const holdsPath = (place: ProjectLocation) =>
     path !== undefined &&
-    (machineId === undefined || place.machineId === machineId) &&
+    (machine === undefined || place.machineId === machine) &&
     isFolderPath(place.path) &&
     isWithin(path, place.path);
 

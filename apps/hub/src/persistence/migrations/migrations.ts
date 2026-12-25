@@ -71,6 +71,9 @@ import { ignoredGithubOwners } from "./0071_ignoredGithubOwners.ts";
 import { libraryArchives } from "./0072_libraryArchives.ts";
 import { t3CodeThreads } from "./0073_t3CodeThreads.ts";
 import { exeDevConnection } from "./0074_exeDevConnection.ts";
+import { eventPositions } from "./0075_eventPositions.ts";
+import { flyConnection } from "./0076_flyConnection.ts";
+import { tailscale } from "./0077_tailscale.ts";
 import { backupPeriods } from "./0078_backupPeriods.ts";
 import { backupRecipient } from "./0086_backupRecipient.ts";
 
@@ -148,6 +151,9 @@ export const migrations = {
   "0072_libraryArchives": libraryArchives,
   "0073_t3CodeThreads": t3CodeThreads,
   "0074_exeDevConnection": exeDevConnection,
+  "0075_eventPositions": eventPositions,
+  "0076_flyConnection": flyConnection,
+  "0077_tailscale": tailscale,
   "0078_backupPeriods": backupPeriods,
   "0086_backupRecipient": backupRecipient,
 };
