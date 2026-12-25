@@ -158,11 +158,11 @@ interface Answer {
 
 export function answeringOperation<const Name extends string, A>(
   name: Name,
+  impact: Impact,
   newIds: ReadonlyArray<keyof A & NewId>,
   description: string,
   schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
   handle: (client: Client, input: A, origin: string) => Effect.Effect<Answer, ClientFailure>,
-  impact: Impact = newIds.length === 0 ? "read" : "destructive",
 ) {
   const run = Effect.fnUntraced(function* <E, R>(
     args: unknown,
@@ -185,29 +185,15 @@ export function answeringOperation<const Name extends string, A>(
 
 export const operation = <const Name extends string, A>(
   name: Name,
+  impact: Impact,
   newIds: ReadonlyArray<keyof A & NewId>,
   description: string,
   schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
   handle: (client: Client, input: A, origin: string) => Effect.Effect<unknown, ClientFailure>,
-  impact: Impact = newIds.length === 0 ? "read" : "destructive",
 ) =>
-  answeringOperation(
-    name,
-    newIds,
-    description,
-    schema,
-    (client, input, origin) =>
-      handle(client, input, origin).pipe(Effect.map((value) => ({ value, image: null }))),
-    impact,
+  answeringOperation(name, impact, newIds, description, schema, (client, input, origin) =>
+    handle(client, input, origin).pipe(Effect.map((value) => ({ value, image: null }))),
   );
-
-export const additiveOperation = <const Name extends string, A>(
-  name: Name,
-  newIds: ReadonlyArray<keyof A & NewId>,
-  description: string,
-  schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
-  handle: (client: Client, input: A, origin: string) => Effect.Effect<unknown, ClientFailure>,
-) => operation(name, newIds, description, schema, handle, "additive");
 
 export const typedOperation = <const Name extends string, A, Answered>(
   name: Name,
@@ -219,4 +205,4 @@ export const typedOperation = <const Name extends string, A, Answered>(
     input: A,
     origin: string,
   ) => Effect.Effect<NoInfer<Answered>, ClientFailure>,
-) => ({ ...operation(name, [], description, schema, handle), output });
+) => ({ ...operation(name, "read", [], description, schema, handle), output });
