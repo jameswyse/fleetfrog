@@ -36,6 +36,12 @@ test(
       yield* play.click(button("Close"));
       yield* play.expect(dialog).toBeAbsent();
       yield* play.expect(button("Replace key")).toBeFocused();
+
+      yield* play.click(button("Replace key"));
+      yield* write({ ...answer, values: [null] });
+      yield* play.expect(button("Disconnect")).toBeAbsent();
+      yield* play.click(button("Close"));
+      yield* play.expect(HtmlLocator.role("heading", { name: "Boat" })).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

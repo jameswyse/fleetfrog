@@ -35,6 +35,8 @@ const refs = {
   keep: Html.ref("Keep", "input"),
 };
 
+const saveButton = Html.ref("SaveBackups", "button");
+
 const Settings = Schema.Struct({
   ...BackupInput.fields,
   secretAccessKey: Schema.NullOr(Schema.Redacted(BackupInput.fields.secretAccessKey.members[0])),
@@ -47,6 +49,7 @@ const Message = UiSchema.TaggedEnum({
   Refused: { fields: Schema.NonEmptyArray(Typed) },
   Submitted: { settings: Settings },
   Finished: { state: SaveState },
+  SetUp: {},
 });
 
 const hours = Array.makeBy(24, (hour) => ({
@@ -157,7 +160,10 @@ export const BucketForm = Html.component({
 })
   .make({
     init: () => ({ draft: {}, refused: [], state: SaveState.Idle(), saves: 0 }),
+    onPropsChange: ({ saved }, previous) =>
+      previous.saved === null && saved !== null ? Message.SetUp() : undefined,
     update: {
+      SetUp: ($) => $.run(HtmlCommand.focus(saveButton, () => Component.noop)),
       Typed: ($, { field, value }) => $.evolve({ draft: { ...$.model.draft, [field]: value } }),
       Refused: ($, { fields }) =>
         $.evolve({ refused: fields, state: SaveState.Idle() }).run(
@@ -311,10 +317,13 @@ export const BucketForm = Html.component({
               tone: "primary",
               type: "submit",
               disabled: saving,
+              focusableWhenDisabled: true,
               className: "ms-auto",
-            }).children(
-              saving ? "Checking the bucket…" : saved === null ? "Save and back up now" : "Save",
-            ),
+            })
+              .ref(saveButton)
+              .children(
+                saving ? "Checking the bucket…" : saved === null ? "Save and back up now" : "Save",
+              ),
           ),
         );
     },

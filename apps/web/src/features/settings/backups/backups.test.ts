@@ -1,14 +1,15 @@
-import { DateTime, Effect, Exit, Layer, Queue, Redacted } from "effect";
+import { DateTime, Effect, Exit, Layer, Queue, Redacted, Stream } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { routing } from "#/app/routes.ts";
-import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
+import { Hub, HubRequestFailed, LiveFleet } from "#/rpc/Hub.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { BackupsPage } from "./BackupsPage.ts";
 import { BucketForm, ClearSecret, SaveBucket } from "./BucketForm.ts";
 import { RecentBackups, RequestBackup } from "./RecentBackups.ts";
 
@@ -135,7 +136,7 @@ test("a failed backup shows its reason beside the last good one, and another can
 });
 
 test(
-  "changing the bucket happens in a dialog that closes once it's saved",
+  "changing the bucket happens in a dialog that keeps the schedule, and closes once it's saved",
   testEffect(() =>
     Effect.gen(function* () {
       const { requests, hub, write } = yield* testDashboard;
@@ -148,14 +149,55 @@ test(
       const dialog = HtmlLocator.role("dialog", { name: "Change the bucket" });
       assert(!play.root.query(form));
       yield* play.click(button("Change bucket"));
-      yield* play.expect(dialog).toExist();
-      yield* play.fire(form, "submit", submitted());
+      yield* play.type(HtmlLocator.label("Bucket"), "meadow");
+      yield* play.submit(form);
 
-      const { id: requestId } = yield* Queue.take(requests);
+      const { id: requestId, payload } = yield* Queue.take(requests);
+      assert.deepEqual<unknown>(payload, {
+        settings: { ...saved, bucket: "meadow", secretAccessKey: null },
+      });
+
       yield* play.expect(dialog).toExist();
       yield* write({ _tag: "Exit", clientId: 0, requestId, exit: Exit.void });
       yield* play.expect(dialog).toBeAbsent();
       yield* play.expect(button("Change bucket")).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "setting up a bucket from one of its fields leaves focus on Save once the fields are gone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { requests, hub, write } = yield* testDashboard;
+
+      const play = yield* HtmlPlay.make(BackupsPage, {}).pipe(
+        Effect.provide([
+          Router.memory(routing),
+          Layer.mock(Hub, hub),
+          LiveFleet.toLayer(() => Stream.never),
+        ]),
+      );
+
+      const status = { settings: null, running: null, finished: null, failed: null, next: null };
+      const { id: watching } = yield* Queue.take(requests);
+      yield* write({ _tag: "Chunk", clientId: 0, requestId: watching, values: [status] });
+
+      yield* play.focus(HtmlLocator.label("Secret access key"));
+      yield* play.fire(form, "submit", submitted({ secretAccessKey: "seed" }));
+      const { id: saving } = yield* Queue.take(requests);
+
+      yield* write({
+        _tag: "Chunk",
+        clientId: 0,
+        requestId: watching,
+        values: [{ ...status, settings: saved }],
+      });
+      yield* play.expect(HtmlLocator.label("Secret access key")).toBeAbsent();
+      yield* write({ _tag: "Exit", clientId: 0, requestId: saving, exit: Exit.void });
+
+      yield* play.expect(button("Save")).toBeFocused();
+      assert(play.root.query(Locator.text("Saved")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

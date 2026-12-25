@@ -48,8 +48,11 @@ const heading = Html.ref("BoatHeading", "h1");
 const replaceKey = Html.ref("ReplaceBoatKey", "button");
 const disconnect = Html.ref("DisconnectBoat", "button");
 
+const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
+
 const Message = UiSchema.TaggedEnum({
   Connected: {},
+  FoundNoButton: {},
   RequestedKey: {},
   RequestedDisconnect: {},
   ClosedKey: {},
@@ -66,11 +69,16 @@ export const BoatPage = Html.component({
   .make({
     init: () => ({ dialog: null }),
     update: {
-      Connected: ($) => $.run(HtmlCommand.focus(heading, () => Component.noop)),
+      Connected: ($) => $.run(focusHeading),
+      FoundNoButton: ($) => $.run(focusHeading),
       RequestedKey: ($) => $.set({ dialog: "Key" }),
       RequestedDisconnect: ($) => $.set({ dialog: "Disconnect" }),
       ClosedKey: ($) =>
-        $.set({ dialog: null }).run(HtmlCommand.focus(replaceKey, () => Component.noop)),
+        $.set({ dialog: null }).run(
+          HtmlCommand.focus(replaceKey, ({ found }) =>
+            found ? Component.noop : Message.FoundNoButton(),
+          ),
+        ),
       ClosedDisconnect: ($, { disconnected }) => {
         const closed = $.set({ dialog: null });
 
