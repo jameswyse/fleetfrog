@@ -10,7 +10,7 @@ use crate::time::Utc;
 pub const LIST_LIMIT: usize = 200;
 
 pub struct ParsedStatus {
-    /// None when HEAD is detached.
+    /// None when HEAD is detached or its branch can't be read.
     pub head: Option<Head>,
     /// The checked-out commit, absent on an unborn branch.
     pub commit: Option<String>,
@@ -58,7 +58,10 @@ pub fn parse_status(output: &str) -> ParsedStatus {
 
             match key {
                 "branch.oid" => commit = (value != "(initial)").then_some(value),
-                "branch.head" => branch = (value != "(detached)").then_some(value),
+                "branch.head" => {
+                    branch =
+                        (!["(detached)", "(unknown)"].contains(&value.as_str())).then_some(value);
+                }
                 "branch.upstream" => upstream = Some(value),
                 "branch.ab" => {
                     let count = |part: Option<&&str>| {
