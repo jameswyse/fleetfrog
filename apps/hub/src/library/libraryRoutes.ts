@@ -255,14 +255,14 @@ const serveZip = Effect.gen(function* () {
     return notFound;
   }
 
-  const { folder, files } = yield* findVersionFiles(found.reader, found.version);
+  const zip = yield* findVersionFiles(found.reader, found.version);
   yield* requireLibrary;
 
-  return HttpServerResponse.stream(yield* zipFiles(folder, files), {
+  return HttpServerResponse.stream(yield* zipFiles(zip), {
     contentType: "application/zip",
     headers: {
       "cache-control": privately,
-      "content-disposition": disposition(`${folder}.zip`, true),
+      "content-disposition": disposition(`${zip.folder}.zip`, true),
     },
   });
 });

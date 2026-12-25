@@ -74,6 +74,24 @@ test(
 );
 
 test(
+  "a zipped file carries the time its version was saved",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { save, zip, sql } = yield* zipSetup;
+      const saved = yield* save({ "lid.stl": "solid lid" });
+      yield* sql`update library_versions set saved_at='2026-12-20T03:04:05.678Z'`;
+      const response = yield* zip(saved);
+      const archive = new ZipBuffer(yield* Effect.promise(() => response.arrayBuffer()));
+
+      assert.deepEqual(
+        Array.from(archive, ([, { modified }]) => modified.toISOString()),
+        ["2026-12-20T03:04:05.000Z"],
+      );
+    }),
+  ),
+);
+
+test(
   "a version downloads as a zip only for someone who can open it",
   liveEffect(() =>
     Effect.gen(function* () {

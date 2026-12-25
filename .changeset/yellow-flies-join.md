@@ -1,4 +1,5 @@
 ---
+"@fleetfrog/hub": minor
 "@fleetfrog/web": minor
 ---
 

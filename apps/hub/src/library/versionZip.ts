@@ -20,7 +20,12 @@ const unreadable = () => new LibraryUnavailable({ reason: "Unreadable" });
 
 const decodeFiles = Schema.decodeUnknownEffect(
   Schema.Array(
-    Schema.Struct({ ...VersionFile.fields, title: Schema.String, missing: Schema.Boolean }),
+    Schema.Struct({
+      ...VersionFile.fields,
+      title: Schema.String,
+      savedAt: Schema.Date,
+      missing: Schema.Boolean,
+    }),
   ),
 );
 
@@ -41,12 +46,13 @@ export const findVersionFiles = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const files = yield* sql`select i.title,v.item_id as item,v.folder,f.path,f.size::float8 as size,
+  const files =
+    yield* sql`select i.title,v.saved_at as "savedAt",v.item_id as item,v.folder,f.path,f.size::float8 as size,
       f.sha256,f.missing
     from ${openVersion(sql, reader, version)}
     join library_files f on f.save_id=v.save_id order by f.position`.pipe(
-    Effect.flatMap(decodeFiles),
-  );
+      Effect.flatMap(decodeFiles),
+    );
 
   const [first] = files;
 
@@ -54,13 +60,14 @@ export const findVersionFiles = Effect.fnUntraced(function* (
     return yield* new LibraryFileMissing();
   }
 
-  return { folder: zipFolder(first.title, version.version), files };
+  return { folder: zipFolder(first.title, version.version), savedAt: first.savedAt, files };
 });
 
-export const zipFiles = Effect.fnUntraced(function* (
-  folder: string,
-  files: ReadonlyArray<VersionFile>,
-) {
+export const zipFiles = Effect.fnUntraced(function* ({
+  folder,
+  savedAt,
+  files,
+}: Effect.Success<ReturnType<typeof findVersionFiles>>) {
   const storage = yield* LibraryStorage;
 
   const contentOf = (file: VersionFile) =>
@@ -76,7 +83,10 @@ export const zipFiles = Effect.fnUntraced(function* (
     evaluate: () =>
       createZipArchive(
         files.map((file) =>
-          ZipEntry.createStream(`${folder}/${file.path}`, contentOf(file), { method: "store" }),
+          ZipEntry.createStream(`${folder}/${file.path}`, contentOf(file), {
+            method: "store",
+            modified: savedAt,
+          }),
         ),
       ),
     onError: unreadable,

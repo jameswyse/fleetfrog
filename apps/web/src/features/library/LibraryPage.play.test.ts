@@ -1113,7 +1113,7 @@ test(
 );
 
 test(
-  "several files download together as the version on screen, unless one is missing",
+  "several files download together as the version on screen, unless one is missing or in a Git folder",
   testEffect(() =>
     Effect.gen(function* () {
       const all = link("Download all files");
@@ -1128,7 +1128,11 @@ test(
       const { play } = yield* opened([plan, notes]);
       assert.equal(play.root.get(all).attrs?.href, `/library-files/${itemId(1)}/2`);
 
-      for (const files of [[plan], [plan, { ...notes, missing: true }]] as const) {
+      for (const files of [
+        [plan],
+        [plan, { ...notes, missing: true }],
+        [plan, savedFile(".git/config")],
+      ] as const) {
         const { play: without } = yield* opened(files);
         yield* without.expect(link("Download")).toExist();
         assert.equal(without.root.all(all).length, 0);

@@ -8,6 +8,7 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
+import { isInGitFolder } from "@fleetfrog/protocol/library/libraryFiles";
 import { libraryFileAddress, libraryFolderAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { numbered } from "../sessions/eventPlace.ts";
@@ -198,7 +199,7 @@ export function itemFiles<M>(
             .class(heading)
             .children("Files", h.span.class(headingCount).children(files.length.toLocaleString())),
           available &&
-            !files.some(({ missing }) => missing) &&
+            !files.some(({ missing, path }) => missing || isInGitFolder(path)) &&
             h.a
               .attrs({
                 href: libraryFolderAddress(item.item, version),
