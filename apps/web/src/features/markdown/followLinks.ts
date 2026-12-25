@@ -46,9 +46,12 @@ export const followLinks = Mount.make(
       };
 
       const returnTo = () => {
-        const position = positions.get(window.location.hash);
+        const { hash } = window.location;
+        const position = positions.get(hash);
 
-        if (position !== undefined) {
+        if (position === undefined) {
+          targetOf(hash)?.scrollIntoView();
+        } else {
           scroller?.scrollTo(0, position);
         }
       };
@@ -74,7 +77,7 @@ export const followLinks = Mount.make(
 
         const target = targetOf(window.location.hash);
 
-        if (target?.closest("details:not([open])")) {
+        if (target !== null) {
           openAround(target);
           target.scrollIntoView();
         }

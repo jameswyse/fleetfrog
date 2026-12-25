@@ -91,31 +91,33 @@ export const TextPreview = Html.component({
 
       const { from, to, revision } = shown;
 
-      return h.div
-        .onMount(measureHeight().pipe(Mount.map((height) => Message.Measured({ height }))))
-        .class("min-h-full space-y-4 bg-surface p-4 sm:p-5")
-        .children(
-          RefreshNotice(h, { subject: "this file", results: [text], onRetry: Message.Retried() }),
-          shown.text === ""
-            ? previewEmpty(h)
-            : h.pre
-                .key("text")
-                .attr("dir", "auto")
-                .onMount(holdTextPlace())
-                .class(
-                  "font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap",
-                )
-                .children(
-                  shown.text.slice(0, from),
-                  revision > 0 &&
-                    h.span
-                      .key("changed")
-                      .attr(changedMark, changedOn(revision))
-                      .children(shown.text.slice(from, to)),
-                  shown.text.slice(to),
-                ),
-          cutNotice(h, file.size, place),
-        );
+      return h.div.class("min-h-full bg-surface").children(
+        h.div
+          .onMount(measureHeight().pipe(Mount.map((height) => Message.Measured({ height }))))
+          .class("space-y-4 p-4 sm:p-5")
+          .children(
+            RefreshNotice(h, { subject: "this file", results: [text], onRetry: Message.Retried() }),
+            shown.text === ""
+              ? previewEmpty(h)
+              : h.pre
+                  .key("text")
+                  .attr("dir", "auto")
+                  .onMount(holdTextPlace())
+                  .class(
+                    "font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap",
+                  )
+                  .children(
+                    shown.text.slice(0, from),
+                    revision > 0 &&
+                      h.span
+                        .key("changed")
+                        .attr(changedMark, changedOn(revision))
+                        .children(shown.text.slice(from, to)),
+                    shown.text.slice(to),
+                  ),
+            cutNotice(h, file.size, place),
+          ),
+      );
     },
   })
   .pipe(Component.provide(ReadText.layer));

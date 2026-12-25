@@ -894,6 +894,24 @@ function chosenFile(name: string, size: number) {
 }
 
 test(
+  "saving an item without a file moves to the file chooser, which says what's missing",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(AppRoute.Library());
+      yield* play.click(button("Save item"));
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      yield* play.expect(fileInput).toBeFocused();
+      const chooser = play.root.get(fileInput).attrs;
+      const problem = Locator.textOf(play.root.get(HtmlLocator.role("alert").pipe(adding)));
+      assert.equal(problem, "Choose at least one file.");
+      assert.equal(chooser?.["aria-invalid"], "true");
+      assert(String(chooser?.["aria-describedby"]).split(" ").includes("add-item-problem"));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a file over the limit is refused by name before anything uploads",
   testEffect(() =>
     Effect.gen(function* () {

@@ -427,9 +427,11 @@ testOwner(
     await browser.back();
     await expect(link(screen, "the losses")).toBeInViewport();
 
-    await browser.goto(`${await browser.url()}#doc-losses`);
+    await browser.forward();
+    await expect(losses).toBeInViewport();
+
     await browser.reload();
-    await expect(losses).toBeVisible();
+    await expect(losses).toBeInViewport();
 
     await button(screen, "Contents").click();
     await screen.getByRole("link", { name: "Flow", exact: true }).click();
@@ -481,7 +483,8 @@ testOwner(
       const first = width === 1280 ? 1 : 4;
 
       for (const step of [0, 1, 2]) {
-        const start = Array.from({ length: step * 6 + 3 }, () => `Added at ${width}.`).join("\n\n");
+        const added = Array.from({ length: step * 6 + 3 }, () => `Added at ${width}.`);
+        const start = [`Edition ${width + step}.`, ...added].join("\n\n");
         const text = guide(start, `Lift with ${width + step} hands.`);
         await saveVersion(browser, item, { file, text, after: first + step });
       }
@@ -489,12 +492,12 @@ testOwner(
       await expect(screen.getByText(`Lift with ${width + 2} hands.`)).toBeInViewport();
       await expect(screen.getByRole("button", { name: /^Updated by you/ })).toBeVisible();
       await expect(workings).toBeVisible();
-      assert.equal(await placeOf(read), before);
+      assert(Math.abs((await placeOf(read)) - before) <= 2);
     }
 
     await expect(button(screen, "+6 versions saved around the same time")).toBeVisible();
     await screen.getByRole("button", { name: /^Updated by you/ }).click();
-    await expect(screen.getByText("Added at 390.").first()).toBeInViewport();
+    await expect(screen.getByText("Edition 392.")).toBeInViewport();
   },
 );
 

@@ -14,6 +14,8 @@ import type { Highlighter } from "../sessions/highlighted.ts";
 
 export const inlineCodeClass = "rounded-sm bg-fill-hover px-1 py-0.5 font-mono text-[0.875em]";
 
+const mostDiagramsDrawn = 40;
+
 const alignments = {
   None: "text-start",
   Left: "text-start",
@@ -33,6 +35,7 @@ export function markdownViews<M>(
   { drawsDiagrams }: { readonly drawsDiagrams: boolean },
 ) {
   const { phrase, highlight } = highlighter;
+  let diagramsDrawn = 0;
 
   return {
     Text: (h, { value }) => (phrase === "" ? value : h.span.children(highlight(h, value))),
@@ -85,7 +88,14 @@ export function markdownViews<M>(
       const isDiagram =
         drawsDiagrams && Option.contains(language, "mermaid") && value.trim() !== "";
 
-      if (isDiagram && matches.length === 0 && !hasMatch(info, phrase)) {
+      if (
+        isDiagram &&
+        diagramsDrawn < mostDiagramsDrawn &&
+        matches.length === 0 &&
+        !hasMatch(info, phrase)
+      ) {
+        diagramsDrawn += 1;
+
         return Diagram(h, { key, props: { source: value } });
       }
 

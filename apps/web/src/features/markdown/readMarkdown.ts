@@ -22,7 +22,7 @@ export type EmojiCodes = Readonly<Record<string, string>>;
 const noEmoji: EmojiCodes = {};
 
 const alertMarker = /^\[!(note|tip|important|warning|caution)\][ \t]*(?:\n|$)/i;
-const footnoteOrEmoji = /\[\^([^\]\s]+)\]|(?<![\p{L}\p{N}_]):([+\w-]+):(?![\p{L}\p{N}_])/gu;
+const footnoteOrEmoji = /\[\^([^[\]\s]+)\]|(?<![\p{L}\p{N}_]):([+\w-]+):(?![\p{L}\p{N}_])/gu;
 
 const text = (value: string): Markdown.Text => ({ _tag: "Text", value });
 
@@ -227,11 +227,16 @@ export interface RichDocument {
 }
 
 const mayHoldDirectives = /<details|\[\^/i;
+const typesOwnDirective = /::(?:Section|Summary|Footnote)\b/;
 
 export function readMarkdown(source: string, emoji = noEmoji): RichDocument {
   const plain = MarkdownParser.parseMarkdownLenient(source, { islands: {} });
 
-  if (plain.problems.length > 0 && mayHoldDirectives.test(source)) {
+  if (
+    plain.problems.length > 0 &&
+    mayHoldDirectives.test(source) &&
+    !typesOwnDirective.test(source)
+  ) {
     const rich = withRichDirectives(source, new Set(plain.problems.map(({ line }) => line)));
 
     if (rich !== null) {

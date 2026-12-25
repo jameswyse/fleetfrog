@@ -25,7 +25,7 @@ import { openedFrom } from "../projects/openedFrom.ts";
 import { libraryTab } from "../projects/OpenProjectList.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
-import { loadedPlaces, noPlaces } from "../sessions/sessionList.ts";
+import { loadedPlaces } from "../sessions/sessionList.ts";
 import { SearchText, Today } from "../sessions/sessionQueries.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
@@ -350,7 +350,7 @@ export const LibraryItemPage = Html.component({
       const around = loadedValue(h.queries.neighbours);
       const unavailable = loadedValue(h.queries.status)?.unavailable ?? null;
       const available = unavailable === null;
-      const places = loadedPlaces(h.queries.projects) ?? noPlaces;
+      const places = loadedPlaces(h.queries.projects);
       const item = AsyncResult.isSuccess(loaded) ? loaded.value : null;
       const failure = failureOf(loaded);
 
