@@ -183,7 +183,7 @@ export const FilePreview = Html.component({
     Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
     Retried: ($) => $.run(refreshItem.make({})),
     ShowedSource: ($, { path }) => $.evolve({ sourceOf: path }),
-    ShowedPage: ($) => $.evolve({ sourceOf: null }),
+    ShowedPage: ($) => $.evolve({ sourceOf: null, changedIn: null }),
     ChangedScreen: ($, { filled }) => $.evolve({ filled }),
     ReadHeadings: ($, { path, headings }) =>
       $.evolve({

@@ -206,11 +206,7 @@ const describeListing = (names: Names, origin: string, listing: LibraryListing) 
   ...(listing.decisions.length > 0 && { decisions: listing.decisions }),
 });
 
-function describeItem(
-  names: Names,
-  { origin, asked }: { readonly origin: string; readonly asked: LibraryRead["Item"] },
-  found: LibraryItem,
-) {
+function describeItem(names: Names, origin: string, found: LibraryItem) {
   const { item, title, project, shown, versions } = found;
   const version = versions.find(({ version: number }) => number === shown.version) ?? versions[0];
 
@@ -221,7 +217,6 @@ function describeItem(
     ...Struct.pick(version, ["version", "kind", "savedAt", "results"]),
     latestVersion: versions[0].version,
     ...describeSource(names, project, version.source),
-    link: libraryLink(origin, item, asked.version),
   };
 }
 
@@ -320,7 +315,7 @@ export const libraryOperations = [
       const details =
         path === undefined
           ? {
-              ...describeItem(names, { origin, asked: input }, found),
+              ...describeItem(names, origin, found),
               fileCount: files.length,
               files: files
                 .slice(0, mostFilesListed)
@@ -330,10 +325,13 @@ export const libraryOperations = [
               item: found.item,
               ...describeStanding(origin, found),
               version,
-              link: libraryLink(origin, found.item, input.version),
             };
 
-      const value = { ...details, file: Struct.pick(file, ["path", "size", "mediaType"]) };
+      const value = {
+        ...details,
+        link: libraryLink(origin, found.item, input.version),
+        file: Struct.pick(file, ["path", "size", "mediaType"]),
+      };
 
       if (content === null) {
         const { address, expiresAt } = yield* client("DownloadFromLibrary", {

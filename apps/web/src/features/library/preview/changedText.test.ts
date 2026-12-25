@@ -12,5 +12,19 @@ test("the lines that changed are found, whole, between those that didn't", () =>
   assert.deepEqual(changed("", "one\ntwo"), ["one\ntwo"]);
   assert.deepEqual(changed("one\ntwo\n", "one\n"), []);
   assert.deepEqual(changed("same", "same"), []);
+  assert.deepEqual(changed("ok\nfirst\nok\nsecond\n", "new\nok\nfirst\nok\nsecond\nlast\n"), [
+    "new\n",
+    "last\n",
+  ]);
   assert.deepEqual(changed("one\ntwo\n", "zero\none\ntwo\nthree\n"), ["zero\n", "three\n"]);
+});
+
+test("lines that repeat are paired by what surrounds them, not by their order", () => {
+  const reading = (value: number) => `  {\n    "reading": ${value}\n  },\n`;
+  const readings = (values: ReadonlyArray<number>) => values.map(reading).join("");
+  const kept = Array.from({ length: 20 }, (_, index) => index + 100);
+  const before = readings([...kept, 1, 2, 3]);
+  const after = readings([50, 51, ...kept, 60]);
+
+  assert.deepEqual(changed(before, after), [readings([50, 51]), '    "reading": 60\n']);
 });

@@ -53,14 +53,17 @@ const isBlank = (line: string | undefined) => line === undefined || line.trim() 
 
 function linesFrom(text: HTMLElement, { lines, starts }: ShownText, edge: number) {
   const filled = lines.flatMap((line, index) => (isBlank(line) ? [] : [index]));
-  const boxOf = (index: number | undefined) => lineBox(text, starts[index ?? -1] ?? 0);
+
+  const lastBoxOf = (index: number) =>
+    lineBox(text, (starts[index] ?? 0) + (lines[index] ?? "").trimEnd().length - 1);
+
   let low = 0;
   let high = filled.length;
 
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
 
-    if ((boxOf(filled[middle])?.bottom ?? 0) > edge) {
+    if ((lastBoxOf(filled[middle] ?? 0)?.bottom ?? 0) > edge) {
       high = middle;
     } else {
       low = middle + 1;
@@ -69,7 +72,7 @@ function linesFrom(text: HTMLElement, { lines, starts }: ShownText, edge: number
 
   return filled
     .slice(low, low + mostHeld)
-    .map((line) => ({ line, top: (boxOf(line)?.top ?? edge) - edge }));
+    .map((line) => ({ line, top: (lineBox(text, starts[line] ?? 0)?.top ?? edge) - edge }));
 }
 
 export const holdTextPlace = Mount.make("HoldTextPlace", {}, (text: HTMLElement) =>

@@ -75,6 +75,7 @@ const openPage = Effect.fnUntraced(function* (
     readonly page?: (preferences: Preferences) => SavedPage;
     readonly held?: string;
     readonly unreadable?: boolean;
+    readonly unanswered?: string;
   } = {},
 ) {
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -97,6 +98,10 @@ const openPage = Effect.fnUntraced(function* (
       return Effect.map(SubscriptionRef.get(preferences.state), (current) =>
         HttpClientResponse.fromWeb(request, Response.json(page(current))),
       );
+    }
+
+    if (options.unanswered !== undefined && url.pathname.includes(options.unanswered)) {
+      return Effect.never;
     }
 
     const lead = /\/(report\.md|index\.html)$/u.test(url.pathname);
@@ -670,6 +675,28 @@ for (const path of ["report.md", "order.txt"]) {
 }
 
 test(
+  "the last document stays while a newer version loads after one that couldn't be read",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { items, newer } = twoReports();
+
+      const { play, change } = yield* openPage(latest(1), {
+        items,
+        text: (address) => (address.includes("/3/") ? null : "Works."),
+        unanswered: "/4/",
+      });
+
+      yield* change([newer]);
+      yield* play.expect(button("Try again")).toExist();
+      yield* change([withVersion(newer, [savedFile("report.md", 2_400, "4")])]);
+      yield* play.expect(button("Try again")).toHaveCount(0);
+      yield* play.expect(Locator.text("Works.")).toExist();
+      assert.equal(play.root.all(Locator.text("Works.")).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a change isn't offered again after opening another file and coming back",
   testEffect(() =>
     Effect.gen(function* () {
@@ -902,6 +929,29 @@ test(
       yield* play.click(button("Show the source"));
       yield* play.click(button("Show the page"));
       yield* play.expect(pageFrame).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a change in a page's source is offered only while the source shows",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const files = (checksum: string) => [savedFile("index.html", 2_400, checksum)] as const;
+      const item = savedItem(1, { title: "Brochure", kind: "website", files: files("1") });
+
+      const { play, change } = yield* openPage(latest(1), {
+        items: [item],
+        text: (address) => (address.includes("/2/") ? "<p>New</p>" : "<p>Old</p>"),
+        page: savedPage("none"),
+      });
+
+      yield* play.click(button("Show the source"));
+      yield* play.expect(Locator.text("<p>Old</p>")).toExist();
+      yield* change([withVersion(item, files("2"))]);
+      yield* play.expect(button(/^Updated by/u)).toExist();
+      yield* play.click(button("Show the page"));
+      assert.equal(play.root.all(button(/^Updated by/u)).length, 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

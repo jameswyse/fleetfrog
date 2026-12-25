@@ -1,53 +1,56 @@
+function onlyPlaces(descriptions: ReadonlyArray<string>) {
+  const places = new Map<string, number | null>();
+
+  descriptions.forEach((description, place) => {
+    places.set(description, places.has(description) ? null : place);
+  });
+
+  return places;
+}
+
 export function pairSame<Part>(
   before: ReadonlyArray<Part>,
   after: ReadonlyArray<Part>,
   describe: (part: Part) => string,
 ) {
-  const same = (left: Part | undefined, right: Part | undefined) =>
-    left !== undefined && right !== undefined && describe(left) === describe(right);
-
+  const old = before.map(describe);
+  const current = after.map(describe);
   const pairs = new Map<number, number>();
-  let start = 0;
-  let end = 0;
+  const taken = new Set<number>();
 
-  while (same(before[start], after[start])) {
-    pairs.set(start, start);
-    start += 1;
-  }
+  const extend = (index: number, place: number, step: 1 | -1) => {
+    let now = index + step;
+    let then = place + step;
 
-  while (
-    end < Math.min(before.length, after.length) - start &&
-    same(before[before.length - 1 - end], after[after.length - 1 - end])
-  ) {
-    end += 1;
-    pairs.set(after.length - end, before.length - end);
-  }
-
-  const places = new Map<string, Array<number>>();
-
-  for (let index = before.length - end - 1; index >= start; index -= 1) {
-    const part = before[index];
-
-    if (part !== undefined) {
-      const description = describe(part);
-      const found = places.get(description);
-
-      if (found === undefined) {
-        places.set(description, [index]);
-      } else {
-        found.push(index);
-      }
+    while (
+      current[now] !== undefined &&
+      current[now] === old[then] &&
+      !pairs.has(now) &&
+      !taken.has(then)
+    ) {
+      pairs.set(now, then);
+      taken.add(then);
+      now += step;
+      then += step;
     }
-  }
+  };
 
-  for (let index = start; index < after.length - end; index += 1) {
-    const part = after[index];
-    const place = part === undefined ? undefined : places.get(describe(part))?.pop();
+  const oldPlaces = onlyPlaces(old);
 
-    if (place !== undefined) {
+  for (const [description, index] of onlyPlaces(current)) {
+    const place = oldPlaces.get(description) ?? null;
+
+    if (index !== null && place !== null) {
       pairs.set(index, place);
+      taken.add(place);
     }
   }
+
+  const certain = Array.from(pairs);
+  certain.forEach(([index, place]) => extend(index, place, -1));
+  certain.forEach(([index, place]) => extend(index, place, 1));
+  extend(-1, -1, 1);
+  extend(current.length, old.length, -1);
 
   return pairs;
 }
