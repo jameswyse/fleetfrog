@@ -208,11 +208,14 @@ test(
       const { reader, record, limitReader, project, otherProject } = yield* sessionLibrary;
       const { client } = reader;
 
-      const [sender] = yield* record([
-        { ...inThread("orchard", 0, 30), project: otherProject },
+      const [, sender] = yield* record([
+        inThread("orchard", 0, 5),
+        { ...inThread("orchard", 6, 30), project: otherProject },
         inThread("pond", 0, 30),
         inThread("pond", 1, 29),
       ]);
+
+      assert(sender);
 
       const [told] = yield* record([
         {
