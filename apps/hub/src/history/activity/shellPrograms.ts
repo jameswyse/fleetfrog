@@ -302,7 +302,11 @@ const Command = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
 
 const decodeCommand = Schema.decodeUnknownOption(
   Schema.fromJsonString(
-    Schema.Union([Schema.Struct({ command: Command }), Schema.Struct({ cmd: Command })]),
+    Schema.Union([
+      Schema.Struct({ command: Command }),
+      Schema.Struct({ cmd: Command }),
+      Schema.Struct({ CommandLine: Command }),
+    ]),
   ),
 );
 
@@ -334,6 +338,7 @@ export const shellTools = [
   "shell",
   "shell_command",
   "exec_command",
+  "run_command",
   scriptTool,
 ];
 
@@ -345,9 +350,11 @@ export function shellPrograms(tool: string, body: string): readonly string[] {
   const input = decodeCommand(body);
 
   if (Option.isSome(input)) {
-    const command = "command" in input.value ? input.value.command : input.value.cmd;
-
-    return distinctPrograms(Predicate.isString(command) ? commandsIn(command) : [command]);
+    return distinctPrograms(
+      Object.values(input.value).flatMap((command) =>
+        Predicate.isString(command) ? commandsIn(command) : [command],
+      ),
+    );
   }
 
   if (tool !== scriptTool) {

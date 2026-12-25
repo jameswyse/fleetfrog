@@ -12,7 +12,7 @@ import {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 import { FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
+import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
@@ -81,10 +81,14 @@ export const FleetHandlers = FleetRpcs.toLayer(
       WatchFleet: (_, { headers }) =>
         Stream.unwrap(
           CurrentViewer.useSync((viewer) => {
-            const view = headers[fleetViewHeader] === "overview" ? "overview" : "full";
-            const changes = feed.changesFor(viewerRole(viewer), view);
+            const view = headers[fleetViewHeader];
 
-            return isSignedInAdmin(viewer)
+            const changes = feed.changesFor(
+              viewerRole(viewer),
+              view === "overview" ? "overview" : "full",
+            );
+
+            const visible = isSignedInAdmin(viewer)
               ? changes
               : Stream.map(changes, (change) => ({
                   ...change,
@@ -96,6 +100,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
                     machine: { ...changed.machine, tailscale: null },
                   })),
                 }));
+
+            return view === "batched" ? batchFleetChanges(visible) : visible;
           }),
         ).pipe(streamStorage),
       StayPresent: () => presence.watch,

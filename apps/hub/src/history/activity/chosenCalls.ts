@@ -30,7 +30,7 @@ export const chosenCalls = Effect.fnUntraced(function* (
   const { localTime, holds, overlaps } = periodOf(sql, read);
   const sessions = sql.and([visible, overlaps, ...chosenSessions(sql, read)]);
 
-  const everyCall = sql`select c.*,s.project,s.machine,s.tool as agent,
+  const everyCall = sql`select c.*,s.project,s.machine,s.tool as agent,s.numbering,
       ${sessions} as chosen,
       c.identity is null
         or ${isFirstCopy(sql, sql`c.identity`, sql`${placeInTime(sql, "s", sql`c.at`)},c.ordinal`)} as original

@@ -88,7 +88,7 @@ Open an item to view or download it. FleetFrog keeps every version and shows whi
 
 ## Sessions
 
-Find and read your Codex, Claude Code, DeepSeek Harness, Grok Build, Pi and OpenCode sessions from every computer.
+Find and read your Codex, Claude Code, DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code and Antigravity sessions from every computer.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.webp">

@@ -13,6 +13,8 @@ const colors = {
   xai: "text-xai-1",
   pi: "text-pi-1",
   opencode: "text-ink",
+  kimi: "text-kimi-1",
+  google: "text-google-1",
 } satisfies Record<Brand, string>;
 
 const spokes = ["0", "30", "60", "90", "120", "150"];
@@ -50,6 +52,28 @@ function mark<M>(h: Html.H<M>, brand: Brand) {
           d: "M8 10h8v8H8z",
           fill: "currentColor",
           "fill-opacity": "0.2",
+          stroke: "none",
+        }),
+      ];
+    case "kimi":
+      return [
+        h.path.key("face").attrs({
+          d: "M11 4a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8.4 9.6a1.2 1.2 0 0 1 2.4 0v2.8a1.2 1.2 0 0 1-2.4 0ZM13.6 9.6a1.2 1.2 0 0 1 2.4 0v2.8a1.2 1.2 0 0 1-2.4 0Z",
+          fill: "currentColor",
+          "fill-rule": "evenodd",
+          stroke: "none",
+        }),
+        h.path.key("moon").attrs({
+          d: "M20.5 1.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z",
+          fill: "currentColor",
+          stroke: "none",
+        }),
+      ];
+    case "google":
+      return [
+        h.path.key("spark").attrs({
+          d: "M12 1c.9 6 4.6 10.1 11 11-6.4.9-10.1 5-11 11-.9-6-4.6-10.1-11-11 6.4-.9 10.1-5 11-11Z",
+          fill: "currentColor",
           stroke: "none",
         }),
       ];

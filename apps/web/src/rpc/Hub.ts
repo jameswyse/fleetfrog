@@ -211,7 +211,7 @@ const makeHub = Effect.gen(function* () {
         Stream.switchMap((detailed) =>
           connected
             .WatchFleet(undefined, {
-              headers: { [fleetViewHeader]: detailed ? "full" : "overview" },
+              headers: { [fleetViewHeader]: detailed ? "batched" : "overview" },
             })
             .pipe(
               fleetsFrom,
