@@ -448,14 +448,6 @@ impl World {
         world
     }
 
-    pub async fn stop_as_a_service_does(&mut self) {
-        let mut agent = self.agent.take().unwrap();
-        let process = agent.id().unwrap() as i32;
-
-        assert_eq!(unsafe { libc::kill(process, libc::SIGTERM) }, 0);
-        agent.wait().await.unwrap();
-    }
-
     pub async fn stop(&mut self) {
         let mut agent = self.agent.take().unwrap();
         agent.kill().await.unwrap();

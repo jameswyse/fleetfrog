@@ -711,7 +711,8 @@ pub async fn run_agent(stopping: crate::process::Cancel) -> AgentStopped {
 
     loop {
         let started = Instant::now();
-        let ended = run_session(
+
+        match run_session(
             &config,
             &stopping,
             &reports,
@@ -719,13 +720,8 @@ pub async fn run_agent(stopping: crate::process::Cancel) -> AgentStopped {
             &failing_limits,
             &collected,
         )
-        .await;
-
-        if stopping.is_cancelled() || matches!(ended, SessionEnd::Updated(_)) {
-            collected.lock().await.save().await;
-        }
-
-        match ended {
+        .await
+        {
             SessionEnd::MachineRemoved => return AgentStopped::MachineRemoved,
             _ if stopping.is_cancelled() => return AgentStopped::Stopped,
             SessionEnd::Updated(executable) => return AgentStopped::Updated { executable },

@@ -306,7 +306,7 @@ async fn a_growing_session_arrives_sooner_only_while_a_dashboard_is_visible() {
 
     show_dashboard(&world, false);
     append(&world, &log, &codex_message("Pick the mangoes"));
-    tokio::time::sleep(Duration::from_secs(7)).await;
+    tokio::time::sleep(Duration::from_secs(17)).await;
     assert!(!has(&world.state(), "Pick the mangoes"));
 
     show_dashboard(&world, true);
@@ -335,31 +335,6 @@ async fn an_agent_that_starts_with_collection_off_withdraws_its_plan_limits() {
                 .is_some_and(|limits| limits["homes"] == json!([]))
         })
         .await;
-}
-
-#[tokio::test]
-async fn stopping_the_agent_saves_what_it_collected_since_the_last_save() {
-    let mut world = World::new().await;
-    world.write(
-        &format!(".codex/sessions/{}", codex_name(ONE)),
-        codex(ONE),
-        5,
-    );
-    world.start();
-    world.until_collected(&[key("codex", ONE, None)]).await;
-    let record = saved_record(&world, ONE).await;
-    world.write(
-        &format!(".codex/sessions/{}", codex_name(TWO)),
-        codex(TWO),
-        0,
-    );
-    world.check_again();
-    world.until_collected(&[key("codex", TWO, None)]).await;
-    assert!(!fs::read_to_string(&record).unwrap().contains(TWO));
-
-    world.stop_as_a_service_does().await;
-
-    assert!(fs::read_to_string(&record).unwrap().contains(TWO));
 }
 
 #[tokio::test]
