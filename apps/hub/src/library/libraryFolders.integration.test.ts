@@ -129,6 +129,73 @@ test(
 );
 
 test(
+  "a project's items can be read folder by folder, and paging and Previous and Next follow that order",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save, project } = yield* librarySetup;
+
+      const saved = yield* Effect.forEach(
+        [
+          { title: "Loose", folder: undefined },
+          { title: "Old report", folder: "Reports" },
+          { title: "Sketch", folder: "drawings" },
+          { title: "New report", folder: "Reports" },
+          { title: "Start here", folder: "Reports" },
+        ],
+        ({ title, folder }) =>
+          save(contents, { to: { _tag: "New", title, project, ...(folder && { folder }) } }),
+      );
+
+      const start = saved.at(-1)?.item;
+      assert(start);
+      yield* dashboard("EditLibraryItem", { item: start, pinned: true });
+
+      const readAll = Effect.fnUntraced(function* (
+        order: Pick<Parameters<typeof dashboard<"LibraryItems">>[1], "sort" | "sections">,
+      ) {
+        const read = { ...order, projects: [project], limit: 2 } as const;
+        const pages = [yield* dashboard("LibraryItems", read)];
+
+        for (let next = pages[0]?.next; next; next = pages.at(-1)?.next) {
+          pages.push(yield* dashboard("LibraryItems", { ...read, after: next }));
+        }
+
+        return pages.flatMap(({ items }) => items);
+      });
+
+      const newestFirst = yield* readAll({ sort: newest, sections: "folder" });
+      assert.deepEqual(
+        newestFirst.map(({ title }) => title),
+        ["Start here", "Sketch", "New report", "Old report", "Loose"],
+      );
+      assert.deepEqual(
+        (yield* readAll({ sort: { by: "title", descending: true }, sections: "pinned" })).map(
+          ({ title }) => title,
+        ),
+        ["Start here", "Sketch", "Old report", "New report", "Loose"],
+      );
+
+      const [latest, sketch, report] = newestFirst;
+      assert(latest && sketch && report);
+      assert.deepEqual(
+        yield* dashboard("LibraryNeighbours", {
+          sort: newest,
+          sections: "folder",
+          projects: [project],
+          item: sketch.item,
+        }),
+        { previous: start, next: report.item, position: 2, total: 5 },
+      );
+
+      assert.match(
+        (yield* dashboard("LibraryCounts", {})).find(({ folder }) => folder === "Reports"),
+        { items: 3, latest: latest.savedAt },
+      );
+    }),
+  ),
+);
+
+test(
   "pinned items come first in their project, and paging and Previous and Next follow that order",
   liveEffect(() =>
     Effect.gen(function* () {
