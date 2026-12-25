@@ -38,15 +38,19 @@ Fleet adds a machine's disks together. To show the fullest disk or a particular 
 
 ### Choose where it looks for repos
 
-The agent searches `~/Projects`, `~/projects`, `~/code`, `~/src` and `~/dev`, up to five folders deep. To use other folders, change **Repository folders** in the machine's settings.
+When you first pair a machine, the agent looks for `~/code`, `~/src`, `~/dev` and `~/Projects`. If `~/Projects` is missing, it looks for `~/projects` instead. It searches those folders up to five levels deep. Add any others, including folders you create later, under **Repository folders** in the machine's settings.
 
 To archive repos you're finished with, set an **Archive folder** there too.
 
 ## See cloud sandboxes
 
-Fleet can show your sandboxes from [Boat](https://boat.dev) and your VMs from [exe.dev](https://exe.dev) in a **Cloud sandboxes** group, with how busy each one is. Connect them in **Settings › Boat**, with a key that has only the `sandbox.read` action, and **Settings › exe.dev**, with a token made by the command on that page. The token can only list your VMs and read their usage.
+Fleet can show your sandboxes from [Boat](https://boat.dev), your VMs from [exe.dev](https://exe.dev) and your [Fly.io Sprites](https://docs.fly.io/sprites) in a **Cloud sandboxes** group. Connect Boat in **Settings › Boat**, with a key that has only the `sandbox.read` action. Connect the others in **Settings › exe.dev** and **Settings › Fly.io**, each with a read-only token made by the command on that page.
 
-Boat's sandboxes also show when they stop and what they have cost this month, and stay for 24 hours after they end. exe.dev doesn't report those, and updates its CPU, memory and disk readings about every 10 minutes. Move the group among your own in **Manage groups**.
+Boat's sandboxes also show when they stop and what they have cost this month, and stay for 24 hours after they end. exe.dev doesn't report those, and updates its CPU, memory and disk readings about every 10 minutes.
+
+A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. Its read-only token can't see usage or cost, so those stay empty.
+
+Move the group among your own in **Manage groups**.
 
 FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and the cost is Boat's own figure for machine time at list price, before anything your plan includes.
 
