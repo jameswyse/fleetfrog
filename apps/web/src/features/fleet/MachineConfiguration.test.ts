@@ -105,7 +105,7 @@ test(
 );
 
 test(
-  "a disk the machine no longer reports shows as all disks until another is chosen",
+  "a disk the machine no longer reports shows as all disks until another choice is made",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, reply, value } = yield* settingsOf({
@@ -132,6 +132,12 @@ test(
         payload: { machineId: machine.id, figure: { _tag: "OneDisk", name: "crates" } },
       });
       assert.equal(value(diskField), "disk:crates");
+      yield* play.change(diskField, { value: "fullest" });
+      assert.deepEqual(yield* reply(Exit.void), {
+        tag: "SetMachineDiskFigure",
+        payload: { machineId: machine.id, figure: { _tag: "FullestDisk" } },
+      });
+      assert.equal(value(diskField), "fullest");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

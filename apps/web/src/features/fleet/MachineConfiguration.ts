@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
@@ -16,15 +16,29 @@ import { saveSummary } from "./saveSummary.ts";
 
 const input = Html.ref("display-name", "input");
 
+const { Group, Purpose, Disk } = MachineChange.cases;
+
+const Saves = Schema.Struct({
+  Name: SaveState,
+  Icon: SaveState,
+  Group: SaveState,
+  Purpose: SaveState,
+  Links: SaveState,
+  Disk: SaveState,
+});
+
 const Message = UiSchema.TaggedEnum({
   ChangedName: { value: Schema.String },
   PressedEnter: {},
   LeftName: {},
-  Chose: { change: MachineChange },
-  ChangedSave: { field: Schema.String, state: SaveState },
+  Chose: { change: Schema.Union([Group, Purpose, Disk]) },
+  ChangedSave: { field: Schema.Literals(Struct.keys(Saves.fields)), state: SaveState },
 });
 
-const saveChange = ({ id: machineId }: Machine, change: MachineChange) =>
+const saveChange = (
+  { id: machineId }: Machine,
+  change: Exclude<MachineChange, { _tag: "Collection" }>,
+) =>
   SaveMachine.make({ machineId, change }).pipe(
     finishSaving(({ state }) => Message.ChangedSave({ field: change._tag, state })),
   );
@@ -34,12 +48,22 @@ export const MachineConfiguration = Html.component({
   props: Schema.Struct({ machine: Machine, fleet: Fleet }),
   model: Schema.Struct({
     name: Schema.NullOr(Schema.String),
-    saves: Schema.Record(Schema.String, SaveState),
+    saves: Saves,
   }),
   message: Message,
 })
   .make({
-    init: () => ({ name: null, saves: {} }),
+    init: () => ({
+      name: null,
+      saves: {
+        Name: SaveState.Idle(),
+        Icon: SaveState.Idle(),
+        Group: SaveState.Idle(),
+        Purpose: SaveState.Idle(),
+        Links: SaveState.Idle(),
+        Disk: SaveState.Idle(),
+      },
+    }),
     update: {
       ChangedName: ($, { value }) => $.evolve({ name: value }),
       PressedEnter: ($) => $.run(HtmlCommand.blur(input, () => Component.noop)),
@@ -73,7 +97,7 @@ export const MachineConfiguration = Html.component({
       const purposeId = "purpose-" + machine.id;
       const diskId = "disk-" + machine.id;
       const disks = machine.usage?.disks ?? [];
-      const saving = (field: MachineChange["_tag"]) => model.saves[field]?._tag === "Saving";
+      const saving = (field: keyof typeof Saves.Type) => model.saves[field]._tag === "Saving";
       const computerName = machine.info.prettyName ?? machine.info.hostname;
 
       return SettingsSection(h, {

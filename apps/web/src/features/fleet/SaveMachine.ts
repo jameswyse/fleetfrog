@@ -6,7 +6,7 @@ import { Hub, HubRequestError } from "#/rpc/Hub.ts";
 import { DiskFigure } from "@fleetfrog/protocol/domain/disk";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { MachineFeature, MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
+import { MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
 import type { DashboardClient } from "#/rpc/dashboardClient.ts";
@@ -17,7 +17,6 @@ export const MachineChange = Schema.TaggedUnion({
   Group: { groupId: Schema.NullOr(MachineGroupId) },
   Purpose: { purpose: Schema.NullOr(MachinePurpose) },
   Disk: { figure: DiskFigure },
-  Feature: { feature: MachineFeature, enabled: Schema.Boolean },
   Collection: { tool: HistoryTool, enabled: Schema.Boolean },
 });
 export type MachineChange = typeof MachineChange.Type;
@@ -36,10 +35,6 @@ const apply = (change: MachineChange) => (machine: Machine) =>
     Group: ({ groupId }) => ({ ...machine, groupId }),
     Purpose: ({ purpose }) => ({ ...machine, purpose }),
     Disk: ({ figure }) => ({ ...machine, diskFigure: figure }),
-    Feature: ({ feature, enabled }) => ({
-      ...machine,
-      features: { ...machine.features, [feature]: enabled },
-    }),
     Collection: ({ tool, enabled }) => ({
       ...machine,
       sessionCollection: machine.sessionCollection.map((collection) =>
@@ -54,7 +49,6 @@ const send = (client: DashboardClient, machineId: MachineId, change: MachineChan
     Group: ({ groupId }) => client.SetMachineGroup({ machineId, groupId }),
     Purpose: ({ purpose }) => client.SetMachinePurpose({ machineId, purpose }),
     Disk: ({ figure }) => client.SetMachineDiskFigure({ machineId, figure }),
-    Feature: ({ feature, enabled }) => client.SetMachineFeature({ machineId, feature, enabled }),
     Collection: ({ tool, enabled }) => client.SetSessionCollection({ machineId, tool, enabled }),
   });
 

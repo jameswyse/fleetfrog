@@ -3,19 +3,12 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import {
-  controlledHub,
-  fleet,
-  live,
-  machine,
-  unconfirmed,
-  unconfirmedHub,
-} from "../../fleet/testFleet.ts";
+import { controlledHub, fleet, live, machine, unconfirmed } from "../../fleet/testFleet.ts";
 import { testSessionHub } from "../../sessions/testSessions.ts";
 import { Collection } from "./Collection.ts";
-import { CollectionSwitch } from "./CollectionSwitch.ts";
 
 const label = "Collect Codex sessions on studio";
 const box = HtmlLocator.role("checkbox", { name: label });
@@ -38,21 +31,29 @@ const collecting = (enabled: boolean) =>
   });
 
 test(
-  "a change that may not have reached the hub shows the saved setting and says so",
+  "a refused change shows until the hub refuses it, then goes back and says so",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(CollectionSwitch, {
-        machineId: machine.id,
-        tool: "codex",
-        label,
-        enabled: true,
-        collected: null,
-      });
+      const { hub, sent, state, write } = yield* controlledHub;
+      const sessions = yield* testSessionHub;
+      yield* SubscriptionRef.set(state, collecting(true));
+
+      const play = yield* HtmlPlay.make(Collection, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(Layer.mergeAll(hub, sessions.layer))),
+      );
 
       yield* play.change(box, { checked: false });
-      assert(play.root.query(Locator.text(unconfirmed)));
+      assert.equal(HtmlLocator.checked(play.root.get(box)), false);
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: (yield* Queue.take(sent)).id,
+        exit: Exit.fail(new StorageUnavailable()),
+      });
+      yield* TestHost.settle;
       assert.equal(HtmlLocator.checked(play.root.get(box)), true);
-    }).pipe(Effect.provide(unconfirmedHub())),
+      assert(play.root.query(Locator.text(unconfirmed)));
+    }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
