@@ -2,6 +2,7 @@ import { ArrowUpRight } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 
 import {
   describeProcessorCount,
@@ -37,11 +38,11 @@ function describeDisks(disks: ReadonlyArray<Disk>) {
 function FactTable<M>(h: Html.H<M>, title: string, facts: ReadonlyArray<Fact<M>>) {
   return h.section
     .key(title)
-    .class("min-w-0 space-y-2")
+    .class("min-w-0")
     .children(
-      h.h3.class(sectionTitle).children(title),
+      h.div.class(titleHeading).children(h.h3.class("text-base font-semibold").children(title)),
       h.dl
-        .class("divide-y divide-line rounded-xl border border-line bg-surface")
+        .class(`${unclippedBody} divide-y divide-line`)
         .children(
           facts.map(
             ([term, value]) =>

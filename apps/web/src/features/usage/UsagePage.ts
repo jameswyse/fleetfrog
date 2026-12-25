@@ -9,6 +9,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
@@ -85,6 +86,8 @@ const focusFilter = HtmlCommand.focus(filterRef, () => Component.noop, { prevent
 const showFilter = HtmlCommand.scrollIntoView(filterRef, () => Component.noop, {
   block: "nearest",
 });
+
+const pageClass = `${clearsAppHeader} w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6`;
 
 const nothingFiltered = {
   project: undefined,
@@ -287,7 +290,7 @@ export const UsageView = Html.component({
     const toggle = (name: typeof OpenMenu.Type) => (open: boolean) =>
       Message.ToggledMenu({ menu: name, open });
 
-    const page = h.div.class("w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6").children(
+    const page = h.div.class(pageClass).children(
       h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Usage"),
       LimitsStrip(h, {
         key: "limits",

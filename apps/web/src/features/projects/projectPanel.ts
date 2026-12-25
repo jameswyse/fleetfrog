@@ -1,6 +1,7 @@
 import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 
 import { groupIcon } from "../groups/groupIcon.ts";
@@ -174,7 +175,7 @@ export function projectPanel<EditorServices>(
   const blocked = locked(model);
   const editing = isEditorPage(page);
 
-  return h.div.children(
+  return h.div.class(clearsAppHeader).children(
     projectHeader(h, { owner, route, project, snapshot, blocked, editing }),
     feedback,
     !editing
