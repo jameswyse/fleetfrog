@@ -1,63 +1,53 @@
-import { Effect, Schema } from "effect";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Schema, Struct } from "effect";
+import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
-import { Hub } from "#/rpc/Hub.ts";
-import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { finishSaving, SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { Select } from "#/ui/Select.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
-import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { MachineDiskField } from "./MachineDiskField.ts";
-import { MachineGroupField } from "./MachineGroupField.ts";
+import { MachineDiskSelect } from "./MachineDiskSelect.ts";
 import { MachineIconControl } from "./MachineIconControl.ts";
 import { MachineLinksField } from "./MachineLinksField.ts";
-import { MachinePurposeField } from "./MachinePurposeField.ts";
+import { PurposeSelect } from "./PurposeSelect.ts";
+import { MachineChange, SaveMachine } from "./SaveMachine.ts";
 import { saveSummary } from "./saveSummary.ts";
-import { afterReport, latest } from "./submittedValues.ts";
-
-const Field = Schema.Literals(["name", "icon", "group", "purpose", "links", "disk"]);
 
 const input = Html.ref("display-name", "input");
 
-const Message = UiSchema.TaggedEnum({
-  ChangedName: { value: Schema.String },
-  ReceivedName: { unchanged: Schema.Boolean },
-  PressedEnter: {},
-  LeftName: {},
-  ChangedSave: { field: Field, state: SaveState },
-});
-
-class RenameMachine extends Command.Service<RenameMachine>()("web/RenameMachine", {
-  args: { machineId: MachineId, customName: Schema.NullOr(Schema.String) },
-  success: Message,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      Hub,
-      (hub) => (rename) =>
-        save(hub.write((client) => client.RenameMachine(rename))).pipe(
-          Effect.map((state) => Message.ChangedSave({ field: "name", state })),
-        ),
-    ),
-  );
-}
+const { Group, Purpose, Disk } = MachineChange.cases;
 
 const Saves = Schema.Struct({
-  name: SaveState,
-  icon: SaveState,
-  group: SaveState,
-  purpose: SaveState,
-  links: SaveState,
-  disk: SaveState,
+  Name: SaveState,
+  Icon: SaveState,
+  Group: SaveState,
+  Purpose: SaveState,
+  Links: SaveState,
+  Disk: SaveState,
 });
+
+const Message = UiSchema.TaggedEnum({
+  ChangedName: { value: Schema.String },
+  PressedEnter: {},
+  LeftName: {},
+  Chose: { change: Schema.Union([Group, Purpose, Disk]) },
+  ChangedSave: { field: Schema.Literals(Struct.keys(Saves.fields)), state: SaveState },
+});
+
+const saveChange = (
+  { id: machineId }: Machine,
+  change: Exclude<MachineChange, { _tag: "Collection" }>,
+) =>
+  SaveMachine.make({ machineId, change }).pipe(
+    finishSaving(({ state }) => Message.ChangedSave({ field: change._tag, state })),
+  );
 
 export const MachineConfiguration = Html.component({
   name: "MachineConfiguration",
   props: Schema.Struct({ machine: Machine, fleet: Fleet }),
   model: Schema.Struct({
     name: Schema.NullOr(Schema.String),
-    submitted: Schema.Array(Schema.String),
     saves: Saves,
   }),
   message: Message,
@@ -65,53 +55,39 @@ export const MachineConfiguration = Html.component({
   .make({
     init: () => ({
       name: null,
-      submitted: [],
       saves: {
-        name: SaveState.Idle(),
-        icon: SaveState.Idle(),
-        group: SaveState.Idle(),
-        purpose: SaveState.Idle(),
-        links: SaveState.Idle(),
-        disk: SaveState.Idle(),
+        Name: SaveState.Idle(),
+        Icon: SaveState.Idle(),
+        Group: SaveState.Idle(),
+        Purpose: SaveState.Idle(),
+        Links: SaveState.Idle(),
+        Disk: SaveState.Idle(),
       },
     }),
-    onPropsChange: (props, prev) =>
-      Message.ReceivedName({ unchanged: props.machine.customName === prev.machine.customName }),
     update: {
       ChangedName: ($, { value }) => $.evolve({ name: value }),
-      ReceivedName: ($, report) =>
-        $.evolve({
-          submitted: afterReport($.model.submitted, $.props.machine.customName ?? "", {
-            unchanged: report.unchanged,
-            pending: $.model.saves.name._tag === "Saving" ? 1 : 0,
-          }),
-        }),
       PressedEnter: ($) => $.run(HtmlCommand.blur(input, () => Component.noop)),
       LeftName: ($) => {
-        const { machine } = $.props;
-
         if ($.model.name === null) {
           return $.model;
         }
 
         const name = $.model.name.trim();
 
-        return name === latest($.model.submitted, machine.customName ?? "")
+        return name === ($.props.machine.customName ?? "")
           ? $.evolve({ name: null })
-          : $.evolve({
-              name: null,
-              submitted: [...$.model.submitted, name],
-              saves: { ...$.model.saves, name: SaveState.Saving() },
-            }).run(RenameMachine.make({ machineId: machine.id, customName: name || null }));
+          : $.evolve({ name, saves: { ...$.model.saves, Name: SaveState.Saving() } }).run(
+              saveChange($.props.machine, { _tag: "Name", customName: name || null }),
+            );
       },
+      Chose: ($, { change }) =>
+        $.evolve({ saves: { ...$.model.saves, [change._tag]: SaveState.Saving() } }).run(
+          saveChange($.props.machine, change),
+        ),
       ChangedSave: ($, { field, state }) =>
         $.evolve({
           saves: { ...$.model.saves, [field]: state },
-          ...(field === "name" &&
-            state._tag === "Failed" && {
-              name: $.model.submitted.at(-1) ?? null,
-              submitted: $.model.submitted.slice(0, -1),
-            }),
+          ...(field === "Name" && state._tag === "Saved" && { name: null }),
         }),
     },
     view: (h, model) => {
@@ -121,6 +97,7 @@ export const MachineConfiguration = Html.component({
       const purposeId = "purpose-" + machine.id;
       const diskId = "disk-" + machine.id;
       const disks = machine.usage?.disks ?? [];
+      const saving = (field: keyof typeof Saves.Type) => model.saves[field]._tag === "Saving";
       const computerName = machine.info.prettyName ?? machine.info.hostname;
 
       return SettingsSection(h, {
@@ -142,8 +119,8 @@ export const MachineConfiguration = Html.component({
               .class(
                 "min-h-9 w-64 max-w-full rounded-md border border-line bg-canvas px-2.5 text-sm",
               )
-              .value(model.name ?? latest(model.submitted, machine.customName ?? ""))
-              .disabled(model.saves.name._tag === "Saving")
+              .value(model.name ?? machine.customName ?? "")
+              .disabled(saving("Name"))
               .on("input", ({ value }) => Message.ChangedName({ value }))
               .on("blur", Message.LeftName())
               .on("keydown", ({ key, composing }) =>
@@ -155,26 +132,43 @@ export const MachineConfiguration = Html.component({
             control: MachineIconControl(h, {
               key: "icon",
               props: { machine, trigger: "button" },
-              onEmit: (state) => Message.ChangedSave({ field: "icon", state }),
+              onEmit: (state) => Message.ChangedSave({ field: "Icon", state }),
             }),
           }),
           fleet.groups.length > 0 &&
             SettingsRow(h, {
               title: "Group",
               htmlFor: groupId,
-              control: MachineGroupField(h, {
-                key: "group",
-                props: { id: groupId, machine, groups: fleet.groups },
-                onEmit: (state) => Message.ChangedSave({ field: "group", state }),
+              control: Select(h, {
+                className: "w-64 max-w-full",
+                element: h.select
+                  .attr("id", groupId)
+                  .value(machine.groupId ?? "")
+                  .disabled(saving("Group"))
+                  .on("change", ({ value }) =>
+                    Message.Chose({
+                      change: {
+                        _tag: "Group",
+                        groupId: fleet.groups.find((group) => group.id === value)?.id ?? null,
+                      },
+                    }),
+                  ),
+                children: [
+                  h.option.key("none").attr("value", "").children("No group"),
+                  ...fleet.groups.map((group) =>
+                    h.option.key(group.id).attr("value", group.id).children(group.name),
+                  ),
+                ],
               }),
             }),
           SettingsRow(h, {
             title: "Purpose",
             htmlFor: purposeId,
-            control: MachinePurposeField(h, {
-              key: "purpose",
-              props: { id: purposeId, machineId: machine.id, purpose: machine.purpose },
-              onEmit: (state) => Message.ChangedSave({ field: "purpose", state }),
+            control: PurposeSelect(h, {
+              id: purposeId,
+              purpose: machine.purpose,
+              disabled: saving("Purpose"),
+              onChoose: (purpose) => Message.Chose({ change: { _tag: "Purpose", purpose } }),
             }),
           }),
           SettingsRow(h, {
@@ -184,7 +178,7 @@ export const MachineConfiguration = Html.component({
               MachineLinksField(h, {
                 key: "links",
                 props: { machineId: machine.id, links: machine.links },
-                onEmit: (state) => Message.ChangedSave({ field: "links", state }),
+                onEmit: (state) => Message.ChangedSave({ field: "Links", state }),
               }),
             ],
           }),
@@ -192,14 +186,16 @@ export const MachineConfiguration = Html.component({
             SettingsRow(h, {
               title: "Disk use",
               htmlFor: diskId,
-              control: MachineDiskField(h, {
-                key: "disk",
-                props: { id: diskId, machineId: machine.id, disks, figure: machine.diskFigure },
-                onEmit: (state) => Message.ChangedSave({ field: "disk", state }),
+              control: MachineDiskSelect(h, {
+                id: diskId,
+                disks,
+                figure: machine.diskFigure,
+                disabled: saving("Disk"),
+                onChoose: (figure) => Message.Chose({ change: { _tag: "Disk", figure } }),
               }),
             }),
         ],
       });
     },
   })
-  .pipe(Component.provide(RenameMachine.layer));
+  .pipe(Component.provide(SaveMachine.layer));
