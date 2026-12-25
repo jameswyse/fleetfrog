@@ -1025,14 +1025,16 @@ test(
   "a session opened from a project keeps its previous and next while the list refreshes",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(
+      const { play, hub, told } = yield* openPage(
         AppRoute.Session({ params: { session: pumpSession }, search: { project: orchard } }),
       );
 
       assert.deepEqual(neighbours(play), ["Next session: Print a lid"]);
 
       const answers = yield* hub.hold("Sessions");
-      yield* pass("30 seconds");
+      const { length } = hub.requests;
+      yield* told("sessions");
+      assert(hub.requests.slice(length).some(({ tag }) => tag === "Sessions"));
       assert.deepEqual(neighbours(play), ["Next session: Print a lid"]);
       yield* answers.release;
     }).pipe(Effect.provide(TestHost.layer())),
@@ -1276,13 +1278,15 @@ test(
   "sessions that are all loaded don't offer more while they refresh",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(list);
+      const { play, hub, told } = yield* openPage(list);
       yield* play.click(startedByPump);
       yield* play.expect(link(/Compare the valves/)).toExist();
 
       yield* hub.purge(lidSession);
       const answers = yield* hub.hold("Sessions");
-      yield* pass("5 seconds");
+      const { length } = hub.requests;
+      yield* told("sessions");
+      assert(hub.requests.slice(length).some(({ tag }) => tag === "Sessions"));
       assert(play.root.query(link(/Compare the valves/)));
       assert.equal(play.root.query(button("Show more sessions")), undefined);
       yield* answers.release;

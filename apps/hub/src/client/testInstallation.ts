@@ -251,18 +251,20 @@ function* serveInstallation(
       Effect.forkScoped,
     );
 
-    const hears = Effect.fnUntraced(function* <E, R>(
+    const hears = Effect.fnUntraced(function* <A, E, R>(
       topic: ChangeTopic,
-      change: Effect.Effect<unknown, E, R>,
+      change: Effect.Effect<A, E, R>,
     ) {
       const { length } = yield* SubscriptionRef.get(heard);
-      yield* change;
+      const result = yield* change;
 
       yield* SubscriptionRef.changes(heard).pipe(
         Stream.filter((all) => all.slice(length).includes(topic)),
         Stream.runHead,
         Effect.timeout("5 seconds"),
       );
+
+      return result;
     });
 
     yield* hears("clients", grant(cookie, "read")).pipe(

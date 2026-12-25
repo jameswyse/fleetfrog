@@ -75,22 +75,17 @@ export const markWritersIn = Effect.fnUntraced(function* (
   sessions: readonly NewEvents[],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  let foundWriters = false;
 
   for (const { session, read } of sessions) {
     const sessionTime = (column: "started_at" | "active_at") =>
       sql`(select ${sql(column)} from history_sessions where owner=${owner} and session=${session})`;
 
-    const marked = yield* markWriters({
+    yield* markWriters({
       owner,
       calls: sql`e.session=${session} and e.ordinal>=${read}`,
       saves: madeBetween(sql, sessionTime("started_at"), sessionTime("active_at")),
     });
-
-    foundWriters ||= marked;
   }
-
-  return foundWriters;
 });
 
 const Unsearched = Schema.Struct({

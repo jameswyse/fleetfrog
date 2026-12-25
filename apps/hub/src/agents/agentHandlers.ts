@@ -1,8 +1,7 @@
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { AgentRpcs, CurrentMachine, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
-import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
@@ -18,11 +17,6 @@ import { AgentUpdates } from "./agentUpdates.ts";
 import { FolderRequests } from "./folderRequests.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
 
-import type { ChangeTopic } from "@fleetfrog/protocol/dashboard/changeTopic";
-import type { MachineId } from "@fleetfrog/protocol/domain/machine";
-
-const decodeOwners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owner: UserId })));
-
 export const AgentHandlers = AgentRpcs.toLayer(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -37,15 +31,6 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const inspections = yield* InspectionRequests;
     const updates = yield* AgentUpdates;
     const notices = yield* ChangeNotices;
-
-    const tellOwner = Effect.fnUntraced(function* (machine: MachineId, topic: ChangeTopic) {
-      const owners = yield* sql`select owner from machines
-        where id=${machine} and owner is not null`.pipe(Effect.flatMap(decodeOwners));
-
-      yield* Effect.forEach(owners, ({ owner }) => notices.publish(owner, [topic]), {
-        discard: true,
-      });
-    });
 
     return {
       Connect: ({ info, capabilities }) =>
@@ -97,17 +82,19 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) =>
           machines
             .recordCollectionCounts({ machineId: id, counts })
-            .pipe(Effect.tap(({ changed }) => (changed ? tellOwner(id, "sessions") : Effect.void))),
-        ).pipe(Effect.asVoid, rpcStorage),
+            .pipe(
+              Effect.flatMap(({ changedFor }) =>
+                changedFor ? notices.publish(changedFor, ["sessions"]) : Effect.void,
+              ),
+            ),
+        ).pipe(rpcStorage),
       ReportLimits: ({ homes }) =>
         Effect.gen(function* () {
           const { id } = yield* CurrentMachine;
 
-          const turn = yield* recordLimits({ machine: id, homes, online: yield* sessions.online });
-          yield* tellOwner(id, "limits");
-
-          return turn;
+          return yield* recordLimits({ machine: id, homes, online: yield* sessions.online });
         }).pipe(
+          Effect.provideService(ChangeNotices, notices),
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(AuthSettingsStore, auth),
           rpcStorage,

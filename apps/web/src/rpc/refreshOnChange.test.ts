@@ -170,8 +170,8 @@ test(
 );
 
 for (const { answered, rest } of [
-  { answered: "50 millis", rest: "2 seconds" },
-  { answered: "3 seconds", rest: "15 seconds" },
+  { answered: "50 millis", rest: "1 second" },
+  { answered: "3 seconds", rest: "5 seconds" },
 ] as const) {
   test(
     `after a refresh that the hub answers in ${answered}, the page rests for ${rest}`,

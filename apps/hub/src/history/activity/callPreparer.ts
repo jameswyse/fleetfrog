@@ -200,7 +200,6 @@ export class CallPreparer extends Context.Service<
         isStale: (statement) =>
           statement`not purged and calls_prepared_from is distinct from ${sourceOf(statement)}`,
         catchUp: prepareSession,
-        changes: "sessions",
       }).pipe(
         Effect.provideService(ChangeNotices, notices),
         Effect.provideService(SqlClient.SqlClient, sql),

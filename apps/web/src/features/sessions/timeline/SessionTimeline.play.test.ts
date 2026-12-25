@@ -270,7 +270,7 @@ test(
       yield* play.expect(partial).toExist();
       yield* Ref.set(hub.steps, orderedValves);
       yield* Ref.set(hub.counted, true);
-      yield* told("usage");
+      yield* told("sessions");
       assert.equal(play.root.query(partial), undefined);
       assert(play.root.query(Locator.text("About $1.50 with subagents")));
     }).pipe(Effect.provide(TestHost.layer())),

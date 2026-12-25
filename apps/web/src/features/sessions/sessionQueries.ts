@@ -214,7 +214,7 @@ export class ReadOutline extends Query.Service<ReadOutline>()("Sessions/outline"
   success: SessionOutline,
   staleTime: 0,
   refetchInterval: "30 seconds",
-  reactivityKeys: () => ["sessions", "usage"],
+  reactivityKeys: () => ["sessions"],
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, session: id }) =>
@@ -263,7 +263,7 @@ export class ReadStartedTotals extends Query.Service<ReadStartedTotals>()(
     args: session,
     success: StartedTotals,
     ...pushed,
-    reactivityKeys: () => ["sessions", "usage"],
+    reactivityKeys: () => ["sessions"],
   },
 ) {
   static readonly layer = this.toLayer(

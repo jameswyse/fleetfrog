@@ -157,7 +157,6 @@ export class UsageCounter extends Context.Service<
       const countStale = catchUpSessions({
         isStale: (statement) => statement`counted_chain is distinct from chain`,
         catchUp: (session) => sql.withTransaction(countSession(session)),
-        changes: "usage",
       }).pipe(
         Effect.provideService(ChangeNotices, notices),
         Effect.provideService(SqlClient.SqlClient, sql),

@@ -18,7 +18,7 @@ export class ReadUsage extends Query.Service<ReadUsage>()("web/ReadUsage", {
   success: UsagePeriod,
   error: ClientError,
   ...pushed,
-  reactivityKeys: () => ["usage"],
+  reactivityKeys: () => ["sessions"],
 }) {
   static readonly layer = this.toLayer(
     Effect.flatMap(OwnerClient, (api) =>

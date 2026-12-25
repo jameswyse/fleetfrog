@@ -64,24 +64,38 @@ test(
 );
 
 test(
-  "a session's new messages, tool calls and cost reach its owner's page, and nobody else's",
+  "each thing the hub works out about a session reaches its owner's page, and nobody else's",
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* librarySetup;
       const other = yield* hub.signIn("other");
+
+      for (const session of [randomUUID(), randomUUID()]) {
+        yield* hub.history.append(hub.machineId, {
+          ...hub.claude,
+          session,
+          position: hub.position,
+          target: 2,
+          pieces: [header, claudeResponse("one", "2026-06-03T10:00:00Z", 40)],
+        });
+      }
+
+      yield* hub.describer.describeUnread;
+      yield* hub.copyFinder.findCopies;
+      yield* hub.callPreparer.prepareStale;
+      yield* hub.usageCounter.countStale;
+
       const ownersPage = yield* hub.openPage(hub.owner);
       const othersPage = yield* hub.openPage(other);
+      const { sql } = hub;
 
-      yield* hub.history.append(hub.machineId, {
-        ...hub.claude,
-        position: hub.position,
-        target: 2,
-        pieces: [header, claudeResponse("one", "2026-06-03T10:00:00Z", 40)],
-      });
-
-      yield* ownersPage.hears("sessions", hub.describer.describeUnread);
-      yield* ownersPage.hears("sessions", hub.callPreparer.prepareStale);
-      yield* ownersPage.hears("usage", hub.usageCounter.countStale);
+      yield* ownersPage.hears("sessions", sql`update history_sessions set read_events=0`);
+      yield* ownersPage.hears("sessions", sql`update history_sessions set compared_events=0`);
+      yield* ownersPage.hears(
+        "sessions",
+        sql`update history_sessions set calls_prepared_from=null`,
+      );
+      yield* ownersPage.hears("sessions", sql`update history_sessions set counted_chain=null`);
 
       yield* othersPage.hears("clients", hub.grant(other, "read"));
       const heard = yield* othersPage.heard;
@@ -91,7 +105,7 @@ test(
 );
 
 test(
-  "deleting a session from one page reaches the owner's other pages",
+  "deleting a session from one page reaches the sessions and records on the owner's other pages",
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* librarySetup;
@@ -102,12 +116,17 @@ test(
         pieces: [header],
       });
       yield* hub.describer.describeUnread;
+      yield* hub.copyFinder.findCopies;
+      yield* hub.callPreparer.prepareStale;
+      yield* hub.usageCounter.countStale;
       const page = yield* hub.openPage(hub.owner);
+      const { length } = yield* page.heard;
 
       yield* page.hears(
         "sessions",
         hub.dashboard("Purge", { session: hub.claude.session, otherCopies: 0 }),
       );
+      assert((yield* page.heard).slice(length).includes("saves"));
     }),
   ),
 );

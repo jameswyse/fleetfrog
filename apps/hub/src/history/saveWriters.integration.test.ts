@@ -341,3 +341,68 @@ test(
     }),
   ),
 );
+
+test(
+  "the owner's open pages hear when a saved record's session is found, and when it's renamed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { owner, openPage, sql, start, called, upload, record, settle, ...hub } =
+        yield* recording;
+
+      const receipt = yield* record();
+      yield* upload([start, called(-2, program(title))]);
+      yield* settle;
+      const page = yield* openPage(owner);
+
+      const key = { ...hub.claude, session: randomUUID() };
+      const shown = line({ ...common, kind: "result", call: "one", body: JSON.stringify(receipt) });
+
+      const reply = yield* page.hears(
+        "saves",
+        hub.history.append(hub.machineId, {
+          ...key,
+          position: hub.position,
+          target: 2,
+          pieces: [start, shown],
+        }),
+      );
+
+      assert(reply._tag === "Position");
+
+      const renamed = [
+        line({
+          ...common,
+          kind: "call",
+          call: "two",
+          name: "mcp__t3-code__t3_thread_update",
+          body: JSON.stringify({ title: "Drain the pond" }),
+        }),
+        line({
+          ...common,
+          kind: "result",
+          call: "two",
+          body: JSON.stringify({ threadId: "orchard", action: "update" }),
+        }),
+      ];
+
+      yield* page.hears(
+        "saves",
+        hub.history.append(hub.machineId, {
+          ...key,
+          position: reply.position,
+          target: 4,
+          pieces: renamed,
+        }),
+      );
+
+      yield* page.hears(
+        "saves",
+        sql.withTransaction(
+          sql`update history_events set record_receipts=null`.pipe(
+            Effect.andThen(sql`update project_records set writer_searched=false`),
+          ),
+        ),
+      );
+    }),
+  ),
+);

@@ -216,7 +216,7 @@ export const ProjectRpcs = RpcGroup.make(
     payload: Struct.omit(project.Create.fields, ["_tag"]),
     success: ProjectReceipt,
     error: EditError,
-  }).annotate(Changes, ["sessions", "usage"]),
+  }),
   Rpc.make("Rename", {
     payload: Struct.omit(project.Rename.fields, ["_tag"]),
     success: ProjectReceipt,
@@ -226,37 +226,37 @@ export const ProjectRpcs = RpcGroup.make(
     payload: Struct.omit(project.Delete.fields, ["_tag"]),
     success: ProjectReceipt,
     error: EditError,
-  }).annotate(Changes, ["saves", "sessions", "usage"]),
+  }),
   Rpc.make("Link", {
     payload: Struct.omit(project.Link.fields, ["_tag"]),
     success: ProjectReceipt,
     error: EditError,
-  }).annotate(Changes, ["sessions", "usage"]),
+  }),
   Rpc.make("Correct", {
     payload: Struct.omit(project.Correct.fields, ["_tag"]),
     success: ProjectReceipt,
     error: EditError,
-  }).annotate(Changes, ["sessions", "usage"]),
+  }),
   Rpc.make("Unlink", {
     payload: Struct.omit(project.Unlink.fields, ["_tag"]),
     success: ProjectReceipt,
     error: EditError,
-  }).annotate(Changes, ["sessions", "usage"]),
+  }),
   Rpc.make("AddReference", {
     payload: Struct.omit(project.AddReference.fields, ["_tag"]),
     success: ProjectReceipt,
     error: EditError,
-  }).annotate(Changes, ["sessions", "usage"]),
+  }),
   Rpc.make("EditReference", {
     payload: Struct.omit(project.EditReference.fields, ["_tag"]),
     success: ProjectReceipt,
     error: EditError,
-  }).annotate(Changes, ["sessions", "usage"]),
+  }),
   Rpc.make("RemoveReference", {
     payload: Struct.omit(project.RemoveReference.fields, ["_tag"]),
     success: ProjectReceipt,
     error: EditError,
-  }).annotate(Changes, ["sessions", "usage"]),
+  }),
   Rpc.make("SaveGroup", {
     payload: Struct.omit(directory.SaveGroup.fields, ["_tag"]),
     success: DirectoryReceipt,
@@ -361,12 +361,12 @@ export const HistoryRpcs = RpcGroup.make(
     payload: HistoryChange.Move,
     success: MoveReceipt,
     error: changeError,
-  }).annotate(Changes, ["sessions", "usage"]),
+  }).annotate(Changes, ["sessions"]),
   Rpc.make("Purge", {
     payload: HistoryChange.Purge,
     success: PurgeReceipt,
     error: Conflict,
-  }).annotate(Changes, ["sessions", "usage"]),
+  }).annotate(Changes, ["saves", "sessions"]),
   Rpc.make("PurgeCount", {
     payload: {},
     success: Count,
@@ -381,7 +381,7 @@ export const HistoryRpcs = RpcGroup.make(
   }),
   Rpc.make("PlanLimits", { payload: {}, success: Schema.Array(PlanLimits) }),
   Rpc.make("Limits", { payload: {}, success: Schema.Array(AccountLimits) }),
-  Rpc.make("RefreshLimits", { payload: {} }),
+  Rpc.make("RefreshLimits", { payload: {} }).annotate(Changes, ["limits"]),
 )
   .annotateRpcs(RequestTrace, "history")
   .middleware(ClientAuthentication);

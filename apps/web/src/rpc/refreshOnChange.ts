@@ -8,8 +8,8 @@ import { whileVisible } from "./tabVisible.ts";
 
 import type { ChangeTopic } from "@fleetfrog/protocol/dashboard/changeTopic";
 
-const restPerRefresh = 20;
-const longestRest = Duration.seconds(15);
+const restPerRefresh = 10;
+const longestRest = Duration.seconds(5);
 
 export const refreshOnChange = Layer.effectDiscard(
   Effect.gen(function* () {

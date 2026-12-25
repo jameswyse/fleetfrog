@@ -13,8 +13,6 @@ import {
 
 import type { Statement } from "effect/sql";
 
-import type { ChangeTopic } from "@fleetfrog/protocol/dashboard/changeTopic";
-
 const decodeStale = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ owner: UserId, session: SessionId })),
 );
@@ -26,13 +24,11 @@ const sessionsPerRead = 100;
 export function catchUpSessions({
   isStale,
   catchUp,
-  changes,
 }: {
   readonly isStale: (sql: SqlClient.SqlClient) => Statement.Fragment;
   readonly catchUp: (
     session: StaleSession,
   ) => Effect.Effect<StorageError | null, StorageError, SqlClient.SqlClient>;
-  readonly changes: ChangeTopic;
 }) {
   let previousFailures = new Map<string, StaleSession>();
 
@@ -63,7 +59,7 @@ export function catchUpSessions({
         const error = yield* catchUp(item).pipe(Effect.catch(Effect.succeed));
 
         if (!error) {
-          yield* notices.publish(item.owner, [changes]);
+          yield* notices.publish(item.owner, ["sessions"]);
           continue;
         }
 

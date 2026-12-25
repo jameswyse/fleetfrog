@@ -152,21 +152,26 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
   const calls = Map.groupBy(yield* readCalls(owner, unread), ({ session }) => session);
   const worked = yield* addedWorkingTime(owner, unread);
 
-  const described = unread.map(({ session, events, subagent, title, prompts, respondedAt }) => {
-    const facts = (calls.get(session) ?? []).flatMap(readAppCalls);
-    const opening = readOpening(prompts);
-    const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
+  const described = unread.map(
+    ({ session, read, events, subagent, title, prompts, respondedAt }) => {
+      const facts = (calls.get(session) ?? []).flatMap(readAppCalls);
+      const opening = readOpening(prompts);
+      const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
 
-    return {
-      session,
-      events,
-      title: given ?? givenTitle(withoutPlaceholder(title)) ?? opening.title,
-      sender: subagent ? null : opening.sender,
-      responded: readTime(respondedAt),
-      worked: worked.get(session) ?? 0,
-      threads: facts.flatMap(({ thread }) => thread ?? []),
-    };
-  });
+      const newTitle = given ?? givenTitle(withoutPlaceholder(title)) ?? opening.title;
+
+      return {
+        session,
+        events,
+        relinkedFrom: newTitle === title ? read : 0,
+        title: newTitle,
+        sender: subagent ? null : opening.sender,
+        responded: readTime(respondedAt),
+        worked: worked.get(session) ?? 0,
+        threads: facts.flatMap(({ thread }) => thread ?? []),
+      };
+    },
+  );
 
   const sessions = unread.map(({ session }) => session);
   const reread = unread.flatMap(({ session, read }) => (read === 0 ? [session] : []));
@@ -192,7 +197,7 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
       as d(session uuid,title text,events integer,responded timestamptz,sender text,worked bigint)
     where h.owner=${owner} and h.session=d.session`;
 
-  const foundWriters = yield* markWritersIn(owner, unread);
+  yield* markWritersIn(owner, unread);
 
   const current = yield* sql`select distinct thread from history_threads
     where owner=${owner} and session=any(${sessions}::uuid[])`.pipe(Effect.flatMap(decodeThreads));
@@ -203,7 +208,14 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
     [...replaced, ...current].map(({ thread }) => thread),
   );
 
-  return { foundWriters };
+  const [savedSomething] = yield* sql`select 1
+    from jsonb_to_recordset(${JSON.stringify(described)}::jsonb) as d(session uuid,"relinkedFrom" integer)
+    where exists(select 1 from history_events e
+      where e.owner=${owner} and e.session=d.session and e.ordinal>=d."relinkedFrom"
+        and e.record_receipts is not null)
+    limit 1`;
+
+  return savedSomething ? (["sessions", "saves"] as const) : (["sessions"] as const);
 });
 
 export class SessionDescriber extends Context.Service<
@@ -222,11 +234,8 @@ export class SessionDescriber extends Context.Service<
           where read_events<events limit 1`.pipe(Effect.flatMap(decodeOwners));
 
         if (next) {
-          const { foundWriters } = yield* sql.withTransaction(describeSome(next.owner));
-          yield* notices.publish(next.owner, [
-            "sessions",
-            ...(foundWriters ? ["saves" as const] : []),
-          ]);
+          const changes = yield* sql.withTransaction(describeSome(next.owner));
+          yield* notices.publish(next.owner, changes);
         }
 
         return next === undefined;
