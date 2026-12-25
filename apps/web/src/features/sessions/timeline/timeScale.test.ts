@@ -48,6 +48,9 @@ test("several long waits are all shortened, wherever they fall", () => {
     scale.waits.map(({ start }) => start),
     [0, 20.5 * minute, 45 * minute + 50 * second],
   );
+
+  const four = [0, 1, 2, 3].flatMap(() => [15 * second, hour, 30 * second]);
+  assert.equal(scaled(...four).waits.length, 4);
 });
 
 test("a timeline keeps an even scale unless long waits take most of it", () => {
@@ -86,6 +89,9 @@ test("the axis names a time after a long wait, and never the same time twice", (
     ticksOf(0.1 * second, minute, 0.4 * second).map(({ place }) => place),
     [0, 1],
   );
+
+  const short = ticksOf(0.98 * second, 0.07 * second, 0.35 * second).map(({ label }) => label);
+  assert.equal(new Set(short).size, short.length);
 });
 
 test("the axis leaves room between its times", () => {
@@ -96,4 +102,11 @@ test("the axis leaves room between its times", () => {
     places.slice(1).every((place, index) => place - (places[index] ?? 0) >= 0.18),
     places.join(),
   );
+
+  const [beforeTheEnd = 0, end] = ticksOf(5 * second, 181 * second, 115 * second)
+    .map(({ place }) => place)
+    .slice(-2);
+
+  assert.equal(end, 1);
+  assert(beforeTheEnd <= 0.5, `${beforeTheEnd}`);
 });

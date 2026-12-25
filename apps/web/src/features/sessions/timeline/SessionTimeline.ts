@@ -366,16 +366,16 @@ export const SessionTimeline = Html.component({
                   }),
                 }),
               ),
+          shown.length < rows.length &&
+            Button(h, { onPress: Message.RequestedMore() })
+              .key("more")
+              .children(`Show more, ${plural(rows.length - shown.length, "step")} left`),
           steps !== null &&
             (promptScale(steps)?.waits.length ?? 0) > 0 &&
             h.p
               .key("waits")
               .class("text-xs text-ink-muted")
               .children("Breaks in the lines are long waits, drawn shorter."),
-          shown.length < rows.length &&
-            Button(h, { onPress: Message.RequestedMore() })
-              .key("more")
-              .children(`Show more, ${plural(rows.length - shown.length, "step")} left`),
           selected !== undefined &&
             StepDetails(h, {
               row: selected,

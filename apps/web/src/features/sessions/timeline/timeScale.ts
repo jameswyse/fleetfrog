@@ -14,7 +14,7 @@ interface Wait {
 const mostOfTheTime = 0.75;
 const timesTheNextLongest = 4;
 const shareOfTheRest = 0.125;
-const mostWaits = 3;
+const mostWaits = 6;
 
 const lengthOf = ({ start, end }: { readonly start: number; readonly end: number }) => end - start;
 

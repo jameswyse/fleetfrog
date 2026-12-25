@@ -58,6 +58,7 @@ function ticksFrom(first: number, length: number, gap: number) {
 }
 
 const leastApart = 0.18;
+const roomForTheEnd = 0.5;
 
 export function elapsedTicks(scale: TimeScale): ReadonlyArray<AxisTick> {
   const { length, waits } = scale;
@@ -89,12 +90,17 @@ export function elapsedTicks(scale: TimeScale): ReadonlyArray<AxisTick> {
     }
   }
 
-  return ticks.some(({ at }) => at >= lastWait.end)
-    ? ticks
-    : [
-        ...ticks.filter(({ at }) => at === 0 || placeOn(scale, at) <= 1 - leastApart),
-        { at: length, label: formatDuration(length) },
-      ];
+  if (ticks.some(({ at }) => at >= lastWait.end)) {
+    return ticks;
+  }
+
+  const end = { at: length, label: formatDuration(length) };
+
+  const before = ticks.filter(
+    ({ at, label }) => at === 0 || (label !== end.label && placeOn(scale, at) <= 1 - roomForTheEnd),
+  );
+
+  return [...before, end];
 }
 
 export function clockTicks(start: number, length: number): ReadonlyArray<AxisTick> {
