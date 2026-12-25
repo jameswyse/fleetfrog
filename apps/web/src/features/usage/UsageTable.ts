@@ -31,7 +31,7 @@ import type { UsageNames } from "./usageLabels.ts";
 import type { SeriesColors, UsagePeriod, UsageSort } from "./usageView.ts";
 
 const cell =
-  "px-1.5 sm:px-3 py-2 text-end whitespace-nowrap tabular-nums last:pe-3 sm:last:pe-4 sm:ps-4 min-[90rem]:ps-8 ";
+  "px-1.5 sm:px-3 py-2 text-end whitespace-nowrap tabular-nums last:pe-3 sm:last:pe-4 sm:ps-4 2xl:ps-8 ";
 
 const wideOnly = "max-xl:hidden ";
 const lastWhenNarrow = "max-xl:pe-3 sm:max-xl:pe-4 ";
@@ -129,7 +129,7 @@ export function UsageTable<M>(
       })
       .class(
         visibility +
-          "px-1.5 py-1 text-end font-normal first:w-full first:ps-3 first:text-start last:pe-3 sm:px-3 sm:ps-4 min-[90rem]:ps-8 sm:first:ps-4 sm:last:pe-4",
+          "px-1.5 py-1 text-end font-normal first:w-full first:ps-3 first:text-start last:pe-3 sm:px-3 sm:ps-4 2xl:ps-8 sm:first:ps-4 sm:last:pe-4",
       )
       .children(sortButton(column, text));
 
@@ -188,7 +188,7 @@ export function UsageTable<M>(
               .key("share")
               .attr("scope", "col")
               .class(
-                "px-1.5 ps-3 text-end text-[0.8125rem] font-medium text-ink-muted sm:px-3 sm:ps-4 min-[90rem]:ps-8",
+                "px-1.5 ps-3 text-end text-[0.8125rem] font-medium text-ink-muted sm:px-3 sm:ps-4 2xl:ps-8",
               )
               .children(
                 "Share",
