@@ -2400,6 +2400,32 @@ async fn kimi_code_tells_apart_background_commands_and_records_a_message_taken_b
                 "status":"completed","exitCode":code}}),
         )
     };
+    let ended_before_its_result = |seconds: u64, uuid: &str, task: &str, detached: bool| {
+        let info = |status: &str, code: Value| {
+            json!({"info":{"taskId":task,"parentToolCallId":"Bash:0","detached":detached,
+                "status":status,"exitCode":code}})
+        };
+
+        [
+            kimi_event(
+                seconds,
+                json!({"type":"tool.call","uuid":uuid,"toolCallId":"Bash:0","name":"Bash",
+                    "args":{"command":task}}),
+            ),
+            kimi_row("task.started", seconds, info("running", Value::Null)),
+            kimi_row("task.terminated", seconds, info("failed", json!(127))),
+            kimi_event(
+                seconds,
+                json!({"type":"tool.result","toolCallId":"Bash:0","result":{
+                    "output":"Command failed with exit code: 127.","isError":!detached}}),
+            ),
+        ]
+        .concat()
+    };
+    let (hose, gate) = (
+        "44444444-0a0b-4c0d-8e0f-000000000001",
+        "55555555-0a0b-4c0d-8e0f-000000000001",
+    );
     let (sprinkler, pump, edit) = (
         "11111111-0a0b-4c0d-8e0f-000000000001",
         "22222222-0a0b-4c0d-8e0f-000000000001",
@@ -2413,6 +2439,8 @@ async fn kimi_code_tells_apart_background_commands_and_records_a_message_taken_b
         background(3, pump, "pump"),
         ended(4, "sprinkler", 4),
         ended(5, "pump", 0),
+        ended_before_its_result(5, hose, "hose", true),
+        ended_before_its_result(5, gate, "gate", false),
         kimi_event(
             6,
             json!({"type":"tool.call","uuid":edit,"toolCallId":"Edit:1","name":"Edit","args":{},
@@ -2456,6 +2484,11 @@ async fn kimi_code_tells_apart_background_commands_and_records_a_message_taken_b
     assert_eq!(last(sprinkler)["exitCode"], 4);
     assert_eq!(last(sprinkler)["outcome"], "failed");
     assert_eq!(last(pump)["outcome"], "ok");
+    for (command, background) in [(hose, json!(true)), (gate, Value::Null)] {
+        assert_eq!(last(command)["outcome"], "failed", "{command}");
+        assert_eq!(last(command)["exitCode"], 127, "{command}");
+        assert_eq!(last(command)["background"], background, "{command}");
+    }
     assert_eq!(
         last(edit)["files"],
         json!([{"path":"rows.txt","added":3,"removed":0}])
