@@ -1,6 +1,6 @@
 import { DateTime, Effect, Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
@@ -637,6 +637,11 @@ export const SessionReader = Html.component({
       viewOf(props.route) === "conversation" &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
+    head: ({ queries }) => {
+      const outline = loadedValue(queries.outline);
+
+      return outline === null ? [] : [Head.title(sessionTitle(outline.session) + " · FleetFrog")];
+    },
     view: (h, { start, refused, opened, text }) => {
       const { owner, purges, route, overview } = h.props;
       const { sessions, projects, preferences, day } = h.queries;
