@@ -329,6 +329,7 @@ test("a reply with too many diagrams to draw shows the rest as source", () => {
     { length: 41 },
     (_, dam) => `\`\`\`mermaid\nflowchart\n  Dam${dam}.\n\`\`\``,
   );
+
   const shown = Locator.textOf(open(diagrams.join("\n\n")).root);
 
   assert(!shown.includes("Dam39."));
