@@ -1313,7 +1313,7 @@ test(
 );
 
 test(
-  "a session's page links to the session that started it",
+  "a session's page links to the prompt that started it",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, go } = yield* openPage(
@@ -1322,7 +1322,7 @@ test(
 
       assert.equal(
         play.root.get(link(/^Started by Which pump suits the orchard\?$/)).attrs?.href,
-        `/sessions/${pumpSession}`,
+        `/sessions/${pumpSession}?at=500`,
       );
 
       yield* go(`/sessions/${lidSession}`);

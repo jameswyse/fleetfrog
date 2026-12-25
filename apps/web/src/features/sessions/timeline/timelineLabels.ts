@@ -148,7 +148,27 @@ export function describeRow(row: TimelineRow) {
   ].filter((fact) => fact !== null);
 }
 
-export function describePromptTotal({ duration, cost }: PromptTotals[number]) {
+type PromptSpending = Pick<PromptTotals[number], "duration" | "cost">;
+
+export function addSpending(totals: ReadonlyArray<PromptSpending>): PromptSpending | null {
+  const durations = totals.flatMap(({ duration }) => duration ?? []);
+  const costs = totals.flatMap(({ cost }) => cost ?? []);
+
+  return totals.length === 0
+    ? null
+    : {
+        duration: durations.length === 0 ? null : durations.reduce((sum, time) => sum + time, 0),
+        cost:
+          costs.length === 0
+            ? null
+            : {
+                known: costs.reduce((sum, { known }) => sum + known, 0),
+                complete: costs.length === totals.length && costs.every(({ complete }) => complete),
+              },
+      };
+}
+
+export function describePromptTotal({ duration, cost }: PromptSpending) {
   const time = duration === null ? "Time unknown" : formatShortDuration(duration);
 
   if (cost === null) {

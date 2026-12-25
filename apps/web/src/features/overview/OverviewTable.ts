@@ -60,6 +60,9 @@ interface OverviewLinkOptions<M, R> {
   readonly cells: ReadonlyArray<View.Content<M, R>>;
 }
 
+export const overviewRow = (density: keyof typeof densities, columns: keyof typeof overviewGrids) =>
+  overviewGrids[columns] + " relative items-center text-sm " + densities[density];
+
 export function OverviewLink<M, R = never>(
   h: Html.H<M>,
   options: OverviewLinkOptions<M, R> & { readonly density: keyof typeof densities },
@@ -84,9 +87,8 @@ export function OverviewLink<M, R = never>(
       "aria-describedby": describedBy === undefined ? cellsId : `${describedBy} ${cellsId}`,
     })
     .class(
-      overviewGrids[columns] +
-        " group relative items-center text-sm hover:bg-surface-raised focus-visible:-outline-offset-2 " +
-        densities[density],
+      overviewRow(density, columns) +
+        " group hover:bg-surface-raised focus-visible:-outline-offset-2",
     )
     .children(
       identity,
@@ -99,13 +101,36 @@ export function OverviewLink<M, R = never>(
     );
 }
 
+const listedRow = "border-line not-first:border-t";
+
+export function OverviewPlainRow<M>(
+  h: Html.H<M>,
+  {
+    id,
+    compact,
+    identity,
+    cells,
+  }: Pick<OverviewLinkOptions<M, never>, "id" | "identity" | "cells"> & {
+    readonly compact: boolean;
+  },
+) {
+  return h.li
+    .key(id)
+    .class(listedRow)
+    .children(
+      h.div
+        .class(overviewRow(compact ? "compact" : "regular", "even"))
+        .children(identity, ...cells),
+    );
+}
+
 export function OverviewRow<M, R = never>(
   h: Html.H<M>,
   { compact, ...options }: OverviewLinkOptions<M, R> & { readonly compact: boolean },
 ) {
   return h.li
     .key(options.id)
-    .class("border-line not-first:border-t")
+    .class(listedRow)
     .children(OverviewLink(h, { ...options, density: compact ? "compact" : "regular" }));
 }
 
@@ -154,6 +179,69 @@ export function sortButton<M, By extends string>(
     );
 }
 
+const columnLabel =
+  "hidden min-h-8 items-center gap-1.5 justify-self-start text-[0.8125rem] font-medium whitespace-nowrap @machines:flex ";
+
+export function columnHeading<M>(h: Html.H<M>, { column, label, icon }: OverviewColumn<string>) {
+  return h.span
+    .key(column)
+    .class(columnLabel + "text-ink-muted")
+    .children(icon !== undefined && Icon(h, icon, "size-3.75 opacity-70"), label);
+}
+
+function groupHeading<M>(
+  h: Html.H<M>,
+  options: {
+    readonly id: string;
+    readonly group: Group | null;
+    readonly title: string;
+    readonly count: number;
+  },
+) {
+  const { id, group, title, count } = options;
+
+  return h.div.class(overviewCell + "col-span-6 flex min-h-9 items-center gap-2.5").children(
+    group !== null && groupIcon(h, group, "size-4.5"),
+    h.h2
+      .attr("id", id)
+      .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
+      .children(
+        h.span
+          .class("shared-element truncate")
+          .onMount(sharedElement({ name: id }))
+          .children(title),
+        h.span.class("text-sm font-normal text-ink-muted tabular-nums").children(String(count)),
+      ),
+  );
+}
+
+export function overviewGroup<M, R = never>(
+  h: Html.H<M>,
+  options: {
+    readonly id: string;
+    readonly group: Group | null;
+    readonly title: string;
+    readonly count: number;
+    readonly headings: ReadonlyArray<View.Content<M>>;
+    readonly content: View.Content<M, R>;
+  },
+) {
+  const { headings, content, ...heading } = options;
+
+  return h.section
+    .key(heading.id)
+    .attrs({
+      "aria-labelledby": heading.id,
+      "data-color": heading.group?.color ?? "none",
+    })
+    .children(
+      h.div
+        .class(`${overviewGrids.even} ${sectionHeading}`)
+        .children(groupHeading(h, heading), ...headings),
+      content,
+    );
+}
+
 export function OverviewTable<
   M,
   Item,
@@ -192,33 +280,20 @@ export function OverviewTable<
   const words = memberWords[kind];
   const headingId = `${kind}s-${group?.id ?? "other"}`;
 
-  return h.section
-    .key(headingId)
-    .attrs({ "aria-labelledby": headingId, "data-color": group?.color ?? "none" })
-    .children(
-      h.div.class(`${overviewGrids.even} ${sectionHeading}`).children(
-        h.div.class(overviewCell + "col-span-6 flex min-h-9 items-center gap-2.5").children(
-          group !== null && groupIcon(h, group, "size-4.5"),
-          h.h2
-            .attr("id", headingId)
-            .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
-            .children(
-              h.span
-                .class("shared-element truncate")
-                .onMount(sharedElement({ name: headingId }))
-                .children(title),
-              h.span
-                .class("text-sm font-normal text-ink-muted tabular-nums")
-                .children(String(items.length)),
-            ),
-        ),
-        items.length > 0 &&
-          columns.map((column) =>
+  return overviewGroup(h, {
+    id: headingId,
+    group,
+    title,
+    count: items.length,
+    headings:
+      items.length === 0
+        ? []
+        : columns.map((column) =>
             items.some((item) => hasColumn(item, column))
               ? sortButton<M, Column | "name">(h, { column, sort, defaultSort, onSort })
               : emptyOverviewCell(h, column.column),
           ),
-      ),
+    content:
       items.length === 0 && group !== null
         ? h.div
             .class(
@@ -233,5 +308,5 @@ export function OverviewTable<
                 .children(words.choose),
             )
         : h.ul.class(sectionBody).children(items.map(row)),
-    );
+  });
 }

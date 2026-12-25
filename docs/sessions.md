@@ -15,8 +15,9 @@ The list starts with the sessions that were active most recently. **View** chang
 ## Read a session
 
 - **Conversation** shows each prompt and reply, with the tool calls between them. It marks calls that failed and the points where the agent compacted the conversation.
-- **Timeline** shows how long each prompt took and what it cost.
-- **Sessions** lists the other sessions it started, such as subagents.
+- **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them ran.
+
+The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.
 
 From the menu on a session, you can move it to another project or delete it. A deleted session isn't collected again.
 

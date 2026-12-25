@@ -5,6 +5,7 @@ import { personWords } from "@fleetfrog/protocol/transcript/personWords";
 import {
   agentNotes,
   appNotes,
+  isAgentMessage,
   readAppPrompt,
   wrapperClosings,
   wrapperOpenings,
@@ -136,6 +137,10 @@ export function readRequest(body: string) {
   const words = personWords(request.slice(0, mostRead), { cut: request.length > mostRead });
 
   return { text: sample(words), sender };
+}
+
+export function isFromAgent(body: string) {
+  return isAgentMessage(withoutSetup(body));
 }
 
 export function promptExcerpt(body: string) {
