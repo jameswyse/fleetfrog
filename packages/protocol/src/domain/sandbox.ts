@@ -2,12 +2,13 @@ import { Schema } from "effect";
 
 import { MachineGroupId } from "./machineGroup.ts";
 
-export const SandboxProvider = Schema.Literals(["boat", "exeDev"]);
+export const SandboxProvider = Schema.Literals(["boat", "exeDev", "fly"]);
 export type SandboxProvider = typeof SandboxProvider.Type;
 
 export const sandboxProviderNames = {
   boat: "Boat",
   exeDev: "exe.dev",
+  fly: "Fly.io",
 } satisfies Record<SandboxProvider, string>;
 
 export const BoatKey = Schema.Trim.check(
@@ -18,9 +19,14 @@ export const ExeDevToken = Schema.Trim.check(
   Schema.isPattern(/^exe\d+\.\S+$/, { expected: "an exe.dev API token" }),
 );
 
+export const FlyToken = Schema.Trim.check(
+  Schema.isPattern(/^fm2_\S+$/, { expected: "a Fly.io Sprites token" }),
+);
+
 export const NewSandboxConnection = Schema.Union([
   Schema.Struct({ provider: Schema.Literal("boat"), key: BoatKey }),
   Schema.Struct({ provider: Schema.Literal("exeDev"), key: ExeDevToken }),
+  Schema.Struct({ provider: Schema.Literal("fly"), key: FlyToken }),
 ]);
 
 const SandboxDisk = Schema.Struct({ share: Schema.Finite, totalBytes: Schema.Finite });

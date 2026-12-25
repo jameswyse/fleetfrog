@@ -72,6 +72,7 @@ import { libraryArchives } from "./0072_libraryArchives.ts";
 import { t3CodeThreads } from "./0073_t3CodeThreads.ts";
 import { exeDevConnection } from "./0074_exeDevConnection.ts";
 import { eventPositions } from "./0075_eventPositions.ts";
+import { flyConnection } from "./0076_flyConnection.ts";
 import { kimiCodeSessions } from "./0081_kimiCodeSessions.ts";
 
 export const migrations = {
@@ -149,5 +150,6 @@ export const migrations = {
   "0073_t3CodeThreads": t3CodeThreads,
   "0074_exeDevConnection": exeDevConnection,
   "0075_eventPositions": eventPositions,
+  "0076_flyConnection": flyConnection,
   "0081_kimiCodeSessions": kimiCodeSessions,
 };
