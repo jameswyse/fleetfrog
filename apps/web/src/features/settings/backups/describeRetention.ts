@@ -40,7 +40,7 @@ export function describeRetention(
       : `Keeps only the latest backup, which is about ${size}.`;
   }
 
-  const kept = `Keeps about ${count} backups, going back up to ${describeSpan(hours)}, and deletes the rest.`;
+  const kept = `Keeps about ${count} backups from roughly the last ${describeSpan(hours)} and deletes the rest.`;
 
   return size === null
     ? kept

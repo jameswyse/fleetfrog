@@ -33,10 +33,7 @@ export function keptBackups<Backup extends { readonly startedAt: DateTime.DateTi
 
   return new Set([
     ...newestFirst.slice(0, keep),
-    ...newestOfEach("keepDaily"),
-    ...newestOfEach("keepWeekly"),
-    ...newestOfEach("keepMonthly"),
-    ...newestOfEach("keepYearly"),
+    ...Struct.keys(periodStarts).flatMap(newestOfEach),
   ]);
 }
 

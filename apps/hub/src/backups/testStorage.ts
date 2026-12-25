@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 
 import { NodeHttpClient } from "@effect/platform-node";
 import { AwsClient } from "aws4fetch";
-import { Effect, Schedule } from "effect";
+import { Config, Effect, Schedule } from "effect";
 
 import { localDockerArgs } from "../../../../tools/database/localDockerArgs.ts";
 import { openBucket, type BucketLocation } from "./bucket.ts";
@@ -25,11 +25,14 @@ const region = "us-east-1";
 export const testStorage = Effect.fnUntraced(function* ({
   space = "512m",
 }: { readonly space?: string } = {}) {
+  const postgres = yield* Config.String("FLEETFROG_TEST_POSTGRES_CONTAINER");
+
   const container = yield* Effect.acquireRelease(
     docker(
       "run",
       "--rm",
       "--detach",
+      `--pid=container:${postgres}`,
       "--publish=127.0.0.1::7070",
       `--tmpfs=/storage:size=${space}`,
       `--env=ROOT_ACCESS_KEY=${accessKeyId}`,
