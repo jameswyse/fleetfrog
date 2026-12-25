@@ -78,11 +78,6 @@ export function partSizeFor(expectedBytes: number) {
   return Math.max(smallestPart, Math.ceil(expectedBytes / partsPlanned));
 }
 
-interface Answered {
-  readonly status: number;
-  readonly answer: string;
-}
-
 export function openBucket(location: BucketLocation) {
   const endpoint = new URL(location.endpoint);
   const address: BucketAddress = { host: endpoint.host, bucket: location.bucket };
@@ -162,15 +157,15 @@ export function openBucket(location: BucketLocation) {
       }),
   );
 
-  const accept = Effect.fnUntraced(function* <Reply extends Answered>(reply: Reply) {
+  const call = Effect.fnUntraced(function* (request: Call) {
+    const reply = yield* send(request);
+
     if (reply.status < 200 || reply.status > 299) {
       return yield* refused({ status: reply.status, code: errorCode(reply.answer) }, address);
     }
 
     return reply;
   });
-
-  const call = (request: Call) => send(request).pipe(Effect.flatMap(accept));
 
   const read = Effect.fnUntraced(function* (element: string, request: Call) {
     const { status, answer } = yield* call(request);
@@ -224,13 +219,7 @@ export function openBucket(location: BucketLocation) {
     }),
   );
 
-  const remove = Effect.fnUntraced(function* (key: string) {
-    const reply = yield* send({ method: "DELETE", key });
-
-    if (reply.status !== 404) {
-      yield* accept(reply);
-    }
-  });
+  const remove = (key: string) => call({ method: "DELETE", key }).pipe(Effect.asVoid);
 
   const abandonUploads = Effect.fn("Bucket.abandonUploads")(function* (key: string) {
     const answer = yield* read("ListMultipartUploadsResult", {

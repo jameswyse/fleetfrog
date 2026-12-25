@@ -104,5 +104,5 @@ test("an unproven backup never takes a good one's place, and goes once it's olde
 
   assert.deepEqual(expired(2), []);
   assert.deepEqual(expired(1), [unproven, good]);
-  assert.deepEqual(expired(1, [good, newest]), [unproven, good]);
+  assert.deepEqual(expired(1, [good, newest]), [good]);
 });

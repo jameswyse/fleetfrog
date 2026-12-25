@@ -27,18 +27,23 @@ const saved = {
 
 const upgrade = upgradedTestDatabase(
   "0087_backupCheck",
-  SqlClient.SqlClient.use(
-    (sql) => sql`insert into settings(id,backup_json) values (1,${JSON.stringify(saved)})`,
-  ).pipe(Effect.asVoid),
+  SqlClient.SqlClient.use((sql) =>
+    Effect.gen(function* () {
+      yield* sql`insert into settings(id,backup_json) values (1,${JSON.stringify(saved)})`;
+      yield* sql`insert into backup_runs(key,started_at,ended_at,bytes,failure) values
+          ('good.tar',now(),now(),1,null),('failed.tar',now(),now(),null,'The size was wrong.')`;
+    }),
+  ),
 );
 
 test(
-  "an upgraded hub keeps its bucket and hasn't checked a backup yet",
+  "an upgraded hub keeps its bucket, hasn't checked a backup, and distrusts one that failed",
   liveEffect(() =>
-    BackupStore.use(({ settings, lastCheck }) =>
+    BackupStore.use(({ settings, lastCheck, unproven }) =>
       Effect.gen(function* () {
         assert.deepEqual<unknown>(yield* SubscriptionRef.get(settings), saved);
         assert.equal(yield* lastCheck, null);
+        assert.deepEqual([...(yield* unproven)], ["failed.tar"]);
       }),
     ).pipe(Effect.provide(BackupStore.layer.pipe(Layer.provide(upgrade)))),
   ),
