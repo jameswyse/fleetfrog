@@ -144,7 +144,7 @@ export const RecentBackups = Html.component({
         dialog === "Bucket" &&
           BucketForm(h, {
             key: "bucket",
-            props: { saved: settings, part: "Bucket" },
+            props: { saved: settings, part: "Bucket", lastBytes: null },
             onEmit: { Done: () => Message.ClosedDialog() },
           }),
         dialog === "TurnOff" &&

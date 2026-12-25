@@ -17,10 +17,12 @@ export function recordedAt(sql: SqlClient.SqlClient, event: string) {
 }
 
 const wrappedOpening = "^\\s*(<|# AGENTS|# Context from my IDE)";
+const wrappedSample = 262_144;
 const promptSample = 8 * excerptLength;
 
 export function promptBody(sql: SqlClient.SqlClient) {
-  return sql`case when body ~ ${wrappedOpening} then body else left(body,${promptSample}::integer) end`;
+  return sql`left(body,case when body ~ ${wrappedOpening} then ${wrappedSample}::integer
+    else ${promptSample}::integer end)`;
 }
 
 export function startedBy(sql: SqlClient.SqlClient, reader: HistoryReader) {

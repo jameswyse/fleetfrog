@@ -81,9 +81,19 @@ export const testStorage = Effect.fnUntraced(function* ({
     return [...(await response.text()).matchAll(/<UploadId>/gu)].length;
   });
 
+  const addEmptyFiles = (folder: string, count: number) =>
+    docker(
+      "exec",
+      container,
+      "sh",
+      "-c",
+      `mkdir -p /storage/${bucket}/${folder} && cd /storage/${bucket}/${folder} && seq 1 ${count} | xargs touch`,
+    );
+
   return {
     location,
     read,
+    addEmptyFiles,
     unfinishedUploads,
     keys: openBucket(location).list("").pipe(Effect.provide(NodeHttpClient.layerNodeHttp)),
   };

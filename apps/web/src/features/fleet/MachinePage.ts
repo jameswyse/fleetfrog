@@ -83,7 +83,7 @@ export const MachinePage = Html.component({
     const { features } = machine;
     const tabs = machineTabs.filter(({ tab }) => shownTab(machine, tab) === tab);
     const tab = shownTab(machine, requested);
-    const described = describeMachine(fleet, machine);
+    const described = describeMachine(snapshot, machine);
     const actions = ActionsText(h, { machine });
     const requestRemoval = Message.RequestedRemoval({ machine });
 
@@ -101,7 +101,7 @@ export const MachinePage = Html.component({
             owner !== null &&
               features.sessions &&
               UsageSummary(h, { key: "usage", props: { owner, route, titleClass: sectionTitle } }),
-            h.div.class("peer-aria-busy/usage:invisible").children(MachineFacts(h, { machine })),
+            h.div.class("peer-aria-busy/usage:invisible").children(MachineFacts(h, { described })),
           ),
       ],
       repos: () => [MachineRepositories(h, { fleet, machine })],

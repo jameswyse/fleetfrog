@@ -220,3 +220,23 @@ test(
     }).pipe(Effect.scoped),
   ),
 );
+
+test(
+  "finds an icon on a page with thousands of tags it never closed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { url } = yield* site({
+        "/": {
+          type: "text/html",
+          body: `<link rel="icon" href="/pear.png">${"<link ".repeat(100_000)}`,
+        },
+        "/pear.png": { type: "image/png", body: png },
+      });
+
+      assert.deepEqual(
+        yield* fetchProviderIcon(url),
+        Option.some({ data: png, mediaType: "image/png" }),
+      );
+    }),
+  ),
+);

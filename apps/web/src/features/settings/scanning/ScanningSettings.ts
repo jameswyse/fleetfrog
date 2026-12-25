@@ -89,7 +89,10 @@ export const Intervals = Html.component({
     init: () => ({ drafts: {}, invalid: [], state: SaveState.Idle() }),
     update: {
       ChangedInterval: ($, { name, value }) =>
-        $.evolve({ drafts: { ...$.model.drafts, [name]: value } }),
+        $.evolve({
+          drafts: { ...$.model.drafts, [name]: value },
+          invalid: $.model.invalid.filter((field) => field !== name),
+        }),
       PressedEnter: ($, { name }) => $.run(HtmlCommand.blur(input(name), () => Component.noop)),
       LeftInterval: ($, { name }) => {
         const value = $.model.drafts[name];
@@ -173,7 +176,7 @@ export const Intervals = Html.component({
             ...(invalid && {
               children: [
                 h.p
-                  .attr("id", name + "-error")
+                  .attrs({ id: name + "-error", role: "alert" })
                   .class("text-sm text-danger")
                   .children("Enter an interval of at least 5 seconds."),
               ],

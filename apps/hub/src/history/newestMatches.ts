@@ -3,7 +3,13 @@ import { SqlClient } from "effect/sql";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
-import { containsText, inSessions, limitReads, withLimitedReads } from "./searchText.ts";
+import {
+  containsText,
+  hasTrigram,
+  inSessions,
+  limitReads,
+  withLimitedReads,
+} from "./searchText.ts";
 import { isoTime } from "./sessionHeader.ts";
 
 import type { Statement } from "effect/sql";
@@ -88,6 +94,7 @@ interface Search extends Searched {
 const matchesWithin = Effect.fnUntraced(function* (
   {
     owner,
+    visible,
     text,
     isEarlierCopy,
     shownFromEarlierCopy,
@@ -96,26 +103,30 @@ const matchesWithin = Effect.fnUntraced(function* (
     matchesPerSession,
     limit,
   }: Search,
-  sessions: readonly Searchable[],
+  sessions: readonly Searchable[] | "all",
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const lookups = Array.chunksOf(sessions, sessionsPerLookup).map(
-    (
-      chunk,
-    ) => sql`select e.owner,e.session,e.ordinal,e.kind,e.prompt,e.details,e.body from history_events e
-      where ${inSessions(
-        sql,
-        chunk.map(({ session }) => session),
-        text,
-      )} and ${containsText(sql, text)}`,
-  );
+  const events = sql`select e.owner,e.session,e.ordinal,e.kind,e.prompt,e.details,e.body
+    from history_events e`;
+
+  const lookups =
+    sessions === "all"
+      ? [sql`${events} where ${containsText(sql, text)}`]
+      : Array.chunksOf(sessions, sessionsPerLookup).map((chunk) => {
+          const ids = chunk.map(({ session }) => session);
+
+          return sql`${events} where ${inSessions(sql, ids, text)} and ${containsText(sql, text)}`;
+        });
+
+  const listed =
+    sessions === "all" ? sql`${visible} and ${remaining.sessions}` : sql`s.owner=${owner}`;
 
   return yield* sql`select session,ordinal,numbering from (
       select s.session,s.numbering,s.${sql(orderedBy[order])},e.ordinal,row_number() over (partition by s.session order by e.ordinal) as place
       from (${sql.join(" union all ", false)(lookups)}) e
         join retained_history_sessions s using(owner,session)
-      where s.owner=${owner} and ${remaining.events}
+      where ${listed} and ${remaining.events}
         and (not ${isEarlierCopy} or e.ordinal=any(s.unshared) and ${shownFromEarlierCopy})
     ) s where place<=${matchesPerSession}
     order by ${newestFirst(sql, order)},ordinal limit ${limit}`.pipe(Effect.flatMap(decodeMatches));
@@ -169,6 +180,27 @@ export const findNewestMatches = Effect.fnUntraced(function* (search: Search) {
       searched += size;
       elapsed += millis;
       size = Math.min(Math.ceil((size * millisPerGroup) / millis), largestGroup);
+
+      if (
+        searched === firstGroup &&
+        matches.length === 0 &&
+        sessions.length - searched > largestGroup &&
+        elapsed < longestWithoutMatches - millisPerGroup &&
+        hasTrigram.test(search.text)
+      ) {
+        const [attempt, all] = yield* withLimitedReads(
+          Effect.andThen(limitReads(millisPerGroup), matchesWithin(search, "all")),
+        ).pipe(
+          Effect.catchReason("SqlError", "StatementTimeoutError", () => Effect.succeed(null)),
+          Effect.timed,
+        );
+
+        if (all !== null) {
+          return { matches: all, stoppedAfter: null };
+        }
+
+        elapsed += Duration.toMillis(attempt);
+      }
     }
 
     return { matches, stoppedAfter: null } satisfies Found;
