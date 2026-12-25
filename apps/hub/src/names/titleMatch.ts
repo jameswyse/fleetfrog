@@ -19,7 +19,8 @@ function closestFirst(sql: SqlClient.SqlClient, { text, words: [first = ""] }: T
   const whole = text.trim().toLowerCase();
 
   return (title: Statement.Fragment) =>
-    sql`lower(${title})=${whole} desc,starts_with(lower(${title}),${first}) desc`;
+    sql`lower(${title})=${whole} desc,starts_with(lower(${title}),${whole}) desc,
+      starts_with(lower(${title}),${first}) desc`;
 }
 
 export const exactMatch = (sql: SqlClient.SqlClient, typed: Typed): TitleMatch => ({

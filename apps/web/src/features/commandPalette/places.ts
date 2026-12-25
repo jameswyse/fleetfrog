@@ -166,7 +166,7 @@ const repositoryPlaces = ({ fleet }: Known) =>
     }),
   );
 
-function namedPlaces({ names, projects }: Known) {
+export function namedPlaces({ names, projects }: Pick<Known, "names" | "projects">) {
   const inProject = (kind: string, id: string | null) => {
     const name = projects?.projects.find(({ projectId }) => projectId === id)?.name;
 

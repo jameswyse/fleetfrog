@@ -23,7 +23,7 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { noText } from "../sessions/sessionList.ts";
 import { isSearchable, lengthOf, SearchText } from "../sessions/sessionQueries.ts";
 import { FindNames, ReadNames } from "./nameQueries.ts";
-import { knownPlaces, recentPlaces } from "./places.ts";
+import { knownPlaces, namedPlaces, recentPlaces } from "./places.ts";
 import { rankPlaces } from "./rankPlaces.ts";
 
 import type { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -40,6 +40,7 @@ const noNames: FoundNames = { sessions: [], items: [], problems: [] };
 
 const Message = UiSchema.TaggedEnum({
   Typed: { text: Schema.String },
+  Refreshed: {},
   Learned: { names: FoundNames },
   Picked: { key: Schema.String },
 });
@@ -144,8 +145,14 @@ function placesFrom({ props: { access, dark }, names, queries }: Sources) {
   });
 }
 
+function joinBelow(shown: ReadonlyArray<string>, ranked: ReadonlyArray<Place>, most: number) {
+  const more = ranked.flatMap(({ key }) => (shown.includes(key) ? [] : [key]));
+
+  return [...shown, ...more.slice(0, Math.max(0, most - shown.length))];
+}
+
 const row =
-  "cursor-pointer rounded-md text-sm data-disabled:cursor-default data-disabled:text-ink-muted data-highlighted:bg-accent-soft";
+  "cursor-pointer rounded-md text-sm data-disabled:cursor-default data-disabled:text-ink-muted data-highlighted:bg-accent-soft data-highlighted:outline data-highlighted:-outline-offset-1 data-highlighted:outline-accent";
 
 const rowContent = "flex min-h-11 items-center gap-3 px-3 py-2 sm:min-h-10";
 
@@ -156,12 +163,12 @@ export const PaletteSearch = Html.component({
   message: Message,
   events: Events,
   queries: {
-    hub: { ...fleetQuery, onChange: () => Message.Learned({ names: noNames }) },
+    hub: { ...fleetQuery, onChange: () => Message.Refreshed() },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     projects: {
       query: LiveProjects,
       args: ({ props: { owner } }) => (owner === null ? undefined : { owner }),
-      onChange: () => Message.Learned({ names: noNames }),
+      onChange: () => Message.Refreshed(),
     },
     visited: {
       query: ReadNames,
@@ -202,19 +209,21 @@ export const PaletteSearch = Html.component({
           shown: ranked.slice(0, mostRanked).map(({ key }) => key),
         });
       },
-      Learned: ($, learned) => {
-        const { text, shown, names: known } = $.model;
-        const names = mergeNames(learned.names, known);
+      Refreshed: ($) => {
+        const { text, shown, names } = $.model;
+        const places = placesFrom({ props: $.props, names, queries: $.queries });
+        const ranked = rankPlaces(places, Redacted.value(text), $.props.visits);
 
-        const more = rankPlaces(
-          placesFrom({ props: $.props, names, queries: $.queries }),
-          Redacted.value(text),
-          $.props.visits,
-        ).filter(({ key }) => !shown.includes(key));
+        return $.evolve({ shown: joinBelow(shown, ranked, mostRanked) });
+      },
+      Learned: ($, { names }) => {
+        const { text, shown, names: known } = $.model;
+        const places = namedPlaces({ names, projects: loadedValue($.queries.projects) });
+        const ranked = rankPlaces(places, Redacted.value(text), $.props.visits);
 
         return $.evolve({
-          names,
-          shown: [...shown, ...more.map(({ key }) => key)].slice(0, mostShown),
+          names: mergeNames(names, known),
+          shown: joinBelow(shown, ranked, mostShown),
         });
       },
       Picked: ($, { key }) => {

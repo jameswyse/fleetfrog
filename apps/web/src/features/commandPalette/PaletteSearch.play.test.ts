@@ -1,4 +1,4 @@
-import { Deferred, Effect, Layer, Redacted, Stream } from "effect";
+import { Effect, Layer, Queue, Redacted, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
@@ -6,13 +6,16 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
-import { LiveFleet } from "#/rpc/Hub.ts";
+import { LiveFleet, type HubState } from "#/rpc/Hub.ts";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, live, machine, testPreferences } from "../fleet/testFleet.ts";
 import { lidSession, pumpSession, testSessionHub } from "../sessions/testSessions.ts";
 import { PaletteSearch } from "./PaletteSearch.ts";
 import { placeKey } from "./places.ts";
+
+import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 const orchardist = { ...machine, customName: "Orchard shed" };
 const input = HtmlLocator.role("combobox", { name: "Search everything" });
@@ -26,17 +29,13 @@ const openPalette = Effect.fnUntraced(function* (visits: ReadonlyArray<string> =
   const names = yield* hub.hold("FindNames");
   const visited = yield* hub.hold("ReadNames");
   const preferences = yield* testPreferences;
-  const connected = yield* Deferred.make<void>();
+  const states = yield* Queue.unbounded<HubState>();
 
   const context = yield* Layer.build(
     Layer.mergeAll(
       hub.layer,
       preferences.layer,
-      LiveFleet.toLayer(() =>
-        Stream.fromEffect(
-          Effect.as(Deferred.await(connected), live({ ...fleet, machines: [orchardist] })),
-        ).pipe(Stream.concat(Stream.never)),
-      ),
+      LiveFleet.toLayer(() => Stream.fromQueue(states)),
       Router.memory(routing),
     ),
   );
@@ -70,7 +69,10 @@ const openPalette = Effect.fnUntraced(function* (visits: ReadonlyArray<string> =
 
   const answered = (held: typeof names) => Effect.andThen(held.release, TestHost.settle);
 
-  const connect = Effect.andThen(Deferred.succeed(connected, undefined), TestHost.settle);
+  const connect = (known: Partial<Fleet> = {}) =>
+    Queue.offer(states, live({ ...fleet, machines: [orchardist], ...known })).pipe(
+      Effect.andThen(TestHost.settle),
+    );
 
   return { play, texts, active, type, names, visited, answered, connect };
 });
@@ -80,7 +82,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const palette = yield* openPalette();
-      yield* palette.connect;
+      yield* palette.connect();
       yield* palette.type("orchard");
       const before = palette.texts();
       assert(before.some((text) => text.startsWith("Orchard shed")));
@@ -150,8 +152,29 @@ test(
       const palette = yield* openPalette();
       yield* palette.type("shed");
       assert(!palette.texts().some((text) => text.startsWith("Orchard shed")));
-      yield* palette.connect;
+      yield* palette.connect();
       assert(palette.texts().some((text) => text.startsWith("Orchard shed")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a name from the hub still has room after the fleet updates a list full of machines",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const palette = yield* openPalette();
+
+      const machines = Array.from({ length: 40 }, (_, index) => ({
+        ...machine,
+        id: MachineId.make(`aaaaaaaa-0000-4000-8000-${String(index).padStart(12, "0")}`),
+        customName: `Orchard ${index}`,
+      }));
+
+      yield* palette.connect({ machines });
+      yield* palette.type("orchard");
+      yield* palette.connect({ machines: [...machines] });
+      yield* palette.answered(palette.names);
+      assert(palette.texts().some((text) => text.startsWith(pump)));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
