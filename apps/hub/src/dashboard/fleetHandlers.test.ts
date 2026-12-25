@@ -356,6 +356,7 @@ test(
       const shown = yield* client
         .WatchFleet()
         .pipe(fleetsFrom, Stream.runHead, Effect.map(Option.getOrThrow));
+
       assert.deepEqual(
         shown.machines.map(({ id, tailscale }) => [id, tailscale]),
         [[machineId, null]],
