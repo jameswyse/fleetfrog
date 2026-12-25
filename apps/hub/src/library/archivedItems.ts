@@ -15,7 +15,7 @@ import { receiptSource } from "../history/receiptSources.ts";
 import { writtenKey } from "../history/saveWriters.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
-import { libraryEditor, openItems } from "./libraryAccess.ts";
+import { clientLabel, libraryEditor, openItems } from "./libraryAccess.ts";
 
 import type { OwnerEvent } from "@fleetfrog/protocol/domain/hubEvent";
 
@@ -79,10 +79,7 @@ export const describeArchiver = Effect.fnUntraced(function* () {
     at: sql`a.archived_at`,
   });
 
-  const label =
-    caller._tag === "Grant"
-      ? sql`null`
-      : sql`(select label from project_grants where owner=i.owner and id=a.archived_by)`;
+  const label = clientLabel(sql, caller, sql`a.archived_by`);
 
   return sql`(select json_build_object(
       'by',case when a.archived_by is not null then json_build_object('label',${label}) end,

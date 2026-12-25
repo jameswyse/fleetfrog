@@ -108,7 +108,7 @@ export const librarySetup = Effect.gen(function* () {
       kind,
     }: { client?: Client; to?: LibrarySave["to"]; kind?: LibrarySave["kind"] } = {},
   ) {
-    const progress = yield* start(client, {
+    const progress = yield* client("StartLibrarySave", {
       save: randomUUID(),
       to,
       files: describe(contents),
@@ -117,8 +117,12 @@ export const librarySetup = Effect.gen(function* () {
 
     let reply: Effect.Success<ReturnType<typeof put>> = progress;
 
-    for (const [path, content] of Object.entries(contents)) {
-      reply = yield* put(progress.address, path, content);
+    if (progress._tag === "Uploading") {
+      for (const path of progress.waiting) {
+        const content = contents[path];
+        assert(content !== undefined);
+        reply = yield* put(progress.address, path, content);
+      }
     }
 
     assert(reply._tag === "Saved");
