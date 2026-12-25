@@ -1,23 +1,47 @@
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import { callService, giveUpAfter20Seconds } from "../connections/callService.ts";
+import { callService } from "../connections/callService.ts";
 import { rateLimited, tokenRejected, unavailable } from "../connections/connectionFailure.ts";
-
-import type { Sandbox, SandboxReading } from "@fleetfrog/protocol/domain/boat";
 
 const api = "https://boat.dev/api/v1";
 
 const Listed = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
+  vcpu: Schema.Finite,
+  memoryGB: Schema.Finite,
+  billingMultiplier: Schema.Finite,
   awakeSince: Schema.NullOr(Schema.DateTimeUtcFromString),
-  cost: Schema.Struct({ dollars: Schema.Finite }),
+  archiveAfter: Schema.NullOr(Schema.DateTimeUtcFromString),
+  stoppedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  createdByApiKey: Schema.NullOr(Schema.Struct({ name: Schema.NullOr(Schema.String) })),
+  cost: Schema.Struct({ seconds: Schema.Finite, dollars: Schema.Finite }),
 });
+export type ListedSandbox = typeof Listed.Type;
 
 const SandboxPage = Schema.Struct({
   sandboxes: Schema.Array(Listed),
   pageInfo: Schema.Struct({ nextCursor: Schema.NullOr(Schema.String) }),
+});
+
+const Metrics = Schema.Struct({
+  current: Schema.NullOr(
+    Schema.Struct({
+      ts: Schema.DateTimeUtcFromMillis,
+      cpuPct: Schema.Finite,
+      memPct: Schema.Finite,
+      diskPct: Schema.optionalKey(Schema.Finite),
+      diskTotalGB: Schema.optionalKey(Schema.Finite),
+    }),
+  ),
+});
+
+const Usage = Schema.Struct({
+  billingMultiplier: Schema.Finite,
+  seconds: Schema.Finite,
+  dollars: Schema.Finite,
+  deletedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 });
 
 const Costs = Schema.Struct({ since: Schema.DateTimeUtcFromString, dollars: Schema.Finite });
@@ -84,8 +108,8 @@ const ask = Effect.fn("BoatApi.ask")(function* <Answer extends Schema.Constraint
   );
 });
 
-const readAwake = Effect.fnUntraced(function* (key: string) {
-  const awake: Array<Sandbox> = [];
+const list = Effect.fnUntraced(function* (key: string, query: Readonly<Record<string, string>>) {
+  const listed: Array<ListedSandbox> = [];
   let cursor: string | null = null;
 
   do {
@@ -93,38 +117,59 @@ const readAwake = Effect.fnUntraced(function* (key: string) {
       key,
       "/sandboxes",
       {
-        state: "!archived",
-        include: "cost,awakeSince",
-        orderBy: "awakeSince",
-        sort: "asc",
+        ...query,
+        include: "cost,awakeSince,createdByApiKey",
         limit: "200",
         ...(cursor !== null && { cursor }),
       },
       SandboxPage,
     );
 
-    for (const { id, name, awakeSince, cost } of sandboxes) {
-      if (awakeSince !== null) {
-        awake.push({ id, name, awakeSince, dollarsThisMonth: cost.dollars });
-      }
-    }
-
+    listed.push(...sandboxes);
     cursor = pageInfo.nextCursor;
   } while (cursor !== null);
 
-  return awake;
+  return listed;
 });
 
-export const readSandboxes = Effect.fn("BoatApi.readSandboxes")(function* (key: string) {
-  const [awake, { since, dollars }] = yield* Effect.all(
-    [readAwake(key), ask(key, "/sandboxes/costs", {}, Costs)],
-    { concurrency: 2 },
+export const listSandboxes = Effect.fnUntraced(function* (key: string) {
+  const now = yield* DateTime.now;
+
+  const stoppedAfterRunningOn = (day: DateTime.Utc) =>
+    list(key, { state: "archived", day: DateTime.formatIsoDateUtc(day) });
+
+  const [notStopped, stoppedToday, stoppedYesterday, costs] = yield* Effect.all(
+    [
+      list(key, { state: "!archived", orderBy: "awakeSince", sort: "asc" }),
+      stoppedAfterRunningOn(now),
+      stoppedAfterRunningOn(DateTime.subtract(now, { days: 1 })),
+      ask(key, "/sandboxes/costs", {}, Costs),
+    ],
+    { concurrency: "unbounded" },
   );
 
-  return {
-    readAt: yield* DateTime.now,
-    awake,
-    monthStart: since,
-    dollarsThisMonth: dollars,
-  } satisfies SandboxReading;
-}, giveUpAfter20Seconds("Boat"));
+  return { readAt: now, notStopped, stopped: [...stoppedToday, ...stoppedYesterday], costs };
+});
+
+const askAbout = <Answer extends Schema.Constraint>(
+  key: string,
+  path: `${string}/${"metrics" | "usage"}`,
+  query: Readonly<Record<string, string>>,
+  answer: Answer,
+) =>
+  ask(key, `/sandboxes/${path}`, query, answer).pipe(
+    Effect.timeout("5 seconds"),
+    Effect.option,
+    Effect.map(Option.getOrNull),
+  );
+
+export const readMetrics = (key: string, id: string) =>
+  askAbout(key, `${encodeURIComponent(id)}/metrics`, { range: "1h" }, Metrics);
+
+export const readUsage = (key: string, id: string, since: DateTime.Utc) =>
+  askAbout(
+    key,
+    `${encodeURIComponent(id)}/usage`,
+    { since: DateTime.formatIso(since), include: "deletedAt" },
+    Usage,
+  );

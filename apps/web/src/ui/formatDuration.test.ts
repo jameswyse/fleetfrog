@@ -1,6 +1,6 @@
 import { assert, describe, test } from "ubqtest";
 
-import { formatDuration, formatShortDuration } from "./formatDuration.ts";
+import { formatDuration, formatMinutes, formatShortDuration } from "./formatDuration.ts";
 
 const unit = (name: string, value: number) =>
   new Intl.NumberFormat(undefined, { style: "unit", unit: name, unitDisplay: "short" }).format(
@@ -17,6 +17,13 @@ describe("formatDuration", () => {
       formatDuration((86_400 + 3 * 3600 + 59) * 1000),
       `${unit("day", 1)} ${unit("hour", 3)}`,
     );
+  });
+});
+
+describe("formatMinutes", () => {
+  test("leaves out the seconds once there is a whole minute", () => {
+    assert.equal(formatMinutes(21_000), unit("second", 21));
+    assert.equal(formatMinutes(729_000), unit("minute", 12));
   });
 });
 

@@ -625,3 +625,17 @@ test(
     }).pipe(Effect.provide(logger));
   }),
 );
+
+test(
+  "the owner's pages hear when a client signs in and when it signs out",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cookie, openPage, connected, form } = yield* setup;
+      const { token } = yield* connected();
+      const page = yield* openPage(cookie);
+
+      yield* page.hears("clients", connected());
+      yield* page.hears("clients", form("/oauth/revoke", { token }));
+    }),
+  ),
+);

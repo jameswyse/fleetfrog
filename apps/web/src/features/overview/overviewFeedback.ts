@@ -8,7 +8,7 @@ import type { Query } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 export const emptyPanel =
-  "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-center text-sm text-ink-muted";
+  "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-center text-sm wrap-anywhere text-ink-muted";
 
 export interface ActiveFacet<Patch> {
   readonly id: string;

@@ -6,6 +6,7 @@ import { ManageGroups } from "./ManageGroups.ts";
 
 import type { Html } from "effect/ui/html";
 
+import type { BuiltInGroup } from "./builtInGroup.ts";
 import type { GroupMember, MemberKind } from "./groupMembers.ts";
 
 export const GroupDialog = Schema.TaggedUnion({
@@ -24,17 +25,22 @@ export function GroupDialogs<M>(
     readonly kind: MemberKind;
     readonly groups: ReadonlyArray<Group>;
     readonly members: ReadonlyArray<GroupMember>;
+    readonly builtIn?: BuiltInGroup | undefined;
     readonly finished: M;
     readonly closedEditor: M;
   },
 ) {
-  const { dialog, finished, closedEditor, ...props } = options;
+  const { dialog, builtIn, finished, closedEditor, ...props } = options;
 
   switch (dialog?._tag) {
     case undefined:
       return null;
     case "Manage":
-      return ManageGroups(h, { key: "manage", props, onEmit: { Closed: () => finished } });
+      return ManageGroups(h, {
+        key: "manage",
+        props: { ...props, ...(builtIn && { builtIn }) },
+        onEmit: { Closed: () => finished },
+      });
     case "Edit":
       return GroupEditor(h, {
         key: dialog.group?.id ?? "new",

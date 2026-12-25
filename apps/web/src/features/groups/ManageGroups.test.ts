@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { machineGroupCommands } from "../fleet/machineGroupCommands.ts";
+import { sandboxGroup } from "../fleet/sandboxGroup.ts";
 import { cloud, controlledHub, homelab, unconfirmed, unconfirmedHub } from "../fleet/testFleet.ts";
 import { ManageGroups } from "./ManageGroups.ts";
 
@@ -94,5 +95,37 @@ test(
       assert.deepEqual(shown(play), ["Cloud", "Homelab"]);
       yield* play.expect(Locator.text(unconfirmed)).toExist();
     }).pipe(Effect.provide(machineGroupCommands.pipe(Layer.provideMerge(unconfirmedHub())))),
+  ),
+);
+
+test(
+  "a built-in group takes a place among the others, and nobody can edit it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, sent, write } = yield* controlledHub;
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(ManageGroups, {
+          kind: "machine",
+          groups: [cloud, homelab],
+          members: [],
+          builtIn: { group: sandboxGroup, before: null, count: "1 awake", source: "From Boat" },
+        });
+
+        yield* play.expect(HtmlLocator.role("button", { name: "Edit Homelab" })).toExist();
+        yield* play
+          .expect(HtmlLocator.role("button", { name: "Edit Cloud sandboxes" }))
+          .toBeAbsent();
+
+        yield* play.click(handle("Cloud sandboxes"));
+        yield* play.click(handle("Homelab"));
+
+        const arranged = yield* Queue.take(sent);
+        assert.deepEqual(arranged.payload, { groupIds: [cloud.id, homelab.id] });
+        yield* write({ _tag: "Exit", clientId: 0, requestId: arranged.id, exit: Exit.void });
+        yield* TestHost.settle;
+        assert.deepEqual((yield* Queue.take(sent)).payload, { before: homelab.id });
+      }).pipe(Effect.provide(machineGroupCommands.pipe(Layer.provideMerge(hub))));
+    }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

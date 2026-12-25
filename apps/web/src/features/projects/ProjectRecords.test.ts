@@ -222,6 +222,20 @@ test(
 );
 
 test(
+  "coming back to the page at once shows what changed while it was hidden",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, play } = yield* open([testRecord("Keep the clearance")]);
+      yield* TestHost.setVisible(false);
+      hub.records.push(testRecord("Drop the clearance"));
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text("Drop the clearance")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "text typed for a record that was deleted meanwhile can be saved as a new one",
   testEffect(() =>
     Effect.gen(function* () {
@@ -302,7 +316,7 @@ test(
       yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
       yield* play.change(picker, `${lid(3).item}/3`);
       items.splice(0, 1, lid(4));
-      yield* TestClock.adjust("30 seconds");
+      yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
       assert(play.root.query(Locator.text("Lid (v4)")));
       assert(play.root.query(Locator.text("Lid (v3)")));

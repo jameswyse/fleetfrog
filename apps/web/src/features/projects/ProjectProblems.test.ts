@@ -214,7 +214,7 @@ test(
       yield* play.expect(list).toHaveText(/seed script.*Workshop.*guide.*Client 9f2e4d31/su);
 
       hub.grants.splice(0, 1, { ...workshop, revision: 2, label: "Greenhouse" });
-      yield* TestClock.adjust("30 seconds");
+      yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
       yield* play.expect(list).toHaveText(/seed script.*Greenhouse/su);
     }).pipe(Effect.provide(TestHost.layer())),

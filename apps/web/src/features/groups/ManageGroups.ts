@@ -10,6 +10,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 
+import { BuiltInGroup, withBuiltInGroup } from "./builtInGroup.ts";
 import { ArrangeGroups, Group } from "./groupCommands.ts";
 import { GroupEditor } from "./GroupEditor.ts";
 import { groupIcon } from "./groupIcon.ts";
@@ -30,6 +31,11 @@ const Message = UiSchema.TaggedEnum({
 });
 
 const newGroupRef = Html.ref("New group", "button");
+
+const listed = (props: {
+  readonly groups: ReadonlyArray<Group>;
+  readonly builtIn?: BuiltInGroup;
+}) => (props.builtIn ? withBuiltInGroup(props.groups, props.builtIn) : props.groups);
 
 const idsOf = (groups: ReadonlyArray<Group>) => groups.map(({ id }) => id);
 
@@ -102,6 +108,7 @@ export const ManageGroups = Html.component({
     kind: MemberKind,
     groups: Schema.Array(Group),
     members: Schema.Array(GroupMember),
+    builtIn: Schema.optionalKey(BuiltInGroup),
   }),
   model: Schema.Struct({
     order: Schema.NullOr(Order),
@@ -113,8 +120,10 @@ export const ManageGroups = Html.component({
   events: Events,
 }).make({
   init: () => ({ order: null, pending: 0, error: "", editor: null }),
-  onPropsChange: ({ groups }, previous) =>
-    Equal.equals(idsOf(groups), idsOf(previous.groups)) ? undefined : Message.ReceivedOrder(),
+  onPropsChange: (props, previous) =>
+    Equal.equals(idsOf(listed(props)), idsOf(listed(previous)))
+      ? undefined
+      : Message.ReceivedOrder(),
   update: {
     Arranged: ($, { order }) =>
       $.evolve({ order, pending: $.model.pending + 1, error: "" }).run(
@@ -137,8 +146,8 @@ export const ManageGroups = Html.component({
     Closed: ($) => $.emit(Events.Closed()),
   },
   view: (h, { order, error, editor }) => {
-    const { kind, members } = h.props;
-    const groups = inOrder(h.props.groups, order);
+    const { kind, members, builtIn } = h.props;
+    const groups = inOrder(listed(h.props), order);
     const nameOf = (id: string) => groups.find((group) => group.id === id)?.name ?? "";
     const several = groups.length > 1;
 
@@ -187,6 +196,8 @@ export const ManageGroups = Html.component({
                             ({ groupId }) => groupId === group.id,
                           ).length;
 
+                          const isBuiltIn = group.id === builtIn?.group.id;
+
                           return sortable
                             .item({ element: h.li, id: group.id })
                             .attr("data-color", group.color ?? "none")
@@ -229,14 +240,24 @@ export const ManageGroups = Html.component({
                                         .children(group.name),
                                       h.span
                                         .class("shrink-0 text-ink-muted")
-                                        .children(count === 0 ? "Empty" : plural(count, kind)),
+                                        .children(
+                                          isBuiltIn
+                                            ? builtIn.count
+                                            : count === 0
+                                              ? "Empty"
+                                              : plural(count, kind),
+                                        ),
                                     ),
-                                  Button(h, {
-                                    size: "compact",
-                                    onPress: Message.OpenedEditor({ group }),
-                                  })
-                                    .attr("aria-label", `Edit ${group.name}`)
-                                    .children("Edit"),
+                                  isBuiltIn
+                                    ? h.span
+                                        .class("shrink-0 pe-1.5 text-ink-muted")
+                                        .children(builtIn.source)
+                                    : Button(h, {
+                                        size: "compact",
+                                        onPress: Message.OpenedEditor({ group }),
+                                      })
+                                        .attr("aria-label", `Edit ${group.name}`)
+                                        .children("Edit"),
                                 ),
                             );
                         }),
@@ -265,7 +286,12 @@ export const ManageGroups = Html.component({
         editor !== null &&
           GroupEditor(h, {
             key: editor.group?.id ?? "new",
-            props: { kind, group: editor.group, groups, members },
+            props: {
+              kind,
+              group: editor.group,
+              groups: h.props.groups,
+              members,
+            },
             onEmit: {
               Closed: () => Message.ClosedEditor(),
               Deleted: () => Message.DeletedGroup(),

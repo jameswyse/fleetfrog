@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { describeLiveReading, WatchedReadings } from "./liveReadings.ts";
-import { ReadingCell } from "./ReadingCell.ts";
+import { MachineReadingCell } from "./ReadingCell.ts";
 
 export const LiveReadingCell = Html.component({
   name: "LiveReadingCell",
@@ -30,7 +30,7 @@ export const LiveReadingCell = Html.component({
     view: (h) => {
       const { machine, reading, compact } = h.props;
 
-      return ReadingCell(h, {
+      return MachineReadingCell(h, {
         ...describeLiveReading(h.queries.readings, machine, reading),
         reading,
         compact,

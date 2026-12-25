@@ -17,7 +17,7 @@ const setUp = Effect.fnUntraced(function* () {
   const boat = testBoat(key, [
     { name: "greenhouse", awakeSince: "2026-12-05T08:00:00Z", dollars: 1.5 },
     { name: "wilted", state: "error" },
-    { name: "compost", state: "archived", dollars: 9 },
+    { name: "compost", stoppedAt: "2026-12-03T08:00:00Z", dollars: 9 },
     { name: "seedling", awakeSince: "2026-12-02T08:00:00Z", dollars: 4 },
   ]);
 
@@ -51,6 +51,7 @@ const setUp = Effect.fnUntraced(function* () {
       ...boat,
       connection,
       until,
+      current: SubscriptionRef.get(readings),
       open: Effect.forkScoped(Stream.runDrain(presence.watch)),
     };
   }).pipe(Effect.provideContext(context));
@@ -160,6 +161,190 @@ test(
       yield* SubscriptionRef.set(connection, null);
       const { reading, failure } = yield* until((current) => current.reading === null);
       assert.deepEqual({ reading, failure }, { reading: null, failure: null });
+    }),
+  ),
+);
+
+const openAt = Effect.fnUntraced(function* (
+  time: string,
+  { open, until }: Effect.Success<ReturnType<typeof setUp>>,
+) {
+  yield* TestClock.setTime(Date.parse(time));
+  yield* open;
+  yield* until(({ reading }) => reading !== null);
+});
+
+const nextReading = Effect.fnUntraced(function* ({
+  until,
+  current,
+}: Effect.Success<ReturnType<typeof setUp>>) {
+  const { reading: earlier } = yield* current;
+  yield* TestClock.adjust("10 seconds");
+
+  return yield* until(({ reading }) => reading !== earlier);
+});
+
+const endings = ({ reading }: Readings) =>
+  reading?.ended.map(({ name, endedAt }) => [name, DateTime.formatIso(endedAt)]);
+
+test(
+  "an awake sandbox has its size, price, key and readings, and one that never stops itself comes first",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const boat = yield* setUp();
+      boat.sandboxes.length = 0;
+      boat.sandboxes.push(
+        {
+          name: "trellis",
+          awakeSince: "2026-12-05T08:00:00Z",
+          stopsAt: "2026-12-05T10:00:00Z",
+          startedWith: "Nightly tests",
+          multiplier: 2,
+          sampledAt: "2026-12-05T09:29:40Z",
+        },
+        { name: "pergola", awakeSince: "2026-12-05T09:00:00Z", stopsAt: null },
+      );
+      yield* openAt("2026-12-05T09:30:00Z", boat);
+      const { reading } = yield* boat.current;
+
+      assert.match(reading?.awake, [
+        { name: "pergola", stopsAt: null, startedWith: null, usage: null },
+        {
+          name: "trellis",
+          stopsAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
+          startedWith: "Nightly tests",
+          vcpus: 8,
+          memoryBytes: 17_179_869_184,
+          dollarsPerHour: 0.072,
+          usage: {
+            cpuShare: 0.125,
+            memoryShare: 0.312,
+            disk: { share: 0.184, totalBytes: 50_000_000_000 },
+          },
+        },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "readings Boat refuses, or took before the sandbox last started, are left out",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const boat = yield* setUp();
+      const sampledAt = "2026-12-05T07:00:00Z";
+      boat.sandboxes.length = 0;
+      boat.sandboxes.push(
+        { name: "refused", awakeSince: "2026-12-05T06:00:00Z", sampledAt },
+        { name: "resumed", awakeSince: "2026-12-05T08:00:00Z", sampledAt },
+        { name: "measured", awakeSince: "2026-12-05T06:00:00Z", sampledAt },
+      );
+      boat.refuseWith(403, "api_key_action_forbidden", "/api/v1/sandboxes/bx_refused/metrics");
+      yield* openAt("2026-12-05T09:30:00Z", boat);
+      const { reading, failure } = yield* boat.current;
+
+      assert.equal(failure, null);
+      assert.deepEqual(
+        reading?.awake.flatMap(({ name, usage }) => (usage === null ? [] : [name])),
+        ["measured"],
+      );
+    }),
+  ),
+);
+
+test(
+  "sandboxes that stopped in the last day are listed, latest first, with how long they ran",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const boat = yield* setUp();
+      boat.sandboxes.push(
+        {
+          name: "yesterday",
+          awakeSince: "2026-12-04T10:00:00Z",
+          stoppedAt: "2026-12-04T10:30:00Z",
+        },
+        {
+          name: "today",
+          awakeSince: "2026-12-05T08:00:00Z",
+          stoppedAt: "2026-12-05T08:05:00Z",
+          multiplier: 2,
+          seconds: 600,
+        },
+        { name: "earlier", awakeSince: "2026-12-04T08:00:00Z", stoppedAt: "2026-12-04T09:00:00Z" },
+      );
+      yield* openAt("2026-12-05T09:30:00Z", boat);
+      const current = yield* boat.current;
+
+      assert.deepEqual(endings(current), [
+        ["today", "2026-12-05T08:05:00.000Z"],
+        ["yesterday", "2026-12-04T10:30:00.000Z"],
+      ]);
+      assert.equal(current.reading?.ended[0]?.ranSecondsThisMonth, 300);
+    }),
+  ),
+);
+
+test(
+  "a sandbox deleted after the hub saw it stays listed, with when it ended and what it came to",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const boat = yield* setUp();
+      yield* openAt("2026-12-05T09:30:00Z", boat);
+
+      boat.remove("greenhouse", {
+        deletedAt: "2026-12-05T09:30:04.000Z",
+        seconds: 14_400,
+        dollars: 0.144,
+      });
+      boat.remove("seedling");
+      const deleted = yield* nextReading(boat);
+      assert.deepEqual(names(deleted.reading?.awake), []);
+
+      assert.deepEqual(endings(deleted), [
+        ["greenhouse", "2026-12-05T09:30:04.000Z"],
+        ["seedling", "2026-12-05T09:30:00.000Z"],
+      ]);
+      assert.match(deleted.reading?.ended[0], {
+        ranSecondsThisMonth: 14_400,
+        dollarsThisMonth: 0.144,
+      });
+      assert.deepEqual(endings(yield* nextReading(boat)), endings(deleted));
+    }),
+  ),
+);
+
+test(
+  "a sandbox that is stopping counts as ended until it wakes again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const boat = yield* setUp();
+      yield* openAt("2026-12-05T09:30:00Z", boat);
+      const [greenhouse] = boat.sandboxes;
+      assert(greenhouse);
+
+      boat.sandboxes[0] = { ...greenhouse, state: "archiving" };
+      const stopping = yield* nextReading(boat);
+      assert.deepEqual(names(stopping.reading?.awake), ["seedling"]);
+      assert.deepEqual(names(stopping.reading?.ended), ["greenhouse"]);
+
+      boat.sandboxes[0] = { ...greenhouse, awakeSince: "2026-12-05T09:30:15Z" };
+      const awake = yield* nextReading(boat);
+      assert.deepEqual(names(awake.reading?.awake), ["seedling", "greenhouse"]);
+      assert.deepEqual(names(awake.reading?.ended), []);
+    }),
+  ),
+);
+
+test(
+  "a deleted sandbox leaves the list a day after it ended",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const boat = yield* setUp();
+      yield* openAt("2026-12-05T09:30:00Z", boat);
+
+      boat.remove("greenhouse", { deletedAt: "2026-12-04T09:30:15.000Z" });
+      assert.deepEqual(names((yield* nextReading(boat)).reading?.ended), ["greenhouse"]);
+      assert.deepEqual(names((yield* nextReading(boat)).reading?.ended), []);
     }),
   ),
 );
