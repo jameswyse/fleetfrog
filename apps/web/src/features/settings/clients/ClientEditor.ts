@@ -484,7 +484,7 @@ export const ClientEditor = Html.component({
         return box.children(
           title.children("Save your token"),
           h.p.children(
-            "You won’t see it again. Keep it private, because anyone who has it gets this access until you revoke it.",
+            "You won’t see it again. Anyone who has it gets this access until you revoke it.",
           ),
           h.div.class("flex flex-wrap items-center gap-2").children(
             CopyButton(h, {
@@ -512,7 +512,7 @@ export const ClientEditor = Html.component({
             .class("flex flex-wrap items-center justify-between gap-2")
             .children(
               Button(h, { onPress: cancelled }).children("Done"),
-              guideLink(h, "Token setup on GitHub", "mcp.md#use-a-token-instead"),
+              guideLink(h, "Token setup guide", "mcp.md#use-a-token-instead"),
             ),
         );
       }
@@ -524,8 +524,8 @@ export const ClientEditor = Html.component({
           title.children(`Revoke access for ${label ?? "Unnamed client"}?`),
           h.p.children(
             signedIn
-              ? "Every agent using this client loses access at once. To use it again, sign in from it again. Nothing on the hub is deleted."
-              : "Every agent using this token loses access at once, and the token can’t be restored. Nothing on the hub is deleted.",
+              ? "Every agent using this client loses access at once, until you sign in from it again. Nothing on the hub is deleted."
+              : "Every agent using this token loses access at once, and you can’t restore it. Nothing on the hub is deleted.",
           ),
           h.p
             .class("text-xs text-ink-muted")

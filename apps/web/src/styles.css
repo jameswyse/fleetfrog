@@ -55,6 +55,7 @@
   --green-78: #6fcf8a;
   --green-61: #2d9c40;
   --green-52: #2f7a45;
+  --green-49: #2a703f;
   /* Atlassian's blues, so Bitbucket's logo reads as Bitbucket's. */
   --atlassian-69: #4c9aff;
   --atlassian-48: #0052cc;
@@ -522,6 +523,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   --heading-color: var(--group-color, var(--section));
   --ink-muted: color-mix(in srgb, var(--heading-color) 25%, var(--ink));
   --accent-text: var(--section-link);
+  --clean: light-dark(var(--green-49), var(--green-78));
   --line: color-mix(in srgb, var(--heading-color) 30%, var(--surface));
   background-color: light-dark(
     color-mix(in srgb, var(--heading-color) 12%, var(--surface)),

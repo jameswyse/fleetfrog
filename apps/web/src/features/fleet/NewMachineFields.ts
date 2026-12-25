@@ -49,7 +49,7 @@ export function NewMachineFields<M>(
     children: [
       SettingsRow(h, {
         title: "Purpose",
-        description: "Sets the features below. You can change them here or later.",
+        description: "Sets the features below.",
         htmlFor: "new-machine-purpose",
         control: PurposeSelect(h, {
           id: "new-machine-purpose",

@@ -502,7 +502,7 @@ test(
           assert.equal(play.root.query(outOfDate), undefined);
 
           yield* sessions.interruptOnly("Usage");
-          yield* TestClock.adjust("1 minute");
+          yield* TestClock.adjust("5 minutes");
           yield* TestHost.settle;
           assert.equal(play.root.all(outOfDate).length, 2);
           yield* play.expect(Locator.text("$20.00", { exact: true })).toExist();

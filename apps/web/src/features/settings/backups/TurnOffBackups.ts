@@ -51,7 +51,7 @@ export const TurnOffBackups = Html.component({
         content: [
           h.div.class("space-y-4 text-sm").children(
             h.p(
-              "The hub stops backing up and forgets the bucket and its access key. Backups already in the bucket stay there.",
+              "The hub forgets the bucket and its access key. Backups already in the bucket stay there.",
             ),
             h.p
               .attr("role", "status")

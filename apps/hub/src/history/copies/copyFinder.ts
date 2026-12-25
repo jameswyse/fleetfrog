@@ -5,6 +5,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { ChangeNotices } from "../../dashboard/changeNotices.ts";
 import { diagnostic } from "../../hubTracing.ts";
 import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
 import { lockHistory } from "../lockHistory.ts";
@@ -310,6 +311,7 @@ export class CopyFinder extends Context.Service<
     CopyFinder,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const notices = yield* ChangeNotices;
       const oneAtATime = yield* Semaphore.make(1);
 
       const findCopies = Effect.gen(function* () {
@@ -324,6 +326,7 @@ export class CopyFinder extends Context.Service<
 
             if (recording) {
               yield* placeSession(owner, recording);
+              yield* notices.publish(owner, ["sessions"]);
             }
           }
         }

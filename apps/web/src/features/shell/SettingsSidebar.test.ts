@@ -43,17 +43,25 @@ test("searching for running finds the view inside the audit log", () => {
   );
 });
 
-for (const [label, place] of [
-  ["OpenID Connect", "Access › Sign-in"],
-  ["Branch to ignore", "Features › Cleanup"],
-  ["Every day at", "Operations › Backups"],
-  ["Provider name", "Access › OpenID Connect"],
+for (const [query, result, page] of [
+  ["OpenID Connect", /^OpenID Connect\s*Access › Sign-in$/, AppRoute.Authentication()],
+  ["Branch to ignore", /^Ignored branches\s*Features › Cleanup$/, AppRoute.CleanupSettings()],
+  ["Every day at", /^Schedule\s*Operations › Backups$/, AppRoute.BackupSettings()],
+  ["Provider name", /^Name\s*Access › OpenID Connect$/, AppRoute.Oidc()],
+  ["OIDC client secret", /^Client secret\s*Access › OpenID Connect$/, AppRoute.Oidc()],
+  ["Repository owners", /^Repository owners\s*Integrations › GitHub$/, AppRoute.GithubSettings()],
 ] as const) {
-  test(`an admin finds "${label}" by the words on its page`, () => {
-    const scene = sidebar("admin").type(search, label);
-    assert(scene.query(Locator.text(place)));
+  test(`an admin finds "${query}" by the words on its page`, () => {
+    const scene = sidebar("admin").type(search, query);
+    assert.equal(scene.get(link(result)).attrs?.href, AppRoute.print(page));
   });
 }
+
+test("a page's other name finds the page without listing every setting on it", () => {
+  const scene = sidebar("admin").type(search, "OIDC");
+  assert.equal(scene.get(link(/^OpenID Connect\s*Access$/)).attrs?.href, AppRoute.Oidc.href());
+  assert(!scene.query(link(/^Client secret/)));
+});
 
 test("a hub without sign-in offers its appearance instead of a profile", () => {
   const scene = sidebar("Open");

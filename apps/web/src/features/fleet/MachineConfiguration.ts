@@ -179,8 +179,7 @@ export const MachineConfiguration = Html.component({
           }),
           SettingsRow(h, {
             title: "Links",
-            description:
-              "Other pages about this machine, such as its monitoring or a runbook. Everyone signed in can see them.",
+            description: "Such as its monitoring or a runbook. Everyone signed in can see them.",
             children: [
               MachineLinksField(h, {
                 key: "links",
@@ -192,7 +191,6 @@ export const MachineConfiguration = Html.component({
           disks.length > 1 &&
             SettingsRow(h, {
               title: "Disk use",
-              description: "The disk figure shown for this machine.",
               htmlFor: diskId,
               control: MachineDiskField(h, {
                 key: "disk",

@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { lockHistory } from "./lockHistory.ts";
@@ -41,7 +42,7 @@ interface Search {
 const markWriters = Effect.fnUntraced(function* ({ owner, calls, saves }: Search) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`with saves as materialized (
+  const marked = yield* sql`with saves as materialized (
       select ${writtenKey(sql, sql`s.id`)} as key,s.at,s.required_pattern,${withoutEscapes(sql, sql`s.text`)} as text
       from client_saves s where s.owner=${owner} and ${saves}
         and char_length(${withoutEscapes(sql, sql`s.text`)})>=${shortestText}
@@ -59,7 +60,9 @@ const markWriters = Effect.fnUntraced(function* ({ owner, calls, saves }: Search
     )
     update history_events e set record_receipts=array(
       select distinct key from unnest(e.record_receipts||w.keys) key
-    ) from written w where e.id=w.id`;
+    ) from written w where e.id=w.id returning 1`;
+
+  return marked.length > 0;
 });
 
 interface NewEvents {
@@ -97,10 +100,11 @@ const searchForWriter = Effect.fnUntraced(function* ({ owner, id, text }: typeof
   const sql = yield* SqlClient.SqlClient;
 
   const parts = text?.match(indexedParts);
+  let foundWriter = false;
 
   if (parts) {
     yield* lockHistory(owner);
-    yield* markWriters({
+    foundWriter = yield* markWriters({
       owner,
       calls: sql.and(parts.map((part) => containsText(sql, part))),
       saves: sql`s.id=${id}`,
@@ -109,6 +113,8 @@ const searchForWriter = Effect.fnUntraced(function* ({ owner, id, text }: typeof
 
   yield* sql`update project_records set writer_searched=true where record_id=${id}`;
   yield* sql`update library_versions set writer_searched=true where save_id=${id}`;
+
+  return foundWriter;
 });
 
 export class SaveWriters extends Context.Service<
@@ -119,6 +125,7 @@ export class SaveWriters extends Context.Service<
     SaveWriters,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const notices = yield* ChangeNotices;
       const oneAtATime = yield* Semaphore.make(1);
 
       const readUnsearched = sql`select owner,id,text from client_saves
@@ -128,9 +135,17 @@ export class SaveWriters extends Context.Service<
 
       const findWriters = readUnsearched.pipe(
         Effect.tap(
-          Effect.forEach((unsearched) => sql.withTransaction(searchForWriter(unsearched)), {
-            discard: true,
-          }),
+          Effect.forEach(
+            (unsearched) =>
+              sql
+                .withTransaction(searchForWriter(unsearched))
+                .pipe(
+                  Effect.tap((foundWriter) =>
+                    notices.publish(unsearched.owner, foundWriter ? ["saves"] : []),
+                  ),
+                ),
+            { discard: true },
+          ),
         ),
         Effect.repeat({ until: ({ length }) => length < savesPerPass }),
         Effect.asVoid,

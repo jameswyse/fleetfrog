@@ -132,7 +132,7 @@ test(
   "started sessions that can't be read offer another try, and a new one appears by itself",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, go, pass } = yield* openPage(AppRoute.Sessions());
+      const { play, hub, go, told } = yield* openPage(AppRoute.Sessions());
       yield* hub.addLidHelpers(1);
       yield* hub.interruptOnly("StartedTotals");
       yield* go(AppRoute.print(sessionsOf(lidSession)));
@@ -142,7 +142,7 @@ test(
       yield* TestHost.settle;
       yield* play.expect(link("Lid helper 1")).toExist();
       yield* hub.addLidHelpers(2);
-      yield* pass("30 seconds");
+      yield* told("sessions");
       assert(play.root.query(link("Lid helper 2")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
