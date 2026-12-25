@@ -89,11 +89,6 @@ class ProviderAccountTaken extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ProviderAccountTaken", {}) {}
 
-class LinkedToAnotherProviderAccount extends Schema.TaggedError<
-  LinkedToAnotherProviderAccount,
-  { readonly brand: unique symbol }
->()("LinkedToAnotherProviderAccount", {}) {}
-
 export class TailscaleLoginTaken extends Schema.TaggedError<
   TailscaleLoginTaken,
   { readonly brand: unique symbol }
@@ -173,7 +168,6 @@ export class UserStore extends Context.Service<
     readonly watch: Stream.Stream<ReadonlyArray<User>, StorageError>;
     readonly describe: (record: UserRecord) => Effect.Effect<User, StorageError>;
     readonly find: (id: UserId) => Effect.Effect<UserRecord, StorageError | UserNotFound>;
-    readonly providerLinkOutdated: (record: UserRecord) => Effect.Effect<boolean, StorageError>;
     readonly passwordIsCurrent: (verified: UserRecord) => Effect.Effect<boolean, StorageError>;
     readonly findByEmail: (email: Email) => Effect.Effect<Option.Option<UserRecord>, StorageError>;
     readonly create: (user: {
@@ -223,11 +217,7 @@ export class UserStore extends Context.Service<
       readonly identity: ProviderIdentity;
     }) => Effect.Effect<
       SignedInFromProvider,
-      | StorageError
-      | UserNotFound
-      | EmailTaken
-      | ProviderAccountTaken
-      | LinkedToAnotherProviderAccount
+      StorageError | UserNotFound | EmailTaken | ProviderAccountTaken
     >;
     readonly signInFromTailscale: (
       identity: TailnetUser,
@@ -443,21 +433,6 @@ export class UserStore extends Context.Service<
           auth.current.pipe(Effect.map((settings) => describeUser(record, describing(settings)))),
         ),
         find,
-        providerLinkOutdated: Effect.fn("UserStore.providerLinkOutdated")(function* ({ oidc }) {
-          const { signedInSinceProviderChange = [] } = yield* auth.current;
-
-          if (oidc === null) {
-            return false;
-          }
-
-          const newer = yield* sql`
-            select 1 from users
-            where ${sql.in("id", signedInSinceProviderChange)} and oidc_issuer <> ${oidc.issuer}
-            limit 1
-          `;
-
-          return newer.length > 0;
-        }),
         passwordIsCurrent: Effect.fn("UserStore.passwordIsCurrent")(({ id, email, passwordHash }) =>
           sql`select 1 from users where id = ${id} and email = ${email} and password_hash = ${passwordHash}`.pipe(
             Effect.map((rows) => rows.length > 0),
@@ -677,10 +652,6 @@ export class UserStore extends Context.Service<
 
               if (holder !== undefined && holder.id !== userId) {
                 return yield* new ProviderAccountTaken();
-              }
-
-              if (account.oidc?.issuer === issuer && account.oidc.subject !== subject) {
-                return yield* new LinkedToAnotherProviderAccount();
               }
 
               if (yield* emailTaken(email, userId)) {

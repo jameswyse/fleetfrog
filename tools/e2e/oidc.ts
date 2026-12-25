@@ -14,6 +14,13 @@ export interface UserInfo {
   email?: string;
 }
 
+interface ProviderPerson {
+  readonly subject: string;
+  readonly email: string;
+  readonly name: string;
+  readonly signedInAt?: number;
+}
+
 export async function startIdentityProvider(
   email: string,
   verification: EmailVerification = { email_verified: false },
@@ -24,7 +31,7 @@ export async function startIdentityProvider(
   const clientSecret = randomUUID();
   const codes = new Map<string, { nonce: string; challenge: string; redirect: string }>();
   let issuer = "";
-  let person = { subject: "e2e-provider-user", email, name: "E2E provider user" };
+  let person: ProviderPerson = { subject: "e2e-provider-user", email, name: "E2E provider user" };
 
   const respond = async (request: IncomingMessage, response: ServerResponse) => {
     try {
@@ -138,6 +145,7 @@ export async function startIdentityProvider(
             email: person.email,
             ...verification,
             name: person.name,
+            ...(person.signedInAt !== undefined && { auth_time: person.signedInAt }),
             groups: ["fleetfrog-users"],
           }),
         ).toString("base64url");
@@ -175,7 +183,7 @@ export async function startIdentityProvider(
   return {
     issuer,
     clientSecret,
-    signInAs: (next: typeof person) => {
+    signInAs: (next: ProviderPerson) => {
       person = next;
     },
     close: () =>

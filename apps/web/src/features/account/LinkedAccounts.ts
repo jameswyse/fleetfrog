@@ -15,7 +15,7 @@ const Message = UiSchema.TaggedEnum({ Opened: { account: Account }, Closed: {} }
 const Props = Schema.Struct({
   user: User,
   passwords: Schema.Boolean,
-  provider: Schema.NullOr(Schema.Struct({ name: Schema.String, outdated: Schema.Boolean })),
+  provider: Schema.NullOr(Schema.String),
   tailscale: Schema.NullOr(Schema.Struct({ login: Schema.NullOr(Schema.String) })),
 });
 
@@ -26,29 +26,30 @@ function linkButton<M>(
   return Button(h, { onPress }).children(label, h.span.class("sr-only").children(` ${name}`));
 }
 
-function providerRow(h: Html.H<typeof Message.Type>, { user, provider }: typeof Props.Type) {
-  if (provider === null) {
+const asksPassword = ({ user, passwords }: typeof Props.Type) => passwords && user.hasPassword;
+
+function providerRow(h: Html.H<typeof Message.Type>, props: typeof Props.Type) {
+  const { user, provider: name, tailscale } = props;
+
+  if (name === null) {
     return null;
   }
 
-  const { name, outdated } = provider;
-  const onPress = Message.Opened({ account: "Provider" });
+  const linked = user.linkedToProvider;
+  const onTailscale = tailscale !== null && tailscale.login !== null;
+  const canConfirm = asksPassword(props) || (onTailscale && user.linkedToTailscale);
 
-  if (outdated) {
-    return SettingsRow(h, {
-      title: name,
-      description: "Linked before its settings changed",
-      control: linkButton(h, { name, label: "Link again…", onPress }),
-    });
-  }
-
-  return user.linkedToProvider
-    ? SettingsRow(h, { title: name, description: "Linked" })
-    : SettingsRow(h, {
-        title: name,
-        description: "Not linked",
-        control: linkButton(h, { name, label: "Link…", onPress }),
-      });
+  return SettingsRow(h, {
+    title: name,
+    description: linked ? "Linked" : "Not linked",
+    ...((!linked || canConfirm) && {
+      control: linkButton(h, {
+        name,
+        label: linked ? "Link again…" : "Link…",
+        onPress: Message.Opened({ account: "Provider" }),
+      }),
+    }),
+  });
 }
 
 function tailscaleRow(h: Html.H<typeof Message.Type>, { user, tailscale }: typeof Props.Type) {
@@ -78,12 +79,9 @@ function tailscaleRow(h: Html.H<typeof Message.Type>, { user, tailscale }: typeo
       });
 }
 
-function describeLink(
-  account: typeof Account.Type,
-  { provider, tailscale }: typeof Props.Type,
-  asksPassword: boolean,
-) {
-  const providerName = provider?.name ?? "your provider";
+function describeLink(account: typeof Account.Type, props: typeof Props.Type) {
+  const { provider, tailscale } = props;
+  const providerName = provider ?? "your provider";
 
   if (account === "Provider") {
     return {
@@ -99,7 +97,7 @@ function describeLink(
   return {
     title: "Link Tailscale",
     action: "/auth/tailscale/link",
-    ...(asksPassword
+    ...(asksPassword(props)
       ? { explanation: effect, submit: "Link Tailscale" }
       : {
           explanation: `${effect} To confirm it's you, sign in to ${providerName} again.`,
@@ -120,9 +118,8 @@ export const LinkedAccounts = Html.component({
     Closed: () => ({ linking: null }),
   },
   view: (h, { linking }) => {
-    const { user, passwords } = h.props;
-    const asksPassword = passwords && user.hasPassword;
-    const link = linking && describeLink(linking, h.props, asksPassword);
+    const { user } = h.props;
+    const link = linking && describeLink(linking, h.props);
 
     return SettingsSection(h, {
       title: "Linked accounts",
@@ -141,7 +138,7 @@ export const LinkedAccounts = Html.component({
                 .class("space-y-4 text-sm")
                 .children(
                   h.p(link.explanation),
-                  asksPassword && [
+                  asksPassword(h.props) && [
                     h.input.attrs({
                       hidden: "",
                       readonly: "",

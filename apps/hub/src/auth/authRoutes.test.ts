@@ -5,6 +5,7 @@ import { text } from "node:stream/consumers";
 
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
 import {
+  Clock,
   DateTime,
   Deferred,
   Duration,
@@ -184,7 +185,7 @@ const providerSignIn = Effect.fnUntraced(function* (
     return viewer._tag === "SignedIn" ? viewer.userId : null;
   });
 
-  return { signIn };
+  return { provider, signIn };
 });
 
 const serveTailnet = Effect.gen(function* () {
@@ -965,7 +966,7 @@ test(
   "someone links the provider to the account they're signed in to, once their password confirms it's them",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { signIn } = yield* providerSignIn({ email_verified: false });
+      const { provider, signIn } = yield* providerSignIn({ email_verified: false });
       const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
       const auth = yield* AuthSettingsStore;
       const users = yield* UserStore;
@@ -1014,39 +1015,23 @@ test(
       assert.equal((yield* users.find(account.id)).email, "ada@example.com");
       assert.equal(yield* signIn, account.id);
 
-      const linkOutdated = (sessionCookie: string) =>
-        handler.pipe(
-          Effect.provideService(
-            HttpServerRequest.HttpServerRequest,
-            HttpServerRequest.fromWeb(
-              new Request("http://hub/auth/session", { headers: { cookie: sessionCookie } }),
-            ),
-          ),
-          Effect.map(HttpServerResponse.toWeb),
-          Effect.flatMap((response) => Effect.promise(() => response.json())),
-          Effect.map(decodeSession),
-          Effect.map((session) => session._tag === "SignedIn" && session.providerLinkOutdated),
+      const seconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+      const moved = { subject: "ada-again", email: "ada@example.com", name: "Ada" };
+
+      for (const { signedInAt, location, subject } of [
+        {
+          signedInAt: seconds - 3600,
+          location: "/account?failure=ReusedProviderSignIn",
+          subject: "e2e-provider-user",
+        },
+        { signedInAt: seconds, location: "/account", subject: moved.subject },
+      ]) {
+        provider.signInAs({ ...moved, signedInAt });
+        assert.equal(
+          yield* finish(yield* begin.pipe(Effect.flatMap(returnFromProvider)), cookie),
+          location,
         );
-
-      const { oidc: linked } = yield* users.find(account.id);
-      assert(linked);
-
-      for (const [issuer, outdated] of [
-        [linked.issuer, false],
-        ["https://old-issuer.example.test", true],
-      ] as const) {
-        const { user } = yield* users.signInFromProvider({
-          issuer,
-          subject: randomUUID(),
-          email: Email.make(randomUUID() + "@example.com"),
-          name: null,
-          picture: null,
-          groupRole: null,
-          emailVerified: true,
-          activating: false,
-        });
-
-        assert.equal(yield* linkOutdated(yield* sessionOf(user.id)), outdated);
+        assert.equal((yield* users.find(account.id)).oidc?.subject, subject);
       }
 
       const other = yield* users.create({
@@ -1241,7 +1226,7 @@ test(
   "someone the provider created links Tailscale by signing in to that provider account again",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { signIn } = yield* providerSignIn({});
+      const { provider, signIn } = yield* providerSignIn({});
       const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
       const visit = yield* serveTailnet;
       const auth = yield* AuthSettingsStore;
@@ -1274,6 +1259,19 @@ test(
 
         return (yield* handler.pipe(returned(cookie))).headers.location;
       });
+
+      const seconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+
+      const ada = {
+        subject: "e2e-provider-user",
+        email: "ada@example.com",
+        name: "E2E provider user",
+      };
+
+      assert.equal(yield* linkAs(owner), "/account?failure=UndatedProviderSignIn");
+      provider.signInAs({ ...ada, signedInAt: seconds - 3600 });
+      assert.equal(yield* linkAs(owner), "/account?failure=ReusedProviderSignIn");
+      provider.signInAs({ ...ada, signedInAt: seconds });
 
       assert.equal(yield* linkAs(colleague.id), "/account?failure=OtherProviderAccount");
       assert.equal((yield* users.find(colleague.id)).tailscaleLogin, null);

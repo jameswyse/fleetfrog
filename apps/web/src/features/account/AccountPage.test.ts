@@ -120,7 +120,7 @@ for (const { hasPassword, passwords, asks } of [
   test(`linking a provider ${asks ? "asks for" : "doesn't ask for"} a password with passwords ${passwords ? "on" : "off"} and ${hasPassword ? "one" : "none"} set`, () => {
     const scene = HtmlScene.start(LinkedAccounts, {
       user: { ...admin, hasPassword, linkedToProvider: false },
-      provider: { name: "Greenhouse", outdated: false },
+      provider: "Greenhouse",
       tailscale: null,
       passwords,
     }).click(HtmlLocator.role("button", { name: "Link… Greenhouse" }));
@@ -130,29 +130,29 @@ for (const { hasPassword, passwords, asks } of [
   });
 }
 
-test("a linked provider can be linked again only once its settings have changed", () => {
-  const linkAgain = HtmlLocator.role("button", { name: /^Link/ });
+for (const { hasPassword, linkedToTailscale, login, offered } of [
+  { hasPassword: true, linkedToTailscale: false, login: null, offered: true },
+  { hasPassword: false, linkedToTailscale: true, login: "ada@tailnet.example", offered: true },
+  { hasPassword: false, linkedToTailscale: true, login: null, offered: false },
+  { hasPassword: false, linkedToTailscale: false, login: "ada@tailnet.example", offered: false },
+]) {
+  test(`a linked provider ${offered ? "can" : "can't"} be linked again ${hasPassword ? "with" : "without"} a password, ${linkedToTailscale ? "linked" : "not linked"} to Tailscale and ${login === null ? "off" : "on"} it`, () => {
+    const scene = HtmlScene.start(LinkedAccounts, {
+      user: { ...admin, linkedToProvider: true, hasPassword, linkedToTailscale },
+      provider: "Greenhouse",
+      passwords: true,
+      tailscale: { login },
+    });
 
-  const linked = {
-    user: { ...admin, linkedToProvider: true },
-    tailscale: null,
-    passwords: true,
-  };
-
-  const offersLink = (outdated: boolean) =>
-    HtmlScene.start(LinkedAccounts, {
-      ...linked,
-      provider: { name: "Greenhouse", outdated },
-    }).query(linkAgain) !== undefined;
-
-  assert(!offersLink(false));
-  assert(offersLink(true));
-});
+    const again = HtmlLocator.role("button", { name: "Link again… Greenhouse" });
+    assert.equal(scene.query(again) !== undefined, offered);
+  });
+}
 
 test("someone the provider created confirms a Tailscale login there, and only from their tailnet", () => {
   const props = {
     user: { ...admin, hasPassword: false },
-    provider: { name: "Greenhouse", outdated: false },
+    provider: "Greenhouse",
     passwords: true,
   };
 

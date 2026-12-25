@@ -54,10 +54,7 @@ export const AccountPage = Html.component({
               props: {
                 user: signedIn.user,
                 passwords: signedIn.methods.passwords,
-                provider: signedIn.methods.provider && {
-                  name: signedIn.methods.provider.name,
-                  outdated: signedIn.providerLinkOutdated === true,
-                },
+                provider: signedIn.methods.provider?.name ?? null,
                 tailscale: signedIn.methods.tailscale && {
                   login: signedIn.tailscaleLogin ?? null,
                 },
