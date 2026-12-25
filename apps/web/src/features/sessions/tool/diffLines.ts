@@ -23,6 +23,9 @@ function longestShared(before: Lines, after: Lines) {
     return () => 0;
   }
 
+  const ids = new Map(before.map((line, index) => [line, index]));
+  const oldIds = Int32Array.from(before, (line) => ids.get(line) ?? 0);
+  const newIds = Int32Array.from(after, (line) => ids.get(line) ?? -1);
   const width = after.length + 1;
   const lengths = new Uint16Array((before.length + 1) * width);
 
@@ -31,7 +34,7 @@ function longestShared(before: Lines, after: Lines) {
       const at = left * width + right;
 
       lengths[at] =
-        before[left] === after[right]
+        oldIds[left] === newIds[right]
           ? (lengths[at + width + 1] ?? 0) + 1
           : Math.max(lengths[at + width] ?? 0, lengths[at + 1] ?? 0);
     }
