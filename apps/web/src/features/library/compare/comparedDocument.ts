@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide";
 import { Icon } from "#/ui/Icon.ts";
 
 import { drawMarkdown, summaryClass } from "../../markdown/drawMarkdown.ts";
+import { followLinks } from "../../markdown/followLinks.ts";
 import { countingHighlighter } from "../../sessions/highlighted.ts";
 import { documentViews } from "../preview/markdown/documentViews.ts";
 import { comparedLines } from "./comparedLines.ts";
@@ -79,5 +80,6 @@ export function comparedDocument<M>(
     },
   })
     .attr("dir", "auto")
-    .class("space-y-3 wrap-break-word");
+    .class("space-y-3 wrap-break-word")
+    .onMount(followLinks({ changesAddress: false }));
 }

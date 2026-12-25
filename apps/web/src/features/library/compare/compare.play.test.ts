@@ -41,6 +41,11 @@ const third = withVersion(second, second.files);
 const compare = (from: number, to: number) =>
   AppRoute.LibraryCompare({ params: { item: itemId(1) }, search: { from, to } });
 
+const formatted = AppRoute.LibraryCompare({
+  params: { item: itemId(1) },
+  search: { from: 1, to: 2, view: "formatted" },
+});
+
 const reports = (address: string) =>
   address.includes("/1/")
     ? "# Pump\n\nFill it with clean water."
@@ -133,22 +138,39 @@ test(
 );
 
 test(
+  "each footnote's link goes to its own note, when another version's note is shown before it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(formatted, {
+        items: [third],
+        text: (from) =>
+          from.includes("/1/")
+            ? "Prime it.[^prime]\n\nRun it.[^run]\n\n[^prime]: Slowly.\n\n[^run]: Ten minutes."
+            : "Prime it.\n\nRun it.[^run]\n\n[^run]: Ten minutes.",
+      });
+
+      const notes = play.root
+        .all(HtmlLocator.role("link", { name: /^Footnote/u }))
+        .map(({ attrs }) =>
+          play.root.all(Locator.attr("id", String(attrs?.href).slice(1))).map(Locator.textOf),
+        );
+
+      assert.deepEqual(notes, [["1.Slowly."], ["1.Ten minutes."]]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a formatted comparison shows markup in a document as text, never as a page",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play } = yield* openPage(
-        AppRoute.LibraryCompare({
-          params: { item: itemId(1) },
-          search: { from: 1, to: 2, view: "formatted" },
-        }),
-        {
-          items: [third],
-          text: (from) =>
-            from.includes("/1/")
-              ? "Plain."
-              : "<script>alert(1)</script>\n\n[open](javascript:alert(1)) ![](https://x.example/a.png)",
-        },
-      );
+      const { play } = yield* openPage(formatted, {
+        items: [third],
+        text: (from) =>
+          from.includes("/1/")
+            ? "Plain."
+            : "<script>alert(1)</script>\n\n[open](javascript:alert(1)) ![](https://x.example/a.png)",
+      });
 
       assert.deepEqual(play.root.all(Locator.tag("script")), []);
       assert.deepEqual(play.root.all(Locator.tag("img")), []);

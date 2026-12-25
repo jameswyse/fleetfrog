@@ -18,7 +18,7 @@ import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 import { failureOf } from "../../sessions/sessionFailure.ts";
 import { describeMissing } from "../libraryFailure.ts";
 import { ReadItem, refreshItem } from "../libraryQueries.ts";
-import { addressIn } from "../preview/fileVersions.ts";
+import { addressIn, followFiles } from "../preview/fileVersions.ts";
 import { previewKind } from "../preview/previewKind.ts";
 import { shownTextBytes } from "../preview/ReadText.ts";
 import { ChangedFile } from "./ChangedFile.ts";
@@ -52,16 +52,23 @@ const isReadable = (change: FileChange): change is Changed =>
 const isDocument = ({ before, after }: Changed) =>
   previewKind(before) === "markdown" && previewKind(after) === "markdown";
 
-const sideOf = (
-  item: string,
-  version: number,
-  file: SavedFile,
-  files: ReadonlyArray<SavedFile>,
-) => {
-  const addressed = addressIn(item, version, new Map());
+interface ComparedVersion {
+  readonly version: number;
+  readonly files: ReadonlyArray<SavedFile>;
+}
 
-  return { file: addressed(file), files: files.map(addressed) };
-};
+function addressedSides(item: string, before: ComparedVersion, after: ComparedVersion) {
+  const versions = [before.version, after.version];
+  const saved = followFiles(new Map(), { ...before, versions });
+  const earlier = addressIn(item, before.version, saved);
+  const later = addressIn(item, after.version, followFiles(saved, { ...after, versions }));
+  const [earlierFiles, laterFiles] = [before.files.map(earlier), after.files.map(later)];
+
+  return (change: Changed) => ({
+    before: { file: earlier(change.before), files: earlierFiles },
+    after: { file: later(change.after), files: laterFiles },
+  });
+}
 
 function summarise({ changes, unchanged }: ReturnType<typeof compareFiles>) {
   const counted = { changed: 0, added: 0, removed: 0, unknown: 0 };
@@ -264,6 +271,12 @@ export const LibraryComparePage = Html.component({
 
         const others = files.changes.filter((change) => !isReadable(change));
 
+        const sides = addressedSides(
+          item,
+          { version: from, files: earlier?.shown.files ?? [] },
+          { version: to, files: later?.shown.files ?? [] },
+        );
+
         return h.div
           .key("changes")
           .class("space-y-4")
@@ -273,8 +286,7 @@ export const LibraryComparePage = Html.component({
               ChangedFile(h, {
                 key: `${from}:${to}:${change.after.path}`,
                 props: {
-                  before: sideOf(item, from, change.before, earlier?.shown.files ?? []),
-                  after: sideOf(item, to, change.after, later?.shown.files ?? []),
+                  ...sides(change),
                   startsOpen: index === 0,
                   isFormatted: view === "formatted" && isDocument(change),
                 },

@@ -1,7 +1,6 @@
 import { assert, test } from "ubqtest";
 
 import { compareMarkdown } from "./compareMarkdown.ts";
-import { readMarkdown } from "./readMarkdown.ts";
 
 import type { Markdown } from "effect/ui/html";
 
@@ -69,11 +68,7 @@ const block = (node: Markdown.Block): string => {
   }
 };
 
-const read = (before: string, after: string) => {
-  const later = readMarkdown(after);
-
-  return compareMarkdown(readMarkdown(before, {}, later.footnotes.length), later);
-};
+const read = (before: string, after: string) => compareMarkdown({ text: before }, { text: after });
 
 const compared = (before: string, after: string) => read(before, after).document.blocks.map(block);
 
@@ -175,7 +170,42 @@ test("long unchanged stretches fold, with one part left on each side of a change
   ]);
 });
 
+test("a picture saved again under the same name is marked, and one that didn't change isn't", () => {
+  const pictured = (words: string, versions: Record<string, string>) => ({
+    text: `${words}\n\n![Flow](flow.png)\n\n![Tank](tank.png)`,
+    pictureAt: (url: string) => versions[url],
+  });
+
+  const { document } = compareMarkdown(
+    pictured("_Pump_", { "flow.png": "1/flow.png", "tank.png": "1/tank.png" }),
+    pictured("*Pump*", { "flow.png": "2/flow.png", "tank.png": "1/tank.png" }),
+  );
+
+  assert.deepEqual(document.blocks.map(block), [
+    "Emphasis",
+    "[-<picture flow.png>-]",
+    "{+<picture flow.png>+}",
+    "<picture tank.png>",
+  ]);
+});
+
+test("a long outline with every item reworded shows both versions without trying every pair", () => {
+  const outline = (word: string, depth = 5, indent = ""): string =>
+    depth === 0
+      ? ""
+      : Array.from(
+          { length: 5 },
+          (_, index) => `${indent}- ${word}${index}\n${outline(word, depth - 1, indent + "  ")}`,
+        ).join("");
+
+  const { document } = read(outline("hose"), outline("valve"));
+
+  assert.equal(document.blocks.length, 2);
+});
+
 test("documents that only write their Markdown differently are the same", () => {
+  assert.equal(read("Fill the tank\nslowly.", "Fill the\ntank  slowly.").isSame, true);
+
   const { isSame, document } = read("*Pump*\n\n* Hose", "_Pump_\n\n- Hose");
   assert.equal(isSame, true);
   assert.deepEqual(document.blocks.map(block), ["Emphasis", "* Hose"]);

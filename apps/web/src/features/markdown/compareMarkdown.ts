@@ -1,12 +1,19 @@
-import { Array as Arr, Equal, Option } from "effect";
+import { Array as Arr, Equal, Option, Predicate } from "effect";
 
 import { compareWords, evenlySpaced, isBlank, wordsIn } from "../diff/compareWords.ts";
 import { diffLines } from "../diff/diffLines.ts";
+import { readMarkdown } from "./readMarkdown.ts";
 import { walkMarkdown } from "./walkMarkdown.ts";
 
 import type { Markdown } from "effect/ui/html";
 
-import type { Footnote, RichDocument } from "./readMarkdown.ts";
+import type { EmojiCodes, Footnote, RichDocument } from "./readMarkdown.ts";
+
+export interface MarkdownSource {
+  readonly text: string;
+  readonly emoji?: EmojiCodes;
+  readonly pictureAt?: (url: string) => string | undefined;
+}
 
 export interface ComparedMarkdown extends RichDocument {
   readonly isSame: boolean;
@@ -43,6 +50,8 @@ interface PartKind<Part> {
 }
 
 const mostSkippedToPair = 4;
+const mostWordPairs = 40_000_000;
+const wordPairsPerTry = 2_000;
 const shownAround = 1;
 
 const markInline = (side: Side, content: Inlines): Markdown.InlineIsland => ({
@@ -66,6 +75,9 @@ const blocksMergedBy = (merge: PartKind<Block>["merge"]): PartKind<Block> => ({
 
 const isWrapper = (node: Inline): node is Wrapper =>
   "content" in node && node._tag !== "InlineIsland";
+
+const isText = (value: unknown): value is Markdown.Text => Predicate.isTagged(value, "Text");
+const isImage = (value: unknown): value is Markdown.Image => Predicate.isTagged(value, "Image");
 
 const wordsOf = (content: Inlines, within: ReadonlyArray<Wrapper> = []): ReadonlyArray<Word> =>
   content.flatMap((node): ReadonlyArray<Word> => {
@@ -112,7 +124,10 @@ function contentOf(words: ReadonlyArray<Word>, depth = 0): Inlines {
   );
 }
 
-function describing(footnotes: ReadonlyArray<Footnote>) {
+function describing(
+  footnotes: ReadonlyArray<Footnote>,
+  pictures: ReadonlyMap<Described, string | undefined>,
+) {
   const described = new WeakMap<Described, string>();
   const noteOf = (place: unknown) => footnotes[Number(place)]?.id.toLowerCase();
 
@@ -123,13 +138,17 @@ function describing(footnotes: ReadonlyArray<Footnote>) {
       return known;
     }
 
-    const description = JSON.stringify(node, (name, value: unknown) =>
-      name === "footnote" || name === "definition"
-        ? noteOf(value)
-        : name === "link"
-          ? undefined
-          : value,
-    );
+    const description = JSON.stringify(node, (name, value: unknown) => {
+      if (name === "footnote" || name === "definition") {
+        return noteOf(value);
+      }
+
+      if (isImage(value)) {
+        return { ...value, picture: pictures.get(value) };
+      }
+
+      return isText(value) ? evenlySpaced(value.value) : name === "link" ? undefined : value;
+    });
 
     described.set(node, description);
 
@@ -138,6 +157,8 @@ function describing(footnotes: ReadonlyArray<Footnote>) {
 }
 
 function comparing(describe: (node: Described) => string) {
+  let wordPairsLeft = mostWordPairs;
+
   const wordKey = ({ leaf, within }: Word) =>
     JSON.stringify([
       within.map((wrapper) => describe({ ...wrapper, content: [] })),
@@ -147,6 +168,7 @@ function comparing(describe: (node: Described) => string) {
   function mergeInlines(before: Inlines, after: Inlines): Inlines | null {
     const old = wordsOf(before);
     const now = wordsOf(after);
+    wordPairsLeft -= old.length * now.length;
 
     const changes = compareWords(
       old.map(({ text }) => text),
@@ -167,7 +189,7 @@ function comparing(describe: (node: Described) => string) {
     const flush = () => {
       merged.push(...contentOf(same));
 
-      if (removed.some(({ text }) => text !== "" && !(isBlank(text) && text !== "\n"))) {
+      if (removed.length > 0) {
         merged.push(markInline("Removed", contentOf(removed)));
       }
 
@@ -228,7 +250,8 @@ function comparing(describe: (node: Described) => string) {
       let unpaired: Array<Part> = [];
 
       for (const part of added) {
-        const nearby = removed.slice(next, next + mostSkippedToPair + 1);
+        const nearby = wordPairsLeft > 0 ? removed.slice(next, next + mostSkippedToPair + 1) : [];
+        wordPairsLeft -= nearby.length * wordPairsPerTry;
 
         const pair = Arr.findFirst(nearby, (other, skipped) =>
           Option.map(Option.fromNullOr(merge(other, part)), (merged) => ({ merged, skipped })),
@@ -327,35 +350,6 @@ function comparing(describe: (node: Described) => string) {
       rows.map((row) => ({ ...row, cells: row.cells.map((cell) => markCell(side, cell)) })),
   };
 
-  function mergeSection(
-    before: Markdown.Island,
-    after: Markdown.Island,
-    blocks: PartKind<Block>,
-  ): Block | null {
-    const [oldSummary, ...oldBody] = before.blocks;
-    const [summary, ...body] = after.blocks;
-
-    if (oldSummary?._tag !== "Island" || summary?._tag !== "Island") {
-      return null;
-    }
-
-    const words =
-      describe(oldSummary) === describe(summary)
-        ? summary.blocks
-        : sharedParts(oldSummary.blocks, summary.blocks, blocks);
-
-    return (
-      words && {
-        ...after,
-        attributes: { ...after.attributes, open: "yes" },
-        blocks: [
-          { ...summary, blocks: words },
-          ...mergeParts(oldBody, body, blocks).parts.map(({ part }) => part),
-        ],
-      }
-    );
-  }
-
   function mergeBlock(before: Block, after: Block): Block | null {
     const blocks = blocksMergedBy(mergeBlock);
 
@@ -425,7 +419,12 @@ function comparing(describe: (node: Described) => string) {
     }
 
     if (after.name === "Section") {
-      return mergeSection(before, after, blocks);
+      const inside = sharedParts(before.blocks, after.blocks, blocks);
+      const [summary] = inside ?? [];
+
+      return inside && summary?._tag === "Island" && summary.name === "Summary"
+        ? { ...after, attributes: { ...after.attributes, open: "yes" }, blocks: inside }
+        : null;
     }
 
     const inside =
@@ -468,28 +467,36 @@ function foldUnchanged(parts: Merged<Block>["parts"]): ReadonlyArray<Block> {
   });
 }
 
-function picturesIn({ blocks }: Markdown.Document) {
-  const pictures = new Set<Markdown.Image>();
+function picturesIn({ blocks }: Markdown.Document, { pictureAt }: MarkdownSource) {
+  const pictures = new Map<Markdown.Image, string | undefined>();
 
   for (const node of walkMarkdown(blocks)) {
     if (node._tag === "Image") {
-      pictures.add(node);
+      pictures.set(node, pictureAt?.(node.url));
     }
   }
 
   return pictures;
 }
 
-export function compareMarkdown(before: RichDocument, after: RichDocument): ComparedMarkdown {
-  const footnotes = [...after.footnotes, ...before.footnotes];
+export function compareMarkdown(before: MarkdownSource, after: MarkdownSource): ComparedMarkdown {
+  const later = readMarkdown(after.text, after.emoji);
+  const earlier = readMarkdown(before.text, before.emoji, later.footnotes.length);
+  const footnotes = [...later.footnotes, ...earlier.footnotes];
+  const earlierPictures = picturesIn(earlier.document, before);
+  const pictures = new Map([...earlierPictures, ...picturesIn(later.document, after)]);
 
-  const parts = comparing(describing(footnotes))(before.document.blocks, after.document.blocks);
+  const parts = comparing(describing(footnotes, pictures))(
+    earlier.document.blocks,
+    later.document.blocks,
+  );
+
   const isSame = parts.every((part) => part.isSame);
 
   return {
-    document: { blocks: isSame ? after.document.blocks : foldUnchanged(parts) },
+    document: { blocks: isSame ? later.document.blocks : foldUnchanged(parts) },
     footnotes,
     isSame,
-    earlierPictures: picturesIn(before.document),
+    earlierPictures: new Set(earlierPictures.keys()),
   };
 }

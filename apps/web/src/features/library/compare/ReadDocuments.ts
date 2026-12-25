@@ -3,8 +3,8 @@ import { HttpClient } from "effect/http";
 import { Command, Component, Query } from "effect/ui";
 
 import { type ComparedMarkdown, compareMarkdown } from "../../markdown/compareMarkdown.ts";
-import { readMarkdown } from "../../markdown/readMarkdown.ts";
 import { readWholeText, TextNotEditable } from "../editing/readWholeText.ts";
+import { pictureBeside } from "../preview/markdown/pictureBeside.ts";
 import { prepareDocument, SavedDocument } from "../preview/markdown/prepareDocument.ts";
 import { PreviewFile } from "../preview/previewFile.ts";
 import { FileUnread } from "../preview/ReadText.ts";
@@ -41,15 +41,22 @@ export class ReadDocuments extends Query.Service<ReadDocuments>()("Library/compa
           prepareDocument(text, file.path, files),
         );
 
+      const source = (
+        { text, emoji, files }: SavedDocument,
+        { file: { path } }: typeof ComparedSide.Type,
+      ) => ({ text, emoji, pictureAt: (url: string) => pictureBeside(files, path, url)?.address });
+
       return (compared) =>
         Effect.map(
           Effect.all([read(compared.before), read(compared.after)], { concurrency: 2 }),
-          ([before, after]) => {
-            const later = readMarkdown(after.text, after.emoji);
-            const earlier = readMarkdown(before.text, before.emoji, later.footnotes.length);
-
-            return { before, after, compared: compareMarkdown(earlier, later) };
-          },
+          ([before, after]) => ({
+            before,
+            after,
+            compared: compareMarkdown(
+              source(before, compared.before),
+              source(after, compared.after),
+            ),
+          }),
         );
     }),
   );

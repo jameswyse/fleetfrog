@@ -10,7 +10,7 @@ export const wordsIn = (text: string): Words =>
 
 export const isBlank = (word: string) => word.trim() === "";
 
-export const evenlySpaced = (word: string) => (isBlank(word) ? " " : word);
+export const evenlySpaced = (text: string) => text.replace(/\s+/gu, " ");
 
 const lettersIn = (words: Words) =>
   words.reduce((sum, word) => sum + (isBlank(word) ? 0 : word.length), 0);

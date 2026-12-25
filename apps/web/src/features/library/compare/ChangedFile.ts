@@ -59,12 +59,9 @@ export const ChangedFile = Html.component({
       ShowedMore: ($) => $.evolve({ most: (most) => most + linesAtOnce }),
       Retried: ($) => {
         const { before, after, isFormatted } = $.props;
+        const retried = $.run(refreshChanges.make(textOf($.props)));
 
-        return $.run(
-          isFormatted
-            ? refreshDocuments.make({ before, after })
-            : refreshChanges.make(textOf($.props)),
-        );
+        return isFormatted ? retried.run(refreshDocuments.make({ before, after })) : retried;
       },
     },
     view: (h, { open, most }) => {

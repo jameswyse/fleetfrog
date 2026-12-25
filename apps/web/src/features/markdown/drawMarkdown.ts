@@ -47,27 +47,31 @@ export const summaryClass =
   "flex w-fit max-w-full cursor-pointer list-none items-start gap-1.5 rounded-sm font-medium [&::-webkit-details-marker]:hidden";
 
 function footnoteViews<M>({ highlight }: Highlighter, anchor: string) {
-  const noteId = (number: number) => `${anchor}.note.${number}`;
-  const linkId = (number: number, link: number) => `${anchor}.link.${number}.${link}`;
+  const noteId = (place: string) => `${anchor}.note.${place}`;
+  const linkId = (place: string, link: string) => `${anchor}.link.${place}.${link}`;
 
   const label = (h: Html.H<M>, { id, number }: Footnote) =>
     id === String(number) ? highlight(h, id) : String(number);
 
   return {
-    link: (h: Html.H<M>, footnote: Footnote, link: number) =>
+    link: (h: Html.H<M>, footnote: Footnote, { place, link }: { place: string; link: string }) =>
       h.sup.class("leading-none").children(
         h.a
           .attrs({
-            id: linkId(footnote.number, link),
-            href: `#${noteId(footnote.number)}`,
+            id: linkId(place, link),
+            href: `#${noteId(place)}`,
             "aria-label": `Footnote ${footnote.number}`,
           })
           .class("scroll-my-32 px-0.5 text-accent-text underline underline-offset-2")
           .children(label(h, footnote)),
       ),
-    note: (h: Html.H<M>, footnote: Footnote, content: Markdown.InlineContent<M>) =>
+    note: (
+      h: Html.H<M>,
+      footnote: Footnote,
+      { place, content }: { place: string; content: Markdown.InlineContent<M> },
+    ) =>
       h.div
-        .attrs({ id: noteId(footnote.number), tabindex: "-1", "data-footnote": "" })
+        .attrs({ id: noteId(place), tabindex: "-1", "data-footnote": "" })
         .class(
           "flex scroll-my-32 gap-2 text-sm text-ink-muted [:not([data-footnote])+&]:border-t [:not([data-footnote])+&]:border-line [:not([data-footnote])+&]:pt-3",
         )
@@ -79,7 +83,7 @@ function footnoteViews<M>({ highlight }: Highlighter, anchor: string) {
               Array.from({ length: footnote.links }, (_, index) =>
                 h.a
                   .attrs({
-                    href: `#${linkId(footnote.number, index + 1)}`,
+                    href: `#${linkId(place, String(index + 1))}`,
                     "aria-label":
                       footnote.links === 1
                         ? `Back to footnote ${footnote.number} in the text`
@@ -158,19 +162,19 @@ export function drawMarkdown<M>(
         .attr("open", open !== undefined || holdsMatch ? "" : undefined)
         .children(summary, h.div.class("mt-2 space-y-3 ps-5.5").children(blocks));
     },
-    Footnote: (_h, { definition }, blocks) => {
-      const footnote = footnotes[Number(definition)];
+    Footnote: (_h, { definition: place = "" }, content) => {
+      const footnote = footnotes[Number(place)];
 
-      return footnote && notes.note(h, footnote, blocks);
+      return footnote && notes.note(h, footnote, { place, content });
     },
   };
 
   const inlineIslands: Markdown.Islands<M> = {
     ...marks?.inlineIslands,
-    FootnoteLink: (_h, { footnote: definition, link }) => {
-      const footnote = footnotes[Number(definition)];
+    FootnoteLink: (_h, { footnote: place = "", link = "" }) => {
+      const footnote = footnotes[Number(place)];
 
-      return footnote && notes.link(h, footnote, Number(link));
+      return footnote && notes.link(h, footnote, { place, link });
     },
   };
 
