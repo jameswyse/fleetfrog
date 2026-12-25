@@ -166,7 +166,7 @@ async fn lets_t3_code_finish_when_it_prints_too_much() {
     let finished = home.path("finished");
     let launcher = fake_t3(
         &home,
-        &format!("head -c 3000000 /dev/zero; exec >&-; sleep 0.2; touch '{finished}'"),
+        &format!("head -c 3000000 /dev/zero && exec >&- && sleep 0.2 && touch '{finished}'"),
     );
 
     assert_eq!(
