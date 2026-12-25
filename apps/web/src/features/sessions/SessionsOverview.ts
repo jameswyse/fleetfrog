@@ -369,10 +369,9 @@ export const SessionsOverview = Html.component({
           ? narrowSections(loaded, requested.filter)
           : loaded;
 
-      const awaitsRows =
-        list === null || (answersEarlierRequest && !searchable && sections.length === 0);
-
-      const more = list === null || awaitsRows ? { _tag: "End" as const } : list.more;
+      const emptied = answersEarlierRequest && sections.length === 0;
+      const awaitsRows = list === null || (emptied && !searchable);
+      const more = list === null || emptied ? { _tag: "End" as const } : list.more;
 
       return page.children(
         OverviewToolbar(h, {

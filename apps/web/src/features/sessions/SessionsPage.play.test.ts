@@ -1405,6 +1405,24 @@ test(
 );
 
 test(
+  "filtering a paused search takes away the earlier results' button until the hub answers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      yield* hub.pauseSearches;
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* play.expect(button("Search older sessions")).toExist();
+
+      yield* hub.hold("Sessions");
+      yield* play.click(button(/Filter/));
+      yield* play.click(HtmlLocator.role("checkbox", { name: /Claude Code/ }));
+      assert.equal(play.root.query(button("Search older sessions")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a search that found every session is counted without asking the hub again",
   testEffect(() =>
     Effect.gen(function* () {
