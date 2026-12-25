@@ -32,7 +32,7 @@ Anyone who can open the project can read what you record or report, so leave out
 
 - Give the link that comes with each session, prompt or file, so they can open it. A saved file's link opens its newest version and updates while it's open. When the exact version matters, such as one you tested, give the link beside that result, or call \`library-read\` with \`version\` and give its link. To put a saved file in the chat, call \`library-show\`.
 - For what someone said, call \`history-search\` with \`saidBy\` set to \`person\`, and compare \`at\` to find the latest. Set \`from\` and \`to\` when you know roughly when it was.
-- For cost, \`history-usage\` ranks sessions and \`history-timeline\` finds the prompts that made one slow or expensive.
+- For cost, \`history-usage\` ranks sessions and \`history-timeline\` finds the prompts that made one slow or expensive. Set \`prompt\` for what one of them spent its time on.
 - For what fails, is denied or repeats, or how agents and models compare, \`history-activity\` counts it across sessions. Give the unknown count with any rate. To see why, \`history-failures\` lists the calls with what they returned.
 - For work that isn't committed or pushed, \`repos\` covers every machine.
 
