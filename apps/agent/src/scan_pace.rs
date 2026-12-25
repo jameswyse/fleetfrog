@@ -17,14 +17,6 @@ fn pause_after_search(cost: Duration) -> Duration {
         .clamp(SHORTEST_SEARCH_PAUSE, LONGEST_SEARCH_PAUSE)
 }
 
-pub fn pause_before_next_pass(
-    cost: Duration,
-    interval: Duration,
-    read_everything: &Finished,
-) -> Duration {
-    pause_after_reading(cost, interval).min(read_everything.until_next_reading(interval))
-}
-
 #[derive(Clone, Copy)]
 pub struct Finished {
     at: Instant,
@@ -84,17 +76,5 @@ mod tests {
         ] {
             assert_eq!(pause_after_reading(cost, interval), pause);
         }
-    }
-
-    #[test]
-    fn a_costly_pass_of_repositories_in_use_does_not_hold_up_the_quiet_ones() {
-        let seconds = Duration::from_secs;
-        let read_everything = Finished {
-            at: Instant::now().checked_sub(seconds(20)).unwrap(),
-            cost: seconds(60),
-        };
-        let pause = |cost| pause_before_next_pass(cost, seconds(10), &read_everything);
-
-        assert!((seconds(9)..=seconds(10)).contains(&pause(seconds(1))));
     }
 }

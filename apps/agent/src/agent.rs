@@ -123,7 +123,6 @@ fn read_command(received: Value) -> Result<HubCommand, Unreadable> {
 struct Schedule {
     configuration: Option<Configuration>,
     last_discovery: Option<Instant>,
-    last_status: Option<Instant>,
     timers: Option<JoinHandle<()>>,
 }
 
@@ -157,7 +156,7 @@ impl Session {
         task
     }
 
-    /// Restarts both timers, keeping each on its cadence from its last pass.
+    /// Restarts both timers, keeping discovery on its cadence from its last pass.
     fn reschedule(self: &Arc<Self>, discover_now: bool) {
         let mut schedule = self.schedule.lock().unwrap();
         let Some(current) = schedule.configuration.clone() else {
@@ -172,10 +171,6 @@ impl Session {
             Duration::ZERO
         } else {
             remaining(current.schedule.discovery_seconds, schedule.last_discovery)
-        };
-        let until_status = match schedule.last_status {
-            None => Duration::from_secs(current.schedule.status_seconds),
-            since => remaining(current.schedule.status_seconds, since),
         };
 
         if let Some(timers) = schedule.timers.take() {
@@ -207,7 +202,7 @@ impl Session {
                 }
             };
             let status = async move {
-                tokio::time::sleep(until_status).await;
+                session.scanner.discovered().await;
 
                 loop {
                     let pass = session.clone();
@@ -240,18 +235,14 @@ impl Session {
         match result {
             Ok(()) => {
                 let mut schedule = self.schedule.lock().unwrap();
-                let now = Instant::now();
 
-                schedule.last_discovery = Some(now);
-                schedule.last_status = Some(now);
+                schedule.last_discovery = Some(Instant::now());
             }
             Err(error) => log::warning("Discovery failed", error),
         }
     }
 
     async fn status(&self, current: &Configuration) -> Duration {
-        self.schedule.lock().unwrap().last_status = Some(Instant::now());
-
         self.scanner
             .status(&current.schedule)
             .await
@@ -528,7 +519,6 @@ async fn run_session(
         schedule: Arc::new(Mutex::new(Schedule {
             configuration: None,
             last_discovery: None,
-            last_status: None,
             timers: None,
         })),
         tasks: Mutex::new(Vec::new()),
