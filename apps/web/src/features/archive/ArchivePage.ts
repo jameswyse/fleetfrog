@@ -173,51 +173,39 @@ export const ArchivePage = Html.component({
       parents: [{ label: "Repos", href: AppRoute.Repositories.href() }],
       content: [
         h.div.class("mx-auto w-full max-w-4xl").children(
-          !fleet && waitingForHub(h, h.queries.hub, "page"),
-          fleet &&
-            entries.length === 0 &&
-            h.div
-              .class("rounded-xl border border-dashed border-line px-6 py-10 text-center text-sm")
-              .children(
-                h.p.class("font-medium").children("Nothing is archived"),
-                h.p
-                  .class("mt-1 text-ink-muted")
+          fleet
+            ? h.section.attr("aria-labelledby", "archived-checkouts").children(
+                h.div
+                  .class(titleHeading)
                   .children(
-                    fleet.machines.some(({ archiveFolder }) => archiveFolder !== null)
-                      ? "Open a checkout in Repos and choose Archive."
-                      : [
-                          h.a
-                            .attr("href", AppRoute.Fleet.href())
-                            .class("text-accent-text underline-offset-2 hover:underline")
-                            .children("Set an Archive folder"),
-                          " on a machine first.",
-                        ],
+                    h.h2
+                      .attr("id", "archived-checkouts")
+                      .class("text-base font-semibold")
+                      .children("Checkouts"),
                   ),
-              ),
-          entries.length > 0 &&
-            h.section.attr("aria-labelledby", "archived-checkouts").children(
-              h.div
-                .class(titleHeading)
-                .children(
-                  h.h2
-                    .attr("id", "archived-checkouts")
-                    .class("text-base font-semibold")
-                    .children(plural(entries.length, "checkout")),
-                ),
-              h.ul.class(`divide-y divide-line ${sectionBody}`).children(
-                entries.map(({ repository, machine, checkout }) =>
-                  ArchivedRow(h, {
-                    key: `${machine.id}:${checkout.path}`,
-                    props: {
-                      entry: { label: repository.label, machine, checkout },
-                      run: active.find(
-                        (run) => run.machineId === machine.id && run.path === checkout.path,
+                entries.length === 0
+                  ? h.p
+                      .key("empty")
+                      .class(`px-4 py-3.5 text-sm text-ink-muted ${sectionBody}`)
+                      .children("Nothing is archived. Open a checkout in Repos and choose Archive.")
+                  : h.ul
+                      .key("entries")
+                      .class(`divide-y divide-line ${sectionBody}`)
+                      .children(
+                        entries.map(({ repository, machine, checkout }) =>
+                          ArchivedRow(h, {
+                            key: `${machine.id}:${checkout.path}`,
+                            props: {
+                              entry: { label: repository.label, machine, checkout },
+                              run: active.find(
+                                (run) => run.machineId === machine.id && run.path === checkout.path,
+                              ),
+                            },
+                          }),
+                        ),
                       ),
-                    },
-                  }),
-                ),
-              ),
-            ),
+              )
+            : waitingForHub(h, h.queries.hub, "page"),
         ),
       ],
     });

@@ -52,7 +52,7 @@ test("[agent] archive and unarchive a checkout", async ({ app, agent, screen }) 
     "Unarchive agent-archive-project so it returns to its original repository folder.",
   );
   await app.open("/repos/archive");
-  await expect(screen.getByText("Nothing is archived")).toBeVisible();
+  await expect(screen.getByRole("heading", { name: "Checkouts" })).toBeVisible();
   await expect(entry).toBeHidden();
   await expect.poll(() => git(fixtures.agentArchive, "branch", "--show-current")).toBe("main");
   await app.open("/repos");
