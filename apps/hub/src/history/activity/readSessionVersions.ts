@@ -22,7 +22,7 @@ const versionRecorded = {
   antigravity: "never",
 } satisfies Record<HistoryTool, "throughout" | "at creation" | "never">;
 
-const toolsRecording = (...kinds: ReadonlyArray<string>) =>
+const toolsRecording = (...kinds: ReadonlyArray<(typeof versionRecorded)[HistoryTool]>) =>
   Object.entries(versionRecorded)
     .filter(([, recorded]) => kinds.includes(recorded))
     .map(([tool]) => tool);

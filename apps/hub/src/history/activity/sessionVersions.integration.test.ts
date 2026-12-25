@@ -48,14 +48,14 @@ const versionedHub = Effect.gen(function* () {
     tool = "claude-code",
     repository = origin.repository,
     forkedFrom = null,
-    active: [start, end] = [0, 0],
+    start = 0,
     versions,
   }: {
     readonly machine?: MachineId;
     readonly tool?: HistoryTool;
     readonly repository?: (typeof HistoryOrigin.Encoded)["repository"];
     readonly forkedFrom?: string | null;
-    readonly active?: readonly [start: number, end: number];
+    readonly start?: number;
     readonly versions: ReadonlyArray<readonly [at: number, version?: string]>;
   }) {
     const recording = { ...key, tool, session: randomUUID() };
@@ -64,7 +64,7 @@ const versionedHub = Effect.gen(function* () {
       ...recording,
       position,
       target: 3,
-      pieces: [header, said(start), said(end)],
+      pieces: [header, said(start), said(versions.at(-1)?.[0] ?? start)],
       origin: { ...origin, repository, forkedFrom },
     });
 
@@ -107,12 +107,12 @@ test(
 
       assert.deepEqual(yield* read, new Set());
 
-      const original = yield* report({ versions: [[1, "2.4.0"], [3, "2.3.8"], [4]] });
+      const original = yield* report({ start: 1, versions: [[1, "2.4.0"], [3, "2.3.8"], [4]] });
       yield* report({ versions: [[2, "2.5.0"]] });
       yield* report({ tool: "grok-build", versions: [[6]] });
 
       yield* report({ machine: laptop, versions: [[2, "2.2.0"]] });
-      yield* report({ machine: laptop, forkedFrom: original, versions: [[3, "2.3.8"]] });
+      yield* report({ machine: laptop, forkedFrom: original, start: 1, versions: [[3, "2.3.8"]] });
 
       const onLaptop = `${laptop} claude-code 2.2.0 ${hour(2)}`;
 
@@ -143,8 +143,8 @@ test(
           ],
         });
 
-        yield* report({ tool, versions: [[5, "0.150.0"]] });
-        yield* report({ tool, forkedFrom: resumed, versions: [[7, "0.149.0"]] });
+        yield* report({ tool, start: 5, versions: [[5, "0.150.0"]] });
+        yield* report({ tool, forkedFrom: resumed, start: 7, versions: [[7, "0.149.0"]] });
       }
 
       assert.deepEqual(
@@ -162,16 +162,15 @@ test(
       const { admin, laptop, machineId, report } = yield* versionedHub;
 
       yield* report({
-        active: [1, 9],
         versions: [
           [1, "2.3.8"],
           [8, "2.4.0"],
         ],
       });
-      yield* report({ active: [2, 3], versions: [[2, "2.3.8"]] });
-      yield* report({ active: [5, 6], versions: [[5, "2.3.9"]] });
-      yield* report({ active: [7, 7], versions: [[7]] });
-      yield* report({ machine: laptop, active: [4, 4], versions: [[4, "2.2.0"]] });
+      yield* report({ versions: [[2, "2.3.8"]] });
+      yield* report({ start: 5, versions: [[5, "2.3.9"]] });
+      yield* report({ start: 7, versions: [[7]] });
+      yield* report({ machine: laptop, versions: [[4, "2.2.0"]] });
 
       const onMachine = `${machineId} claude-code 2.4.0 ${hour(8)}`;
       const onLaptop = `${laptop} claude-code 2.2.0 ${hour(4)}`;
