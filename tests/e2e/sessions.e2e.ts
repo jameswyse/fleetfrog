@@ -257,6 +257,9 @@ testOwner(
     const session = screen.getByRole("link", { name: /Find the failing revision/ });
     await openPage(screen, "Sessions");
     await waitUntilCollected(browser, session);
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByText("Regular", { exact: true }).click();
+    await browser.keyboard.press("Escape");
     await expect(session).toContainText("Fixed by switching to revision two.");
 
     await screen

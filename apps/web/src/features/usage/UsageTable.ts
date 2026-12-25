@@ -31,10 +31,10 @@ import type { UsageNames } from "./usageLabels.ts";
 import type { SeriesColors, UsagePeriod, UsageSort } from "./usageView.ts";
 
 const cell =
-  "px-1.5 sm:px-3 py-2 text-end whitespace-nowrap tabular-nums last:pe-3 sm:last:pe-4 sm:ps-4 xl:ps-8 ";
+  "px-1.5 sm:px-3 py-2 text-end whitespace-nowrap tabular-nums last:pe-3 sm:last:pe-4 sm:ps-4 min-[90rem]:ps-8 ";
 
-const wideOnly = "max-lg:hidden ";
-const lastWhenNarrow = "max-lg:pe-3 sm:max-lg:pe-4 ";
+const wideOnly = "max-xl:hidden ";
+const lastWhenNarrow = "max-xl:pe-3 sm:max-xl:pe-4 ";
 
 function columnFigure<M>(h: Html.H<M>, column: UsageColumn, row: UsageTotal) {
   const { [column]: amount } = row;
@@ -62,7 +62,7 @@ function detailRow<M>(h: Html.H<M>, columns: ReadonlyArray<UsageColumn>, row: Us
     columns.length > 0 &&
     h.tr
       .key("details")
-      .class("lg:hidden")
+      .class("xl:hidden")
       .children(
         h.td
           .attr("colspan", "5")
@@ -129,7 +129,7 @@ export function UsageTable<M>(
       })
       .class(
         visibility +
-          "px-1.5 py-1 text-end font-normal first:w-full first:ps-3 first:text-start last:pe-3 sm:px-3 sm:ps-4 xl:ps-8 sm:first:ps-4 sm:last:pe-4",
+          "px-1.5 py-1 text-end font-normal first:w-full first:ps-3 first:text-start last:pe-3 sm:px-3 sm:ps-4 min-[90rem]:ps-8 sm:first:ps-4 sm:last:pe-4",
       )
       .children(sortButton(column, text));
 
@@ -188,7 +188,7 @@ export function UsageTable<M>(
               .key("share")
               .attr("scope", "col")
               .class(
-                "px-1.5 ps-3 text-end text-[0.8125rem] font-medium text-ink-muted sm:px-3 sm:ps-4 xl:ps-8",
+                "px-1.5 ps-3 text-end text-[0.8125rem] font-medium text-ink-muted sm:px-3 sm:ps-4 min-[90rem]:ps-8",
               )
               .children(
                 "Share",
@@ -202,7 +202,7 @@ export function UsageTable<M>(
           columns.length > 0 &&
             h.tr
               .key("details")
-              .class("lg:hidden")
+              .class("xl:hidden")
               .children(
                 h.td
                   .attr("colspan", "5")
@@ -252,7 +252,7 @@ export function UsageTable<M>(
                       by !== "day" &&
                         h.span
                           .attr("aria-hidden", "true")
-                          .class("size-2.5 shrink-0 rounded-xs lg:hidden " + paint.swatch),
+                          .class("size-2.5 shrink-0 rounded-xs xl:hidden " + paint.swatch),
                       h.span
                         .class("grid w-7 shrink-0 place-items-center text-ink-muted max-sm:hidden")
                         .children(GroupPicture(h, { key: id ?? "none", by, id, names })),
@@ -274,7 +274,7 @@ export function UsageTable<M>(
                   h.span.class("flex items-center justify-end gap-3").children(
                     h.svg
                       .attr("aria-hidden", "true")
-                      .class("h-1.5 w-24 rounded-xs bg-chip max-lg:hidden")
+                      .class("h-1.5 w-24 rounded-xs bg-chip max-xl:hidden")
                       .children(
                         h.rect
                           .attrs({ width: `${(share * 100).toFixed(2)}%`, height: "100%" })

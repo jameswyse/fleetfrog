@@ -4,7 +4,7 @@ Fleet lists your computers and shows whether they're online, how busy and full t
 
 While you have Fleet or a machine's page open, CPU, memory, network speed and temperature update every two seconds. If a machine's figures stop arriving, they turn grey with a pause icon. Sorting by them uses the last minute's figures, so rows don't jump around. Agents older than the hub may update once a minute.
 
-You can search, filter and sort the list, choose which columns to show, including network speed and CPU temperature, and organise machines into groups.
+You can search, filter and sort the list, choose which columns to show, and organise machines into groups.
 
 ## Add a machine
 

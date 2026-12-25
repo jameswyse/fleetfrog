@@ -10,7 +10,7 @@ A computer's sessions belong to the person who added it to Fleet, so only add co
 
 Search finds words in messages and tool calls. Use an exact phrase that someone would have written. You can also filter by project, machine, agent and date.
 
-The list starts with the sessions that were active most recently. **View** changes that order and can show how long each session lasted and how long the agent worked.
+The list starts with the sessions that were active most recently. **View** changes that order and the columns. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
 
 ## Read a session
 
