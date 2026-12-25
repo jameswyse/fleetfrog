@@ -991,7 +991,10 @@ test(
       );
       assert.equal((yield* users.find(account.id)).oidc, null);
 
-      const returned = yield* begin.pipe(Effect.flatMap(returnFromProvider));
+      const started = yield* begin;
+      assert.equal(new URL(started.headers.location ?? "").searchParams.get("max_age"), "0");
+
+      const returned = yield* returnFromProvider(started);
       assert.equal(yield* finish(returned, cookie), "/account");
       assert.equal((yield* users.find(account.id)).email, "ada@example.com");
       assert.equal(yield* signIn, account.id);
