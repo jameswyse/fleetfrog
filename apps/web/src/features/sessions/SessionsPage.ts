@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Equal, Schema } from "effect";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -26,6 +26,7 @@ const Model = Schema.Struct({
 
 const Message = UiSchema.TaggedEnum({
   LeftOverview: { overview: SessionsRoute },
+  OpenedOverview: { overview: SessionsRoute },
   Searched: { text: SearchText },
   Narrowed: { search: SessionsPatch },
   Held: { held: Schema.NullOr(HeldRows) },
@@ -33,6 +34,12 @@ const Message = UiSchema.TaggedEnum({
 
 function overviewRoute({ overview }: { overview: SessionsRoute }, route: SessionsPageRoute) {
   return route._tag === "Sessions" ? route : overview;
+}
+
+function asksForOthers({ search }: SessionsRoute, { search: left }: SessionsRoute) {
+  return (
+    (search.edited !== undefined || search.folder !== undefined) && !Equal.equals(search, left)
+  );
 }
 
 export const SessionsPage = Html.component({
@@ -71,12 +78,18 @@ export const SessionsPage = Html.component({
         return Message.Searched({ text: asked.text });
       }
 
-      return route._tag !== "Sessions" && previous.route._tag === "Sessions"
-        ? Message.LeftOverview({ overview: previous.route })
+      if (route._tag !== "Sessions" && previous.route._tag === "Sessions") {
+        return Message.LeftOverview({ overview: previous.route });
+      }
+
+      return route._tag === "Sessions" && previous.route._tag !== "Sessions"
+        ? Message.OpenedOverview({ overview: route })
         : undefined;
     },
     update: {
       LeftOverview: ($, { overview }) => $.evolve({ overview }),
+      OpenedOverview: ($, { overview }) =>
+        asksForOthers(overview, $.model.overview) ? $.evolve({ text: noText }) : $.model,
       Searched: ($, { text }) => $.evolve({ text }),
       Narrowed: ($, { search }) =>
         $.props.route._tag === "Sessions"

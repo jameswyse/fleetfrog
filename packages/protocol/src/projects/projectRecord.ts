@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { SessionSource } from "../domain/history.ts";
+import { MessagePlace, SessionSource } from "../domain/history.ts";
 import { isStorableText } from "../domain/storableText.ts";
 import { LibraryVersion } from "../library/libraryItem.ts";
 import { Id } from "./projectFields.ts";
@@ -24,6 +24,12 @@ export const RecordInput = Schema.Struct({
   library: Schema.optionalKey(LibraryVersion),
 });
 export type RecordInput = typeof RecordInput.Type;
+
+export const DashboardRecordInput = Schema.Struct({
+  ...RecordInput.fields,
+  message: Schema.optionalKey(MessagePlace),
+});
+export type DashboardRecordInput = typeof DashboardRecordInput.Type;
 
 export const RecordReceipt = Schema.Struct({
   projectId: Id,

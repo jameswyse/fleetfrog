@@ -120,6 +120,8 @@ A wrong link is worse than none, so keep the evidence strict. An ID alone isn't 
 
 Sessions and saves arrive in either order, so two passes look for matches: one over a session's new events, and one that searches collected calls once for each save. If you change what matches, add a migration that sets `writer_searched` to false so the hub searches for earlier saves again. The link is chosen on each read, because a session that arrives later can show that a match proves nothing.
 
+[`sessionSaves.ts`](../../apps/hub/src/history/sessionSaves.ts) reads the same links from the other end, for the **Saved** view of a session. It finds the saves whose keys the session, its earlier copies or its subagents hold, then keeps the ones that `readableSource` links to one of them. So a save is listed only when the save itself links back, and an ambiguous one isn't listed anywhere.
+
 ## Copies of a conversation
 
 An app can carry a conversation on in a copy. T3 Code prepares the compaction of a long Claude conversation in a fork, then switches to it, so one thread can leave dozens of sessions with the same start. FleetFrog shows them as one session, with the latest in front.

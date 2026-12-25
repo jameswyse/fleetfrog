@@ -46,6 +46,12 @@
       }
     },
     {
+      "_tag": "AutomationChanged",
+      "patch": {
+        "updateAgents": true
+      }
+    },
+    {
       "_tag": "PriceChanged",
       "model": "orchard-large",
       "price": { "input": 1.5, "output": 6, "cacheRead": 0.15, "cacheWrite": null }

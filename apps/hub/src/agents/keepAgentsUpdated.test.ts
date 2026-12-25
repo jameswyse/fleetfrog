@@ -1,0 +1,211 @@
+import { randomUUID } from "node:crypto";
+
+import { DateTime, Effect, Exit, Layer, Scope } from "effect";
+import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import { assert, describe, test } from "ubqtest";
+
+import { fleetFrog } from "@fleetfrog/protocol/domain/activity";
+import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { laptop, testFleet, testMachine } from "@fleetfrog/protocol/domain/testFleet";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { ActivityStore } from "../activity/activityStore.ts";
+import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { demoMachines } from "../demo/demoFleetData.ts";
+import { machineInfo } from "../demo/demoWorld.ts";
+import { HubServices } from "../hubServices.ts";
+import { MachineStore } from "../machines/machineStore.ts";
+import { AutomationStore } from "../settings/automationStore.ts";
+import { testHubConfig } from "../testHubConfig.ts";
+import { AgentSessions } from "./agentSessions.ts";
+import { AgentUpdates } from "./agentUpdates.ts";
+import { nextToUpdate, updateNextAgent } from "./keepAgentsUpdated.ts";
+
+import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
+import type { AgentUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
+
+const capabilities: AgentCapabilities = {
+  allowedTiers: ["update"],
+  policyReadable: true,
+  updatesItself: true,
+};
+
+const now = DateTime.makeUnsafe("2026-12-01T12:00:00Z");
+const minutesAgo = (minutes: number) => DateTime.subtract(now, { minutes });
+
+const failure = (failures: number, minutes: number): AgentUpdate => ({
+  _tag: "Failed",
+  version: "0.1.0",
+  failures,
+  message: "Could not download it.",
+  at: minutesAgo(minutes),
+});
+
+function isNext(
+  {
+    connectedFor = 5,
+    allowed = true,
+    update = null,
+  }: { connectedFor?: number; allowed?: boolean; update?: AgentUpdate | null },
+  { updateAgents = true, busy = [] }: { updateAgents?: boolean; busy?: Array<string> } = {},
+) {
+  const fleet = buildFleet({
+    ...testFleet([
+      {
+        ...testMachine(laptop),
+        connection: {
+          _tag: "Online",
+          since: minutesAgo(connectedFor),
+          capabilities: { ...capabilities, allowedTiers: allowed ? ["update"] : ["git"] },
+        },
+        update,
+      },
+      [],
+    ]),
+    automation: { updateAgents },
+  });
+
+  return nextToUpdate(fleet, new Set(busy), now)?.id === laptop;
+}
+
+describe("nextToUpdate", () => {
+  test("asks only when the setting is on and the machine allows updates", () => {
+    assert.equal(isNext({}), true);
+    assert.equal(isNext({}, { updateAgents: false }), false);
+    assert.equal(isNext({ allowed: false }), false);
+  });
+
+  test("leaves a machine that only just connected or has an action to finish", () => {
+    assert.equal(isNext({ connectedFor: 1 }), false);
+    assert.equal(isNext({}, { busy: [laptop] }), false);
+  });
+
+  test("tries a failed update again after half an hour, three times in all", () => {
+    assert.equal(isNext({ update: failure(1, 29) }), false);
+    assert.equal(isNext({ update: failure(1, 30) }), true);
+    assert.equal(isNext({ update: failure(2, 30) }), true);
+    assert.equal(isNext({ update: failure(3, 600) }), false);
+  });
+});
+
+const setUp = Effect.gen(function* () {
+  const machines = yield* MachineStore;
+  const sessions = yield* AgentSessions;
+  const updates = yield* AgentUpdates;
+  const feed = yield* FleetFeed;
+  const sql = yield* SqlClient.SqlClient;
+  const [spec] = demoMachines;
+  assert(spec);
+
+  yield* sql`delete from machines`;
+  yield* AutomationStore.use((automation) => automation.update({ updateAgents: true }));
+
+  const agent = Effect.fnUntraced(function* (order: number) {
+    const id = MachineId.make(randomUUID());
+    const pairedAt = DateTime.add(now, { minutes: order });
+
+    yield* machines.create({
+      id,
+      owner: null,
+      purpose: null,
+      features: { repositories: true, sessions: true },
+      tokenHash: id,
+      info: machineInfo(spec, pairedAt, "0.0.1"),
+      discoveryRoots: [],
+      pairedAt,
+    });
+
+    let session = yield* Scope.make();
+
+    const connect = Effect.fnUntraced(function* (agentVersion: string) {
+      session = yield* Scope.make();
+      yield* machines.recordConnection({
+        machineId: id,
+        info: machineInfo(spec, pairedAt, agentVersion),
+      });
+      yield* updates.connected({ machineId: id, agentVersion });
+      yield* sessions
+        .connect({ machineId: id, capabilities })
+        .pipe(Scope.provide(session), Effect.asVoid);
+      yield* feed.invalidate;
+    });
+
+    yield* connect("0.0.1");
+
+    return {
+      id,
+      comeBack: connect,
+      leave: Effect.suspend(() => Scope.close(session, Exit.void)).pipe(
+        Effect.andThen(feed.invalidate),
+      ),
+      update: Effect.map(machines.find(id), ({ update }) => update?._tag ?? null),
+    };
+  });
+
+  const agents = yield* Effect.all([agent(0), agent(1), agent(2)]);
+
+  const pass = (minutes: number) =>
+    Effect.gen(function* () {
+      for (let half = 0; half < minutes * 2; half += 1) {
+        yield* TestClock.adjust("30 seconds");
+        yield* Effect.forEach(agents, ({ id }) => sessions.heartbeat(id));
+        yield* updateNextAgent;
+      }
+
+      return yield* Effect.forEach(agents, ({ update }) => update);
+    });
+
+  return { agents, pass, targetVersion: updates.targetVersion };
+});
+
+const hub = HubServices.pipe(Layer.provide(testHubConfig({ demo: true })));
+
+test(
+  "updates one agent at a time, and waits for one that doesn't come back",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { agents, pass, targetVersion } = yield* setUp;
+      const [first, second] = agents;
+
+      assert.deepEqual(yield* pass(3), ["Updating", null, null]);
+
+      yield* first.leave;
+      yield* first.comeBack(targetVersion);
+      assert.deepEqual(yield* pass(1), ["Updating", null, null]);
+      assert.deepEqual(yield* pass(2), [null, "Updating", null]);
+
+      yield* second.leave;
+      assert.deepEqual(yield* pass(12), [null, "Missing", null]);
+
+      yield* second.comeBack(targetVersion);
+      assert.deepEqual(yield* pass(3), [null, null, "Updating"]);
+
+      const { entries } = yield* ActivityStore.use((activity) =>
+        activity.activity({
+          reader: { userId: null, role: "admin" },
+          filter: {
+            machineIds: agents.map(({ id }) => id),
+            repositoryKeys: [],
+            outcomes: [],
+            kinds: ["Machines"],
+            userIds: [],
+          },
+          limit: 10,
+        }),
+      );
+
+      const started = entries.map((entry) => {
+        assert(entry._tag === "Event");
+
+        return { event: entry.event._tag, by: entry.by };
+      });
+
+      assert.deepEqual(
+        started,
+        agents.map(() => ({ event: "AgentUpdateStarted" as const, by: fleetFrog })),
+      );
+    }).pipe(Effect.provide(hub)),
+  ),
+);

@@ -150,14 +150,19 @@ export const RunCounts = Schema.Struct({
 export type RunCounts = typeof RunCounts.Type;
 export type RunStatus = keyof RunCounts;
 
-export const Actor = Schema.NullOr(
-  Schema.Struct({
-    userId: UserId,
-    name: Schema.String,
-    viaClient: Schema.optionalKey(Schema.Literal(true)),
-  }),
-);
+export const Person = Schema.Struct({
+  userId: UserId,
+  name: Schema.String,
+  viaClient: Schema.optionalKey(Schema.Literal(true)),
+});
+export type Person = typeof Person.Type;
+
+const Automation = Schema.Struct({ automatic: Schema.Literal(true), name: Schema.String });
+
+export const Actor = Schema.NullOr(Schema.Union([Person, Automation]));
 export type Actor = typeof Actor.Type;
+
+export const fleetFrog: Actor = { automatic: true, name: "FleetFrog" };
 
 export const ActionBatch = Schema.Struct({
   id: BatchId,

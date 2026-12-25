@@ -40,6 +40,7 @@ import { Database } from "./persistence/database.ts";
 import { configuredStore } from "./projects/projectStore.ts";
 import { SandboxConnections } from "./sandboxes/sandboxConnections.ts";
 import { SandboxesPlaceStore } from "./sandboxes/sandboxesPlaceStore.ts";
+import { AutomationStore } from "./settings/automationStore.ts";
 import { CleanupStore } from "./settings/cleanupStore.ts";
 import { LibrarySettingsStore } from "./settings/librarySettingsStore.ts";
 import { PollingStore } from "./settings/pollingStore.ts";
@@ -57,6 +58,7 @@ const Stores = Layer.mergeAll(
   ActivityStore.layer,
   PollingStore.layer,
   CleanupStore.layer,
+  AutomationStore.layer,
   PriceStore.layer,
   PreferencesStore.layer,
   RepositoryLayoutStore.layer,

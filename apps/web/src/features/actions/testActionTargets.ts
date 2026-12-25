@@ -1,5 +1,6 @@
 import { DateTime } from "effect";
 
+import { defaultAutomationSettings } from "@fleetfrog/protocol/domain/automation";
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
@@ -190,5 +191,6 @@ export const fleet: RepositoryFleet = {
   archive: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
+  automation: defaultAutomationSettings,
   prices: [],
 };
