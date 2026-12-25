@@ -95,7 +95,7 @@ import { emptyTrash } from "./0095_emptyTrash.ts";
 import { diskUse } from "./0096_diskUse.ts";
 import { clientLastUsed } from "./0097_clientLastUsed.ts";
 import { trashFirstSeen } from "./0098_trashFirstSeen.ts";
-import { savedTitles } from "./9000_savedTitles.ts";
+import { savedTitles } from "./0100_savedTitles.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -194,6 +194,6 @@ export const migrations = {
   "0095_emptyTrash": emptyTrash,
   "0096_diskUse": diskUse,
   "0097_clientLastUsed": clientLastUsed,
-  "9000_savedTitles": savedTitles,
   "0098_trashFirstSeen": trashFirstSeen,
+  "0100_savedTitles": savedTitles,
 };

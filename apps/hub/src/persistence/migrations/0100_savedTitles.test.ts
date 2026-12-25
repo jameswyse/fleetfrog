@@ -12,7 +12,7 @@ const owner = randomUUID();
 const session = randomUUID();
 
 const upgrade = upgradedTestDatabase(
-  "9000_savedTitles",
+  "0100_savedTitles",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)
