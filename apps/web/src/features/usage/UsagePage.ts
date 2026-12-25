@@ -2,12 +2,14 @@ import { Equal, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { ChartNoAxesColumn } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
@@ -23,6 +25,7 @@ import { totalTokens, UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
+import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { Today } from "../sessions/sessionQueries.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
@@ -83,6 +86,8 @@ const focusFilter = HtmlCommand.focus(filterRef, () => Component.noop, { prevent
 const showFilter = HtmlCommand.scrollIntoView(filterRef, () => Component.noop, {
   block: "nearest",
 });
+
+const pageClass = `${clearsAppHeader} w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6`;
 
 const nothingFiltered = {
   project: undefined,
@@ -145,10 +150,10 @@ export const UsageView = Html.component({
     menu: Schema.NullOr(OpenMenu),
     colored: Schema.NullOr(UsageGrouping),
     colors: SeriesColors,
-    saved: SaveState,
     refined: Schema.Boolean,
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: fleetQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },
@@ -182,7 +187,6 @@ export const UsageView = Html.component({
     menu: null,
     colored: null,
     colors: {},
-    saved: SaveState.Idle(),
     refined: false,
   }),
   onPropsChange: ({ route }, previous) =>
@@ -260,15 +264,15 @@ export const UsageView = Html.component({
     ToggledMenu: ($, { menu, open }) =>
       $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
     ChoseColumns: ($, { columns }) =>
-      $.evolve({ saved: SaveState.Idle() }).run(
+      $.run(
         Command.map(SavePreference.make({ patch: { usage: { columns } } }), (state) =>
           Message.FinishedSave({ state }),
         ),
       ),
-    FinishedSave: ($, { state }) => $.evolve({ saved: state }),
+    FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("usage", state)),
     Retried: ($) => $.run(refreshUsage.make({})),
   },
-  view: (h, { menu, colored, colors: held, saved, refined }) => {
+  view: (h, { menu, colored, colors: held, refined }) => {
     const { route } = h.props;
     const { by = defaultGrouping, range = defaultRange } = route.search;
     const { projects, models, machines, preferences } = h.queries;
@@ -286,7 +290,7 @@ export const UsageView = Html.component({
     const toggle = (name: typeof OpenMenu.Type) => (open: boolean) =>
       Message.ToggledMenu({ menu: name, open });
 
-    const page = h.div.class("w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6").children(
+    const page = h.div.class(pageClass).children(
       h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Usage"),
       LimitsStrip(h, {
         key: "limits",
@@ -340,8 +344,6 @@ export const UsageView = Html.component({
         },
         onGroup: (next) => Message.Grouped({ by: next }),
       }),
-      saved._tag === "Failed" &&
-        h.p.attr("role", "alert").class("text-danger").children(saved.message),
       RefreshNotice(h, {
         subject: "usage",
         results: [h.queries.usage],

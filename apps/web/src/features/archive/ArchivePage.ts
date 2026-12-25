@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { Archive } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -19,8 +20,7 @@ import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { machineBlocker } from "../actions/actionAvailability.ts";
 import { describeActiveRunBriefly } from "../actions/actionCopy.ts";
-import { ready, submission } from "../actions/ActionForm.ts";
-import { StartBatch, batchResults, startBatch } from "../actions/StartBatch.ts";
+import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { TrashCheckoutDialog } from "../cleanup/TrashCheckoutDialog.ts";
 import { archivedCheckouts, linkedWorktrees, planUnarchive } from "./archiveAvailability.ts";
 
@@ -36,32 +36,36 @@ const Message = UiSchema.TaggedEnum({
 const ArchivedRow = Html.component({
   name: "ArchivedRow",
   props: Schema.Struct({ entry: Entry, run: Schema.UndefinedOr(ActionRun) }),
-  model: Schema.Struct({ ...submission, trashing: Schema.NullOr(Entry) }),
+  model: Schema.Struct({ pending: Schema.Boolean, trashing: Schema.NullOr(Entry) }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
 })
   .make({
-    init: () => ({ ...ready, trashing: null }),
+    init: () => ({ pending: false, trashing: null }),
     update: {
       RequestedUnarchive: ($) => {
         const { machine, checkout } = $.props.entry;
 
         return $.model.pending
           ? $.model
-          : $.evolve({ pending: true, error: null }).run(
-              startBatch({
-                _tag: "Targeted",
-                runs: [
-                  { machineId: machine.id, request: { _tag: "Unarchive", path: checkout.path } },
-                ],
-              }),
-            );
+          : $.evolve({ pending: true })
+              .send(ToastProvider, actionStart.cleared)
+              .run(
+                startBatch({
+                  _tag: "Targeted",
+                  runs: [
+                    { machineId: machine.id, request: { _tag: "Unarchive", path: checkout.path } },
+                  ],
+                }),
+              );
       },
-      Started: ($) => $.evolve(ready),
-      FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
+      Started: ($) => $.evolve({ pending: false }),
+      FailedToConfirm: ($, { error }) =>
+        $.evolve({ pending: false }).send(ToastProvider, actionStart.failed(error.message)),
       RequestedTrash: ($) => $.evolve({ trashing: $.props.entry }),
       ClosedTrash: ($) => $.evolve({ trashing: null }),
     },
-    view: (h, { trashing, pending, error }) => {
+    view: (h, { trashing, pending }) => {
       const { entry, run } = h.props;
       const { machine, checkout, label } = entry;
       const plan = planUnarchive({ machine, checkout });
@@ -115,10 +119,6 @@ const ArchivedRow = Html.component({
                   h.span.class("font-mono break-all").children(plan.destination),
                   ", or with a number added if something is there now",
                 ),
-            h.p
-              .attr("role", "status")
-              .class("text-xs text-danger empty:hidden")
-              .children(error?.message),
           ),
         run !== undefined &&
           h.span.class("text-sm text-sync").children(`${describeActiveRunBriefly(run)}…`),

@@ -1,6 +1,8 @@
 import { plural } from "#/ui/plural.ts";
 import { diskUsedBytes, shownDisk } from "@fleetfrog/protocol/domain/disk";
 
+import { diskLabel } from "./diskNames.ts";
+
 import type { Disk, ShownDisk } from "@fleetfrog/protocol/domain/disk";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { SystemInfo } from "@fleetfrog/protocol/domain/machine";
@@ -128,7 +130,11 @@ export function describeReadingAmount(machine: Machine, metric: ReadingMetric): 
             memorySize(system.memoryBytes),
           )
         : null,
-    disk: disk && [disk.name, describeDiskAmount(disk)].filter((part) => part !== null).join(", "),
+    disk:
+      disk &&
+      (disk.name === null
+        ? describeDiskAmount(disk)
+        : `${diskLabel({ name: disk.name })}, ${describeDiskAmount(disk)}`),
   }[metric];
 }
 

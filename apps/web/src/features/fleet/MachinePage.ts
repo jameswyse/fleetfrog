@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { PageTabs } from "#/ui/PageTabs.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -140,7 +141,7 @@ export const MachinePage = Html.component({
 
     return h.div
       .key(machineId)
-      .class("details-page @container mx-auto max-w-7xl space-y-5")
+      .class("details-page @container mx-auto max-w-7xl space-y-5", clearsAppHeader)
       .children(
         MachineHeader(h, {
           key: "header",

@@ -2,19 +2,20 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { TriangleAlert } from "lucide";
+import { HardDrive, TriangleAlert } from "lucide";
 
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { diskShare } from "@fleetfrog/protocol/domain/disk";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { ReadDiskHistory, refreshDiskHistory } from "./diskHistory.ts";
+import { describeDiskPlace } from "./diskNames.ts";
 import { diskTrend } from "./diskTrend.ts";
 import { currentReadings } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
-import { sectionTitle } from "./MachineFacts.ts";
 import {
   describeDiskAmount,
   describeDiskChange,
@@ -56,6 +57,7 @@ function diskRow(
   disk: Disk,
   { trend, problem }: { readonly trend: DiskTrend | null; readonly problem: boolean },
 ) {
+  const { label, mountedAt } = describeDiskPlace(disk);
   const share = diskShare(disk) ?? 0;
   const { free, purgeable } = freeSpace(disk);
   const addedShare = Math.min(share, Math.max(0, trend?.addedBytes ?? 0) / disk.totalBytes);
@@ -66,7 +68,21 @@ function diskRow(
       "grid grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-x-4 gap-y-1.5 px-4 py-3 @min-[40rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_9rem_3.5rem]",
     )
     .children(
-      h.span.attr("title", disk.name).class("truncate font-medium").children(disk.name),
+      h.div
+        .class("flex min-w-0 items-center gap-3 @min-[40rem]:row-span-2")
+        .children(
+          Icon(h, HardDrive, "size-5 text-ink-muted"),
+          h.div
+            .class("min-w-0")
+            .children(
+              h.p.attr("title", label).class("truncate font-medium").children(label),
+              mountedAt !== null &&
+                h.p
+                  .attrs({ title: mountedAt, dir: "ltr" })
+                  .class("truncate text-[0.8125rem] text-ink-muted")
+                  .children(mountedAt),
+            ),
+        ),
       h.span
         .class("@max-[40rem]:order-1 @max-[40rem]:col-span-3")
         .children(Gauge(h, { share, addedShare, problem })),
@@ -125,38 +141,35 @@ export const MachineDisks = Html.component({
         return h.text("");
       }
 
-      return h.section
-        .attr("aria-labelledby", "disks-title")
-        .class("space-y-2")
-        .children(
-          h.div.class("flex items-baseline gap-2.5").children(
-            h.h3
-              .attr("id", "disks-title")
-              .class(sectionTitle)
-              .children(disks.length === 1 ? "Disk" : "Disks"),
-            disks.length > 1 &&
-              h.span
-                .class("text-[0.8125rem] text-ink-muted tabular-nums")
-                .children(`${describeReadingAmount(machine, "disk")} used`),
+      return h.section.attr("aria-labelledby", "disks-title").children(
+        h.div.class(titleHeading).children(
+          h.h3
+            .attr("id", "disks-title")
+            .class("text-base font-semibold")
+            .children(disks.length === 1 ? "Disk" : "Disks"),
+          disks.length > 1 &&
+            h.span
+              .class("text-[0.8125rem] text-ink-muted tabular-nums")
+              .children(`${describeReadingAmount(machine, "disk")} used`),
+        ),
+        h.ul.class(`${unclippedBody} divide-y divide-line`).children(
+          disks.map((disk) =>
+            diskRow(h, disk, {
+              trend: diskTrend(disk, history),
+              problem: nearlyFullDisks.includes(disk),
+            }),
           ),
-          h.ul.class("divide-y divide-line rounded-xl border border-line bg-surface").children(
-            disks.map((disk) =>
-              diskRow(h, disk, {
-                trend: diskTrend(disk, history),
-                problem: nearlyFullDisks.includes(disk),
-              }),
+        ),
+        AsyncResult.isFailure(result) &&
+          !result.waiting &&
+          h.div
+            .attr("role", "alert")
+            .class("mt-2 flex items-center gap-3 text-[0.8125rem] text-ink-muted")
+            .children(
+              "Unable to load how much disk use has changed.",
+              Button(h, { size: "compact", onPress: Message.Retried() }).children("Try again"),
             ),
-          ),
-          AsyncResult.isFailure(result) &&
-            !result.waiting &&
-            h.div
-              .attr("role", "alert")
-              .class("flex items-center gap-3 text-[0.8125rem] text-ink-muted")
-              .children(
-                "Unable to load how much disk use has changed.",
-                Button(h, { size: "compact", onPress: Message.Retried() }).children("Try again"),
-              ),
-        );
+      );
     },
   })
   .pipe(Component.provide(ReadDiskHistory.layer));

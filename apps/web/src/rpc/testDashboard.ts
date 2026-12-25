@@ -38,7 +38,7 @@ export const testDashboard = Effect.gen(function* () {
     write,
     current,
     connection,
-    hub: makeHubClient(current, yield* Effect.scope),
+    hub: yield* makeHubClient(current, yield* Effect.scope),
   };
 });
 

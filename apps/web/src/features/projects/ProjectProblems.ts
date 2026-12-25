@@ -3,6 +3,7 @@ import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
@@ -10,6 +11,7 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
+import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import {
@@ -41,6 +43,7 @@ const heading = Html.ref("Problems", "h3");
 const addButton = Html.ref("Add problem", "button");
 const editButton = Html.ref("Edit problem", "button");
 const firstAction = Html.ref("First problem action", "button");
+const problemChange = notice("problem-change");
 
 const Change = UiSchema.TaggedEnum({
   Close: { as: ClosedAs },
@@ -303,9 +306,9 @@ export const ProjectProblems = Html.component({
     form: Schema.NullOr(Schema.Struct({ editing: Schema.NullOr(ProjectProblem) })),
     placed: Schema.Array(Schema.Struct({ problemId: ProjectProblem.fields.problemId, list: List })),
     deleting: Schema.NullOr(ProjectProblem.fields.problemId),
-    error: Schema.NullOr(Schema.String),
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     problems: {
       query: ReadProblems,
@@ -321,7 +324,6 @@ export const ProjectProblems = Html.component({
       form: null,
       placed: [],
       deleting: null,
-      error: null,
     }),
     onPropsChange: ({ route }, previous) =>
       route.search.status === previous.route.search.status &&
@@ -334,7 +336,10 @@ export const ProjectProblems = Html.component({
       Folded: ($, { folded }) => $.evolve({ folded }),
       LostFocus: ($) => $.run(HtmlCommand.focus(heading, () => Component.noop)),
       OpenedForm: ($, { editing }) =>
-        $.evolve({ form: { editing }, announcement: "", error: null }),
+        $.evolve({ form: { editing }, announcement: "" }).send(
+          ToastProvider,
+          problemChange.cleared,
+        ),
       ClosedForm: ($) => $.evolve({ form: null }),
       Saved: ($, { problemId, announcement: said }) => {
         const added = $.model.form?.editing === null;
@@ -347,41 +352,45 @@ export const ProjectProblems = Html.component({
 
         return added ? saved.run(showList($.props.route, "open")) : saved;
       },
-      RequestedDeletion: ($, { problemId }) => $.evolve({ deleting: problemId, error: null }),
-      Cancelled: ($) => $.evolve({ deleting: null, error: null }),
+      RequestedDeletion: ($, { problemId }) =>
+        $.evolve({ deleting: problemId }).send(ToastProvider, problemChange.cleared),
+      Cancelled: ($) => $.evolve({ deleting: null }),
       Submitted: ($, { problemId, change: next }) => {
         const { owner, projectId } = $.props;
         const { placed } = $.model;
         const command = ChangeProblem.make({ owner, projectId, problemId, change: next });
 
         if (next._tag === "Delete") {
-          return $.evolve({ announcement: "", error: null }).run(command);
+          return $.evolve({ announcement: "" })
+            .send(ToastProvider, problemChange.cleared)
+            .run(command);
         }
 
         return $.evolve({
           announcement: "",
-          error: null,
           placed: placed.some((row) => row.problemId === problemId)
             ? placed
             : [...placed, { problemId, list: next._tag === "Reopen" ? next.from : "open" }],
         })
+          .send(ToastProvider, problemChange.cleared)
           .run(command)
           .run(HtmlCommand.focus(firstAction.at(problemId), () => Component.noop));
       },
       Finished: ($, { change: finished, error }) => {
-        const settled = { announcement: error === null ? announcement(finished) : "", error };
+        const settled =
+          error === null
+            ? $.evolve({ announcement: announcement(finished) })
+            : $.send(ToastProvider, problemChange.failed(error));
 
         return finished._tag === "Delete"
-          ? $.evolve({ ...settled, deleting: null }).run(
-              HtmlCommand.focus(heading, () => Component.noop),
-            )
-          : $.evolve(settled);
+          ? settled.evolve({ deleting: null }).run(HtmlCommand.focus(heading, () => Component.noop))
+          : settled;
       },
     },
     view: (h, model) => {
       const query = h.queries.problems;
       const problems = loadedValue(query) ?? [];
-      const failed = model.error ?? describeLoadFailure(failureOf(query), "problems");
+      const failed = describeLoadFailure(failureOf(query), "problems");
       const loading = AsyncResult.isInitial(query) || AsyncResult.isInitial(h.queries.clients);
       const clients = clientNames(h.queries.clients);
       const machines = new Map(h.props.machines.map(({ machineId, label }) => [machineId, label]));
@@ -401,7 +410,7 @@ export const ProjectProblems = Html.component({
 
       return h.section
         .attr("aria-busy", loading ? "true" : "false")
-        .class("@container space-y-2 text-sm [&_button]:scroll-mt-20")
+        .class("@container space-y-2 text-sm")
         .children(
           h.h3
             .ref(heading)

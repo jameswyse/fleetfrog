@@ -257,6 +257,24 @@ export function describeCounts(counts: RunCounts): string {
     .join(", ");
 }
 
+export function describeBatchResult({
+  batch,
+  runs,
+}: {
+  readonly batch: Pick<ActionBatch, "counts">;
+  readonly runs: ReadonlyArray<{ readonly run: Pick<ActionRun, "state"> }>;
+}): string {
+  const [only, ...others] = runs;
+
+  if (only?.run.state._tag !== "Finished" || others.length > 0) {
+    return describeCounts(batch.counts);
+  }
+
+  const { summary, detail } = describeOutcome(only.run.state.outcome);
+
+  return detail === null ? summary : `${summary}: ${detail}`;
+}
+
 const activeVerbs = {
   Fetch: "Fetching",
   Pull: "Pulling",

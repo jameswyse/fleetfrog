@@ -67,16 +67,13 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
   const project = snapshot?.projects.find((p) => p.projectId === projectId);
   const dialog = opensDialog(page);
 
-  const copied = edit._tag === "Clipboard" ? edit.success : null;
-
   const floating =
     snapshot &&
     !dialog &&
     (edit._tag === "Saved" ||
       edit._tag === "Saving" ||
       edit._tag === "Arranged" ||
-      edit._tag === "Waiting" ||
-      copied === true);
+      edit._tag === "Waiting");
 
   const feedback = [
     h.div
@@ -84,16 +81,11 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
       .ref(status)
       .class(
         floating
-          ? "floating-notice " + (edit._tag === "Saved" || copied === true ? "project-saved" : "")
+          ? "floating-notice " + (edit._tag === "Saved" ? "project-saved" : "")
           : "scroll-mt-20 space-y-1 empty:sr-only " +
               (!dialog && page._tag === "Browse" ? "py-3" : ""),
       )
       .children(
-        copied !== null &&
-          !denied &&
-          h.p.children(
-            copied ? "Path copied." : "Couldn’t copy. Select the path and copy it manually.",
-          ),
         edit._tag === "PartialLinks" &&
           !denied &&
           h.p.children(
@@ -113,7 +105,6 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
           Edit.match(edit, {
             Denied: () => null,
             Idle: () => null,
-            Clipboard: () => null,
             PartialLinks: () => null,
             Problem: ({ text }) => text,
             Uploading: () => "Reading image…",

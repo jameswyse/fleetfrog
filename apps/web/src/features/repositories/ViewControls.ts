@@ -2,11 +2,13 @@ import { Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { ArrowDownUp, ChevronDown, FolderPlus, Layers } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
+import { notice } from "#/ui/notice.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { Repository } from "@fleetfrog/protocol/domain/fleet";
 import {
@@ -59,6 +61,8 @@ const Message = UiSchema.TaggedEnum({
   FailedChangeViewLayout: { error: Schema.String },
 });
 
+const layoutChange = notice("repository-layout");
+
 function changeView(edit: typeof GridEdit.Type) {
   return EditGrid.make({ edit }).pipe(
     Command.match({
@@ -75,25 +79,29 @@ export const ViewControls = Html.component({
     sortOpen: Schema.Boolean,
     groupsOpen: Schema.Boolean,
     groupId: Schema.NullOr(RepositoryGroupId),
-    error: Schema.String,
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
 })
   .make({
-    init: () => ({ sortOpen: false, groupsOpen: false, groupId: null, error: "" }),
+    init: () => ({ sortOpen: false, groupsOpen: false, groupId: null }),
     update: {
       ChangedSortMenu: ($, { open }) => $.evolve({ sortOpen: open }),
       ChangedGroupsMenu: ($, { open }) => $.evolve({ groupsOpen: open }),
       ChoseSort: ($, { sort }) =>
-        $.evolve({ sortOpen: false, error: "" }).run(changeView({ _tag: "Sort", sort })),
+        $.evolve({ sortOpen: false })
+          .send(ToastProvider, layoutChange.cleared)
+          .run(changeView({ _tag: "Sort", sort })),
       ToggledGroupByOwner: ($, { groupByOwner }) =>
-        $.evolve({ error: "" }).run(changeView({ _tag: "GroupByOwner", groupByOwner })),
+        $.send(ToastProvider, layoutChange.cleared).run(
+          changeView({ _tag: "GroupByOwner", groupByOwner }),
+        ),
       OpenedNewGroup: ($, { id }) => $.evolve({ groupsOpen: false, groupId: id }),
       ClosedNewGroup: ($) =>
         $.evolve({ groupId: null }).run(HtmlCommand.focus(groupsTrigger, () => Component.noop)),
-      FailedChangeViewLayout: ($, { error }) => $.evolve({ error }),
+      FailedChangeViewLayout: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
     },
-    view: (h, { sortOpen, groupsOpen, groupId, error }) => {
+    view: (h, { sortOpen, groupsOpen, groupId }) => {
       const { layout, repositories } = h.props;
       const current = sorts.find(({ value }) => value === layout.sort) ?? sorts[0];
 
@@ -187,7 +195,6 @@ export const ViewControls = Html.component({
       return h.div.class("contents").children(
         sortMenu,
         groupsMenu,
-        h.p.attr("role", "status").class("text-sm text-danger empty:hidden").children(error),
         groupId !== null &&
           GroupDialog(h, {
             key: groupId,

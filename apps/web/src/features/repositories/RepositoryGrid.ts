@@ -2,9 +2,11 @@ import { HashMap, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { LiveRuns } from "#/rpc/Hub.ts";
+import { notice } from "#/ui/notice.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
@@ -49,6 +51,8 @@ const grid = Html.ref("Repositories", "table");
 const focusGrid = HtmlCommand.focus(grid, () => Component.noop);
 const idle = { dragged: null, over: null };
 
+const layoutChange = notice("repository-layout");
+
 export const RepositoryGrid = Html.component({
   name: "RepositoryGrid",
   props: Schema.Struct({
@@ -61,10 +65,10 @@ export const RepositoryGrid = Html.component({
     over: Schema.NullOr(Schema.String),
     dialog: Schema.NullOr(GridDialog),
     focusedPin: Schema.NullOr(RepositoryKey),
-    error: Schema.NullOr(Schema.String),
   }),
   message: Message,
   events: Events,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: { runs: { query: LiveRuns, args: () => ({}) } },
   children: ({ props: { fleet }, model: { dialog } }) => {
     const repositories = HashMap.fromIterable<string, Repository>(
@@ -85,7 +89,7 @@ export const RepositoryGrid = Html.component({
   },
 })
   .make({
-    init: () => ({ ...idle, dialog: null, error: null, focusedPin: null }),
+    init: () => ({ ...idle, dialog: null, focusedPin: null }),
     onPropsChange: (next, prev) =>
       next.layout.pinned === prev.layout.pinned
         ? undefined
@@ -119,15 +123,17 @@ export const RepositoryGrid = Html.component({
           : $.evolve({ focusedPin: null }).run(focusGrid);
       },
       ChangedLayout: ($, { edit }) =>
-        $.evolve({ ...idle, error: null }).run(
-          EditGrid.make({ edit }).pipe(
-            Command.match({
-              onSuccess: () => Component.noop,
-              onFailure: (error) => Message.Failed({ error: layoutFailure(error) }),
-            }),
+        $.evolve(idle)
+          .send(ToastProvider, layoutChange.cleared)
+          .run(
+            EditGrid.make({ edit }).pipe(
+              Command.match({
+                onSuccess: () => Component.noop,
+                onFailure: (error) => Message.Failed({ error: layoutFailure(error) }),
+              }),
+            ),
           ),
-        ),
-      Failed: ($, { error }) => $.evolve({ error }),
+      Failed: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
       ClosedDialog: ($) => {
         const closed = $.model.dialog;
@@ -169,7 +175,7 @@ export const RepositoryGrid = Html.component({
         return next.run(HtmlCommand.focus(target.at(closed.group.id), () => Component.noop));
       },
     },
-    view: (h, { dragged, over, dialog, error }) => {
+    view: (h, { dragged, over, dialog }) => {
       const { fleet, live, layout, selection, admin } = h.props;
       const { machines } = fleet;
       const { arrangement, dragging } = gridLayout(h.props, dragged);
@@ -184,7 +190,6 @@ export const RepositoryGrid = Html.component({
       let row = 0;
 
       return h.div.class("contents").children(
-        error !== null && h.p.attr("role", "alert").class("text-sm text-danger").children(error),
         fleet.repositories.length === 0 &&
           h.div.class("mx-auto max-w-md px-4 py-24 text-center").children(
             h.h2
@@ -247,7 +252,7 @@ export const RepositoryGrid = Html.component({
                         h.th
                           .attr("scope", "col")
                           .class(
-                            "sticky start-0 top-0 z-[4] w-sm border-e border-b border-line bg-surface px-4 py-0 max-sm:px-1.5 text-start align-middle font-semibold",
+                            `sticky start-0 top-0 z-[4] w-sm border-e border-b border-line px-4 py-0 max-sm:px-1.5 text-start align-middle font-semibold ${arrangement.headed ? "bg-surface" : "section-heading"}`,
                           )
                           .children("Repository"),
                         machines.map((machine) =>
@@ -256,7 +261,9 @@ export const RepositoryGrid = Html.component({
                             .attr("scope", "col")
                             .class(
                               "sticky top-0 z-[3] border-b border-line p-0 text-center align-middle font-normal " +
-                                columnBackground(machine),
+                                (arrangement.headed
+                                  ? columnBackground(machine)
+                                  : "section-heading"),
                             )
                             .children(
                               FleetActions(h, { key: machine.id, props: { fleet, machine, live } }),

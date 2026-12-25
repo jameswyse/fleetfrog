@@ -1,13 +1,13 @@
-import { Schema, Effect } from "effect";
-import { UiSchema, Command } from "effect/ui";
+import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { CopyIconButton } from "#/ui/CopyIconButton.ts";
-import { copyText } from "#/ui/copyText.ts";
+import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 
 import { serviceTarget } from "./destinations.ts";
 import { icon, mark, serviceMarks } from "./directoryIcons.ts";
-import { Page, Edit, Snapshot, action, subtle } from "./directoryModel.ts";
+import { Page, Snapshot, action, subtle } from "./directoryModel.ts";
 import { referenceContext } from "./projectLabels.ts";
 import { draft, serviceKind } from "./referenceDraft.ts";
 
@@ -15,27 +15,12 @@ import type { Project, ProjectReference, ProjectSnapshot } from "@fleetfrog/prot
 
 const Events = UiSchema.TaggedEnum({
   Opened: { page: Page },
-  ChangedFeedback: { edit: Edit.cases.Clipboard },
 });
 
 const Message = UiSchema.TaggedEnum({
   Opened: { page: Page },
-  RequestedCopy: { path: Schema.String },
-  Copied: { success: Schema.Boolean },
 });
 type Message = typeof Message.Type;
-
-const copyPath = Command.make("Projects/copy", { args: { path: Schema.String } }, ({ path }) =>
-  Effect.map(copyText(path), (success) => Message.Copied({ success })),
-);
-
-function copyButton(h: Html.H<Message>, path: string) {
-  return h.button
-    .class(subtle)
-    .attrs({ "aria-label": "Copy path " + path, title: "Copy path" })
-    .on("click", Message.RequestedCopy({ path }))
-    .children(icon(h, "copy"));
-}
 
 function editButton(h: Html.H<Message>, name: string, message: Message, blocked: boolean) {
   return h.button
@@ -126,7 +111,10 @@ function referenceRow(
                 .children(target.path),
             ),
         ),
-      copyButton(h, target.path),
+      CopyIconButton(h, {
+        key: `copy-${item.linkId}`,
+        props: { label: "Copy path " + target.path, text: target.path },
+      }),
       edit(name + " · " + target.path),
     );
   }
@@ -166,17 +154,17 @@ function directory(
     page: Page,
   ) =>
     h.section
-      .class("@container space-y-2")
+      .class("@container")
       .children(
         h.div
-          .class("flex min-h-9 flex-wrap items-center justify-between gap-x-2")
+          .class(`${titleHeading} flex-wrap justify-between pe-1.5`)
           .children(
             h.h3
-              .class("flex items-baseline gap-2 font-semibold")
+              .class("flex items-baseline gap-2 text-base font-semibold")
               .children(
                 name,
                 h.span
-                  .class("text-xs font-normal text-ink-muted tabular-nums")
+                  .class("text-sm font-normal text-ink-muted tabular-nums")
                   .children(String(rows.length)),
               ),
             h.button
@@ -186,11 +174,9 @@ function directory(
               .children(icon(h, "plus"), add),
           ),
         rows.length
-          ? h.ul
-              .class("divide-y divide-line rounded-xl border border-line bg-surface")
-              .children(rows)
+          ? h.ul.class(`${unclippedBody} divide-y divide-line`).children(rows)
           : h.p
-              .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
+              .class(`${unclippedBody} px-4 py-4 text-ink-muted`)
               .children("No " + name.toLowerCase() + " added yet."),
       );
 
@@ -234,12 +220,6 @@ export const ProjectResources = Html.component({
   init: () => null,
   update: {
     Opened: ($, { page }) => $.emit(Events.Opened({ page })),
-    RequestedCopy: ($, { path }) =>
-      $.emit(Events.ChangedFeedback({ edit: Edit.Clipboard({ success: null }) })).run(
-        copyPath.make({ path }),
-      ),
-    Copied: ($, { success }) =>
-      $.emit(Events.ChangedFeedback({ edit: Edit.Clipboard({ success }) })),
   },
   view: (h) => {
     const { snapshot, projectId, blocked } = h.props;

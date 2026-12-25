@@ -1,9 +1,11 @@
 import { Effect, Equal, Option, Redacted, Schema } from "effect";
 import { Command, Component, Renderer, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { notice } from "#/ui/notice.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { minimumPasswordLength, maximumPasswordLength } from "@fleetfrog/protocol/domain/user";
 
@@ -15,6 +17,8 @@ const Message = UiSchema.TaggedEnum({
   Changed: {},
   Failed: { message: Schema.String },
 });
+
+const passwordChange = notice("password");
 
 const form = Html.ref("ChangePassword", "form");
 
@@ -74,21 +78,22 @@ export const PasswordSection = Html.component({
   props: Schema.Struct({ email: Schema.String }),
   model: Schema.Struct({
     invalid: Schema.NullOr(Schema.Literals(["current", "new", "confirm"])),
-    result: Schema.String,
+    problem: Schema.NullOr(Schema.String),
     pending: Schema.Boolean,
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
 })
   .make({
-    init: () => ({ invalid: null, result: "", pending: false }),
+    init: () => ({ invalid: null, problem: null, pending: false }),
     update: {
       Submitted: ($, { current, next, confirm }) => {
         if ($.model.pending) {
           return $.model;
         }
 
-        const fail = (invalid: keyof typeof refs, result: string) =>
-          $.evolve({ invalid, result }).run(focus(invalid));
+        const fail = (invalid: keyof typeof refs, problem: string) =>
+          $.evolve({ invalid, problem }).run(focus(invalid));
 
         if (Redacted.value(current).length > maximumPasswordLength) {
           return fail("current", `Use at most ${maximumPasswordLength} characters.`);
@@ -106,17 +111,16 @@ export const PasswordSection = Html.component({
           return fail("confirm", "The new passwords don't match.");
         }
 
-        return $.evolve({ invalid: null, result: "", pending: true }).run(
+        return $.evolve({ invalid: null, problem: null, pending: true }).run(
           ChangePassword.make({ current, next }),
         );
       },
       Failed: ($, { message }) =>
-        $.evolve({ invalid: "current", pending: false, result: message }).run(focus("current")),
+        $.evolve({ invalid: "current", pending: false, problem: message }).run(focus("current")),
       Changed: ($) =>
-        $.evolve({
-          pending: false,
-          result: "Password changed.",
-        }).run(Command.asNoop(ResetPasswords.make({}))),
+        $.evolve({ pending: false })
+          .send(ToastProvider, passwordChange.confirmed("Password changed."))
+          .run(Command.asNoop(ResetPasswords.make({}))),
     },
     view: (h, model) =>
       SettingsSection(h, {
@@ -166,13 +170,8 @@ export const PasswordSection = Html.component({
                 h.p.class("text-sm text-ink-muted").children("This signs you out everywhere else."),
                 h.p
                   .attrs({ role: "status", id: "password-result" })
-                  .class("text-sm empty:hidden")
-                  .children(
-                    model.result !== "" &&
-                      h.span
-                        .class(model.invalid === null ? "text-clean" : "text-danger")
-                        .children(model.result),
-                  ),
+                  .class("text-sm text-danger empty:hidden")
+                  .children(model.problem),
                 Button(h, {
                   tone: "primary",
                   type: "submit",

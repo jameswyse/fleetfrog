@@ -55,8 +55,8 @@ function StatusCounts(h: GridView, repositories: ReadonlyArray<Repository>) {
 }
 
 const backgrounds = {
-  Idle: "bg-canvas",
-  Available: "bg-canvas shadow-[inset_0_0_0_1px_var(--accent)]",
+  Idle: "section-heading",
+  Available: "section-heading shadow-[inset_0_0_0_1px_var(--accent)]",
   Over: "bg-accent-soft shadow-[inset_0_0_0_2px_var(--accent)]",
 };
 

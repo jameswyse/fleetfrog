@@ -5,6 +5,7 @@ import { agentNames } from "#/ui/agentNames.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { numbered } from "../sessions/eventPlace.ts";
@@ -30,10 +31,9 @@ interface ItemFacts {
   readonly search: OpenedFrom;
 }
 
-const card = "overflow-hidden rounded-xl border border-line bg-surface";
-const heading = "flex items-baseline gap-2 px-4 pt-3.5 pb-2 font-semibold";
-const headingCount = "font-normal text-ink-muted tabular-nums";
-const listScroller = "max-h-86 overflow-y-auto overscroll-contain";
+const heading = "flex items-baseline gap-2 text-base font-semibold";
+const headingCount = "text-sm font-normal text-ink-muted tabular-nums";
+const listScroller = `${unclippedBody} max-h-86 divide-y divide-line overflow-y-auto overscroll-contain`;
 const link = "text-accent-text underline-offset-2 hover:underline";
 
 const chosenRow =
@@ -88,7 +88,7 @@ export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
   return h.section
     .key("facts")
     .attr("aria-label", "Details")
-    .class(card)
+    .class("overflow-hidden rounded-xl border border-line bg-surface")
     .children(
       h.dl.class("space-y-3 px-4 py-4").children(
         fact(
@@ -157,17 +157,23 @@ export function itemFiles<M>(
     h.section
       .key("files")
       .attr("aria-labelledby", "library-files")
-      .class(card)
       .children(
-        h.h2
-          .attr("id", "library-files")
-          .class(heading)
-          .children("Files", h.span.class(headingCount).children(files.length.toLocaleString())),
+        h.div
+          .class(titleHeading)
+          .children(
+            h.h2
+              .attr("id", "library-files")
+              .class(heading)
+              .children(
+                "Files",
+                h.span.class(headingCount).children(files.length.toLocaleString()),
+              ),
+          ),
         h.ul.class(listScroller).children(
           files.map(({ path, size, missing }) =>
             h.li
               .key(path)
-              .class("flex border-t border-line")
+              .class("flex")
               .children(
                 h.button
                   .attrs({
@@ -226,10 +232,9 @@ export function itemVersions<M, R>(
   return h.section
     .key("versions")
     .attr("aria-labelledby", "library-versions")
-    .class(card)
     .children(
       h.div
-        .class("flex items-center justify-between gap-2 pe-2")
+        .class(`${titleHeading} justify-between pe-2`)
         .children(
           h.h2
             .attr("id", "library-versions")
@@ -245,45 +250,42 @@ export function itemVersions<M, R>(
           const saved = instant(savedAt);
           const params = { item: item.item, version };
 
-          return h.li
-            .key(String(version))
-            .class("border-t border-line")
-            .children(
-              h.a
-                .attrs({
-                  href:
-                    index === 0
-                      ? AppRoute.LibraryItem.href({ params: { item: item.item }, search })
-                      : AppRoute.LibraryVersion.href({ params, search }),
-                  "aria-current": version === item.shown.version ? "page" : undefined,
-                })
-                .class(
-                  "flex min-h-10 items-center gap-3 px-4 hover:bg-surface-raised focus-visible:-outline-offset-2 in-[li:last-child]:rounded-ee-[0.6875rem] " +
-                    chosenRow,
-                )
-                .children(
-                  h.span
-                    .class("w-9 shrink-0 font-semibold tabular-nums")
-                    .children(
-                      h.span.class("sr-only").children("Version "),
-                      h.span.attr("aria-hidden", "true").children(versionLabel(version)),
-                      h.span.class("sr-only").children(String(version)),
-                    ),
-                  h.span
-                    .class("min-w-0 flex-1 truncate")
-                    .children(
-                      saved !== null &&
-                        RelativeTime(h, { key: String(version), props: { at: saved } }),
-                    ),
-                  results.some(({ confirmed }) => confirmed) && [
-                    Icon(h, CircleCheck, "size-4 text-clean"),
-                    h.span.class("sr-only").children("Has a confirmed result"),
-                  ],
-                  h.span
-                    .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
-                    .children(filesMissing ? missingNote(h) : formatBytes(size)),
-                ),
-            );
+          return h.li.key(String(version)).children(
+            h.a
+              .attrs({
+                href:
+                  index === 0
+                    ? AppRoute.LibraryItem.href({ params: { item: item.item }, search })
+                    : AppRoute.LibraryVersion.href({ params, search }),
+                "aria-current": version === item.shown.version ? "page" : undefined,
+              })
+              .class(
+                "flex min-h-10 items-center gap-3 px-4 hover:bg-surface-raised focus-visible:-outline-offset-2 in-[li:last-child]:rounded-ee-[0.6875rem] " +
+                  chosenRow,
+              )
+              .children(
+                h.span
+                  .class("w-9 shrink-0 font-semibold tabular-nums")
+                  .children(
+                    h.span.class("sr-only").children("Version "),
+                    h.span.attr("aria-hidden", "true").children(versionLabel(version)),
+                    h.span.class("sr-only").children(String(version)),
+                  ),
+                h.span
+                  .class("min-w-0 flex-1 truncate")
+                  .children(
+                    saved !== null &&
+                      RelativeTime(h, { key: String(version), props: { at: saved } }),
+                  ),
+                results.some(({ confirmed }) => confirmed) && [
+                  Icon(h, CircleCheck, "size-4 text-clean"),
+                  h.span.class("sr-only").children("Has a confirmed result"),
+                ],
+                h.span
+                  .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
+                  .children(filesMissing ? missingNote(h) : formatBytes(size)),
+              ),
+          );
         }),
       ),
     );
