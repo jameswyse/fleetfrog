@@ -7,6 +7,8 @@ import { SearchBox } from "#/ui/SearchBox.ts";
 import { Select } from "#/ui/Select.ts";
 import { watchOverflow } from "#/ui/watchOverflow.ts";
 
+import { revealSearch } from "./revealSearch.ts";
+
 import type { Renderer, View } from "effect/ui";
 
 import type { OverviewChoice } from "./overviewSections.ts";
@@ -189,7 +191,7 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
         className: "text-sm max-md:min-w-10 max-md:flex-1 md:w-40 xl:w-56",
         onSearch: find.onSearch,
         onClear: find.onClear,
-      }),
+      }).onMount(revealSearch({})),
       find.filterMenu,
     ],
     options.viewMenu,
