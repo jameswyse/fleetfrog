@@ -12,11 +12,14 @@ import type { Html } from "effect/ui/html";
 type SessionRoute = Extract<AppRoute, { _tag: "Session" }>;
 type SessionPlace = SessionRoute["search"];
 
-export const SessionView = Schema.Literals(["conversation", "timeline", "sessions"]);
+export const SessionView = Schema.Literals(["conversation", "timeline", "sessions", "saved"]);
+export type SessionView = typeof SessionView.Type;
 
-export function viewOf({ search }: SessionRoute): typeof SessionView.Type {
+export function viewOf({ search }: SessionRoute): SessionView {
   return search.view ?? "conversation";
 }
+
+export const isTimed = (view: SessionView) => view === "timeline" || view === "sessions";
 
 export function shownView(route: SessionRoute, started: number) {
   const view = viewOf(route);
@@ -37,13 +40,13 @@ export function wholeSession({ step: _, subagent: __, ...place }: SessionPlace):
 export function SessionViewSwitch<M>(
   h: Html.H<M>,
   route: SessionRoute,
-  { started }: { readonly started: number },
+  { started, saves }: { readonly started: number; readonly saves: number },
 ) {
   const { params, search } = route;
   const shown = viewOf(route);
 
   const opensWhole =
-    shown === "sessions" || (shown === "conversation" && started > 0 && search.at === undefined);
+    shown === "sessions" || (!isTimed(shown) && started > 0 && search.at === undefined);
 
   const view = (label: string, isShown: boolean, place: SessionPlace) => ({
     label,
@@ -57,9 +60,17 @@ export function SessionViewSwitch<M>(
       view("Conversation", shown === "conversation", inConversation(search)),
       view(
         "Timeline",
-        shown !== "conversation",
+        isTimed(shown),
         opensWhole ? wholeSession(search) : { ...search, view: "timeline" },
       ),
+      ...(saves > 0 || shown === "saved"
+        ? [
+            {
+              ...view("Saved", shown === "saved", { ...inConversation(search), view: "saved" }),
+              count: saves,
+            },
+          ]
+        : []),
     ],
   });
 }

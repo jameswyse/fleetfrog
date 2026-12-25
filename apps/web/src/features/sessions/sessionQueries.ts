@@ -11,6 +11,7 @@ import {
   ConversationPage,
   EventBody,
   HistoryRead,
+  EditedFiles,
   PromptSteps,
   PromptTotals,
   SessionCounts,
@@ -45,6 +46,8 @@ export const SessionFilter = Schema.Struct({
   startedBy: listed.startedBy,
   activeFrom: listed.activeFrom,
   activeTo: listed.activeTo,
+  edited: listed.edited,
+  folder: listed.folder,
 });
 export type SessionFilter = typeof SessionFilter.Type;
 
@@ -193,6 +196,8 @@ export class CountSessions extends Query.Service<CountSessions>()("Sessions/coun
     text: SearchText,
     activeFrom: listed.activeFrom,
     activeTo: listed.activeTo,
+    edited: listed.edited,
+    folder: listed.folder,
     fromList: SessionCounts,
   },
   success: SessionCounts,
@@ -213,7 +218,7 @@ export class ReadOutline extends Query.Service<ReadOutline>()("Sessions/outline"
   success: SessionOutline,
   staleTime: 0,
   refetchInterval: "30 seconds",
-  reactivityKeys: () => ["sessions"],
+  reactivityKeys: () => ["sessions", "saves"],
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, session: id }) =>
@@ -239,6 +244,18 @@ export class ReadConversation extends Query.InfiniteService<ReadConversation>()(
       read(owner, (client) =>
         client("Conversation", { session: id, from: Option.getOrElse(cursor, () => from) }),
       ),
+    ),
+  );
+}
+
+export class ReadEditedFiles extends Query.Service<ReadEditedFiles>()("Sessions/editedFiles", {
+  ...options,
+  args: session,
+  success: EditedFiles,
+}) {
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, session: id }) =>
+      read(owner, (client) => client("EditedFiles", { session: id })),
     ),
   );
 }
@@ -328,6 +345,10 @@ export const refreshSessions = Command.make("Sessions/refresh", {}, () =>
     ListStarted.invalidate(),
     CountSessions.invalidate(),
   ]).pipe(Effect.as(Component.noop)),
+);
+
+export const refreshEditedFiles = Command.make("Sessions/refreshEditedFiles", {}, () =>
+  ReadEditedFiles.invalidate().pipe(Effect.as(Component.noop)),
 );
 
 export const invalidateConversation = Effect.suspend(() =>

@@ -104,7 +104,7 @@ export const MachinePage = Html.component({
 
     const content = {
       overview: () => [
-        MachineNotices(h, { described, hubVersion: fleet.hubVersion }),
+        MachineNotices(h, described),
         MachinePerformance(h, { key: "performance", props: { route, machine } }),
         MachineDisks(h, { key: "disks", props: { machine } }),
         owner !== null &&

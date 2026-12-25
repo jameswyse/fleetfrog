@@ -3,7 +3,6 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 
 import { detailNote } from "../overview/OverviewTable.ts";
-import { describeAgentUpdate } from "./AgentUpdate.ts";
 import { cornerDot, statusDot } from "./statusDot.ts";
 
 import type { Html } from "effect/ui/html";
@@ -14,16 +13,11 @@ const updateTones = { changes: "text-changes", sync: "text-sync", danger: "text-
 
 export function machineIdentity<M>(
   h: Html.H<M>,
-  { machine, name, hardware, online }: FleetMachine,
-  {
-    hubVersion,
-    compact,
-    marksStatus,
-  }: { hubVersion: string; compact: boolean; marksStatus: boolean },
+  { machine, name, hardware, online, agentUpdate: update }: FleetMachine,
+  { compact, marksStatus }: { compact: boolean; marksStatus: boolean },
 ) {
   const { connection } = machine;
-  const update = describeAgentUpdate(machine, hubVersion);
-  const saysOffline = marksStatus && connection._tag === "Offline";
+  const saysOffline = marksStatus && connection._tag === "Offline" && update?.state !== "missing";
   const shownNote = "block truncate text-[0.8125rem] leading-snug font-medium ";
 
   return h.span

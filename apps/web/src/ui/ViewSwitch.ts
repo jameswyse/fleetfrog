@@ -1,5 +1,7 @@
 import type { Html } from "effect/ui/html";
 
+const whole = new Intl.NumberFormat();
+
 export function ViewSwitch<M>(
   h: Html.H<M>,
   {
@@ -9,6 +11,7 @@ export function ViewSwitch<M>(
     readonly label: string;
     readonly views: ReadonlyArray<{
       readonly label: string;
+      readonly count?: number;
       readonly isShown: boolean;
       readonly href: string;
     }>;
@@ -26,7 +29,7 @@ export function ViewSwitch<M>(
           .class(
             "flex min-h-8 items-center rounded border border-transparent px-2 text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted hover:text-ink aria-[current=page]:border-line aria-[current=page]:bg-surface aria-[current=page]:text-ink aria-[current=page]:shadow-xs sm:px-3",
           )
-          .children(view.label),
+          .children(view.count ? `${view.label} ${whole.format(view.count)}` : view.label),
       ),
     );
 }

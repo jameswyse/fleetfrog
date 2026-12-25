@@ -133,7 +133,7 @@ function details(
     h.p
       .class("text-ink-muted")
       .children(
-        `It takes up ${formatBytes(inspection.sizeBytes)}${cacheBytes > 0 ? `, including ${formatBytes(cacheBytes)} of caches` : ""}. The trash keeps it whole until you empty the trash, and restoring puts it back here.`,
+        `It takes up ${formatBytes(inspection.sizeBytes)}${cacheBytes > 0 ? `, including ${formatBytes(cacheBytes)} of caches` : ""}. The trash keeps it whole until it's emptied, and restoring puts it back here.`,
       ),
     worktrees > 0 &&
       !deleting &&

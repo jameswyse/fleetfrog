@@ -12,6 +12,7 @@ import {
   RefreshCw,
   ScrollText,
   ShieldCheck,
+  Timer,
   UserRound,
   Users,
 } from "lucide";
@@ -129,6 +130,16 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         name: "Cleanup",
         icon: BrushCleaning,
         settings: [{ name: "Ignored branches", synonyms: "branch to ignore tidy skip" }],
+      },
+      {
+        route: AppRoute.AutomationSettings(),
+        name: "Automation",
+        icon: Timer,
+        synonyms: "automatic by itself chores background",
+        settings: [
+          { name: "Update agents", synonyms: "upgrade version" },
+          { name: "Empty the repos trash", synonyms: "delete purge retention days" },
+        ],
       },
       {
         route: AppRoute.PriceSettings(),

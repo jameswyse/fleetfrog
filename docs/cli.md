@@ -63,6 +63,7 @@ These need a token that can [read sessions](mcp.md#use-a-token-instead). `plan-l
 
 ```sh
 fleetfrog-cli history-sessions --text 'connector clearance' --from 2026-12-01
+fleetfrog-cli history-sessions --edited src/lid.scad
 fleetfrog-cli history-search --session "$session" --text 'connector clearance'
 fleetfrog-cli history-session --session "$session"
 fleetfrog-cli history-timeline --session "$session"
