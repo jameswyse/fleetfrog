@@ -5,6 +5,7 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
@@ -160,6 +161,7 @@ export const SessionsOverview = Html.component({
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
+    icons: { query: MachineIcons, args: () => ({}) },
     day: { query: Today, args: () => ({}) },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     typed: { query: TypedText, debounce: "250 millis", args: ({ props }) => typedArgs(props) },
@@ -458,6 +460,7 @@ export const SessionsOverview = Html.component({
                     purges,
                     filter,
                     places: places ?? noPlaces,
+                    icons: loadedValue(h.queries.icons) ?? [],
                     text,
                     view: shownView,
                     opened,

@@ -9,6 +9,11 @@ interface TestSandbox {
   readonly seconds?: number;
   readonly dollars?: number;
   readonly sampledAt?: string;
+  readonly lifetime?: {
+    readonly seconds: number;
+    readonly peakCpu: number;
+    readonly peakMemoryBytes: number;
+  };
 }
 
 const readings = {
@@ -141,10 +146,15 @@ export function testBoat(key: string, sandboxes: Array<TestSandbox>) {
       sandboxId: id,
       since: searchParams.get("since"),
       billingMultiplier: sandbox.multiplier ?? 1,
-      seconds: sandbox.seconds ?? 0,
+      seconds:
+        (searchParams.has("since")
+          ? sandbox.seconds
+          : (sandbox.lifetime?.seconds ?? sandbox.seconds)) ?? 0,
       dollars: sandbox.dollars ?? 0,
       running: false,
       deletedAt: deleted.get(id)?.deletedAt ?? null,
+      peakCpu: sandbox.lifetime?.peakCpu ?? null,
+      peakMemoryBytes: sandbox.lifetime?.peakMemoryBytes ?? null,
     });
   };
 

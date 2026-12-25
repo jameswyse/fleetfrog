@@ -25,7 +25,7 @@ import {
 } from "#/features/repositories/RepositoryLayoutService.ts";
 import { CurrentPolling, SavePolling } from "#/features/settings/scanning/Polling.ts";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
-import { Hub, LiveFleet, LiveRuns, type HubState } from "#/rpc/Hub.ts";
+import { Hub, LiveFleet, LiveRuns, type HubState, MachineIcons } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { CurrentSession, SessionService, type SessionState } from "#/rpc/SessionService.ts";
 import { admin, testDashboard } from "#/rpc/testDashboard.ts";
@@ -100,6 +100,7 @@ const dashboard = Effect.fnUntraced(function* (
     CurrentPolling.toLayer(() => Stream.never),
     SavePolling.toLayer(() => Effect.void),
     LiveFleet.toLayer(() => SubscriptionRef.changes(hubState)),
+    MachineIcons.toLayer(() => Stream.never),
     LiveRuns.toLayer(() => SubscriptionRef.changes(runs)),
     DashboardVersion.toLayer(() => Stream.never),
     FileUpload.layer,

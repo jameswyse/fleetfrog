@@ -126,6 +126,7 @@ export function machineRow<M>(
   },
 ) {
   const { id } = machine.machine;
+  const marksStatus = columns.every(({ column }) => column !== "status");
 
   const liveCell = (reading: ChartedMetric) =>
     LiveReadingCell(h, {
@@ -160,8 +161,8 @@ export function machineRow<M>(
     describedBy: "machine-note-" + id,
     compact,
     identity: h.span
-      .class(overviewCell + "col-span-4")
-      .children(machineIdentity(h, machine, { hubVersion, compact })),
+      .class(overviewCell + (marksStatus ? "col-span-6" : "col-span-4"))
+      .children(machineIdentity(h, machine, { hubVersion, compact, marksStatus })),
     cells: columns.map((column) =>
       hasColumn(machine.machine, column)
         ? cells[column.column]()

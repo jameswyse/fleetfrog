@@ -1,4 +1,5 @@
 import { AppRoute } from "#/app/routes.ts";
+import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 
 import { openedFrom } from "../projects/openedFrom.ts";
@@ -104,22 +105,24 @@ export function TopSessions<M>(
                     .attr("aria-hidden", "true")
                     .class("grid w-7 place-items-center text-ink-muted max-sm:hidden")
                     .children(GroupPicture(h, { key: session, by: "project", id: project, names })),
-                h.span
-                  .class("grid min-w-0 gap-y-0.5")
-                  .children(
-                    h.span
-                      .attr("dir", "auto")
-                      .class(
-                        "line-clamp-2 font-semibold wrap-anywhere group-hover:text-accent-text sm:line-clamp-1",
-                      )
-                      .children(sessionTitle(item)),
-                    h.span
-                      .class("truncate text-[0.8125rem] text-ink-muted")
-                      .children(
-                        (within === null ? `${groupName("project", project, names)} · ` : "") +
-                          `${agentName(agent)} on ${groupName("machine", machine, names)}`,
-                      ),
+                h.span.class("grid min-w-0 gap-y-0.5").children(
+                  h.span
+                    .attr("dir", "auto")
+                    .class(
+                      "line-clamp-2 font-semibold wrap-anywhere group-hover:text-accent-text sm:line-clamp-1",
+                    )
+                    .children(sessionTitle(item)),
+                  h.span.class("truncate text-[0.8125rem] text-ink-muted").children(
+                    within === null && `${groupName("project", project, names)} · `,
+                    `${agentName(agent)} on `,
+                    MachineLabel(h, {
+                      key: session,
+                      id: machine,
+                      name: groupName("machine", machine, names),
+                      machines: names.fleet?.machines ?? [],
+                    }),
                   ),
+                ),
                 h.span
                   .class("grid gap-y-0.5 text-end tabular-nums")
                   .children(

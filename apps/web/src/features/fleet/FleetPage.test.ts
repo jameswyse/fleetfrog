@@ -7,7 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { FleetPage } from "./FleetPage.ts";
-import { offline, machine, fleet, live, unconfirmedHub } from "./testFleet.ts";
+import { at, offline, machine, fleet, live, unconfirmedHub } from "./testFleet.ts";
 
 test(
   "adding a machine is available before the hub reports its machines",
@@ -35,6 +35,15 @@ test(
   ),
 );
 
+const withoutUpdates = {
+  ...machine,
+  connection: {
+    _tag: "Online",
+    since: at,
+    capabilities: { allowedTiers: ["git"], policyReadable: true, updatesItself: true },
+  },
+} as const;
+
 test(
   "an old agent the hub can't update is out of date, without an update on offer",
   testEffect(() =>
@@ -43,7 +52,9 @@ test(
 
       yield* play.expect(Locator.text("Agent out of date")).toExist();
       assert.equal(play.root.query(HtmlLocator.role("button", { name: /^Update/ })), undefined);
-    }).pipe(Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines: [offline] }))))),
+    }).pipe(
+      Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines: [withoutUpdates] })))),
+    ),
   ),
 );
 

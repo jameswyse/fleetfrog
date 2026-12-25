@@ -39,7 +39,7 @@ const shared = {
 
 const withNewColumnsHidden = <View extends { readonly hiddenColumns: readonly string[] }>(
   view: View,
-) => ({ ...view, hiddenColumns: [...view.hiddenColumns, "network", "temperature"] });
+) => ({ ...view, hiddenColumns: [...view.hiddenColumns, "network", "temperature", "status"] });
 
 const upgrade = upgradedTestDatabase(
   "0020_hideEmptyGroups",

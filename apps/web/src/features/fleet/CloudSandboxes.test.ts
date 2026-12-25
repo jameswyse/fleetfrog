@@ -74,7 +74,7 @@ test(
     Effect.gen(function* () {
       const { rows } = yield* open({
         ...boatReading,
-        awake: [{ ...greenhouse, usage: null, stopsAt: null, startedWith: null }],
+        awake: [{ ...greenhouse, usage: null, disk: null, stopsAt: null, startedWith: null }],
       });
 
       const [row] = rows();
@@ -85,18 +85,26 @@ test(
 );
 
 test(
-  "a sandbox that ended says when, and how long it ran this month",
+  "a sandbox that ended says when, how long it ran in total and how hard it worked",
   testEffect(() =>
     Effect.gen(function* () {
       const { rows } = yield* open({ ...boatReading, awake: [], ended: [compost] });
-      contains(rows()[0], ["compost", "Ended 9 minutes ago", "Ran 22 min", "this month", "$0.25"]);
+      contains(rows()[0], [
+        "compost",
+        "Ended 9 minutes ago",
+        "Ran 3 hrs 20 mins",
+        "91%, highest while it ran",
+        "62%, highest while it ran",
+        "24%, full when it ended",
+        "$0.25",
+      ]);
       assert.notContains(rows()[0] ?? "", "an hour");
     }),
   ),
 );
 
 test(
-  "a sandbox that ended last month leaves out this month's time and cost",
+  "a sandbox that ended last month leaves out this month's cost",
   testEffect(() =>
     Effect.gen(function* () {
       const { rows } = yield* open({
