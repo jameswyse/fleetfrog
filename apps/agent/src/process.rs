@@ -478,9 +478,10 @@ const DU_BATCH: usize = 200;
 
 const PATHS_PER_CHECK: usize = 200;
 
-pub fn ignored_by_git(repository: &Path, paths: &[&Path]) -> HashSet<PathBuf> {
+pub fn ignored_by_git(repository: &Path, paths: &[&Path], stop: &Cancel) -> HashSet<PathBuf> {
     paths
         .chunks(PATHS_PER_CHECK)
+        .take_while(|_| !stop.is_cancelled())
         .filter_map(|paths| {
             tool_command("git", &repository.to_string_lossy())
                 .into_std()

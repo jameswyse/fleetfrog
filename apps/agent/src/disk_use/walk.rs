@@ -42,10 +42,7 @@ struct Candidate {
     bytes: u64,
 }
 
-fn rebuildable(
-    candidates: Vec<Candidate>,
-    stop: &Cancel,
-) -> Result<BTreeMap<&'static str, u64>, Stopped> {
+fn rebuildable(candidates: Vec<Candidate>, stop: &Cancel) -> BTreeMap<&'static str, u64> {
     let mut by_repository: HashMap<Rc<PathBuf>, Vec<Candidate>> = HashMap::new();
     let mut sizes = BTreeMap::new();
 
@@ -57,15 +54,11 @@ fn rebuildable(
     }
 
     for (repository, candidates) in by_repository {
-        if stop.is_cancelled() {
-            return Err(Stopped);
-        }
-
         let paths: Vec<&Path> = candidates
             .iter()
             .filter_map(|candidate| candidate.path.strip_prefix(&*repository).ok())
             .collect();
-        let ignored = ignored_by_git(&repository, &paths);
+        let ignored = ignored_by_git(&repository, &paths, stop);
 
         for (candidate, path) in candidates.iter().zip(&paths) {
             if ignored.contains(*path) {
@@ -74,7 +67,7 @@ fn rebuildable(
         }
     }
 
-    Ok(sizes)
+    sizes
 }
 
 pub struct Walk {
@@ -212,7 +205,12 @@ impl Walk {
             }
         }
 
-        found.rebuildable = rebuildable(candidates, &self.stop)?;
-        Ok(found)
+        found.rebuildable = rebuildable(candidates, &self.stop);
+
+        if self.stop.is_cancelled() {
+            Err(Stopped)
+        } else {
+            Ok(found)
+        }
     }
 }

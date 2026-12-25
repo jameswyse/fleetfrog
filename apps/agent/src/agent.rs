@@ -411,6 +411,8 @@ impl Session {
                 session.scanner.discovered().await;
 
                 let folders = session.folders.lock().unwrap().clone();
+                let may_read_sessions =
+                    load_policy().is_ok_and(|policy| policy.allows(Tier::Sessions));
 
                 disk_use::measure(
                     MeasuredFolders {
@@ -418,16 +420,15 @@ impl Session {
                         archive: folders.resolve().archive,
                         trash: default_trash_directory(),
                         home: session.home.clone(),
-                        sessions: disk_use::session_places(),
+                        sessions: may_read_sessions
+                            .then(disk_use::session_places)
+                            .unwrap_or_default(),
                     },
                     &stop,
                 )
                 .await
             };
-            let measured = tokio::select! {
-                () = stop.cancelled() => None,
-                measured = measure => measured,
-            };
+            let measured = unless_stopped(&stop, measure).await.flatten();
             let Some(result) = measured else {
                 return;
             };

@@ -38,10 +38,12 @@ pub struct Place {
 }
 
 fn is_linked(home: &Path, folder: &Path) -> bool {
-    folder
+    let below_home: Vec<&Path> = folder
         .ancestors()
         .take_while(|ancestor| *ancestor != home)
-        .any(Path::is_symlink)
+        .collect();
+
+    below_home.into_iter().rev().any(Path::is_symlink)
 }
 
 pub fn package_caches(home: &Path) -> Vec<Place> {
