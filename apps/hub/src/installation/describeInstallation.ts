@@ -17,7 +17,7 @@ const decodeTotals = Schema.decodeUnknownEffect(Schema.Tuple([Totals]));
 const decodeList = Schema.decodeUnknownEffect(Schema.Array(Listed));
 
 const decodeBucket = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ bucket: Schema.String, keep: Schema.Int })),
+  Schema.Array(Schema.Struct({ bucket: Schema.String })),
 );
 
 const count = (total: number, one: string, many: string) =>
@@ -50,10 +50,7 @@ function list(heading: string, entries: ReadonlyArray<typeof Listed.Type>) {
   ].join("\n");
 }
 
-export const describeInstallation = Effect.fnUntraced(function* (
-  details: BackupDetails,
-  { replaced }: { readonly replaced: boolean },
-) {
+export const describeInstallation = Effect.fnUntraced(function* (details: BackupDetails) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* DateTime.now;
 
@@ -84,7 +81,7 @@ export const describeInstallation = Effect.fnUntraced(function* (
     Effect.flatMap(decodeList),
   );
 
-  const [backups] = yield* sql`select stored->>'bucket' as bucket, (stored->>'keep')::int as keep
+  const [backups] = yield* sql`select stored->>'bucket' as bucket
     from (select (to_jsonb(s)->>'backup_json')::jsonb as stored from settings s where id=1) s
     where stored is not null`.pipe(Effect.flatMap(decodeBucket));
 
@@ -96,12 +93,7 @@ export const describeInstallation = Effect.fnUntraced(function* (
     "If the original hub kept running after that, compare these lists with what you've removed or restricted since. If someone or something has access again that shouldn't, or a password has changed, make the hub private before you start it. https://github.com/jameswyse/fleetfrog/blob/main/docs/backups.md#restore says how. Sessions deleted since then can also return, including from your machines, so delete them again.",
     ...(backups
       ? [
-          `This installation backs up to the bucket ${backups.bucket} from the moment it starts. If it's only a copy, turn that off in Settings › Backups.`,
-          ...(replaced
-            ? [
-                `It keeps only the last ${count(backups.keep, "backup", "backups")} it made there. If the bucket has newer ones that you may still need, copy them before you start the hub.`,
-              ]
-            : []),
+          `This installation backs up to the bucket ${backups.bucket} from the moment it starts. If it's only a copy, turn that off in Settings › Backups. It never deletes the backups that are already there, so delete them yourself when you no longer need them.`,
         ]
       : []),
     "Start the hub with docker compose up -d --wait. Everyone has to sign in again.",
