@@ -56,7 +56,7 @@ function FactHeading<M>(
   { problem = false }: { readonly problem?: boolean } = {},
 ) {
   return h.div
-    .class("flex items-baseline justify-between gap-x-2 @max-[16rem]:flex-wrap")
+    .class("flex flex-wrap items-baseline justify-between gap-x-2")
     .children(
       h.span.class("min-w-0 font-medium wrap-anywhere").children(label),
       value !== null &&

@@ -12,6 +12,15 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
   const sidewaysScroll = () =>
     browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
 
+  const overlappingDates = () =>
+    browser.evaluate<number>(`(() => {
+      const dates = [...document.querySelectorAll("[aria-label='Usage overview'] svg text")]
+        .map((date) => date.getBoundingClientRect())
+        .filter(({ width }) => width > 0);
+
+      return dates.filter(({ left }, index) => index > 0 && left < dates[index - 1].right).length;
+    })()`);
+
   try {
     await browser.setViewport({ width: 390, height: 844 });
     await browser.goto(`${hub.url}/usage`);
@@ -19,10 +28,12 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await expect(screen.getByRole("region", { name: "Usage overview" })).toBeVisible();
     await enlargeText("125%");
     await expect.poll(sidewaysScroll).toBe(0);
+    await expect.poll(overlappingDates).toBe(0);
 
     await browser.setViewport({ width: 320, height: 844 });
     await enlargeText("200%");
     await expect.poll(sidewaysScroll).toBe(0);
+    await expect.poll(overlappingDates).toBe(0);
 
     for (const name of [/^Time range/, /^Filter/, "View options", /How cost is estimated/]) {
       await screen.getByRole("button", { name }).click();

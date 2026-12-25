@@ -109,7 +109,7 @@ function timeAxis<M>(h: Html.H<M>, step: ChartStep, slots: ReadonlyArray<ChartSl
             y: "12",
             "text-anchor": "middle",
           })
-          .class("fill-ink-muted max-[22.5rem]:nth-[2n]:hidden")
+          .class("fill-ink-muted @max-[18.25rem]:nth-[2n]:hidden @max-[11rem]:nth-[n+2]:hidden")
           .children(shortStart(slots[index]?.start ?? "")),
       ),
     );
