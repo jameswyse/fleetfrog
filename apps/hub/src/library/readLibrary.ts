@@ -23,6 +23,7 @@ import { transaction } from "../persistence/transaction.ts";
 import { recordsAbout } from "../projects/projectRecords.ts";
 import { describeArchived, describeArchiver, isArchived } from "./archivedItems.ts";
 import { clientLabel, libraryReader, openItems } from "./libraryAccess.ts";
+import { folderOf, inFolder } from "./libraryFolders.ts";
 import { FoundFile, matchingLine } from "./matchingLine.ts";
 
 import type { Statement } from "effect/sql";
@@ -134,7 +135,7 @@ const decisionsAbout = (sql: SqlClient.SqlClient, reader: LibraryReader) =>
 
 const itemsMatching = Effect.fnUntraced(function* (reader: LibraryReader, filter: LibraryFilter) {
   const sql = yield* SqlClient.SqlClient;
-  const { text, from, to, projects, kinds, machines, confirmed, archived } = filter;
+  const { text, from, to, projects, kinds, machines, folders, confirmed, archived } = filter;
 
   const version = sql.and([
     sql`true`,
@@ -156,6 +157,7 @@ const itemsMatching = Effect.fnUntraced(function* (reader: LibraryReader, filter
     source: latestVersions(sql, reader, searched),
     matches: sql`${archived ? sql`` : sql`not`} ${isArchived(sql)}
       ${projects ? sql`and ${oneOf(sql, sql`i.project_id`, projects)}` : sql``}
+      ${folders ? sql`and ${inFolder(sql, folders)}` : sql``}
       and ${confirmed ? sql`searched.saves is not null` : version}`,
   };
 });
@@ -193,21 +195,25 @@ const longerThanAnyTime = 1e14;
 
 function sortKey(
   sql: SqlClient.SqlClient,
-  { sort, text }: Pick<LibraryRead["Neighbours"], "sort" | "text">,
+  { sort, text, projects }: Pick<LibraryRead["Neighbours"], "sort" | "text" | "projects">,
 ) {
   switch (sort.by) {
     case "saved": {
       const saved = sql`(extract(epoch from v.saved_at)*1000)::bigint`;
       const type = sql`bigint`;
 
-      if (text === undefined || !sort.descending) {
-        return { value: saved, type };
+      const putFirst = (rank: Statement.Fragment) => ({
+        value: sql`((${rank})*${longerThanAnyTime}::bigint+${saved})`,
+        type,
+      });
+
+      if (sort.descending && text !== undefined) {
+        return putFirst(closeness(sql, text));
       }
 
-      return {
-        value: sql`((${closeness(sql, text)})*${longerThanAnyTime}::bigint+${saved})`,
-        type,
-      };
+      return sort.descending && projects?.length === 1
+        ? putFirst(sql`i.pinned::integer`)
+        : { value: saved, type };
     }
 
     case "title":
@@ -287,6 +293,7 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
       i.id as item,json_build_object('path',l.path,'size',l.size) as lead,
       left(l.body,${excerptLength}) as excerpt,
       json_build_object('item',i.id,'title',i.title,'project',i.project_id,
+        'folder',${folderOf(sql)},'pinned',i.pinned,
         ${describeVersion(sql, yield* versionSource())},
         'results',(select coalesce(json_agg(json_build_object('record',r.record,'title',r.title,
             'confirmed',r.confirmed,'version',r.version,'filesMissing',exists (
@@ -339,10 +346,10 @@ export const readCounts = Effect.fn("Library.counts")(function* (input: LibraryR
 
   const { source, matches } = yield* itemsMatching(reader, input);
 
-  return yield* sql`select kind,project,machine,count(*)::integer as items from (
-      select v.kind,i.project_id as project,(${yield* versionSource()})::json->>'machine' as machine
+  return yield* sql`select kind,project,folder,machine,count(*)::integer as items from (
+      select v.kind,i.project_id as project,${folderOf(sql)} as folder,(${yield* versionSource()})::json->>'machine' as machine
       ${source} and ${matches}
-    ) found group by kind,project,machine order by kind,project,machine`.pipe(
+    ) found group by kind,project,folder,machine order by kind,project,folder,machine`.pipe(
     Effect.flatMap(decodeCounts),
     (counts) => search(input.text, counts),
   );
@@ -414,7 +421,8 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
   const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
 
-  const [found] = yield* sql`select id as item,title,project_id as project,
+  const [found] =
+    yield* sql`select id as item,title,project_id as project,${folderOf(sql)} as folder,pinned,
       ${isoTime(sql, sql`created_at`)} as "createdAt",${isoTime(sql, sql`trashed_at`)} as "trashedAt",
       ${decisionsAbout(sql, reader)} as decisions,
       ${describeArchived(sql, reader)} as archived,${yield* describeArchiver()} as archiver

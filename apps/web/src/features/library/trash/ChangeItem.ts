@@ -26,7 +26,7 @@ const doing = {
 } satisfies Record<ItemChange, string>;
 
 const onlyVersion =
-  "This is the item’s only version now, so it can’t be deleted by itself. Delete the item instead.";
+  "This is the item’s only version now, so it can’t go to the trash by itself. Move the item there instead.";
 
 const gone = ChangeOutcome.Refused({
   message: "This no longer exists. It may have been deleted permanently.",

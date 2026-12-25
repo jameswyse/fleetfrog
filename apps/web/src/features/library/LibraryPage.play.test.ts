@@ -1229,6 +1229,94 @@ test(
   ),
 );
 
+const savedCopy = (hub: Effect.Success<ReturnType<typeof testLibraryHub>>, title: string) =>
+  Ref.get(hub.items).pipe(
+    Effect.flatMap((items) => Effect.fromNullishOr(items.find((item) => item.title === title))),
+  );
+
+const moveForm = Locator.tag("form").pipe(inDialog("Move item"));
+const field = (name: string) => Locator.attr("name", name);
+
+test(
+  "an item moves to a new folder in its project, and the project's list can be filtered to it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const project = ProjectId.make(orchard);
+      const { play, visit, hub } = yield* openPage(latest(2));
+
+      yield* play.expect(link("Reports")).toBeAbsent();
+      yield* play.click(button("Move"));
+      yield* TestHost.settle;
+      yield* play.change(field("folder"), "new");
+      yield* play.type(field("new-folder"), "Reports");
+      yield* play.submit(moveForm);
+      yield* TestHost.settle;
+      yield* play.expect(moveForm).toBeAbsent();
+      yield* play.expect(link("Reports")).toExist();
+      assert.equal((yield* savedCopy(hub, "Pump report")).folder, "Reports");
+
+      yield* visit(AppRoute.Library.href());
+      yield* play.click(button("Filter"));
+      yield* play.expect(Locator.text("Folders")).toBeAbsent();
+      yield* visit(AppRoute.Library.href({ search: { projects: [project] } }));
+      yield* play.expect(link("Connector lid")).toExist();
+      yield* play.click(HtmlLocator.role("checkbox", { name: /^Reports/u }));
+      yield* TestHost.settle;
+      yield* play.expect(link("Connector lid")).toBeAbsent();
+      yield* play.expect(link("Pump report")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item can be pinned and unpinned",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(latest(2));
+      yield* hub.answering.close;
+      yield* play.click(button("Pin"));
+      yield* play.expect(button("Move")).toHaveAttribute("aria-disabled", "true");
+      yield* hub.answering.open;
+      yield* TestHost.settle;
+      assert.equal((yield* savedCopy(hub, "Pump report")).pinned, true);
+      yield* play.click(button("Unpin"));
+      yield* TestHost.settle;
+      yield* play.expect(button("Pin")).toExist();
+      assert.equal((yield* savedCopy(hub, "Pump report")).pinned, false);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "saving an item offers folders only for a project that has them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(AppRoute.Library(), {
+        items: [
+          savedItem(1, {
+            title: "Bed plan",
+            kind: "document",
+            files: [savedFile("plan.md")],
+            folder: "Drawings",
+          }),
+        ],
+      });
+
+      yield* play.click(button("Save item"));
+      yield* play.change(fileInput, { files: [chosenFile("notes.md", 20)] });
+      yield* play.expect(field("folder").pipe(adding)).toBeAbsent();
+      yield* play.change(field("project").pipe(adding), orchard);
+      yield* play.change(field("folder").pipe(adding), "folder:Drawings");
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.deepEqual(
+        hub.saves.map(({ to }) => to),
+        [{ _tag: "New", title: "notes", project: orchard, folder: "Drawings" }],
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 const versionForm = Locator.tag("form").pipe(inDialog("Add version"));
 
 test(
@@ -1423,13 +1511,13 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub } = yield* openPage(latest(1));
-      yield* play.click(button("Delete item"));
+      yield* play.click(button("Move item to the trash"));
       yield* TestHost.settle;
-      const confirming = inDialog("Delete item?");
+      const confirming = inDialog("Move item to the trash?");
       yield* play.expect(Locator.text("Fits the connector").pipe(confirming)).toExist();
       assert.deepEqual(yield* Ref.get(hub.trashed), []);
 
-      yield* play.click(button("Delete item").pipe(confirming));
+      yield* play.click(button("Move item to the trash").pipe(confirming));
       yield* TestHost.settle;
       yield* play.expect(button("Restore")).toExist();
       assert.deepEqual(yield* Ref.get(hub.trashed), [{ item: itemId(1), version: null }]);
@@ -1445,7 +1533,7 @@ test(
         AppRoute.LibraryVersion({ params: { item: itemId(1), version: 3 } }),
       );
 
-      yield* play.click(button("Delete version 3"));
+      yield* play.click(button("Move version 3 to the trash"));
       yield* TestHost.settle;
       assert.equal(address(), `/library/${itemId(1)}`);
       yield* play.expect(link("Download")).toExist();
@@ -1469,7 +1557,7 @@ test(
 
       yield* Ref.set(hub.archives, [archivedByAgent(itemId(1), { reason: "The lid changed." })]);
 
-      yield* play.click(button("Delete version 3"));
+      yield* play.click(button("Move version 3 to the trash"));
       yield* TestHost.settle;
       yield* play.expect(button("Undo")).toExist();
       yield* play.expect(Locator.text("The lid changed.")).toExist();
@@ -1494,7 +1582,7 @@ test(
       yield* play.click(button("Restore"));
       yield* TestHost.settle;
       assert.deepEqual(yield* Ref.get(hub.trashed), []);
-      yield* play.expect(button("Delete version 3")).toExist();
+      yield* play.expect(button("Move version 3 to the trash")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

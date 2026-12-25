@@ -955,6 +955,9 @@ test(
       assert.match((yield* client("PromptSteps", { session, at: 0 })).runs[0].steps, [
         { kind: "reply", start: 0, end: 9000 },
       ]);
+      assert.match((yield* client("Timeline", { session, order: "time" })).prompts, [
+        { ordinal: 0, text: null },
+      ]);
     }),
   ),
 );

@@ -9,6 +9,7 @@ import {
   SessionTimeline,
   ToolCall,
 } from "@fleetfrog/protocol/domain/history";
+import { LibraryFolder, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 import {
   Project,
   ProjectLink,
@@ -16,6 +17,8 @@ import {
   ProjectRecord,
   ProjectSnapshot,
 } from "@fleetfrog/protocol/projects";
+
+import { PromptAnswer } from "./promptSteps.ts";
 
 export const ProjectsAnswer = Schema.Struct({
   projects: Schema.Array(Project.mapFields(Struct.omit(["links", "references"]))),
@@ -28,6 +31,8 @@ export const locatedProblem = ["problemId", "title", "workaround", "reports", "s
 const known = {
   records: Schema.Array(ProjectRecord),
   libraryItems: Count,
+  libraryFolders: Schema.Array(LibraryFolder),
+  pinnedItems: Schema.Array(Schema.Struct(Struct.pick(LibraryListing.fields, ["item", "title"]))),
   problems: Schema.Array(Schema.Struct(Struct.pick(ProjectProblem.fields, locatedProblem))),
   moreProblems: Count,
 };
@@ -135,7 +140,11 @@ export const SessionAnswer = Schema.Struct({
 const { duration, ...prompt } = SessionTimeline.fields.prompts.value.fields;
 
 export const TimelineAnswer = Schema.Struct({
-  ...Struct.pick(SessionTimeline.fields, ["total", "after"]),
-  latest: Schema.NullOr(SessionId),
-  prompts: Schema.Array(Schema.Struct({ ...prompt, durationMs: duration, link: Schema.String })),
+  total: Schema.optionalKey(SessionTimeline.fields.total),
+  prompts: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ ...prompt, durationMs: duration, link: Schema.String })),
+  ),
+  after: Schema.optionalKey(SessionTimeline.fields.after),
+  latest: Schema.optionalKey(Schema.NullOr(SessionId)),
+  prompt: Schema.optionalKey(PromptAnswer),
 });

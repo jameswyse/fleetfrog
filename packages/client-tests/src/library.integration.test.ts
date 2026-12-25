@@ -223,6 +223,65 @@ test(
 );
 
 test(
+  "an agent sees a project's folders and pins, and files items in them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, refusal, fs, folder, env } = yield* clients;
+      const file = path.join(folder, "notes.md");
+      yield* fs.writeFileString(file, "Water the beds.");
+
+      const { projectId } = yield* Schema.decodeEffect(
+        Schema.fromJsonString(Schema.Struct({ projectId: Schema.String })),
+      )(yield* cli("create", "--name", "Orchard"));
+
+      const save = (title: string, ...more: ReadonlyArray<string>) =>
+        cli("library-save", file, "--title", title, "--project", projectId, ...more);
+
+      const plan = (yield* decodeSaved(yield* save("Bed plan", "--folder", "Drawings"))).receipt
+        .item;
+
+      const answer = yield* save("Bed report");
+      const report = (yield* decodeSaved(answer)).receipt.item;
+      assert.match(JSON.parse(answer), { folders: { names: ["Drawings"] } });
+
+      const mcp = yield* connect(env);
+      const tools = yield* mcp.listTools();
+      const edit = tools.find(({ name }) => name === "library-edit");
+      assert(edit);
+
+      const moved = yield* mcp.callTool({
+        tool: edit,
+        arguments: { item: report, folder: "drawings", pinned: true },
+      });
+
+      assert.match(moved.structuredContent, { title: "Bed report", folder: "Drawings" });
+
+      assert.match(JSON.parse(yield* cli("read", "--project", projectId)), {
+        libraryItems: 2,
+        libraryFolders: ["Drawings"],
+        pinnedItems: [{ item: report, title: "Bed report" }],
+      });
+      yield* cli("library-edit", "--item", plan, "--folder", "");
+      assert.match(JSON.parse(yield* cli("library-search", "--project", projectId)), {
+        items: [{ item: report, folder: "Drawings", pinned: true }, { item: plan }],
+      });
+      assert.match(
+        JSON.parse(yield* cli("library-search", "--project", projectId, "--folder", "Drawings")),
+        { items: [{ item: report }] },
+      );
+      assert.match(JSON.parse(yield* cli("library-edit", "--item", report, "--project", "")), {
+        project: null,
+        folder: null,
+      });
+      assert.match(
+        yield* refusal("library-edit", "--item", report, "--folder", "Drawings"),
+        /Folders belong to a project/u,
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
   "the CLI finds the version the owner confirmed, with links to it and to the item",
   liveEffect(() =>
     Effect.gen(function* () {
