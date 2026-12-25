@@ -15,7 +15,7 @@ const owner = UserId.make(randomUUID());
 const token = "a-copied-token";
 
 const upgrade = upgradedTestDatabase(
-  "9000",
+  "0097_clientLastUsed",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)
