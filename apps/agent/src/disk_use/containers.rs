@@ -27,8 +27,8 @@ fn parse_parts(output: &str) -> Vec<DiskUsePart> {
         .filter_map(|line| {
             let (kind, size) = line.split_once('\t')?;
             let name = match kind {
+                "Build Cache" => return None,
                 "Local Volumes" => "Volumes",
-                "Build Cache" => "Build cache",
                 kind => kind,
             };
 
@@ -38,6 +38,19 @@ fn parse_parts(output: &str) -> Vec<DiskUsePart> {
             })
         })
         .collect()
+}
+
+fn parse_unshared_build_cache(output: &str) -> Option<DiskUsePart> {
+    let bytes = output
+        .lines()
+        .filter_map(|line| line.strip_prefix("false\t"))
+        .filter_map(parse_size)
+        .sum();
+
+    (bytes > 0).then(|| DiskUsePart {
+        name: "Build cache".into(),
+        bytes,
+    })
 }
 
 fn group(mut parts: Vec<DiskUsePart>, incomplete: bool) -> DiskUseGroup {
@@ -74,12 +87,22 @@ pub async fn measure(home: &str, disk: &HomeDisk) -> Option<DiskUseGroup> {
         return None;
     }
 
-    let used = docker(&["system", "df", "--format", "{{.Type}}\t{{.Size}}"]).await;
+    let (used, build_cache) = tokio::join!(
+        docker(&["system", "df", "--format", "{{.Type}}\t{{.Size}}"]),
+        docker(&[
+            "system",
+            "df",
+            "-v",
+            "--format",
+            "{{range .BuildCache}}{{.Shared}}\t{{.Size}}\n{{end}}",
+        ]),
+    );
+    let incomplete = in_virtual_machine || used.is_none() || build_cache.is_none();
+    let mut parts = parse_parts(&used.unwrap_or_default());
 
-    Some(match used {
-        Some(output) => group(parse_parts(&output), in_virtual_machine),
-        None => group(Vec::new(), true),
-    })
+    parts.extend(parse_unshared_build_cache(&build_cache.unwrap_or_default()));
+
+    Some(group(parts, incomplete))
 }
 
 #[cfg(test)]
@@ -97,11 +120,15 @@ mod tests {
 
         assert_eq!(
             parts,
-            [
-                ("Images".into(), 12_500_000_000),
-                ("Volumes".into(), 1_250),
-                ("Build cache".into(), 340_000_000),
-            ]
+            [("Images".into(), 12_500_000_000), ("Volumes".into(), 1_250),]
         );
+    }
+
+    #[test]
+    fn counts_build_cache_that_images_share_only_with_the_images() {
+        let part = parse_unshared_build_cache("true\t2GB\nfalse\t340MB\nfalse\t60MB\n").unwrap();
+
+        assert_eq!(part.bytes, 400_000_000);
+        assert!(parse_unshared_build_cache("true\t2GB\n").is_none());
     }
 }

@@ -129,6 +129,14 @@ impl Walk {
             let mut bytes = folder.own_bytes;
             let mut folders = Vec::new();
             let mut is_repository = false;
+            let mut note_change = |seconds: i64| {
+                if !matches!(part, Part::Unsorted) && seconds <= self.started_seconds {
+                    found.modified_seconds = found.modified_seconds.max(Some(seconds));
+                }
+            };
+
+            note_change(folder.modified_seconds);
+
             let listed = folder.list(|entry| {
                 match entry {
                     Entry::Folder(name) => {
@@ -143,12 +151,8 @@ impl Walk {
                             bytes += size.bytes;
                         }
 
-                        if !matches!(part, Part::Unsorted)
-                            && name != FINDER_SETTINGS
-                            && size.modified_seconds <= self.started_seconds
-                        {
-                            found.modified_seconds =
-                                found.modified_seconds.max(Some(size.modified_seconds));
+                        if name != FINDER_SETTINGS {
+                            note_change(size.modified_seconds);
                         }
                     }
                 }

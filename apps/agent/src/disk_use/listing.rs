@@ -21,6 +21,7 @@ pub struct Folder {
     file: File,
     pub device: u64,
     pub own_bytes: u64,
+    pub modified_seconds: i64,
 }
 
 impl Folder {
@@ -34,6 +35,7 @@ impl Folder {
         Ok(Folder {
             device: metadata.dev(),
             own_bytes: metadata.blocks() * 512,
+            modified_seconds: metadata.mtime(),
             file,
         })
     }

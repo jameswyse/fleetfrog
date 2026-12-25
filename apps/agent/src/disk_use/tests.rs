@@ -220,7 +220,7 @@ async fn leaves_out_a_repository_that_holds_the_whole_home_folder() {
 }
 
 #[tokio::test]
-async fn dates_a_copy_by_its_newest_file_or_last_commit() {
+async fn dates_a_copy_by_its_newest_file_deletion_or_last_commit() {
     let home = Sandbox::new();
     let plum = home.path("Projects/plum");
     let checkout = repository(&plum, "").await;
@@ -234,6 +234,8 @@ async fn dates_a_copy_by_its_newest_file_or_last_commit() {
             .set_modified(modified)
             .unwrap();
     };
+    let set_folder_modified =
+        |modified: SystemTime| File::open(&plum).unwrap().set_modified(modified).unwrap();
     let days_ago = |measured: Measured| {
         let changed_at = measured.checkout(&plum).changed_at.unwrap().millis() / 1000;
         let changed_at = SystemTime::UNIX_EPOCH + Duration::from_secs(changed_at as u64);
@@ -245,6 +247,7 @@ async fn dates_a_copy_by_its_newest_file_or_last_commit() {
     set_modified(".DS_Store", now);
     set_modified("from-the-future", now + DAY * 40);
     set_modified(".git/logs/HEAD", now - DAY * 50);
+    set_folder_modified(now - DAY * 45);
 
     assert_eq!(
         days_ago(measure_now(folders(&home, vec![checkout.clone()]))),
@@ -253,7 +256,14 @@ async fn dates_a_copy_by_its_newest_file_or_last_commit() {
 
     set_modified(".git/logs/HEAD", now - DAY * 3);
 
-    assert_eq!(days_ago(measure_now(folders(&home, vec![checkout]))), 3.0);
+    assert_eq!(
+        days_ago(measure_now(folders(&home, vec![checkout.clone()]))),
+        3.0
+    );
+
+    fs::remove_file(format!("{plum}/from-the-future")).unwrap();
+
+    assert_eq!(days_ago(measure_now(folders(&home, vec![checkout]))), 0.0);
 }
 
 #[tokio::test]
