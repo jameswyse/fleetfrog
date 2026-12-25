@@ -52,7 +52,7 @@ import {
 } from "../domain/user.ts";
 import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
 import { ChangeTopic } from "./changeTopic.ts";
-import { ProjectsUnavailable } from "./clientRpcs.ts";
+import { ClientAuthentication, ProjectsUnavailable, WatchProjects } from "./clientRpcs.ts";
 
 export const Access = Context.Reference<Role | "signedInAdmin">("fleetfrog/Access", {
   defaultValue: () => "admin",
@@ -509,7 +509,12 @@ export const SandboxRpcs = RpcGroup.make(
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);
 
+export const ProjectWatchRpcs = RpcGroup.make(WatchProjects.annotate(Access, "user")).middleware(
+  ClientAuthentication,
+);
+
 export class DashboardRpcs extends FleetRpcs.merge(
+  ProjectWatchRpcs,
   ActivityRpcs,
   AccountRpcs,
   UserRpcs,
