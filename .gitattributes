@@ -2,3 +2,4 @@
 *.png binary
 *.jpg binary
 *.webp binary
+apps/hub/src/persistence/migrations/migrations.ts merge=union
