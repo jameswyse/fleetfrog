@@ -55,7 +55,7 @@ export const PromptSteps = Html.component({
     const reached =
       steppedTo === current ? prompts.find(({ ordinal }) => ordinal === steppedTo) : undefined;
 
-    return h.div.class("flex shrink-0").children(
+    return h.div.class("flex shrink-0 gap-1 max-xs:gap-0").children(
       step(
         "Your previous prompt",
         prompts.findLast(({ ordinal }) => current !== null && ordinal < current),
