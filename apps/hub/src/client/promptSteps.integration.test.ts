@@ -58,6 +58,17 @@ test(
         },
       ]);
 
+      const [untimed] = yield* record([
+        {
+          at: time("05:00"),
+          tool: "claude-code",
+          events: [
+            { kind: "user", at: time("05:00"), body: "Drain it." },
+            say("05:00", "Drained."),
+          ],
+        },
+      ]);
+
       const timeline = operations.find(({ name }) => name === "history-timeline");
       assert(timeline);
 
@@ -114,6 +125,11 @@ test(
 
       const { value: listed } = yield* timeline.run({ session }, connection);
       assert.match(listed, { prompts: [{ ordinal: 1, text: "Mend the pump." }] });
+
+      const { value: drained } = yield* timeline.run({ session: untimed, prompt: 1 }, connection);
+      assert.match(drained, {
+        prompt: { durationMs: null, time: null, runs: [{ durationMs: null }] },
+      });
 
       const failure = yield* Effect.flip(timeline.run({ session, prompt: 4 }, connection));
       assert.match(failure, { _tag: "Invalid", problems: [{ argument: "prompt" }] });
