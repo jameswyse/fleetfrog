@@ -8,6 +8,7 @@ import { waitingForHub } from "#/ui/waitingForHub.ts";
 
 import { LibraryTrash } from "./LibraryTrash.ts";
 import { RepositoryTrash } from "./RepositoryTrash.ts";
+import { LoadingTrash } from "./trashSection.ts";
 
 export const TrashPage = Html.component({
   name: "TrashPage",
@@ -34,7 +35,7 @@ export const TrashPage = Html.component({
       opensAtFragment: true,
       content: [
         admin && connecting
-          ? waitingForHub(h, h.queries.fleet, "page")
+          ? LoadingTrash(h, { key: "loading" })
           : h.div.class("mx-auto w-full max-w-4xl space-y-10").children(
               admin &&
                 (fleet === null

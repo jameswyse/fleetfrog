@@ -1,23 +1,15 @@
-import { Effect, Layer, Predicate, Queue, Ref, Schema, SubscriptionRef } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { Reactivity } from "effect/reactivity";
+import { Effect, Queue, Ref, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
-import { Component, Router, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute, routing } from "#/app/routes.ts";
+import { AppRoute } from "#/app/routes.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { SavedPage, type PageScripts } from "@fleetfrog/protocol/library/savedPage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { testPreferences } from "../fleet/testFleet.ts";
-import { OpenProjectList } from "../projects/OpenProjectList.ts";
-import { ProjectLibrary } from "../projects/tabs/ProjectLibrary.ts";
 import { orchard, workshop } from "../sessions/testSessions.ts";
-import { LibraryPage } from "./LibraryPage.ts";
 import { watchFrame } from "./preview/page/watchFrame.ts";
 import {
   addedItem,
@@ -26,133 +18,15 @@ import {
   orchardItems,
   savedFile,
   savedItem,
-  testLibraryHub,
+  type testLibraryHub,
   withVersion,
 } from "./testLibrary.ts";
+import { openPage } from "./testLibraryPage.ts";
 
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
-const PageRoute = AppRoute.subset(["Library", "LibraryItem", "LibraryVersion", "Project"]);
-type PageRoute = typeof PageRoute.Type;
-
-const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: PageRoute } });
-
-const Page = Html.component({
-  name: "TestLibraryPage",
-  props: Schema.Struct({ route: PageRoute }),
-  model: PageRoute,
-  message: Message,
-})
-  .make({
-    init: ($) => $.set($.props.route),
-    update: { ChangedRoute: ($, { route }) => $.set(route) },
-    subscriptions: ({ model }) => [
-      Router.subscription(PageRoute, model, (route) => Message.ChangedRoute({ route })),
-    ],
-    view: (h, route) =>
-      route._tag === "Project"
-        ? ProjectLibrary(h, { props: { owner: "tester", route } })
-        : LibraryPage(h, { props: { owner: "tester", route } }),
-  })
-  .pipe(
-    Component.provide([
-      {
-        provider: OpenProjectList,
-        props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ owner: "tester", route }),
-      },
-    ]),
-  );
-
 const savedPage = (scripts: PageScripts) => () =>
   SavedPage.cases.Page.make({ address: "/library-pages/index.html", scripts });
-
-const openPage = Effect.fnUntraced(function* (
-  route: PageRoute,
-  options: {
-    readonly items?: Parameters<typeof testLibraryHub>[0];
-    readonly pageSize?: number;
-    readonly text?: string | ((address: string) => string | null);
-    readonly page?: (preferences: Preferences) => SavedPage;
-    readonly held?: string;
-    readonly unreadable?: boolean;
-    readonly opened?: Preferences["openLibraryProjects"];
-    readonly unanswered?: string;
-  } = {},
-) {
-  const history = Router.memoryHistory(AppRoute.print(route));
-  const hub = yield* testLibraryHub(options.items, options.pageSize);
-  const preferences = yield* testPreferences;
-
-  yield* SubscriptionRef.update(preferences.state, (saved) => ({
-    ...saved,
-    library: { ...saved.library, layout: "list" as const, compact: false },
-    openLibraryProjects: options.opened ?? [orchard, workshop, null],
-  }));
-
-  if (options.held !== undefined) {
-    yield* hub.hold(options.held);
-  }
-
-  const files = HttpClient.make((request, url) => {
-    const { page } = options;
-
-    if (page !== undefined && url.searchParams.has("page")) {
-      return Effect.map(SubscriptionRef.get(preferences.state), (current) =>
-        HttpClientResponse.fromWeb(request, Response.json(page(current))),
-      );
-    }
-
-    if (options.unanswered !== undefined && url.pathname.includes(options.unanswered)) {
-      return Effect.never;
-    }
-
-    const lead = /\/(report\.md|index\.html)$/u.test(url.pathname);
-    const written = lead || Predicate.isFunction(options.text) ? options.text : undefined;
-    const text = Predicate.isFunction(written) ? written(url.pathname) : written;
-
-    const answer = new Response(text ?? `Saved at ${url.pathname}`, {
-      status: options.unreadable || text === null ? 404 : 200,
-    });
-
-    return Effect.succeed(HttpClientResponse.fromWeb(request, answer));
-  }).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
-
-  const context = yield* Layer.build(
-    Layer.mergeAll(
-      hub.layer,
-      hub.uploads,
-      preferences.layer,
-      Layer.succeed(HttpClient.HttpClient, files),
-      Router.memory({ ...routing, history }),
-    ),
-  );
-
-  const play = yield* HtmlPlay.make(Page, { route }).pipe(Effect.provide(context));
-  const router = yield* Router.Router.pipe(Effect.provide(context));
-  const visit = (href: string) => router.navigate(href).pipe(Effect.andThen(TestHost.settle));
-  const back = router.back.pipe(Effect.andThen(TestHost.settle));
-
-  const follow = (locator: Locator.Locator) => visit(String(play.root.get(locator).attrs?.href));
-
-  yield* TestHost.settle;
-
-  const change = Effect.fnUntraced(function* (items: ReadonlyArray<ReturnType<typeof savedItem>>) {
-    yield* Ref.set(hub.items, items);
-    yield* Reactivity.invalidate(["saves"]).pipe(Effect.provide(context));
-    yield* TestHost.settle;
-  });
-
-  return {
-    play,
-    hub,
-    preferences,
-    follow,
-    visit,
-    back,
-    change,
-    address: () => history.entries().at(-1),
-  };
-});
 
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -1158,6 +1032,24 @@ function chosenFile(name: string, size: number) {
 
   return file;
 }
+
+test(
+  "saving an item without a file moves to the file chooser, which says what's missing",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(AppRoute.Library());
+      yield* play.click(button("Save item"));
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      yield* play.expect(fileInput).toBeFocused();
+      const chooser = play.root.get(fileInput).attrs;
+      const problem = Locator.textOf(play.root.get(HtmlLocator.role("alert").pipe(adding)));
+      assert.equal(problem, "Choose at least one file.");
+      assert.equal(chooser?.["aria-invalid"], "true");
+      assert(String(chooser?.["aria-describedby"]).split(" ").includes("add-item-problem"));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "a file over the limit is refused by name before anything uploads",
