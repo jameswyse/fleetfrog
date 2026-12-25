@@ -308,6 +308,11 @@ testOwner(
     await expect(usage).toContainText("120");
     await usage.getByRole("button", { name: "Show only Orchard" }).click();
     await expect(screen.getByRole("row", { name: /example/ })).toContainText("120");
+    const filteredUsage = await browser.url();
+    await session.click();
+    await link(screen, "Back to Usage").click();
+    await expect.poll(() => browser.url()).toBe(filteredUsage);
+    await expect(screen.getByRole("row", { name: /example/ })).toContainText("120");
 
     await browser.goto(`${fleet.url}/sessions`);
     await session.click();
@@ -330,7 +335,7 @@ testOwner(
 );
 
 const request = "Find the failing `revision`.\n\n```ts\nconst revision = 2;\n```";
-const reply = `Fixed 🐸\n\n${"- Switched to **revision** two.\n".repeat(700)}The end.`;
+const reply = `Fixed 🐸\n\n> [!CAUTION]\n> Caution: the lid is hot.\n\n${"- Switched to **revision** two.\n".repeat(700)}The end.`;
 
 const thread = "0a7c3e52-5d1f-4b0e-8a39-6f2b1c9d4e70";
 const threadLink = `https://app.t3.codes/threads/shed/${thread}`;
@@ -434,6 +439,18 @@ testLongReply(
     await expect(session).toContainText("Rule 33");
     await session.click();
     await expect(rule).toBeInViewport();
+
+    await link(screen, "All sessions").click();
+    await screen.getByRole("searchbox", { name: "Search messages and tools" }).fill("caution");
+    await expect(session).toContainText(/caution/i);
+    await session.click();
+    await expect
+      .poll(() =>
+        browser.evaluate<string>(
+          "document.querySelector('mark[data-current]')?.closest('p')?.textContent",
+        ),
+      )
+      .toBe("Caution");
 
     await blocked;
     await browser.unroute(codeColours);

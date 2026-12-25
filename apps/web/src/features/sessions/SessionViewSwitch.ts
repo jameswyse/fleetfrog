@@ -2,8 +2,8 @@ import { Schema } from "effect";
 
 import { AppRoute } from "#/app/routes.ts";
 
-import { openedFrom } from "../projects/openedFrom.ts";
 import { numbered } from "./eventPlace.ts";
+import { originOf } from "./sessionOrigin.ts";
 import { ordinalOf } from "./timeline/timelineRows.ts";
 
 import type { Html } from "effect/ui/html";
@@ -31,7 +31,7 @@ export function shownView(route: SessionRoute, started: number) {
 function inConversation({ step, subagent, view: _, ...place }: SessionPlace): SessionPlace {
   return step === undefined || subagent !== undefined
     ? place
-    : { at: ordinalOf(step), ...numbered(place.numbering), ...openedFrom(place.project) };
+    : { at: ordinalOf(step), ...numbered(place.numbering), ...originOf(place) };
 }
 
 export function wholeSession({ step: _, subagent: __, ...place }: SessionPlace): SessionPlace {

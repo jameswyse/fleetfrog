@@ -14,6 +14,7 @@ import { recordSource } from "../../projects/recordSource.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
+const otherOwner = UserId.make(randomUUID());
 const projectId = randomUUID();
 const session = randomUUID();
 const title = "Lid revision seven fits the plug";
@@ -27,7 +28,8 @@ const upgrade = upgradedTestDatabase(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)
-      values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00.000Z')`;
+      values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00.000Z'),
+        (${otherOwner},'other@example.test','Other','admin','2026-01-01T00:00:00.000Z')`;
     yield* sql`insert into projects(owner,project_id,saved) values(${owner},${projectId},'{}')`;
     yield* sql`insert into project_records
       (owner,project_id,command_id,series,recorded_by,kind,title,recorded_at)
@@ -63,6 +65,10 @@ const upgrade = upgradedTestDatabase(
       body: JSON.stringify([{ title }, { title: drawing }]),
       details: JSON.stringify({ kind: "call", at: savedAt, call: "one", name: "record" }),
     })}`;
+    yield* sql`insert into history_sessions(owner,session,events,target)
+      values (${otherOwner},${session},1,1)`;
+    yield* sql`insert into history_events(owner,session,ordinal,kind,body,details)
+      select ${otherOwner},session,ordinal,kind,body,details from history_events where owner=${owner}`;
   }),
 );
 
@@ -94,6 +100,11 @@ test(
       );
 
       assert.match(versions, [{ source: { session } }]);
+
+      const other =
+        yield* sql`select record_receipts from history_events where owner=${otherOwner}`;
+
+      assert.deepEqual(other, [{ record_receipts: null }]);
     }).pipe(Effect.provide(upgrade)),
   ),
 );

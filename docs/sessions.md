@@ -56,6 +56,5 @@ fleetfrog deny sessions
 To do that before you add the computer, install the agent first:
 
 ```sh
-curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh | sh
-~/.local/bin/fleetfrog deny sessions
+sh -c 'installer=$(curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh) && sh -c "$installer" && ~/.local/bin/fleetfrog deny sessions'
 ```
