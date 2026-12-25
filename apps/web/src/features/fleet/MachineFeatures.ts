@@ -20,29 +20,42 @@ const LatestSave = Schema.Struct({
 
 const Message = UiSchema.TaggedEnum({
   Switched: { feature: MachineFeature, enabled: Schema.Boolean },
+  FinishedSwitch: { feature: MachineFeature, state: SaveState },
   ChangedSave: LatestSave.fields,
 });
+
+const latestSave = (latest: typeof LatestSave.Type, save: typeof LatestSave.Type) =>
+  save.state._tag === "Saved" && save.field !== latest.field ? latest : save;
 
 export const MachineFeatures = Html.component({
   name: "MachineFeatures",
   props: Schema.Struct({ machine: Machine, fleet: Fleet, receivedAt: Schema.DateTimeUtc }),
-  model: LatestSave,
+  model: Schema.Struct({ latest: LatestSave, saving: Schema.Array(MachineFeature) }),
   message: Message,
 })
   .make({
-    init: () => ({ field: "repositories", state: SaveState.Idle() }),
+    init: () => ({ latest: { field: "repositories", state: SaveState.Idle() }, saving: [] }),
     update: {
       Switched: ($, { feature, enabled }) =>
-        $.set({ field: feature, state: SaveState.Saving() }).run(
-          SaveMachine.make({
-            machineId: $.props.machine.id,
-            change: { _tag: "Feature", feature, enabled },
-          }).pipe(finishSaving(({ state }) => Message.ChangedSave({ field: feature, state }))),
-        ),
-      ChangedSave: ($, { field, state }) =>
-        state._tag === "Saved" && field !== $.model.field ? $.model : $.set({ field, state }),
+        $.model.saving.includes(feature)
+          ? $.model
+          : $.set({
+              latest: { field: feature, state: SaveState.Saving() },
+              saving: [...$.model.saving, feature],
+            }).run(
+              SaveMachine.make({
+                machineId: $.props.machine.id,
+                change: { _tag: "Feature", feature, enabled },
+              }).pipe(finishSaving(({ state }) => Message.FinishedSwitch({ feature, state }))),
+            ),
+      FinishedSwitch: ($, { feature, state }) =>
+        $.set({
+          latest: latestSave($.model.latest, { field: feature, state }),
+          saving: $.model.saving.filter((other) => other !== feature),
+        }),
+      ChangedSave: ($, save) => $.evolve({ latest: latestSave($.model.latest, save) }),
     },
-    view: (h, latest) => {
+    view: (h, { latest }) => {
       const { machine, fleet, receivedAt } = h.props;
       const { id: machineId, features } = machine;
       const repositoriesId = "repositories-" + machineId;

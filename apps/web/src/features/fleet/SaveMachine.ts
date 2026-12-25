@@ -62,7 +62,6 @@ export class SaveMachine extends Command.Service<SaveMachine>()("web/SaveMachine
   args: { machineId: MachineId, change: MachineChange },
   success: Schema.Void,
   error: HubRequestError,
-  mode: "queue",
   optimistic: ({ machineId, change }) => [patchMachine(machineId, apply(change))],
 }) {
   static readonly layer = this.toLayer(

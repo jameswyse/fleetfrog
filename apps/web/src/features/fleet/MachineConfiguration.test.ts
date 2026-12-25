@@ -20,6 +20,7 @@ const page = {
 
 const nameField = HtmlLocator.role("textbox", { name: "Display name" });
 const groupField = HtmlLocator.role("combobox", { name: "Group" });
+const purposeField = HtmlLocator.role("combobox", { name: "Purpose" });
 const diskField = HtmlLocator.role("combobox", { name: "Disk use" });
 
 const settingsOf = Effect.fnUntraced(function* (changes: Partial<Machine>) {
@@ -36,7 +37,12 @@ const settingsOf = Effect.fnUntraced(function* (changes: Partial<Machine>) {
     return { tag, payload };
   });
 
-  return { play, reply, value: (field: Locator.Locator) => play.root.get(field).props?.value };
+  return {
+    play,
+    sent,
+    reply,
+    value: (field: Locator.Locator) => play.root.get(field).props?.value,
+  };
 });
 
 const refused = Exit.fail(new MachineNotFound({ machineId: machine.id }));
@@ -51,6 +57,23 @@ test(
       yield* reply(refused);
       assert.equal(value(groupField), homelab.id);
       assert(play.root.query(Locator.text("Not saved.")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a second setting is sent before the first is saved, so leaving the page keeps both",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, sent } = yield* settingsOf({ groupId: homelab.id });
+      yield* play.change(groupField, { value: cloud.id });
+      yield* play.change(purposeField, { value: "server" });
+      yield* TestHost.settle;
+      const requests = yield* Queue.takeAll(sent);
+      assert.deepEqual(
+        requests.map(({ tag }) => tag),
+        ["SetMachineGroup", "SetMachinePurpose"],
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
