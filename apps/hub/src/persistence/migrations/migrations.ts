@@ -84,6 +84,7 @@ import { sessionMoves } from "./0084_sessionMoves.ts";
 import { setPrices } from "./0085_setPrices.ts";
 import { backupRecipient } from "./0086_backupRecipient.ts";
 import { backupCheck } from "./0087_backupCheck.ts";
+import { slashCommandPrompts } from "./0088_slashCommandPrompts.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -172,4 +173,5 @@ export const migrations = {
   "0085_setPrices": setPrices,
   "0086_backupRecipient": backupRecipient,
   "0087_backupCheck": backupCheck,
+  "0088_slashCommandPrompts": slashCommandPrompts,
 };

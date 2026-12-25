@@ -28,6 +28,31 @@ test("setup text around a prompt doesn't become the title or count as a prompt",
   assert.equal(summarise(empty, messages).prompts, 2);
 });
 
+test("a slash command someone typed is a prompt, titled with what they typed", () => {
+  const command = (message: string, name: string, words = "") =>
+    user(
+      `<command-message>${message}</command-message>\n<command-name>${name}</command-name>${words}`,
+    );
+
+  const titled = (event: ReturnType<typeof user>) => [
+    readOpening([event.body]).title,
+    summarise(empty, [event]).prompts,
+  ];
+
+  assert.deepEqual(
+    [
+      command("review", "/review", "\n<command-args>the import, before I merge it</command-args>"),
+      command("tidy is running…", "/tidy"),
+      command("ponds", "ponds"),
+    ].map(titled),
+    [
+      ["/review the import, before I merge it", 1],
+      ["/tidy", 1],
+      [null, 0],
+    ],
+  );
+});
+
 test("a long run of spaces after an instructions heading doesn't stall the summary", () => {
   const spaced = user(`# AGENTS.md instructions${" ".repeat(100_000)}for the orchard`);
 
