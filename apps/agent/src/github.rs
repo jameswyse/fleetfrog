@@ -232,8 +232,16 @@ impl GithubReader {
             &["api", "graphql", "-f", &query, "-f", &owner, "-f", &name],
         )
         .await
-        .map_err(|error| error.message)?;
+        .map_err(|error| self.note_failure(error.message))?;
         self.parse_response(&output)
+    }
+
+    fn note_failure(&self, error: String) -> String {
+        if error.contains("rate limit") {
+            self.near_limit.store(true, Ordering::Relaxed);
+        }
+
+        error
     }
 
     fn parse_response(&self, output: &str) -> Result<RemoteState, String> {
@@ -509,6 +517,19 @@ mod tests {
 
         assert!(!refreshes_with(999));
         assert!(refreshes_with(1_000));
+
+        let refreshes_after = |error: &str| {
+            reader.note_failure(error.into());
+            reader
+                .begin_refresh(KEY, Utc::now(), Duration::ZERO)
+                .is_some()
+        };
+
+        assert!(refreshes_after("error connecting to api.github.com"));
+        assert!(!refreshes_after(
+            "gh: API rate limit already exceeded for user ID 1."
+        ));
+        assert!(refreshes_with(5_000));
     }
 
     #[test]
