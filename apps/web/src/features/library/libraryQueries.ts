@@ -69,7 +69,7 @@ export class ListItems extends Query.InfiniteService<ListItems>()("Library/list"
   ...options,
   ...pushedUntilSearched,
   args: { ...listing, first: Schema.optionalKey(Schema.Int) },
-  page: LibraryPage,
+  page: Schema.Struct({ ...LibraryPage.fields, kinds: LibraryFilter.fields.kinds }),
   items: (page) => page.items,
   key: ({ item }) => item,
   cursor: LibraryCursor,
@@ -85,7 +85,7 @@ export class ListItems extends Query.InfiniteService<ListItems>()("Library/list"
           ...(sections && { sections }),
           ...(Option.isSome(cursor) ? { after: cursor.value } : { limit: first }),
         }),
-      ),
+      ).pipe(Effect.map((page) => ({ ...page, ...(filter.kinds && { kinds: filter.kinds }) }))),
     ),
   );
 }

@@ -350,6 +350,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const handlers = LibraryRpcs.toLayer({
     ...noLibrary,
     LibraryItems: Effect.fnUntraced(function* (wanted: LibraryRead["Items"]) {
+      yield* answering.await;
       requests.push(wanted);
 
       if (yield* Ref.get(interrupted)) {
