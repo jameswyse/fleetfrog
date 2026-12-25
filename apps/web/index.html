@@ -39,10 +39,6 @@
 
         if (colorScheme === "light" || colorScheme === "dark") {
           document.documentElement.dataset.colorScheme = colorScheme;
-
-          for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
-            meta.media = meta.dataset.scheme === colorScheme ? "all" : "not all";
-          }
         }
 
         document.documentElement.toggleAttribute(
@@ -52,6 +48,26 @@
       } catch {
         // Storage is blocked, so the page keeps the system's colours.
       }
+
+      function colorStatusBar() {
+        const { colorScheme } = document.documentElement.dataset;
+
+        for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+          const { scheme } = meta.dataset;
+
+          meta.media =
+            colorScheme === undefined
+              ? `(prefers-color-scheme: ${scheme})`
+              : scheme === colorScheme
+                ? "all"
+                : "not all";
+        }
+      }
+
+      colorStatusBar();
+      new MutationObserver(colorStatusBar).observe(document.documentElement, {
+        attributeFilter: ["data-color-scheme"],
+      });
     </script>
   </head>
   <body>
