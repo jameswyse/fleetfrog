@@ -163,6 +163,10 @@
       ]
     },
     {
+      "_tag": "BackupSettingsChanged",
+      "fields": ["every", "keepDaily", "keepWeekly", "keepMonthly", "keepYearly"]
+    },
+    {
       "_tag": "BackupsTurnedOff"
     },
     {
@@ -216,6 +220,12 @@
     },
     {
       "_tag": "FlyDisconnected"
+    },
+    {
+      "_tag": "TailscaleConnected"
+    },
+    {
+      "_tag": "TailscaleDisconnected"
     },
     {
       "_tag": "AccountCreated",

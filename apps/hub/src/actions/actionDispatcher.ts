@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto";
 import { Array as Arr, Context, DateTime, Effect, Layer, Queue, Stream } from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
-import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
+import { Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
+import { ActionOutcome, ActionUpdate, requestTier } from "@fleetfrog/protocol/domain/action";
 import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
+import { mayRun } from "@fleetfrog/protocol/domain/user";
 
 import { ActivityFeed } from "../activity/activityFeed.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
@@ -22,6 +24,7 @@ import type {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { Actor, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { Role } from "@fleetfrog/protocol/domain/user";
 
 import type { UnfinishedRun } from "../activity/activityStore.ts";
 import type { StorageError } from "../persistence/storageFailure.ts";
@@ -36,7 +39,10 @@ export class ActionDispatcher extends Context.Service<
       BatchId,
       StorageError | MachineNotFound | RepositoryNotFound | NothingToRun | NoCloneSource
     >;
-    readonly cancel: (target: CancelTarget) => Effect.Effect<void, StorageError>;
+    readonly cancel: (
+      target: CancelTarget,
+      role: Role,
+    ) => Effect.Effect<void, StorageError | Forbidden>;
     readonly receive: (report: {
       readonly machineId: MachineId;
       readonly runId: RunId;
@@ -144,15 +150,14 @@ export class ActionDispatcher extends Context.Service<
 
           return batchId;
         }),
-        cancel: Effect.fn("ActionDispatcher.cancel")(function* (target) {
-          const runs =
-            target._tag === "Batch"
-              ? yield* store.unfinished({ _tag: "Batch", batchId: target.batchId })
-              : (yield* store.unfinished({ _tag: "All" })).filter(
-                  ({ runId }) => runId === target.runId,
-                );
+        cancel: Effect.fn("ActionDispatcher.cancel")(function* (target, role) {
+          const runs = yield* store.unfinished(target);
 
-          yield* Effect.forEach(
+          if (!runs.every(({ request }) => mayRun(role, requestTier(request)))) {
+            return yield* new Forbidden();
+          }
+
+          return yield* Effect.forEach(
             runs,
             ({ runId, machineId }) =>
               sessions.send(machineId, HubCommand.cases.CancelAction.make({ runId })),

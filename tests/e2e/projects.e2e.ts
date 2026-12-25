@@ -29,21 +29,33 @@ testOwner(
       window.letHubAnswer = answered.resolve;
     `);
 
-    const timing = () =>
-      browser.evaluate<{ delay: number; startTime: number }>(`() => {
-        const [animation] = document.querySelector(".page-loader > p").getAnimations();
-        return { delay: animation.effect.getTiming().delay, startTime: animation.startTime };
+    const loaderState = () =>
+      browser.evaluate<{
+        delay: number;
+        startTime: number;
+        centerX: number;
+        centerY: number;
+      }>(`() => {
+        const message = document.querySelector(".page-loader > p");
+        const [animation] = message.getAnimations();
+        const box = message.getBoundingClientRect();
+        return {
+          delay: animation.effect.getTiming().delay,
+          startTime: animation.startTime,
+          centerX: Math.round(box.x + box.width / 2),
+          centerY: Math.round(box.y + box.height / 2),
+        };
       }`);
 
     await browser.goto(`${fleet.url}/projects`);
     const loader = screen.getByText("Loading…", { exact: true });
     await expect(loader).toBeVisible();
-    const first = await timing();
+    const first = await loaderState();
     expect(first.delay).toBeGreaterThan(0);
 
     session.resolve();
     await expect(browser.locator('main [data-loading="page"]')).toBeAttached();
-    expect(await timing()).toEqual(first);
+    expect(await loaderState()).toEqual(first);
 
     await browser.evaluate("() => window.letHubAnswer()");
     await expect(button(screen, "Create project")).toBeVisible();

@@ -15,8 +15,8 @@ import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { FrogMark } from "#/ui/Logo.ts";
 import { pageEscape } from "#/ui/pageEscape.ts";
-import { LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
-import { ShownFiles, ShownItem } from "@fleetfrog/protocol/library/shownItem";
+import { addressUnder, LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
+import { ShownFiles, ShownItem, type ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
 import { kinds } from "../library/libraryTypes.ts";
 import { FileView } from "../library/preview/FileView.ts";
@@ -191,6 +191,12 @@ export const ItemViewer = Html.component({
     const listed = files?.files ?? [];
     const file = listed.find((other) => other.path === path) ?? files?.lead;
     const position = listed.findIndex((other) => other.path === file?.path);
+
+    const addressed = (shown: ShownFile) => ({
+      ...shown,
+      address: addressUnder(files?.address ?? "", shown.path),
+    });
+
     const more = files !== null && files.fileCount > listed.length ? "+" : "";
     const count = listed.length > 1 ? `${position + 1} of ${listed.length}${more}` : null;
 
@@ -302,12 +308,11 @@ export const ItemViewer = Html.component({
           : FileView(h, {
               key: files.address,
               props: {
-                folder: files.address,
                 title: item.title,
                 kind: item.kind,
-                file,
+                file: addressed(file),
                 showsSource,
-                files: listed,
+                files: listed.map(addressed),
                 place: "chat",
                 pageScrolls: !filled,
                 wantsPicture: false,
@@ -319,6 +324,7 @@ export const ItemViewer = Html.component({
                 Retried: () => undefined,
                 Measured: ({ height }) => Message.Measured({ height }),
                 ReadHeadings: () => undefined,
+                Changed: () => undefined,
               },
             }),
     );

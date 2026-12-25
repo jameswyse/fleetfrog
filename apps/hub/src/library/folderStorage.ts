@@ -93,6 +93,25 @@ export const folderStorage = Layer.effect(LibraryStorage)(
       }
     });
 
+    const makeDraft = Effect.gen(function* () {
+      const draft = path.join(incoming, randomUUID());
+
+      yield* Effect.addFinalizer(() =>
+        attempt(() => fs.rm(draft, { force: true })).pipe(Effect.ignore),
+      );
+
+      yield* attemptUnless("EEXIST", () => fs.mkdir(incoming));
+
+      return draft;
+    });
+
+    const copyWhole = Effect.fnUntraced(function* (from: string, to: string) {
+      yield* attempt(() => fs.copyFile(from, to, fs.constants.COPYFILE_FICLONE), {
+        patience: slowDisk,
+      });
+      yield* openFile(to, "r+").pipe(Effect.flatMap(flush), Effect.scoped);
+    });
+
     const openWhole = Effect.fnUntraced(function* (file: StoredContent) {
       const folder = yield* attempt(() => fs.realpath(folderOf(file)));
       const actual = yield* attempt(() => fs.realpath(locate(file)));
@@ -165,14 +184,8 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         expected: ExpectedContent,
         content: Stream.Stream<Uint8Array, E, R>,
       ) {
-        const draft = path.join(incoming, randomUUID());
+        const draft = yield* makeDraft.pipe(unwritable);
         const damaged = new LibraryUploadDamaged({ path: expected.path });
-
-        yield* Effect.addFinalizer(() =>
-          attempt(() => fs.rm(draft, { force: true })).pipe(Effect.ignore),
-        );
-
-        yield* attemptUnless("EEXIST", () => fs.mkdir(incoming)).pipe(unwritable);
 
         const sha256 = yield* Effect.scoped(
           Effect.gen(function* () {
@@ -215,6 +228,26 @@ export const folderStorage = Layer.effect(LibraryStorage)(
           place: (version) => place(draft, { ...version, path: expected.path }).pipe(unwritable),
         };
       }),
+
+      copy: Effect.fn("LibraryStorage.copy")(
+        function* (file, version) {
+          if ((yield* Effect.scoped(openWhole(file))) === null) {
+            return false;
+          }
+
+          const draft = yield* makeDraft;
+
+          yield* attempt(() => fs.link(locate(file), draft)).pipe(
+            Effect.catchTag("FileCallFailed", () => copyWhole(locate(file), draft)),
+          );
+          yield* place(draft, { ...version, path: file.path });
+
+          return true;
+        },
+        Effect.catchTag(["FileMissing", "FileCallStalled"], () => Effect.succeed(false)),
+        unwritable,
+        Effect.scoped,
+      ),
 
       read: Effect.fn("LibraryStorage.read")(function* (file, { start, length }) {
         const handle = yield* openWhole(file).pipe(

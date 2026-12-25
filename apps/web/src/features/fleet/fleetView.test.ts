@@ -12,7 +12,7 @@ import {
 } from "../actions/testActionTargets.ts";
 import { groupChoices, ungrouped } from "../overview/overviewSections.ts";
 import { countPassing, describeFleet, fleetSections } from "./fleetView.ts";
-import { cloud, fleet, homelab, machine, offline } from "./testFleet.ts";
+import { at, cloud, fleet, homelab, machine, offline } from "./testFleet.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { FleetView } from "@fleetfrog/protocol/domain/preferences";
@@ -42,7 +42,7 @@ function shown(
   const { selection, search, filters, ...view } = { ...everything, ...options };
   const value: Fleet = { ...fleet, groups: [cloud, homelab], machines };
 
-  return fleetSections(value, describeFleet(value), {
+  return fleetSections(value, describeFleet({ fleet: value, receivedAt: at }), {
     selection,
     search,
     filters,
@@ -77,7 +77,10 @@ test("a filter counts only the machines in the chosen group that match the searc
   const value: Fleet = { ...fleet, groups: [homelab], machines: [laptop, nas, spare] };
 
   const counts = (selection: typeof homelab.id | null, search: string) => {
-    const count = countPassing(value, describeFleet(value), { selection, search });
+    const count = countPassing(value, describeFleet({ fleet: value, receivedAt: at }), {
+      selection,
+      search,
+    });
 
     return [count("online"), count("offline")];
   };
@@ -162,7 +165,7 @@ test("the choice for machines without a group appears only when there are some",
   const labels = (machines: ReadonlyArray<Machine>) => {
     const value = { ...fleet, groups: [homelab], machines };
 
-    return groupChoices(value.groups, describeFleet(value), {
+    return groupChoices(value.groups, describeFleet({ fleet: value, receivedAt: at }), {
       hideEmptyGroups: false,
       others: "Other machines",
     }).map(({ label, count }) => [label, count]);
@@ -184,18 +187,21 @@ test("a repository with commits on GitHub that haven't been fetched counts as on
   assert(checkout.github);
 
   const [described] = describeFleet({
-    ...fleet,
-    repositories: [
-      {
-        ...repository,
-        checkouts: [
-          {
-            machineId: machine.id,
-            checkout: { ...checkout, github: { ...checkout.github, remoteSha: "newer-sha" } },
-          },
-        ],
-      },
-    ],
+    receivedAt: at,
+    fleet: {
+      ...fleet,
+      repositories: [
+        {
+          ...repository,
+          checkouts: [
+            {
+              machineId: machine.id,
+              checkout: { ...checkout, github: { ...checkout.github, remoteSha: "newer-sha" } },
+            },
+          ],
+        },
+      ],
+    },
   });
 
   assert.equal(described?.repositories.toPull, 1);
@@ -205,25 +211,28 @@ test("commits waiting in a worktree count as something to push", () => {
   const upstream = { name: "origin/feature", ahead: 2, behind: 0, gone: false };
 
   const [described] = describeFleet({
-    ...fleet,
-    repositories: [
-      {
-        ...repository,
-        checkouts: [
-          { machineId: machine.id, checkout: checkoutWith(mainGit) },
-          {
-            machineId: machine.id,
-            checkout: {
-              ...featureCheckout,
-              status: {
-                _tag: "Read",
-                git: { ...mainGit, head: { _tag: "Branch", name: "feature", upstream } },
+    receivedAt: at,
+    fleet: {
+      ...fleet,
+      repositories: [
+        {
+          ...repository,
+          checkouts: [
+            { machineId: machine.id, checkout: checkoutWith(mainGit) },
+            {
+              machineId: machine.id,
+              checkout: {
+                ...featureCheckout,
+                status: {
+                  _tag: "Read",
+                  git: { ...mainGit, head: { _tag: "Branch", name: "feature", upstream } },
+                },
               },
             },
-          },
-        ],
-      },
-    ],
+          ],
+        },
+      ],
+    },
   });
 
   assert.equal(described?.repositories.toPush, 1);

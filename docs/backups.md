@@ -12,11 +12,17 @@ Wait for "Backup finished". If the command fails, delete the file, because it's 
 
 Keep the file on another machine, with copies of `compose.yaml` and `.env`. It holds everyone's data and the key to every machine's connection, so keep it private.
 
-### Back up to a bucket every day
+### Back up to a bucket automatically
 
-An admin can choose a bucket on any S3-compatible storage in **Settings › Backups**. The hub saves the same file there straight away, then every day.
+An admin can choose a bucket on any S3-compatible storage in **Settings › Backups**. The hub saves the same file there straight away, then on the schedule you choose.
 
-Use an access key that can read, write, list and delete objects in that bucket, and nothing in any other. On AWS, it also needs `s3:ListBucketMultipartUploads` and `s3:AbortMultipartUpload`. If several installations share a bucket, give each its own folder. If the bucket keeps old versions of files, as Backblaze B2 does by default, set it to delete them, or old backups go on taking up space. Keep copies of `compose.yaml` and `.env` too, because the backup doesn't include them.
+After each backup, the hub deletes the older ones it made, except those that a number under **Backups to keep** covers. **Latest** counts the newest backups, whenever they were made. **Daily**, **Weekly**, **Monthly** and **Yearly** keep the last backup from each of that many days, weeks, months or years. One backup can count towards several.
+
+Use an access key that can read, write, list and delete objects in that bucket, and nothing in any other. On AWS, it also needs `s3:ListBucketMultipartUploads` and `s3:AbortMultipartUpload`. If several installations share a bucket, give each its own folder. If the bucket keeps old versions of files, as Backblaze B2 does by default, set it to delete them, or old backups go on taking up space.
+
+On AWS, a lifecycle rule that moves files to Glacier Instant Retrieval after 35 days makes monthly and yearly backups cheaper. Don't use Glacier Flexible Retrieval or Deep Archive, because you'd have to wait hours before you could restore.
+
+Keep copies of `compose.yaml` and `.env` too, because the backup doesn't include them.
 
 ## Restore
 
@@ -52,7 +58,7 @@ Download the newest file from the installation's folder in the bucket and use it
 aws s3 cp --endpoint-url https://s3.example.com s3://<bucket>/<file> - | docker compose run --rm -T hub fleetfrog-hub restore
 ```
 
-The new installation also backs up to that folder, with a different ID in its file names. It never deletes the original's backups, so delete those yourself when you no longer need them.
+The new installation also backs up to that folder. It never deletes the backups that were there before the restore, so delete those yourself when you no longer need them.
 
 ### Restore over an existing installation
 
@@ -63,7 +69,7 @@ docker compose stop hub
 docker compose run --rm -T hub fleetfrog-hub restore --replace < fleetfrog.tar
 ```
 
-Check the list it prints, as in step 3 of [Restore](#restore). If it backs up to a bucket, it keeps deleting the oldest backups there, so copy any you still need first. Then start the hub:
+Check the list it prints, as in step 3 of [Restore](#restore). Then start the hub:
 
 ```sh
 docker compose up -d --wait

@@ -23,6 +23,7 @@ import { JsonColumn } from "../persistence/database.ts";
 
 import type { SqlError } from "effect/sql";
 
+import type { CancelTarget } from "@fleetfrog/protocol/dashboard/rpcs";
 import type {
   ActionBatch,
   ActionRun,
@@ -82,7 +83,11 @@ const EventRow = Schema.Struct({
   detail_json: Schema.NullOr(JsonColumn(OwnerDetail)),
 });
 
-const RunTargetRow = Schema.Struct({ id: RunId, machine_id: MachineId });
+const RunTargetRow = Schema.Struct({
+  id: RunId,
+  machine_id: MachineId,
+  request_json: JsonColumn(ActionRequest),
+});
 
 const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(RunRow));
 const decodeRunsWithOutput = Schema.decodeUnknownEffect(Schema.Array(RunWithOutputRow));
@@ -189,8 +194,11 @@ export class ActivityStore extends Context.Service<
       },
     ) => Effect.Effect<boolean, StorageError>;
     readonly unfinished: (
-      within: { readonly _tag: "All" } | { readonly _tag: "Batch"; readonly batchId: BatchId },
-    ) => Effect.Effect<ReadonlyArray<UnfinishedRun>, StorageError>;
+      within: { readonly _tag: "All" } | CancelTarget,
+    ) => Effect.Effect<
+      ReadonlyArray<UnfinishedRun & { readonly request: ActionRequest }>,
+      StorageError
+    >;
     readonly activeBatches: Effect.Effect<ReadonlyArray<ActionBatch>, StorageError>;
     readonly activeRuns: Effect.Effect<ReadonlyArray<ActionRun>, StorageError>;
     readonly latestRuns: Effect.Effect<ReadonlyArray<ActionRun>, StorageError>;
@@ -332,13 +340,18 @@ export class ActivityStore extends Context.Service<
           return updated.length > 0;
         }, sql.withTransaction),
         unfinished: Effect.fn("ActivityStore.unfinished")((within) =>
-          sql`select id, machine_id from action_runs where ${sql.and([
+          sql`select id, machine_id, request_json from action_runs where ${sql.and([
             sql.in("status", activeStatuses),
             ...(within._tag === "Batch" ? [sql`batch_id = ${within.batchId}`] : []),
+            ...(within._tag === "Run" ? [sql`id = ${within.runId}`] : []),
           ])}`.pipe(
             Effect.flatMap(decodeTargets),
             Effect.map((rows) =>
-              rows.map(({ id, machine_id }) => ({ runId: id, machineId: machine_id })),
+              rows.map(({ id, machine_id, request_json }) => ({
+                runId: id,
+                machineId: machine_id,
+                request: request_json,
+              })),
             ),
           ),
         ),

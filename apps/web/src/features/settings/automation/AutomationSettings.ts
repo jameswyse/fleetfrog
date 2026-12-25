@@ -29,6 +29,7 @@ class SaveAutomation extends Command.Service<SaveAutomation>()("web/SaveAutomati
   args: { patch: AutomationPatch },
   success: Schema.Void,
   error: HubRequestError,
+  mode: "queue",
   optimistic: ({ patch }) => [
     patchFleet((fleet) => ({ ...fleet, automation: { ...fleet.automation, ...patch } })),
   ],

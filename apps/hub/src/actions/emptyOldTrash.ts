@@ -66,9 +66,11 @@ const stopEmptying = Effect.gen(function* () {
     ({ kind, requestedBy }) => kind === "Purge" && Equal.equals(requestedBy, fleetFrog),
   );
 
-  yield* Effect.forEach(started, ({ id }) => dispatcher.cancel({ _tag: "Batch", batchId: id }), {
-    discard: true,
-  });
+  yield* Effect.forEach(
+    started,
+    ({ id }) => dispatcher.cancel({ _tag: "Batch", batchId: id }, "admin"),
+    { discard: true },
+  ).pipe(Effect.catchTag("Forbidden", Effect.die));
 });
 
 const emptyTrashAfter = (days: TrashDays | null) =>

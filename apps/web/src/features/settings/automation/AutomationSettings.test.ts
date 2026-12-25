@@ -58,7 +58,7 @@ test(
   "emptying the trash asks first, says what is already old enough, and is saved only once confirmed",
   testEffect(() =>
     Effect.gen(function* () {
-      const { hub, state, sent } = yield* controlledHub;
+      const { hub, state, sent, write } = yield* controlledHub;
 
       const trashed = (days: number, id: string): TrashedCheckout => ({
         id: TrashId.make(`aaaaaaaa-0000-4000-8000-0000000000${id}`),
@@ -110,14 +110,48 @@ test(
 
       yield* play.change(choice, "30");
       yield* play.click(button("Delete after 30 days"));
-      assert.deepEqual((yield* Queue.take(sent)).payload, { patch: { emptyTrashDays: 30 } });
+      const first = yield* Queue.take(sent);
+      assert.deepEqual(first.payload, { patch: { emptyTrashDays: 30 } });
       assert.equal(play.root.get(choice).props?.value, "30");
+      yield* write({ _tag: "Exit", clientId: 0, requestId: first.id, exit: Exit.void });
+      yield* TestHost.settle;
 
       yield* play.change(choice, "90");
       yield* play.expect(HtmlLocator.role("dialog")).toHaveText(/after 90 days/u);
       yield* play.click(button("Cancel"));
       yield* play.change(choice, "");
       assert.deepEqual((yield* Queue.take(sent)).payload, { patch: { emptyTrashDays: null } });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "sends one choice at a time, so an earlier one can't hide that the last wasn't saved",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, sent, write } = yield* controlledHub;
+
+      const play = yield* HtmlPlay.make(AutomationSettings, {
+        route: AppRoute.AutomationSettings(),
+      }).pipe(Effect.provide(yield* Layer.build(hub)));
+
+      const reply = Effect.fnUntraced(function* (
+        chosen: boolean,
+        exit: Exit.Exit<void, StorageUnavailable>,
+      ) {
+        const request = yield* Queue.take(sent);
+        assert.deepEqual(request.payload, { patch: { updateAgents: chosen } });
+        yield* write({ _tag: "Exit", clientId: 0, requestId: request.id, exit });
+        yield* TestHost.settle;
+      });
+
+      yield* play.click(updateAgents);
+      yield* play.click(updateAgents);
+      assert.equal(yield* Queue.size(sent), 1);
+      yield* reply(true, Exit.void);
+      assert.equal(play.root.query(Locator.text("Saved")), undefined);
+      yield* reply(false, Exit.fail(new StorageUnavailable()));
+      assert.equal(play.root.query(Locator.text("Saved")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

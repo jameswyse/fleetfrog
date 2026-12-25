@@ -16,6 +16,7 @@ import { costRank } from "../usage/recentCosts.ts";
 import { describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
 import { valuesOf, type ChartedMetric } from "./readingSeries.ts";
 import { shortHardwareName, shortProcessorName } from "./systemFormat.ts";
+import { endingKey, type EndingKey } from "./tailscaleKey.ts";
 
 import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { NetworkSpeed } from "@fleetfrog/protocol/domain/machine";
@@ -46,7 +47,13 @@ export interface FleetMachine extends CurrentReadings {
   readonly online: boolean;
   readonly repositories: RepositoryTotals;
   readonly agentUpdate: AgentUpdateNote | null;
+  readonly endingKey: EndingKey | null;
   readonly needsAttention: boolean;
+}
+
+interface FleetSnapshot {
+  readonly fleet: Fleet;
+  readonly receivedAt: DateTime.Utc;
 }
 
 export type FleetSection = OverviewSection<FleetMachine>;
@@ -94,10 +101,15 @@ export function currentReadings(machine: Machine): CurrentReadings {
   };
 }
 
-function describe(fleet: Fleet, machine: Machine, cells: ReadonlyArray<CellSummary>): FleetMachine {
+function describe(
+  { fleet, receivedAt }: FleetSnapshot,
+  machine: Machine,
+  cells: ReadonlyArray<CellSummary>,
+): FleetMachine {
   const { info } = machine;
   const readings = currentReadings(machine);
   const repositories = repositoryTotals(cells.map((cell) => [cell]));
+  const key = endingKey(machine, receivedAt);
   const agentUpdate = describeAgentUpdate(machine, fleet);
 
   return {
@@ -109,21 +121,25 @@ function describe(fleet: Fleet, machine: Machine, cells: ReadonlyArray<CellSumma
     ...readings,
     repositories,
     agentUpdate,
+    endingKey: key,
     needsAttention:
+      key !== null ||
       readings.nearlyFullDisks.length > 0 ||
       repositories.problems > 0 ||
       agentUpdate?.tone === "danger",
   };
 }
 
-export function describeFleet(fleet: Fleet) {
-  const cells = cellsByMachine(fleet);
+export function describeFleet(snapshot: FleetSnapshot) {
+  const cells = cellsByMachine(snapshot.fleet);
 
-  return fleet.machines.map((machine) => describe(fleet, machine, cells.get(machine.id) ?? []));
+  return snapshot.fleet.machines.map((machine) =>
+    describe(snapshot, machine, cells.get(machine.id) ?? []),
+  );
 }
 
-export const describeMachine = (fleet: Fleet, machine: Machine) =>
-  describe(fleet, machine, cellsByMachine(fleet).get(machine.id) ?? []);
+export const describeMachine = (snapshot: FleetSnapshot, machine: Machine) =>
+  describe(snapshot, machine, cellsByMachine(snapshot.fleet).get(machine.id) ?? []);
 
 function passesFilter({ online, needsAttention }: FleetMachine, filter: MachineFilter) {
   switch (filter) {

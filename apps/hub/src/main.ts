@@ -16,13 +16,18 @@ import { HubServices } from "./hubServices.ts";
 import { HubTracing } from "./hubTracing.ts";
 import { rpcStorage } from "./persistence/storageFailure.ts";
 import { keepReadingSandboxes } from "./sandboxes/keepReadingSandboxes.ts";
+import { keepReadingTailscale } from "./tailscale/keepReadingTailscale.ts";
 
 const BackUpToBucket = Layer.effectDiscard(
   BucketBackups.use(({ keepBackingUp }) => Effect.forkScoped(keepBackingUp)),
 );
 
 const ReadConnections = Layer.effectDiscard(
-  Effect.all([Effect.forkScoped(keepReadingGithub), Effect.forkScoped(keepReadingSandboxes)]),
+  Effect.all([
+    Effect.forkScoped(keepReadingGithub),
+    Effect.forkScoped(keepReadingSandboxes),
+    Effect.forkScoped(keepReadingTailscale),
+  ]),
 );
 
 const DoChores = Layer.effectDiscard(
