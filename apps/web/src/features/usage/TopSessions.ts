@@ -77,7 +77,7 @@ export function TopSessions<M>(
         .children(
           heading
             .attr("id", "top-sessions")
-            .class("text-base font-semibold max-[22rem]:text-sm")
+            .class("text-base font-semibold @max-[22rem]/page:text-sm")
             .children(headings[measure]),
           h.p
             .class("text-[0.8125rem] text-ink-muted")
@@ -95,7 +95,7 @@ export function TopSessions<M>(
                 AppRoute.Session.href({ params: { session }, search: openedFrom(within) }),
               )
               .class(
-                "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-3 py-2.5 hover:bg-surface-raised focus-visible:-outline-offset-2 sm:gap-x-3 sm:px-4 " +
+                "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-3 py-2.5 max-xs:grid-cols-1 hover:bg-surface-raised focus-visible:-outline-offset-2 sm:gap-x-3 sm:px-4 " +
                   (within === null ? "sm:grid-cols-[auto_minmax(0,1fr)_auto]" : ""),
               )
               .children(
@@ -110,7 +110,7 @@ export function TopSessions<M>(
                     h.span
                       .attr("dir", "auto")
                       .class(
-                        "line-clamp-2 font-semibold wrap-anywhere group-hover:text-accent-text sm:line-clamp-1",
+                        "line-clamp-2 font-semibold wrap-anywhere max-xs:line-clamp-4 group-hover:text-accent-text sm:line-clamp-1",
                       )
                       .children(sessionTitle(item)),
                     h.span
@@ -121,7 +121,7 @@ export function TopSessions<M>(
                       ),
                   ),
                 h.span
-                  .class("grid gap-y-0.5 text-end tabular-nums")
+                  .class("grid gap-y-0.5 text-end tabular-nums max-xs:text-start")
                   .children(
                     h.span
                       .class("font-semibold")

@@ -83,7 +83,7 @@ export const MainNavigation = Html.component({
           onOpenChange: (next) => Message.ChangedMenu({ open: next }),
           align: "start",
           triggerClass:
-            "flex min-h-11 max-w-full items-center gap-1.5 rounded-md px-2 text-base font-semibold hover:bg-surface-raised",
+            "flex min-h-11 max-w-full items-center gap-1.5 rounded-md px-2 text-base font-semibold max-xs:gap-0.5 max-xs:px-0 hover:bg-surface-raised",
           trigger: [
             h.span.class("truncate").children(shown ?? "Menu"),
             Icon(h, ChevronDown, "text-ink-muted"),

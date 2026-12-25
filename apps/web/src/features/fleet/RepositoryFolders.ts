@@ -157,7 +157,8 @@ function row(
         ),
       h.span
         .class(
-          "whitespace-nowrap " + (note.problem && !creating ? "text-changes" : "text-ink-muted"),
+          "whitespace-nowrap max-xs:whitespace-normal " +
+            (note.problem && !creating ? "text-changes" : "text-ink-muted"),
         )
         .children(creating ? (creation._tag === "Creating" ? "Creating…" : "Created") : note.text),
       status === "Missing" &&

@@ -213,7 +213,7 @@ export const BucketForm = Html.component({
           .children(
             "Any S3-compatible storage works. Backups contain sensitive data, so it's up to you to keep the bucket secure.",
           ),
-        h.div.class("grid gap-4 sm:grid-cols-2").children(
+        h.div.class("grid grid-cols-1 gap-4 sm:grid-cols-2").children(
           TextField(h, {
             ...text("endpoint"),
             label: "Endpoint",
@@ -272,7 +272,7 @@ export const BucketForm = Html.component({
             SettingsSection(h, {
               title: "Schedule",
               children: [
-                h.div.class("grid gap-4 px-5 py-4 sm:grid-cols-2").children(
+                h.div.class("grid grid-cols-1 gap-4 px-5 py-4 max-xs:px-3 sm:grid-cols-2").children(
                   h.div.class("space-y-1.5").children(
                     h.label
                       .attr("for", "backup-hour")
@@ -297,7 +297,7 @@ export const BucketForm = Html.component({
                     }),
                     h.p
                       .attr("id", "backup-hour-zone")
-                      .class("text-sm text-ink-muted")
+                      .class("text-sm text-ink-muted max-xs:wrap-break-word")
                       .children(`${scheduleZone(saved).replaceAll("_", " ")} time`),
                   ),
                   TextField(h, {

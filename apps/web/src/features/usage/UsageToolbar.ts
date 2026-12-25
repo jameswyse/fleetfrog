@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { CalendarRange, Check, ChevronDown, ListFilter, Settings2, X } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
-import { Menu, menuItemClass, withinScreen } from "#/ui/Menu.ts";
+import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
 import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
@@ -68,7 +68,6 @@ function filterMenu<M>(
     onOpenChange,
     triggerRef,
     triggerClass: toolClass(active > 0),
-    minWidthClass: withinScreen,
     trigger: [Icon(h, ListFilter), h.span.class("max-md:hidden").children("Filter")],
     content: [
       h.div.class("grid gap-2 p-2").children(
@@ -135,7 +134,6 @@ function rangeMenu<M>(
     open,
     onOpenChange,
     align: "start",
-    minWidthClass: withinScreen,
     triggerClass:
       toolClass(false) +
       " min-w-[min(9.25rem,100%)] max-w-full text-start tabular-nums pointer-coarse:text-base md:min-w-64",
@@ -239,7 +237,6 @@ export function UsageToolbar<M>(
           open: view.open,
           onOpenChange: view.onOpenChange,
           triggerClass: toolClass(false),
-          minWidthClass: withinScreen,
           trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
           content: [
             h.fieldset.children(

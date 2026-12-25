@@ -230,7 +230,7 @@ export function ReadingChart<M>(
         ),
       h.div
         .attr("aria-hidden", "true")
-        .class("col-start-2 flex justify-between")
+        .class("col-start-2 flex justify-between max-xs:[&>:nth-child(2)]:hidden")
         .children([start, middle, "Now"].map((text) => h.span.key(text).children(text))),
     );
 }

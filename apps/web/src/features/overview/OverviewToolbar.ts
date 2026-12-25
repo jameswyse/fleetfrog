@@ -36,7 +36,7 @@ function manageGroupsButton<M>(
     )
     .children(
       Icon(h, hasGroups ? FolderCog : FolderPlus),
-      !hasGroups && h.span.class("max-md:min-[24rem]:sr-only").children("New group"),
+      !hasGroups && h.span.class("max-md:@min-[24rem]/page:sr-only").children("New group"),
     );
 }
 
@@ -164,7 +164,7 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
           .key("groups")
           .class(
             "relative flex-1",
-            choices.length > 0 ? ownRow : "max-md:flex-none max-[24rem]:basis-full",
+            choices.length > 0 ? ownRow : "max-md:flex-none @max-[24rem]/page:basis-full",
           )
           .onMount(watchOverflow().pipe(Mount.map(onFold)))
           .children(

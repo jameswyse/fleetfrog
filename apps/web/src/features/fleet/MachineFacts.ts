@@ -49,10 +49,10 @@ function FactTable<M>(h: Html.H<M>, title: string, facts: ReadonlyArray<Fact<M>>
               value &&
               h.div
                 .key(term)
-                .class("flex min-h-11 items-center justify-between gap-5 px-4 py-2")
+                .class("flex min-h-11 items-center justify-between gap-5 px-4 py-2 max-xs:block")
                 .children(
                   h.dt.class("shrink-0 text-ink-muted").children(term),
-                  h.dd.class("min-w-0 text-end").children(value),
+                  h.dd.class("min-w-0 text-end max-xs:text-start").children(value),
                 ),
           ),
         ),

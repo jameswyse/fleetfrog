@@ -188,7 +188,7 @@ export const HubStatus = Html.component({
           open,
           onOpenChange: (next) => Message.ChangedMenu({ open: next }),
           triggerClass:
-            "flex h-10 min-w-10 max-w-full items-center justify-center gap-2 rounded-md px-2 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink",
+            "flex h-10 min-w-10 max-w-full items-center justify-center gap-2 rounded-md px-2 text-sm text-ink-muted max-xs:min-w-0 max-xs:px-1 hover:bg-surface-raised hover:text-ink",
           trigger: [
             h.span
               .key(status)
@@ -236,14 +236,14 @@ export const HubStatus = Html.component({
         explanation.length > 0 &&
           h.div
             .class(
-              "pointer-events-none absolute -end-12 z-[5] mt-2.5 w-52 sm:w-64 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink shadow-xl transition-[opacity,visibility] duration-150 " +
+              "pointer-events-none absolute -end-12 z-[5] mt-2.5 w-52 max-xs:-end-7 max-xs:w-[90cqw] sm:w-64 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink shadow-xl transition-[opacity,visibility] duration-150 " +
                 (announcing && !open ? "visible opacity-100" : "invisible opacity-0"),
             )
             .children(
               h.span
                 .attr("aria-hidden", "true")
                 .class(
-                  "absolute -top-[5px] end-[62px] size-2 rotate-45 border-s border-t border-line bg-surface",
+                  "absolute -top-[5px] end-[3.875rem] max-xs:end-10 size-2 rotate-45 border-s border-t border-line bg-surface",
                 ),
               ...explanation,
             ),

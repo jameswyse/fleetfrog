@@ -25,7 +25,11 @@ export function makeTabs<V extends string>(schema: Schema.Codec<V, string>) {
       onEmit: { Selected: ({ value }) => options.onChoose(value) },
       view: (p) => {
         const list = p
-          .list(h.div.attr("aria-label", options.label).class("flex gap-x-4 max-[22rem]:gap-x-3"))
+          .list(
+            h.div
+              .attr("aria-label", options.label)
+              .class("flex gap-x-4 max-xs:flex-wrap @max-[22rem]/page:gap-x-3"),
+          )
           .children(
             options.tabs.map(({ value, label }) =>
               p

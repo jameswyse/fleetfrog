@@ -895,7 +895,9 @@ export const SessionReader = Html.component({
             )
             .children(
               h.div
-                .class("grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5")
+                .class(
+                  "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 max-xs:grid-cols-1",
+                )
                 .children(
                   h.div
                     .class("space-y-1.5")
@@ -927,7 +929,7 @@ export const SessionReader = Html.component({
                       },
                     }),
                   ),
-                  h.div.class("space-y-1.5 max-sm:col-span-2").children(
+                  h.div.class("space-y-1.5 max-sm:col-span-2 max-xs:col-span-1").children(
                     h.div
                       .class(
                         "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted tabular-nums",

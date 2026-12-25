@@ -40,9 +40,11 @@ export function rowDetails<M, R = never>(
   const { id, at, details } = options;
 
   return h.div
-    .class("mt-0.5 flex items-end gap-3 text-[13px] text-ink-muted")
+    .class("mt-0.5 flex items-end gap-x-3 text-[13px] text-ink-muted max-xs:flex-wrap")
     .children(
-      h.div.class("flex min-w-0 flex-1 flex-wrap items-center gap-x-3").children(details),
+      h.div
+        .class("flex min-w-0 flex-1 flex-wrap items-center gap-x-3 max-xs:basis-full")
+        .children(details),
       at &&
         h.span
           .class("shrink-0 tabular-nums")

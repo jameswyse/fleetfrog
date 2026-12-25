@@ -175,7 +175,11 @@ export function libraryRow<M>(
     compact,
     grid: "wideName",
     identity: h.span
-      .class(overviewCell + nameWidth + "col-span-6 flex items-center gap-3.5")
+      .class(
+        overviewCell +
+          nameWidth +
+          "col-span-6 flex items-center gap-3.5 max-xs:flex-col max-xs:items-start max-xs:gap-1.5",
+      )
       .children(
         rowPicture(h, item, { available, compact }),
         h.span
@@ -214,8 +218,8 @@ export function libraryRow<M>(
               .class(
                 "contents @max-machines:col-span-6 @max-machines:flex @max-machines:flex-wrap @max-machines:gap-x-3 @max-machines:gap-y-0.5 @max-machines:text-[0.8125rem] " +
                   (compact
-                    ? "@max-machines:-mt-1 @max-machines:ps-15"
-                    : "@max-machines:-mt-2 @max-machines:ps-22.5"),
+                    ? "@max-machines:-mt-1 @max-machines:ps-15 max-xs:ps-0"
+                    : "@max-machines:-mt-2 @max-machines:ps-22.5 max-xs:ps-0"),
               )
               .children(shown.map((column) => cells[column]())),
           ],

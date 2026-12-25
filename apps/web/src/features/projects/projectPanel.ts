@@ -100,48 +100,52 @@ function projectHeader(
   return h.div
     .class("-mx-4 border-b border-line bg-surface px-4 pt-4 sm:-mx-8 sm:px-8 sm:pt-5")
     .children(
-      h.div.class("flex min-h-14 items-center gap-x-3 pb-2.5 sm:gap-x-4").children(
-        h.button
-          .class(
-            "grid size-11 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text hover:ring-1 hover:ring-accent",
-          )
-          .attrs({
-            type: "button",
-            title: "Edit project details",
-            "aria-label": "Edit project details",
-          })
-          .disabled(blocked)
-          .on("click", edit)
-          .children(
-            PickedIcon(h, {
-              key: projectId,
-              icon: appearance?.icon ?? null,
-              fallback: "project",
-              className: "size-6.5",
-            }),
-          ),
-        h.div.class("min-w-0 flex-1").children(
-          group &&
-            h.div
-              .attr("data-color", group.color ?? "none")
-              .class("flex items-center gap-1.5 text-xs font-medium text-ink-muted")
-              .children(groupIcon(h, group, "size-3.5"), group.name),
-          h.h2
+      h.div
+        .class(
+          "flex min-h-14 items-center gap-x-3 pb-2.5 max-xs:flex-wrap max-xs:gap-y-2 sm:gap-x-4",
+        )
+        .children(
+          h.button
             .class(
-              headingFocus +
-                " line-clamp-2 min-w-0 text-xl leading-tight font-semibold tracking-tight sm:text-2xl",
+              "grid size-11 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text hover:ring-1 hover:ring-accent",
             )
-            .attrs({ tabindex: "-1" })
-            .ref(projectHeading)
-            .children(name),
+            .attrs({
+              type: "button",
+              title: "Edit project details",
+              "aria-label": "Edit project details",
+            })
+            .disabled(blocked)
+            .on("click", edit)
+            .children(
+              PickedIcon(h, {
+                key: projectId,
+                icon: appearance?.icon ?? null,
+                fallback: "project",
+                className: "size-6.5",
+              }),
+            ),
+          h.div.class("min-w-0 flex-1 max-xs:basis-full").children(
+            group &&
+              h.div
+                .attr("data-color", group.color ?? "none")
+                .class("flex items-center gap-1.5 text-xs font-medium text-ink-muted")
+                .children(groupIcon(h, group, "size-3.5"), group.name),
+            h.h2
+              .class(
+                headingFocus +
+                  " line-clamp-2 min-w-0 text-xl leading-tight font-semibold tracking-tight sm:text-2xl",
+              )
+              .attrs({ tabindex: "-1" })
+              .ref(projectHeading)
+              .children(name),
+          ),
+          h.button
+            .class(action + " shrink-0 border border-line bg-surface text-ink")
+            .attrs({ type: "button" })
+            .disabled(blocked)
+            .on("click", edit)
+            .children(glyph(h, "edit"), h.span.class("max-sm:sr-only").children("Edit project")),
         ),
-        h.button
-          .class(action + " shrink-0 border border-line bg-surface text-ink")
-          .attrs({ type: "button" })
-          .disabled(blocked)
-          .on("click", edit)
-          .children(glyph(h, "edit"), h.span.class("max-sm:sr-only").children("Edit project")),
-      ),
       ProjectTabBar(h, {
         key: "tabs",
         props: {

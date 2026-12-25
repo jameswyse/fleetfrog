@@ -60,7 +60,7 @@ function repositoriesCell<M>(
 ) {
   const className =
     overviewCell +
-    "col-span-2 @max-machines:grid @max-machines:justify-items-end " +
+    "col-span-2 @max-machines:grid @max-machines:justify-items-end max-xs:justify-items-start " +
     (compact ? "@machines:flex @machines:flex-wrap @machines:items-center @machines:gap-x-3" : "");
 
   const { length } = project.links;

@@ -33,6 +33,7 @@ const listed = new Intl.ListFormat(undefined, { type: "conjunction" });
 const sessionRow = "relative min-h-9 border-b border-line py-1.5 last:border-b-0 ";
 const nameCell = "min-w-0 text-start font-normal @max-timeline:col-span-full";
 const numberCell = "text-end whitespace-nowrap tabular-nums ";
+const durationCell = numberCell + "max-xs:text-start max-xs:whitespace-normal";
 const whereLine = "block truncate text-xs text-ink-muted";
 
 function describeGroup(group: SessionGroup) {
@@ -99,14 +100,17 @@ function laneCell<M>(
   const origin = group.kind === "dated" ? group.start : 0;
   const length = group.kind === "dated" ? lengthOf(group) : null;
 
-  return h.td.attr("role", "cell").children(
-    h.span.class("sr-only").children(describeTimes(periods)),
-    lane(
-      h,
-      periods.map(({ start, end }) => ({ start: start - origin, end: end - origin })),
-      { length, color },
-    ),
-  );
+  return h.td
+    .attr("role", "cell")
+    .class("max-xs:col-span-full")
+    .children(
+      h.span.class("sr-only").children(describeTimes(periods)),
+      lane(
+        h,
+        periods.map(({ start, end }) => ({ start: start - origin, end: end - origin })),
+        { length, color },
+      ),
+    );
 }
 
 const unknown = <M>(h: Html.H<M>) => h.span.class("text-ink-muted").children("Unknown");
@@ -130,7 +134,7 @@ function ownRow<M>(h: Html.H<M>, group: DatedGroup, where: string) {
       laneCell(h, group, working, "fill-ink-muted stroke-ink-muted"),
       h.td
         .attr("role", "cell")
-        .class(numberCell)
+        .class(durationCell)
         .children(
           worked === null
             ? unknown(h)
@@ -195,7 +199,7 @@ function startedRow<M>(
       laneCell(h, group, periods, "fill-chart-2 stroke-chart-2"),
       h.td
         .attr("role", "cell")
-        .class(numberCell)
+        .class(durationCell)
         .children(
           time === null
             ? unknown(h)

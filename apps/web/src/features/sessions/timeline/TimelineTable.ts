@@ -86,7 +86,7 @@ export function timelineTable<M>({
         { preventDefault: true },
       )
       .class(
-        "flex min-h-8 min-w-0 flex-1 scroll-mt-32 scroll-mb-[calc(var(--covered)+3rem)] items-center gap-1.5 text-start focus-visible:outline-0 after:pointer-events-none after:absolute after:inset-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink @timeline:scroll-mb-[calc(var(--covered)+1rem)]",
+        "flex min-h-8 min-w-0 flex-1 scroll-mt-32 scroll-mb-[calc(var(--covered)+3rem)] items-center gap-1.5 text-start max-xs:flex-wrap max-xs:gap-y-0 focus-visible:outline-0 after:pointer-events-none after:absolute after:inset-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink @timeline:scroll-mb-[calc(var(--covered)+1rem)]",
       );
 
     return h.tr
@@ -123,13 +123,15 @@ export function timelineTable<M>({
                   .children(
                     Icon(h, ChevronRight, "size-4 " + (open ? "rotate-90" : "rtl:-scale-x-100")),
                   )
-              : runs.length > 1 && h.span.class("w-6 shrink-0"),
+              : runs.length > 1 && h.span.class("w-6 shrink-0 max-xs:hidden"),
             h.span
               .attr("aria-hidden", "true")
               .class("size-2.5 shrink-0 rounded-xs " + rowColors[item.kind].swatch),
             (current ? button.onMount(revealSelected()) : button).children(
               level > 1 && h.span.class("sr-only").children(`Level ${level}: `),
-              h.span.class("max-w-[60%] shrink-0 truncate font-medium").children(rowName(row)),
+              h.span
+                .class("max-w-[60%] shrink-0 truncate font-medium max-xs:max-w-full")
+                .children(rowName(row)),
               " ",
               item.kind === "tool" && item.failure !== null && toolFailureMark(h, item.failure),
               " ",
@@ -146,13 +148,16 @@ export function timelineTable<M>({
           ),
         h.td
           .attrs({ role: "cell", title: describeStart(row) })
+          .class("max-xs:col-span-full")
           .children(
             h.span.class("sr-only").children(describeStart(row)),
             lane(h, [row], { length: promptLength(runs), color: rowColors[item.kind].bar }),
           ),
         h.td
           .attr("role", "cell")
-          .class("text-end whitespace-nowrap tabular-nums")
+          .class(
+            "text-end whitespace-nowrap tabular-nums max-xs:text-start max-xs:whitespace-normal",
+          )
           .children(
             item.kind === "compaction"
               ? null

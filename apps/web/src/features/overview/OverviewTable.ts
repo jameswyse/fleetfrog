@@ -24,7 +24,7 @@ export interface OverviewColumn<Column extends string> {
 }
 
 const grid =
-  "grid grid-cols-6 gap-x-3 ps-4 pe-8 @md:gap-x-4 @md:pe-10 @min-[68rem]:gap-x-8 @min-[68rem]:ps-6 @min-[68rem]:pe-12 ";
+  "grid grid-cols-6 gap-x-3 ps-4 pe-8 max-xs:ps-3 max-xs:pe-6 @md:gap-x-4 @md:pe-10 @min-[68rem]:gap-x-8 @min-[68rem]:ps-6 @min-[68rem]:pe-12 ";
 
 export const overviewGrids = {
   even:
@@ -33,7 +33,7 @@ export const overviewGrids = {
   wideName: grid + "@machines:flex",
 };
 
-export const overviewCell = "min-w-0 @machines:col-span-1 ";
+export const overviewCell = "min-w-0 max-xs:col-span-full max-xs:text-start @machines:col-span-1 ";
 
 export function detailNote(compact: boolean) {
   return (
@@ -201,19 +201,23 @@ function groupHeading<M>(
 ) {
   const { id, group, title, count } = options;
 
-  return h.div.class(overviewCell + "col-span-6 flex min-h-9 items-center gap-2.5").children(
-    group !== null && groupIcon(h, group, "size-4.5"),
-    h.h2
-      .attr("id", id)
-      .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
-      .children(
-        h.span
-          .class("shared-element truncate")
-          .onMount(sharedElement({ name: id }))
-          .children(title),
-        h.span.class("text-sm font-normal text-ink-muted tabular-nums").children(String(count)),
-      ),
-  );
+  return h.div
+    .class(
+      overviewCell + "col-span-6 flex min-h-9 items-center gap-2.5 max-xs:flex-wrap max-xs:gap-y-0",
+    )
+    .children(
+      group !== null && groupIcon(h, group, "size-4.5"),
+      h.h2
+        .attr("id", id)
+        .class("flex min-w-0 items-baseline gap-2 text-base font-semibold max-xs:flex-wrap")
+        .children(
+          h.span
+            .class("shared-element truncate")
+            .onMount(sharedElement({ name: id }))
+            .children(title),
+          h.span.class("text-sm font-normal text-ink-muted tabular-nums").children(String(count)),
+        ),
+    );
 }
 
 export function overviewGroup<M, R = never>(

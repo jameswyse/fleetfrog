@@ -121,54 +121,56 @@ export const MachineIconControl = Html.component({
       const machine =
         chosen === null ? h.props.machine : { ...h.props.machine, customIcon: chosen.icon };
 
-      return h.div.class("flex shrink-0 items-center gap-3").children(
-        h.props.trigger === "button"
-          ? [
-              MachineArt(h, { key: "icon", machine, className: "w-11" }),
-              Button(h, { onPress: Message.PressedChange() }).children("Change icon"),
-            ]
-          : h.button
-              .attrs({ type: "button", "aria-label": "Change icon", title: "Change icon" })
-              .on("click", Message.PressedChange())
-              .class("group/icon relative -m-1 rounded-xl p-1 hover:bg-surface-raised")
-              .children(
-                MachineArt(h, {
-                  key: "icon",
-                  machine,
-                  className:
-                    "w-14 drop-shadow-[0_2px_3px_rgb(0_0_0/0.18)] sm:w-23 " +
-                    (machine.connection._tag === "Online" ? "" : "grayscale"),
-                }),
-                h.span
-                  .class(
-                    "absolute -end-0.5 -bottom-0.5 grid size-6.5 place-items-center rounded-full border border-line bg-surface-raised opacity-0 group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100",
-                  )
-                  .children(Icon(h, Pencil, "size-3.5")),
-              ),
-        Dialog(h, {
-          key: "picker",
-          title: "Icon for " + machineLabel(machine),
-          open,
-          onClose: Message.ClosedPicker(),
-          content: [
-            LazyIconPicker(h, {
-              props: { machine, saving },
-              onEmit: {
-                Chose: ({ icon }) => Message.Chose({ change: { _tag: "Named", icon } }),
-                ChoseImage: ({ file }) => Message.Chose({ change: { _tag: "Image", file } }),
-                Closed: () => Message.ClosedPicker(),
-              },
-              fallback: ({ _tag }) =>
-                _tag === "Failure"
-                  ? h.p
-                      .attr("role", "alert")
-                      .class("py-16 text-center text-ink-muted")
-                      .children("Unable to load the icons. Close this and try again.")
-                  : PanelLoading(h, "Loading icons…", "py-16"),
-            }),
-          ],
-        }),
-      );
+      return h.div
+        .class("flex shrink-0 items-center gap-3 max-xs:shrink max-xs:flex-wrap")
+        .children(
+          h.props.trigger === "button"
+            ? [
+                MachineArt(h, { key: "icon", machine, className: "w-11" }),
+                Button(h, { onPress: Message.PressedChange() }).children("Change icon"),
+              ]
+            : h.button
+                .attrs({ type: "button", "aria-label": "Change icon", title: "Change icon" })
+                .on("click", Message.PressedChange())
+                .class("group/icon relative -m-1 rounded-xl p-1 hover:bg-surface-raised")
+                .children(
+                  MachineArt(h, {
+                    key: "icon",
+                    machine,
+                    className:
+                      "w-14 drop-shadow-[0_2px_3px_rgb(0_0_0/0.18)] sm:w-23 " +
+                      (machine.connection._tag === "Online" ? "" : "grayscale"),
+                  }),
+                  h.span
+                    .class(
+                      "absolute -end-0.5 -bottom-0.5 grid size-6.5 place-items-center rounded-full border border-line bg-surface-raised opacity-0 group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100",
+                    )
+                    .children(Icon(h, Pencil, "size-3.5")),
+                ),
+          Dialog(h, {
+            key: "picker",
+            title: "Icon for " + machineLabel(machine),
+            open,
+            onClose: Message.ClosedPicker(),
+            content: [
+              LazyIconPicker(h, {
+                props: { machine, saving },
+                onEmit: {
+                  Chose: ({ icon }) => Message.Chose({ change: { _tag: "Named", icon } }),
+                  ChoseImage: ({ file }) => Message.Chose({ change: { _tag: "Image", file } }),
+                  Closed: () => Message.ClosedPicker(),
+                },
+                fallback: ({ _tag }) =>
+                  _tag === "Failure"
+                    ? h.p
+                        .attr("role", "alert")
+                        .class("py-16 text-center text-ink-muted")
+                        .children("Unable to load the icons. Close this and try again.")
+                    : PanelLoading(h, "Loading icons…", "py-16"),
+              }),
+            ],
+          }),
+        );
     },
   })
   .pipe(Component.provide(SaveMachineIcon.layer));

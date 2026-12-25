@@ -319,33 +319,37 @@ export const LibraryItemPage = Html.component({
               "mx-auto flex w-full max-w-repositories flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3 text-sm sm:px-8",
             )
             .children(
-              h.div.class("flex min-w-0 flex-1 basis-72 items-center gap-2").children(
-                h.a
-                  .attrs({
-                    href: back.href,
-                    "aria-label": back.label,
-                    title: back.label,
-                  })
-                  .class(iconButton + " -ms-2")
-                  .onMount(backToList())
-                  .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
-                h.div.class("min-w-0").children(
-                  h.h1
-                    .ref(heading)
-                    .attrs({ tabindex: "-1", autofocus: "", dir: "auto", title: item?.title })
-                    .class("text-lg leading-snug font-semibold max-lg:wrap-anywhere lg:truncate")
-                    .children(
-                      item?.title ?? [h.span.class("sr-only").children("Library item"), "\u00a0"],
-                    ),
-                  h.p
-                    .class("text-[0.8125rem] text-ink-muted tabular-nums lg:flex")
-                    .children(
-                      item === null || shown === undefined
-                        ? "\u00a0"
-                        : versionLine(h, item, { shown, search }),
-                    ),
+              h.div
+                .class(
+                  "flex min-w-0 flex-1 basis-72 items-center gap-2 max-xs:flex-col max-xs:items-start",
+                )
+                .children(
+                  h.a
+                    .attrs({
+                      href: back.href,
+                      "aria-label": back.label,
+                      title: back.label,
+                    })
+                    .class(iconButton + " -ms-2")
+                    .onMount(backToList())
+                    .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
+                  h.div.class("min-w-0").children(
+                    h.h1
+                      .ref(heading)
+                      .attrs({ tabindex: "-1", autofocus: "", dir: "auto", title: item?.title })
+                      .class("text-lg leading-snug font-semibold max-lg:wrap-anywhere lg:truncate")
+                      .children(
+                        item?.title ?? [h.span.class("sr-only").children("Library item"), "\u00a0"],
+                      ),
+                    h.p
+                      .class("text-[0.8125rem] text-ink-muted tabular-nums lg:flex")
+                      .children(
+                        item === null || shown === undefined
+                          ? "\u00a0"
+                          : versionLine(h, item, { shown, search }),
+                      ),
+                  ),
                 ),
-              ),
               h.div.class("flex flex-wrap items-center gap-2 max-sm:w-full").children(
                 h.nav
                   .attr("aria-label", "Items in your list")
@@ -359,7 +363,7 @@ export const LibraryItemPage = Html.component({
                     }),
                     h.span
                       .class(
-                        "w-24 text-center text-[0.8125rem] leading-tight text-ink-muted tabular-nums",
+                        "w-24 text-center max-xs:w-auto text-[0.8125rem] leading-tight text-ink-muted tabular-nums",
                       )
                       .children(position),
                     step(h, {

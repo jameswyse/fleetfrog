@@ -110,12 +110,14 @@ export const AppShell = Html.component({
               )
               .children(
                 h.div
-                  .class("flex h-full items-center gap-x-2 px-4 sm:px-6 md:gap-x-4 lg:gap-x-6")
+                  .class(
+                    "flex h-full items-center gap-x-2 px-4 max-xs:gap-x-0 max-xs:ps-1 max-xs:pe-2 sm:px-6 md:gap-x-4 lg:gap-x-6",
+                  )
                   .children(
                     h.a
                       .attr("href", startPage(user?.role ?? "Open"))
                       .class(
-                        "flex shrink-0 items-center overflow-hidden rounded-md max-lg:w-[33px]",
+                        "flex shrink-0 items-center overflow-hidden rounded-md max-lg:w-[33px] max-xs:hidden",
                       )
                       .children(Logo(h, "h-7 w-auto max-w-none shrink-0")),
                     MainNavigation(h, {
@@ -126,7 +128,9 @@ export const AppShell = Html.component({
                       },
                     }),
                     h.div
-                      .class("ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 lg:gap-x-4")
+                      .class(
+                        "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 max-xs:gap-x-0 lg:gap-x-4",
+                      )
                       .children(
                         HubStatus(h, {
                           props: {

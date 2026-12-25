@@ -314,7 +314,7 @@ export const LimitsStrip = Html.component({
               h.span
                 .class("grid size-4 place-items-center")
                 .children(refreshing ? Spinner(h) : Icon(h, RefreshCw, "size-3.5")),
-              h.span.class("max-[24rem]:sr-only").children("Refresh"),
+              h.span.class("@max-[24rem]/page:sr-only").children("Refresh"),
             ),
           ),
           h.ul.class(`${unclippedBody} divide-y divide-line px-4 sm:px-5`).children(
@@ -362,7 +362,7 @@ export const LimitsStrip = Html.component({
                     ),
                   h.ul
                     .class(
-                      "col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 min-[24rem]:grid-cols-2 sm:gap-x-6 md:grid-cols-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 xl:grid-cols-4 @max-[16rem]:col-span-1 @max-[16rem]:grid-cols-[minmax(0,1fr)]",
+                      "col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 @min-[24rem]/page:grid-cols-2 sm:gap-x-6 md:grid-cols-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 xl:grid-cols-4 @max-[16rem]:col-span-1 @max-[16rem]:grid-cols-[minmax(0,1fr)]",
                     )
                     .children(
                       windows.map((window, index) =>

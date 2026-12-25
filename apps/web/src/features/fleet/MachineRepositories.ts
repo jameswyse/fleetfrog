@@ -54,7 +54,7 @@ export function MachineRepositories<M>(
 
   return h.div.class("space-y-2").children(
     h.div
-      .class("flex min-h-8 items-center")
+      .class("flex min-h-8 items-center max-xs:flex-wrap")
       .children(forwardLink(h, AppRoute.Repositories.href(), "Open Repos")),
     h.ul
       .class("divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface")
@@ -85,7 +85,7 @@ export function MachineRepositories<M>(
                           .children(cell.primary.checkout.path),
                       ),
                   ),
-                h.span.class("min-w-0 max-[40rem]:ps-7").children(
+                h.span.class("min-w-0 @max-[40rem]/page:ps-7").children(
                   CellContent(h, { cell, activity: null, align: "Start" }),
                   cell.problem !== null &&
                     h.span

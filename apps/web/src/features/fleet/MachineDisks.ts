@@ -66,12 +66,17 @@ function diskRow(
       "grid grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-x-4 gap-y-1.5 px-4 py-3 @min-[40rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_9rem_3.5rem]",
     )
     .children(
-      h.span.attr("title", disk.name).class("truncate font-medium").children(disk.name),
+      h.span
+        .attr("title", disk.name)
+        .class("truncate font-medium max-xs:col-span-3")
+        .children(disk.name),
       h.span
         .class("@max-[40rem]:order-1 @max-[40rem]:col-span-3")
         .children(Gauge(h, { share, addedShare, problem })),
       h.span
-        .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
+        .class(
+          "text-end text-[0.8125rem] text-ink-muted tabular-nums max-xs:col-span-2 max-xs:text-start",
+        )
         .children(describeDiskAmount(disk)),
       h.span
         .class(

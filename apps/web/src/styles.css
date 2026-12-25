@@ -137,6 +137,31 @@
   color-scheme: dark;
 }
 
+@custom-variant sm (@container page (width >= 39rem));
+@custom-variant md (@container page (width >= 47rem));
+@custom-variant lg (@container page (width >= 63rem));
+@custom-variant xl (@container page (width >= 79rem));
+@custom-variant 2xl (@container page (width >= 95rem));
+@custom-variant max-2xl (@container page (width < 95rem));
+@custom-variant max-xl (@container page (width < 79rem));
+@custom-variant max-lg (@container page (width < 63rem));
+@custom-variant max-md (@container page (width < 47rem));
+@custom-variant max-sm (@container page (width < 39rem));
+@custom-variant max-xs (@container page (width < 19rem));
+
+@utility truncate {
+  @variant max-xs {
+    overflow-wrap: break-word;
+    white-space: normal;
+  }
+}
+
+@utility wrap-anywhere {
+  @variant max-xs {
+    overflow-wrap: break-word;
+  }
+}
+
 @custom-variant short (@media (height < 31rem));
 
 @custom-variant dark {
@@ -213,6 +238,10 @@
  * focus outline with its own indicator. Unlayered rules would beat every utility.
  */
 @layer base {
+  body {
+    container: page / inline-size;
+  }
+
   html {
     overflow-y: scroll;
     background: var(--canvas);
@@ -420,7 +449,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
 }
 
-@media (width < 48rem) {
+@container page (width < 47rem) {
   :root:not([data-opens-settings]) body:has(main [data-loading="settings"]) .page-loader {
     position-anchor: --loading;
     inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
@@ -436,7 +465,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 }
 
-@media (width >= 48rem) {
+@container page (width >= 47rem) {
   :root[data-opens-settings] body:has(> #root:empty) .page-loader,
   body:has([data-loading="settings"]) .page-loader {
     left: 16rem;
@@ -559,7 +588,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
   pointer-events: none;
 }
-@media (width < 48rem) {
+@container page (width < 47rem) {
   main:has(.refresh-notice) {
     padding-bottom: 6rem;
   }

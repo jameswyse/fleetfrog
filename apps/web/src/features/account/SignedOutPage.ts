@@ -22,7 +22,7 @@ export function SignedOutPage<M>(
         .children(
           FrogMark(
             h,
-            "rise-in mx-auto h-auto w-40 drop-shadow-[0_12px_24px_color-mix(in_oklab,var(--logo-frog)_35%,transparent)]",
+            "rise-in mx-auto h-auto w-40 max-w-full drop-shadow-[0_12px_24px_color-mix(in_oklab,var(--logo-frog)_35%,transparent)]",
           ),
           h.h1
             .class(

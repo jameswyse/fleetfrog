@@ -57,9 +57,9 @@ export function recordRows<M>(
 
       return h.li
         .key(recordId)
-        .class(rowClass + "flex items-center gap-4 px-4 py-3")
+        .class(rowClass + "flex items-center gap-4 px-4 py-3 max-xs:flex-wrap")
         .children(
-          h.div.class("min-w-0 flex-1").children(
+          h.div.class("min-w-0 flex-1 max-xs:basis-full").children(
             h.a
               .ref(linkRef(recordId))
               .attr(

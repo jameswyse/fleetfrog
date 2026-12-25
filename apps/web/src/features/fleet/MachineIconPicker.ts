@@ -144,7 +144,7 @@ export const MachineIconPicker = Html.component({
           ),
         h.fieldset
           .class(
-            "mt-3 grid h-[min(23rem,44dvh)] grid-cols-[repeat(auto-fill,minmax(6.25rem,1fr))] content-start gap-1.5 overflow-y-auto overscroll-contain p-0.5",
+            "mt-3 grid h-[min(23rem,44dvh)] grid-cols-[repeat(auto-fill,minmax(min(6.25rem,100%),1fr))] content-start gap-1.5 overflow-y-auto overscroll-contain p-0.5",
           )
           .children(
             h.legend.class("sr-only").children(from),

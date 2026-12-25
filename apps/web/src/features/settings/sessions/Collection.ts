@@ -185,7 +185,10 @@ export const Collection = Html.component({
                             machine.sessionCollection.map(({ tool, enabled }) =>
                               h.td
                                 .key(tool)
-                                .class(cell + " @max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:gap-2")
+                                .class(
+                                  cell +
+                                    " @max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:gap-2 max-xs:grid-cols-1",
+                                )
                                 .children(
                                   h.label
                                     .class(

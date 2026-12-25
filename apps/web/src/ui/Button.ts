@@ -35,7 +35,7 @@ export function Button<M>(
   } = {},
 ) {
   return KitButton(h, { props: { type, disabled, focusableWhenDisabled }, onPress }).class(
-    `inline-flex items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap transition-colors data-disabled:cursor-not-allowed data-disabled:opacity-60 ${sizes[size]} ${tones[tone]} ${className}`,
+    `inline-flex items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap max-xs:whitespace-normal transition-colors data-disabled:cursor-not-allowed data-disabled:opacity-60 ${sizes[size]} ${tones[tone]} ${className}`,
   );
 }
 

@@ -23,7 +23,7 @@ export function listEntry<M>(
     .on("submit", options.onSubmit)
     .class("border-t border-line px-3 py-2")
     .children(
-      h.div.class("flex items-center gap-2").children(
+      h.div.class("flex items-center gap-2 max-xs:flex-col max-xs:items-stretch").children(
         h.label.attr("for", id).class("sr-only").children(options.label),
         options.input
           .attrs({

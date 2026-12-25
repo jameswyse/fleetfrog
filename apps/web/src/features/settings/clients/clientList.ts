@@ -77,7 +77,7 @@ export function clientList<M>(
                   showsId &&
                     h.code.attr("dir", "ltr").class("block text-xs text-ink-muted").children(id),
                 ),
-              h.div.class("flex shrink-0 gap-2").children(
+              h.div.class("flex shrink-0 gap-2 max-xs:shrink max-xs:flex-wrap").children(
                 Button(h, {
                   onPress: onOpen(Redacted.make({ _tag: "Edit", grant })),
                 }).children("Edit", actionFor),

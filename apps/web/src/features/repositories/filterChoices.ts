@@ -23,7 +23,9 @@ export function filterChoices<M>(
   const { filter, count, onChoose } = options;
 
   return h.fieldset
-    .class("flex justify-between rounded-md border border-line bg-surface p-0.5")
+    .class(
+      "flex min-w-0 justify-between rounded-md border border-line bg-surface p-0.5 max-xs:flex-wrap",
+    )
     .children(
       h.legend.class("sr-only").children("Show"),
       filters.map(({ value, label, symbol }) =>

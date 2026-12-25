@@ -178,32 +178,34 @@ export const LibrarySettings = Html.component({
                     SettingsRow(h, {
                       title: "Maximum upload size",
                       htmlFor: "maximum-upload-size",
-                      control: h.span.class("flex items-center gap-2 text-sm").children(
-                        h.input
-                          .ref(limitInput)
-                          .attrs({
-                            id: "maximum-upload-size",
-                            type: "number",
-                            inputmode: "decimal",
-                            min: String(lowest / gigabyte),
-                            max: String(highest / gigabyte),
-                            step: "any",
-                            required: "",
-                            "aria-describedby": invalid ? "maximum-upload-size-error" : undefined,
-                            "aria-invalid": invalid ? "true" : undefined,
-                          })
-                          .disabled(saving)
-                          .value(draft ?? String(usage.maximumFileBytes / gigabyte))
-                          .on("input", ({ value }) => Message.Typed({ value }))
-                          .on("keydown", ({ key, composing }) =>
-                            key === "Enter" && !composing ? Message.PressedEnter() : undefined,
-                          )
-                          .on("blur", Message.Left())
-                          .class(
-                            "min-h-9 w-24 rounded-md border border-line bg-canvas px-2.5 text-end tabular-nums aria-invalid:border-danger disabled:opacity-60",
-                          ),
-                        h.span.class("text-ink-muted").children("GB"),
-                      ),
+                      control: h.span
+                        .class("flex items-center gap-2 text-sm max-xs:flex-wrap")
+                        .children(
+                          h.input
+                            .ref(limitInput)
+                            .attrs({
+                              id: "maximum-upload-size",
+                              type: "number",
+                              inputmode: "decimal",
+                              min: String(lowest / gigabyte),
+                              max: String(highest / gigabyte),
+                              step: "any",
+                              required: "",
+                              "aria-describedby": invalid ? "maximum-upload-size-error" : undefined,
+                              "aria-invalid": invalid ? "true" : undefined,
+                            })
+                            .disabled(saving)
+                            .value(draft ?? String(usage.maximumFileBytes / gigabyte))
+                            .on("input", ({ value }) => Message.Typed({ value }))
+                            .on("keydown", ({ key, composing }) =>
+                              key === "Enter" && !composing ? Message.PressedEnter() : undefined,
+                            )
+                            .on("blur", Message.Left())
+                            .class(
+                              "min-h-9 w-24 rounded-md border border-line bg-canvas px-2.5 text-end tabular-nums aria-invalid:border-danger disabled:opacity-60",
+                            ),
+                          h.span.class("text-ink-muted").children("GB"),
+                        ),
                       ...(invalid && {
                         children: [
                           h.p

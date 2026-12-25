@@ -238,7 +238,7 @@ export const ModelPreview = Html.component({
           })
           .class(
             "absolute inset-x-0 top-0 overflow-hidden " +
-              (pageScrolls ? "bottom-14 max-[30rem]:bottom-22" : "bottom-0"),
+              (pageScrolls ? "bottom-14 @max-[30rem]/page:bottom-22" : "bottom-0"),
           )
           .onMount(
             showModel({
