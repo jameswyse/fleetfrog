@@ -1,8 +1,10 @@
 import { Context, DateTime, Effect, Exit, Layer, Queue, Ref, Schema, Stream } from "effect";
-import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { Router } from "effect/ui";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { AppRoute, routing } from "#/app/routes.ts";
 import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
@@ -94,12 +96,15 @@ const withRefs: Fleet = {
 const signInOff = { owner: null, admin: true };
 const dialog = HtmlLocator.role("dialog");
 
+const router = Router.memory({ ...routing, url: AppRoute.Trash.href() });
+
 const openTrash = Effect.fnUntraced(function* (
   context: Effect.Success<ReturnType<typeof connectedFleet>>["context"],
 ) {
   const noOwner = yield* Layer.build(Layer.mock(OwnerClient, {}));
 
   return yield* playWithToasts((h) => TrashPage(h, { props: signInOff })).pipe(
+    Effect.provide(router),
     Effect.provide(Context.merge(context, noOwner)),
   );
 });
@@ -108,10 +113,11 @@ test(
   "Trash distinguishes a missing snapshot from an empty trash",
   testEffect(() =>
     Effect.gen(function* () {
-      const waiting = HtmlScene.start(TrashPage, signInOff);
-      assert(waiting.query(Locator.attr("data-loading", "page")));
-
       const { context } = yield* connectedFleet(fleet);
+      const pending = yield* Layer.build(LiveFleet.toLayer(() => Stream.never));
+      const waiting = yield* openTrash(Context.merge(context, pending));
+      assert(waiting.root.query(Locator.attr("data-loading", "page")));
+
       const play = yield* openTrash(context);
       yield* play.expect(Locator.text("No deleted checkouts, branches or stashes.")).toHaveCount(1);
       assert.equal(play.root.query(Locator.attr("data-loading", "page")), undefined);
@@ -424,6 +430,7 @@ test(
         { viewer: signInOff, repos: 1, items: 0 },
       ]) {
         const play = yield* HtmlPlay.make(TrashPage, viewer).pipe(
+          Effect.provide(router),
           Effect.provide(Context.merge(context, owner)),
         );
 
@@ -451,6 +458,7 @@ test(
       const owner = yield* Layer.build(library.ownerLayer);
 
       const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: true }).pipe(
+        Effect.provide(router),
         Effect.provide(Context.merge(context, owner)),
       );
 
@@ -496,6 +504,7 @@ test(
       );
 
       const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: true }).pipe(
+        Effect.provide(router),
         Effect.provide(context),
       );
 

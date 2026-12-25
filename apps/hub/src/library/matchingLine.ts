@@ -27,9 +27,9 @@ export function matchingLine({ term, offset, snippet }: FoundFile) {
   const cutAfter = characters.length - to >= snippetMargin && below.length === 0;
 
   return [
-    cutBefore ? lastOf(before).replace(/^\S*\s*/u, "…") : lastOf(before),
+    cutBefore ? lastOf(before).replace(/^(?:\S*\s+)?/u, "…") : lastOf(before),
     characters.slice(from, to).join("").replaceAll("\n", " "),
-    cutAfter ? after.replace(/\s*\S*$/u, "…") : after,
+    cutAfter ? after.replace(/(?:\s+\S*)?$/u, "…") : after,
   ]
     .join("")
     .trim();

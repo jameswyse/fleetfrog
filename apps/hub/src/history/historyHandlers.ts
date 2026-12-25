@@ -1,19 +1,23 @@
 import { Cache, Effect } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, SqlError } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { HistoryRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { askForLimits, readLimits, readPlanLimits } from "../limits/machineLimits.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
-import { selectedProjectsExist } from "../projects/projectAccess.ts";
+import { listProjects, selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
+import { withPullRequests } from "../usage/branchPullRequests.ts";
 import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { readUsage } from "../usage/readUsage.ts";
 import { readActivity } from "./activity/readActivity.ts";
 import { readFailedCalls } from "./activity/readFailedCalls.ts";
+import { readEditedFiles } from "./edits/readEditedFiles.ts";
 import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { moveSession, purgeCount, purgeSession, collectionCounts } from "./manageHistory.ts";
@@ -37,20 +41,61 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const store = yield* ProjectStore;
     const sql = yield* SqlClient.SqlClient;
     const agents = yield* AgentSessions;
+    const feed = yield* FleetFeed;
     const timeZones = yield* databaseTimeZones;
     const knownTimeZone = (name: string) => Cache.get(timeZones, name).pipe(rpcStorage);
 
+    const asReader = Effect.fnUntraced(function* <A, E>(
+      run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>,
+    ) {
+      const caller = yield* CurrentCaller;
+      const projects = yield* caller.history;
+
+      return yield* run({ owner: caller.owner, projects });
+    });
+
     const read = <A, E>(run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>) =>
+      sql.withTransaction(asReader(run)).pipe(rpcStorage);
+
+    const readSnapshot = <A, E>(
+      run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>,
+    ) =>
       sql
         .withTransaction(
-          Effect.gen(function* () {
-            const caller = yield* CurrentCaller;
-            const projects = yield* caller.history;
-
-            return yield* run({ owner: caller.owner, projects });
-          }),
+          Effect.andThen(sql`set transaction isolation level repeatable read`, asReader(run)),
         )
-        .pipe(rpcStorage);
+        .pipe(
+          Effect.retry({
+            times: 2,
+            while: (error) =>
+              error instanceof StorageUnavailable ||
+              (SqlError.isSqlError(error) && error.reason._tag === "SerializationError"),
+          }),
+          rpcStorage,
+        );
+
+    const readableRepositories = Effect.gen(function* () {
+      const caller = yield* CurrentCaller;
+      const { repositories, archive } = yield* feed.current(caller.role);
+      const known = [...repositories, ...archive];
+      const selection = yield* caller.projects;
+
+      if (selection === "all") {
+        return known;
+      }
+
+      const projects = yield* listProjects(caller.owner).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+
+      const linked = new Set(
+        projects
+          .filter(({ projectId }) => selection.includes(projectId))
+          .flatMap(({ links }) => links.map(({ key }) => key)),
+      );
+
+      return known.filter(({ key }) => linked.has(key));
+    }).pipe(rpcStorage);
 
     const manage = <A, E>(
       run: (owner: UserId) => Effect.Effect<A, E, SqlClient.SqlClient | AuditLog>,
@@ -74,17 +119,24 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       Sessions: (input) => read((reader) => readSessions(reader, input)),
       SessionCounts: (input) => read((reader) => readSessionCounts(reader, input)),
       RecentSessions: (input) => read((reader) => readRecentSessions(reader, input)),
+      EditedFiles: (input) => read((reader) => readEditedFiles(reader, input)),
       Outline: (input) => read((reader) => readOutline(reader, input)),
       Conversation: (input) => read((reader) => readConversation(reader, input)),
       Event: (input) => read((reader) => readEvent(reader, input)),
-      PromptTotals: (input) => read((reader) => readPromptTotals(reader, input)),
+      PromptTotals: (input) => readSnapshot((reader) => readPromptTotals(reader, input)),
       StartedTotals: (input) => read((reader) => readStartedTotals(reader, input)),
       PromptSteps: (input) => read((reader) => readPromptSteps(reader, input)),
-      Timeline: (input) => read((reader) => readTimeline(reader, input)),
-      Usage: (input) =>
-        knownTimeZone(input.timeZone).pipe(
-          Effect.flatMap((timeZone) => read((reader) => readUsage(reader, { ...input, timeZone }))),
-        ),
+      Timeline: (input) => readSnapshot((reader) => readTimeline(reader, input)),
+      Usage: Effect.fnUntraced(function* (input) {
+        const timeZone = yield* knownTimeZone(input.timeZone);
+        const report = yield* read((reader) => readUsage(reader, { ...input, timeZone }));
+
+        if (input.by !== "branch") {
+          return report;
+        }
+
+        return withPullRequests(report, yield* readableRepositories);
+      }),
       Activity: (input) =>
         knownTimeZone(input.timeZone).pipe(
           Effect.flatMap((timeZone) =>

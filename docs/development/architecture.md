@@ -42,7 +42,7 @@ A change goes through these steps:
 1. The client makes a project ID and a command ID before it sends anything. If the reply is lost, it sends the same IDs again, and the change happens once.
 2. The hub checks who's asking, on every read, write and retry.
 3. The [project store](../../apps/hub/src/projects/projectStore.ts) saves the command as pending, then sends it to the project. After a crash or a timeout, the hub sends pending commands again.
-4. The hub applies the result to its own copy of the project and clears the pending command in one transaction. Reads use that copy, so they work while a change is pending.
+4. The hub applies the result to its own copy of the project and clears the pending command in one transaction. When a create or rename includes an icon and group, the hub saves them in that transaction too. If someone changed the icon or group in the meantime, the hub keeps their choice and tells the editor which part it saved. Reads use the hub's copy, so they work while a change is pending.
 
 Changing or removing something needs the revision the client last saw, so two people can't silently overwrite each other. If a project has a change that the hub can't settle, it answers `ProjectsUnavailable` instead of guessing.
 
@@ -56,7 +56,7 @@ Work that runs more often while someone uses FleetFrog follows [`DashboardPresen
 
 ## Telling open pages what changed
 
-The dashboard asks `WatchFleet` for machine status and repository counts with the `x-fleetfrog-view: overview` header. Older dashboards omit the header and get every working copy. Pages that need working copies use `repositoryQuery`. The dashboard keeps that stream live for 30 seconds after you leave the page so you can return without downloading it again.
+The dashboard asks `WatchFleet` for machine status and repository counts with the `x-fleetfrog-view: overview` header. Pages that need working copies use `repositoryQuery`, which requests `x-fleetfrog-view: batched`. The hub sends up to 500 working copies per message. The dashboard applies the whole update at once. Older dashboards still receive each update in one message. The dashboard keeps that stream live for 30 seconds after you leave the page so you can return without downloading it again.
 
 A page on screen listens for [`ChangeNotices`](../../apps/hub/src/dashboard/changeNotices.ts), which name the topics that changed and nothing else. It then loads the queries on screen that list a topic in their `reactivityKeys`. A notice goes only to pages of the account that owns the data, so nobody learns that someone else is busy. Queries also reload every five minutes in case a notice is missed, or after 30 seconds when a read failed.
 
@@ -96,7 +96,11 @@ In a chat, the MCP App is a small script that loads the viewer from the hub. The
 
 `fleetfrog-hub backup` writes both schemas, the Library's files and the certificate to one archive. A restore replaces the database in one transaction, then puts the files in place. Scheduled backups upload the same archive to a bucket in parts, and complete the upload only after `tar` has finished, so a failed backup never appears there.
 
+Encrypted backups use the [age](https://age-encryption.org) format. The database holds only the public half of the key, which is all the hub needs to encrypt. The secret half is in `backup-key` in the data folder, and never in the database, because every backup includes the database.
+
 Before new migrations run, the hub saves the same dump in its data folder, and `fleetfrog-hub undo-upgrade` returns to it. The hub refuses to start on a database that a newer version has changed.
+
+When you merge `main` into a branch, Git keeps both lists in `migrations.ts` without a conflict. Give each of your migrations its own number, higher than every one on `main`, in its file name, its test and `migrations.ts`.
 
 ## Conventions
 

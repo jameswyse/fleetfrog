@@ -318,7 +318,7 @@ export const RecordForm = Html.component({
 
       return Dialog(h, {
         key: "record",
-        title: `${editing === null ? "Add" : "Edit"} ${noun}`,
+        title: editing === null ? "Add record" : `Edit ${noun}`,
         open: true,
         onClose: Message.Closed(),
         dismissible: !saving,

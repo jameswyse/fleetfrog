@@ -3,7 +3,9 @@ import {
   afterWrappedWords,
   beforeOwnWords,
   openingAgentNote,
+  openingCommand,
   openingWrapper,
+  tagsInCommand,
 } from "./sessionSummary.ts";
 
 import type { SqlClient, Statement } from "effect/sql";
@@ -36,8 +38,16 @@ export function saidBy(sql: Sql, { owner }: HistoryReader, speaker: Speaker, tex
   const fromOwnWords = (body: Statement.Fragment) =>
     sql`regexp_replace(${body},${beforeOwnWords},'')`;
 
+  const withoutCommandTags = (words: Statement.Fragment) =>
+    tagsInCommand.reduce(
+      (masked, tag) => sql`replace(${masked},${tag},${" ".repeat(tag.length)})`,
+      words,
+    );
+
   const ownWords = (body: Statement.Fragment) => sql`case when ${body} ~ ${openingWrapper}
-    then regexp_replace(${fromOwnWords(body)},${afterWrappedWords},'') else ${fromOwnWords(body)} end`;
+    then regexp_replace(${fromOwnWords(body)},${afterWrappedWords},'')
+    when ${body} ~ ${openingCommand} then ${withoutCommandTags(fromOwnWords(body))}
+    else ${fromOwnWords(body)} end`;
 
   const saidEvents = (event: string) => {
     const kind = sql`${sql(event)}.kind`;

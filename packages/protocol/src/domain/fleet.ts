@@ -13,6 +13,7 @@ import { MachineFeatures, MachinePurpose } from "./machineFeature.ts";
 import { MachineGroup, MachineGroupId } from "./machineGroup.ts";
 import { MachineIcon } from "./machineIcon.ts";
 import { MachineLinks } from "./machineLink.ts";
+import { SetPrices } from "./modelPrices.ts";
 import { PollingSettings } from "./polling.ts";
 import { ReportedText } from "./reported.ts";
 import { RepositoryIdentity, RepositoryKey } from "./repositoryIdentity.ts";
@@ -41,6 +42,22 @@ export const DiscoveryRoot = Schema.Struct({
   status: Schema.NullOr(FolderStatus),
 });
 export type DiscoveryRoot = typeof DiscoveryRoot.Type;
+
+export const DiscoveryRootChange = Schema.Struct({
+  action: Schema.Literals(["Add", "Remove", "MakeDefault"]),
+  path: Schema.NonEmptyString,
+});
+export type DiscoveryRootChange = typeof DiscoveryRootChange.Type;
+
+export function changeRoots(roots: readonly string[], { action, path }: DiscoveryRootChange) {
+  if (action === "Add") {
+    return roots.includes(path) ? roots : [...roots, path];
+  }
+
+  const others = roots.filter((root) => root !== path);
+
+  return action === "MakeDefault" && roots.includes(path) ? [path, ...others] : others;
+}
 
 export const SessionCollection = Schema.Struct({
   tool: HistoryTool,
@@ -103,6 +120,7 @@ export const Fleet = Schema.Struct({
   tailscaleFailure: Schema.NullOr(Schema.String),
   polling: PollingSettings,
   cleanup: CleanupSettings,
+  prices: SetPrices,
 });
 export type Fleet = typeof Fleet.Type;
 

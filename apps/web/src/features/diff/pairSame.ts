@@ -51,16 +51,9 @@ function longestInOrder(pairs: ReadonlyArray<Pair>) {
 const placesBetween = (from: number, to: number) =>
   Array.from({ length: to - from }, (_, index) => from + index);
 
-export function pairSame<Part>(
-  before: ReadonlyArray<Part>,
-  after: ReadonlyArray<Part>,
-  describe: (part: Part) => string,
-) {
-  const old = before.map(describe);
-  const current = after.map(describe);
-  const pairs = new Map<number, number>();
-
-  const certainPairs = (now: ReadonlyArray<number>, then: ReadonlyArray<number>) => {
+const certainlySame =
+  (old: ReadonlyArray<string>, current: ReadonlyArray<string>) =>
+  (now: ReadonlyArray<number>, then: ReadonlyArray<number>) => {
     const oldPlaces = onlyPlaces(old, then);
 
     return Array.from(onlyPlaces(current, now)).flatMap(([description, index]): Array<Pair> => {
@@ -69,6 +62,10 @@ export function pairSame<Part>(
       return index === null || place === null ? [] : [[index, place]];
     });
   };
+
+export function pairInOrder(old: ReadonlyArray<string>, current: ReadonlyArray<string>) {
+  const pairs = new Map<number, number>();
+  const certainPairs = certainlySame(old, current);
 
   const pairBetween = ([nowFrom, thenFrom]: Pair, [nowTo, thenTo]: Pair) => {
     let [nowStart, thenStart, nowEnd, thenEnd] = [nowFrom, thenFrom, nowTo, thenTo];
@@ -110,9 +107,20 @@ export function pairSame<Part>(
 
   pairBetween([0, 0], [current.length, old.length]);
 
+  return pairs;
+}
+
+export function pairSame<Part>(
+  before: ReadonlyArray<Part>,
+  after: ReadonlyArray<Part>,
+  describe: (part: Part) => string,
+) {
+  const old = before.map(describe);
+  const current = after.map(describe);
+  const pairs = pairInOrder(old, current);
   const taken = new Set(pairs.values());
 
-  const moved = certainPairs(
+  const moved = certainlySame(old, current)(
     placesBetween(0, current.length).filter((now) => !pairs.has(now)),
     placesBetween(0, old.length).filter((then) => !taken.has(then)),
   );

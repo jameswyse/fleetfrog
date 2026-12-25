@@ -14,7 +14,7 @@ import { BackupInput, BackupStatus } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
-import { FolderOutcome } from "../domain/fleet.ts";
+import { DiscoveryRootChange, FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
 import {
   GithubOwner,
@@ -30,6 +30,7 @@ import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
 import { MachineIconChoice } from "../domain/machineIcon.ts";
 import { MachineLinks } from "../domain/machineLink.ts";
 import { DiskReadings, MachineReadings, ReadingRange } from "../domain/machineReading.ts";
+import { PriceChange } from "../domain/modelPrices.ts";
 import { PollingPatch } from "../domain/polling.ts";
 import { PreferencesPatch, Preferences } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
@@ -311,7 +312,7 @@ export const FleetRpcs = RpcGroup.make(
     success: Schema.Array(DiskReadings),
   }).annotate(Access, "user"),
   Rpc.make("SetDiscoveryRoots", {
-    payload: { machineId: MachineId, roots: Schema.Array(Schema.NonEmptyString) },
+    payload: { machineId: MachineId, ...DiscoveryRootChange.fields },
     error: MachineNotFound,
   }),
   Rpc.make("SetSessionCollection", {
@@ -335,6 +336,7 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("UpdatePolling", { payload: { patch: PollingPatch } }),
   Rpc.make("UpdateCleanup", { payload: { change: CleanupChange } }),
+  Rpc.make("UpdatePrice", { payload: { change: PriceChange } }).annotate(Access, "signedInAdmin"),
   Rpc.make("SetArchiveFolder", {
     payload: { machineId: MachineId, folder: Schema.NullOr(Schema.NonEmptyString) },
     error: Schema.Union([MachineNotFound, InvalidArchiveFolder]),
@@ -456,7 +458,7 @@ export const AuthenticationRpcs = RpcGroup.make(
     error: InvalidIcon,
   }),
   Rpc.make("SetOidcSettings", {
-    payload: { settings: OidcInput },
+    payload: { patch: OidcInput },
     success: Schema.Struct({ turnedOff: Schema.Boolean }),
     error: ProviderRejected,
   }),
@@ -474,11 +476,24 @@ export class BucketRejected extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("BucketRejected", { message: Schema.String }) {}
 
+export class BackupKeyLost extends Schema.TaggedError<
+  BackupKeyLost,
+  { readonly brand: unique symbol }
+>()("BackupKeyLost", {}) {}
+
 export const BackupRpcs = RpcGroup.make(
   Rpc.make("WatchBackups", { success: BackupStatus, stream: true }),
   Rpc.make("SetBackups", { payload: { settings: BackupInput }, error: BucketRejected }),
   Rpc.make("TurnOffBackups"),
   Rpc.make("BackUpNow"),
+  Rpc.make("ShowBackupKey", {
+    success: Schema.Struct({ secret: Schema.String, recipient: Schema.String }),
+    error: BackupKeyLost,
+  }),
+  Rpc.make("SetBackupEncryption", {
+    payload: { recipient: Schema.NullOr(Schema.String) },
+    error: BackupKeyLost,
+  }),
 )
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);

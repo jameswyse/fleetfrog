@@ -91,6 +91,8 @@ The hub can never send its own commands. It can only ask for the actions above, 
 
 Each agent should run the same version as the hub. When some are behind, update them all from the status menu in the header or the button at the top of Fleet. To update one, use its settings or run `fleetfrog update` on the computer.
 
+Before it replaces the current agent, the new one reads the saved pairing and policy and checks its version with the hub. If the check fails, the current agent stays in place. Updating the fleet skips machines that failed on this version. To retry, open the machine's settings.
+
 ## Reconnect or remove a machine
 
 If the hub's address changed or you reinstalled the computer, open its settings and choose **Pair again**. It keeps its name, settings and history.

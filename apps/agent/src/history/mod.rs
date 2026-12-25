@@ -1,4 +1,6 @@
 mod activity;
+mod antigravity;
+mod antigravity_results;
 mod claude;
 mod codex;
 mod content;
@@ -7,17 +9,21 @@ mod deepseek;
 mod event_examples;
 mod grok;
 mod grok_calls;
+mod kimi;
 mod long_rows;
 mod opencode;
 mod opencode_database;
 mod origin;
 mod pace;
 mod pi;
+mod protobuf;
 mod record;
 pub mod sources;
 mod sqlite;
 mod transcript;
 mod upload;
+mod zcode;
+mod zcode_database;
 
 use std::collections::{HashMap, HashSet};
 use std::io;

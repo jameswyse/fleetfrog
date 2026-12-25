@@ -13,7 +13,7 @@ const owner = UserId.make(randomUUID());
 const recordId = randomUUID();
 
 const upgrade = upgradedTestDatabase(
-  "9001_recordedMessages",
+  "0093_recordedMessages",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)

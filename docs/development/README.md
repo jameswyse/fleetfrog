@@ -2,7 +2,7 @@
 
 - [Architecture](architecture.md): the parts, where data lives and the conventions the code follows
 - [Sessions](sessions.md): how sessions are collected, titled and matched
-- [Session formats](session-formats.md): what DeepSeek Harness, Grok Build, Pi and OpenCode write to disk
+- [Session formats](session-formats.md): what DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code, Antigravity and ZCode write to disk
 - [Usage](usage.md): how tokens, costs and plan limits are worked out
 - [End-to-end tests](end-to-end-tests.md)
 - [Measure the agent](performance.md)

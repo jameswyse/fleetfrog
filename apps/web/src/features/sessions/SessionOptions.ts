@@ -2,8 +2,9 @@ import { Effect, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { Ellipsis, FolderInput, Trash2 } from "lucide";
+import { Ellipsis, FilePen, FolderInput, Trash2 } from "lucide";
 
+import { AppRoute } from "#/app/routes.ts";
 import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { OwnerClient, type ClientError } from "#/rpc/OwnerClient.ts";
 import { agentNames } from "#/ui/agentNames.ts";
@@ -18,17 +19,25 @@ import { HistoryChange } from "@fleetfrog/protocol/dashboard/history";
 import { isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId, SessionOutline } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { linkedFolders, ProjectCommand, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { menuDivider, toolClass } from "../overview/overviewMenus.ts";
 import { projectTitleById } from "../projects/projectLabels.ts";
 import { repositoriesWithoutProject } from "../projects/repositoriesWithoutProject.ts";
+import { EditedFilesDialog } from "./EditedFilesDialog.ts";
+import { ownSessionId } from "./ownSessionId.ts";
+
+const isMachineId = Schema.is(MachineId);
 
 const Session = SessionOutline.fields.session;
 const Change = Schema.Literals(["Move", "Delete"]);
 
 const Message = UiSchema.TaggedEnum({
   ToggledMenu: { open: Schema.Boolean },
+  RequestedFiles: {},
+  OpenedFiles: {},
+  ClosedFiles: {},
   Proposed: { change: Change },
   ClosedMenu: { change: Change },
   ChoseProject: { project: Schema.String },
@@ -159,6 +168,7 @@ export const SessionOptions = Html.component({
   name: "SessionOptions",
   props: Schema.Struct({
     owner: Schema.String,
+    purges: Count,
     id: SessionId,
     session: Session,
     otherCopies: Count,
@@ -166,6 +176,7 @@ export const SessionOptions = Html.component({
   }),
   model: Schema.Struct({
     menu: Schema.Boolean,
+    files: Schema.Boolean,
     change: Schema.NullOr(Change),
     project: Schema.String,
     linking: Schema.Boolean,
@@ -180,6 +191,7 @@ export const SessionOptions = Html.component({
   .make({
     init: () => ({
       menu: false,
+      files: false,
       change: null,
       project: "",
       linking: true,
@@ -191,6 +203,12 @@ export const SessionOptions = Html.component({
     onPropsChange: () => Message.Refreshed(),
     update: {
       ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
+      RequestedFiles: ($) =>
+        $.evolve({ menu: false }).run(
+          HtmlCommand.focus(optionsButton, () => Message.OpenedFiles()),
+        ),
+      OpenedFiles: ($) => $.evolve({ files: true }),
+      ClosedFiles: ($) => $.evolve({ files: false }),
       Proposed: ($, { change }) =>
         $.evolve({ menu: false }).run(
           HtmlCommand.focus(optionsButton, () => Message.ClosedMenu({ change })),
@@ -256,11 +274,13 @@ export const SessionOptions = Html.component({
           : next;
       },
     },
-    view: (h, { menu, change, project, linking, saving, refused }) => {
-      const { id, session, otherCopies, snapshot } = h.props;
+    view: (h, { menu, files, change, project, linking, saving, refused }) => {
+      const { owner, purges, id, session, otherCopies, snapshot } = h.props;
       const copies = otherCopies === 1 ? "other copy" : describeCopies(otherCopies);
       const repository = repositoryToLink(h.props);
       const { folder, matchedProject, requiredProjects, nativeSession, tool } = session;
+
+      const ownId = ownSessionId(tool, nativeSession);
 
       const name = (projectId: string | null) =>
         projectId === null ? "No project" : projectTitleById(snapshot, projectId);
@@ -273,16 +293,9 @@ export const SessionOptions = Html.component({
       const facts = [
         ...(folder === null ? [] : [{ label: "Folder", value: folder }]),
         { label: "FleetFrog session ID", value: id },
-        ...(nativeSession !== String(id)
-          ? [
-              {
-                label: ["deepseek", "pi", "opencode"].includes(tool)
-                  ? `${agentNames[tool]} recording key`
-                  : `${agentNames[tool]} session ID`,
-                value: tool === "grok-build" ? `agent-${nativeSession}` : nativeSession,
-              },
-            ]
-          : []),
+        ...(ownId === null || ownId === String(id)
+          ? []
+          : [{ label: `${agentNames[tool]} session ID`, value: ownId }]),
       ];
 
       const dialog = (
@@ -335,24 +348,34 @@ export const SessionOptions = Html.component({
           triggerClass: toolClass(menu),
           content: [
             h.div.children(
-              h.dl
-                .class("space-y-2 px-3 py-2 text-[0.8125rem]")
-                .children(
-                  facts.map(({ label, value }) =>
-                    h.div
-                      .key(label)
-                      .children(
-                        h.dt.class("text-ink-muted").children(label),
-                        h.dd
-                          .attr("dir", "ltr")
-                          .class("font-mono text-xs break-all select-all")
-                          .children(value),
+              h.dl.class("space-y-2 px-3 py-2 text-[0.8125rem]").children(
+                facts.map(({ label, value }) =>
+                  h.div.key(label).children(
+                    h.dt.class("text-ink-muted").children(label),
+                    h.dd
+                      .attr("dir", "ltr")
+                      .class("font-mono text-xs break-all select-all")
+                      .children(value),
+                    value === folder &&
+                      isMachineId(session.machine) &&
+                      h.dd.children(
+                        h.a
+                          .attr(
+                            "href",
+                            AppRoute.Sessions.href({
+                              search: { machines: [session.machine], folder },
+                            }),
+                          )
+                          .class("inline-block py-1 text-accent-text hover:underline")
+                          .children("Sessions in this folder"),
                       ),
                   ),
                 ),
+              ),
               h.div
                 .class(menuDivider)
                 .children(
+                  MenuItem(h, FilePen, "Edited files…", Message.RequestedFiles()),
                   (session.startedBy?.kind !== "subagent" || session.startedBy.session === null) &&
                     destinations.length > 0 &&
                     MenuItem(
@@ -366,6 +389,12 @@ export const SessionOptions = Html.component({
             ),
           ],
         }),
+        files &&
+          EditedFilesDialog(h, {
+            key: "files",
+            props: { owner, purges, session: id },
+            onEmit: { Closed: () => Message.ClosedFiles() },
+          }),
         change === "Move" &&
           dialog(
             "Move session",

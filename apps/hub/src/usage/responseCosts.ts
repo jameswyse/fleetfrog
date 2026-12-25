@@ -4,9 +4,7 @@ import { SqlClient } from "effect/sql";
 import { SessionCost } from "@fleetfrog/protocol/domain/history";
 
 import { pricedUsage } from "./pricedUsage.ts";
-import { totalsBy, usageRows } from "./usageTotals.ts";
-
-import type { ModelResponse } from "./modelResponses.ts";
+import { totalsBy, usageRows, type UsageAmounts } from "./usageTotals.ts";
 
 const decodeCosts = Schema.decodeUnknownEffect(
   Schema.Array(
@@ -18,7 +16,7 @@ const decodeCosts = Schema.decodeUnknownEffect(
   ),
 );
 
-export const responseCosts = Effect.fnUntraced(function* <Response extends ModelResponse>(
+export const responseCosts = Effect.fnUntraced(function* <Response extends UsageAmounts>(
   responses: readonly Response[],
   groupOf: (response: Response) => number,
 ) {

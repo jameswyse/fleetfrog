@@ -146,7 +146,7 @@ test(
 );
 
 test(
-  "every agent the hub can update starts updating from the notice, which then closes",
+  "a fleet update skips machines that failed on this version and includes them on later releases",
   testEffect(() =>
     Effect.gen(function* () {
       const { hub, sent } = yield* controlledHub;
@@ -159,12 +159,17 @@ test(
           update: { _tag: "Failed", version: "1.1.0", message: "No space left." },
         });
 
+        const earlier = named(4, "Cherry", {
+          ...outdated,
+          update: { _tag: "Failed", version: "1.0.1", message: "No space left." },
+        });
+
         const play = yield* status({
-          machines: [atlas, failed, named(3, "Asleep", { ...outdated, ...seenAtStart })],
+          machines: [atlas, failed, earlier, named(3, "Asleep", { ...outdated, ...seenAtStart })],
         });
 
         yield* play.click(button("Agent update failed, and 1 more"));
-        yield* play.expect(link(/^2 agents are out of date.*Atlas and Beacon/u)).toExist();
+        yield* play.expect(link(/^2 agents are out of date.*Atlas and Cherry/u)).toExist();
         yield* play.click(button("Update to 1.1.0"));
 
         const asked = [yield* Queue.take(sent), yield* Queue.take(sent)];
@@ -172,7 +177,7 @@ test(
         assert.deepEqual(
           new Set(asked.map(({ tag, payload }) => ({ tag, payload }))),
           new Set(
-            [atlas, failed].map(({ id }) => ({
+            [atlas, earlier].map(({ id }) => ({
               tag: "UpdateAgent" as const,
               payload: { machineId: id },
             })),

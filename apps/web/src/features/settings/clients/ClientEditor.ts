@@ -216,10 +216,7 @@ function projectChoices(
         .children("Select at least one project."),
     model.scope === "selected" &&
       h.div.class("ms-2 mt-2 border-s border-line ps-6").children(
-        !data &&
-          h.p
-            .class("text-ink-muted")
-            .children("Project names are unavailable. Cancel and reload the page to see them."),
+        !data && h.p.class("text-ink-muted").children("Project names are unavailable."),
         data &&
           !ids.size &&
           h.p.class("text-ink-muted").children("Create a project first to limit access to it."),
@@ -441,9 +438,7 @@ export const ClientEditor = Html.component({
         }
 
         if (reason === "Invalid") {
-          return $.emit(
-            failed("The hub rejected this change. Check the client name and projects."),
-          );
+          return $.emit(failed("A selected project no longer exists. Choose another project."));
         }
 
         return $.emit(

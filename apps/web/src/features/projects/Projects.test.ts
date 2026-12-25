@@ -245,13 +245,7 @@ test("a new project waits for its group and icon before opening", () => {
 
   assert.match(scene.pending[0]?.command.args, {
     owner: "tester",
-    appearance: {
-      _tag: "SetAppearance",
-      projectId: created,
-      groupId: other,
-      revision: 0,
-      icon: "leaf",
-    },
+    command: { appearance: { groupId: other, revision: 0, icon: "leaf" } },
   });
 
   const projects = [
@@ -329,7 +323,7 @@ for (const rename of [false, true]) {
         )(scene.pending[0]?.command.args);
 
         assert.equal(command.projectId, created);
-        assert.deepEqual(scene.pending[0]?.command.args, { owner: "tester", command, appearance });
+        assert.deepEqual(command.appearance, { groupId: null, revision: 0, icon: "rocket" });
         const receipt = { ...createdReceipt, commandId: command.commandId, revision: 2 };
         scene.resolve(Save, Message.SavedDirectory({ revision: 1, receipt }));
       } else {

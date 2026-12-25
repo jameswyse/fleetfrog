@@ -149,6 +149,53 @@ export function checkFacet<M, Value extends string | null>(
   );
 }
 
+export function textFacet<M>(
+  h: Html.H<M>,
+  options: {
+    readonly id: string;
+    readonly legend: string;
+    readonly example: string;
+    readonly value: string;
+    readonly error: string | null;
+    readonly onType: (value: string) => M;
+    readonly onEnter: (value: string) => M;
+  },
+) {
+  const { id, legend, example, value, error, onType, onEnter } = options;
+  const errorId = `${id}-error`;
+
+  return h.div
+    .key(id)
+    .class(menuDivider)
+    .children(
+      h.label
+        .attr("for", id)
+        .class("block " + menuLegend)
+        .children(legend),
+      h.div.class("px-3 pb-3").children(
+        h.input
+          .attrs({
+            id,
+            type: "text",
+            placeholder: example,
+            autocomplete: "off",
+            autocapitalize: "off",
+            spellcheck: "false",
+            "aria-invalid": error === null ? undefined : "true",
+            "aria-describedby": error === null ? undefined : errorId,
+          })
+          .class(fieldInput + " aria-invalid:border-danger")
+          .value(value)
+          .on("input", (event) => onType(event.value))
+          .on("change", (event) => onEnter(event.value)),
+        h.div
+          .attrs({ id: errorId, role: "status" })
+          .class("text-xs text-danger")
+          .children(error !== null && h.p.class("mt-1").children(error)),
+      ),
+    );
+}
+
 export function dateField<M>(
   h: Html.H<M>,
   options: {

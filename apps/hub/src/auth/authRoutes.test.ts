@@ -636,11 +636,8 @@ test(
         Effect.provide(Layer.merge(DashboardAuthenticationLive, AuthenticationHandlers)),
       );
 
-      const { oidc } = yield* auth.current;
-      assert(oidc);
-
       yield* client.SetOidcSettings(
-        { settings: { ...oidc, requiredGroup: "fleetfrog-users" } },
+        { patch: { requiredGroup: "fleetfrog-users" } },
         { headers: Headers.fromInput({ cookie: yield* sessionOf(bea.id) }) },
       );
       yield* auth.update((current) => ({ ...current, provider: true }));
