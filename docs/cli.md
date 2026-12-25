@@ -40,7 +40,7 @@ A token can read but not change anything. To let an agent record decisions, repo
 | `fleetfrog-cli --help`                  | Every command                       |
 | `fleetfrog-cli history-sessions --help` | Every option of one command         |
 
-Results are JSON, so you can pass them to a tool such as `jq`. Only `guide` and `--help` print text. If a command fails, it exits with code 1 and says why on standard error.
+Results are JSON, so you can pass them to a tool such as `jq`. Only `guide` and `--help` print text. Some answers leave out detail to stay short: `read --worktrees` and `locate --worktrees` list linked worktrees, `machines --machine` gives every reading of one machine, and `library-read --only details` lists every file. If a command fails, it exits with code 1 and says why on standard error.
 
 ## Projects
 
@@ -53,8 +53,8 @@ fleetfrog-cli locate --remote "$(git config --get remote.origin.url)"
 Read one project's records, main problems and repos, or all of its problems, using the project's ID:
 
 ```sh
-fleetfrog-cli read --project-id "$project"
-fleetfrog-cli problems --project-id "$project"
+fleetfrog-cli read --project "$project"
+fleetfrog-cli problems --project "$project"
 ```
 
 ## Sessions and usage
@@ -66,6 +66,7 @@ fleetfrog-cli history-sessions --text 'connector clearance' --from 2026-12-01
 fleetfrog-cli history-search --session "$session" --text 'connector clearance'
 fleetfrog-cli history-session --session "$session"
 fleetfrog-cli history-timeline --session "$session"
+fleetfrog-cli history-timeline --session "$session" --prompt 12
 fleetfrog-cli history-usage --by model
 fleetfrog-cli history-activity --by program --split week
 fleetfrog-cli history-failures --text 'git push' --from 2026-12-01

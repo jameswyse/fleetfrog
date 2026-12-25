@@ -54,6 +54,11 @@ test(
       assert.deepEqual(reply(shown), visible);
       assert.deepEqual(shown.structuredContent, visible);
 
+      assert.match(reply(yield* call("library-show", { item })), {
+        version: 2,
+        link: `${url}/library/${item}`,
+      });
+
       const { address, lead, files, fileCount } = decodeFiles(shown._meta?.[shownFilesKey]);
       assert.deepEqual(lead, {
         path: "report.md",

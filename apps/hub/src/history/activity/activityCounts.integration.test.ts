@@ -467,6 +467,13 @@ for (const tool of ["claude-code", "pi", "opencode", "kimi-code", "antigravity"]
           ),
         );
 
+        const selected = { project, agent: tool };
+
+        assert.match(yield* countCalls(reader.client, selected), {
+          total: { calls: 1, failed: 0 },
+        });
+        assert.deepEqual((yield* listFailures(reader.client, selected)).calls, []);
+
         const narrow = { _tag: "Update", id: reader.id, label: "Planner", historyRead: true };
         assert.equal(
           (yield* rpc(owner, { ...narrow, revision: 2, projects: [project] })).outcome,

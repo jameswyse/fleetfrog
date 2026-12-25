@@ -73,6 +73,10 @@ import { t3CodeThreads } from "./0073_t3CodeThreads.ts";
 import { exeDevConnection } from "./0074_exeDevConnection.ts";
 import { eventPositions } from "./0075_eventPositions.ts";
 import { flyConnection } from "./0076_flyConnection.ts";
+import { tailscale } from "./0077_tailscale.ts";
+import { backupPeriods } from "./0078_backupPeriods.ts";
+import { libraryVisibleText } from "./0079_libraryVisibleText.ts";
+import { libraryFolders } from "./0080_libraryFolders.ts";
 import { kimiCodeSessions } from "./0081_kimiCodeSessions.ts";
 import { antigravitySessions } from "./0082_antigravitySessions.ts";
 
@@ -152,6 +156,10 @@ export const migrations = {
   "0074_exeDevConnection": exeDevConnection,
   "0075_eventPositions": eventPositions,
   "0076_flyConnection": flyConnection,
+  "0077_tailscale": tailscale,
+  "0078_backupPeriods": backupPeriods,
+  "0079_libraryVisibleText": libraryVisibleText,
+  "0080_libraryFolders": libraryFolders,
   "0081_kimiCodeSessions": kimiCodeSessions,
   "0082_antigravitySessions": antigravitySessions,
 };

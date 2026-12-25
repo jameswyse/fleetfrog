@@ -29,7 +29,7 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
-import { LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryFolder, LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
 import {
   ClosedAs,
   ProjectProblem,
@@ -89,6 +89,7 @@ const shownItem = {
 };
 
 const { item, version } = LibraryRead.Item.fields;
+const LibraryFolders = Schema.Array(Schema.NullOr(LibraryFolder));
 
 const failure = Schema.optionalKey(Schema.String);
 
@@ -140,6 +141,7 @@ export const AppRoute = Route.union({
       status: Schema.optionalKey(ClosedAs),
       problem: Schema.optionalKey(ProjectProblem.fields.problemId),
       type: Schema.optionalKey(LibraryType),
+      folders: Schema.optionalKey(Schema.fromJsonString(LibraryFolders)),
       machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(MachineId)))),
       agents: Schema.optionalKey(Schema.fromJsonString(Schema.Array(HistoryTool))),
       period: Schema.optionalKey(SessionPeriod),
@@ -177,6 +179,7 @@ export const AppRoute = Route.union({
   Library: Route.make("/library", {
     search: {
       type: Schema.optionalKey(LibraryType),
+      folders: Schema.optionalKey(Schema.fromJsonString(LibraryFolders)),
       projects: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(ProjectId)))),
       machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(MachineId)))),
       period: Schema.optionalKey(SessionPeriod),
@@ -227,6 +230,7 @@ export const AppRoute = Route.union({
   BoatSettings: Route.make("/settings/boat"),
   ExeDevSettings: Route.make("/settings/exe-dev"),
   FlySettings: Route.make("/settings/fly"),
+  TailscaleSettings: Route.make("/settings/tailscale"),
   CleanupSettings: Route.make("/settings/cleanup"),
   AuditLog: Route.make("/settings/audit-log", { search: auditLog }),
   Running: Route.make("/settings/audit-log/running", { search: auditLog }),
@@ -274,6 +278,7 @@ export const titles = {
   BoatSettings: "Boat",
   ExeDevSettings: "exe.dev",
   FlySettings: "Fly.io",
+  TailscaleSettings: "Tailscale",
   CleanupSettings: "Cleanup",
   SessionSettings: "Sessions",
   LibrarySettings: "Library",

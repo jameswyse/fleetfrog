@@ -200,17 +200,17 @@ pub async fn report(
 
         let wait = match send(&client, entries).await {
             Ok(LimitsTurn::Read { home }) => {
-                let turn = homes.into_iter().nth(home);
+                if let Some(home) = homes.into_iter().nth(home) {
+                    if permitted_tools(&configured).contains(&home.tool) {
+                        let limits = check(&home, &failing).await;
 
-                if let Some(home) =
-                    turn.filter(|home| permitted_tools(&configured).contains(&home.tool))
-                {
-                    let limits = check(&home, &failing).await;
+                        checked = Some((home, limits));
+                    }
 
-                    checked = Some((home, limits));
+                    continue;
                 }
 
-                continue;
+                REPORT_RETRY_DELAY
             }
             Ok(LimitsTurn::Wait { seconds }) => Duration::from_secs(seconds),
             Err(error) => {

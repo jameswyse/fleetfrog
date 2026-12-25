@@ -33,6 +33,7 @@ Run `pnpm test:unit` in this folder to test the agent. The tests create temporar
 ## Runtime behaviour
 
 - Release builds can update to the hub's version with `fleetfrog update` or when the hub requests it.
+- The agent tells the hub which Tailscale device its machine is, from `tailscale status --json`. It looks for `tailscale` on `PATH`, then in the macOS app.
 - The agent collects sessions while connected, starting with the most recent. The hub chooses which tools to collect. Run `fleetfrog deny sessions` to stop all collection from the machine. The agent omits thinking blocks and attachments, and hides a whole message that holds a private key. It replaces other credentials with `[redacted]`: known token formats, passwords in URLs, and cookies and named values, such as `password=` or `--api-key`, that contain a letter and a digit. A password needs no digit when it's in quotes and has six characters or more, or when it's written as `PASSWORD=value` or `--password value` and has ten or more. The agent can miss a credential written another way, such as `password: orchard` without quotes, a password with a comma or `$` in it, one on the line after its name, or `pass: hunter2`.
   - For Codex and Claude Code it checks `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, the default `~/.codex` and `~/.claude` folders and other folders such as `~/.codex-t3` and `~/.claude-work`.
   - For [DeepSeek Harness v4 logs](../../docs/development/session-formats.md#deepseek-harness) it checks `DSH_HOME`, `~/.dsh` and folders such as `~/.dsh-work`.

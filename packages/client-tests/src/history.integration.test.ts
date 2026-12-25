@@ -497,13 +497,19 @@ test(
       const query = yield* readOnlyTools(reader.env);
       const resetsAt = "2026-06-03T10:00:00.000Z";
       const window = { minutes: 300, name: null, usedPercent: 25, resetsAt };
+      const now = yield* DateTime.now;
+      const resetsLater = DateTime.add(now, { hours: 3 });
+      const runsOutAt = DateTime.toEpochMillis(DateTime.add(now, { minutes: 30 }));
       yield* reportLimits([
         HomeLimits.cases.Read.make({
           tool: "claude-code",
           home: "/private-folder",
           account: "private-account",
           plan: "Claude Ultra",
-          windows: [{ ...window, resetsAt: DateTime.makeUnsafe(resetsAt) }],
+          windows: [
+            { ...window, resetsAt: DateTime.makeUnsafe(resetsAt) },
+            { ...window, usedPercent: 80, resetsAt: resetsLater },
+          ],
         }),
       ]);
 
@@ -517,7 +523,16 @@ test(
             accountNumber: 1,
             ageSeconds: Schema.is(Count),
             readAt: /^\d{4}-\d{2}-\d{2}T/,
-            windows: [window],
+            windows: [
+              { ...window, runsOutAt: null },
+              {
+                ...window,
+                usedPercent: 80,
+                resetsAt: DateTime.formatIso(resetsLater),
+                runsOutAt: (at: unknown) =>
+                  typeof at === "string" && Math.abs(Date.parse(at) - runsOutAt) < 60_000,
+              },
+            ],
           },
         ],
       });
@@ -548,14 +563,14 @@ test(
       const [hyphens, id, starter] = yield* Effect.all(
         [
           refusal("history-search", "--text", "--private phrase"),
-          refusal("read", "--project-id", "private"),
+          refusal("read", "--project", "private"),
           refusal("history-sessions", "--started-by", "private"),
         ],
         { concurrency: 3 },
       );
 
       assert.contains(hyphens, "--text=--draft");
-      assert.contains(id, "project-id: Expected a UUID.");
+      assert.contains(id, "project: Expected a UUID.");
       assert.contains(starter, "started-by: Expected a UUID.");
       assert.notContains(hyphens + id + starter, "private");
     }).pipe(Effect.provide(NodeServices.layer)),

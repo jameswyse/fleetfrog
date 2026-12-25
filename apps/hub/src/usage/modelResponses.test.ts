@@ -171,3 +171,14 @@ test("a Claude Code message that used no tokens isn't a response", () => {
 
   assert.deepEqual(responses, []);
 });
+
+test("a message reported tens of thousands of times is still one response", () => {
+  const reports = Array.from({ length: 40_000 }, (_, index) =>
+    claude("message-1", { uncached: 10, output: index }),
+  );
+
+  const { responses } = modelResponses(reports);
+
+  assert.match(responses, [{ input: 10, output: 39_999 }]);
+  assert.equal(responses[0]?.reports.length, 40_000);
+});

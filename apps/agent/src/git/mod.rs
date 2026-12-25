@@ -16,6 +16,7 @@ use crate::protocol::{
     BranchTip, Capped, Commit, Count, GitStatus, Head, LinkedWorktree, LocalBranch, Operation,
     Placement, RepositoryIdentity, Stash, Worktree, WorktreeState,
 };
+use crate::silent_drives::{self, Silent, answered};
 use crate::time::Utc;
 
 use parse::{LIST_LIMIT, ParsedBranch, ParsedRefs, REF_FORMAT, REF_PATTERNS, WorktreeRecord};
@@ -136,6 +137,23 @@ fn read_operation(git_directory: &str) -> Option<Operation> {
         .iter()
         .find(|(marker, _)| std::fs::metadata(paths::join(git_directory, marker)).is_ok())
         .map(|(_, operation)| *operation)
+}
+
+#[derive(Clone, Copy)]
+struct FilesInGit {
+    last_fetched_at: Option<Utc>,
+    operation: Option<Operation>,
+    never_linked: bool,
+}
+
+fn read_files_in_git(location: &CheckoutLocation) -> FilesInGit {
+    let common_directory = std::path::Path::new(&location.common_directory);
+
+    FilesInGit {
+        last_fetched_at: read_last_fetch(&location.common_directory),
+        operation: read_operation(&location.git_directory),
+        never_linked: common_directory.is_dir() && !common_directory.join("worktrees").exists(),
+    }
 }
 
 /// Every worktree's Git directory: the common one and each linked worktree's.
@@ -397,10 +415,22 @@ pub async fn read_linked_worktrees(
     path: &str,
     common_directory: &str,
 ) -> Result<Vec<LinkedWorktree>, CommandFailed> {
-    Ok(check_links(list_worktrees(path).await?, common_directory))
+    check_links(list_worktrees(path).await?, common_directory).await
 }
 
-fn check_links(records: Vec<WorktreeRecord>, common_directory: &str) -> Vec<LinkedWorktree> {
+async fn check_links(
+    records: Vec<WorktreeRecord>,
+    common_directory: &str,
+) -> Result<Vec<LinkedWorktree>, CommandFailed> {
+    let common = common_directory.to_string();
+
+    Ok(silent_drives::ask(common_directory, move || read_links(records, &common)).await??)
+}
+
+fn read_links(
+    records: Vec<WorktreeRecord>,
+    common_directory: &str,
+) -> Result<Vec<LinkedWorktree>, Silent> {
     records
         .into_iter()
         .skip(1)
@@ -410,14 +440,15 @@ fn check_links(records: Vec<WorktreeRecord>, common_directory: &str) -> Vec<Link
             } else if links_back(&record.path, common_directory) {
                 WorktreeState::Present
             } else {
+                answered(std::fs::read_to_string(paths::join(&record.path, ".git")))?;
                 WorktreeState::Broken
             };
 
-            LinkedWorktree {
+            Ok(LinkedWorktree {
                 path: record.path,
                 branch: record.branch,
                 state,
-            }
+            })
         })
         .collect()
 }
@@ -508,6 +539,14 @@ pub async fn read_worktree_status(
     location: &CheckoutLocation,
     repository: &OnceCell<RepositoryRefs>,
 ) -> Result<GitStatus, CommandFailed> {
+    let files = {
+        let location = location.clone();
+
+        silent_drives::ask(&location.common_directory.clone(), move || {
+            read_files_in_git(&location)
+        })
+        .await?
+    };
     let (status_output, shared) = tokio::try_join!(
         run_git(
             &location.path,
@@ -522,18 +561,14 @@ pub async fn read_worktree_status(
         ),
         repository.get_or_try_init(|| read_repository_refs(location)),
     )?;
-    let last_fetched_at = read_last_fetch(&location.common_directory);
-    let operation = read_operation(&location.git_directory);
     let status = parse::parse_status(&status_output);
-    let common_directory = std::path::Path::new(&location.common_directory);
-    let never_linked = common_directory.is_dir() && !common_directory.join("worktrees").exists();
-    let worktrees = if location.worktree == Worktree::Main && !never_linked {
+    let worktrees = if location.worktree == Worktree::Main && !files.never_linked {
         let records = shared
             .worktrees
             .get_or_try_init(|| list_worktrees(&location.path))
             .await?;
 
-        check_links(records.clone(), &location.common_directory)
+        check_links(records.clone(), &location.common_directory).await?
     } else {
         Vec::new()
     };
@@ -567,7 +602,7 @@ pub async fn read_worktree_status(
 
     Ok(GitStatus {
         head,
-        operation,
+        operation: files.operation,
         last_commit,
         changed: status.changed,
         untracked: status.untracked,
@@ -588,6 +623,6 @@ pub async fn read_worktree_status(
         deleted_branches: capped(refs.deleted.clone()),
         dropped_stashes: capped(refs.dropped_stashes.clone()),
         worktrees,
-        last_fetched_at,
+        last_fetched_at: files.last_fetched_at,
     })
 }

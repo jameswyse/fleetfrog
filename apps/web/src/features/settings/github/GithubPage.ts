@@ -4,7 +4,7 @@ import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
-import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { Hub, watchResult } from "#/rpc/Hub.ts";
 import { notice } from "#/ui/notice.ts";
 import { save, SaveState } from "#/ui/SaveState.ts";
@@ -79,7 +79,7 @@ export const GithubPage = Html.component({
   model: Schema.Struct({ dialog: Schema.NullOr(OwnerDialog), saving: Schema.Boolean }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
-  queries: { fleet: fleetQuery, github: { query: LiveGithub, args: () => ({}) } },
+  queries: { fleet: repositoryQuery, github: { query: LiveGithub, args: () => ({}) } },
 })
   .make({
     init: () => ({ dialog: null, saving: false }),

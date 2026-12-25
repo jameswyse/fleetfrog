@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 
-import { Array as Arr, Effect } from "effect";
+import { Array as Arr, Effect, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -96,6 +96,28 @@ test(
         "photo 100%.png",
       ]);
       assert.deepEqual(yield* filesIn(path.join(libraryDirectory, "incoming")), []);
+    }),
+  ),
+);
+
+test(
+  "the owner sees which client saved each version, and other clients don't",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, dashboard, save } = yield* librarySetup;
+      const { item } = yield* save(report);
+      yield* save(report, {
+        client: dashboard,
+        to: { _tag: "Version", item, expectedVersion: 1 },
+      });
+
+      const labels = (client: typeof dashboard) =>
+        client("LibraryItem", { item }).pipe(
+          Effect.map(({ versions }) => versions.map(({ savedByLabel }) => savedByLabel)),
+        );
+
+      assert.deepEqual(yield* labels(dashboard), [null, "Test client"]);
+      assert.deepEqual(yield* labels(editor.client), [null, null]);
     }),
   ),
 );
@@ -365,6 +387,133 @@ test(
 );
 
 test(
+  "a new version asks only for the files that changed, and keeps the others when the old one goes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, dashboard, save, start, put, download, libraryDirectory } =
+        yield* librarySetup;
+
+      const { item } = yield* save({ ...report, "photos/lid.png": png });
+      const changed = { "report.md": "# Lid report\n\nThe lid is loose.\n", "photos/lid.png": png };
+
+      const { address, waiting } = yield* start(editor.client, {
+        save: randomUUID(),
+        to: { _tag: "Version", item, expectedVersion: 1 },
+        files: describe(changed),
+      });
+
+      assert.deepEqual(waiting, ["report.md"]);
+      assert.match(yield* put(address, "report.md", changed["report.md"]), {
+        _tag: "Saved",
+        version: 2,
+      });
+
+      yield* dashboard("TrashFromLibrary", { item, version: 1 });
+      yield* dashboard("EraseFromLibrary", { item, version: 1 });
+
+      yield* filesIn(path.join(libraryDirectory, "items", item)).pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced("20 millis"),
+          until: (files) => files.length === 2,
+        }),
+        Effect.timeout("5 seconds"),
+      );
+
+      const photo = yield* download({ item, version: 2 }, "photos/lid.png");
+      assert.equal(photo.status, 200);
+      assert.deepEqual(new Uint8Array(yield* Effect.promise(() => photo.arrayBuffer())), png);
+
+      const again = yield* dashboard("StartLibrarySave", {
+        save: randomUUID(),
+        to: { _tag: "Version", item, expectedVersion: 2 },
+        files: describe(changed),
+      });
+
+      assert.match(again, { _tag: "Saved", version: 3 });
+      assert.equal((yield* dashboard("LibraryItem", { item })).title, "Lid drawing");
+      const found = yield* dashboard("LibraryItems", { ...list, text: "lid is loose" });
+      assert.equal(found.items.length, 1);
+    }),
+  ),
+);
+
+test(
+  "a web page that stays the same in a new version is still searched by the text people see",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save } = yield* librarySetup;
+      const page = { "pond.html": "<style>.reeds{}</style><p>Water <i>lilies</i></p>" };
+      const { item } = yield* save(page);
+
+      const next = yield* dashboard("StartLibrarySave", {
+        save: randomUUID(),
+        to: { _tag: "Version", item, expectedVersion: 1 },
+        files: describe(page),
+      });
+
+      assert.match(next, { _tag: "Saved", version: 2 });
+      assert.match(yield* dashboard("LibraryItems", { ...list, text: "water lilies" }), {
+        items: [{ item, version: 2 }],
+      });
+      assert.deepEqual((yield* dashboard("LibraryItems", { ...list, text: "reeds" })).items, []);
+    }),
+  ),
+);
+
+test(
+  "an item keeps its picture in a new version until the file it shows changes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save } = yield* librarySetup;
+      const manual = { "manual.pdf": "%PDF-1.4 one", "notes.txt": "Check the lid." };
+      const { item } = yield* save(manual);
+      const image = { mediaType: "image/png", data: png } as const;
+      yield* dashboard("SaveLibraryPreview", { item, version: 1, image });
+
+      const savedWith = (contents: Contents, expectedVersion: number) =>
+        save(contents, { to: { _tag: "Version", item, expectedVersion } }).pipe(
+          Effect.andThen(dashboard("LibraryItem", { item })),
+          Effect.map(({ shown }) => shown.preview),
+        );
+
+      assert.equal(yield* savedWith({ ...manual, "notes.txt": "Lid checked." }, 1), true);
+      assert.equal(yield* savedWith({ ...manual, "manual.pdf": "%PDF-1.4 two" }, 2), false);
+    }),
+  ),
+);
+
+test(
+  "a save asks for an unchanged file it can't read, and stops asking once it can",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, save, start, put, libraryDirectory } = yield* librarySetup;
+      const { item } = yield* save({ ...report, "lid.png": png });
+      const folder = path.join(libraryDirectory, "items", item);
+      const stored = (yield* filesIn(folder)).find((name) => name.endsWith("lid.png"));
+      assert(stored);
+      const photo = path.join(folder, stored);
+      yield* Effect.promise(() => fs.rename(photo, `${photo}.away`));
+
+      const input = {
+        save: randomUUID(),
+        to: { _tag: "Version", item, expectedVersion: 1 } as const,
+        files: describe({ "report.md": "# Lid", "lid.png": png }),
+      };
+
+      assert.deepEqual((yield* start(editor.client, input)).waiting, ["report.md", "lid.png"]);
+      yield* Effect.promise(() => fs.rename(`${photo}.away`, photo));
+
+      const resumed = yield* start(editor.client, input);
+      assert.deepEqual(resumed.waiting, ["report.md"]);
+      assert.match(yield* put(resumed.address, "report.md", "# Lid"), {
+        _tag: "Saved",
+        version: 2,
+      });
+    }),
+  ),
+);
+
+test(
   "simultaneous uploads of one undeclared file can't leave contents that don't match its checksum",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -433,7 +582,7 @@ test(
       );
       assert.equal((yield* reader.client("LibraryItems", list)).items.length, 3);
       assert.deepEqual(yield* client("LibraryCounts", {}), [
-        { kind: "document", project, machine: null, items: 1 },
+        { kind: "document", project, folder: null, machine: null, items: 1 },
       ]);
       assert.deepEqual(yield* client("LibraryNeighbours", { ...list, item: mine.item }), {
         previous: null,

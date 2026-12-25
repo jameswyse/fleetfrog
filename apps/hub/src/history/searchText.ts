@@ -7,12 +7,14 @@ import type { Statement } from "effect/sql";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
-const snippetMargin = 80;
+export const snippetMargin = 80;
 const longestStatement = "10s";
-const hasTrigram = /[\p{L}\p{N}]{3}|[^\p{L}\p{N}][\p{L}\p{N}]|[\p{L}\p{N}]{2}[^\p{L}\p{N}]/u;
+export const hasTrigram = /[\p{L}\p{N}]{3}|[^\p{L}\p{N}][\p{L}\p{N}]|[\p{L}\p{N}]{2}[^\p{L}\p{N}]/u;
+
+export const phrasePattern = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 
 export function hasPhrase(sql: SqlClient.SqlClient, body: Statement.Fragment, text: string) {
-  return sql`${body} collate pg_c_utf8 ilike ${`%${text.replace(/[\\%_]/g, "\\$&")}%`}`;
+  return sql`${body} collate pg_c_utf8 ilike ${phrasePattern(text)}`;
 }
 
 export function containsText(sql: SqlClient.SqlClient, text: string, event = "e") {
@@ -31,7 +33,11 @@ export function inSessions(
     : sql`${sql(event)}.session=any(${sessions}::uuid[])`;
 }
 
-export function matchedText(sql: SqlClient.SqlClient, text: string, searched = sql`e.body`) {
+export function matchedText(
+  sql: SqlClient.SqlClient,
+  text: string | Statement.Fragment,
+  searched = sql`e.body`,
+) {
   const start = sql`greatest(1,strpos(
     lower(translate(${searched},'İ','i') collate pg_c_utf8),lower(translate(${text},'İ','i') collate pg_c_utf8)))`;
 
