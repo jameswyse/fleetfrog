@@ -1,0 +1,138 @@
+import { Effect, Layer, Redacted, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import { Router } from "effect/ui";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { AppRoute, routing } from "#/app/routes.ts";
+import { LiveFleet } from "#/rpc/Hub.ts";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { fleet, live, machine, testPreferences } from "../fleet/testFleet.ts";
+import { lidSession, pumpSession, testSessionHub } from "../sessions/testSessions.ts";
+import { PaletteSearch } from "./PaletteSearch.ts";
+import { placeKey } from "./places.ts";
+
+const orchardist = { ...machine, customName: "Orchard shed" };
+const input = HtmlLocator.role("combobox", { name: "Search everything" });
+const pump = "Which pump suits the orchard?";
+
+const visitTo = (session: typeof pumpSession) =>
+  placeKey(AppRoute.Session({ params: { session } }));
+
+const openPalette = Effect.fnUntraced(function* (visits: ReadonlyArray<string> = []) {
+  const hub = yield* testSessionHub;
+  const names = yield* hub.hold("FindNames");
+  const visited = yield* hub.hold("ReadNames");
+  const preferences = yield* testPreferences;
+
+  const context = yield* Layer.build(
+    Layer.mergeAll(
+      hub.layer,
+      preferences.layer,
+      LiveFleet.toLayer(() =>
+        Stream.concat(Stream.make(live({ ...fleet, machines: [orchardist] })), Stream.never),
+      ),
+      Router.memory(routing),
+    ),
+  );
+
+  const play = yield* HtmlPlay.make(PaletteSearch, {
+    access: "admin",
+    owner: "tester",
+    here: "/",
+    visits,
+    dark: false,
+  }).pipe(Effect.provide(context));
+
+  const rows = () =>
+    play.root.all(HtmlLocator.role("option")).map((row) => ({
+      text: Locator.textOf(row),
+      id: row.attrs?.id,
+    }));
+
+  const texts = () => rows().map(({ text }) => text);
+
+  const active = () => {
+    const id = play.root.get(input).attrs?.["aria-activedescendant"];
+
+    return rows().find((row) => row.id === id)?.text;
+  };
+
+  const type = (text: string) =>
+    play
+      .type(input, text)
+      .pipe(Effect.andThen(TestClock.adjust("1 second")), Effect.andThen(TestHost.settle));
+
+  const answered = (held: typeof names) => Effect.andThen(held.release, TestHost.settle);
+
+  return { play, texts, active, type, names, visited, answered };
+});
+
+test(
+  "names the browser holds are listed at once, and names from the hub join below without moving the choice",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const palette = yield* openPalette();
+      yield* palette.type("orchard");
+      const before = palette.texts();
+      assert(before.some((text) => text.startsWith("Orchard shed")));
+      assert(!before.some((text) => text.startsWith(pump)));
+
+      yield* palette.play.keydown(input, "ArrowDown");
+      const chosen = palette.active();
+      assert.equal(chosen, before.at(1));
+
+      yield* palette.answered(palette.names);
+      const after = palette.texts();
+      assert.deepEqual(after.slice(0, before.length - 1), before.slice(0, -1));
+      assert(after.at(before.length - 1)?.startsWith(pump));
+      assert.equal(palette.active(), chosen);
+
+      yield* palette.play.keydown(input, "Enter");
+      assert.equal(palette.play.root.emitted.length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the last row asks Sessions to search for what was typed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const palette = yield* openPalette();
+      yield* palette.type("zinc hinge");
+      assert.equal(palette.texts().length, 1);
+      yield* palette.play.keydown(input, "Enter");
+
+      assert.deepEqual(
+        palette.play.root.emitted.map((event) =>
+          event._tag === "AskedSessions" ? Redacted.value(event.text) : event,
+        ),
+        ["zinc hinge"],
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a recent session holds its place until the hub names it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const palette = yield* openPalette([visitTo(pumpSession), "/trash", visitTo(lidSession)]);
+      const before = palette.texts();
+      yield* palette.answered(palette.visited);
+      const after = palette.texts();
+      assert.equal(after.length, before.length);
+      assert(after.at(0)?.startsWith(pump));
+      assert.equal(after.at(1), before.at(1));
+      assert(after.at(2)?.startsWith("Print a lid"));
+
+      yield* palette.play.keydown(input, "Enter");
+
+      assert.deepEqual(palette.play.root.emitted, [
+        { _tag: "Went", route: AppRoute.Session({ params: { session: pumpSession } }) },
+      ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

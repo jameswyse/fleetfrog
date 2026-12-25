@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { mostNamesRead, NamedProblem } from "@fleetfrog/protocol/dashboard/foundNames";
 import {
   OpenProblems,
   ProjectProblem,
@@ -16,6 +17,10 @@ import { transaction } from "../persistence/transaction.ts";
 import { ProjectStore } from "./projectStore.ts";
 import { projectAccess, recordChange, write } from "./recordAccess.ts";
 import { recordSource } from "./recordSource.ts";
+
+import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+import type { TitleMatch } from "../names/titleMatch.ts";
 
 interface Scope {
   readonly owner: string;
@@ -87,6 +92,21 @@ export const countOpenProblems = Effect.fn("Problems.countOpen")(function* () {
     Effect.flatMap(Schema.decodeUnknownEffect(OpenProblems)),
   );
 }, transaction);
+
+export const findOpenProblems = Effect.fnUntraced(function* (
+  owner: UserId,
+  { matches, begins }: TitleMatch,
+) {
+  yield* ProjectStore.use((store) => store.requireReady);
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`with ${problemsIn(sql, { owner })}
+    select p.problem,p.title,p.project_id as project from problems p
+    where p.status='open' and ${matches(sql`p.title`)}
+    order by ${begins(sql`p.title`)} desc,p.reported desc limit ${mostNamesRead}`.pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(NamedProblem))),
+  );
+});
 
 interface Entry extends Omit<ProblemReport, "problem"> {
   readonly kind: "problem" | ProblemClosing["as"];

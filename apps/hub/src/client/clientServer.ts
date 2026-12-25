@@ -15,6 +15,7 @@ import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { LibraryHandlers } from "../library/libraryHandlers.ts";
 import { LibraryRoutes } from "../library/libraryRoutes.ts";
+import { NameHandlers } from "../names/nameHandlers.ts";
 import { ClientAuthenticationLive } from "./clientAuthenticationLive.ts";
 import { HubMcpServer } from "./mcpServer.ts";
 import { OAuthRoutes } from "./oauth/oauthRoutes.ts";
@@ -63,6 +64,7 @@ const ClientApi = Layer.effectDiscard(
     ProjectHandlers,
     HistoryHandlers,
     LibraryHandlers,
+    NameHandlers,
     ClientAuthenticationLive,
     RpcSerialization.layerNdjson,
   ]),
