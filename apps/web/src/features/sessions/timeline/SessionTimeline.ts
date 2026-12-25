@@ -11,11 +11,11 @@ import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
-import { openedFrom } from "../../projects/openedFrom.ts";
 import { describeCost } from "../../usage/usageLabels.ts";
 import { timeOf } from "../conversation.ts";
 import { describeFailure, failureOf } from "../sessionFailure.ts";
 import { noText } from "../sessionList.ts";
+import { originOf } from "../sessionOrigin.ts";
 import { ReadPromptSteps, refreshReader } from "../sessionQueries.ts";
 import { StepDetails } from "./StepDetails.ts";
 import { splitParts } from "./timelineLabels.ts";
@@ -369,7 +369,7 @@ export const SessionTimeline = Html.component({
               row: selected,
               opened: route.params.session,
               numbering,
-              within: openedFrom(route.search.project),
+              within: originOf(route.search),
               event: { owner, purges, text: noText },
               onClose: Message.Closed(),
             }),

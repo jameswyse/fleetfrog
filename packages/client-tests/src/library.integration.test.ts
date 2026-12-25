@@ -392,6 +392,7 @@ test(
         assert.match(tools.find((tool) => tool.name === name)?.annotations, {
           readOnlyHint: false,
           destructiveHint: false,
+          idempotentHint: true,
         });
       }
 

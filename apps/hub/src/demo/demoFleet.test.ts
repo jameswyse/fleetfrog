@@ -245,7 +245,7 @@ describe("DemoFleet", () => {
   );
 
   test(
-    "a visitor without an account sees projects, sessions, usage, plan limits and Library items",
+    "a visitor without an account sees projects and their sessions",
     demoTest(() =>
       Effect.gen(function* () {
         const { url, visitor } = yield* openDashboard;
@@ -279,7 +279,15 @@ describe("DemoFleet", () => {
         assert.deepEqual(starters, new Set([undefined, "subagent", "app"]));
         assert(sessions.some(({ tool }) => tool === "deepseek"));
         assert(sessions.some(({ tool }) => tool === "grok-build"));
+      }),
+    ),
+  );
 
+  test(
+    "a visitor sees failed calls, turns by agent and usage by project",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { visitor } = yield* openDashboard;
         const now = yield* DateTime.now;
 
         const range = {
@@ -308,6 +316,15 @@ describe("DemoFleet", () => {
 
         assert.greaterThan(total.cost ?? 0, 0);
         assert.equal(total.unpriced, 0);
+      }),
+    ),
+  );
+
+  test(
+    "a visitor sees the plan limits once the agents report them",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { visitor } = yield* openDashboard;
 
         const limits = yield* visitor("Limits", {}).pipe(
           Effect.repeat({
@@ -321,6 +338,15 @@ describe("DemoFleet", () => {
           limits.map(({ tool }) => tool),
           ["codex", "claude-code", "grok-build"],
         );
+      }),
+    ),
+  );
+
+  test(
+    "a visitor can read the latest Library files and see the trash",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { url, visitor } = yield* openDashboard;
 
         const { items } = yield* visitor("LibraryItems", {
           sort: { by: "saved", descending: true },

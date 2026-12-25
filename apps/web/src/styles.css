@@ -8,8 +8,8 @@
  * Each hue has one meaning: blue is anything you can act on (buttons, links, focus and selection),
  * violet is commits to push or pull and work in progress, amber is uncommitted changes, red is a
  * problem, green is clean, and teal is section headings. Status colours always travel with a symbol
- * or a label. Providers, charts and the colours people choose for groups are exceptions, and so is
- * code, which borrows any hue but blue.
+ * or a label. Providers, charts and the colours people choose for groups are exceptions, and so are
+ * code, which borrows any hue but blue, and the notes in Markdown, which follow GitHub's hues.
  */
 :root {
   color-scheme: light dark;
@@ -752,5 +752,40 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   to {
     opacity: 0;
     transform: translateX(35%);
+  }
+}
+
+@media print {
+  :root:has([data-printed-document]) {
+    color-scheme: light;
+
+    :not(:has([data-printed-document]), [data-printed-document], [data-printed-document] *) {
+      display: none;
+    }
+
+    :has([data-printed-document]) {
+      display: block;
+      height: auto;
+      min-height: 0;
+      margin: 0;
+      padding: 0;
+      overflow: visible;
+      border: none;
+    }
+
+    [data-printed-document] {
+      max-width: none;
+      padding: 0;
+    }
+
+    [data-printed-document] pre {
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+
+    details::details-content {
+      content-visibility: visible;
+      block-size: auto;
+    }
   }
 }
