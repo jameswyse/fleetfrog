@@ -73,6 +73,7 @@ import { t3CodeThreads } from "./0073_t3CodeThreads.ts";
 import { exeDevConnection } from "./0074_exeDevConnection.ts";
 import { eventPositions } from "./0075_eventPositions.ts";
 import { flyConnection } from "./0076_flyConnection.ts";
+import { tailscale } from "./0077_tailscale.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -150,4 +151,5 @@ export const migrations = {
   "0074_exeDevConnection": exeDevConnection,
   "0075_eventPositions": eventPositions,
   "0076_flyConnection": flyConnection,
+  "0077_tailscale": tailscale,
 };

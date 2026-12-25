@@ -42,6 +42,7 @@ mod service;
 mod startup_volume;
 mod store;
 mod t3_code;
+mod tailscale;
 #[cfg(test)]
 mod test_support;
 mod time;

@@ -1343,6 +1343,8 @@ pub enum AgentRequest {
     },
     ReportUsage {
         usage: SystemUsage,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tailscale_node: Option<String>,
     },
     ReportLiveUsage {
         usage: LiveUsage,

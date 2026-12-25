@@ -33,6 +33,7 @@ describe("canUpdateAgent", () => {
     features: { repositories: true, sessions: true },
     sessionCollection: [],
     t3CodeVersion: null,
+    tailscale: null,
   });
 
   test("needs an older agent that can update itself and whose owner allows it", () => {

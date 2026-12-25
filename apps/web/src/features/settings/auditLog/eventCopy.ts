@@ -226,6 +226,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     ExeDevDisconnected: () => "Disconnected exe.dev",
     FlyConnected: () => "Connected Fly.io",
     FlyDisconnected: () => "Disconnected Fly.io",
+    TailscaleConnected: () => "Connected Tailscale",
+    TailscaleDisconnected: () => "Disconnected Tailscale",
     AccountCreated: ({ name: person, role, roleFrom }) =>
       role === "admin" && roleFrom === "ProviderGroup"
         ? `Added ${person} as ${roles.admin} ${groupMembership.admin}`
