@@ -80,6 +80,32 @@ test(
 );
 
 test(
+  "the root disk is called Root, and a disk mounted in a folder shows its name above where it is",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub } = yield* controlledHub;
+
+      const play = yield* HtmlPlay.make(MachineDisks, {
+        machine: {
+          ...measured,
+          usage: {
+            ...measured.usage,
+            disks: ["/", "/mnt/harvest", "tank"].map((name) => ({ ...disk, name })),
+          },
+        },
+      }).pipe(Effect.provide(hub));
+
+      const names = play.root
+        .all(Locator.attr("title"))
+        .filter(({ attrs }) => attrs?.title !== undefined)
+        .map(Locator.textOf);
+
+      assert.deepEqual(names, ["Root", "/", "harvest", "/mnt/harvest", "tank"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an offline machine keeps its last free space, without a change or a forecast that would be out of date",
   testEffect(() =>
     Effect.gen(function* () {

@@ -1,9 +1,11 @@
 import { Effect, Redacted, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { Button } from "#/ui/Button.ts";
 import { copyText } from "#/ui/copyText.ts";
+import { notice } from "#/ui/notice.ts";
 
 const Message = UiSchema.TaggedEnum({
   RequestedCopy: {},
@@ -16,34 +18,31 @@ const copy = Command.make("CopyButton/copy", { args: { text: Text } }, ({ text }
   Effect.map(copyText(Redacted.value(text)), (success) => Message.FinishedCopy({ success })),
 );
 
+const copied = notice("copy");
+
 export const CopyButton = Html.component({
   name: "CopyButton",
   props: Schema.Struct({
     text: Text,
     label: Schema.String,
     tone: Schema.Literals(["primary", "secondary"]),
-    align: Schema.Literals(["start", "end"]),
+    whenCopied: Schema.String,
     whenRefused: Schema.String,
   }),
-  model: Schema.Struct({ copied: Schema.NullOr(Schema.Boolean) }),
+  model: Schema.Null,
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
 }).make({
-  init: () => ({ copied: null }),
+  init: () => null,
   update: {
-    RequestedCopy: ($) => $.evolve({ copied: null }).run(copy.make({ text: $.props.text })),
-    FinishedCopy: ($, { success }) => $.evolve({ copied: success }),
-  },
-  view: (h, { copied }) =>
-    h.div
-      .class(
-        "flex flex-wrap items-center gap-x-3 gap-y-1 " +
-          (h.props.align === "end" ? "sm:flex-row-reverse" : ""),
-      )
-      .children(
-        Button(h, { tone: h.props.tone, onPress: Message.RequestedCopy() }).children(h.props.label),
-        h.p
-          .attr("role", "status")
-          .class("text-sm text-ink-muted empty:sr-only")
-          .children(copied === true && "Copied", copied === false && h.props.whenRefused),
+    RequestedCopy: ($) =>
+      $.send(ToastProvider, copied.cleared).run(copy.make({ text: $.props.text })),
+    FinishedCopy: ($, { success }) =>
+      $.send(
+        ToastProvider,
+        success ? copied.confirmed($.props.whenCopied) : copied.failed($.props.whenRefused),
       ),
+  },
+  view: (h) =>
+    Button(h, { tone: h.props.tone, onPress: Message.RequestedCopy() }).children(h.props.label),
 });

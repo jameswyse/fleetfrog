@@ -8,6 +8,8 @@ import { Select } from "#/ui/Select.ts";
 import { Disk, DiskFigure } from "@fleetfrog/protocol/domain/disk";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import { diskLabel } from "./diskNames.ts";
+
 const Message = UiSchema.TaggedEnum({
   Chose: { figure: DiskFigure },
   FinishedSave: { state: SaveState },
@@ -35,10 +37,10 @@ const allDisks = DiskFigure.cases.AllDisks.make({});
 const choicesFor = (disks: ReadonlyArray<Disk>) => [
   { value: "all", label: "All disks", figure: allDisks },
   { value: "fullest", label: "Fullest disk", figure: DiskFigure.cases.FullestDisk.make({}) },
-  ...disks.map(({ name }) => ({
-    value: "disk:" + name,
-    label: name,
-    figure: DiskFigure.cases.OneDisk.make({ name }),
+  ...disks.map((disk) => ({
+    value: "disk:" + disk.name,
+    label: diskLabel(disk),
+    figure: DiskFigure.cases.OneDisk.make({ name: disk.name }),
   })),
 ];
 

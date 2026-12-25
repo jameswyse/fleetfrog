@@ -204,7 +204,7 @@ testOwner(
     const confirmation = screen.getByLabel("Confirm new password", { exact: true });
     await confirmation.fill(changedPassword);
     await confirmation.press("Enter");
-    await expect(screen.getByRole("status").filter({ hasText: "Password changed" })).toBeVisible();
+    await expect(screen.getByRole("dialog", { name: /^Password changed/ })).toBeVisible();
     await expect(confirmation).toBeFocused();
     await app.clearState();
     await signIn({ fleet, browser, screen }, { email: owner.email, password: changedPassword });

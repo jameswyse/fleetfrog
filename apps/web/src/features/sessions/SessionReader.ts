@@ -2,6 +2,7 @@ import { DateTime, Effect, Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { ArrowLeft, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -15,6 +16,7 @@ import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
 import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
+import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
@@ -377,6 +379,8 @@ const listing = ({
     queries,
   );
 
+const sessionMove = notice("session-move");
+
 export const SessionReader = Html.component({
   name: "SessionReader",
   props: Schema.Struct({
@@ -394,10 +398,10 @@ export const SessionReader = Html.component({
     keepFocus: Schema.Boolean,
     refused: Schema.Boolean,
     opened: Schema.Boolean,
-    notice: Schema.String,
     text: SearchText,
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
@@ -461,7 +465,6 @@ export const SessionReader = Html.component({
       keepFocus: false,
       refused: false,
       opened: viewOf(props.route) !== "conversation",
-      notice: "",
       text: props.text,
     }),
     onPropsChange: ({ route }, previous) =>
@@ -619,7 +622,7 @@ export const SessionReader = Html.component({
       RequestedMore: ($) => $.loadMore("conversation"),
       Retried: ($) => $.run(refreshReader.make({})),
       Moved: ($) =>
-        $.evolve({ notice: "Session moved with its token counts." }).run(
+        $.send(ToastProvider, sessionMove.confirmed("Session moved with its token counts")).run(
           refreshReader.make({}),
           refreshSessions.make({}),
         ),
@@ -634,7 +637,7 @@ export const SessionReader = Html.component({
       viewOf(props.route) === "conversation" &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { start, refused, opened, notice, text }) => {
+    view: (h, { start, refused, opened, text }) => {
       const { owner, purges, route, overview } = h.props;
       const { sessions, projects, preferences, day } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
@@ -976,11 +979,6 @@ export const SessionReader = Html.component({
                   ),
                 ),
             ),
-          h.p
-            .key("notice")
-            .attr("role", "status")
-            .class("text-ink-muted empty:sr-only")
-            .children(notice),
           h.div
             .key("views")
             .class(

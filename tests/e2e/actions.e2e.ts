@@ -8,7 +8,14 @@ import { Effect } from "effect";
 import { withDashboard } from "../../tools/e2e/dashboard.ts";
 import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
 import { fixturePaths, git } from "../../tools/e2e/repositories.ts";
-import { fleetSnapshot, openCheckout, switchBranch, switchMenuItem } from "./testFleet.ts";
+import {
+  actionResult,
+  auditDetails,
+  fleetSnapshot,
+  openCheckout,
+  switchBranch,
+  switchMenuItem,
+} from "./testFleet.ts";
 
 const directory = fleetDirectory();
 const fixtures = fixturePaths(directory);
@@ -25,7 +32,7 @@ test("[deterministic] fetch updates remote refs without changing checkout files"
     .toBe(git(path.join(directory, "fetch-author"), "rev-parse", "HEAD"));
   expect(git(fixtures.fetch, "rev-parse", "HEAD")).toBe(before);
   expect(readFileSync(path.join(fixtures.fetch, "README.md"), "utf8")).toBe("fetch-project\n");
-  await expect(screen.getByRole("status").filter({ hasText: "Fetch:" })).toContainText("Fetched");
+  await expect(actionResult(screen, "Fetch fetch-project")).toContainText("Fetched");
 });
 
 test("[deterministic] stash confirmation cancels without changing files", async ({
@@ -73,13 +80,12 @@ test("[deterministic] Git failure appears in checkout status and the audit log",
   try {
     await openCheckout(app, screen, "failure-project");
     await switchBranch(screen, "feature/e2e");
-    await expect(screen.getByRole("status").filter({ hasText: "Switch:" })).toContainText(
-      /Another git process|index.lock|Unable to create/,
-    );
+    const result = actionResult(screen, "Switch branch in failure-project");
+    await expect(result).toContainText(/Another git process|index.lock|Unable to create/);
     expect(git(fixtures.failure, "branch", "--show-current")).toBe("main");
-    await screen.getByRole("link", { name: "View in the audit log" }).click();
-    await expect(screen.getByRole("dialog")).toContainText("failure-project");
-    await expect(screen.getByRole("dialog")).toContainText(
+    await result.getByRole("link", { name: "See details" }).click();
+    await expect(auditDetails(screen)).toContainText("failure-project");
+    await expect(auditDetails(screen)).toContainText(
       /Another git process|index.lock|Unable to create/,
     );
   } finally {
@@ -171,7 +177,7 @@ test("[deterministic] fleet and machine pull previews leave dirty checkouts alon
   );
 });
 
-test("[deterministic] a running fetch can be cancelled from the audit log", async ({
+test("[deterministic] a running fetch can be cancelled with the keyboard and from the audit log", async ({
   app,
   screen,
 }) => {
@@ -183,10 +189,19 @@ test("[deterministic] a running fetch can be cancelled from the audit log", asyn
 
   try {
     await openCheckout(app, screen, "cancel-project");
-    await screen.getByRole("button", { name: "Fetch", exact: true }).click();
-    await screen.getByRole("link", { name: "View in the audit log", exact: true }).click();
-    await expect(screen.getByRole("dialog")).toContainText("cancel-project");
-    await screen.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+    const fetch = screen.getByRole("button", { name: "Fetch", exact: true });
+    const cancel = screen.getByRole("button", { name: "Cancel", exact: true });
+    const cancelled = actionResult(screen, "Fetch cancel-project");
+
+    await fetch.press("Enter");
+    await expect(cancel).toBeFocused();
+    await cancel.press("Enter");
+    await expect(cancelled).toContainText("Cancelled");
+    await expect(fetch).toBeFocused();
+    await cancelled.getByRole("button", { name: "Dismiss", exact: true }).click();
+
+    await fetch.click();
+    await expect(cancel).toBeVisible();
     await app.open("/settings/audit-log/running");
     await expect(screen.getByRole("main")).toContainText("cancel-project");
     await screen
@@ -194,9 +209,7 @@ test("[deterministic] a running fetch can be cancelled from the audit log", asyn
       .click();
     await expect(screen.getByText("Nothing is running", { exact: true })).toBeVisible();
     await openCheckout(app, screen, "cancel-project");
-    await expect(screen.getByRole("status").filter({ hasText: "Fetch:" })).toContainText(
-      /Cancelled|cancelled/,
-    );
+    await expect(screen.getByRole("button", { name: "Fetch", exact: true })).toBeEnabled();
     expect(git(fixtures.cancel, "rev-parse", "HEAD")).toBe(before);
   } finally {
     git(fixtures.cancel, "config", "--unset", "remote.origin.uploadpack");

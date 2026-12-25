@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { Plus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -25,6 +26,7 @@ import { OverviewTable } from "../overview/OverviewTable.ts";
 import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
+import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
@@ -89,11 +91,11 @@ export const ProjectsOverview = Html.component({
   model: Schema.Struct({
     menu: Schema.NullOr(OpenMenu),
     folded: Schema.Boolean,
-    saved: SaveState,
     dialog: Schema.NullOr(GroupDialog),
   }),
   message: Message,
   events: Events,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: fleetQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },
@@ -113,7 +115,7 @@ export const ProjectsOverview = Html.component({
   },
 })
   .make({
-    init: () => ({ menu: null, folded: false, saved: SaveState.Idle(), dialog: null }),
+    init: () => ({ menu: null, folded: false, dialog: null }),
     update: {
       ChoseGroup: ($, { selection }) =>
         $.run(narrow($.props.route, { group: selection ?? undefined })),
@@ -139,14 +141,14 @@ export const ProjectsOverview = Html.component({
       ChangedView: ($, { view }) => {
         const { grouped } = savedView($.queries.preferences);
 
-        return $.evolve({ saved: SaveState.Idle() }).run(
+        return $.run(
           Command.map(SavePreference.make({ patch: { projects: view } }), (state) =>
             Message.FinishedSave({ state }),
           ),
           ...(grouped && !view.grouped ? [narrow($.props.route, { group: undefined })] : []),
         );
       },
-      FinishedSave: ($, { state }) => $.evolve({ saved: state }),
+      FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("projects", state)),
       Folded: ($, { folded }) => $.evolve({ folded }),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
       ClosedDialog: ($) => $.evolve({ dialog: null }),
@@ -160,7 +162,7 @@ export const ProjectsOverview = Html.component({
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, folded, saved, dialog }) => {
+    view: (h, { menu, folded, dialog }) => {
       const { route, snapshot, blocked } = h.props;
 
       if (snapshot === null) {
@@ -306,8 +308,6 @@ export const ProjectsOverview = Html.component({
             .attr("role", "status")
             .class("sr-only")
             .children(counted && narrowed && `${plural(found, "project")} found`),
-          saved._tag === "Failed" &&
-            h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
           uncountedProblems !== null &&
             h.p.attr("role", "status").class("text-sm text-ink-muted").children(uncountedProblems),
           h.div.class("@container space-y-5").children(

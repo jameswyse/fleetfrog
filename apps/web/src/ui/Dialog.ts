@@ -61,7 +61,7 @@ export function Dialog<M, R>(
           p
             .portal(
               portal.class(
-                "fixed inset-0 m-0 h-0 w-auto max-w-none max-h-none overflow-visible border-0 bg-transparent p-0 text-inherit",
+                "visible fixed inset-0 m-0 h-0 w-auto max-w-none max-h-none overflow-visible border-0 bg-transparent p-0 text-inherit",
               ),
             )
             ?.children(
