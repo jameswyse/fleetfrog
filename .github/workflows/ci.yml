@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
       - &install
-        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        uses: &pnpm-setup pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           cache: true
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -93,14 +93,47 @@ jobs:
       - *task-cache
       - run: pnpm test:invariants
 
+  macos-cache:
+    name: Check the macOS agent cache
+    if: github.event_name == 'push' || github.base_ref == 'main'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    continue-on-error: true
+    outputs:
+      status: ${{ steps.agent.outputs.status }}
+    steps:
+      - *checkout
+      - id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with: &macos-tests
+          path: .turbo/cache
+          key: agent-macos-${{ hashFiles('.github/workflows/ci.yml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ github.sha }}
+          restore-keys: agent-macos-${{ hashFiles('.github/workflows/ci.yml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
+      - if: steps.restore.outputs.cache-matched-key
+        uses: *pnpm-setup
+        with:
+          install: false
+      - id: agent
+        if: steps.restore.outputs.cache-matched-key
+        shell: bash
+        run: |
+          pnpm install --filter '@fleetfrog/monorepo>turbo' --frozen-lockfile --ignore-scripts
+          status=$(
+            pnpm --silent test:unit --filter=@fleetfrog/agent --dry=json |
+              jq -r '.tasks[] | select(.taskId == "@fleetfrog/agent#test:unit") | .cache.status'
+          )
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
   agents-macos:
     name: Agents on macOS
-    if: github.event_name == 'push' || github.base_ref == 'main'
+    needs: macos-cache
+    if: ${{ !cancelled() && needs.macos-cache.result != 'skipped' && needs.macos-cache.outputs.status != 'HIT' }}
     runs-on: macos-15
     steps:
       - *checkout
       - *install
-      - *task-cache
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with: *macos-tests
       - run: pnpm test:unit --filter=@fleetfrog/agent
 
   e2e:
