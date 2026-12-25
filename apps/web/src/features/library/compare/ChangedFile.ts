@@ -11,55 +11,44 @@ import { PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 
-import { editCounts, editedLines } from "../../diff/editedLines.ts";
-import { ComparedFile, ReadChanges, refreshChanges } from "./ReadChanges.ts";
+import { editCounts } from "../../diff/editedLines.ts";
+import { comparedDocument } from "./comparedDocument.ts";
+import { comparedLines } from "./comparedLines.ts";
+import { ReadChanges, refreshChanges } from "./ReadChanges.ts";
+import { ComparedSide, ReadDocuments, refreshDocuments } from "./ReadDocuments.ts";
 
-import type { ComparedLine } from "./compareText.ts";
+import type { TextNotEditable } from "../editing/readWholeText.ts";
+import type { FileUnread } from "../preview/ReadText.ts";
 
 const linesAtOnce = 1_000;
 
 const Message = UiSchema.TaggedEnum({ Toggled: {}, ShowedMore: {}, Retried: {} });
 
-const markLooks = {
-  same: "",
-  removed: "bg-deleted/25",
-  added: "bg-inserted/25",
-};
-
-function lineContent<M>(h: Html.H<M>, line: ComparedLine) {
-  if (line.kind === "skipped") {
-    return [`${line.count.toLocaleString()} unchanged lines`];
-  }
-
-  const { kind, text, marks } = line;
-
-  return [
-    ...marks.flatMap(({ from, to }, index) => [
-      text.slice(marks[index - 1]?.to ?? 0, from),
-      h.mark
-        .key(String(index))
-        .class("rounded-xs text-inherit underline underline-offset-3 " + markLooks[kind])
-        .children(text.slice(from, to)),
-    ]),
-    text.slice(marks.at(-1)?.to ?? 0),
-  ];
-}
+const textOf = ({ before, after }: Record<"before" | "after", typeof ComparedSide.Type>) => ({
+  before: { address: before.file.address, size: before.file.size },
+  after: { address: after.file.address, size: after.file.size },
+});
 
 export const ChangedFile = Html.component({
   name: "ChangedFile",
   props: Schema.Struct({
-    path: Schema.String,
-    earlierPath: Schema.String,
-    before: ComparedFile,
-    after: ComparedFile,
+    before: ComparedSide,
+    after: ComparedSide,
     startsOpen: Schema.Boolean,
+    isFormatted: Schema.Boolean,
   }),
   model: Schema.Struct({ open: Schema.Boolean, most: Schema.Int }),
   message: Message,
   queries: {
     changes: {
       query: ReadChanges,
-      args: ({ props: { before, after }, model }) => (model.open ? { before, after } : undefined),
+      args: ({ props, model }) => (model.open ? textOf(props) : undefined),
+    },
+    documents: {
+      query: ReadDocuments,
+      restore: false,
+      args: ({ props: { before, after, isFormatted }, model }) =>
+        model.open && isFormatted ? { before, after } : undefined,
     },
   },
 })
@@ -68,34 +57,70 @@ export const ChangedFile = Html.component({
     update: {
       Toggled: ($) => $.evolve({ open: (open) => !open }),
       ShowedMore: ($) => $.evolve({ most: (most) => most + linesAtOnce }),
-      Retried: ($) => $.run(refreshChanges.make({ before: $.props.before, after: $.props.after })),
+      Retried: ($) => {
+        const { before, after, isFormatted } = $.props;
+
+        return $.run(
+          isFormatted
+            ? refreshDocuments.make({ before, after })
+            : refreshChanges.make(textOf($.props)),
+        );
+      },
     },
     view: (h, { open, most }) => {
-      const { path, earlierPath } = h.props;
-      const { changes } = h.queries;
+      const { before, after, isFormatted } = h.props;
+      const [path, earlierPath] = [after.file.path, before.file.path];
+      const { changes, documents } = h.queries;
+
+      const read: AsyncResult.AsyncResult<unknown, FileUnread | TextNotEditable> = isFormatted
+        ? documents
+        : changes;
+
       const lines = open && AsyncResult.isSuccess(changes) ? changes.value : null;
       const shown = lines?.slice(0, most);
 
       const note = (text: string) => h.p.class("px-4 py-3 text-ink-muted").children(text);
 
       const body = () => {
-        if (AsyncResult.isFailure(changes)) {
-          return Option.getOrNull(AsyncResult.error(changes))?._tag === "TextNotEditable"
-            ? note("This file isn’t UTF-8 text, so its lines can’t be compared.")
+        if (AsyncResult.isFailure(read)) {
+          return Option.getOrNull(AsyncResult.error(read))?._tag === "TextNotEditable"
+            ? note("This file isn’t UTF-8 text, so it can’t be compared.")
             : h.div
                 .class("flex flex-col items-center gap-3 px-4 py-6 text-center")
                 .children(
                   h.p
                     .attr("role", "alert")
                     .children("Couldn’t compare this file. Check your connection and try again."),
-                  Button(h, { disabled: changes.waiting, onPress: Message.Retried() }).children(
+                  Button(h, { disabled: read.waiting, onPress: Message.Retried() }).children(
                     "Try again",
                   ),
                 );
         }
 
+        const loading = h.div
+          .key("loading")
+          .class("min-h-svh")
+          .children(PanelLoading(h, "Comparing…"));
+
+        if (isFormatted) {
+          if (!AsyncResult.isSuccess(documents)) {
+            return loading;
+          }
+
+          return documents.value.compared.isSame
+            ? note("These versions look the same when formatted.")
+            : h.div
+                .key("document")
+                .class(
+                  "mx-auto max-w-3xl px-5 py-6 text-[0.9375rem] leading-relaxed max-xs:px-3 sm:px-8",
+                )
+                .children(
+                  comparedDocument(h, documents.value, { before: earlierPath, after: path }),
+                );
+        }
+
         if (!lines || !shown) {
-          return h.div.key("loading").class("min-h-svh").children(PanelLoading(h, "Comparing…"));
+          return loading;
         }
 
         return lines.length === 0
@@ -108,12 +133,7 @@ export const ChangedFile = Html.component({
                   .class(
                     "font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap first:pt-1 last:pb-1",
                   )
-                  .children(
-                    editedLines(
-                      h,
-                      batch.map((line) => ({ kind: line.kind, content: lineContent(h, line) })),
-                    ),
-                  ),
+                  .children(comparedLines(h, batch)),
               ),
               shown.length < lines.length &&
                 h.div
@@ -149,4 +169,4 @@ export const ChangedFile = Html.component({
       );
     },
   })
-  .pipe(Component.provide(ReadChanges.layer));
+  .pipe(Component.provide([ReadChanges.layer, ReadDocuments.layer]));

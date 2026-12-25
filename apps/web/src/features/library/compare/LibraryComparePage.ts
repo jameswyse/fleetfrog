@@ -13,17 +13,22 @@ import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Select } from "#/ui/Select.ts";
-import { libraryFileAddress, type LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
+import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 
 import { failureOf } from "../../sessions/sessionFailure.ts";
 import { describeMissing } from "../libraryFailure.ts";
 import { ReadItem, refreshItem } from "../libraryQueries.ts";
+import { addressIn } from "../preview/fileVersions.ts";
+import { previewKind } from "../preview/previewKind.ts";
 import { shownTextBytes } from "../preview/ReadText.ts";
 import { ChangedFile } from "./ChangedFile.ts";
 import { compareFiles, hasLines, type FileChange, type SavedFile } from "./compareFiles.ts";
 import { otherFiles } from "./otherFiles.ts";
 
+import type { LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
+
 const CompareRoute = AppRoute.subset(["LibraryCompare"]);
+type CompareSearch = (typeof CompareRoute.Type)["search"];
 
 const Side = Schema.Literals(["from", "to"]);
 type Side = typeof Side.Type;
@@ -43,6 +48,20 @@ const isReadable = (change: FileChange): change is Changed =>
   change.before.sha256 !== change.after.sha256 &&
   canRead(change.before) &&
   canRead(change.after);
+
+const isDocument = ({ before, after }: Changed) =>
+  previewKind(before) === "markdown" && previewKind(after) === "markdown";
+
+const sideOf = (
+  item: string,
+  version: number,
+  file: SavedFile,
+  files: ReadonlyArray<SavedFile>,
+) => {
+  const addressed = addressIn(item, version, new Map());
+
+  return { file: addressed(file), files: files.map(addressed) };
+};
 
 function summarise({ changes, unchanged }: ReturnType<typeof compareFiles>) {
   const counted = { changed: 0, added: 0, removed: 0, unknown: 0 };
@@ -123,7 +142,7 @@ export const LibraryComparePage = Html.component({
     view: (h, { loaded }) => {
       const { params, search: compared } = h.props.route;
       const { item } = params;
-      const { from, to, ...search } = compared;
+      const { from, to, view, ...search } = compared;
       const [before, after] = [keepLoaded(h.queries.before), keepLoaded(h.queries.after)];
       const earlier = AsyncResult.isSuccess(before) ? before.value : null;
       const later = AsyncResult.isSuccess(after) ? after.value : null;
@@ -131,10 +150,15 @@ export const LibraryComparePage = Html.component({
       const failure = failureOf(before, after);
       const files = earlier && later && compareFiles(earlier.shown.files, later.shown.files);
 
+      const readable = files ? files.changes.filter(isReadable) : [];
+
       const back =
         later?.versions[0].version === to
           ? AppRoute.LibraryItem.href({ params: { item }, search })
           : AppRoute.LibraryVersion.href({ params: { item, version: to }, search });
+
+      const shownAs = (chosen: Pick<CompareSearch, "view">) =>
+        AppRoute.LibraryCompare.href({ params, search: { from, to, ...search, ...chosen } });
 
       const chooser = (side: Side) => {
         const chosen = compared[side];
@@ -238,7 +262,6 @@ export const LibraryComparePage = Html.component({
           return loaded ? paneLoadingMark(h) : pageLoadingMark(h);
         }
 
-        const readable = files.changes.filter(isReadable);
         const others = files.changes.filter((change) => !isReadable(change));
 
         return h.div
@@ -246,18 +269,14 @@ export const LibraryComparePage = Html.component({
           .class("space-y-4")
           .children(
             others.length > 0 && otherFiles(h, others, { item, from, to, search }),
-            readable.map(({ before: old, after: current }, index) =>
+            readable.map((change, index) =>
               ChangedFile(h, {
-                key: `${from}:${to}:${current.path}`,
+                key: `${from}:${to}:${change.after.path}`,
                 props: {
-                  path: current.path,
-                  earlierPath: old.path,
-                  before: { address: libraryFileAddress(item, from, old.path), size: old.size },
-                  after: {
-                    address: libraryFileAddress(item, to, current.path),
-                    size: current.size,
-                  },
+                  before: sideOf(item, from, change.before, earlier?.shown.files ?? []),
+                  after: sideOf(item, to, change.after, later?.shown.files ?? []),
                   startsOpen: index === 0,
+                  isFormatted: view === "formatted" && isDocument(change),
                 },
               }),
             ),
@@ -275,11 +294,28 @@ export const LibraryComparePage = Html.component({
           .key("body")
           .class("mx-auto w-full max-w-repositories space-y-4 px-4 pt-4 pb-10 text-sm sm:px-8")
           .children(
-            h.p
+            h.div
               .key("summary")
-              .attr("role", "status")
-              .class("min-h-5 text-ink-muted")
-              .children(failure === undefined && files && summarise(files)),
+              .class("flex min-h-5 flex-wrap items-center justify-between gap-x-4 gap-y-2")
+              .children(
+                h.p
+                  .attr("role", "status")
+                  .class("text-ink-muted")
+                  .children(failure === undefined && files && summarise(files)),
+                failure === undefined &&
+                  readable.some(isDocument) &&
+                  ViewSwitch(h, {
+                    label: "Show documents as",
+                    views: [
+                      { label: "Text", isShown: view === undefined, href: shownAs({}) },
+                      {
+                        label: "Formatted",
+                        isShown: view === "formatted",
+                        href: shownAs({ view: "formatted" }),
+                      },
+                    ],
+                  }),
+              ),
             content(),
           ),
       );

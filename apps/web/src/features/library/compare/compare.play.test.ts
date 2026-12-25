@@ -97,6 +97,70 @@ test(
 );
 
 test(
+  "a document can be compared as it looks, with its changed words and pictures from both versions",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const pumped = (version: string, words: string) =>
+        `# Pump\n\nFill it with **${words}** water.\n\n![The flow ${version}](flow.png)`;
+
+      const { play, follow, address, back } = yield* openPage(compare(1, 2), {
+        items: [third],
+        text: (from) =>
+          from.includes("/1/") ? pumped("before", "clean") : pumped("after today", "cold"),
+      });
+
+      yield* follow(link("Formatted"));
+      assert.equal(address(), `/library/${itemId(1)}/compare?from=1&to=2&view=formatted`);
+
+      const shown = (tag: string) => play.root.all(Locator.tag(tag)).map(Locator.textOf);
+      assert.deepEqual(shown("del").filter(Boolean), ["clean"]);
+      assert.deepEqual(shown("ins").filter(Boolean), ["cold"]);
+      assert.deepEqual(shown("strong"), ["clean", "cold"]);
+
+      assert.deepEqual(
+        play.root.all(Locator.tag("img")).map(({ attrs }) => attrs?.src),
+        ["1", "2"].map(
+          (version) => `/library-files/c1f9f1a2-51a5-4f0e-8f0c-000000000001/${version}/flow.png`,
+        ),
+      );
+
+      yield* follow(link("Text"));
+      assert.deepEqual(shown("mark"), ["clean", "cold", "before", "after today"]);
+      yield* back;
+      assert.deepEqual(shown("strong"), ["clean", "cold"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a formatted comparison shows markup in a document as text, never as a page",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(
+        AppRoute.LibraryCompare({
+          params: { item: itemId(1) },
+          search: { from: 1, to: 2, view: "formatted" },
+        }),
+        {
+          items: [third],
+          text: (from) =>
+            from.includes("/1/")
+              ? "Plain."
+              : "<script>alert(1)</script>\n\n[open](javascript:alert(1)) ![](https://x.example/a.png)",
+        },
+      );
+
+      assert.deepEqual(play.root.all(Locator.tag("script")), []);
+      assert.deepEqual(play.root.all(Locator.tag("img")), []);
+      assert.equal(play.root.all(Locator.attr("href", "javascript:alert(1)")).length, 0);
+
+      const added = play.root.all(Locator.tag("ins")).map(Locator.textOf).join(" ");
+      assert.match(added, /<script>alert\(1\)<\/script>/u);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "choosing another version keeps both in the address, and equal versions say so",
   testEffect(() =>
     Effect.gen(function* () {

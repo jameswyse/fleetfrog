@@ -43,7 +43,7 @@ const alerts = {
   { readonly label: string; readonly icon: IconNode; readonly line: string; readonly title: string }
 >;
 
-const summaryClass =
+export const summaryClass =
   "flex w-fit max-w-full cursor-pointer list-none items-start gap-1.5 rounded-sm font-medium [&::-webkit-details-marker]:hidden";
 
 function footnoteViews<M>({ highlight }: Highlighter, anchor: string) {
@@ -102,10 +102,15 @@ export function drawMarkdown<M>(
     highlighter,
     anchor,
     views = markdownViews<M>(highlighter, { drawsDiagrams: true }),
+    marks,
   }: {
     readonly highlighter: Highlighter;
     readonly anchor: string;
     readonly views?: Partial<Markdown.Views<M>>;
+    readonly marks?: {
+      readonly islands: Markdown.Islands<M>;
+      readonly inlineIslands: Markdown.Islands<M>;
+    };
   },
 ) {
   const { document, footnotes } = rich;
@@ -114,6 +119,7 @@ export function drawMarkdown<M>(
   const matchesBefore: Array<number> = [];
 
   const islands: Markdown.Islands<M> = {
+    ...marks?.islands,
     Alert: (_h, { kind }, blocks) => {
       if (!isAlertKind(kind)) {
         return undefined;
@@ -160,6 +166,7 @@ export function drawMarkdown<M>(
   };
 
   const inlineIslands: Markdown.Islands<M> = {
+    ...marks?.inlineIslands,
     FootnoteLink: (_h, { footnote: definition, link }) => {
       const footnote = footnotes[Number(definition)];
 

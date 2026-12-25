@@ -62,7 +62,7 @@ function alertIn({ blocks: [first, ...rest] }: Markdown.Blockquote) {
 function enriched(
   document: Markdown.Document,
   footnoteIds: ReadonlyArray<string>,
-  emoji: EmojiCodes,
+  { emoji, firstFootnote }: { readonly emoji: EmojiCodes; readonly firstFootnote: number },
 ) {
   const footnotes = footnoteIds.map((id) => ({ id, number: 0, links: 0 }));
   const positions = new Map(footnoteIds.map((id, position) => [footnoteKey(id), position]));
@@ -73,7 +73,7 @@ function enriched(
     const position = positions.get(footnoteKey(id));
     const footnote = position === undefined ? undefined : footnotes[position];
 
-    if (footnote === undefined) {
+    if (position === undefined || footnote === undefined) {
       return undefined;
     }
 
@@ -87,7 +87,7 @@ function enriched(
     return {
       _tag: "InlineIsland",
       name: "FootnoteLink",
-      attributes: { footnote: String(position), link: String(footnote.links) },
+      attributes: { footnote: String(firstFootnote + position), link: String(footnote.links) },
       content: [],
     };
   }
@@ -183,7 +183,9 @@ function enriched(
           islands += 1;
 
           if (node.name === "Footnote") {
-            return { ...node, blocks: readBlocks(node.blocks) };
+            const definition = String(firstFootnote + Number(node.attributes.definition));
+
+            return { ...node, attributes: { definition }, blocks: readBlocks(node.blocks) };
           }
 
           if (node.name !== "Section") {
@@ -229,7 +231,7 @@ export interface RichDocument {
 const mayHoldDirectives = /<details|\[\^/i;
 const typesOwnDirective = /::(?:Section|Summary|Footnote)\b/;
 
-export function readMarkdown(source: string, emoji = noEmoji): RichDocument {
+export function readMarkdown(source: string, emoji = noEmoji, firstFootnote = 0): RichDocument {
   const plain = MarkdownParser.parseMarkdownLenient(source, { islands: {} });
 
   if (
@@ -244,7 +246,7 @@ export function readMarkdown(source: string, emoji = noEmoji): RichDocument {
         islands: richIslands,
       });
 
-      const { islands, ...read } = enriched(document, rich.footnotes, emoji);
+      const { islands, ...read } = enriched(document, rich.footnotes, { emoji, firstFootnote });
 
       if (islands === rich.islands) {
         return read;
@@ -252,7 +254,7 @@ export function readMarkdown(source: string, emoji = noEmoji): RichDocument {
     }
   }
 
-  const { islands: _, ...read } = enriched(plain.document, [], emoji);
+  const { islands: _, ...read } = enriched(plain.document, [], { emoji, firstFootnote });
 
   return read;
 }

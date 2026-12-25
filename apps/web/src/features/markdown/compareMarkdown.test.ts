@@ -1,0 +1,182 @@
+import { assert, test } from "ubqtest";
+
+import { compareMarkdown } from "./compareMarkdown.ts";
+import { readMarkdown } from "./readMarkdown.ts";
+
+import type { Markdown } from "effect/ui/html";
+
+const marked = (name: string, words: string) =>
+  name === "Removed" ? `[-${words}-]` : name === "Added" ? `{+${words}+}` : `<${name} ${words}>`;
+
+const inline = (content: ReadonlyArray<Markdown.Inline>): string =>
+  content
+    .map((node) => {
+      switch (node._tag) {
+        case "Text":
+          return node.value;
+        case "InlineCode":
+          return `\`${node.value}\``;
+        case "InlineIsland":
+          return node.name === "FootnoteLink" ? "<note>" : marked(node.name, inline(node.content));
+        case "Strong":
+          return `**${inline(node.content)}**`;
+        case "Link":
+          return `${inline(node.content)}(${node.url})`;
+        case "Image":
+          return `<picture ${node.url}>`;
+        case "Emphasis":
+        case "Strikethrough":
+        case "HardBreak":
+          return node._tag;
+
+        default: {
+          const _exhaustive: never = node;
+
+          return _exhaustive;
+        }
+      }
+    })
+    .join("");
+
+const cells = ({ cells: row }: Markdown.TableRow) =>
+  row.map(({ content }) => inline(content)).join(" | ");
+
+const block = (node: Markdown.Block): string => {
+  switch (node._tag) {
+    case "Heading":
+      return `# ${inline(node.content)}`;
+    case "Paragraph":
+      return inline(node.content);
+    case "List":
+      return node.items.map(({ blocks }) => `* ${blocks.map(block).join(" / ")}`).join("\n");
+    case "Table":
+      return [node.headerRow, ...node.bodyRows].map(cells).join("\n");
+    case "CodeBlock":
+      return `code ${node.value}`;
+    case "Island":
+      return node.name === "ChangedCode"
+        ? `code ${node.attributes.before} > ${node.attributes.after}`
+        : marked(node.name, node.blocks.map(block).join(" / "));
+    case "Blockquote":
+    case "ThematicBreak":
+      return node._tag;
+
+    default: {
+      const _exhaustive: never = node;
+
+      return _exhaustive;
+    }
+  }
+};
+
+const read = (before: string, after: string) => {
+  const later = readMarkdown(after);
+
+  return compareMarkdown(readMarkdown(before, {}, later.footnotes.length), later);
+};
+
+const compared = (before: string, after: string) => read(before, after).document.blocks.map(block);
+
+test("changed words are marked in place, inside the formatting around them", () => {
+  assert.deepEqual(
+    compared(
+      "# Pump\n\nFill it with **clean fresh** water from the tank.",
+      "# Pump\n\nFill it with **cold spring** water from the tank.",
+    ),
+    ["# Pump", "Fill it with [-**clean fresh**-]{+**cold spring**+} water from the tank."],
+  );
+});
+
+test("a link that now goes somewhere else is marked, though its words are the same", () => {
+  assert.deepEqual(
+    compared(
+      "See the [manual](https://a.example) first.",
+      "See the [manual](https://b.example) first.",
+    ),
+    ["See the [-manual(https://a.example)-]{+manual(https://b.example)+} first."],
+  );
+});
+
+test("a rewritten paragraph shows both versions, and one added before it doesn't hide its edit", () => {
+  assert.deepEqual(compared("Drain the tank.", "Order twelve new valves."), [
+    "[-Drain the tank.-]",
+    "{+Order twelve new valves.+}",
+  ]);
+
+  assert.deepEqual(
+    compared("The pump runs at noon.", "Check the fuse.\n\nThe pump runs at dusk."),
+    ["{+Check the fuse.+}", "The pump runs at [-noon-]{+dusk+}."],
+  );
+});
+
+test("list items, ticked tasks and table cells are marked where they changed", () => {
+  assert.deepEqual(compared("- Hose\n- Old valve\n- Clamp", "- Hose\n- Clamp\n- Spare filter"), [
+    "* Hose\n* [-Old valve-]\n* Clamp\n* {+Spare filter+}",
+  ]);
+
+  assert.deepEqual(compared("- [ ] Order hose\n- [ ] Fit it", "- [x] Order hose\n- [ ] Fit it"), [
+    "* [-Order hose-]\n* {+Order hose+}\n* Fit it",
+  ]);
+
+  assert.deepEqual(
+    compared(
+      "| Part | Cost |\n| - | - |\n| Hose | 12 |\n| Clamp | 3 |",
+      "| Part | Cost |\n| - | - |\n| Hose | 15 |\n| Seal | 1 |\n| Clamp | 3 |",
+    ),
+    ["Part | Cost\nHose | [-12-]{+15+}\n{+Seal+} | {+1+}\nClamp | 3"],
+  );
+});
+
+test("a changed code block keeps both versions, to compare by line", () => {
+  assert.deepEqual(compared("```sh\nrun 1\n```", "```sh\nrun 2\n```"), ["code run 1 > run 2"]);
+});
+
+test("a change inside a closed section opens it", () => {
+  const section = (words: string) =>
+    `<details>\n<summary>Wiring</summary>\n\nUse the ${words} cable here.\n\n</details>`;
+
+  const [shown] = read(section("red"), section("blue")).document.blocks;
+  assert.equal(shown?._tag === "Island" && shown.attributes.open, "yes");
+  assert.deepEqual(compared(section("red"), section("blue")), [
+    "<Section <Summary Wiring> / Use the [-red-]{+blue+} cable here.>",
+  ]);
+});
+
+test("a footnote added earlier doesn't mark the ones after it as changed", () => {
+  const { isSame, footnotes, document } = read(
+    "Prime it.\n\nRun it.[^run]\n\n[^run]: Ten minutes.",
+    "Prime it.[^prime]\n\nRun it.[^run]\n\n[^prime]: Slowly.\n\n[^run]: Ten minutes.",
+  );
+
+  assert.equal(isSame, false);
+  assert.deepEqual(document.blocks.map(block), [
+    "Prime it.{+<note>+}",
+    "Run it.<note>",
+    "{+<Footnote Slowly.>+}",
+    "<Footnote Ten minutes.>",
+  ]);
+  assert.deepEqual(
+    footnotes.map(({ id }) => id),
+    ["prime", "run", "run"],
+  );
+});
+
+test("long unchanged stretches fold, with one part left on each side of a change", () => {
+  const parts = ["One.", "Two.", "Three.", "Four.", "Five.", "Six."];
+  const before = [...parts, "It opens at nine.", ...parts].join("\n\n");
+  const after = [...parts, "It opens at ten.", ...parts].join("\n\n");
+
+  assert.deepEqual(compared(before, after), [
+    "<Unchanged One. / Two. / Three. / Four. / Five.>",
+    "Six.",
+    "It opens at [-nine-]{+ten+}.",
+    "One.",
+    "<Unchanged Two. / Three. / Four. / Five. / Six.>",
+  ]);
+});
+
+test("documents that only write their Markdown differently are the same", () => {
+  const { isSame, document } = read("*Pump*\n\n* Hose", "_Pump_\n\n- Hose");
+  assert.equal(isSame, true);
+  assert.deepEqual(document.blocks.map(block), ["Emphasis", "* Hose"]);
+});

@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { AppRoute } from "#/app/routes.ts";
+import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 
 import { numbered } from "./eventPlace.ts";
 import { originOf } from "./sessionOrigin.ts";
@@ -44,28 +45,21 @@ export function SessionViewSwitch<M>(
   const opensWhole =
     shown === "sessions" || (shown === "conversation" && started > 0 && search.at === undefined);
 
-  const view = (label: string, current: boolean, place: SessionPlace) =>
-    h.a
-      .key(label)
-      .attrs({
-        href: AppRoute.Session.href({ params, search: place }),
-        "aria-current": current ? "page" : undefined,
-      })
-      .class(
-        "flex min-h-8 items-center rounded border border-transparent px-2 text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted hover:text-ink aria-[current=page]:border-line aria-[current=page]:bg-surface aria-[current=page]:text-ink aria-[current=page]:shadow-xs sm:px-3",
-      )
-      .children(label);
+  const view = (label: string, isShown: boolean, place: SessionPlace) => ({
+    label,
+    isShown,
+    href: AppRoute.Session.href({ params, search: place }),
+  });
 
-  return h.nav
-    .key("view")
-    .attr("aria-label", "Session view")
-    .class("flex w-fit flex-wrap rounded-md bg-fill-hover p-0.5")
-    .children(
+  return ViewSwitch(h, {
+    label: "Session view",
+    views: [
       view("Conversation", shown === "conversation", inConversation(search)),
       view(
         "Timeline",
         shown !== "conversation",
         opensWhole ? wholeSession(search) : { ...search, view: "timeline" },
       ),
-    );
+    ],
+  });
 }
