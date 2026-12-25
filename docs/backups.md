@@ -144,7 +144,7 @@ When everything works, run `docker compose down --volumes` in the old folder to 
 
 If an [update](install.md#update) causes trouble, set the hub's `image` in `compose.yaml` to the version you used before, such as `ghcr.io/jameswyse/fleetfrog-hub:1.2.0`, and run `docker compose up -d --wait`.
 
-If that version can't read the updated database, it won't start, and `docker compose logs hub` says so. Go back to the copy that the hub saved before the update. You lose everything saved since then. PostgreSQL needs about as much free disk space as the database already takes up.
+If that version can't read the updated database, it won't start, and `docker compose logs hub` says so. Go back to the copy that the hub saved before the update. You lose everything saved since then. The hub also goes back to its earlier settings, so if they kept fewer backups in the bucket, first copy any you still need somewhere else. PostgreSQL needs about as much free disk space as the database already takes up.
 
 ```sh
 docker compose stop hub
