@@ -1,4 +1,8 @@
 {
   "extends": "../../tsconfig.node.json",
+  "compilerOptions": {
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.cache/tsc.tsbuildinfo"
+  },
   "include": ["src", "tsdown.config.ts"]
 }
