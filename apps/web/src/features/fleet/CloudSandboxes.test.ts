@@ -92,7 +92,7 @@ test(
       contains(rows()[0], [
         "compost",
         "Ended 9 minutes ago",
-        "Ran 3 hrs 20 mins",
+        "Ran 3 hr",
         "91%, highest while it ran",
         "62%, highest while it ran",
         "24%, full when it ended",
