@@ -115,33 +115,42 @@ const usageReport = Effect.fnUntraced(function* (
         sum(cost) as cost,sum(unpriced) as unpriced
       from rows group by session
     ), parents as (
-      select s.session,p.session as parent
+      select s.session,p.session as parent,s.parent is not null as started
       from retained_history_sessions s
       join retained_history_sessions p on p.session=coalesce(s.parent,s.copy_of)
       where s.owner=${reader.owner} and ${readableBy(sql, reader, "p")}
     ), ancestors as (
-      select session as spender,session from spent
+      select session as spender,session,false as started from spent
       union
-      select a.spender,p.parent from ancestors a join parents p using(session)
+      select a.spender,p.parent,a.started or p.started from ancestors a join parents p using(session)
     ), conversations as (
-      select a.session,sum(tokens) as tokens,sum(cost) as cost,sum(unpriced) as unpriced
+      select a.session,sum(tokens) as tokens,sum(cost) as cost,sum(unpriced) as unpriced,
+        case when bool_or(a.started) then json_build_object(
+          'sessions',count(*) filter (where a.started),
+          'tokens',sum(tokens) filter (where a.started),
+          'cost',sum(cost) filter (where a.started)
+        ) end as subagents,
+        sum(cost) filter (where a.started) as subagents_cost
       from spent join ancestors a on a.spender=spent.session
       where not exists(select 1 from parents p where p.session=a.session)
       group by a.session
     ), ranked as (
       select *,row_number() over (order by cost desc nulls last,tokens desc,session) as by_cost,
-        row_number() over (order by tokens desc,session) as by_tokens
+        row_number() over (order by tokens desc,session) as by_tokens,
+        case when subagents_cost>0
+          then row_number() over (order by subagents_cost desc nulls last,session) end as by_subagents
       from conversations
     ), top as (
       select r.*,s.title,s.project,s.machine,s.tool as agent
       from ranked r join retained_history_sessions s on s.owner=${reader.owner} and s.session=r.session
-      where least(by_cost,by_tokens)<=${topSessionCount}
+      where least(by_cost,by_tokens,by_subagents)<=${topSessionCount}
     )
     select (select json_agg(totals) from totals) as totals,
       (select coalesce(json_agg(series order by start),'[]') from series) as series,
       (select json_build_object(
         'cost',coalesce(json_agg(top order by by_cost) filter (where by_cost<=${topSessionCount}),'[]'),
-        'tokens',coalesce(json_agg(top order by by_tokens) filter (where by_tokens<=${topSessionCount}),'[]')
+        'tokens',coalesce(json_agg(top order by by_tokens) filter (where by_tokens<=${topSessionCount}),'[]'),
+        'subagents',coalesce(json_agg(top order by by_subagents) filter (where by_subagents<=${topSessionCount}),'[]')
       ) from top) as "topSessions",
       (${claudeCoverage}) as "claudeUsageMayBeIncompleteBefore",
       (select count(*)::int from retained_history_sessions s
@@ -156,7 +165,9 @@ const usageReport = Effect.fnUntraced(function* (
 
   const whole = yield* wholeCosts(
     reader,
-    [...topSessions.cost, ...topSessions.tokens].map(({ session }) => session),
+    Object.values(topSessions)
+      .flat()
+      .map(({ session }) => session),
   );
 
   const withWholeCost = (sessions: typeof topSessions.cost) =>
@@ -174,6 +185,7 @@ const usageReport = Effect.fnUntraced(function* (
     topSessions: {
       cost: withWholeCost(topSessions.cost),
       tokens: withWholeCost(topSessions.tokens),
+      subagents: withWholeCost(topSessions.subagents ?? []),
     },
     uncounted,
     claudeUsageMayBeIncompleteBefore,
