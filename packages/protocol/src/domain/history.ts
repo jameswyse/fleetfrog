@@ -189,6 +189,7 @@ const pageSize = Schema.optionalKey(
 );
 
 export const windowSize = 8192;
+export const largestWindow = 262_144;
 export const eventsPerWindow = 20;
 
 export const BodyWindow = Schema.Struct({
@@ -218,7 +219,14 @@ export const HistoryRead = {
   RecentSessions: Schema.Struct({ project: ProjectId }),
   Outline: Schema.Struct({ session: SessionId }),
   Conversation: Schema.Struct({ session: SessionId, from: ordinal }),
-  Event: Schema.Struct({ session: SessionId, ordinal, offset }),
+  Event: Schema.Struct({
+    session: SessionId,
+    ordinal,
+    offset,
+    size: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: largestWindow })),
+    ),
+  }),
   PromptTotals: Schema.Struct({ session: SessionId }),
   StartedTotals: Schema.Struct({ session: SessionId }),
   PromptSteps: Schema.Struct({ session: SessionId, at: ordinal }),

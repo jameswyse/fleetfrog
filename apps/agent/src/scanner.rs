@@ -419,13 +419,12 @@ impl Scanner {
         let found = discover_checkouts(roots, archive_folder).await;
 
         // Actions can find the checkouts at once, while their status is still being read.
-        self.state.lock().unwrap().locations = found.locations.clone();
+        self.state.lock().unwrap().locations = found.clone();
         self.first_walk.send_replace(true);
-        found.complete?;
 
         let before = child_processor_time();
         let checkouts = self
-            .read_all(&found.locations, github_maximum_age, Refs::ReadAgain)
+            .read_all(&found, github_maximum_age, Refs::ReadAgain)
             .await;
         let finished = Finished::now(child_processor_time().saturating_sub(before));
         let mut reported_roots = roots.to_vec();
@@ -443,7 +442,7 @@ impl Scanner {
             completed_at: Utc::now(),
         })
         .await?;
-        self.record_discovery(contents, &found.locations, finished);
+        self.record_discovery(contents, &found, finished);
         self.report_trash().await
     }
 
@@ -514,9 +513,7 @@ impl Scanner {
                 continue;
             }
 
-            let found = repository_checkouts(&checkout.directory, archive.as_deref())
-                .await
-                .unwrap_or_default();
+            let found = repository_checkouts(&checkout.directory, archive.as_deref()).await;
 
             if !found
                 .iter()
@@ -811,7 +808,7 @@ impl Scanner {
             Some(main) => {
                 let folders = self.folders.lock().unwrap().clone();
 
-                repository_checkouts(main, folders.resolve().archive.as_deref()).await?
+                repository_checkouts(main, folders.resolve().archive.as_deref()).await
             }
         };
         let removed_paths: Vec<String> = {
