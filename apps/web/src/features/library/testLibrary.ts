@@ -52,8 +52,8 @@ export const itemId = (index: number) =>
 const addedIndex = 50;
 export const addedItem = itemId(addedIndex);
 
-export function savedFile(path: string, size = 2_400): Files[number] {
-  return { path, size, mediaType: mediaTypeOf(path), sha256: "0".repeat(64), missing: false };
+export function savedFile(path: string, size = 2_400, digit = "0"): Files[number] {
+  return { path, size, mediaType: mediaTypeOf(path), sha256: digit.repeat(64), missing: false };
 }
 
 export function savedItem(

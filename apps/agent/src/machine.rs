@@ -1,7 +1,7 @@
 use crate::cpu_temperature::read_cpu_celsius;
 use crate::cpu_usage::{SystemTicks, read_ticks};
 use crate::discovery::root_path;
-use crate::disks::DiskReader;
+use crate::disks::read_disks;
 use crate::memory_usage::{read_memory_used, read_total_memory};
 use crate::network_usage::{Interfaces, read_interfaces, speed_between};
 use crate::paths;
@@ -614,14 +614,13 @@ impl LiveUsageReader {
 #[derive(Clone, Default)]
 pub struct UsageReader {
     live: LiveUsageReader,
-    disks: DiskReader,
 }
 
 impl UsageReader {
     pub async fn read(&self) -> SystemUsage {
         SystemUsage {
             live: self.live.read().await,
-            disks: self.disks.read().await,
+            disks: read_disks().await,
             sampled_at: Utc::now(),
         }
     }

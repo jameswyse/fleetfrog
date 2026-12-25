@@ -666,6 +666,30 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 }
 
+[data-changed="odd"] {
+  animation: changed-odd 2.5s ease-in;
+}
+[data-changed="even"] {
+  animation: changed-even 2.5s ease-in;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-changed] {
+    animation-timing-function: step-end;
+  }
+}
+@keyframes changed-odd {
+  from {
+    background-color: var(--accent-soft);
+    box-shadow: 0 0 0 0.25rem var(--accent-soft);
+  }
+}
+@keyframes changed-even {
+  from {
+    background-color: var(--accent-soft);
+    box-shadow: 0 0 0 0.25rem var(--accent-soft);
+  }
+}
+
 .more-below {
   display: none;
 }
