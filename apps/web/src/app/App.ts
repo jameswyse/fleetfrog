@@ -6,15 +6,15 @@ import { Html } from "effect/ui/html";
 import { LoginPage } from "#/features/account/LoginPage.ts";
 import { SetUpPage } from "#/features/account/SetUpPage.ts";
 import { ClientSignInPage } from "#/features/clientSignIn/ClientSignInPage.ts";
-import { AppShell, Reload } from "#/features/shell/AppShell.ts";
+import { AppShell } from "#/features/shell/AppShell.ts";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
 import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
-import { isEditing } from "#/ui/isEditing.ts";
-import { pageLoadingMark, settingsLoadingMark } from "#/ui/Loading.ts";
 
+import { firstLoading } from "./PageFallback.ts";
 import { redirectFor } from "./redirectFor.ts";
-import { AppRoute, besideSettingsMenu, titles } from "./routes.ts";
+import { Reload, ReloadUnlessEditing } from "./reload.ts";
+import { AppRoute, titles } from "./routes.ts";
 
 class ReplaceLocation extends Command.Service<ReplaceLocation>()("web/ReplaceLocation", {
   args: { href: Schema.String },
@@ -27,18 +27,6 @@ class ReplaceLocation extends Command.Service<ReplaceLocation>()("web/ReplaceLoc
           router.navigate(href, { replace: true }).pipe(Effect.asVoid),
     ),
   );
-}
-
-const ReloadUnlessEditing = Command.make("web/ReloadUnlessEditing", { args: {} }, () =>
-  Effect.sync(() => {
-    if (!isEditing(document)) {
-      window.location.reload();
-    }
-  }),
-);
-
-function firstLoading<M>(h: Html.H<M>, route: AppRoute) {
-  return besideSettingsMenu(route) ? settingsLoadingMark(h) : pageLoadingMark(h);
 }
 
 const Redirect = Html.component({
