@@ -15,6 +15,7 @@ export function Dialog<M, R>(
     onClose: M;
     dismissible?: boolean;
     returnFocus?: boolean;
+    describedBy?: string;
     placement?: "centre" | "side";
     content: View.Children<M, R>;
   },
@@ -30,6 +31,7 @@ export function Dialog<M, R>(
     onClose: options.dismissible === false ? undefined : options.onClose,
     closesOnPressOutside: false,
     returnFocus: options.returnFocus,
+    describedBy: options.describedBy,
     className: "scroll-pt-17 overflow-y-auto overscroll-contain " + position,
     content: (p) => [
       h.div

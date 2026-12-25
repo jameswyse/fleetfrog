@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Layer, Order } from "effect";
+import { DateTime, Effect, Layer, Order } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActivityStore } from "../../activity/activityStore.ts";
@@ -225,6 +226,14 @@ test(
           result: { ...result, ...fields },
         });
       }
+
+      assert.deepEqual(
+        yield* activity.triedToPurge(
+          [TrashId.make("00000000-0000-4000-8000-000000000001")],
+          DateTime.makeUnsafe("9999-01-01"),
+        ),
+        new Set(),
+      );
     }).pipe(
       Effect.provide(
         Layer.mergeAll(MachineStore.layer, CheckoutStore.layer, ActivityStore.layer).pipe(

@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
 
 import { fleetFrog } from "@fleetfrog/protocol/domain/activity";
+import { defaultAutomationSettings } from "@fleetfrog/protocol/domain/automation";
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { laptop, testFleet, testMachine } from "@fleetfrog/protocol/domain/testFleet";
@@ -64,7 +65,7 @@ function isNext(
       },
       [],
     ]),
-    automation: { updateAgents },
+    automation: { ...defaultAutomationSettings, updateAgents },
   });
 
   return nextToUpdate(fleet, new Set(busy), now)?.id === laptop;

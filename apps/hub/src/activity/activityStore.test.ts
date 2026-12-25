@@ -5,6 +5,7 @@ import { BatchId, everyActivity, RunId } from "@fleetfrog/protocol/domain/activi
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -14,7 +15,7 @@ import { AuditLog } from "./auditLog.ts";
 
 import type { NonEmptyReadonlyArray } from "effect/Array";
 
-import type { ActionOutcome } from "@fleetfrog/protocol/domain/action";
+import type { ActionOutcome, ActionRequest } from "@fleetfrog/protocol/domain/action";
 import type { ActivityFilter, ActivityPage, Actor } from "@fleetfrog/protocol/domain/activity";
 
 import type { NewRun } from "./activityStore.ts";
@@ -65,7 +66,7 @@ const recordBatch = (
     return store
       .createBatch({
         id: batchId,
-        kind: "Fetch",
+        kind: runs[0].request._tag,
         scope: { _tag: "All" },
         requestedAt: at(minute),
         requestedBy,
@@ -184,6 +185,39 @@ describe("ActivityStore", () => {
         assert.deepEqual(
           (yield* store.latestRuns).map(({ id: latest }) => latest),
           [newer.id],
+        );
+      }).pipe(Effect.provide(TestStore)),
+    ),
+  );
+
+  test(
+    "keeps the result for a trashed copy when something newer happens where it used to be",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const store = yield* ActivityStore;
+
+        const failed: ActionOutcome = { _tag: "Failed", message: "A worktree still uses it." };
+        const purged: ActionOutcome = { _tag: "Succeeded", result: { _tag: "Purged" } };
+        const target = { _tag: "Checkout" as const, id: TrashId.make(id()) };
+        const other = { _tag: "Checkout" as const, id: TrashId.make(id()) };
+
+        const run = (request: ActionRequest, outcome: ActionOutcome): NewRun => ({
+          ...newRun({ machineId: studio, path: "/shop", outcome }),
+          request,
+        });
+
+        const stuck = run({ _tag: "Purge", target }, failed);
+        const deleted = run({ _tag: "Purge", target: other }, purged);
+        const restore = run({ _tag: "Restore", target }, failed);
+        const newClone = newRun({ machineId: studio, path: "/shop", outcome: fetched });
+        yield* recordBatch(0, [stuck]);
+        yield* recordBatch(1, [deleted]);
+        yield* recordBatch(2, [restore]);
+        yield* recordBatch(3, [newClone]);
+
+        assert.deepEqual(
+          new Set((yield* store.latestRuns).map(({ id: latest }) => latest)),
+          new Set([stuck.id, deleted.id, newClone.id]),
         );
       }).pipe(Effect.provide(TestStore)),
     ),

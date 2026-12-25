@@ -245,7 +245,7 @@ test(
   "agents FleetFrog updates by itself are reported only once one needs somebody",
   testEffect(() =>
     Effect.gen(function* () {
-      const automation = { updateAgents: true };
+      const automation = { ...fleet.automation, updateAgents: true };
 
       const quiet = yield* status({
         automation,
