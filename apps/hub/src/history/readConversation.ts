@@ -39,12 +39,22 @@ import type { HistoryReader } from "./visibleHistory.ts";
 const entriesPerPage = 200;
 const maxPageBytes = 1024 * 1024;
 
-const { repository, startedAt, activeAt, folder, title, reply, subagent, startedBy } =
+const { repository, threadLink, startedAt, activeAt, folder, title, reply, subagent, startedBy } =
   SessionOutline.fields.session.fields;
 
 const decodeHeaders = Schema.decodeUnknownEffect(
   Schema.NonEmptyArray(
-    Schema.Struct({ repository, startedAt, activeAt, folder, title, reply, subagent, startedBy }),
+    Schema.Struct({
+      repository,
+      threadLink,
+      startedAt,
+      activeAt,
+      folder,
+      title,
+      reply,
+      subagent,
+      startedBy,
+    }),
   ),
 );
 
@@ -232,10 +242,11 @@ export const readOutline = Effect.fnUntraced(function* (
   const { owner } = reader;
   const header = yield* openSession(reader, session);
 
-  const [about] = yield* sql`select s.repository,${sessionHeader(sql, reader)}
+  const [about] =
+    yield* sql`select s.repository,s.thread_link as "threadLink",${sessionHeader(sql, reader)}
     from retained_history_sessions s where s.owner=${owner} and s.session=${session}`.pipe(
-    Effect.flatMap(decodeHeaders),
-  );
+      Effect.flatMap(decodeHeaders),
+    );
 
   const [{ moves }] = yield* sql`select moves from history_sessions
     where owner=${owner} and session=${session}`.pipe(Effect.flatMap(decodeMoves));
