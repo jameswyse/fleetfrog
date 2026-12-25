@@ -314,6 +314,9 @@
     },
     {
       "_tag": "SessionDeleted"
+    },
+    {
+      "_tag": "SessionMoved"
     }
   ],
   "details": [

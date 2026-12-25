@@ -280,6 +280,19 @@ test("the audit log names a client acting for its owner, and hides its name and 
   assert(scene.query(Locator.text("by a client for Ada")));
 });
 
+test("a moved session's entry names the projects that are known", () => {
+  const moved = (detail: OwnerDetail) => describeEvent({ event: { _tag: "SessionMoved" }, detail });
+
+  assert.deepEqual(
+    [moved({ name: "Pond", previousName: "Orchard" }), moved({ name: "Pond" }), moved({})],
+    [
+      "Moved a session from Orchard to Pond",
+      "Moved a session to Pond",
+      "Moved a session to another project",
+    ],
+  );
+});
+
 test("one entry names everything that was changed together", () => {
   const described = (event: HubEvent, detail: OwnerDetail | null) =>
     describeEvent({ event, detail });

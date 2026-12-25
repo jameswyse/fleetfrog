@@ -133,6 +133,7 @@ export const HubEvent = Schema.TaggedUnion({
   ClientConnected: { through: Schema.Literals(["SignIn", "Token"]) },
   ClientChanged: {},
   ClientRevoked: { reason: Schema.Literals(["Owner", "SignedOut", "CodeReused"]) },
+  SessionMoved: {},
   SessionDeleted: {},
 });
 export type HubEvent = typeof HubEvent.Type;
@@ -213,6 +214,7 @@ const eventRules = {
   ClientConnected: { kind: "Clients", audience: "Owner" },
   ClientChanged: { kind: "Clients", audience: "Owner" },
   ClientRevoked: { kind: "Clients", audience: "Owner" },
+  SessionMoved: { kind: "Sessions", audience: "Owner" },
   SessionDeleted: { kind: "Sessions", audience: "Owner" },
 } as const satisfies Record<
   HubEventTag,

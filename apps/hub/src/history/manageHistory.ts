@@ -5,27 +5,49 @@ import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { MachineCollection } from "@fleetfrog/protocol/dashboard/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
-import { AuditLog } from "../activity/auditLog.ts";
+import { AuditLog, nameOf } from "../activity/auditLog.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { findMainSession, shareProjectWithSubagents } from "./conversationProject.ts";
 import { recordingsOfConversation } from "./copies/conversationCopies.ts";
 import { lockHistory } from "./lockHistory.ts";
 
+import type { Statement } from "effect/sql";
+
 import type { HistoryChange } from "@fleetfrog/protocol/dashboard/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+const decodeMoves = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      moved: Schema.Boolean,
+      from: Schema.NullOr(Schema.String),
+      to: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
 
 export const moveSession = Effect.fnUntraced(function* (
   owner: UserId,
   input: HistoryChange["Move"],
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const audit = yield* AuditLog;
   const { session, from, project } = input;
   const main = yield* findMainSession(owner, session);
 
-  const [current] = yield* sql`select 1 from history_sessions
+  const nameOfProject = (id: Statement.Fragment) =>
+    sql`(select saved::json->>'name' from projects p where p.owner=s.owner and p.project_id=${id})`;
+
+  const [current] = yield* sql`select
+      coalesce(assigned_project,project) is distinct from ${project} as moved,
+      ${nameOfProject(sql`coalesce(s.assigned_project,s.project)`)} as from,
+      ${nameOfProject(sql`${project}`)} as to
+    from history_sessions s
     where owner=${owner} and session=${main} and not purged
       and (coalesce(assigned_project,project) is not distinct from ${from}
-        or coalesce(assigned_project,project)=${project}) for update`;
+        or coalesce(assigned_project,project)=${project}) for update`.pipe(
+    Effect.flatMap(decodeMoves),
+  );
 
   if (!current) {
     return yield* new Conflict();
@@ -40,6 +62,18 @@ export const moveSession = Effect.fnUntraced(function* (
         where owner=${owner} and session=any(${recordings}::uuid[]) and not purged`;
 
   yield* shareProjectWithSubagents(owner, recordings);
+
+  if (current.moved) {
+    yield* audit.recordForOwner({
+      owner,
+      by: { grant: null },
+      event: { _tag: "SessionMoved" },
+      detail: {
+        ...nameOf(current.to),
+        ...(current.from !== null && { previousName: current.from }),
+      },
+    });
+  }
 
   return { session, project };
 });

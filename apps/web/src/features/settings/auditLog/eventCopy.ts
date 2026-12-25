@@ -259,6 +259,12 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         : `Connected ${client} with a token`,
     ClientChanged: () => describeClientChange(detail ?? {}),
     ClientRevoked: ({ reason }) => revocations[reason](client),
+    SessionMoved: () =>
+      name === undefined
+        ? "Moved a session to another project"
+        : previousName === undefined
+          ? `Moved a session to ${name}`
+          : `Moved a session from ${previousName} to ${name}`,
     SessionDeleted: () => "Deleted a session’s history",
   });
 }
