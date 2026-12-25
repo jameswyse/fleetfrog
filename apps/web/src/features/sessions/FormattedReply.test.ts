@@ -312,3 +312,26 @@ for (const [name, body] of [
     assert(Locator.textOf(open(body).root).endsWith("lift"));
   });
 }
+
+test("a diagram shows as a picture until a search matches its source", () => {
+  const body = "```mermaid\nflowchart LR\n  Dam --> Tank\n```";
+
+  assert(!Locator.textOf(open(body).root).includes("Dam --> Tank"));
+
+  const searched = open(body, "tank");
+  assert.equal(searched.all(marks).length, 1);
+  assert(Locator.textOf(searched.root).includes("Dam --> Tank"));
+  assert.equal(open(body, "mermaid").all(marks).length, 1);
+});
+
+test("a reply with too many diagrams to draw shows the rest as source", () => {
+  const diagrams = Array.from(
+    { length: 41 },
+    (_, dam) => `\`\`\`mermaid\nflowchart\n  Dam${dam}.\n\`\`\``,
+  );
+
+  const shown = Locator.textOf(open(diagrams.join("\n\n")).root);
+
+  assert(!shown.includes("Dam39."));
+  assert(shown.includes("Dam40."));
+});
