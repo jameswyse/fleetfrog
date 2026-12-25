@@ -5,7 +5,7 @@ import { Array as Arr, Predicate, Record, Struct } from "effect";
 
 import { startsLog } from "@fleetfrog/protocol/transcript/pastedCode";
 
-import type { EditedLine } from "./editedLine.ts";
+import type { EditedLine } from "../diff/editedLines.ts";
 
 type CodeColour = "comment" | "string" | "keyword" | "number" | "inserted" | "deleted";
 

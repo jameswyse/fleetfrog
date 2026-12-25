@@ -1,7 +1,7 @@
 import { Effect, Schema, Stream } from "effect";
 import { Component, Mount } from "effect/ui";
 
-import { EditedLine } from "./editedLine.ts";
+import { EditedLine } from "../diff/editedLines.ts";
 
 import type * as CodeTokens from "./codeTokens.ts";
 import type { ColouredRange } from "./codeTokens.ts";
@@ -31,14 +31,18 @@ const nearView = (block: Element) =>
     return Effect.sync(() => observer.disconnect());
   });
 
-function textNodesOf(block: Element) {
+function unmarkedTextOf(block: Element) {
   const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
   const nodes: Array<{ readonly node: Node; readonly from: number; readonly to: number }> = [];
   let from = 0;
 
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     const to = from + (node.nodeValue?.length ?? 0);
-    nodes.push({ node, from, to });
+
+    if (node.parentElement?.closest("mark") === null) {
+      nodes.push({ node, from, to });
+    }
+
     from = to;
   }
 
@@ -46,7 +50,7 @@ function textNodesOf(block: Element) {
 }
 
 function addColours(block: Element, coloured: ReadonlyArray<ColouredRange>) {
-  const nodes = textNodesOf(block);
+  const nodes = unmarkedTextOf(block);
   const added: Array<() => void> = [];
   let first = 0;
 

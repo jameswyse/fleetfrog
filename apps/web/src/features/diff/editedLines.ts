@@ -1,7 +1,15 @@
+import { Schema } from "effect";
+
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-type EditedKind = "same" | "removed" | "added" | "skipped";
+export const EditedLine = Schema.Struct({
+  kind: Schema.Literals(["same", "removed", "added", "skipped"]),
+  text: Schema.String,
+});
+export type EditedLine = typeof EditedLine.Type;
+
+type EditedKind = EditedLine["kind"];
 
 const lineLooks = {
   same: "",

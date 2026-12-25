@@ -2,7 +2,7 @@ import { assert, test } from "ubqtest";
 
 import { codeColours, editColours } from "./codeTokens.ts";
 
-import type { EditedLine } from "./editedLine.ts";
+import type { EditedLine } from "../diff/editedLines.ts";
 
 test("markup with an unclosed tag above indented words is read within the time limit", () => {
   const written = `<p>Shown when level <limit\n${"    and\n".repeat(16)}</p>`;
