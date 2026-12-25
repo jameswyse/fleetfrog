@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
+use std::process::{Output, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,7 +14,7 @@ use tokio::time::Instant;
 use crate::history::permitted_tools;
 use crate::hub::rpc::HubClient;
 use crate::log;
-use crate::process::Cancel;
+use crate::process::{Cancel, ToolProcesses, signal_group};
 use crate::protocol::{AgentRequest, HistoryTool, T3CodeTurn, T3ThreadAnswer};
 
 const VERSION_INTERVAL: Duration = Duration::from_secs(10 * 60);
@@ -36,12 +36,6 @@ const PATIENCE: Patience = Patience {
     answer: Duration::from_secs(30),
     exit: Duration::from_secs(5),
 };
-
-struct Finished {
-    status: ExitStatus,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-}
 
 #[derive(Deserialize)]
 struct Shown {
@@ -93,24 +87,20 @@ async fn read_output(mut pipe: impl AsyncRead + Unpin) -> io::Result<Vec<u8>> {
     let mut output = Vec::new();
 
     (&mut pipe)
-        .take(OUTPUT_LIMIT)
+        .take(OUTPUT_LIMIT + 1)
         .read_to_end(&mut output)
         .await?;
-
-    let excess = tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
-
-    if excess > 0 {
-        return Err(io::ErrorKind::FileTooLarge.into());
-    }
+    tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
 
     Ok(output)
 }
 
-fn signal_group(group: i32, signal: i32) {
-    // SAFETY: signals only the process group that `run` started its command in.
-    unsafe {
-        libc::kill(-group, signal);
+fn within_limit(output: Output) -> io::Result<Output> {
+    if output.stdout.len().max(output.stderr.len()) as u64 > OUTPUT_LIMIT {
+        return Err(io::ErrorKind::FileTooLarge.into());
     }
+
+    Ok(output)
 }
 
 async fn run(
@@ -118,53 +108,34 @@ async fn run(
     args: &[&str],
     patience: Patience,
     stop: &Cancel,
-) -> io::Result<Finished> {
+) -> io::Result<Output> {
     if stop.is_cancelled() {
         return Err(io::ErrorKind::Interrupted.into());
     }
 
-    let mut child = Command::new(launcher)
-        .args(args)
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()?;
-    let (Some(id), Some(stdout), Some(stderr)) =
-        (child.id(), child.stdout.take(), child.stderr.take())
-    else {
-        return Err(io::ErrorKind::BrokenPipe.into());
-    };
-    let group = id as i32;
-    let finishing = async {
-        let (stdout, stderr, status) =
-            tokio::join!(read_output(stdout), read_output(stderr), child.wait());
-
-        Ok(Finished {
-            status: status?,
-            stdout: stdout?,
-            stderr: stderr?,
-        })
-    };
+    let processes = ToolProcesses::start(
+        Command::new(launcher)
+            .args(args)
+            .current_dir("/")
+            .stdin(Stdio::null()),
+    )?;
+    let leader = processes.leader();
+    let finishing = processes.finish(read_output, read_output);
 
     tokio::pin!(finishing);
 
     let stopped = tokio::select! {
         biased;
-        finished = &mut finishing => return finished,
+        finished = &mut finishing => return finished.and_then(within_limit),
         () = stop.cancelled() => io::ErrorKind::Interrupted,
         () = tokio::time::sleep(patience.answer) => io::ErrorKind::TimedOut,
     };
 
-    signal_group(group, libc::SIGTERM);
-
-    if tokio::time::timeout(patience.exit, &mut finishing)
-        .await
-        .is_err()
-    {
-        signal_group(group, libc::SIGKILL);
+    if let Some(leader) = leader {
+        signal_group(leader, libc::SIGTERM);
     }
+
+    let _ = tokio::time::timeout(patience.exit, finishing).await;
 
     Err(stopped.into())
 }

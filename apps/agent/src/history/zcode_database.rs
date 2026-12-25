@@ -134,9 +134,7 @@ fn sessions_in(database: &Path) -> Vec<SessionFile> {
     static SESSIONS: LazyLock<Readings<Vec<Arc<Session>>>> = LazyLock::new(Readings::default);
     let now = Utc::now().millis();
     SESSIONS
-        .read(database, |db| sessions(db, database))
-        .ok()
-        .or_else(|| SESSIONS.last(database))
+        .read_or_last(database, |db| sessions(db, database))
         .iter()
         .flat_map(|sessions| sessions.iter())
         .map(|session| {

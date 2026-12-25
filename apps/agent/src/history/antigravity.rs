@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, ErrorCode};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -11,7 +11,7 @@ use super::content::{clean, identifier, is_token_count, tokens};
 use super::origin;
 use super::protobuf::Message;
 use super::sources::{SessionFile, Source, session_file};
-use super::sqlite;
+use super::sqlite::{self, is_busy};
 use crate::config::is_uuid;
 use crate::protocol::{HistoryOrigin, HistoryTool, Recording};
 use crate::sha256_hex;
@@ -73,13 +73,6 @@ fn changed_with_database(file: SessionFile) -> SessionFile {
         .filter_map(|path| path.symlink_metadata().ok())
         .filter(|metadata| metadata.len() > 0)
         .fold(file, SessionFile::changed_with)
-}
-
-fn is_busy(error: &rusqlite::Error) -> bool {
-    matches!(
-        error.sqlite_error_code(),
-        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
-    )
 }
 
 fn read_database<T: Default>(
