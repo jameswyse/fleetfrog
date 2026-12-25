@@ -8,7 +8,7 @@ import { SandboxConnections } from "../../sandboxes/sandboxConnections.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const upgrade = upgradedTestDatabase(
-  "9000_flyConnection",
+  "0076_flyConnection",
   SqlClient.SqlClient.use(
     (sql) =>
       sql`insert into settings (id, boat_json, exe_dev_json)

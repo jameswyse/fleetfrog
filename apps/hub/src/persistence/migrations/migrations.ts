@@ -71,7 +71,7 @@ import { ignoredGithubOwners } from "./0071_ignoredGithubOwners.ts";
 import { libraryArchives } from "./0072_libraryArchives.ts";
 import { t3CodeThreads } from "./0073_t3CodeThreads.ts";
 import { exeDevConnection } from "./0074_exeDevConnection.ts";
-import { flyConnection } from "./9000_flyConnection.ts";
+import { flyConnection } from "./0076_flyConnection.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -147,5 +147,5 @@ export const migrations = {
   "0072_libraryArchives": libraryArchives,
   "0073_t3CodeThreads": t3CodeThreads,
   "0074_exeDevConnection": exeDevConnection,
-  "9000_flyConnection": flyConnection,
+  "0076_flyConnection": flyConnection,
 };
