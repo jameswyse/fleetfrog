@@ -21,7 +21,7 @@ const user: Viewer = {
 const anyone: Viewer = { _tag: "Anyone" };
 
 test(
-  "refuses someone who became a user, and anyone who hasn't signed in",
+  "refuses a signed-in user, and anyone on a hub without sign-in",
   testEffect(() =>
     Effect.gen(function* () {
       for (const viewer of [user, anyone]) {

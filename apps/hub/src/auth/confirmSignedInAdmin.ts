@@ -7,10 +7,10 @@ import type { Headers } from "effect/http";
 import type { DashboardSessions } from "./dashboardSessions.ts";
 
 export const confirmSignedInAdmin = Effect.fnUntraced(function* (
-  { viewer: findViewer }: Pick<DashboardSessions["Service"], "viewer">,
+  sessions: Pick<DashboardSessions["Service"], "viewer">,
   headers: Headers.Headers,
 ) {
-  const viewer = yield* findViewer(headers, "write");
+  const viewer = yield* sessions.viewer(headers, "write");
 
   return isSignedInAdmin(viewer) ? viewer : yield* new Forbidden();
 });
