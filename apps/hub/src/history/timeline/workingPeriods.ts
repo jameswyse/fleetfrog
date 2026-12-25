@@ -5,7 +5,7 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { eventTime, formatTime } from "./eventTime.ts";
 import { ownRuns } from "./placeRuns.ts";
-import { readActivity, workingTime } from "./promptActivity.ts";
+import { readActivity } from "./promptActivity.ts";
 
 import type { StartedTotals } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -74,18 +74,11 @@ export const workingPeriods = Effect.fnUntraced(function* (
       const started = startOf.get(session.session) ?? 0;
 
       const periods = runs.flatMap((run) => {
-        const length = workingTime(run, activity.get(run));
+        const { worked, at: to } = activity.get(run) ?? { worked: false, at: null };
+        const from = run.at === null ? null : Math.max(run.at, started);
+        const isBeforeStart = to !== null && to <= (from ?? started);
 
-        if (length === 0) {
-          return [];
-        }
-
-        const from = run.at === null || length === null ? null : Math.max(run.at, started);
-        const to = run.at === null || length === null ? null : run.at + length;
-
-        return from !== null && to !== null && to <= from
-          ? []
-          : [{ from: formatTime(from), to: formatTime(to) }];
+        return !worked || isBeforeStart ? [] : [{ from: formatTime(from), to: formatTime(to) }];
       });
 
       const known = periods.flatMap(({ from, to }) =>

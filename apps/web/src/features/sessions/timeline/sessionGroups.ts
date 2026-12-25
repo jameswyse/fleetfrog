@@ -19,10 +19,6 @@ export interface GroupedSession {
   readonly beneath: ReadonlyArray<GroupedSession>;
 }
 
-interface DatedSession extends GroupedSession {
-  readonly period: Period;
-}
-
 export interface SessionRow {
   readonly row: GroupedSession;
   readonly level: number;
@@ -30,7 +26,7 @@ export interface SessionRow {
 
 export interface DatedGroup extends Period {
   readonly kind: "dated";
-  readonly sessions: ReadonlyArray<DatedSession>;
+  readonly sessions: ReadonlyArray<GroupedSession>;
   readonly mostAtOnce: number | null;
   readonly working: ReadonlyArray<Period>;
   readonly worked: number | null;
@@ -54,6 +50,22 @@ function sessionPeriod({ startedAt, activeAt }: StartedSession): Period | null {
   return start === null || end === null ? null : { start, end: Math.max(start, end) };
 }
 
+export function joinPeriods(periods: ReadonlyArray<Period>, gap = 0) {
+  const joined: Period[] = [];
+
+  for (const period of periods.toSorted((left, right) => left.start - right.start)) {
+    const latest = joined.at(-1);
+
+    if (latest !== undefined && period.start - latest.end <= gap) {
+      joined[joined.length - 1] = { ...latest, end: Math.max(latest.end, period.end) };
+    } else {
+      joined.push(period);
+    }
+  }
+
+  return joined;
+}
+
 function workingPeriods({ working }: StartedSession) {
   const periods = working?.flatMap(({ from, to }) => {
     const start = timeOf(from);
@@ -62,7 +74,7 @@ function workingPeriods({ working }: StartedSession) {
     return start === null || end === null ? [] : [{ start, end: Math.max(start, end) }];
   });
 
-  return periods ?? null;
+  return periods === undefined ? null : joinPeriods(periods);
 }
 
 function promptPeriod({ startedAt, ownDuration }: PromptTotals[number]): Period | null {
@@ -75,9 +87,15 @@ export function lengthOf({ start, end }: Period) {
   return end === start ? null : end - start;
 }
 
-function countMostAtOnce(sessions: ReadonlyArray<DatedSession>) {
-  const periods = sessions
-    .flatMap(({ period, working }) => working ?? [period])
+export function wholeFamily(
+  sessions: ReadonlyArray<GroupedSession>,
+): ReadonlyArray<GroupedSession> {
+  return sessions.flatMap((session) => [session, ...wholeFamily(session.beneath)]);
+}
+
+function countMostAtOnce(sessions: ReadonlyArray<GroupedSession>) {
+  const periods = wholeFamily(sessions)
+    .flatMap(({ period, working }) => working ?? period ?? [])
     .toSorted((left, right) => left.start - right.start);
 
   if (periods.some((period) => lengthOf(period) === null)) {
@@ -95,24 +113,34 @@ function countMostAtOnce(sessions: ReadonlyArray<DatedSession>) {
   return most;
 }
 
-function familyPeriods({ period, beneath }: GroupedSession): ReadonlyArray<Period> {
-  return [...(period === null ? [] : [period]), ...beneath.flatMap(familyPeriods)];
+interface Family extends Period {
+  readonly session: GroupedSession;
 }
 
-function gather(sessions: ReadonlyArray<DatedSession>) {
-  const groups: Array<{ start: number; end: number; sessions: DatedSession[] }> = [];
+function datedFamily(session: GroupedSession): Family | null {
+  const periods = wholeFamily([session]).flatMap(({ period }) => period ?? []);
 
-  for (const session of sessions) {
-    const family = familyPeriods(session);
-    const start = Math.min(...family.map((period) => period.start));
-    const end = Math.max(...family.map((period) => period.end));
+  return periods.length === 0
+    ? null
+    : {
+        session,
+        start: Math.min(...periods.map(({ start }) => start)),
+        end: Math.max(...periods.map(({ end }) => end)),
+      };
+}
+
+function gather(families: ReadonlyArray<Family>) {
+  const groups: Array<{ start: number; end: number; sessions: GroupedSession[] }> = [];
+
+  for (const { session, start, end } of families.toSorted(
+    (left, right) => left.start - right.start,
+  )) {
     const latest = groups.at(-1);
 
     if (latest === undefined || start - latest.end >= quietGap) {
       groups.push({ start, end, sessions: [session] });
     } else {
       latest.sessions.push(session);
-      latest.start = Math.min(latest.start, start);
       latest.end = Math.max(latest.end, end);
     }
   }
@@ -150,11 +178,8 @@ export function sessionGroups(
 
   const sessions = sessionsOf(null);
 
-  const dated = sessions.flatMap(({ period, ...session }) =>
-    period === null ? [] : [{ ...session, period }],
-  );
-
-  const undated = sessions.filter(({ period }) => period === null);
+  const dated = sessions.flatMap((session) => datedFamily(session) ?? []);
+  const undated = sessions.filter((session) => datedFamily(session) === null);
 
   const groups = gather(dated).map(({ start, end, sessions: gathered }): DatedGroup => {
     const working = periods.flatMap((period) =>

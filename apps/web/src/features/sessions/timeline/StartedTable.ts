@@ -13,7 +13,7 @@ import { chevron } from "../SessionSteps.ts";
 import { machineName, sessionTitle } from "../sessionsView.ts";
 import { clockTicks } from "./axisTicks.ts";
 import { BriefCost } from "./BriefCost.ts";
-import { lengthOf } from "./sessionGroups.ts";
+import { joinPeriods, lengthOf, wholeFamily } from "./sessionGroups.ts";
 import { columns, deepestIndent, indents, lane, timeAxis } from "./timelineLanes.ts";
 import { evenScale } from "./timeScale.ts";
 import { covered } from "./timeSplit.ts";
@@ -42,12 +42,12 @@ const durationCell = numberCell + "max-xs:text-start max-xs:whitespace-normal";
 const whereLine = "block truncate text-xs text-ink-muted";
 
 function describeGroup(group: SessionGroup) {
-  const { sessions } = group;
+  const sessions = wholeFamily(group.sessions);
   const machines = new Set(sessions.map(({ session }) => session.machine)).size;
   const count = plural(sessions.length, "session");
   const spread = machines > 1 ? `${count} on ${machines} machines` : count;
 
-  if (group.kind === "undated" || group.mostAtOnce === null || sessions.length === 1) {
+  if (group.kind === "undated" || !group.mostAtOnce || sessions.length === 1) {
     return spread;
   }
 
@@ -98,26 +98,10 @@ function describeTimes(periods: ReadonlyArray<Period>) {
 
 const leastGap = 0.004;
 
-function joinedWithin(periods: ReadonlyArray<Period>, gap: number) {
-  const joined: Period[] = [];
-
-  for (const period of periods) {
-    const latest = joined.at(-1);
-
-    if (latest !== undefined && period.start - latest.end <= gap) {
-      joined[joined.length - 1] = { ...latest, end: Math.max(latest.end, period.end) };
-    } else {
-      joined.push(period);
-    }
-  }
-
-  return joined;
-}
-
 function laneCell<M>(
   h: Html.H<M>,
   group: SessionGroup,
-  { periods, drawn }: Record<"periods" | "drawn", ReadonlyArray<Period>>,
+  periods: ReadonlyArray<Period>,
   color: string,
 ) {
   const origin = group.kind === "dated" ? group.start : 0;
@@ -130,7 +114,7 @@ function laneCell<M>(
       h.span.class("sr-only").children(describeTimes(periods)),
       lane(
         h,
-        joinedWithin(drawn, (length ?? 0) * leastGap).map(({ start, end }) => ({
+        joinPeriods(periods, (length ?? 0) * leastGap).map(({ start, end }) => ({
           start: start - origin,
           end: end - origin,
         })),
@@ -139,7 +123,15 @@ function laneCell<M>(
     );
 }
 
-const unknown = <M>(h: Html.H<M>) => h.span.class("text-ink-muted").children("Unknown");
+function timeSpent<M>(h: Html.H<M>, time: number | null, described: string) {
+  if (time === null) {
+    return h.span.class("text-ink-muted").children("Unknown");
+  }
+
+  return time === 0
+    ? "Idle"
+    : [h.span.class("sr-only").children(described), formatShortDuration(time)];
+}
 
 interface Shown {
   readonly places: SessionPlaces;
@@ -185,17 +177,11 @@ function ownRow<M>(
             .class(whereLine)
             .children(agentNames[tool], " on ", pictured(h, options, "own", machine)),
         ),
-      laneCell(h, group, { periods: working, drawn: working }, "fill-ink-muted stroke-ink-muted"),
+      laneCell(h, group, working, "fill-ink-muted stroke-ink-muted"),
       h.td
         .attr("role", "cell")
         .class(durationCell)
-        .children(
-          worked === null
-            ? unknown(h)
-            : worked === 0
-              ? "Idle"
-              : [h.span.class("sr-only").children("Worked "), formatShortDuration(worked)],
-        ),
+        .children(timeSpent(h, worked, "Worked ")),
       h.td.attr("role", "cell"),
     );
 }
@@ -203,13 +189,19 @@ function ownRow<M>(
 function startedRow<M>(
   h: Html.H<M>,
   group: SessionGroup,
-  { row: { session: started, period: ran, working }, level }: SessionRow,
+  { row: { session: started, period: ran, working, beneath }, level }: SessionRow,
   { nests, isOpen, onToggle, ...options }: Shown & Opening<M>,
 ) {
-  const { session, tool, machine, kind, started: count, cost } = started;
+  const { session, tool, machine, kind, cost } = started;
+  const count = beneath.length;
+
+  const startedTools = [...new Set(beneath.map((row) => row.session.tool))].toSorted();
   const title = sessionTitle(started);
-  const time = working === null ? ran && lengthOf(ran) : covered(working) || null;
-  const periods = ran === null ? [] : [ran];
+
+  const time =
+    working === null ? ran && lengthOf(ran) : working.length === 0 ? 0 : covered(working) || null;
+
+  const periods = working ?? (ran === null ? [] : [ran]);
   const provider = kind === "subagent" ? `${agentNames[tool]} subagent` : agentNames[tool];
   const params = { session };
 
@@ -259,25 +251,22 @@ function startedRow<M>(
             ),
             " ",
             h.span.class(whereLine).children(
-              providersOn(h, started, {
-                provider,
-                machine: pictured(h, options, session, machine),
-              }),
+              providersOn(
+                h,
+                { tool, startedTools },
+                {
+                  provider,
+                  machine: pictured(h, options, session, machine),
+                },
+              ),
             ),
           ),
         ),
-      laneCell(h, group, { periods, drawn: working ?? periods }, "fill-chart-2 stroke-chart-2"),
+      laneCell(h, group, periods, "fill-chart-2 stroke-chart-2"),
       h.td
         .attr("role", "cell")
         .class(durationCell)
-        .children(
-          time === null
-            ? unknown(h)
-            : [
-                h.span.class("sr-only").children(working === null ? "Lasted " : "Worked "),
-                formatShortDuration(time),
-              ],
-        ),
+        .children(timeSpent(h, time, working === null ? "Lasted " : "Worked ")),
       h.td
         .attr("role", "cell")
         .class(numberCell + "text-ink-muted")

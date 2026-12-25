@@ -799,6 +799,9 @@ test(
           { tokens: tokensOf(500, 50), complete: true },
         ],
       });
+      assert.match(yield* hub.reader.client("StartedTotals", { session: parent }), [
+        { session: fork, working: [{ from: time("10:00:11"), to: time("10:00:40") }] },
+      ]);
     }),
   ),
 );
@@ -1034,7 +1037,7 @@ test(
 );
 
 test(
-  "a started session's count and cost leave out sessions the reader can't open",
+  "started sessions and their costs leave out what the reader can't open and everything beneath it",
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* sessionLibrary;
@@ -1047,7 +1050,7 @@ test(
         { at, parent, events: [tokenMeter()("10:00:05", "helper", 1000, 100)] },
       ]);
 
-      yield* hub.record([
+      const [hidden] = yield* hub.record([
         {
           at,
           parent: helper,
@@ -1056,16 +1059,30 @@ test(
         },
       ]);
 
+      const [beneath] = yield* hub.record([
+        { at, parent: hidden, events: [ask("10:00:09", "Hold the lamp")] },
+      ]);
+
       yield* hub.usageCounter.countStale;
 
       const read = client("StartedTotals", { session: parent });
-      const everything = (yield* read).find(({ session }) => session === helper);
+      const everything = yield* read;
       yield* hub.limitReader([hub.project]);
-      const limited = (yield* read).find(({ session }) => session === helper);
+      const [limited, ...others] = yield* read;
 
-      assert(everything?.cost && limited?.cost);
-      assert.deepEqual([everything.started, limited.started], [1, 0]);
-      assert.close(limited.cost.known, everything.cost.known / 2, 1e-9);
+      assert.deepEqual(
+        new Map(everything.map(({ session, startedBy }) => [session, startedBy])),
+        new Map([
+          [helper, null],
+          [hidden, helper],
+          [beneath, hidden],
+        ]),
+      );
+      assert.deepEqual([limited?.session, others], [helper, []]);
+
+      const whole = everything.find(({ session }) => session === helper);
+      assert(whole?.cost && limited?.cost);
+      assert.close(limited.cost.known, whole.cost.known / 2, 1e-9);
     }),
   ),
 );

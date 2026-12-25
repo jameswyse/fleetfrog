@@ -145,8 +145,6 @@ test(
           startedAt: time(10),
           activeAt: time(11),
           working: [{ from: time(10), to: time(11) }],
-          started: 0,
-          startedTools: [],
           cost: firstCost,
         },
         {
@@ -156,8 +154,6 @@ test(
           startedAt: time(20),
           activeAt: time(21),
           working: [{ from: time(20), to: time(21) }],
-          started: 1,
-          startedTools: ["codex"],
           cost: secondCost,
         },
         {
@@ -166,8 +162,6 @@ test(
           title: null,
           session: grandchild,
           startedBy: second,
-          started: 0,
-          startedTools: [],
         },
       ]);
     }),

@@ -47,7 +47,7 @@ function shownSessions(
     rows: sessionRows(group.sessions, ({ session }) => open.has(session.session)),
   }));
 
-  const starters = (started ?? []).flatMap((row) => (row.started > 0 ? [row.session] : []));
+  const starters = [...new Set((started ?? []).flatMap(({ startedBy }) => startedBy ?? []))];
 
   return {
     groups,
@@ -98,13 +98,17 @@ export const StartedTimeline = Html.component({
           : next.run(HtmlCommand.focus(sessionName.at(first.session), () => Component.noop));
       },
       Toggled: ($, { session }) => {
-        const { opened } = $.model;
+        const { opened, limit } = $.model;
 
-        return $.evolve({
-          opened: opened.includes(session)
-            ? opened.filter((other) => other !== session)
-            : [...opened, session],
-        });
+        if (opened.includes(session)) {
+          return $.evolve({ opened: opened.filter((other) => other !== session) });
+        }
+
+        const beneath = (loadedValue($.queries.started) ?? []).filter(
+          ({ startedBy }) => startedBy === session,
+        );
+
+        return $.evolve({ opened: [...opened, session], limit: limit + beneath.length });
       },
       ToggledAll: ($) => {
         const { starters, allOpen } = shownSessions(loadedValue($.queries.started), null, $.model);

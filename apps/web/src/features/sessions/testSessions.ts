@@ -797,17 +797,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
           };
 
           return startedByAny([session]).map(
-            ({
-              session: id,
-              startedBy,
-              title,
-              tool,
-              machine,
-              startedAt,
-              activeAt,
-              started,
-              startedTools,
-            }) => ({
+            ({ session: id, startedBy, title, tool, machine, startedAt, activeAt }) => ({
               session: id,
               kind: startedBy?.kind ?? "app",
               startedBy: startedBy?.session === session ? null : (startedBy?.session ?? null),
@@ -820,8 +810,6 @@ export const makeTestHub = Effect.fnUntraced(function* (
               machine,
               startedAt,
               activeAt,
-              started,
-              startedTools,
               cost: null,
             }),
           );

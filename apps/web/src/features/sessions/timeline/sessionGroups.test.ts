@@ -24,8 +24,6 @@ const session = (
   working: from === null || until === null ? null : [{ from: time(from), to: time(until) }],
   startedAt: from === null ? null : time(from),
   activeAt: until === null ? null : time(until),
-  started: 0,
-  startedTools: [],
   cost: null,
 });
 
@@ -117,7 +115,7 @@ describe("sessions beneath the one that started them", () => {
     );
 
     assert.equal(others.length, 0);
-    assert.match(group, { start: minutes(0), end: minutes(30) });
+    assert.match(group, { start: minutes(0), end: minutes(30), mostAtOnce: 3 });
 
     const rows = (...open: ReadonlyArray<StartedTotals[number]>) =>
       sessionRows(group?.sessions ?? [], (row) =>
@@ -142,10 +140,33 @@ describe("sessions beneath the one that started them", () => {
       { from: time(50), to: time(60) },
     ];
 
-    const groups = sessionGroups([{ ...session(1, 0, 60), working }, session(2, 10, 20)], []);
+    const overlapping = [
+      { from: time(0), to: time(5) },
+      { from: time(3), to: time(10) },
+    ];
+
+    const most = (periods: typeof working) =>
+      sessionGroups([{ ...session(1, 0, 60), working: periods }, session(2, 10, 20)], []).map(
+        (group) => group.kind === "dated" && group.mostAtOnce,
+      );
+
+    assert.deepEqual([most(working), most(overlapping), most([])], [[1], [1], [1]]);
+  });
+
+  test("give a starter without times the scale of the sessions beneath it", () => {
+    const undated = session(2, null, null);
+
+    const groups = sessionGroups(
+      [session(1, 40, 50), undated, { ...session(3, 0, 10), startedBy: undated.session }],
+      [],
+    );
+
     assert.deepEqual(
-      groups.map((group) => group.kind === "dated" && group.mostAtOnce),
-      [1],
+      groups.map((group) => [titles(group.sessions), group.kind === "dated" && group.start]),
+      [
+        [["Session 2"], minutes(0)],
+        [["Session 1"], minutes(40)],
+      ],
     );
   });
 

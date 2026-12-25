@@ -526,8 +526,6 @@ export const StartedTotals = Schema.Array(
     startedAt: common.at,
     activeAt: common.at,
     working: Schema.NullOr(Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String }))),
-    started: Count,
-    startedTools: Schema.Array(HistoryTool),
     cost: Schema.NullOr(SessionCost),
   }),
 );

@@ -11,7 +11,7 @@ import {
 import { conversations, familyTotals } from "../../usage/sessionTotals.ts";
 import { conversationSessions, isEarlierCopy } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
-import { isoTime, startedSessions } from "../sessionHeader.ts";
+import { isoTime } from "../sessionHeader.ts";
 import { readableBy } from "../visibleHistory.ts";
 import { costOf } from "./runTotals.ts";
 import { workingPeriods } from "./workingPeriods.ts";
@@ -53,9 +53,10 @@ export function startedBeneath(
     from retained_history_sessions s left join (
       select r.session,max(r.at) as until
       from history_responses p join history_responses r using(owner,key)
-      join retained_history_sessions started on started.session=r.session
-      join retained_history_sessions starter on starter.session=started.starter
-      join retained_history_sessions holder on holder.session=p.session
+      join retained_history_sessions started on started.owner=r.owner and started.session=r.session
+      join retained_history_sessions starter
+        on starter.owner=r.owner and starter.session=started.starter
+      join retained_history_sessions holder on holder.owner=p.owner and holder.session=p.session
         and coalesce(holder.copy_of,holder.session)=coalesce(starter.copy_of,starter.session)
       where p.owner=${reader.owner} and p.session=any(${starters}) group by r.session
     ) copied on copied.session=s.session
@@ -72,11 +73,10 @@ export const readStartedSessions = Effect.fnUntraced(function* (
   return yield* sql`select s.session,s.title,s.tool,s.machine,
       case when s.parent is null then 'app' else 'subagent' end as kind,s.starter,
       ${isoTime(sql, sql`beneath.started_at`)} as "startedAt",${isoTime(sql, sql`s.active_at`)} as "activeAt",
-      started_sessions.*,t.known,t.complete,t.tokens
+      t.known,t.complete,t.tokens
     from (${familyTotals(sql, reader, conversations(sql, reader, wasStartedBy(sql, reader, starters)))}) t
     join retained_history_sessions s on s.owner=${reader.owner} and s.session=t.session
     join ${startedBeneath(sql, reader, starters)} beneath on beneath.session=s.session
-    cross join ${startedSessions(sql, reader, readableBy(sql, reader, "c"))}
     order by beneath.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));
 });
 
@@ -97,7 +97,9 @@ const readTree = Effect.fnUntraced(function* (
       where ${readableBy(sql, reader, "s")} and not ${isEarlierCopy(sql, reader, "s")}
     )
     select session,unnest(${conversationSessions(sql, reader, "p")}) as recording
-    from tree join retained_history_sessions p using(session)`.pipe(Effect.flatMap(decodeTree));
+    from tree join retained_history_sessions p using(session) where p.owner=${reader.owner}`.pipe(
+    Effect.flatMap(decodeTree),
+  );
 });
 
 export const readStartedTotals = Effect.fnUntraced(function* (
