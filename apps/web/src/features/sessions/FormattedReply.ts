@@ -1,7 +1,9 @@
 import { Schema } from "effect";
-import { Html, Markdown, MarkdownParser } from "effect/ui/html";
+import { Html } from "effect/ui/html";
 
-import { markdownViews } from "../markdown/markdownViews.ts";
+import { drawMarkdown } from "../markdown/drawMarkdown.ts";
+import { followLinks } from "../markdown/followLinks.ts";
+import { readMarkdown } from "../markdown/readMarkdown.ts";
 import { countingHighlighter, findIn, recordedText } from "./highlighted.ts";
 import { revealMatch } from "./revealMatch.ts";
 import { FoundText, SearchText } from "./sessionQueries.ts";
@@ -23,13 +25,15 @@ export const FormattedReply = Html.component({
   update: () => null,
   view: (h) => {
     const { body, text, match, wanted } = h.props;
-    const { document } = MarkdownParser.parseMarkdownLenient(body, { islands: {} });
     const { phrase, matches, current } = findIn(body, { text, match });
     const highlighter = countingHighlighter(phrase);
 
-    const formatted = Markdown.view(h, document, { views: markdownViews(highlighter) })
+    const formatted = drawMarkdown(h, readMarkdown(body), { highlighter, anchor: h.id("reply") })
       .attr("dir", "auto")
-      .class("space-y-3 wrap-break-word [&>:is(p,ul,ol,h4,h5,h6,blockquote)]:max-w-prose");
+      .class(
+        "space-y-3 wrap-break-word [&>:is(p,ul,ol,h4,h5,h6,blockquote,[role=note],[data-footnote])]:max-w-prose",
+      )
+      .onMount(followLinks({ changesAddress: false }));
 
     const showsMatches =
       highlighter.shown() === matches.length && (matches.length === 0 || !characterCode.test(body));

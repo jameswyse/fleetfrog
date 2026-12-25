@@ -12,9 +12,11 @@ import {
   LibraryItem,
 } from "@fleetfrog/protocol/library/libraryItem";
 
+import { DocumentHeading } from "../../markdown/documentHeadings.ts";
 import { refreshItem } from "../libraryQueries.ts";
 import { FileView } from "./FileView.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
+import { needsOutline, OutlineMenu } from "./markdown/OutlineMenu.ts";
 import { ScriptsOffer } from "./page/ScriptsOffer.ts";
 import { previewKind } from "./previewKind.ts";
 import { previewNotice } from "./previewNotice.ts";
@@ -30,6 +32,8 @@ const Message = UiSchema.TaggedEnum({
   ShowedSource: { path: Schema.String },
   ShowedPage: {},
   ChangedScreen: { filled: Schema.Boolean },
+  ReadHeadings: { source: Schema.String, headings: Schema.Array(DocumentHeading) },
+  ToggledOutline: { open: Schema.Boolean },
 });
 type Message = typeof Message.Type;
 
@@ -110,11 +114,23 @@ export const FilePreview = Html.component({
     available: Schema.Boolean,
     wantsPicture: Schema.Boolean,
   }),
-  model: Schema.Struct({ filled: Schema.Boolean, sourceOf: Schema.NullOr(Schema.String) }),
+  model: Schema.Struct({
+    filled: Schema.Boolean,
+    sourceOf: Schema.NullOr(Schema.String),
+    outline: Schema.Struct({
+      source: Schema.NullOr(Schema.String),
+      headings: Schema.Array(DocumentHeading),
+      open: Schema.Boolean,
+    }),
+  }),
   message: Message,
   events: Events,
 }).make({
-  init: () => ({ filled: false, sourceOf: null }),
+  init: () => ({
+    filled: false,
+    sourceOf: null,
+    outline: { source: null, headings: [], open: false },
+  }),
   update: {
     ChoseFile: ($, { path }) => $.emit(Events.ChoseFile({ path })),
     Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
@@ -122,8 +138,11 @@ export const FilePreview = Html.component({
     ShowedSource: ($, { path }) => $.evolve({ sourceOf: path }),
     ShowedPage: ($) => $.evolve({ sourceOf: null }),
     ChangedScreen: ($, { filled }) => $.evolve({ filled }),
+    ReadHeadings: ($, { source, headings }) =>
+      $.evolve({ outline: { source, headings, open: false } }),
+    ToggledOutline: ($, { open }) => $.evolve({ outline: { ...$.model.outline, open } }),
   },
-  view: (h, { filled, sourceOf }) => {
+  view: (h, { filled, sourceOf, outline }) => {
     const { item, title, kind, version, path, files, available, wantsPicture } = h.props;
     const folder = libraryFolderAddress(item, version);
     const file = files.find((other) => other.path === path) ?? files[0];
@@ -131,6 +150,11 @@ export const FilePreview = Html.component({
     const showsSource = sourceOf === file.path;
     const isPage = available && !file.missing && previewKind(file) === "page";
     const position = images.findIndex((other) => other.path === file.path);
+
+    const hasOutline =
+      available &&
+      outline.source === addressUnder(folder, file.path) &&
+      needsOutline(outline.headings, file.size);
 
     const frame = h.section
       .attrs({ "aria-label": "Preview", [previewFrame]: "" })
@@ -151,6 +175,13 @@ export const FilePreview = Html.component({
               h.p
                 .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
                 .children(`${position + 1} of ${images.length}`),
+            hasOutline &&
+              OutlineMenu(h, {
+                headings: outline.headings,
+                open: outline.open,
+                onOpenChange: (open) => Message.ToggledOutline({ open }),
+                triggerClass: barButton,
+              }),
             isPage &&
               h.button
                 .key("source")
@@ -197,6 +228,7 @@ export const FilePreview = Html.component({
                 Failed: () => undefined,
                 Retried: () => Message.Retried(),
                 Measured: () => undefined,
+                ReadHeadings: ({ source, headings }) => Message.ReadHeadings({ source, headings }),
               },
             })
           : h.div
