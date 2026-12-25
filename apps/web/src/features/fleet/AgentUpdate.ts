@@ -107,6 +107,52 @@ function changelogUrl(hubVersion: string) {
   return `https://github.com/jameswyse/fleetfrog/blob/v${hubVersion}/apps/agent/CHANGELOG.md`;
 }
 
+export interface AgentUpdateNote {
+  readonly state:
+    | "updating"
+    | "missing"
+    | "retrying"
+    | "failed"
+    | "waiting"
+    | "available"
+    | "blocked";
+  readonly label: string;
+  readonly tone: "changes" | "sync" | "danger";
+}
+
+export function describeAgentUpdate(
+  machine: Machine,
+  { hubVersion, automation }: Pick<Fleet, "hubVersion" | "automation">,
+): AgentUpdateNote | null {
+  const { update } = machine;
+
+  if (!agentBehindHub(machine, hubVersion)) {
+    return null;
+  }
+
+  if (update?._tag === "Updating") {
+    return { state: "updating", label: "Updating agent", tone: "sync" };
+  }
+
+  if (update?._tag === "Missing") {
+    return { state: "missing", label: "Agent hasn't come back", tone: "danger" };
+  }
+
+  if (update?._tag === "Failed") {
+    return willRetryUpdate(update, automation)
+      ? { state: "retrying", label: "Agent update will be retried", tone: "changes" }
+      : { state: "failed", label: "Agent update failed", tone: "danger" };
+  }
+
+  if (!canUpdateAgent(machine, hubVersion)) {
+    return { state: "blocked", label: "Agent out of date", tone: "changes" };
+  }
+
+  return automation.updateAgents
+    ? { state: "waiting", label: "Agent waiting to update", tone: "sync" }
+    : { state: "available", label: "Agent out of date", tone: "changes" };
+}
+
 function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
   const { agentVersion } = machine.info;
   const { update } = machine;
@@ -220,52 +266,6 @@ export const AgentUpdate = Html.component({
     },
   })
   .pipe(Component.provide(UpdateAgent.layer));
-
-export interface AgentUpdateNote {
-  readonly state:
-    | "updating"
-    | "missing"
-    | "retrying"
-    | "failed"
-    | "waiting"
-    | "available"
-    | "blocked";
-  readonly label: string;
-  readonly tone: "changes" | "sync" | "danger";
-}
-
-export function describeAgentUpdate(
-  machine: Machine,
-  { hubVersion, automation }: Pick<Fleet, "hubVersion" | "automation">,
-): AgentUpdateNote | null {
-  const { update } = machine;
-
-  if (!agentBehindHub(machine, hubVersion)) {
-    return null;
-  }
-
-  if (update?._tag === "Updating") {
-    return { state: "updating", label: "Updating agent", tone: "sync" };
-  }
-
-  if (update?._tag === "Missing") {
-    return { state: "missing", label: "Agent hasn't come back", tone: "danger" };
-  }
-
-  if (update?._tag === "Failed") {
-    return willRetryUpdate(update, automation)
-      ? { state: "retrying", label: "Agent update will be retried", tone: "changes" }
-      : { state: "failed", label: "Agent update failed", tone: "danger" };
-  }
-
-  if (!canUpdateAgent(machine, hubVersion)) {
-    return { state: "blocked", label: "Agent out of date", tone: "changes" };
-  }
-
-  return automation.updateAgents
-    ? { state: "waiting", label: "Agent waiting to update", tone: "sync" }
-    : { state: "available", label: "Agent out of date", tone: "changes" };
-}
 
 export const UpdateAllAgents = Html.component({
   name: "UpdateAllAgents",

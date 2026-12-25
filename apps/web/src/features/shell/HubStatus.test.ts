@@ -226,7 +226,8 @@ test(
         ],
       });
 
-      yield* quiet.expect(button(nothing)).toExist();
+      yield* quiet.click(button(nothing));
+      assert.equal(quiet.root.query(HtmlLocator.role("listitem")), undefined);
 
       const stopped = yield* status({
         automation,
