@@ -420,6 +420,51 @@ async function startOtherSite() {
   return { url: `http://127.0.0.1:${address.port}`, requests, close: () => server.close() };
 }
 
+testOwner(
+  "[deterministic] a saved document draws its diagrams, and they can't reach other sites",
+  async ({ fleet, browser, screen }) => {
+    const otherSite = await startOtherSite();
+
+    try {
+      await addItem({ fleet, browser, screen }, "Pump diagrams", {
+        "diagrams.md": [
+          `\`\`\`mermaid
+%%{init: {"securityLevel": "loose", "themeCSS": "@import url(${otherSite.url}/css); * { background: url(${otherSite.url}/fill) }"}}%%
+flowchart LR
+  accTitle: From the dam to the tank
+  Dam["Dam <img src='${otherSite.url}/label'>"] --> Tank
+  click Dam "${otherSite.url}/click"
+\`\`\``,
+          "```mermaid\nflowchart LR\n  Dam --> --> Tank\n```",
+        ].join("\n\n"),
+      });
+
+      const drawn = screen.getByRole("img", { name: "Diagram: From the dam to the tank" });
+      await expect(drawn).toBeVisible();
+
+      const width = await browser.evaluate<number>(`(async () => {
+        const drawn = Array.from(document.querySelectorAll('img[alt^="Diagram"]'));
+        await Promise.all(drawn.map((picture) => picture.decode()));
+
+        return Math.min(...drawn.map(({ naturalWidth }) => naturalWidth));
+      })()`);
+
+      assert(width > 0);
+      await drawn.click();
+      assert.deepEqual(otherSite.requests, []);
+
+      await expect(screen.getByText(/Dam --> --> Tank/)).toBeVisible();
+      await expect(screen.getByText("Couldn’t draw this diagram")).toBeVisible();
+
+      await button(screen, "Show source").click();
+      await expect(screen.getByText(/accTitle: From the dam/)).toBeVisible();
+      await expect(drawn).toBeHidden();
+    } finally {
+      otherSite.close();
+    }
+  },
+);
+
 const intrusion = (otherSite: string) => `
 const blocked = (name, attempt) => {
   try {
