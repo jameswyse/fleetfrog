@@ -32,6 +32,7 @@ const readEvery = {
   codex: Duration.minutes(10),
   "claude-code": Duration.minutes(10),
   "grok-build": Duration.hours(1),
+  antigravity: Duration.minutes(10),
 } satisfies Record<typeof LimitTool.Type, Duration.Duration>;
 
 const keptFor = Duration.weeks(1);
@@ -85,7 +86,10 @@ function settle(limits: HomeLimits, prior: HeldLimits | null, now: DateTime.Utc)
     Unchanged: () => prior,
     Read: (read) => ({
       ...tried,
-      reading: { ...Struct.omit(read, ["_tag", "tool", "home"]), readAt: now },
+      reading: {
+        ...Struct.omit(read, ["_tag", "tool", "home", "checkedAt"]),
+        readAt: DateTime.min(read.checkedAt ?? now, now),
+      },
     }),
     NoLimits: () => tried,
     Failed: () => ({
@@ -283,6 +287,10 @@ const newestReading = Order.mapInput(
   ({ reading }: AccountHomes[number]) => reading.readAt,
 );
 
+const newestTry = Order.mapInput(DateTime.Order, ({ held }: AccountHomes[number]) =>
+  lastTried(held),
+);
+
 const mostReliable = Order.combine(
   Order.mapInput(Order.Number, ({ held }: AccountHomes[number]) => held.failures),
   Order.flip(newestReading),
@@ -307,15 +315,9 @@ function checkOf(homes: AccountHomes, online: OnlineMachines, now: DateTime.Utc)
     return "agent-outdated";
   }
 
-  const { readAt } = Array.max(homes, newestReading).reading;
+  const { failures, pending } = Array.max(homes, newestTry).held;
 
-  const failed = homes.some(
-    ({ held }) =>
-      (held.failures > 0 || held.pending !== undefined) &&
-      DateTime.isGreaterThan(lastTried(held), readAt),
-  );
-
-  return failed ? "failed" : "ready";
+  return failures > 0 || pending !== undefined ? "failed" : "ready";
 }
 
 function latestReading(homes: AccountHomes) {

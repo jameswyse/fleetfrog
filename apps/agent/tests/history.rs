@@ -4360,7 +4360,7 @@ async fn world_with_grok_session() -> World {
     world
 }
 
-fn read_grok() -> Answer {
+fn read_first_home() -> Answer {
     Answer::Reply(json!({"_tag": "Read", "home": 0}))
 }
 
@@ -4388,7 +4388,7 @@ async fn a_signed_in_grok_reports_its_limit_without_the_email_address() {
 
     world.write("answers/whoami.json", GROK_SIGNED_IN, 0);
     world.write("answers/usage.json", GROK_USAGE, 0);
-    world.state().limits_answers.push_back(read_grok());
+    world.state().limits_answers.push_back(read_first_home());
     world.start();
     world.until("the limit is reported", signed_in).await;
 
@@ -4401,13 +4401,109 @@ async fn a_signed_in_grok_reports_its_limit_without_the_email_address() {
     assert!(!limits.to_string().contains("robin"));
 }
 
+const T3_CODE_WITH_ANTIGRAVITY: &str = r#"#!/bin/sh
+[ "$*" = "usage limits" ] || exit 9
+echo '{"accounts": [
+  {"driver": "claudeAgent", "email": "wren@example.test", "limits": {"windows": []}},
+  {"driver": "antigravity", "email": "robin@example.test", "plan": "Heron", "limits": {
+    "checkedAt": "2026-06-01T08:00:00.000Z",
+    "windows": [{"kind": "weekly", "label": "Weekly", "usedPercent": 40, "windowDurationMins": 10080}]
+  }}
+]}'
+"#;
+
+async fn world_with_antigravity(programs: &[(&str, &str)]) -> World {
+    let mut world = World::new().await;
+
+    world.collect(&["antigravity"]);
+    world.state().configuration["limitTools"] = json!(["antigravity"]);
+    world.state().limits_answers.push_back(read_first_home());
+
+    for (name, script) in programs {
+        world.program(name, script);
+    }
+
+    let only_these_programs = format!("{}:/usr/bin:/bin", world.text_path("bin"));
+
+    world.start_with("PATH", &only_these_programs);
+    world
+}
+
+#[tokio::test]
+async fn antigravity_limits_come_from_t3_code_with_the_time_it_checked_them() {
+    let world = world_with_antigravity(&[
+        ("t3", T3_CODE_WITH_ANTIGRAVITY),
+        ("agy", "#!/bin/sh\ntouch \"$HOME/agy-ran\"\n"),
+    ])
+    .await;
+
+    world
+        .until("the limit is reported", |state| {
+            state
+                .limits
+                .as_ref()
+                .is_some_and(|limits| limits["homes"][0]["_tag"] == "Read")
+        })
+        .await;
+
+    let limits = world.state().limits.clone().unwrap();
+    let homes = limits["homes"].as_array().unwrap();
+
+    assert_eq!(homes.len(), 1);
+    assert_eq!(homes[0]["tool"], "antigravity");
+    assert_eq!(homes[0]["checkedAt"], "2026-06-01T08:00:00.000Z");
+    assert_eq!(homes[0]["windows"][0]["usedPercent"], 40.0);
+    assert!(!limits.to_string().contains("robin"));
+    assert!(!world.path("agy-ran").exists());
+}
+
+#[tokio::test]
+async fn stopping_the_agent_lets_t3_code_sign_out_of_a_limits_read() {
+    let mut world = world_with_antigravity(&[
+        (
+            "t3",
+            "#!/bin/sh\ntrap 'touch \"$HOME/signed-out\"; exit 143' TERM\ntouch \"$HOME/started\"\nwhile :; do sleep 0.02; done\n",
+        ),
+        ("agy", "#!/bin/sh\n"),
+    ])
+    .await;
+    let started = world.path("started");
+
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !started.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("t3 starts");
+    world.stop_as_a_service_does().await;
+
+    assert!(world.path("signed-out").exists());
+}
+
+#[tokio::test]
+async fn antigravity_has_no_limits_to_report_unless_t3_code_and_agy_are_both_installed() {
+    for programs in [
+        [("t3", "#!/bin/sh\ntouch \"$HOME/ran\"\n")],
+        [("agy", "#!/bin/sh\ntouch \"$HOME/ran\"\n")],
+    ] {
+        let world = world_with_antigravity(&programs).await;
+
+        world
+            .until("limits are reported", |state| state.limits.is_some())
+            .await;
+        assert_eq!(world.state().limits.as_ref().unwrap()["homes"], json!([]));
+        assert!(!world.path("ran").exists());
+    }
+}
+
 #[tokio::test]
 async fn a_signed_out_grok_has_no_limit_and_is_not_asked_for_one() {
     let mut world = world_with_grok_session().await;
 
     world.write("answers/whoami.json", r#"{"isAuthenticated": false}"#, 0);
     world.write("answers/usage.json", GROK_USAGE, 0);
-    world.state().limits_answers.push_back(read_grok());
+    world.state().limits_answers.push_back(read_first_home());
     world.start();
     world
         .until("grok has no limits", |state| {
@@ -4432,7 +4528,7 @@ async fn a_refresh_reads_the_limit_without_waiting_for_the_next_check() {
     world.write("answers/usage.json", GROK_USAGE, 0);
     world.state().limits_answers.extend([
         Answer::Reply(json!({"_tag": "Wait", "seconds": 600})),
-        read_grok(),
+        read_first_home(),
     ]);
     world.start();
     world
@@ -4453,7 +4549,12 @@ async fn a_refresh_reads_the_limit_without_waiting_for_the_next_check() {
 #[tokio::test]
 async fn a_program_that_keeps_failing_is_logged_once_even_after_reconnecting() {
     let world = world_with_grok_session().await;
-    let answers = [read_grok(), read_grok(), Answer::Drop, read_grok()];
+    let answers = [
+        read_first_home(),
+        read_first_home(),
+        Answer::Drop,
+        read_first_home(),
+    ];
     let reports = answers.len();
 
     world.state().limits_answers.extend(answers);

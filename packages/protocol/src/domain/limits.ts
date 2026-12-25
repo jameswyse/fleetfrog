@@ -33,7 +33,7 @@ const LimitSpending = Schema.Struct({
 });
 export type LimitSpending = typeof LimitSpending.Type;
 
-export const LimitTool = Schema.Literals(["codex", "claude-code", "grok-build"]);
+export const LimitTool = Schema.Literals(["codex", "claude-code", "grok-build", "antigravity"]);
 
 const home = { tool: LimitTool, home: Schema.String };
 
@@ -47,7 +47,12 @@ const reading = {
 
 export const HomeLimits = Schema.TaggedUnion({
   Unchanged: home,
-  Read: { ...home, account: Schema.NullOr(Schema.String), ...reading },
+  Read: {
+    ...home,
+    account: Schema.NullOr(Schema.String),
+    ...reading,
+    checkedAt: Schema.optionalKey(Schema.DateTimeUtc),
+  },
   NoLimits: home,
   Failed: home,
 });

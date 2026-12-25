@@ -38,14 +38,17 @@ fn finds_t3_on_the_path_before_its_usual_folder() {
     let path = std::env::join_paths([Path::new("relative"), &other]).unwrap();
     let home_directory = PathBuf::from(home.path(""));
 
-    assert_eq!(find_launcher(Some(&path), &home_directory), Some(usual));
+    assert_eq!(
+        find_program("t3", Some(&path), &home_directory),
+        Some(usual)
+    );
 
     std::fs::write(other.join("t3"), "").unwrap();
     assert_eq!(
-        find_launcher(Some(&path), &home_directory),
+        find_program("t3", Some(&path), &home_directory),
         Some(other.join("t3"))
     );
-    assert_eq!(find_launcher(None, &other), None);
+    assert_eq!(find_program("t3", None, &other), None);
 }
 
 #[test]

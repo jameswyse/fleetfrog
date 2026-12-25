@@ -106,6 +106,14 @@ impl Cancel {
             .any(|signal| *signal.borrow())
     }
 
+    pub async fn unless_cancelled<T>(&self, future: impl Future<Output = T>) -> Option<T> {
+        tokio::select! {
+            biased;
+            () = self.cancelled() => None,
+            value = future => Some(value),
+        }
+    }
+
     /// Completes once cancelled, and never for a signal nobody cancels.
     pub async fn cancelled(&self) {
         let waits = std::iter::once(&self.own)

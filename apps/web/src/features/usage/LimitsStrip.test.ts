@@ -303,7 +303,7 @@ test(
 
       yield* play.click(refreshButton);
       yield* play.expect(refreshButton).toHaveAttribute("aria-disabled", false);
-      assert(play.root.query(Locator.text("Plan limits are up to date.")));
+      assert(play.root.query(Locator.text("Finished checking plan limits.")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
