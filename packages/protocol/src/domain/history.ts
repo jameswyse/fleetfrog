@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 
 import { Amount, Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
@@ -155,6 +155,38 @@ export const SessionSource = Schema.Struct({
   numbering,
 });
 export type SessionSource = typeof SessionSource.Type;
+
+const saved = {
+  title: Schema.String,
+  at: Schema.String,
+  source: SessionSource.mapFields(Struct.pick(["session", "from", "numbering"])),
+};
+
+export const SessionSave = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("library"),
+    item: uuid,
+    version: Count,
+    versions: Count,
+    replaced: Schema.Boolean,
+    ...saved,
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["decision", "result"]),
+    project: ProjectId,
+    record: uuid,
+    confirmed: Schema.Boolean,
+    replaced: Schema.Boolean,
+    ...saved,
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["problem", "fixed"]),
+    project: ProjectId,
+    problem: uuid,
+    ...saved,
+  }),
+]);
+export type SessionSave = typeof SessionSave.Type;
 
 export const minSearchLength = 3;
 export const maxSearchLength = 4096;
@@ -512,6 +544,7 @@ export const SessionOutline = Schema.Struct({
     }),
   ),
   startingPrompt: Schema.NullOr(Schema.Struct({ ordinal, numbering })),
+  saves: Schema.Array(SessionSave),
   subagents: Count,
   otherCopies: Count,
   earlierCopies: Schema.Array(

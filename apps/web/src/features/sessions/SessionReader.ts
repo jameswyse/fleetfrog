@@ -67,9 +67,11 @@ import {
 } from "./sessionQueries.ts";
 import { incompleteNote, placeOf, projectLabel } from "./sessionRow.ts";
 import { arrangeRows, HeldRows, holdRows } from "./sessionRows.ts";
+import { sessionSaves } from "./SessionSaves.ts";
 import { instant, machineName, projectOf, sessionTitle, starterText } from "./sessionsView.ts";
 import { anchorOf, sessionTurns, startFor } from "./sessionTurns.ts";
 import {
+  isTimed,
   SessionView,
   SessionViewSwitch,
   shownView,
@@ -438,7 +440,7 @@ export const SessionReader = Html.component({
     totals: {
       query: ReadPromptTotals,
       args: ({ props: { owner, purges, route } }) =>
-        purges === null || viewOf(route) === "conversation"
+        purges === null || !isTimed(viewOf(route))
           ? undefined
           : { owner, purges, session: route.params.session },
     },
@@ -588,13 +590,17 @@ export const SessionReader = Html.component({
           subagent: undefined,
         };
 
-        const open = (changes: typeof patch & { readonly view?: "timeline" }) =>
+        const open = (changes: typeof patch & { readonly view?: "timeline" | undefined }) =>
           Router.patchSearch(AppRoute, route, changes, {
             history: keepFocus ? "replace" : "push",
           }).pipe(Command.asNoop);
 
         if (viewOf(route) === "sessions") {
           return next.run(open({ ...patch, view: "timeline" }));
+        }
+
+        if (viewOf(route) === "saved") {
+          return next.run(open({ ...patch, view: undefined }));
         }
 
         const moved =
@@ -697,14 +703,15 @@ export const SessionReader = Html.component({
       const { matchedProject } = session;
       const places = loadedPlaces(projects) ?? noPlaces;
       const shown = shownView(route, session.started);
-      const timed = shown !== "conversation";
+      const timed = isTimed(shown);
+      const reading = shown === "conversation";
       const totals = loadedValue(h.queries.totals);
       const listedPrompts = listPrompts(outline, timed ? totals : null);
 
       const place = at ?? Math.max(timed ? 0 : (start ?? 0), prompts[0]?.ordinal ?? 0);
 
       const current =
-        shown === "sessions"
+        shown === "sessions" || shown === "saved"
           ? undefined
           : listedPrompts.findLast(({ ordinal }) => ordinal <= place);
 
@@ -748,7 +755,7 @@ export const SessionReader = Html.component({
                 search: {
                   ...within,
                   ...placeOf(item, h.props.text),
-                  ...(route.search.view && { view: route.search.view }),
+                  ...(timed && { view: route.search.view }),
                 },
               }),
               "aria-label": `${label}: ${sessionTitle(item)}`,
@@ -1008,11 +1015,14 @@ export const SessionReader = Html.component({
             .key("views")
             .class(
               "max-lg:contents lg:-mx-8 lg:-mt-2 lg:mb-3 lg:flex lg:items-center lg:gap-3 lg:px-8 lg:py-2 " +
-                (timed ? "" : "lg:sticky lg:top-(--app-header-height) lg:z-[1] lg:bg-canvas"),
+                (reading ? "lg:sticky lg:top-(--app-header-height) lg:z-[1] lg:bg-canvas" : ""),
             )
             .children(
-              SessionViewSwitch(h, route, { started: session.started }).class("max-lg:mb-5"),
-              !timed && find(),
+              SessionViewSwitch(h, route, {
+                started: session.started,
+                saves: outline.saves.length,
+              }).class("max-lg:mb-5"),
+              reading && find(),
             ),
           RefreshNotice(h, {
             subject: "this session",
@@ -1072,7 +1082,20 @@ export const SessionReader = Html.component({
                   },
                 }),
               ),
-          !timed &&
+          shown === "saved" &&
+            h.section
+              .key("saved")
+              .attr("aria-labelledby", "session-saves")
+              .class("@container max-w-3xl space-y-2")
+              .children(
+                h.h2
+                  .ref(promptHeading)
+                  .attrs({ id: "session-saves", tabindex: "-1" })
+                  .class("scroll-mt-32 font-semibold")
+                  .children("Saved in this session"),
+                sessionSaves(h, outline.saves, { session: id, within }),
+              ),
+          reading &&
             start !== null &&
             start > 0 &&
             Button(h, {
@@ -1088,7 +1111,7 @@ export const SessionReader = Html.component({
                 earlier ? "Show the previous prompt" : "Show the start of the session",
               ),
           loaded === null
-            ? !timed && (opened ? paneLoadingMark(h) : pageLoadingMark(h))
+            ? reading && (opened ? paneLoadingMark(h) : pageLoadingMark(h))
             : loaded.items.length === 0
               ? h.p
                   .key("empty")

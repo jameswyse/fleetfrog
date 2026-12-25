@@ -244,6 +244,7 @@ function outline(session: ListedSession): SessionOutline {
     ],
     started: [],
     startingPrompt: null,
+    saves: [],
     subagents: 0,
     otherCopies: 0,
     earlierCopies: [],
@@ -370,6 +371,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
   const copied = yield* Ref.make(false);
   const agentMessages = yield* Ref.make<ReadonlyArray<number>>([]);
+  const pumpSaves = yield* Ref.make<SessionOutline["saves"]>([]);
   const sender = yield* Ref.make<typeof SessionId.Type | null>(null);
   const continued = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
   const held = new Map<string, Deferred.Deferred<void>>();
@@ -759,6 +761,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
               )
               .toSorted((one, other) => one.ordinal - other.ordinal),
             moves: moved,
+            saves: session === pumpSession ? yield* Ref.get(pumpSaves) : [],
             started: (yield* visible)
               .filter(({ startedBy }) => startedBy?.session === session)
               .map(({ session: id, title, tool, started: count }) => ({
@@ -993,6 +996,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     continueAt: (session: typeof SessionId.Type, at: string) =>
       Ref.update(continued, (latest) => new Map(latest).set(session, at)),
     renumber: Ref.set(moves, [[{ from: 100, by: 10 }]]),
+    saveFromPump: (...saves: SessionOutline["saves"]) => Ref.set(pumpSaves, saves),
     addAgentMessages: (...ordinals: ReadonlyArray<number>) => Ref.set(agentMessages, ordinals),
     sendFrom: (session: typeof SessionId.Type) => Ref.set(sender, session),
     addEvent: Ref.update(added, (count) => count + 1),

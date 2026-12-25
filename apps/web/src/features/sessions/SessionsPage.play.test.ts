@@ -925,6 +925,66 @@ test(
 );
 
 test(
+  "a session shows what it saved once it has saved something, and leads to each thing and its step",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, told, follow, address } = yield* openPage(reader());
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      yield* play.expect(link(/^Saved/)).toBeAbsent();
+
+      const drawing = "3b0c7a52-8a52-4a53-9c1e-5a1f0f5b7d10";
+      const decision = "7a1c9a4e-1c43-4a0c-8f0e-1f2b7a3c9d21";
+      const at = "2026-09-01T03:10:00.000Z";
+
+      yield* hub.saveFromPump(
+        {
+          kind: "library",
+          item: drawing,
+          version: 2,
+          versions: 2,
+          replaced: true,
+          title: "Pump lid",
+          at,
+          source: { session: pumpSession, from: 502, numbering: 0 },
+        },
+        {
+          kind: "decision",
+          project: ProjectId.make(orchard),
+          record: decision,
+          confirmed: false,
+          replaced: false,
+          title: "Print the lid in PETG",
+          at,
+          source: { session: valveSession, from: 3, numbering: 0 },
+        },
+      );
+      yield* told("saves");
+      yield* follow(link("Saved 2"));
+      assert.equal(address(), `/sessions/${pumpSession}?view=saved`);
+
+      const hrefs = play.root
+        .all(link(/Pump lid|Print the lid in PETG/))
+        .map(({ attrs }) => String(attrs?.["href"]));
+
+      assert.deepEqual(hrefs, [
+        `/library/${drawing}/versions/2`,
+        `/sessions/${pumpSession}?at=502`,
+        `/projects/${orchard}?tab=records&record=${decision}`,
+        `/sessions/${valveSession}?at=3`,
+      ]);
+
+      yield* play.click(button(/Order the spare valves/));
+      assert.equal(address(), `/sessions/${pumpSession}?at=500`);
+      yield* play.expect(Locator.text("Ordered.")).toExist();
+
+      yield* follow(link("Saved 2"));
+      yield* follow(link("Show in conversation: Pump lid"));
+      yield* play.expect(Locator.text("from event 502")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a reader stays in the copy they opened, which links to the latest and back to what only it holds",
   testEffect(() =>
     Effect.gen(function* () {
