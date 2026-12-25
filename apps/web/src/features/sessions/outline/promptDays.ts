@@ -83,8 +83,10 @@ function splitDays(prompts: ReadonlyArray<ListedPrompt>, zone: DateTime.TimeZone
   return days;
 }
 
-export const isOwn = ({ number, fromAgent, sender }: ListedPrompt) =>
-  number !== null && !fromAgent && sender === undefined;
+type OwnPrompt = ListedPrompt & { readonly number: number };
+
+export const isOwn = (prompt: ListedPrompt): prompt is OwnPrompt =>
+  prompt.number !== null && !prompt.fromAgent && prompt.sender === undefined;
 
 export function ownPrompts(prompts: ReadonlyArray<ListedPrompt>) {
   const own = prompts.filter(isOwn);

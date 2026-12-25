@@ -51,16 +51,18 @@ export function documentViews<M>(
     files,
     path,
     linksHeadings,
+    drawsDiagrams,
     openFile,
   }: {
     readonly folder: string;
     readonly files: ReadonlyArray<ShownFile>;
     readonly path: string;
     readonly linksHeadings: boolean;
+    readonly drawsDiagrams: boolean;
     readonly openFile: (path: string) => M;
   },
 ): Partial<Markdown.Views<M>> {
-  const views = markdownViews<M>(highlighter);
+  const views = markdownViews<M>(highlighter, { drawsDiagrams });
   const headingIds = new Set(headings.map(({ id }) => id));
   let headingsShown = 0;
 

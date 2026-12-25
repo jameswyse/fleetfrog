@@ -389,13 +389,13 @@ export const readConversation = Effect.fnUntraced(function* (
 
 export const readEvent = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  { session, ordinal, offset }: HistoryRead["Event"],
+  { session, ordinal, offset, size = windowSize }: HistoryRead["Event"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* openSession(reader, session);
 
   const [event] =
-    yield* sql`select kind,coalesce(substring(body from ${offset + 1}::integer for ${windowSize}::integer),'') as body,
+    yield* sql`select kind,coalesce(substring(body from ${offset + 1}::integer for ${size}::integer),'') as body,
       coalesce(length(body),0) as length,${executorResult(sql)} as "resultBody"
     from history_events where owner=${reader.owner} and session=${session} and ordinal=${ordinal}`.pipe(
       Effect.flatMap(decodeBody),

@@ -90,7 +90,7 @@ test(
       });
 
       const [row] = rows();
-      contains(row, ["8 vCPUs, 16 GB", "not reported yet", "No auto-stop"]);
+      contains(row, ["8 vCPUs, 16 GB", "not reported", "No auto-stop"]);
       assert.notContains(row ?? "", "%");
     }),
   ),
@@ -198,7 +198,7 @@ test(
       const [running, paused] = rows();
 
       contains(running, ["trellis on exe.dev", "Running", "35%", "2 vCPUs", "2 of 4 GB", "30%"]);
-      contains(paused, ["orchard on exe.dev", "Paused", "4 vCPUs", "8 GB", "not running"]);
+      contains(paused, ["orchard on exe.dev", "Paused", "4 vCPUs", "1.5 GB", "not running"]);
 
       for (const row of rows()) {
         assert.equal(/Up |Stops|auto-stop|Ended|\$|Cost/.test(row), false);
@@ -236,7 +236,7 @@ test(
         },
       ]);
 
-      contains(rows()[0], ["trellis", "Running", "not reported yet"]);
+      contains(rows()[0], ["trellis", "Running", "not reported"]);
       contains(rows()[1], ["vine", "Shutting down"]);
       assert.equal(/vCPU|GB|null/.test(rows().join()), false);
     }),

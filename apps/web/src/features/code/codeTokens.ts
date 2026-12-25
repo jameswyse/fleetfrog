@@ -81,6 +81,8 @@ function grammarFor(code: string, language: string | null) {
   return grammarNames.get(otherNames.get(name) ?? name);
 }
 
+const longGap = /\s{100}/;
+
 const logColours = Struct.pick(colours, ["cmnt", "err", "str"]);
 
 export function codeColours(code: string, language: string | null): ReadonlyArray<ColouredRange> {
@@ -89,7 +91,7 @@ export function codeColours(code: string, language: string | null): ReadonlyArra
   const found: Array<ColouredRange> = [];
   let from = 0;
 
-  if (grammar === undefined) {
+  if (grammar === undefined || longGap.test(code)) {
     return found;
   }
 

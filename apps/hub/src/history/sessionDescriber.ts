@@ -103,23 +103,44 @@ const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly U
     ),
   );
 
-  return yield* sql`select s.session,r.call,r.ordinal,c.details::json->>'name' as name,
+  return yield* sql`with results as materialized (
+      select s.session,r.call,r.ordinal
+      from jsonb_to_recordset(${ranges}::jsonb) as s(session uuid,read integer,events integer)
+      cross join lateral (
+        select ordinal,details::json->>'call' as call from history_events
+        where owner=${owner} and session=s.session and kind='result'
+          and ordinal>=s.read and ordinal<s.events offset 0
+      ) r
+    ), calls as materialized (
+      select named.session,named.call,c.ordinal
+      from (select distinct session,call from results) named
+      cross join lateral (
+        select ordinal from history_events
+        where owner=${owner} and session=named.session and kind='call'
+          and details::json->>'call'=named.call offset 0
+      ) c
+    ), matched as materialized (
+      select session,call,ordinal,added,max(ordinal) filter (where not added)
+        over (partition by session,call order by ordinal) as called
+      from (
+        select session,call,ordinal,true as added from results
+        union all select session,call,ordinal,false from calls
+      ) both_kinds
+    )
+    select m.session,m.call,m.ordinal,c.details::json->>'name' as name,
       left(c.body,${maxCallLength}::integer) as input,left(r.body,${maxCallLength}::integer) as result
-    from jsonb_to_recordset(${ranges}::jsonb) as s(session uuid,read integer,events integer)
-    cross join lateral (
-      select ordinal,body,details::json->>'call' as call from history_events
-      where owner=${owner} and session=s.session and kind='result'
-        and ordinal>=s.read and ordinal<s.events offset 0
-    ) r
+    from matched m
     cross join lateral (
       select details,body from history_events
-      where owner=${owner} and session=s.session and kind='call'
-        and details::json->>'call'=r.call and ordinal<r.ordinal
-      order by ordinal desc limit 1
+      where owner=${owner} and session=m.session and ordinal=m.called offset 0
     ) c
-    where c.details::json->>'name'=any(${appToolNames}::text[])
-      or c.details::json->>'name'=${scriptTool} and c.body ~ ${scriptedAppCall}
-    order by s.session,r.ordinal`.pipe(Effect.flatMap(decodeCalls));
+    cross join lateral (
+      select body from history_events
+      where owner=${owner} and session=m.session and ordinal=m.ordinal offset 0
+    ) r
+    where m.added and m.called is not null and (c.details::json->>'name'=any(${appToolNames}::text[])
+      or c.details::json->>'name'=${scriptTool} and c.body ~ ${scriptedAppCall})
+    order by m.session,m.ordinal`.pipe(Effect.flatMap(decodeCalls));
 });
 
 const placeSessions = Effect.fnUntraced(function* (
@@ -180,7 +201,7 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
                 {
                   thread,
                   calls: naming.map(({ call }) => call),
-                  named: Math.max(...naming.map(({ ordinal }) => ordinal)),
+                  named: naming.reduce((latest, { ordinal }) => Math.max(latest, ordinal), 0),
                   retitled: read > 0 && naming.some((fact) => fact.title !== null),
                 },
               ],

@@ -1,6 +1,7 @@
 import { DateTime, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
+import { maximumDisks } from "../domain/machine.ts";
 import { ReportedUsage } from "./reportedUsage.ts";
 
 const decode = Schema.decodeUnknownSync(Schema.toCodecJson(ReportedUsage));
@@ -22,4 +23,18 @@ test("the one disk a 1.0 agent reports is the one that holds the home folder", (
     disks: [{ name: "Disk", holdsHome: true, totalBytes: 100, freeBytes: 50, purgeableBytes: 10 }],
   });
   assert.deepEqual<unknown>(read(null), { ...usage, disks: [] });
+});
+
+test("keeps the first disks of a machine that reports more than a machine could have", () => {
+  const disks = Array.from({ length: maximumDisks + 1 }, (_, index) => ({
+    name: `/mnt/${index}`,
+    holdsHome: index === 0,
+    totalBytes: 100,
+    freeBytes: 50,
+    purgeableBytes: 10,
+  }));
+
+  const usage = decode({ ...readings, disks, sampledAt });
+
+  assert.deepEqual(usage.disks, disks.slice(0, maximumDisks));
 });

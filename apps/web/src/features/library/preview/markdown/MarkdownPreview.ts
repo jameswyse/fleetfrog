@@ -85,6 +85,7 @@ export const MarkdownPreview = Html.component({
         files,
         path,
         linksHeadings: place === "dashboard",
+        drawsDiagrams: place === "dashboard",
         openFile: (opened) => Message.OpenedFile({ path: opened }),
       });
 

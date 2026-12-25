@@ -99,7 +99,7 @@ export function drawMarkdown<M>(
   {
     highlighter,
     anchor,
-    views = markdownViews<M>(highlighter),
+    views = markdownViews<M>(highlighter, { drawsDiagrams: true }),
   }: {
     readonly highlighter: Highlighter;
     readonly anchor: string;

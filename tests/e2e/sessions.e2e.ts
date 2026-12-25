@@ -308,6 +308,11 @@ testOwner(
     await expect(usage).toContainText("120");
     await usage.getByRole("button", { name: "Show only Orchard" }).click();
     await expect(screen.getByRole("row", { name: /example/ })).toContainText("120");
+    const filteredUsage = await browser.url();
+    await session.click();
+    await link(screen, "Back to Usage").click();
+    await expect.poll(() => browser.url()).toBe(filteredUsage);
+    await expect(screen.getByRole("row", { name: /example/ })).toContainText("120");
 
     await browser.goto(`${fleet.url}/sessions`);
     await session.click();
