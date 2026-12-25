@@ -243,7 +243,7 @@ test("[deterministic] the page's name stays on one line beside a running action 
           const name = document.createRange();
           name.selectNodeContents(document.querySelector("[aria-label='Settings, menu'] span"));
 
-          return name.getClientRects().length;
+          return new Set([...name.getClientRects()].map(({ top }) => top)).size;
         })()`),
       )
       .toBe(1);
