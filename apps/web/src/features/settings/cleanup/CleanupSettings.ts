@@ -9,7 +9,7 @@ import { Hub } from "#/rpc/Hub.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { listEntry } from "#/ui/listEntry.ts";
 import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
-import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
+import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { CleanupChange, updateIgnoredBranches } from "@fleetfrog/protocol/domain/cleanup";
@@ -127,53 +127,52 @@ export const IgnoredBranches = Html.component({
       const saving = model.state._tag === "Saving";
 
       return SettingsSection(h, {
-        title: "Branches on every machine",
+        title: "Ignored branches",
         status: SaveStatus(h, model),
         children: [
-          SettingsRow(h, {
-            title: "Ignored branches",
-            description: "Tidy branches skips exact matches.",
-            children: [
-              h.div.class("rounded-lg border border-line").children(
-                branches.length === 0
-                  ? h.p.class("px-3 py-2.5 text-sm text-ink-muted").children("No branches ignored.")
-                  : h.ul.class("flex flex-wrap gap-1.5 px-3 py-2.5").children(
-                      branches.map((branch) =>
-                        h.li
-                          .key(branch)
-                          .class(
-                            "inline-flex items-center gap-0.5 rounded-md border border-line bg-canvas ps-2",
-                          )
-                          .children(
-                            h.span.class("font-mono text-[13px] break-all").children(branch),
-                            h.button
-                              .attrs({
-                                type: "button",
-                                "aria-label": "Stop ignoring " + branch,
-                                title: "Remove",
-                              })
-                              .disabled(saving)
-                              .on("click", BranchMessage.RemovedBranch({ branch }))
-                              .class(
-                                "grid size-7 place-items-center rounded-md text-ink-muted pointer-coarse:size-9 hover:bg-surface-raised hover:text-danger",
-                              )
-                              .children(Icon(h, X, "size-3.5")),
-                          ),
-                      ),
+          h.div.class("space-y-3 px-5 py-4").children(
+            h.p
+              .class("text-sm text-ink-muted")
+              .children("Tidy branches skips branches with exactly these names, on every machine."),
+            h.div.class("rounded-lg border border-line").children(
+              branches.length === 0
+                ? h.p.class("px-3 py-2.5 text-sm text-ink-muted").children("No branches ignored.")
+                : h.ul.class("flex flex-wrap gap-1.5 px-3 py-2.5").children(
+                    branches.map((branch) =>
+                      h.li
+                        .key(branch)
+                        .class(
+                          "inline-flex items-center gap-0.5 rounded-md border border-line bg-canvas ps-2",
+                        )
+                        .children(
+                          h.span.class("font-mono text-[13px] break-all").children(branch),
+                          h.button
+                            .attrs({
+                              type: "button",
+                              "aria-label": "Stop ignoring " + branch,
+                              title: "Remove",
+                            })
+                            .disabled(saving)
+                            .on("click", BranchMessage.RemovedBranch({ branch }))
+                            .class(
+                              "grid size-7 place-items-center rounded-md text-ink-muted pointer-coarse:size-9 hover:bg-surface-raised hover:text-danger",
+                            )
+                            .children(Icon(h, X, "size-3.5")),
+                        ),
                     ),
-                listEntry(h, {
-                  ...model,
-                  saving,
-                  id: "new-ignored-branch",
-                  input: h.input.ref(input),
-                  label: "Branch to ignore",
-                  placeholder: "release",
-                  onInput: (value) => BranchMessage.ChangedDraft({ value }),
-                  onSubmit: BranchMessage.SubmittedBranch(),
-                }),
-              ),
-            ],
-          }),
+                  ),
+              listEntry(h, {
+                ...model,
+                saving,
+                id: "new-ignored-branch",
+                input: h.input.ref(input),
+                label: "Branch to ignore",
+                placeholder: "release",
+                onInput: (value) => BranchMessage.ChangedDraft({ value }),
+                onSubmit: BranchMessage.SubmittedBranch(),
+              }),
+            ),
+          ),
         ],
       });
     },

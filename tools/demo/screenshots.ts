@@ -68,7 +68,7 @@ const screens = {
   repos: { path: "/repos", ready: allOnline },
   settings: {
     path: "/settings/sessions",
-    ready: "Stopping collection keeps existing sessions.",
+    ready: "Turning one off keeps the sessions already collected.",
     height: 620,
   },
 } satisfies Record<string, Screen>;
