@@ -20,6 +20,7 @@ import type { RepositoryReading } from "./githubReadings.ts";
 import type { GithubConnection, GithubConnections } from "./githubStore.ts";
 
 const shortestInterval = Duration.minutes(1);
+const longestWhileOpen = Duration.minutes(2);
 
 interface KnownRepository {
   readonly key: RepositoryKey;
@@ -193,20 +194,23 @@ export const keepReadingGithub = Effect.gen(function* () {
   const readings = yield* GithubReadings;
   const { settings } = yield* PollingStore;
 
+  const requestsToSpare = SubscriptionRef.get(readings).pipe(
+    Effect.map(({ failure, nearLimit }) => !nearLimit && failure?.reason !== "RateLimited"),
+  );
+
   return yield* followConnection({
     connection,
     readings,
     readingsFrom,
     read: readEveryRepository,
-    interval: SubscriptionRef.get(settings).pipe(
-      Effect.map(({ githubSeconds }) =>
-        Duration.max(Duration.seconds(githubSeconds), shortestInterval),
-      ),
-    ),
-    freshFor: SubscriptionRef.get(readings).pipe(
-      Effect.map(({ failure, nearLimit }) =>
-        nearLimit || failure?.reason === "RateLimited" ? Duration.infinity : shortestInterval,
-      ),
+    interval: Effect.gen(function* () {
+      const { githubSeconds } = yield* SubscriptionRef.get(settings);
+      const saved = Duration.max(Duration.seconds(githubSeconds), shortestInterval);
+
+      return (yield* requestsToSpare) ? Duration.min(saved, longestWhileOpen) : saved;
+    }),
+    freshFor: requestsToSpare.pipe(
+      Effect.map((toSpare) => (toSpare ? shortestInterval : Duration.infinity)),
     ),
     task: "Reading pull requests from GitHub",
   });

@@ -239,14 +239,14 @@ test(
   "the timeline of a session that is still running follows it",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(timelineOf(500));
+      const { play, hub, told } = yield* openPage(timelineOf(500));
       const [prompt, ...subagents] = orderedValves.runs;
       const steps = [...prompt.steps, ran(504, [100, 101], "track order")];
       yield* Ref.set(hub.steps, { ...orderedValves, runs: [{ ...prompt, steps }, ...subagents] });
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.expect(button(/track order/)).toBeAbsent();
       yield* hub.addSubagentEvent;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.expect(button(/track order/)).toExist();
 
       const asked = hub.requests.filter(({ tag }) => tag === "PromptSteps");
@@ -259,18 +259,18 @@ test(
   "a prompt's cost stops being partial once it's counted, even if another prompt leaves the session's cost incomplete",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(timelineOf(500));
+      const { play, hub, told } = yield* openPage(timelineOf(500));
       const [prompt, ...subagents] = orderedValves.runs;
       const uncounted = { ...prompt, cost: { known: 1.5, complete: false } };
       const partial = Locator.text("At least $1.50 with subagents");
       yield* Ref.set(hub.steps, { ...orderedValves, runs: [uncounted, ...subagents] });
       yield* Ref.set(hub.counted, false);
       yield* hub.addSubagentEvent;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.expect(partial).toExist();
       yield* Ref.set(hub.steps, orderedValves);
       yield* Ref.set(hub.counted, true);
-      yield* pass("30 seconds");
+      yield* told("sessions");
       assert.equal(play.root.query(partial), undefined);
       assert(play.root.query(Locator.text("About $1.50 with subagents")));
     }).pipe(Effect.provide(TestHost.layer())),

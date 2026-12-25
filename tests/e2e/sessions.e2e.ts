@@ -277,9 +277,12 @@ testOwner(
 
     await link(screen, "All sessions").click();
     await button(screen, "Filter").click();
+    await screen.getByRole("checkbox", { name: /Orchard/ }).click();
+    await expect(button(screen, "Remove filter: Orchard")).toBeVisible();
     await screen.getByRole("checkbox", { name: /Claude Code/ }).check();
     await browser.keyboard.press("Escape");
     await expect(screen.getByText("No sessions match.")).toBeVisible();
+    await expect.poll(() => browser.url()).toContain("agents=");
     await browser.reload();
     await expect(screen.getByText("No sessions match.")).toBeVisible();
     await button(screen, "Show all sessions").click();

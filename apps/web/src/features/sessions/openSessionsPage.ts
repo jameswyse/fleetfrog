@@ -1,4 +1,5 @@
 import { Effect, Layer, Schema } from "effect";
+import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -14,6 +15,8 @@ import { SessionsPage } from "./SessionsPage.ts";
 import { testSessionHub } from "./testSessions.ts";
 
 import type { Locator } from "effect/ui/testing";
+
+import type { ChangeTopic } from "@fleetfrog/protocol/dashboard/changeTopic";
 
 const PageRoute = AppRoute.subset(["Sessions", "Session", "Project"]);
 type PageRoute = typeof PageRoute.Type;
@@ -71,9 +74,21 @@ export const openPage = Effect.fnUntraced(function* (
   const pass = (time: "300 millis" | "5 seconds" | "30 seconds" | "20 minutes") =>
     TestClock.adjust(time).pipe(Effect.andThen(TestHost.settle));
 
+  const told = (topic: ChangeTopic) =>
+    Reactivity.invalidate([topic]).pipe(Effect.provide(context), Effect.andThen(TestHost.settle));
+
   const address = () => history.entries().at(-1);
 
   yield* TestHost.settle;
 
-  return { play, hub, go, follow, pass, address, back: Effect.andThen(back, TestHost.settle) };
+  return {
+    play,
+    hub,
+    go,
+    follow,
+    pass,
+    told,
+    address,
+    back: Effect.andThen(back, TestHost.settle),
+  };
 });

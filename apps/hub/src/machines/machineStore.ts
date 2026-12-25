@@ -16,6 +16,7 @@ import { MachineLinks } from "@fleetfrog/protocol/domain/machineLink";
 import { MachineReading, readingRanges } from "@fleetfrog/protocol/domain/machineReading";
 import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
@@ -31,7 +32,6 @@ import type {
   MachineReadings,
   ReadingRange,
 } from "@fleetfrog/protocol/domain/machineReading";
-import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -84,6 +84,11 @@ export interface MachineRecord {
 }
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MachineRow));
+
+const decodeOwners = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ owner: Schema.NullOr(UserId) })),
+);
+
 const decodeImages = Schema.decodeUnknownEffect(Schema.Array(UploadedImage));
 
 const decodeReadings = Schema.decodeUnknownEffect(
@@ -227,7 +232,7 @@ export class MachineStore extends Context.Service<
     readonly recordCollectionCounts: (report: {
       readonly machineId: MachineId;
       readonly counts: ReadonlyArray<CollectionCounts>;
-    }) => Effect.Effect<void, StorageError>;
+    }) => Effect.Effect<{ readonly changedFor: UserId | null }, StorageError>;
     readonly setSessionCollection: (update: {
       readonly machineId: MachineId;
       readonly tool: HistoryTool;
@@ -489,8 +494,11 @@ export class MachineStore extends Context.Service<
         ),
         recordCollectionCounts: Effect.fn("MachineStore.recordCollectionCounts")(
           ({ machineId, counts }) =>
-            sql`update machines set session_counts_json = ${encodeCollectionCounts(counts)} where id = ${machineId}`,
-          Effect.asVoid,
+            sql`update machines set session_counts_json = ${encodeCollectionCounts(counts)}
+              where id = ${machineId}
+                and session_counts_json is distinct from ${encodeCollectionCounts(counts)} returning owner`,
+          Effect.flatMap(decodeOwners),
+          Effect.map(([updated]) => ({ changedFor: updated?.owner ?? null })),
         ),
         setSessionCollection: Effect.fn("MachineStore.setSessionCollection")(
           ({ machineId, tool, enabled }) =>
