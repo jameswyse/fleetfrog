@@ -1,5 +1,5 @@
 import { checkFacet, dateFacet, searchFacet } from "../overview/facetFields.ts";
-import { FilterMenu } from "../overview/overviewMenus.ts";
+import { FilterMenu, menuCheck, menuDivider } from "../overview/overviewMenus.ts";
 import { noFacets } from "./libraryView.ts";
 
 import type { Renderer } from "effect/ui";
@@ -13,6 +13,7 @@ export function libraryFilterMenu<M>(
     readonly active: number;
     readonly search: LibrarySearch;
     readonly counts: LibraryCounted;
+    readonly archived: number | null;
     readonly open: boolean;
     readonly find: string;
     readonly triggerRef: Renderer.Ref<HTMLButtonElement>;
@@ -21,8 +22,8 @@ export function libraryFilterMenu<M>(
     readonly onChange: (patch: FacetPatch) => M;
   },
 ) {
-  const { active, search, counts, open, find, triggerRef, onOpenChange, onFind, onChange } =
-    options;
+  const { active, search, counts, archived, open, find, triggerRef } = options;
+  const { onOpenChange, onFind, onChange } = options;
 
   return FilterMenu(h, {
     active,
@@ -47,6 +48,19 @@ export function libraryFilterMenu<M>(
         onChange: (machines) => onChange({ machines }),
       }),
       dateFacet(h, { id: "library-period", legend: "Saved", dates: search, onChange }),
+      (search.archived || archived !== null) &&
+        h.div
+          .key("archived")
+          .class(menuDivider)
+          .children(
+            menuCheck(h, {
+              id: "archived",
+              label: "Archived",
+              count: archived,
+              checked: search.archived === true,
+              onChange: (checked) => onChange({ archived: checked || undefined }),
+            }),
+          ),
     ],
   });
 }

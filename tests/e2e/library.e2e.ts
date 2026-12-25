@@ -104,6 +104,40 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] an archived Library item leaves the list, points to its replacement and can be restored",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Check the lid." });
+    await addItem({ fleet, browser, screen }, "Pump plan", { "plan.md": "Lift the lid." });
+
+    await button(screen, "Archive item").click();
+    const dialog = screen.getByRole("dialog", { name: "Archive item" });
+    const replacement = dialog.getByRole("combobox", { name: "Replaced by (optional)" });
+    await replacement.fill("notes");
+    await dialog.getByRole("option", { name: /^Pump notes/ }).click();
+    await expect(replacement).toHaveValue("Pump notes");
+    await dialog.getByRole("textbox", { name: "Reason (optional)" }).fill("The lid lifts off.");
+    await dialog.getByRole("button", { name: "Archive item", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(screen.getByText("The lid lifts off.")).toBeVisible();
+
+    await browser.goto(`${fleet.url}/library`);
+    await expect(screen.getByRole("link", { name: /^Pump notes/ })).toBeVisible();
+    await expect(screen.getByRole("link", { name: /^Pump plan/ })).toBeHidden();
+    await screen.getByRole("searchbox").fill("lid");
+    await button(screen, "Show 1 archived item").click();
+    await screen.getByRole("link", { name: /^Pump plan/ }).click();
+    await link(screen, "Pump notes").click();
+    await expect(screen.getByRole("heading", { name: "Pump notes" })).toBeVisible();
+
+    await browser.back();
+    await button(screen, "Restore").click();
+    await expect(button(screen, "Archive item")).toBeVisible();
+    await browser.goto(`${fleet.url}/library`);
+    await expect(screen.getByRole("link", { name: /^Pump plan/ })).toBeVisible();
+  },
+);
+
+testOwner(
   "[deterministic] an open Library shows a change made on another device",
   async ({ fleet, browser, screen }) => {
     await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Check the lid." });

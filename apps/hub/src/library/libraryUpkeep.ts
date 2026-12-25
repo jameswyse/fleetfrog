@@ -5,6 +5,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
+import { redirectArchives } from "./archivedItems.ts";
 import { readInstalled, requireLibrary } from "./installedLibrary.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
 import { keptInTrash } from "./manageLibrary.ts";
@@ -33,6 +34,8 @@ const decodeFiles = Schema.decodeUnknownEffect(
   ),
 );
 
+const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
+
 const decodeOwners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owner: UserId })));
 
 const tellOwners = Effect.fnUntraced(function* (changed: ReadonlyArray<unknown>) {
@@ -49,7 +52,15 @@ const tellOwners = Effect.fnUntraced(function* (changed: ReadonlyArray<unknown>)
 const eraseExpired = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const expired = sql`trashed_at<clock_timestamp()-${keptInTrash}::interval`;
-  const items = yield* sql`delete from library_items where ${expired} returning owner`;
+
+  const due = yield* sql`select id from library_items where ${expired} order by id for update`.pipe(
+    Effect.flatMap(decodeDue),
+    Effect.map((items) => items.map(({ id }) => id)),
+  );
+
+  yield* redirectArchives(due);
+
+  const items = yield* sql`delete from library_items where id=any(${due}::uuid[]) returning owner`;
 
   const versions = yield* sql`with expired as (
       delete from library_versions where ${expired} returning item_id

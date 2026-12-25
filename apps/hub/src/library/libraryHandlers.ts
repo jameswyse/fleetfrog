@@ -5,6 +5,7 @@ import { LibraryRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
+import { archiveItem, unarchiveItem } from "./archivedItems.ts";
 import { whyUnavailable } from "./installedLibrary.ts";
 import { startDownload } from "./libraryDownloads.ts";
 import { findMissingFiles, LibraryUpkeep } from "./libraryUpkeep.ts";
@@ -44,6 +45,8 @@ export const LibraryHandlers = LibraryRpcs.toLayer({
   StartLibrarySave: (input) => startSave(input).pipe(rpcStorage),
   CancelLibrarySave: (input) => cancelSave(input).pipe(Effect.andThen(sweepSoon)),
   EditLibraryItem: editItem,
+  ArchiveLibraryItem: archiveItem,
+  UnarchiveLibraryItem: unarchiveItem,
   SaveLibraryPreview: savePreview,
   LibraryTrash: readTrash,
   TrashFromLibrary: trash,

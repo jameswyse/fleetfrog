@@ -68,6 +68,7 @@ import { optionalFleetColumns } from "./0068_optionalFleetColumns.ts";
 import { quickerGitStatus } from "./0069_quickerGitStatus.ts";
 import { marksBesideNames } from "./0070_marksBesideNames.ts";
 import { ignoredGithubOwners } from "./0071_ignoredGithubOwners.ts";
+import { libraryArchives } from "./0072_libraryArchives.ts";
 import { exeDevConnection } from "./0074_exeDevConnection.ts";
 
 export const migrations = {
@@ -141,5 +142,6 @@ export const migrations = {
   "0069_quickerGitStatus": quickerGitStatus,
   "0070_marksBesideNames": marksBesideNames,
   "0071_ignoredGithubOwners": ignoredGithubOwners,
+  "0072_libraryArchives": libraryArchives,
   "0074_exeDevConnection": exeDevConnection,
 };

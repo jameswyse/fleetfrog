@@ -324,7 +324,7 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
             ? h.p
                 .class("text-ink-muted")
                 .children(
-                  `Can edit all projects, including new ones, and read and save to the whole Library. Can also read ${fleetDetails}. To limit it, revoke it, then connect it again or create a token.`,
+                  `Can edit all projects, including new ones, and read, save and archive items across the whole Library. Can also read ${fleetDetails}. To limit it, revoke it, then connect it again or create a token.`,
                 )
             : projectChoices(h, { model, data, client }),
           client

@@ -60,15 +60,17 @@ const current = (sql: SqlClient.SqlClient) => sql`not exists (
   select 1 from project_records newer where newer.owner=r.owner and newer.project_id=r.project_id
     and newer.series=r.series and newer.sequence>r.sequence and newer.title is not null)`;
 
-export const resultsFor = (
+export const recordsAbout = (
   sql: SqlClient.SqlClient,
+  kind: RecordInput["kind"],
   projects: ProjectSelection,
   about: Statement.Fragment,
 ) => sql`
-  select r.record_id as record,r.title,r.confirmed_at is not null as confirmed,r.sequence,s.number as version,s.save_id
+  select r.record_id as record,r.project_id as project,r.title,r.explanation,
+    r.confirmed_at is not null as confirmed,r.sequence,s.number as version,s.save_id
   from project_records r join library_versions s
     on s.item_id=r.library_item and s.number=r.library_version
-  where ${about} and r.kind='result' and r.title is not null
+  where ${about} and r.kind=${kind} and r.title is not null
     and ${current(sql)} ${projects === "all" ? sql`` : sql`and r.project_id=any(${projects}::text[])`}`;
 
 const requireVersion = Effect.fnUntraced(function* (
