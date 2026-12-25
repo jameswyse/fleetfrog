@@ -41,20 +41,24 @@ export const AccountPage = Html.component({
               .class(
                 "rounded-xl border border-danger/30 bg-danger-soft px-5 py-4 max-xs:px-3 text-sm text-danger",
               )
-              .children("Not linked. ", failure),
+              .children("Linking didn't work. ", failure),
           signedIn && ProfileSection(h, { key: signedIn.user.id, props: { user: signedIn.user } }),
           signedIn &&
             signedIn.methods.passwords &&
             signedIn.user.hasPassword &&
             PasswordSection(h, { key: signedIn.user.id, props: { email: signedIn.user.email } }),
-          signedIn?.methods.provider &&
+          signedIn &&
+            (signedIn.methods.provider ?? signedIn.methods.tailscale) !== null &&
             LinkedAccounts(h, {
               key: signedIn.user.id,
               props: {
                 user: signedIn.user,
-                onTailscale: signedIn.tailscaleLogin !== undefined,
                 passwords: signedIn.methods.passwords,
-                provider: signedIn.methods.provider.name,
+                provider: signedIn.methods.provider?.name ?? null,
+                tailscale: signedIn.methods.tailscale && {
+                  login: signedIn.tailscaleLogin ?? null,
+                  isOwn: signedIn.ownsTailscaleLogin ?? false,
+                },
               },
             }),
           PreferenceSettings(h, {
