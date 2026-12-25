@@ -278,8 +278,12 @@ async fn run_shared_git(
     args: &[&str],
 ) -> Result<String, CommandFailed> {
     let shared = ["--git-dir", location.common_directory.as_str()];
+    let directory: &[&str] = match location.worktree {
+        Worktree::Main => &[],
+        Worktree::Linked { .. } => &shared,
+    };
 
-    run_git(&location.path, &[&shared, args].concat()).await
+    run_git(&location.path, &[directory, args].concat()).await
 }
 
 /// Adds to each branch where its tip is: in the default branch, on a remote, or only here. A tip is
