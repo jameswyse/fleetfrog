@@ -1,10 +1,12 @@
 import { CircleCheck, CircleSlash, RefreshCw, TriangleAlert, X } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, titles } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
+
+import { failedPage } from "./lateFailureToast.ts";
 
 import type { Component } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -25,7 +27,7 @@ function toastIcon<M>(h: Html.H<M>, type: string | undefined) {
   }
 }
 
-function toastAction<M>(h: Html.H<M>, { id, type }: ToastItem, onReload: M) {
+function toastAction<M>(h: Html.H<M>, { id, type }: ToastItem, route: AppRoute, onReload: M) {
   switch (type) {
     case "reload":
       return Button(h, { size: "compact", onPress: onReload }).children("Reload");
@@ -37,6 +39,17 @@ function toastAction<M>(h: Html.H<M>, { id, type }: ToastItem, onReload: M) {
         AppRoute.AuditLog.href({ search: { batch: BatchId.make(id) } }),
         "See details",
       );
+
+    case "late": {
+      const page = failedPage(id);
+
+      return (
+        page !== null &&
+        AppRoute.print(page) !== AppRoute.print(route) &&
+        forwardLink(h, AppRoute.print(page), `Open ${titles[page._tag]}`)
+      );
+    }
+
     case undefined:
     default:
       return false;
@@ -46,7 +59,7 @@ function toastAction<M>(h: Html.H<M>, { id, type }: ToastItem, onReload: M) {
 export function Toasts<M>(
   h: Html.H<M>,
   toasts: Component.Headless.Parts<typeof ToastProvider>,
-  { onReload }: { readonly onReload: M },
+  { route, onReload }: { readonly route: AppRoute; readonly onReload: M },
 ) {
   return toasts.viewport(h.div.class("toasts")).children(
     toasts.toasts.map((toast) =>
@@ -72,7 +85,7 @@ export function Toasts<M>(
                   })
                   .children(toast.description),
             ),
-            h.div.class("empty:hidden").children(toastAction(h, toast, onReload)),
+            h.div.class("empty:hidden").children(toastAction(h, toast, route, onReload)),
           ),
           toasts
             .close({

@@ -32,7 +32,9 @@ export class ChangeMeasuring extends Command.Service<ChangeMeasuring>()("web/Cha
       (hub) =>
         ({ machineId, change }) =>
           hub
-            .write((client) => client[change]({ machineId }))
+            .write((client) => client[change]({ machineId }), {
+              task: change === "MeasureDiskUse" ? "measure disk use" : "stop measuring disk use",
+            })
             .pipe(
               Effect.match({
                 onSuccess: () => ({ problem: null }),

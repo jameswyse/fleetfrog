@@ -157,6 +157,8 @@ const makeSaveText = Effect.gen(function* () {
             Effect.retry({ times: 5, while: Predicate.isTagged("LibraryVersionOutOfDate") }),
             Effect.tap(whenSaved),
           ),
+          () => ({ _tag: "Refused", reason: "Your text is kept as a draft in this browser." }),
+          { task: "save your text" },
         ),
     ),
   };

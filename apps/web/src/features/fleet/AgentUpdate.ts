@@ -34,7 +34,7 @@ class UpdateAgent extends Command.Service<UpdateAgent>()("web/UpdateAgent", {
       (hub) =>
         ({ machineId }) =>
           hub
-            .write((client) => client.UpdateAgent({ machineId }))
+            .write((client) => client.UpdateAgent({ machineId }), { task: "update the agent" })
             .pipe(
               Effect.match({
                 onSuccess: () => AgentUpdateMessage.SucceededUpdateAgent(),

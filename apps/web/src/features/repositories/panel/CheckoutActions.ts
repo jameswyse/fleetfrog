@@ -70,7 +70,9 @@ class CancelRun extends Command.Service<CancelRun>()("web/CancelRun", {
       (hub) =>
         ({ runId }) =>
           hub
-            .write((client) => client.Cancel({ target: { _tag: "Run", runId } }))
+            .write((client) => client.Cancel({ target: { _tag: "Run", runId } }), {
+              task: "cancel the action",
+            })
             .pipe(
               Effect.match({
                 onSuccess: () => CheckoutMessage.CancelAccepted(),

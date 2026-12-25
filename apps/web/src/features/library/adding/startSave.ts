@@ -54,7 +54,9 @@ export const startSave = Effect.fnUntraced(function* (
 
 export const cancelSave = (api: OwnerClient["Service"], owner: string, save: string) =>
   api
-    .write(owner, ({ request }) => request((client) => client("CancelLibrarySave", { save })))
+    .write(owner, ({ request }) => request((client) => client("CancelLibrarySave", { save })), {
+      whenLate: "ignore",
+    })
     .pipe(Effect.ignore({ log: "Debug" }));
 
 export function describeRefusal(refusal: SaveRefusal) {

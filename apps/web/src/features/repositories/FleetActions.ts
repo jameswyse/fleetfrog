@@ -64,7 +64,7 @@ class Rescan extends Command.Service<Rescan>()("web/RescanFleet", {
       (hub) =>
         ({ target }) =>
           hub
-            .write((client) => client.Refresh({ target }))
+            .write((client) => client.Refresh({ target }), { whenLate: "ignore" })
             .pipe(
               Effect.match({
                 onFailure: (error) => Message.FailedToConfirm({ error }),

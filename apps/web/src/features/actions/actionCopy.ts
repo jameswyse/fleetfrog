@@ -6,12 +6,13 @@ import {
   OutcomeKind,
   SkipReason,
 } from "@fleetfrog/protocol/domain/action";
-import { BatchScope } from "@fleetfrog/protocol/domain/activity";
+import { batchKind, BatchScope } from "@fleetfrog/protocol/domain/activity";
 
 import type { ActionKind, Tier } from "@fleetfrog/protocol/domain/action";
 import type {
   ActionBatch,
   ActionRun,
+  BatchRequest,
   RunCounts,
   RunStatus,
 } from "@fleetfrog/protocol/domain/activity";
@@ -62,6 +63,12 @@ export function describeBatch({ kind, scope }: Pick<ActionBatch, "kind" | "scope
       expanded ? `${one} ${targets} on ${machineName}` : `${several} on ${machineName}`,
     All: () => (expanded ? `${one} ${targets}` : `${several} on several machines`),
   });
+}
+
+export function describeTask(request: BatchRequest) {
+  const { several } = batchPhrases[batchKind(request)];
+
+  return `${several.charAt(0).toLowerCase()}${several.slice(1)}`;
 }
 
 const tierNames = {

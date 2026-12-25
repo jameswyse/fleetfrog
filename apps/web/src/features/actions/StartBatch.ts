@@ -5,6 +5,8 @@ import { Hub, HubRequestFailed, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
 import { notice } from "#/ui/notice.ts";
 import { BatchId, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 
+import { describeTask } from "./actionCopy.ts";
+
 const BatchError = Schema.Union([HubRequestFailed, HubRequestUnconfirmed]);
 
 export class StartBatch extends Command.Service<StartBatch>()("web/StartBatch", {
@@ -18,7 +20,7 @@ export class StartBatch extends Command.Service<StartBatch>()("web/StartBatch", 
       (hub) =>
         ({ request }) =>
           hub
-            .startBatch(request)
+            .startBatch(request, describeTask(request))
             .pipe(
               Effect.tapError((error) =>
                 Effect.logWarning(

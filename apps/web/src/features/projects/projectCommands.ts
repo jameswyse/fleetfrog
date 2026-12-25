@@ -86,10 +86,12 @@ function arrange(client: OwnerConnection, change: DirectoryChange, receipt?: Pro
   );
 }
 
-function save(client: OwnerConnection, write: ProjectWrite): Effect.Effect<Message, Message> {
+type SaveFailure = Extract<Message, { readonly _tag: "Failed" | "FailedDirectory" }>;
+
+function save(client: OwnerConnection, write: ProjectWrite): Effect.Effect<Message, SaveFailure> {
   return client.save(write.command).pipe(
     Effect.mapError((error) => Message.Failed({ ...write, error })),
-    Effect.flatMap((receipt): Effect.Effect<Message, Message> => {
+    Effect.flatMap((receipt): Effect.Effect<Message, SaveFailure> => {
       if ("appearance" in write.command) {
         const revision = receipt.directoryRevision;
 
