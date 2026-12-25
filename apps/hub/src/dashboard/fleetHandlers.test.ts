@@ -198,7 +198,7 @@ test(
       const admin = yield* signIn("admin");
       const { spec, now, agent } = yield* addMachine;
 
-      const reportAll = Effect.fnUntraced(function* (name: string) {
+      const reportAll = Effect.fnUntraced(function* (name: string, copies: number) {
         const checkout = (folder: string, placement: Checkout["placement"]): Checkout => ({
           path: `/work/${folder}/${name}`,
           identity: { _tag: "Remote", host: "example.test", path: `orchard/${folder}-${name}` },
@@ -240,7 +240,10 @@ test(
               roots: [{ path: "~/Code", status: "Folder" }],
               completedAt: now,
               checkouts: [
-                checkout("listed", { _tag: "Repositories" }),
+                ...Array.from({ length: copies }, (_, index) => ({
+                  ...checkout("listed", { _tag: "Repositories" }),
+                  path: `/work/listed/${name}/${index}`,
+                })),
                 checkout("archived", { _tag: "Archive", originalPath: null, archivedAt: null }),
               ],
             },
@@ -249,10 +252,10 @@ test(
         );
       });
 
-      const watch = Effect.fnUntraced(function* (headers: Readonly<Record<string, string>>) {
+      const watch = Effect.fnUntraced(function* (viewer: typeof user) {
         const fleets = yield* Queue.unbounded<Fleet>();
 
-        yield* client.WatchFleet(undefined, { headers }).pipe(
+        yield* client.WatchFleet(undefined, viewer).pipe(
           fleetsFrom,
           Stream.runForEach((fleet) => Queue.offer(fleets, fleet)),
           Effect.forkScoped,
@@ -275,9 +278,28 @@ test(
           );
       });
 
-      yield* reportAll("first");
+      yield* reportAll("first", 501);
 
       for (const viewer of [user, admin]) {
+        const sizes = (headers: Readonly<Record<string, string>>) =>
+          client.WatchFleet(undefined, { headers }).pipe(
+            Stream.takeUntil((change) => !change.more),
+            Stream.map(
+              ({ changedMachines }) =>
+                changedMachines.flatMap(({ changedCheckouts }) => changedCheckouts).length,
+            ),
+            Stream.runCollect,
+          );
+
+        const complete = viewer === admin ? [502] : [501];
+
+        assert.deepEqual(yield* sizes(viewer.headers), complete);
+        assert.deepEqual(yield* sizes({ ...viewer.headers, "x-fleetfrog-view": "full" }), complete);
+        assert.deepEqual(
+          yield* sizes({ ...viewer.headers, "x-fleetfrog-view": "batched" }),
+          viewer === admin ? [500, 2] : [500, 1],
+        );
+
         const overview = yield* client
           .WatchFleet(undefined, { headers: { ...viewer.headers, "x-fleetfrog-view": "overview" } })
           .pipe(fleetsFrom, Stream.runHead, Effect.flatMap(Effect.fromOption));
@@ -291,13 +313,8 @@ test(
         assert.equal(overview.machines[0]?.trash.length, viewer === admin ? 1 : 0);
       }
 
-      const viewers = [
-        { user: yield* watch(user.headers), admin: yield* watch(admin.headers) },
-        {
-          user: yield* watch({ ...user.headers, "x-fleetfrog-view": "batched" }),
-          admin: yield* watch({ ...admin.headers, "x-fleetfrog-view": "batched" }),
-        },
-      ];
+      const userSees = yield* watch(user);
+      const adminSees = yield* watch(admin);
 
       const shownTo = (name: string) => ({
         user: {
@@ -316,25 +333,19 @@ test(
         },
       });
 
-      for (const viewer of viewers) {
-        assert.deepEqual(
-          { user: yield* viewer.user("first"), admin: yield* viewer.admin("first") },
-          shownTo("first"),
-        );
-      }
-
+      assert.deepEqual(
+        { user: yield* userSees("first"), admin: yield* adminSees("first") },
+        shownTo("first"),
+      );
       assert.equal(
         yield* DashboardPresence.use(({ watchers }) => SubscriptionRef.get(watchers)),
         0,
       );
-      yield* reportAll("second");
-
-      for (const viewer of viewers) {
-        assert.deepEqual(
-          { user: yield* viewer.user("second"), admin: yield* viewer.admin("second") },
-          shownTo("second"),
-        );
-      }
+      yield* reportAll("second", 1);
+      assert.deepEqual(
+        { user: yield* userSees("second"), admin: yield* adminSees("second") },
+        shownTo("second"),
+      );
     }).pipe(Effect.provide(dashboard)),
   ),
 );
