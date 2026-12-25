@@ -1,15 +1,17 @@
 import path from "node:path";
 
-import { Console, Effect, FileSystem } from "effect";
+import { Console, Effect, FileSystem, Option } from "effect";
 import { ChildProcess } from "effect/process";
 import { SqlClient } from "effect/sql";
 
+import { saveBackupKey } from "../backups/backupKeyFile.ts";
 import { startNamingAfresh } from "../backups/backupNames.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { itemsFolder, markerFile } from "../library/folderStorage.ts";
 import { LibraryStorage } from "../library/libraryStorage.ts";
 import { certificateFolder } from "../pairing/agentCertificate.ts";
 import { newestMigration } from "../persistence/migrationHistory.ts";
+import { openArchive, type ArchiveFile } from "./archiveFile.ts";
 import { detailsFile, dumpFile, readDetails, restoreDatabase, runTool } from "./databaseBackup.ts";
 import { describeInstallation } from "./describeInstallation.ts";
 import { InstallationFailure } from "./installationFailure.ts";
@@ -61,7 +63,7 @@ const requireEmptyInstallation = Effect.gen(function* () {
   return undefined;
 });
 
-const extract = Effect.fnUntraced(function* (directory: string) {
+const extract = Effect.fnUntraced(function* (directory: string, archive: ArchiveFile["content"]) {
   const fs = yield* FileSystem.FileSystem;
   const { library, restoring } = yield* libraryFolders;
   const discard = fs.remove(restoring, { recursive: true, force: true });
@@ -92,7 +94,7 @@ const extract = Effect.fnUntraced(function* (directory: string) {
         markerFile,
         itemsFolder,
       ],
-      { stdin: "inherit", stderr: "inherit" },
+      { stdin: archive, stderr: "inherit" },
     ),
   );
 
@@ -116,13 +118,18 @@ const extract = Effect.fnUntraced(function* (directory: string) {
 });
 
 const putFilesInPlace = Effect.fnUntraced(
-  function* (directory: string) {
+  function* (directory: string, key: ArchiveFile["key"]) {
     const fs = yield* FileSystem.FileSystem;
     const { dataDirectory } = yield* HubConfig;
     const { items, restoring, marker } = yield* libraryFolders;
     const installation = (yield* fs.readFileString(path.join(restoring, markerFile))).trim();
 
     yield* discardCopy;
+
+    if (Option.isSome(key)) {
+      yield* saveBackupKey(key.value);
+    }
+
     yield* fs.remove(marker, { force: true });
     yield* fs.remove(items, { recursive: true, force: true });
 
@@ -168,7 +175,8 @@ export const restore = Effect.fn("Installation.restore")(function* ({
 
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "fleetfrog-restore-" });
   yield* Console.error("Reading the backup…");
-  const details = yield* extract(directory);
+  const { content, key } = yield* openArchive(process.stdin);
+  const details = yield* extract(directory, content);
 
   if (details.migration > (yield* newestMigration)) {
     return yield* new InstallationFailure({
@@ -189,7 +197,7 @@ export const restore = Effect.fn("Installation.restore")(function* ({
 
   yield* Console.error("Restoring the database…");
   yield* restoreDatabase(directory);
-  yield* putFilesInPlace(directory);
+  yield* putFilesInPlace(directory, key);
 
   return yield* Console.log(yield* describeInstallation(details));
 }, Effect.scoped);

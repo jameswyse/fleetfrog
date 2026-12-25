@@ -48,6 +48,8 @@ const failureMessages = {
   InvalidImage: "Choose a PNG, JPEG or WebP image under 512 KB.",
   ProviderRejected: "The sign-in provider didn't accept those settings.",
   BucketRejected: "The hub couldn't use that bucket.",
+  BackupKeyLost:
+    "This hub no longer has its backup key. Backups you've already made still open with the key you saved. To get a new key, turn encryption off, then on again.",
   GithubRejected: "GitHub didn't accept that token.",
   SandboxKeyRejected: "The provider didn't accept that key.",
   InvalidIcon: "Choose a PNG, JPEG, WebP, SVG or ICO image under 256 KB.",

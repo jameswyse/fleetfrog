@@ -213,6 +213,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
           { name: "Secret access key", synonyms: "credentials" },
           { name: "Schedule", synonyms: "every day at time hour frequency" },
           { name: "Backups to keep", synonyms: "latest daily weekly monthly yearly retention" },
+          { name: "Encryption", synonyms: "encrypt backup key restore" },
         ],
       },
       {

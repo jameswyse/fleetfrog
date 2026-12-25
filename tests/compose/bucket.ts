@@ -75,6 +75,16 @@ export function startStorage(hub: Installation, { cookie }: Orchard) {
 
       await finishedAfter(outcomeOf({ finished: null, failed: null }));
     },
+    encrypt: () =>
+      withDashboard(
+        hub.url,
+        (client) =>
+          client.ShowBackupKey().pipe(
+            Effect.tap(() => client.SetBackupEncryption({ encrypted: true })),
+            Effect.map(({ secret }) => secret),
+          ),
+        { cookie },
+      ),
     backUpAgain: async () => {
       const before = await until(({ running, next }) => running === null && next !== null);
       await backUpNow();

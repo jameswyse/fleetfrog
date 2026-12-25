@@ -1,5 +1,16 @@
-import { NodeHttpClient } from "@effect/platform-node";
-import { DateTime, Deferred, Effect, Fiber, Option, Predicate, Stream } from "effect";
+import { NodeHttpClient, NodeServices } from "@effect/platform-node";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Option,
+  Predicate,
+  Stream,
+} from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { BackupField, type BackupInput } from "@fleetfrog/protocol/domain/backup";
@@ -7,6 +18,10 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
 import { installation } from "../client/testInstallation.ts";
+import { TestDatabase } from "../persistence/testDatabase.ts";
+import { testHubConfig } from "../testHubConfig.ts";
+import { ageKeyIn, createAgeKey } from "./ageFiles.ts";
+import { BackupEncryption } from "./backupEncryption.ts";
 import { openBucket } from "./bucket.ts";
 import { testStorage, unreliableRoute } from "./testStorage.ts";
 
@@ -157,13 +172,15 @@ test(
       const { dashboard, signIn, settings } = yield* setup;
       const headers = { cookie: yield* signIn("visitor", "user") };
 
-      for (const refused of [
-        dashboard.WatchBackups(undefined, { headers }).pipe(Stream.runHead),
-        dashboard.SetBackups({ settings }, { headers }),
-        dashboard.TurnOffBackups(undefined, { headers }),
-        dashboard.BackUpNow(undefined, { headers }),
+      for (const refusal of [
+        Effect.flip(dashboard.WatchBackups(undefined, { headers }).pipe(Stream.runHead)),
+        Effect.flip(dashboard.SetBackups({ settings }, { headers })),
+        Effect.flip(dashboard.TurnOffBackups(undefined, { headers })),
+        Effect.flip(dashboard.BackUpNow(undefined, { headers })),
+        Effect.flip(dashboard.ShowBackupKey(undefined, { headers })),
+        Effect.flip(dashboard.SetBackupEncryption({ encrypted: true }, { headers })),
       ]) {
-        assert.equal((yield* Effect.flip(refused))._tag, "Forbidden");
+        assert.equal((yield* refusal)._tag, "Forbidden");
       }
     }),
   ),
@@ -237,5 +254,67 @@ test(
 
       assert.equal(visitor?.failedBackup, null);
     }),
+  ),
+);
+
+test(
+  "turning encryption on keeps the key an admin was shown, and never puts it in a backup",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, headers, status, sql } = yield* setup;
+      const showKey = dashboard.ShowBackupKey(undefined, { headers });
+      const [shown, toSomeoneElse] = yield* Effect.all([showKey, showKey], { concurrency: 2 });
+      assert.equal(shown.secret, toSomeoneElse.secret);
+      assert.equal((yield* status).encrypted, false);
+
+      yield* dashboard.SetBackupEncryption({ encrypted: true }, { headers });
+      assert.equal((yield* status).encrypted, true);
+      assert.equal((yield* showKey).secret, shown.secret);
+
+      const [settings] = yield* sql`select backup_recipient as recipient from settings`;
+      const key = yield* ageKeyIn(shown.secret).pipe(Effect.flatMap(Effect.fromOption));
+      assert.equal(settings?.recipient, key.recipient);
+      assert.notEqual(key.recipient, key.secret);
+
+      yield* dashboard.SetBackupEncryption({ encrypted: false }, { headers });
+      assert.equal((yield* status).encrypted, false);
+      assert.equal((yield* showKey).secret, shown.secret);
+
+      const entries = yield* recordedEntries(sql, ["Settings"]);
+      assert.deepEqual(
+        entries.map(({ event }) => event),
+        [
+          { _tag: "BackupKeyShown" },
+          { _tag: "BackupKeyShown" },
+          { _tag: "BackupEncryptionChanged", encrypted: true },
+          { _tag: "BackupKeyShown" },
+          { _tag: "BackupEncryptionChanged", encrypted: false },
+          { _tag: "BackupKeyShown" },
+        ],
+      );
+      assert(!JSON.stringify(entries).includes(shown.secret));
+    }),
+  ),
+);
+
+test(
+  "a hub that lost its key says so instead of replacing the key to its backups",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const fs = yield* FileSystem.FileSystem;
+      const { recipient } = yield* createAgeKey;
+      yield* sql`insert into settings ${sql.insert({ id: 1, backup_recipient: recipient })}`;
+
+      const lost = yield* BackupEncryption.use(({ key }) => Effect.flip(key)).pipe(
+        Effect.provide(
+          BackupEncryption.layer.pipe(
+            Layer.provide(testHubConfig({ dataDirectory: yield* fs.makeTempDirectoryScoped() })),
+          ),
+        ),
+      );
+
+      assert.equal(lost._tag, "BackupKeyLost");
+    }).pipe(Effect.scoped, Effect.provide([TestDatabase, NodeServices.layer])),
   ),
 );

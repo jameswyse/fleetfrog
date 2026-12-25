@@ -44,6 +44,24 @@ test("only this installation's oldest backups in this folder expire", () => {
   assert.deepEqual(expired(first, 1), [third, second]);
 });
 
+test("encrypted and plain backups count together", () => {
+  const names = backupNames(null, randomUUID());
+
+  const [plain, encrypted, newest] = [20, 21, 22].map((day) =>
+    names.startedAt(DateTime.makeUnsafe(`2026-12-${day}T03:05:12.250Z`), day > 20),
+  );
+
+  assert(plain && encrypted && newest);
+  assert.match(encrypted, /\.tar\.age$/);
+
+  const retention = { keep: 2, keepDaily: 0, keepWeekly: 0, keepMonthly: 0, keepYearly: 0 };
+
+  assert.deepEqual(
+    names.expired([plain, encrypted, newest], newest, { ...retention, timeZone: "UTC" }),
+    [plain],
+  );
+});
+
 test("days begin at midnight in the schedule's time zone", () => {
   const names = backupNames(null, randomUUID());
 

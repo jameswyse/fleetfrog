@@ -158,6 +158,13 @@
       "_tag": "BackupsTurnedOff"
     },
     {
+      "_tag": "BackupEncryptionChanged",
+      "encrypted": true
+    },
+    {
+      "_tag": "BackupKeyShown"
+    },
+    {
       "_tag": "BackupFinished",
       "bytes": 3221225472
     },
