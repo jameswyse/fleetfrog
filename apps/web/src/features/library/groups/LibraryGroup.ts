@@ -1,0 +1,159 @@
+import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { AppRoute } from "#/app/routes.ts";
+import { isOutdated, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
+import { Button } from "#/ui/Button.ts";
+import { sectionBody, unclippedBody } from "#/ui/sectionBand.ts";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
+import { defaultLibraryView } from "@fleetfrog/protocol/domain/preferences";
+import { itemsPerPage, LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
+
+import { showMore } from "../../overview/overviewFeedback.ts";
+import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
+import { LiveProjects } from "../../projects/projectCommands.ts";
+import { failureOf } from "../../sessions/sessionFailure.ts";
+import { loadedPlaces, noPlaces, noText } from "../../sessions/sessionList.ts";
+import { Today } from "../../sessions/sessionQueries.ts";
+import { describeFailure } from "../libraryFailure.ts";
+import { listArgs, withinProject } from "../libraryListing.ts";
+import { ListItems, ReadStatus, refreshLibrary } from "../libraryQueries.ts";
+import { itemSections, waitingItems } from "./itemSections.ts";
+import { expectedSections, hasNamedFolder, sectionItems } from "./libraryGroups.ts";
+
+const firstItems = 12;
+
+const Message = UiSchema.TaggedEnum({ RequestedMore: {}, Retried: {} });
+
+export const LibraryGroup = Html.component({
+  name: "LibraryGroup",
+  props: Schema.Struct({
+    owner: Schema.String,
+    overview: AppRoute.subset(["Library"]),
+    project: Schema.NullOr(ProjectId),
+    count: Schema.Int,
+    folders: Schema.Array(
+      Schema.Struct({ folder: Schema.NullOr(LibraryFolder), items: Schema.Int }),
+    ),
+  }),
+  model: Schema.Null,
+  message: Message,
+  queries: {
+    projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
+    day: { query: Today, args: () => ({}) },
+    preferences: { query: CurrentPreferences, args: () => ({}) },
+    status: { query: ReadStatus, args: ({ props }) => ({ owner: props.owner }) },
+    items: {
+      query: ListItems,
+      args: ({ props: { owner, overview, project }, queries }) => {
+        const listing = listArgs({ owner, overview, text: noText, project: null }, queries);
+
+        return listing && { ...withinProject(listing, project), first: firstItems };
+      },
+    },
+  },
+}).make({
+  init: () => null,
+  update: {
+    RequestedMore: ($) => $.loadMore("items"),
+    Retried: ($) => $.run(refreshLibrary.make({})),
+  },
+  view: (h) => {
+    const { overview, project, count, folders } = h.props;
+    const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
+    const list = AsyncResult.isSuccess(items) ? items.value : null;
+    const day = loadedValue(h.queries.day);
+    const view = loadedValue(h.queries.preferences)?.library ?? defaultLibraryView;
+    const failure = failureOf(items);
+    const archived = list?.pages[0]?.archived || null;
+    const grid = view.layout === "grid";
+    const heading = { id: `library-section-${project ?? "none"}`, heading: "h3" } as const;
+
+    const body = h.div
+      .key("body")
+      .attr("aria-busy", items.waiting ? "true" : undefined)
+      .class(grid ? unclippedBody + " space-y-5 p-4" : sectionBody);
+
+    if (failure !== undefined) {
+      return body.children(
+        h.div
+          .key("failure")
+          .class("flex flex-col items-center gap-3 px-4 py-6 text-center text-sm")
+          .children(
+            h.p.attr("role", "alert").children(describeFailure(failure, "load these items")),
+            Button(h, { onPress: Message.Retried() }).children("Try again"),
+          ),
+      );
+    }
+
+    if (list === null || day === null) {
+      return body.children(
+        waitingItems(h, expectedSections({ folders, items: count }, view, firstItems), {
+          ...heading,
+          view,
+        }),
+      );
+    }
+
+    const next = Math.min(count - list.items.length, itemsPerPage);
+
+    return body.children(
+      itemSections(
+        h,
+        sectionItems(list.items, { view, day, hasFolders: hasNamedFolder(folders) }),
+        {
+          ...heading,
+          places: loadedPlaces(h.queries.projects) ?? noPlaces,
+          view: { ...view, hiddenColumns: [...view.hiddenColumns, "project"] },
+          available: (loadedValue(h.queries.status)?.unavailable ?? null) === null,
+          project: null,
+          typed: "",
+        },
+      ),
+      showMore(h, {
+        more: list.more,
+        label: next > 0 ? `Show ${next.toLocaleString()} more` : "Show more",
+        className: grid ? "" : "border-t border-line px-4 py-2",
+        describe: (error) => describeFailure(error, "load more items"),
+        onPress: Message.RequestedMore(),
+      }),
+      archived !== null &&
+        h.div
+          .key("archived")
+          .class("text-center text-sm " + (grid ? "" : "border-t border-line px-4 py-1"))
+          .children(
+            h.a
+              .attr(
+                "href",
+                AppRoute.Library.href({
+                  search: { ...overview.search, projects: [project], archived: true },
+                }),
+              )
+              .class(
+                "inline-flex min-h-9 items-center rounded-md px-2 text-ink-muted hover:text-ink hover:underline",
+              )
+              .children(`${archived.toLocaleString()} archived`),
+          ),
+      isOutdated([h.queries.items]) &&
+        h.div
+          .key("outdated")
+          .class(
+            "flex flex-wrap items-center justify-center gap-3 text-sm " +
+              (grid ? "" : "border-t border-line px-4 py-2"),
+          )
+          .children(
+            h.p
+              .attr("role", "alert")
+              .children("Couldn’t refresh these items. They may be out of date."),
+            Button(h, {
+              size: "compact",
+              disabled: h.queries.items.waiting,
+              focusableWhenDisabled: true,
+              onPress: Message.Retried(),
+            }).children("Try again"),
+          ),
+    );
+  },
+});

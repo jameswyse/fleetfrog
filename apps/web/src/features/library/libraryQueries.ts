@@ -6,6 +6,7 @@ import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import {
+  itemsPerPage,
   LibraryCounts,
   LibraryCursor,
   LibraryFilter,
@@ -13,6 +14,7 @@ import {
   LibraryNeighbours,
   LibraryPage,
   LibraryRead,
+  LibrarySections,
   LibrarySort,
   LibraryStatus,
   LibraryTrash,
@@ -32,6 +34,7 @@ const listing = {
   text: SearchText,
   filter: LibraryFilter,
   sort: LibrarySort,
+  sections: Schema.optionalKey(LibrarySections),
 };
 
 const options = { error: ClientError, idleTimeToLive: 0 } as const;
@@ -65,7 +68,7 @@ const pushedUntilSearched = {
 export class ListItems extends Query.InfiniteService<ListItems>()("Library/list", {
   ...options,
   ...pushedUntilSearched,
-  args: listing,
+  args: { ...listing, first: Schema.optionalKey(Schema.Int) },
   page: LibraryPage,
   items: (page) => page.items,
   key: ({ item }) => item,
@@ -73,13 +76,14 @@ export class ListItems extends Query.InfiniteService<ListItems>()("Library/list"
   next: ({ next }) => Option.fromNullishOr(next),
 }) {
   static readonly layer = this.toLayer(
-    stayRefused(({ owner, text, filter, sort }, cursor) =>
+    stayRefused(({ owner, text, filter, sort, sections, first = itemsPerPage }, cursor) =>
       read(owner, (client) =>
         client("LibraryItems", {
           ...filter,
           ...phrase(text),
           sort,
-          ...(Option.isSome(cursor) && { after: cursor.value }),
+          ...(sections && { sections }),
+          ...(Option.isSome(cursor) ? { after: cursor.value } : { limit: first }),
         }),
       ),
     ),
@@ -137,9 +141,15 @@ export class ReadNeighbours extends Query.Service<ReadNeighbours>()("Library/nei
   ...pushedUntilSearched,
 }) {
   static readonly layer = this.toLayer(
-    stayRefused(({ owner, text, filter, sort, item }) =>
+    stayRefused(({ owner, text, filter, sort, sections, item }) =>
       read(owner, (client) =>
-        client("LibraryNeighbours", { ...filter, ...phrase(text), sort, item }),
+        client("LibraryNeighbours", {
+          ...filter,
+          ...phrase(text),
+          sort,
+          ...(sections && { sections }),
+          item,
+        }),
       ),
     ),
   );

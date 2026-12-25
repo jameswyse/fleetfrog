@@ -43,7 +43,7 @@ import {
 } from "./itemDetails.ts";
 import { describeFailure } from "./libraryFailure.ts";
 import { kindLabel, saverName } from "./libraryLabels.ts";
-import { listArgs } from "./libraryListing.ts";
+import { isGrouped, listArgs, withinProject } from "./libraryListing.ts";
 import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQueries.ts";
 import { FilePreview, loadingFrame } from "./preview/FilePreview.ts";
 import { SaveItemPicture } from "./SaveItemPicture.ts";
@@ -225,12 +225,19 @@ export const LibraryItemPage = Html.component({
       query: ReadNeighbours,
       dropPrevious: true,
       args: ({ props, queries }) => {
-        const listing = listArgs(
-          { ...props, project: props.route.search.project ?? null },
-          queries,
-        );
+        const { item } = props.route.params;
+        const opened = { ...props, project: props.route.search.project ?? null };
+        const listing = listArgs(opened, queries);
 
-        return listing && { ...listing, item: props.route.params.item };
+        if (listing === undefined || !isGrouped(opened)) {
+          return listing && { ...listing, item };
+        }
+
+        const shown = loadedValue(queries.item);
+
+        return shown?.item === item
+          ? { ...withinProject(listing, shown.project), item }
+          : undefined;
       },
     },
   },
