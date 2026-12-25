@@ -13,6 +13,7 @@ import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.
 import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clientSignIn";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { BranchKey } from "@fleetfrog/protocol/domain/branchKey";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
@@ -214,6 +215,7 @@ export const AppRoute = Route.union({
       to: Schema.optionalKey(UsageDay),
       project: Schema.optionalKey(orNone(ProjectId)),
       repository: Schema.optionalKey(orNone(RepositoryKey)),
+      branch: Schema.optionalKey(orNone(BranchKey)),
       machine: Schema.optionalKey(MachineId),
       model: Schema.optionalKey(orNone(Schema.String)),
       agent: Schema.optionalKey(HistoryTool),

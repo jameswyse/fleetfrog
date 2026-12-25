@@ -1,4 +1,4 @@
-import { DateTime, Effect, Layer, Queue, Schema, Stream } from "effect";
+import { Array, DateTime, Effect, Layer, Queue, Schema, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
@@ -56,6 +56,7 @@ const counts = {
 const groupIds = {
   project: projectId,
   repository: null,
+  branch: null,
   model: "swift",
   machine: null,
   agent: "codex",
@@ -210,12 +211,47 @@ test(
 );
 
 const openNamedGroups = () => {
-  const ids = { ...groupIds, repository: repository.key, machine: machine.id };
+  const ids = {
+    ...groupIds,
+    repository: repository.key,
+    branch: `${repository.key}:feat/gates`,
+    machine: machine.id,
+  };
+
+  const pullRequest = { number: 12, url: "https://github.com/acme/shop/pull/12" };
 
   return openPage(({ by }) =>
-    Effect.succeed({ ...report(by), groups: [{ ...counts, id: ids[by] }] }),
+    Effect.succeed({
+      ...report(by),
+      groups: [
+        { ...counts, id: ids[by], ...(by === "branch" && { pullRequest }) },
+        ...(by === "branch" ? [{ ...counts, id: null }] : []),
+      ],
+    }),
   );
 };
+
+test(
+  "grouping usage by branch links each branch's pull request, and choosing the branch shows only its usage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, history } = yield* openNamedGroups();
+
+      yield* play.click(button("Branch"));
+      yield* TestClock.adjust("1 second");
+      assert(play.root.query(button("Show only Unknown branch")));
+
+      const branchPage = history.entries();
+      yield* play.click(HtmlLocator.role("link", { name: "#12 (opens in a new tab)" }));
+      yield* play.expectIgnored();
+      assert.deepEqual(history.entries(), branchPage);
+
+      yield* play.click(button("Show only feat/gates · shop"));
+      yield* play.expect(button("Remove branch filter, feat/gates · shop")).toExist();
+      yield* play.expect(button("Show only swift")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "grouping usage by repository shows the label from Repos",
@@ -763,6 +799,32 @@ test(
 );
 
 test(
+  "a long table shows its largest groups first and the rest on request, with a total for them all",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const groups = Array.makeBy(150, (index) => ({
+        ...counts,
+        id: `swift-${index}`,
+        cost: index,
+      }));
+
+      const { play } = yield* openPage(({ by }) =>
+        Effect.succeed({ ...report(by), groups: by === "model" ? groups : report(by).groups }),
+      );
+
+      yield* play.click(button("Model"));
+      yield* play.expect(button("Show only swift-149")).toExist();
+      yield* play.expect(button("Show only swift-50")).toExist();
+      yield* play.expect(button("Show only swift-49")).toBeAbsent();
+
+      yield* play.click(button("Show more, 50 left"));
+      assert(play.root.query(button("Show only swift-0")));
+      yield* play.expect(button(/^Show more/)).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "Usage opens on projects and offers groups and filters in the same order",
   testEffect(() =>
     Effect.gen(function* () {
@@ -778,6 +840,7 @@ test(
         "Model",
         "Project",
         "Repository",
+        "Branch",
         "Machine",
         "Day",
       ]);
