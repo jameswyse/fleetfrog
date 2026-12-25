@@ -190,8 +190,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       }
 
       return emptyTrashDays
-        ? `Set the trash to empty after ${emptyTrashDays} days`
-        : "Stopped emptying the trash automatically";
+        ? `Set the repos trash to empty after ${emptyTrashDays} days`
+        : "Stopped emptying the repos trash automatically";
     },
     ArchiveFolderChanged: ({ machineName, folder }) =>
       folder === null

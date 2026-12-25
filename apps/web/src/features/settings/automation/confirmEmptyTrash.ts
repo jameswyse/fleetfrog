@@ -57,7 +57,7 @@ export function confirmEmptyTrash<M>(
 ) {
   return Dialog(h, {
     key: "empty-trash",
-    title: `Empty the trash after ${days} days?`,
+    title: `Empty the repos trash after ${days} days?`,
     open: true,
     onClose,
     describedBy: "empty-trash-warning",

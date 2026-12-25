@@ -91,12 +91,12 @@ test(
         route: AppRoute.AutomationSettings(),
       }).pipe(Effect.provide(yield* Layer.build(hub)));
 
-      const choice = HtmlLocator.role("combobox", { name: "Empty the trash" });
+      const choice = HtmlLocator.role("combobox", { name: "Empty the repos trash" });
       const button = (name: string) => HtmlLocator.role("button", { name });
 
       yield* play.change(choice, "30");
       yield* play
-        .expect(HtmlLocator.role("dialog", { name: "Empty the trash after 30 days?" }))
+        .expect(HtmlLocator.role("dialog", { name: "Empty the repos trash after 30 days?" }))
         .toHaveText(/exist nowhere else.*1 checkout is already that old.*2 GB.*offline/su);
       const warning = play.root.get(HtmlLocator.role("dialog")).attrs?.["aria-describedby"];
       assert.match(

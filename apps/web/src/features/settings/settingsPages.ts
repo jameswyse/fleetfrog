@@ -134,7 +134,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         synonyms: "automatic by itself chores background",
         settings: [
           { name: "Update agents", synonyms: "upgrade version" },
-          { name: "Empty the trash", synonyms: "delete purge retention days" },
+          { name: "Empty the repos trash", synonyms: "delete purge retention days" },
         ],
       },
     ],

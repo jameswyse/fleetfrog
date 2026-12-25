@@ -82,7 +82,7 @@ export const Chores = Html.component({
             }),
           }),
           SettingsRow(h, {
-            title: "Empty the trash",
+            title: "Empty the repos trash",
             description:
               "Permanently deletes old checkouts from the trash on each machine that allows it. Branches and stashes you deleted on their own stay.",
             htmlFor: "empty-trash",
