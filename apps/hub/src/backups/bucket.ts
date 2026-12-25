@@ -1,6 +1,12 @@
 import { AwsV4Signer } from "aws4fetch";
 import { Array, ByteSize, Duration, Effect, Option, Schedule, Stream } from "effect";
-import { HttpBody, HttpClient, HttpClientRequest, type HttpClientError } from "effect/http";
+import {
+  HttpBody,
+  HttpClient,
+  HttpClientRequest,
+  type HttpClientError,
+  type HttpClientResponse,
+} from "effect/http";
 
 import {
   BucketFailure,
@@ -89,42 +95,55 @@ export function openBucket(location: BucketLocation) {
     return url.href;
   };
 
+  const execute = Effect.fnUntraced(function* ({
+    method,
+    key = "",
+    query = {},
+    body = nothing,
+  }: Call) {
+    const signed = yield* Effect.promise(async () => {
+      const digest = await crypto.subtle.digest("SHA-256", body);
+
+      return new AwsV4Signer({
+        method,
+        url: urlOf(key, query),
+        headers: { "x-amz-content-sha256": Buffer.from(digest).toString("hex") },
+        accessKeyId: location.accessKeyId,
+        secretAccessKey: location.secretAccessKey,
+        region: location.region,
+        service: "s3",
+        cache: signingKeys,
+      }).sign();
+    });
+
+    const client = HttpClient.withScope(yield* HttpClient.HttpClient);
+
+    return yield* client.execute(
+      HttpClientRequest.make(method)(signed.url, {
+        headers: signed.headers,
+        body: method === "PUT" || method === "POST" ? HttpBody.uint8Array(body) : HttpBody.empty,
+      }),
+    );
+  });
+
+  const answerOf = ({ stream }: HttpClientResponse.HttpClientResponse) =>
+    stream.pipe(
+      Stream.limitBytes<HttpClientError.HttpClientError | BucketFailure, never>(largestAnswer, () =>
+        Stream.fail(notStorage(address)),
+      ),
+      Stream.decodeText,
+      Stream.mkString,
+    );
+
   const send = Effect.fnUntraced(
-    function* ({ method, key = "", query = {}, body = nothing }: Call) {
-      const signed = yield* Effect.promise(async () => {
-        const digest = await crypto.subtle.digest("SHA-256", body);
+    function* (sending: Call) {
+      const response = yield* execute(sending);
 
-        return new AwsV4Signer({
-          method,
-          url: urlOf(key, query),
-          headers: { "x-amz-content-sha256": Buffer.from(digest).toString("hex") },
-          accessKeyId: location.accessKeyId,
-          secretAccessKey: location.secretAccessKey,
-          region: location.region,
-          service: "s3",
-          cache: signingKeys,
-        }).sign();
-      });
-
-      const client = HttpClient.withScope(yield* HttpClient.HttpClient);
-
-      const response = yield* client.execute(
-        HttpClientRequest.make(method)(signed.url, {
-          headers: signed.headers,
-          body: method === "PUT" || method === "POST" ? HttpBody.uint8Array(body) : HttpBody.empty,
-        }),
-      );
-
-      const answer = yield* response.stream.pipe(
-        Stream.limitBytes<HttpClientError.HttpClientError | BucketFailure, never>(
-          largestAnswer,
-          () => Stream.fail(notStorage(address)),
-        ),
-        Stream.decodeText,
-        Stream.mkString,
-      );
-
-      return { status: response.status, headers: response.headers, answer };
+      return {
+        status: response.status,
+        headers: response.headers,
+        answer: yield* answerOf(response),
+      };
     },
     Effect.scoped,
     Effect.catchTag("HttpClientError", (error) => Effect.fail(unreachable(error, address))),
@@ -171,6 +190,23 @@ export function openBucket(location: BucketLocation) {
         ]),
       ),
     ).pipe(Stream.runCollect);
+
+  const download = (key: string) =>
+    execute({ method: "GET", key }).pipe(
+      Effect.flatMap((response) =>
+        response.status === 200
+          ? Effect.succeed(response.stream)
+          : Effect.flatMap(answerOf(response), (answer) =>
+              Effect.fail(refused({ status: response.status, code: errorCode(answer) }, address)),
+            ),
+      ),
+      Stream.unwrap,
+      Stream.catchTag("HttpClientError", (error) => Stream.fail(unreachable(error, address))),
+      Stream.timeoutOrElse({
+        duration: "1 minute",
+        orElse: () => Stream.fail(tooSlow(address)),
+      }),
+    );
 
   const remove = (key: string) => call({ method: "DELETE", key }).pipe(Effect.asVoid);
 
@@ -312,7 +348,7 @@ export function openBucket(location: BucketLocation) {
     });
   });
 
-  return { list, remove, abandonUploads, check, upload };
+  return { list, download, remove, abandonUploads, check, upload };
 }
 
 export type Bucket = ReturnType<typeof openBucket>;

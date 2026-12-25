@@ -40,6 +40,14 @@ const Message = UiSchema.TaggedEnum({
   ClosedDialog: {},
 });
 
+function describeRunning({ sent, checking }: NonNullable<BackupStatus["running"]>) {
+  if (checking) {
+    return "Checking that the backup can be read back";
+  }
+
+  return sent === 0 ? "Copying the database" : `${formatBytes(sent)} saved to the bucket`;
+}
+
 export const RecentBackups = Html.component({
   name: "RecentBackups",
   props: Schema.Struct({ status: BackupStatus }),
@@ -62,7 +70,7 @@ export const RecentBackups = Html.component({
       ClosedDialog: ($) => $.evolve({ dialog: null }),
     },
     view: (h, { request, dialog }) => {
-      const { settings, running, finished, failed, next } = h.props.status;
+      const { settings, running, finished, failed, checked, next } = h.props.status;
 
       const backUpNow = Button(h, {
         onPress: Message.PressedBackUp(),
@@ -108,6 +116,16 @@ export const RecentBackups = Html.component({
                     ),
               control: backUpNow,
             }),
+            checked !== null &&
+              SettingsRow(h, {
+                title: "Last check",
+                description: checked.keyLost
+                  ? "The hub lost its backup key, so it can't open new backups to check them. Make sure you still have the key."
+                  : h.span.children(
+                      RelativeTime(h, { key: "checked", props: { at: checked.at } }),
+                      " · Downloaded a backup and read all of it",
+                    ),
+              }),
             running === null
               ? SettingsRow(h, {
                   title: "Next backup",
@@ -115,10 +133,7 @@ export const RecentBackups = Html.component({
                 })
               : SettingsRow(h, {
                   title: "Backing up now",
-                  description:
-                    running.sent === 0
-                      ? "Copying the database"
-                      : `${formatBytes(running.sent)} saved to the bucket`,
+                  description: describeRunning(running),
                 }),
             settings !== null &&
               SettingsRow(h, {

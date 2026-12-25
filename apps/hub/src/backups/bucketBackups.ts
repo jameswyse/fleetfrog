@@ -42,6 +42,7 @@ import { backupNames, installationId } from "./backupNames.ts";
 import { BackupStore, type BackupRun, type StoredBackups } from "./backupStore.ts";
 import { findBucket, openBucket, type Bucket, type BucketLocation } from "./bucket.ts";
 import { BucketFailure } from "./bucketFailure.ts";
+import { fingerprinted, isCheckDue, readWholeBackup } from "./checkBackup.ts";
 import { nextBackup } from "./nextBackup.ts";
 
 import type { PlatformError } from "effect/PlatformError";
@@ -147,7 +148,7 @@ export class BucketBackups extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const store = yield* BackupStore;
-      const { recipient: currentRecipient } = yield* BackupEncryption;
+      const { recipient: currentRecipient, key: backupKey } = yield* BackupEncryption;
       const audit = yield* AuditLog;
       const projects = yield* ProjectStore;
       const fs = yield* FileSystem.FileSystem;
@@ -168,6 +169,7 @@ export class BucketBackups extends Context.Service<
 
       const progress = yield* SubscriptionRef.make<Progress>({
         ...progressAfter(yield* store.runs),
+        checked: yield* store.lastCheck,
         next: null,
       });
 
@@ -233,16 +235,65 @@ export class BucketBackups extends Context.Service<
           () => Effect.ignore(discardDirectory),
         );
 
-        return yield* bucket.upload({
+        const { content, expectedBytes } = yield* archiveOf(directory, recipient);
+        const sending = fingerprinted(content);
+
+        const bytes = yield* bucket.upload({
           key,
-          ...(yield* archiveOf(directory, recipient)),
+          content: sending.content,
+          expectedBytes,
           onSent: (sent) =>
             SubscriptionRef.update(progress, (current) => ({
               ...current,
               running: current.running && { ...current.running, sent },
             })),
         });
+
+        return { bytes, uploaded: yield* sending.fingerprint };
       }, Effect.scoped);
+
+      const check = Effect.fnUntraced(function* ({
+        bucket,
+        key,
+        uploaded,
+        encrypted,
+      }: {
+        readonly bucket: Bucket;
+        readonly key: string;
+        readonly uploaded: string;
+        readonly encrypted: boolean;
+      }) {
+        const at = yield* DateTime.now;
+
+        if (!isCheckDue(yield* store.lastCheck, { encrypted, at })) {
+          return;
+        }
+
+        yield* SubscriptionRef.update(progress, (current) => ({
+          ...current,
+          running: current.running && { ...current.running, checking: true },
+        }));
+
+        const opensWith = encrypted ? yield* Effect.option(backupKey) : Option.none();
+        const keyLost = encrypted && Option.isNone(opensWith);
+
+        if (!keyLost) {
+          yield* readWholeBackup({
+            download: bucket.download(key),
+            uploaded,
+            key: Option.getOrNull(opensWith),
+          }).pipe(
+            Effect.retry({
+              schedule: Schedule.exponential("5 seconds"),
+              times: 3,
+              while: (error) => error._tag === "BucketFailure" && error.passing,
+            }),
+            Effect.tapError(() => Effect.ignore(bucket.remove(key))),
+          );
+        }
+
+        yield* store.recordCheck({ at, encrypted, keyLost });
+      });
 
       const backUp = Effect.fn("BucketBackups.backUp")(function* (
         settings: StoredBackups,
@@ -257,10 +308,13 @@ export class BucketBackups extends Context.Service<
 
         yield* SubscriptionRef.update(progress, (current) => ({
           ...current,
-          running: { startedAt, sent: 0 },
+          running: { startedAt, sent: 0, checking: false },
         }));
 
         const transferred = yield* transfer(bucket, key, names.connectionTest, recipient).pipe(
+          Effect.tap(({ uploaded }) =>
+            check({ bucket, key, uploaded, encrypted: recipient !== null }),
+          ),
           Effect.onInterrupt(() =>
             bucket
               .abandonUploads(key)
@@ -275,7 +329,7 @@ export class BucketBackups extends Context.Service<
           return yield* clearUploads(bucket);
         }
 
-        const bytes = transferred.value;
+        const { bytes } = transferred.value;
 
         yield* record(
           Effect.andThen(
@@ -304,7 +358,11 @@ export class BucketBackups extends Context.Service<
         const runs = yield* store.runs;
         const now = yield* DateTime.now;
         const next = nextBackup(settings, runs, now);
-        yield* SubscriptionRef.set(progress, { ...progressAfter(runs), next });
+        yield* SubscriptionRef.set(progress, {
+          ...progressAfter(runs),
+          checked: yield* store.lastCheck,
+          next,
+        });
 
         const isDue =
           DateTime.isLessThanOrEqualTo(next, now) ||
@@ -340,6 +398,7 @@ export class BucketBackups extends Context.Service<
         running: null,
         finished: null,
         failed: null,
+        checked: null,
         next: null,
       }).pipe(Effect.andThen(Effect.never));
 

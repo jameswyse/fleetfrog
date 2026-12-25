@@ -1,7 +1,7 @@
 import { Context, DateTime, Effect, Layer, Schema, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { BackupSettings } from "@fleetfrog/protocol/domain/backup";
+import { BackupCheck, BackupSettings } from "@fleetfrog/protocol/domain/backup";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { JsonColumn } from "../persistence/database.ts";
@@ -31,6 +31,13 @@ const BackupRun = Schema.Struct({
 });
 export type BackupRun = typeof BackupRun.Type;
 
+const CheckJson = JsonColumn(BackupCheck);
+const encodeCheck = Schema.encodeSync(CheckJson);
+
+const decodeCheck = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ check: Schema.NullOr(CheckJson) })),
+);
+
 const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(BackupRun));
 
 const holdsSameBackups = (previous: StoredBackups | null, next: StoredBackups | null) =>
@@ -53,6 +60,8 @@ export class BackupStore extends Context.Service<
     readonly finish: (key: string, bytes: number) => Effect.Effect<void, StorageError>;
     readonly fail: (key: string, reason: string) => Effect.Effect<void, StorageError>;
     readonly forget: (key: string) => Effect.Effect<void, StorageError>;
+    readonly lastCheck: Effect.Effect<BackupCheck | null, StorageError>;
+    readonly recordCheck: (check: BackupCheck) => Effect.Effect<void, StorageError>;
     readonly uploadCleared: (key: string) => Effect.Effect<void, StorageError>;
   }
 >()("fleetfrog/BackupStore") {
@@ -81,6 +90,7 @@ export class BackupStore extends Context.Service<
 
               if (!holdsSameBackups(previous, next)) {
                 yield* sql`delete from backup_runs`;
+                yield* sql`update settings set backup_check_json=null where id=1`;
               }
 
               yield* recordChange(previous);
@@ -111,6 +121,13 @@ export class BackupStore extends Context.Service<
         }),
         forget: Effect.fn("BackupStore.forget")(function* (key) {
           yield* sql`delete from backup_runs where key=${key}`;
+        }),
+        lastCheck: sql`select backup_check_json as "check" from settings where id=1`.pipe(
+          Effect.flatMap(decodeCheck),
+          Effect.map(([stored]) => stored?.check ?? null),
+        ),
+        recordCheck: Effect.fn("BackupStore.recordCheck")(function* (check) {
+          yield* sql`update settings set backup_check_json=${encodeCheck(check)} where id=1`;
         }),
         uploadCleared: Effect.fn("BackupStore.uploadCleared")(function* (key) {
           yield* sql`update backup_runs set may_have_upload=false where key=${key}`;

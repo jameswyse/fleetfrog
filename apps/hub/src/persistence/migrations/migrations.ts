@@ -73,6 +73,7 @@ import { t3CodeThreads } from "./0073_t3CodeThreads.ts";
 import { exeDevConnection } from "./0074_exeDevConnection.ts";
 import { backupPeriods } from "./0078_backupPeriods.ts";
 import { backupRecipient } from "./9001_backupRecipient.ts";
+import { backupCheck } from "./9002_backupCheck.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -150,4 +151,5 @@ export const migrations = {
   "0074_exeDevConnection": exeDevConnection,
   "0078_backupPeriods": backupPeriods,
   "9001_backupRecipient": backupRecipient,
+  "9002_backupCheck": backupCheck,
 };

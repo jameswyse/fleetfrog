@@ -112,6 +112,10 @@ const encrypted = await step(
     const file = bucket.read(files.find((name) => name.endsWith(".tar.age")));
     assert(!file.includes("database.dump"));
 
+    const checked = await bucket.lastCheck();
+    assert.equal(checked?.encrypted, true);
+    assert.equal(checked.keyLost, false);
+
     return { key, file };
   },
 );
@@ -130,6 +134,15 @@ await step("A hub killed during an upload removed it, and the next backup worked
   library.shrink();
   await bucket.backUpAgain();
 });
+
+await step(
+  "A backup that couldn't be read back was deleted, and the older one stayed",
+  async () => {
+    const before = bucket.files();
+    assert.match(String(await bucket.refuseUnreadableBackup()), /couldn't read the backup back/);
+    assert.deepEqual(bucket.files(), before);
+  },
+);
 
 bucket.remove();
 

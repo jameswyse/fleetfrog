@@ -171,6 +171,7 @@ test("a failed backup shows its reason beside the last good one, and another can
     settings: saved,
     encrypted: false,
     running: null,
+    checked: null,
     finished: { at, bytes: 1_200_000_000 },
     failed: { at, reason: "There's no space left for the backup in orchard." },
     next: at,
@@ -182,10 +183,22 @@ test("a failed backup shows its reason beside the last good one, and another can
   scene.click(button("Back up now")).expectExact(RequestBackup);
 
   const running = HtmlScene.start(RecentBackups, {
-    status: { ...status, failed: null, running: { startedAt: at, sent: 300_000_000 } },
+    status: {
+      ...status,
+      failed: null,
+      running: { startedAt: at, sent: 300_000_000, checking: false },
+    },
   });
 
   assert(running.query(Locator.text("300 MB saved to the bucket")));
+
+  const checked = (keyLost: boolean) =>
+    HtmlScene.start(RecentBackups, {
+      status: { ...status, checked: { at, encrypted: true, keyLost } },
+    });
+
+  assert(checked(false).query(Locator.text(" · Downloaded a backup and read all of it")));
+  assert(!checked(true).query(Locator.text(" · Downloaded a backup and read all of it")));
   running.click(button("Back up now")).expectNone();
 });
 
@@ -201,6 +214,7 @@ test(
           settings: saved,
           encrypted: false,
           running: null,
+          checked: null,
           finished: null,
           failed: null,
           next: at,
@@ -245,6 +259,7 @@ test(
         settings: null,
         encrypted: false,
         running: null,
+        checked: null,
         finished: null,
         failed: null,
         next: null,
