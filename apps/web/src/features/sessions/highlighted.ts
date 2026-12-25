@@ -46,11 +46,11 @@ export const mark = <M>(
     key,
     matches,
     text,
-  }: { readonly key: string; readonly matches: ReadonlyArray<number>; readonly text: string },
+  }: { readonly key: string; readonly matches?: ReadonlyArray<number>; readonly text: string },
 ) =>
   h.mark
     .key(key)
-    .attr("data-match", matches.join(" "))
+    .attr("data-match", matches?.join(" "))
     .class(
       "scroll-my-32 rounded-xs bg-changes-soft font-semibold text-changes data-current:bg-changes data-current:text-surface",
     )
@@ -60,7 +60,7 @@ export function highlighted<M>(
   h: Html.H<M>,
   body: string,
   phrase: string,
-  earlier: ReadonlyArray<number> = [0],
+  earlier?: ReadonlyArray<number>,
 ) {
   const matches = matchesOf(body, phrase);
 
@@ -69,8 +69,8 @@ export function highlighted<M>(
       body.slice(matches[index - 1]?.to ?? 0, from),
       mark(h, {
         key: String(from),
-        matches: earlier.map((count) => count + index),
         text: body.slice(from, to),
+        ...(earlier && { matches: earlier.map((count) => count + index) }),
       }),
     ]),
     body.slice(matches.at(-1)?.to ?? 0),
@@ -83,10 +83,9 @@ export function countingHighlighter(phrase: string) {
   return {
     phrase,
     highlight: <M>(h: Html.H<M>, body: string) => {
-      const earlier = shown;
       shown += matchesOf(body, phrase).length;
 
-      return highlighted(h, body, phrase, [earlier]);
+      return highlighted(h, body, phrase);
     },
     shown: () => shown,
   };
