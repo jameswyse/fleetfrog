@@ -438,6 +438,29 @@ test(
 );
 
 test(
+  "a web page that stays the same in a new version is still searched by the text people see",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save } = yield* librarySetup;
+      const page = { "pond.html": "<style>.reeds{}</style><p>Water <i>lilies</i></p>" };
+      const { item } = yield* save(page);
+
+      const next = yield* dashboard("StartLibrarySave", {
+        save: randomUUID(),
+        to: { _tag: "Version", item, expectedVersion: 1 },
+        files: describe(page),
+      });
+
+      assert.match(next, { _tag: "Saved", version: 2 });
+      assert.match(yield* dashboard("LibraryItems", { ...list, text: "water lilies" }), {
+        items: [{ item, version: 2 }],
+      });
+      assert.deepEqual((yield* dashboard("LibraryItems", { ...list, text: "reeds" })).items, []);
+    }),
+  ),
+);
+
+test(
   "an item keeps its picture in a new version until the file it shows changes",
   liveEffect(() =>
     Effect.gen(function* () {

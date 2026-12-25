@@ -5,6 +5,7 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import {
   containsText,
+  hasPhrase,
   hasTrigram,
   inSessions,
   limitReads,
@@ -30,7 +31,11 @@ const millisPerLimit = 500;
 const longestWithMatches = 1500;
 const longestWithoutMatches = 5000;
 
-const Match = Schema.Struct({ session: SessionId, ordinal: Schema.Int, numbering: Schema.Int });
+const Match = Schema.Struct({
+  session: SessionId,
+  ordinal: Schema.NullOr(Schema.Int),
+  numbering: Schema.Int,
+});
 type Match = typeof Match.Type;
 
 const decodeMatches = Schema.decodeUnknownEffect(Schema.Array(Match));
@@ -79,6 +84,7 @@ interface Searched {
   readonly owner: UserId;
   readonly visible: Fragment;
   readonly text: string;
+  readonly titles: boolean;
   readonly isEarlierCopy: Fragment;
   readonly shownFromEarlierCopy: Fragment;
 }
@@ -95,6 +101,7 @@ const matchesWithin = Effect.fnUntraced(function* (
     owner,
     visible,
     text,
+    titles,
     isEarlierCopy,
     shownFromEarlierCopy,
     order,
@@ -121,13 +128,31 @@ const matchesWithin = Effect.fnUntraced(function* (
   const listed =
     sessions === "all" ? sql`${visible} and ${remaining.sessions}` : sql`s.owner=${owner}`;
 
-  return yield* sql`select session,ordinal,numbering from (
-      select s.session,s.numbering,s.${sql(orderedBy[order])},e.ordinal,row_number() over (partition by s.session order by e.ordinal) as place
+  const among =
+    sessions === "all"
+      ? sql``
+      : sql`and s.session=any(${sessions.map(({ session }) => session)}::uuid[])`;
+
+  const place = sql(orderedBy[order]);
+
+  const inText = sql`select session,numbering,${place},ordinal from (
+      select s.session,s.numbering,s.${place},e.ordinal,row_number() over (partition by s.session order by e.ordinal) as place
       from (${sql.join(" union all ", false)(lookups)}) e
         join retained_history_sessions s using(owner,session)
       where ${listed} and ${remaining.events}
         and (not ${isEarlierCopy} or e.ordinal=any(s.unshared) and ${shownFromEarlierCopy})
-    ) s where place<=${matchesPerSession}
+    ) s where place<=${matchesPerSession}`;
+
+  const inTextOrTitle = sql`with found as (${inText})
+    select * from found union all (
+      select s.session,s.numbering,s.${place},null::integer as ordinal
+      from retained_history_sessions s
+      where ${listed} ${among}
+        and ${hasPhrase(sql, sql`s.title`, text)} and not ${isEarlierCopy}
+        and not exists(select 1 from found where found.session=s.session)
+    )`;
+
+  return yield* sql`select session,ordinal,numbering from (${titles ? inTextOrTitle : inText}) s
     order by ${newestFirst(sql, order)},ordinal limit ${limit}`.pipe(Effect.flatMap(decodeMatches));
 });
 

@@ -126,6 +126,7 @@ export const searchHistory = Effect.fnUntraced(function* (
       owner: reader.owner,
       visible,
       text,
+      titles: false,
       isEarlierCopy: isEarlierCopy(sql, reader, "s"),
       shownFromEarlierCopy: inNoLaterCopy(sql, reader),
       order: "started",
