@@ -17,7 +17,7 @@ use crate::discovery::{
 };
 use crate::git::fingerprint::{Fingerprint, fingerprint_repository};
 use crate::git::{self, CheckoutLocation, RepositoryRefs};
-use crate::github::{self, GithubReader};
+use crate::github::{self, GithubReader, github_repository, pause_while_in_use};
 use crate::hub::rpc::HubClient;
 use crate::process::look_behind_apple_git_launcher;
 use crate::protocol::{
@@ -691,6 +691,38 @@ impl Scanner {
         tokio::select! {
             reported = self.report_quiet(schedule) => reported,
             Err(error) = self.keep_reporting_arrived_and_in_use(schedule), if schedule.dashboard_visible => Err(error),
+        }
+    }
+
+    fn github_repositories_in_use(&self) -> HashSet<RepositoryIdentity> {
+        let state = self.state.lock().unwrap();
+
+        state
+            .locations
+            .iter()
+            .filter(|location| location.placement == Placement::Repositories)
+            .filter(|location| github_repository(&location.identity).is_some())
+            .filter(|location| !state.is_quiet(location))
+            .map(|location| location.identity.clone())
+            .collect()
+    }
+
+    pub async fn keep_github_current(&self, schedule: &AgentSchedule) {
+        let Some(github) = self.github.as_ref().filter(|_| schedule.dashboard_visible) else {
+            return;
+        };
+
+        loop {
+            let in_use = self.github_repositories_in_use();
+            let pause = pause_while_in_use(in_use.len());
+
+            if pause < Duration::from_secs(schedule.github_seconds) {
+                for repository in &in_use {
+                    github.refresh(repository, pause).await;
+                }
+            }
+
+            tokio::time::sleep(Duration::from_secs(schedule.status_seconds)).await;
         }
     }
 
