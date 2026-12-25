@@ -1,8 +1,8 @@
-import { Redacted, Schema } from "effect";
+import { Option, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { FilePlus2, X } from "lucide";
+import { FilePlus2, FolderPlus, X } from "lucide";
 
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
@@ -12,6 +12,7 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { Select } from "#/ui/Select.ts";
+import { maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibrarySave, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
 import {
@@ -22,14 +23,23 @@ import {
   noFolder,
 } from "../folders/folderField.ts";
 import { CountItems } from "../libraryQueries.ts";
-import { describeProblems, titleFrom, whyNotReady } from "./chosenFiles.ts";
+import {
+  Choice,
+  ChosenFile,
+  describeProblems,
+  filesFromInput,
+  placeFiles,
+  titleFrom,
+  tooManyFiles,
+  whyNotReady,
+} from "./chosenFiles.ts";
+import { droppedFiles } from "./droppedFiles.ts";
 import { Upload, UploadItem } from "./UploadItem.ts";
 
 const { save: Id } = LibrarySave.fields;
-const Files = Schema.Array(Schema.File);
 
 const Message = UiSchema.TaggedEnum({
-  ChoseFiles: { files: Files },
+  Chose: { choice: Schema.NullOr(Choice) },
   Hovered: { over: Schema.Boolean },
   RemovedFile: { position: Schema.Int },
   Named: { title: Schema.String },
@@ -62,7 +72,8 @@ const chooser = Html.ref("Library file chooser", "input");
 
 const interruption = "Upload interrupted. Trying again…";
 
-const totalSize = (files: readonly File[]) => files.reduce((sum, { size }) => sum + size, 0);
+const totalSize = (files: readonly ChosenFile[]) =>
+  files.reduce((sum, { file }) => sum + file.size, 0);
 
 function describeProgress(upload: { sent: number; size: number; interrupted: boolean }) {
   const { sent, size, interrupted } = upload;
@@ -85,7 +96,8 @@ export const AddItem = Html.component({
     saving: Saving,
   }),
   model: Schema.Struct({
-    files: Files,
+    files: Schema.Array(ChosenFile),
+    leftOut: Schema.Boolean,
     over: Schema.Boolean,
     title: Schema.NullOr(Schema.String),
     project: Schema.NullOr(Id),
@@ -107,6 +119,7 @@ export const AddItem = Html.component({
   .make({
     init: ({ props: { saving } }) => ({
       files: [],
+      leftOut: false,
       over: false,
       title: null,
       project: saving._tag === "New" ? saving.project : null,
@@ -116,22 +129,33 @@ export const AddItem = Html.component({
       problem: null,
     }),
     update: {
-      ChoseFiles: ($, { files }) =>
-        $.model.sent === null
-          ? $.evolve({
-              files: [...$.model.files, ...files],
-              over: false,
-              problem: null,
-            })
-          : $.model,
+      Chose: ($, { choice }) => {
+        if ($.model.sent !== null) {
+          return $.model;
+        }
+
+        if (choice === null) {
+          return $.evolve({ problem: "Couldn’t read what you dropped. Try choosing it instead." });
+        }
+
+        const files = [...$.model.files, ...choice.files];
+
+        return files.length > maximumFiles
+          ? $.evolve({ problem: tooManyFiles })
+          : $.evolve({ files, leftOut: $.model.leftOut || choice.leftOut, problem: null });
+      },
       Hovered: ($, { over }) => $.evolve({ over }),
-      RemovedFile: ($, { position }) =>
-        $.evolve({ files: (files) => files.toSpliced(position, 1), problem: null }),
+      RemovedFile: ($, { position }) => {
+        const files = $.model.files.toSpliced(position, 1);
+
+        return $.evolve({ files, leftOut: $.model.leftOut && files.length > 0, problem: null });
+      },
       Named: ($, { title }) => $.evolve({ title }),
       ChoseProject: ($, { project }) => $.evolve({ project, folder: noFolder }),
       ChoseFolder: ($, { folder }) => $.evolve({ folder }),
       Submitted: ($) => {
-        const { files, sent } = $.model;
+        const { sent } = $.model;
+        const files = placeFiles($.model.files);
         const { owner, largest, saving } = $.props;
         const [first, ...others] = files;
         const problem = whyNotReady(files, largest);
@@ -151,7 +175,7 @@ export const AddItem = Html.component({
         const to = Saving.match(saving, {
           New: ({ projects }) => ({
             _tag: "New" as const,
-            title: ($.model.title ?? titleFrom(files)).trim(),
+            title: ($.model.title ?? titleFrom($.model.files)).trim(),
             project: offered($.model.project, projects),
             ...(folder !== null && { folder }),
           }),
@@ -177,7 +201,10 @@ export const AddItem = Html.component({
         }),
       Closed: ($) => $.emit(Events.Closed()),
     },
-    view: (h, { files, over, title, project, folder, sent, interrupted, problem }) => {
+    view: (h, { files: chosen, leftOut, over, title, project, folder, ...upload }) => {
+      const { sent, interrupted, problem } = upload;
+      const files = placeFiles(chosen);
+      const chose = (from: readonly File[]) => Message.Chose({ choice: filesFromInput(from) });
       const { largest, saving } = h.props;
       const action = saving._tag === "New" ? "Save item" : "Add version";
       const uploading = sent !== null;
@@ -191,22 +218,37 @@ export const AddItem = Html.component({
         .dropTarget({ accepts: ["Files"], dropEffect: "copy" })
         .on("dragenter", Message.Hovered({ over: true }))
         .on("dragleave", Message.Hovered({ over: false }))
-        .on("drop", (dropped) => Message.ChoseFiles({ files: dropped.files }))
+        .on("drop", Message.Hovered({ over: false }))
+        .onMount(
+          droppedFiles().pipe(
+            Mount.map((choice) => Message.Chose({ choice: Option.getOrNull(choice) })),
+          ),
+        )
         .class(
           "flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-5 text-center " +
             (over ? "border-accent bg-accent-soft" : "border-ink-muted/50 bg-canvas"),
         )
         .children(
-          FileButton(h, {
-            label: "Choose files",
-            icon: FilePlus2,
-            multiple: true,
-            describedBy: missing ? "add-item-limit add-item-problem" : "add-item-limit",
-            invalid: missing,
-            input: chooser,
-            disabled: uploading,
-            onChoose: (chosen) => Message.ChoseFiles({ files: chosen }),
-          }),
+          h.div.class("flex flex-wrap justify-center gap-2").children(
+            FileButton(h, {
+              label: "Choose files",
+              icon: FilePlus2,
+              multiple: true,
+              describedBy: missing ? "add-item-limit add-item-problem" : "add-item-limit",
+              invalid: missing,
+              input: chooser,
+              disabled: uploading,
+              onChoose: chose,
+            }),
+            FileButton(h, {
+              label: "Choose a folder",
+              icon: FolderPlus,
+              folder: true,
+              describedBy: "add-item-limit",
+              disabled: uploading,
+              onChoose: chose,
+            }),
+          ),
           h.p
             .attr("id", "add-item-limit")
             .class("text-[0.8125rem] text-ink-muted")
@@ -214,7 +256,9 @@ export const AddItem = Html.component({
               h.span.class("pointer-coarse:hidden").children("Or drop them here. "),
               saving._tag === "Version" &&
                 saving.severalFiles &&
-                "Include the files that haven’t changed. ",
+                (saving.inFolders
+                  ? "Choose the whole folder, with the files that haven’t changed. "
+                  : "Include the files that haven’t changed. "),
               largest !== null && `Each file can be up to ${formatBytes(largest)}.`,
             ),
         );
@@ -224,7 +268,7 @@ export const AddItem = Html.component({
         .attr("aria-label", "Selected files")
         .class("max-h-52 divide-y divide-line overflow-y-auto rounded-lg border border-line")
         .children(
-          files.map((file, position) => {
+          files.map(({ path, file }, position) => {
             const refused = refusals[position];
 
             return h.li
@@ -234,17 +278,14 @@ export const AddItem = Html.component({
                 h.div
                   .class("min-w-0 flex-1 py-1.5")
                   .children(
-                    h.p
-                      .attrs({ dir: "auto", title: file.name })
-                      .class("truncate")
-                      .children(file.name),
+                    h.p.attrs({ dir: "auto", title: path }).class("truncate").children(path),
                     refused && h.p.class("text-[0.8125rem] text-danger").children(refused),
                   ),
                 h.span
                   .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
                   .children(formatBytes(file.size)),
                 h.button
-                  .attrs({ type: "button", "aria-label": `Remove ${file.name}`, title: "Remove" })
+                  .attrs({ type: "button", "aria-label": `Remove ${path}`, title: "Remove" })
                   .disabled(uploading)
                   .on("click", Message.RemovedFile({ position }))
                   .class(
@@ -256,8 +297,7 @@ export const AddItem = Html.component({
         );
 
       const details = ({ projects }: Extract<typeof Saving.Type, { _tag: "New" }>) => {
-        const chosen = offered(project, projects);
-        const folders = foldersIn(loadedValue(h.queries.counts), chosen);
+        const folders = foldersIn(loadedValue(h.queries.counts), offered(project, projects));
 
         return h.div
           .key("details")
@@ -275,7 +315,7 @@ export const AddItem = Html.component({
                   autocomplete: "off",
                   dir: "auto",
                 })
-                .value(title ?? titleFrom(files))
+                .value(title ?? titleFrom(chosen))
                 .disabled(uploading)
                 .on("input", ({ value }) => Message.Named({ title: value }))
                 .class(field + " font-normal"),
@@ -355,16 +395,13 @@ export const AddItem = Html.component({
             .on("submit", Message.Submitted())
             .class("space-y-4 text-sm")
             .children(
-              saving._tag === "Version" &&
-                saving.inFolders &&
-                h.p
-                  .key("folders")
-                  .class("rounded-md bg-changes-soft px-4 py-2 text-changes")
-                  .children(
-                    "This item has files in folders, which uploading here doesn’t keep. Ask an agent to add the version instead.",
-                  ),
               picker,
               files.length > 0 && list,
+              leftOut &&
+                h.p
+                  .key("left-out")
+                  .class("text-[0.8125rem] text-ink-muted")
+                  .children("Hidden files and folders were left out."),
               saving._tag === "New" && details(saving),
               progress,
               h.div.class("flex flex-wrap justify-end gap-2").children(

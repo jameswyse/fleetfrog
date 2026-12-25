@@ -23,7 +23,17 @@ const copy = {
   NotInAdminGroup:
     "You aren't in the provider's admin group. Join it, or clear the admin group, then try again.",
   EmailTaken:
-    "Another FleetFrog user already has your email. If it's yours, ask your provider's admin to mark it verified.",
+    "Another FleetFrog user already has your email. If that's you, sign in another way and link the provider in your profile, or ask the provider's admin to mark your email verified.",
+  EmailInUse:
+    "Another FleetFrog user has the same email address as that provider account. Ask an admin to change or delete that user.",
+  ProviderAccountTaken:
+    "That provider account already signs in to another FleetFrog user. If nobody needs that user, ask an admin to delete it.",
+  ReusedProviderSignIn:
+    "Your provider didn't ask you to sign in again. Sign out there, then try again.",
+  WrongPassword: "That isn't your FleetFrog password. Try again.",
+  TooManyAttempts: "Too many wrong passwords. Wait a few minutes, then try again.",
+  OwnerUnconfirmed:
+    "FleetFrog couldn't check that it's you. Open the dashboard at its Tailscale address, or ask an admin to set you a password.",
 } satisfies Record<SignInFailure, string>;
 
 const isSignInFailure = Schema.is(SignInFailure);

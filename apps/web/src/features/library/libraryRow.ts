@@ -202,7 +202,7 @@ export function libraryRow<M>(
                   "leading-snug font-semibold text-ink group-hover:text-accent-text " +
                     (compact
                       ? "block truncate text-[0.9375rem]"
-                      : "line-clamp-2 text-base @machines:line-clamp-1"),
+                      : "line-clamp-2 text-base @machines:block @machines:truncate"),
                 )
                 .children(item.pinned && pinnedMark(h), foundTitle(h, item, typed)),
               h.span

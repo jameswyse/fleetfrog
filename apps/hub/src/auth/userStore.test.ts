@@ -218,6 +218,37 @@ test(
 );
 
 test(
+  "replaces someone's link with the provider account they link next",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const users = yield* UserStore;
+      const { id: userId } = yield* create("ada@example.com", "user");
+
+      const identity = {
+        issuer: "https://auth.example.com",
+        subject: "ada-at-provider",
+        email: Email.make("ada@example.com"),
+        name: null,
+        picture: null,
+        groupRole: null,
+      };
+
+      yield* users.linkProvider({ userId, identity });
+
+      for (const moved of [
+        { ...identity, subject: "ada-recreated" },
+        { ...identity, issuer: "https://new-auth.example.com" },
+      ]) {
+        assert.deepEqual((yield* users.linkProvider({ userId, identity: moved })).user.oidc, {
+          issuer: moved.issuer,
+          subject: moved.subject,
+        });
+      }
+    }).pipe(Effect.provide(TestStore)),
+  ),
+);
+
+test(
   "keeps the last admin an admin when the provider's group would demote them",
   testEffect(() =>
     Effect.gen(function* () {
