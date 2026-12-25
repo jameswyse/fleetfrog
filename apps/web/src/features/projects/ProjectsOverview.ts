@@ -8,6 +8,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
@@ -183,7 +184,10 @@ export const ProjectsOverview = Html.component({
 
       if (snapshot.projects.length === 0) {
         return h.div
-          .class("flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-sm")
+          .class(
+            "flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-sm",
+            clearsAppHeader,
+          )
           .children(
             firstProject(h, {
               blocked,
@@ -245,7 +249,10 @@ export const ProjectsOverview = Html.component({
         Message.ToggledMenu({ menu: name, open });
 
       return h.div
-        .class("mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8")
+        .class(
+          "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
+          clearsAppHeader,
+        )
         .children(
           OverviewToolbar(h, {
             groups: {
