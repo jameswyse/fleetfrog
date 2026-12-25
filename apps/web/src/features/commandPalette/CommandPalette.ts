@@ -171,7 +171,7 @@ export const CommandPalette = Html.component({
           closesOnPressOutside: true,
           returnFocus: returnsFocus,
           className:
-            "mx-auto mt-[12dvh] flex h-[min(30rem,76dvh)] w-[min(40rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border max-sm:mt-2 max-sm:h-[min(26rem,60dvh)] max-sm:w-[calc(100vw-1rem)]",
+            "relative mx-auto mt-[12dvh] flex h-[min(30rem,76dvh)] w-[min(40rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border max-sm:mt-2 max-sm:h-[min(26rem,60dvh)] max-sm:w-[calc(100vw-1rem)]",
           content: (dialog) => [
             dialog.title(h.h2.class("sr-only")).children("Search everything"),
             opening !== null &&

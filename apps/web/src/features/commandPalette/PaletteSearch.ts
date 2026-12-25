@@ -41,7 +41,6 @@ const noNames: FoundNames = { sessions: [], items: [], problems: [] };
 const Message = UiSchema.TaggedEnum({
   Typed: { text: Schema.String },
   Learned: { names: FoundNames },
-  Pressed: { elsewhere: Schema.Boolean },
   Picked: { key: Schema.String },
 });
 
@@ -63,7 +62,6 @@ const Model = Schema.Struct({
   text: SearchText,
   shown: Schema.Array(Schema.String),
   names: FoundNames,
-  elsewhere: Schema.Boolean,
 });
 
 const trimmed = (text: typeof SearchText.Type) => Redacted.value(text).trim();
@@ -147,7 +145,7 @@ function placesFrom({ props: { access, dark }, names, queries }: Sources) {
 }
 
 const row =
-  "cursor-pointer rounded-md text-sm data-disabled:cursor-default data-disabled:text-ink-muted data-highlighted:bg-surface-raised";
+  "cursor-pointer rounded-md text-sm data-disabled:cursor-default data-disabled:text-ink-muted data-highlighted:bg-accent-soft";
 
 const rowContent = "flex min-h-11 items-center gap-3 px-3 py-2 sm:min-h-10";
 
@@ -190,7 +188,7 @@ export const PaletteSearch = Html.component({
   },
 })
   .make({
-    init: () => ({ text: noText, shown: [], names: noNames, elsewhere: false }),
+    init: () => ({ text: noText, shown: [], names: noNames }),
     update: {
       Typed: ($, { text }) => {
         const ranked = rankPlaces(
@@ -219,13 +217,8 @@ export const PaletteSearch = Html.component({
           shown: [...shown, ...more.map(({ key }) => key)].slice(0, mostShown),
         });
       },
-      Pressed: ($, { elsewhere }) => $.evolve({ elsewhere }),
       Picked: ($, { key }) => {
-        const { text, names, elsewhere } = $.model;
-
-        if (elsewhere) {
-          return $.evolve({ elsewhere: false });
-        }
+        const { text, names } = $.model;
 
         if (key === saidKey) {
           return $.emit(Events.AskedSessions({ text }));
@@ -271,9 +264,16 @@ export const PaletteSearch = Html.component({
       const offersSaid = owner !== null && typed !== "";
       const keys = [...rows.map(({ key }) => key), ...(offersSaid ? [saidKey] : [])];
 
-      const link = h.a
-        .attr("tabindex", "-1")
-        .on("click", (keysHeld) => Message.Pressed({ elsewhere: !isPlainClick(keysHeld) }));
+      const link = (key: string) =>
+        h.a
+          .attr("tabindex", "-1")
+          .on(
+            "click",
+            (keysHeld) => (isPlainClick(keysHeld) ? Message.Picked({ key }) : undefined),
+            {
+              preventDefault: true,
+            },
+          );
 
       return Autocomplete(h, {
         props: {
@@ -332,7 +332,7 @@ export const PaletteSearch = Html.component({
                         .item({ element: h.div.class(row), value: place.key })
                         .children(
                           (place.opens._tag === "Page"
-                            ? link.attr("href", AppRoute.print(place.opens.route))
+                            ? link(place.key).attr("href", AppRoute.print(place.opens.route))
                             : h.div
                           )
                             .class(rowContent)
@@ -343,9 +343,7 @@ export const PaletteSearch = Html.component({
                                 .class("min-w-0 flex-1 truncate")
                                 .children(place.name),
                               h.span
-                                .class(
-                                  "max-w-2/5 shrink-0 truncate text-[0.8125rem] text-ink-muted",
-                                )
+                                .class("max-w-2/5 shrink-0 truncate text-ink-muted")
                                 .children(place.within),
                             ),
                         ),
@@ -381,7 +379,7 @@ export const PaletteSearch = Html.component({
                               !isSearchable(text) &&
                                 h.span
                                   .key("short")
-                                  .class("shrink-0 text-[0.8125rem] text-ink-muted")
+                                  .class("shrink-0 text-ink-muted")
                                   .children("3 letters or more"),
                             ),
                         ),

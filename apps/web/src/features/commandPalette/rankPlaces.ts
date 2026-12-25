@@ -9,8 +9,10 @@ const shortName = 2;
 
 const squash = (words: ReadonlyArray<string>) => words.join("");
 
+const isLong = (word: string) => word.length >= 4;
+
 function allowedTypos(word: string) {
-  if (word.length < 4) {
+  if (!isLong(word)) {
     return 0;
   }
 
@@ -70,7 +72,7 @@ function scoreWord(word: string, { own, joined, related }: Text) {
     return scores.inside;
   }
 
-  if (related.some((name) => name.startsWith(word))) {
+  if (related.some((name) => name === word || (isLong(word) && name.startsWith(word)))) {
     return scores.related;
   }
 

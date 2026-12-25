@@ -53,6 +53,11 @@ test("a different short word is not taken for a typing mistake", () => {
   assert.deepEqual(machinesFor("pum"), ["Pump house"]);
 });
 
+test("the start of the word Machine doesn't list every machine", () => {
+  assert.deepEqual(machinesFor("mac"), []);
+  assert.equal(machinesFor("machine").length, 4);
+});
+
 test("every word has to match, in any order", () => {
   assert.deepEqual(machinesFor("green orch"), ["Orchard greenhouse"]);
   assert.deepEqual(machinesFor("green lathe"), []);
