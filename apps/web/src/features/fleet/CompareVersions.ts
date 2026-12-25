@@ -8,7 +8,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { pageLoadingMark } from "#/ui/Loading.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { PageTabs } from "#/ui/PageTabs.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -131,7 +131,7 @@ export const CompareVersions = Html.component({
         .children("Compare versions");
 
       if (owner !== null && AsyncResult.isInitial(versions)) {
-        return page.children(heading, pageLoadingMark(h));
+        return page.children(heading, PanelLoading(h, "Loading versions…"));
       }
 
       const { tools, groupsOf } = compareVersions(fleet.machines, loadedValue(versions) ?? []);

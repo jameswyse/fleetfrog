@@ -14,7 +14,6 @@ import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
-import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 import {
   defaultFleetView,
   FleetView,
@@ -47,6 +46,7 @@ import {
   sandboxColumns,
   sandboxesIndex,
 } from "./sandboxGroup.ts";
+import { comparableMachines } from "./versionGroups.ts";
 
 import type { View } from "effect/ui";
 
@@ -419,7 +419,7 @@ export const FleetOverview = Html.component({
                 ),
           ),
         ),
-        machinesWith(fleet.machines, "sessions").length > 1 &&
+        comparableMachines(fleet.machines).length > 1 &&
           h.div
             .class("flex text-sm")
             .children(forwardLink(h, AppRoute.Versions.href({}), "Compare coding agent versions")),

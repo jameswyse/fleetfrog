@@ -3,7 +3,6 @@ import { Schema } from "effect";
 import { agentNames } from "#/ui/agentNames.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
-import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 
 import type { DateTime } from "effect";
 
@@ -70,11 +69,17 @@ function newestFirst({ version: first }: VersionGroup, { version: second }: Vers
   return collator.compare(second, first);
 }
 
+export function comparableMachines(machines: ReadonlyArray<Machine>) {
+  return machines.filter(
+    ({ features, t3CodeVersion }) => features.sessions || t3CodeVersion !== null,
+  );
+}
+
 export function compareVersions(
   machines: ReadonlyArray<Machine>,
   sessionVersions: ReadonlyArray<SessionVersion>,
 ) {
-  const known = machinesWith(machines, "sessions").map((machine) => ({
+  const known = comparableMachines(machines).map((machine) => ({
     machine,
     name: machineLabel(machine),
     versions: toolVersions(machine, sessionVersions),

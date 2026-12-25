@@ -10,6 +10,8 @@ import type { HistoryReader } from "../visibleHistory.ts";
 
 const decodeVersions = Schema.decodeUnknownEffect(Schema.Array(SessionVersion));
 
+const createdInItsOnlyVersion = (sql: SqlClient.SqlClient) => sql`s.tool='codex'`;
+
 const copiedFromAnotherMachine = (sql: SqlClient.SqlClient, reader: HistoryReader) =>
   sql`(s.fork_seen_at is not null and exists(
     select 1 from retained_history_sessions original join history_activity a using(owner,session)
@@ -34,8 +36,10 @@ export const readSessionVersions = Effect.fn("readSessionVersions")(function* (
       select a.key,a.at,a.details->>'version' as version from history_activity a
       where a.owner=s.owner and a.session=s.session and a.source='log' and a.kind='settings'
         and a.reader>0 and a.at is not null and a.details->>'version' is not null
-      order by a.at desc limit 1
+      order by case when ${createdInItsOnlyVersion(sql)} then a.at end,a.at desc limit 1
     ) seen
-    where ${readableBy(sql, reader, "s")} and not ${copiedFromAnotherMachine(sql, reader)}
+    where ${readableBy(sql, reader, "s")}
+      and not (${createdInItsOnlyVersion(sql)} and s.fork_seen_at is not null)
+      and not ${copiedFromAnotherMachine(sql, reader)}
     order by s.machine,s.tool,seen.at desc,seen.version desc`.pipe(Effect.flatMap(decodeVersions));
 });

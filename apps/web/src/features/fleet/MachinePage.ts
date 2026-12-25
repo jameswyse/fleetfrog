@@ -10,7 +10,6 @@ import { PageTabs } from "#/ui/PageTabs.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 
 import { UsageSummary } from "../usage/UsageSummary.ts";
 import { AgentUpdate } from "./AgentUpdate.ts";
@@ -30,6 +29,7 @@ import { ActionsText } from "./MachineStatus.ts";
 import { machineTabs, shownTab } from "./machineTabs.ts";
 import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
 import { unpairedMachine } from "./unpairedMachine.ts";
+import { comparableMachines } from "./versionGroups.ts";
 
 const Message = UiSchema.TaggedEnum({
   RequestedRemoval: { machine: Machine },
@@ -104,16 +104,14 @@ export const MachinePage = Html.component({
           h.div.class("peer-aria-busy/usage:invisible").children(
             MachineFacts(h, {
               machine,
-              codingAgents:
-                features.sessions &&
-                CodingAgents(h, {
-                  key: "coding-agents",
-                  props: {
-                    owner,
-                    machine,
-                    comparable: machinesWith(fleet.machines, "sessions").length > 1,
-                  },
-                }),
+              codingAgents: CodingAgents(h, {
+                key: "coding-agents",
+                props: {
+                  owner: features.sessions ? owner : null,
+                  machine,
+                  comparable: comparableMachines(fleet.machines).length > 1,
+                },
+              }),
             }),
           ),
         ),

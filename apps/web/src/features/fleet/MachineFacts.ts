@@ -80,7 +80,7 @@ export function MachineFacts<M, R>(
   {
     machine,
     codingAgents,
-  }: { readonly machine: Machine; readonly codingAgents: View.Content<M, R> | false },
+  }: { readonly machine: Machine; readonly codingAgents: View.Content<M, R> },
 ) {
   const { info, usage } = machine;
   const { system } = info;

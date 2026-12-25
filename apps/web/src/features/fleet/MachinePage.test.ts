@@ -157,6 +157,7 @@ test(
               purpose: "network",
               links: [{ name: "Runbook", address: "https://wiki.example.test/pump" }],
               features: { repositories: false, sessions: false },
+              t3CodeVersion: "0.9.1",
             },
           ],
         }),
@@ -185,6 +186,7 @@ test(
           "CPU",
           "System",
           "FleetFrog agent",
+          "Coding agents",
         ]);
 
         play.root.setProps({ route: settings(machine.id), owner: "tester", overview });

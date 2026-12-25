@@ -107,23 +107,23 @@ test(
       yield* report({ versions: [[1, "2.4.0"], [3, "2.3.8"], [4]] });
       yield* report({ versions: [[2, "2.5.0"]] });
       yield* report({ tool: "grok-build", versions: [[6]] });
-      const original = yield* report({ tool: "codex", versions: [[5, "0.150.0"]] });
+      const original = yield* report({ tool: "opencode", versions: [[5, "1.2.0"]] });
 
-      yield* report({ machine: laptop, tool: "codex", versions: [[4, "0.149.0"]] });
+      yield* report({ machine: laptop, tool: "opencode", versions: [[4, "1.1.0"]] });
       yield* report({
         machine: laptop,
-        tool: "codex",
+        tool: "opencode",
         forkedFrom: original,
-        versions: [[5, "0.150.0"]],
+        versions: [[5, "1.2.0"]],
       });
 
-      const onLaptop = `${laptop} codex 0.149.0 ${hour(4)}`;
+      const onLaptop = `${laptop} opencode 1.1.0 ${hour(4)}`;
 
       assert.deepEqual(
         yield* read,
         new Set([
           `${machineId} claude-code 2.3.8 ${hour(3)}`,
-          `${machineId} codex 0.150.0 ${hour(5)}`,
+          `${machineId} opencode 1.2.0 ${hour(5)}`,
           onLaptop,
         ]),
       );
@@ -135,15 +135,61 @@ test(
 );
 
 test(
+  "a Codex thread resumed or forked after an upgrade doesn't bring its old version back",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { admin, report } = yield* versionedHub;
+      const tool = "codex";
+
+      const resumed = yield* report({
+        tool,
+        versions: [
+          [1, "0.149.0"],
+          [6, "0.149.0"],
+        ],
+      });
+
+      yield* report({ tool, versions: [[5, "0.150.0"]] });
+      yield* report({ tool, forkedFrom: resumed, versions: [[7, "0.149.0"]] });
+
+      assert.match(yield* admin("SessionVersions", {}), [{ version: "0.150.0", seenAt: seen(5) }]);
+    }),
+  ),
+);
+
+test(
   "a client learns versions only from sessions it can read, and another admin learns none",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { admin, url, signIn, owner, grant, setSessionAccess, project, machineId, report } =
-        yield* versionedHub;
+      const {
+        admin,
+        url,
+        signIn,
+        owner,
+        grant,
+        setSessionAccess,
+        project,
+        machineId,
+        laptop,
+        report,
+      } = yield* versionedHub;
 
       yield* report({ versions: [[1, "2.3.8"]] });
       yield* report({ repository: elsewhere, versions: [[2, "2.4.0"]] });
       yield* report({ repository: elsewhere, tool: "codex", versions: [[3, "0.150.0"]] });
+
+      const hidden = yield* report({
+        repository: elsewhere,
+        tool: "opencode",
+        versions: [[4, "1.2.0"]],
+      });
+
+      yield* report({
+        machine: laptop,
+        tool: "opencode",
+        forkedFrom: hidden,
+        versions: [[4, "1.2.0"]],
+      });
 
       const { client, id } = yield* grant(owner, "read", [project]);
 
@@ -156,14 +202,24 @@ test(
 
       yield* setSessionAccess(owner, id, true);
       const fromProject = { tool: "claude-code", version: "2.3.8", seenAt: seen(1) } as const;
-      assert.deepEqual(yield* client("SessionVersions", {}), [
-        { machine: machineId, ...fromProject },
-      ]);
+
+      assert.deepEqual(
+        new Set((yield* client("SessionVersions", {})).map(listed)),
+        new Set([
+          `${machineId} claude-code 2.3.8 ${hour(1)}`,
+          `${laptop} opencode 1.2.0 ${hour(4)}`,
+        ]),
+      );
+
       assert.deepEqual(yield* onMachine, [[fromProject]]);
 
       assert.deepEqual(
-        (yield* admin("SessionVersions", {})).map(({ version }) => version),
-        ["2.4.0", "0.150.0"],
+        new Set((yield* admin("SessionVersions", {})).map(listed)),
+        new Set([
+          `${machineId} claude-code 2.4.0 ${hour(2)}`,
+          `${machineId} codex 0.150.0 ${hour(3)}`,
+          `${machineId} opencode 1.2.0 ${hour(4)}`,
+        ]),
       );
 
       const colleague = yield* makeClient({ url, headers: { cookie: yield* signIn("colleague") } });
