@@ -92,7 +92,7 @@ test(
       yield* SubscriptionRef.set(state, collecting(true));
 
       const play = yield* HtmlPlay.make(Collection, { owner: "tester" }).pipe(
-        Effect.provide(yield* Layer.build(Layer.mergeAll(hub, sessions.layer))),
+        Effect.provide(yield* Layer.build(Layer.mergeAll(hub, sessions.ownerLayer))),
       );
 
       const checked = () => HtmlLocator.checked(play.root.get(box));
