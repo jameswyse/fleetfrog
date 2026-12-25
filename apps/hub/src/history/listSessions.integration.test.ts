@@ -585,7 +585,7 @@ test(
 
       yield* SqlClient.SqlClient.use(
         (sql) =>
-          sql`update history_sessions set title='Mend the sluice' where ${sql.in("session", [repeated, rare])}`,
+          sql`update history_sessions set title='Mend the sluice',read_events=events where ${sql.in("session", [repeated, rare])}`,
       ).pipe(Effect.provide(database));
 
       const titled = yield* client("Sessions", { text: "sluice" });
@@ -637,7 +637,8 @@ test(
       ]);
 
       yield* SqlClient.SqlClient.use(
-        (sql) => sql`update history_sessions set title='Drain the pond' where session<>${said}`,
+        (sql) =>
+          sql`update history_sessions set title='Drain the pond',read_events=events where session<>${said}`,
       ).pipe(Effect.provide(database));
 
       const { value: found } = yield* rpc(owner, { _tag: "Sessions", text: "DRAIN" });
