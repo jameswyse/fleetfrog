@@ -297,13 +297,22 @@ impl GithubReader {
         })
     }
 
-    fn begin_refresh(&self, key: &str, now: Utc, pause: Duration) -> Option<Utc> {
+    fn begin_refresh(
+        &self,
+        key: &str,
+        now: Utc,
+        pause: Duration,
+        maximum_age: Duration,
+    ) -> Option<Utc> {
         if self.near_limit.load(Ordering::Relaxed) {
             return None;
         }
 
         match self.cache.lock().unwrap().get_mut(key) {
-            Some(Reading::Read { state, asked_at }) if !is_within(*asked_at, now, pause) => {
+            Some(Reading::Read { state, asked_at })
+                if !is_within(*asked_at, now, pause)
+                    && is_within(state.checked_at, now, maximum_age) =>
+            {
                 *asked_at = now;
 
                 Some(state.checked_at)
@@ -320,13 +329,18 @@ impl GithubReader {
         }
     }
 
-    pub async fn refresh(&self, identity: &RepositoryIdentity, pause: Duration) {
+    pub async fn refresh(
+        &self,
+        identity: &RepositoryIdentity,
+        pause: Duration,
+        maximum_age: Duration,
+    ) {
         let Some((owner, name)) = github_repository(identity) else {
             return;
         };
         let key = identity.key();
 
-        if let Some(replaces) = self.begin_refresh(&key, Utc::now(), pause)
+        if let Some(replaces) = self.begin_refresh(&key, Utc::now(), pause, maximum_age)
             && let Ok(refreshed) = self.fetch(owner, name).await
         {
             self.finish_refresh(&key, replaces, refreshed);
@@ -422,15 +436,16 @@ impl RemoteState {
 mod tests {
     use super::*;
 
+    const INTERVAL: Duration = Duration::from_secs(900);
+
     #[test]
     fn retries_less_often_after_each_failure_up_to_the_interval() {
-        let interval = Duration::from_secs(900);
         let delays: Vec<u64> = (1..=6)
-            .map(|failures| retry_delay(failures, interval).as_secs())
+            .map(|failures| retry_delay(failures, INTERVAL).as_secs())
             .collect();
 
         assert_eq!(delays, [60, 120, 240, 480, 900, 900]);
-        assert_eq!(retry_delay(40, interval), interval);
+        assert_eq!(retry_delay(40, INTERVAL), INTERVAL);
         assert_eq!(retry_delay(1, Duration::ZERO), Duration::ZERO);
     }
 
@@ -442,7 +457,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refresh_waits_after_each_attempt_and_never_replaces_a_newer_answer() {
+    fn a_refresh_waits_after_each_attempt_and_leaves_overdue_and_newer_answers_alone() {
         const KEY: &str = "remote:github.com/acme/orchard";
         let pause = Duration::from_secs(120);
         let at = |seconds: i64| Utc::from_millis(seconds * 1_000);
@@ -458,22 +473,25 @@ mod tests {
             Reading::Read { state, .. } => state.remote_sha.clone(),
             Reading::Unavailable { error, .. } => error.clone(),
         };
+        let begin = |seconds| reader.begin_refresh(KEY, at(seconds), pause, INTERVAL);
         let hold = |reading| {
             reader.cache.lock().unwrap().insert(KEY.into(), reading);
         };
 
-        assert_eq!(reader.begin_refresh(KEY, at(0), pause), None);
+        assert_eq!(begin(0), None);
         hold(answer("first", at(0)).into());
-        assert_eq!(reader.begin_refresh(KEY, at(119), pause), None);
-        assert_eq!(reader.begin_refresh(KEY, at(120), pause), Some(at(0)));
-        assert_eq!(reader.begin_refresh(KEY, at(239), pause), None);
-        assert_eq!(reader.begin_refresh(KEY, at(240), pause), Some(at(0)));
+        assert_eq!(begin(119), None);
+        assert_eq!(begin(120), Some(at(0)));
+        assert_eq!(begin(239), None);
+        assert_eq!(begin(240), Some(at(0)));
         assert_eq!(held(), "first");
 
         reader.finish_refresh(KEY, at(0), answer("second", at(241)));
         assert_eq!(held(), "second");
-        assert_eq!(reader.begin_refresh(KEY, at(360), pause), None);
-        assert_eq!(reader.begin_refresh(KEY, at(361), pause), Some(at(241)));
+        assert_eq!(begin(360), None);
+        assert_eq!(begin(361), Some(at(241)));
+        assert_eq!(begin(1_140), Some(at(241)));
+        assert_eq!(begin(1_270), None);
 
         hold(answer("rescanned", at(362)).into());
         reader.finish_refresh(KEY, at(241), answer("older", at(363)));
@@ -484,7 +502,7 @@ mod tests {
             failures: 1,
             checked_at: at(364),
         });
-        assert_eq!(reader.begin_refresh(KEY, at(9_000), pause), None);
+        assert_eq!(begin(9_000), None);
     }
 
     #[test]
@@ -511,7 +529,7 @@ mod tests {
                 .unwrap()
                 .insert(KEY.into(), state.into());
             reader
-                .begin_refresh(KEY, checked_at, Duration::ZERO)
+                .begin_refresh(KEY, checked_at, Duration::ZERO, INTERVAL)
                 .is_some()
         };
 
@@ -521,7 +539,7 @@ mod tests {
         let refreshes_after = |error: &str| {
             reader.note_failure(error.into());
             reader
-                .begin_refresh(KEY, Utc::now(), Duration::ZERO)
+                .begin_refresh(KEY, Utc::now(), Duration::ZERO, INTERVAL)
                 .is_some()
         };
 

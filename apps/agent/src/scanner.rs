@@ -716,14 +716,15 @@ impl Scanner {
         let Some(github) = self.github.as_ref().filter(|_| schedule.dashboard_visible) else {
             return;
         };
+        let maximum_age = Duration::from_secs(schedule.github_seconds);
 
         loop {
             let in_use = self.github_repositories_in_use();
             let pause = pause_while_in_use(in_use.len());
 
-            if pause < Duration::from_secs(schedule.github_seconds) {
+            if pause < maximum_age {
                 for repository in &in_use {
-                    github.refresh(repository, pause).await;
+                    github.refresh(repository, pause, maximum_age).await;
                 }
             }
 
