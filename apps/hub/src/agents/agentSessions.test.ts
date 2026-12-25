@@ -9,6 +9,7 @@ import {
   Schedule,
   Scope,
   Stream,
+  SubscriptionRef,
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -17,6 +18,7 @@ import { assert, describe, test } from "ubqtest";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
+import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
@@ -124,6 +126,66 @@ describe("AgentSessions", () => {
 
         assert.deepEqual(yield* askedOf({ reportsLiveUsage: true }), [undefined, 2, undefined]);
         assert.deepEqual(yield* askedOf({}), [undefined]);
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
+  );
+
+  test(
+    "asks an agent for Git status sooner than every 30 seconds only when it limits its own cost",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const sessions = yield* AgentSessions;
+        const polling = yield* PollingStore;
+        yield* pairStudio;
+        yield* polling.update({ idleStatusSeconds: 10 });
+
+        const paceOf = Effect.fnUntraced(function* (capabilities: Partial<AgentCapabilities>) {
+          const commands = yield* sessions.connect({
+            machineId: studio,
+            capabilities: {
+              allowedTiers: [],
+              policyReadable: true,
+              updatesItself: false,
+              ...capabilities,
+            },
+          });
+
+          yield* sessions.disconnect(studio);
+
+          return (yield* Stream.runCollect(commands)).map((command) =>
+            command._tag === "Configure" ? command.schedule.statusSeconds : command,
+          );
+        });
+
+        assert.deepEqual(yield* paceOf({ pacesGitStatus: true }), [10]);
+        assert.deepEqual(yield* paceOf({}), [30]);
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
+  );
+
+  test(
+    "tells an agent whether a dashboard is visible, whatever the intervals are",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const sessions = yield* AgentSessions;
+        const polling = yield* PollingStore;
+        const presence = yield* DashboardPresence;
+        yield* polling.update({ idleStatusSeconds: 10, watchingStatusSeconds: 120 });
+
+        const commands = yield* connectStudio;
+
+        yield* SubscriptionRef.set(presence.watchers, 1);
+        yield* sessions.reconfigure(studio);
+        yield* sessions.disconnect(studio);
+
+        const sent = yield* Stream.runCollect(commands);
+
+        assert.deepEqual(
+          sent.map((command) =>
+            command._tag === "Configure" ? command.schedule.dashboardVisible : command,
+          ),
+          [false, true],
+        );
       }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
     ),
   );

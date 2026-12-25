@@ -17,7 +17,7 @@ export type PollingPatch = typeof PollingPatch.Type;
 
 export const defaultPollingSettings: PollingSettings = {
   idleStatusSeconds: 300,
-  watchingStatusSeconds: 30,
+  watchingStatusSeconds: 10,
   discoverySeconds: 1800,
   githubSeconds: 900,
 };

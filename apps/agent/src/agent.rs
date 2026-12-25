@@ -68,6 +68,7 @@ fn read_capabilities() -> AgentCapabilities {
         updates_itself: update::UPDATES_ITSELF,
         refreshes_limits: true,
         reports_live_usage: true,
+        paces_git_status: true,
     }
 }
 
@@ -122,7 +123,6 @@ fn read_command(received: Value) -> Result<HubCommand, Unreadable> {
 struct Schedule {
     configuration: Option<Configuration>,
     last_discovery: Option<Instant>,
-    last_status: Option<Instant>,
     timers: Option<JoinHandle<()>>,
 }
 
@@ -148,7 +148,7 @@ struct Session {
 
 impl Session {
     /// Keeps a task the session started, so ending the session stops it.
-    fn track(&self, task: JoinHandle<()>) -> JoinHandle<()> {
+    fn track<T>(&self, task: JoinHandle<T>) -> JoinHandle<T> {
         let mut tasks = self.tasks.lock().unwrap();
 
         tasks.retain(|task| !task.is_finished());
@@ -156,7 +156,7 @@ impl Session {
         task
     }
 
-    /// Restarts both timers, keeping each on its cadence from its last completed pass.
+    /// Restarts both timers, keeping discovery on its cadence from its last pass.
     fn reschedule(self: &Arc<Self>, discover_now: bool) {
         let mut schedule = self.schedule.lock().unwrap();
         let Some(current) = schedule.configuration.clone() else {
@@ -171,10 +171,6 @@ impl Session {
             Duration::ZERO
         } else {
             remaining(current.schedule.discovery_seconds, schedule.last_discovery)
-        };
-        let until_status = match schedule.last_status {
-            None => Duration::from_secs(current.schedule.status_seconds),
-            since => remaining(current.schedule.status_seconds, since),
         };
 
         if let Some(timers) = schedule.timers.take() {
@@ -206,18 +202,19 @@ impl Session {
                 }
             };
             let status = async move {
-                tokio::time::sleep(until_status).await;
+                session.scanner.discovered().await;
 
                 loop {
                     let pass = session.clone();
                     let configuration = current.clone();
-                    let _ = session
+                    let pause = session
                         .track(tokio::spawn(
                             async move { pass.status(&configuration).await },
                         ))
-                        .await;
+                        .await
+                        .unwrap_or(Duration::from_secs(current.schedule.status_seconds));
 
-                    tokio::time::sleep(Duration::from_secs(current.schedule.status_seconds)).await;
+                    tokio::time::sleep(pause).await;
                 }
             };
 
@@ -238,24 +235,19 @@ impl Session {
         match result {
             Ok(()) => {
                 let mut schedule = self.schedule.lock().unwrap();
-                let now = Instant::now();
 
-                schedule.last_discovery = Some(now);
-                schedule.last_status = Some(now);
+                schedule.last_discovery = Some(Instant::now());
             }
             Err(error) => log::warning("Discovery failed", error),
         }
     }
 
-    async fn status(&self, current: &Configuration) {
-        match self
-            .scanner
-            .status(Duration::from_secs(current.schedule.github_seconds))
-            .await
-        {
-            Ok(()) => self.schedule.lock().unwrap().last_status = Some(Instant::now()),
-            Err(error) => log::warning("Status scan failed", error),
+    async fn status(&self, current: &Configuration) -> Duration {
+        if let Err(error) = self.scanner.status(&current.schedule).await {
+            log::warning("Status scan failed", error);
         }
+
+        self.scanner.until_next_pass(&current.schedule)
     }
 
     /// Follows one command from the hub.
@@ -525,7 +517,6 @@ async fn run_session(
         schedule: Arc::new(Mutex::new(Schedule {
             configuration: None,
             last_discovery: None,
-            last_status: None,
             timers: None,
         })),
         tasks: Mutex::new(Vec::new()),

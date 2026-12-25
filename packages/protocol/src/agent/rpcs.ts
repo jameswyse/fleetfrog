@@ -37,6 +37,7 @@ const AgentSchedule = Schema.Struct({
   discoverySeconds: Schema.Int,
   githubSeconds: Schema.Int,
   liveUsageSeconds: Schema.optionalKey(Schema.Int),
+  dashboardVisible: Schema.optionalKey(Schema.Boolean),
 });
 
 export const HubCommand = Schema.TaggedUnion({

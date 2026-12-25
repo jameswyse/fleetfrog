@@ -1,5 +1,6 @@
 //! Reading checkouts: where they are, what they are, and their Git status.
 
+pub mod fingerprint;
 pub mod parse;
 pub mod remote;
 
@@ -216,14 +217,13 @@ type LocalCommitCounts = HashMap<String, (String, HashMap<String, Count>)>;
 static LOCAL_COMMITS: LazyLock<Mutex<LocalCommitCounts>> = LazyLock::new(Default::default);
 
 async fn count_local_commits(
-    directory: &str,
-    common_directory: &str,
+    location: &CheckoutLocation,
     remotes: &str,
     sha: &str,
 ) -> Result<Count, CommandFailed> {
     {
         let mut cache = LOCAL_COMMITS.lock().unwrap();
-        let entry = cache.entry(common_directory.to_string()).or_default();
+        let entry = cache.entry(location.common_directory.clone()).or_default();
 
         if entry.0 != remotes {
             *entry = (remotes.to_string(), HashMap::new());
@@ -234,8 +234,8 @@ async fn count_local_commits(
         }
     }
 
-    let output = run_git(
-        directory,
+    let output = run_shared_git(
+        location,
         &["rev-list", "--count", sha, "--not", "--remotes", "--"],
     )
     .await?;
@@ -243,7 +243,7 @@ async fn count_local_commits(
     let mut cache = LOCAL_COMMITS.lock().unwrap();
 
     if let Some(entry) = cache
-        .get_mut(common_directory)
+        .get_mut(&location.common_directory)
         .filter(|entry| entry.0 == remotes)
     {
         entry.1.insert(sha.to_string(), count);
@@ -273,6 +273,19 @@ pub async fn count_commits_only_in(
     })
 }
 
+async fn run_shared_git(
+    location: &CheckoutLocation,
+    args: &[&str],
+) -> Result<String, CommandFailed> {
+    let shared = ["--git-dir", location.common_directory.as_str()];
+    let directory: &[&str] = match location.worktree {
+        Worktree::Main => &[],
+        Worktree::Linked { .. } => &shared,
+    };
+
+    run_git(&location.path, &[directory, args].concat()).await
+}
+
 /// Adds to each branch where its tip is: in the default branch, on a remote, or only here. A tip is
 /// on a remote exactly when no commit before it is only here.
 async fn read_branch_tips(
@@ -285,8 +298,8 @@ async fn read_branch_tips(
         Some(default_ref) => {
             let merged_flag = format!("--merged={default_ref}");
 
-            run_git(
-                &location.path,
+            run_shared_git(
+                location,
                 &[
                     "for-each-ref",
                     "refs/heads",
@@ -313,7 +326,7 @@ async fn read_branch_tips(
             let remotes = &remotes;
 
             async move {
-                count_local_commits(&location.path, &location.common_directory, remotes, &sha)
+                count_local_commits(location, remotes, &sha)
                     .await
                     .map(|count| (sha, count))
             }
@@ -356,6 +369,12 @@ pub fn git_file_target(worktree: &str) -> Option<std::path::PathBuf> {
     Some(std::path::Path::new(worktree).join(target))
 }
 
+pub fn linked_git_file(git_directory: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let link = std::fs::read_to_string(git_directory.join("gitdir"))?;
+
+    Ok(git_directory.join(link.trim_end()))
+}
+
 pub fn links_back(worktree: &str, common_directory: &str) -> bool {
     let Some(target) = git_file_target(worktree) else {
         return false;
@@ -378,9 +397,11 @@ pub async fn read_linked_worktrees(
     path: &str,
     common_directory: &str,
 ) -> Result<Vec<LinkedWorktree>, CommandFailed> {
-    let records = list_worktrees(path).await?;
+    Ok(check_links(list_worktrees(path).await?, common_directory))
+}
 
-    Ok(records
+fn check_links(records: Vec<WorktreeRecord>, common_directory: &str) -> Vec<LinkedWorktree> {
+    records
         .into_iter()
         .skip(1)
         .map(|record| {
@@ -398,7 +419,7 @@ pub async fn read_linked_worktrees(
                 state,
             }
         })
-        .collect())
+        .collect()
 }
 
 pub fn check_broken_worktrees(path: &str, trees: &[LinkedWorktree]) -> Result<(), CommandFailed> {
@@ -438,9 +459,23 @@ fn capped<T>(mut items: Vec<T>) -> Capped<T> {
 }
 
 pub struct RepositoryRefs {
+    worktrees: OnceCell<Vec<WorktreeRecord>>,
     tips: Vec<Commit>,
     branches: Vec<LocalBranch>,
     refs: ParsedRefs,
+}
+
+impl RepositoryRefs {
+    pub fn remote_commit(&self, branch: &str) -> Option<String> {
+        let name = format!("refs/remotes/origin/{branch}");
+
+        self.refs
+            .remote_refs
+            .iter()
+            .filter_map(|remote| remote.split_once(' '))
+            .find(|(remote, _)| *remote == name)
+            .map(|(_, sha)| sha.to_string())
+    }
 }
 
 async fn read_repository_refs(
@@ -451,13 +486,14 @@ async fn read_repository_refs(
 
     args.extend(REF_PATTERNS);
 
-    let mut refs = parse::parse_refs(&run_git(&location.path, &args).await?);
+    let mut refs = parse::parse_refs(&run_shared_git(location, &args).await?);
     let mut branches = std::mem::take(&mut refs.branches);
     let tips = branches.iter().map(|branch| branch.tip.clone()).collect();
 
     branches.truncate(LIST_LIMIT);
 
     Ok(RepositoryRefs {
+        worktrees: OnceCell::new(),
         tips,
         branches: read_branch_tips(location, branches, &refs).await?,
         refs,
@@ -492,7 +528,12 @@ pub async fn read_worktree_status(
     let common_directory = std::path::Path::new(&location.common_directory);
     let never_linked = common_directory.is_dir() && !common_directory.join("worktrees").exists();
     let worktrees = if location.worktree == Worktree::Main && !never_linked {
-        read_linked_worktrees(&location.path, &location.common_directory).await?
+        let records = shared
+            .worktrees
+            .get_or_try_init(|| list_worktrees(&location.path))
+            .await?;
+
+        check_links(records.clone(), &location.common_directory)
     } else {
         Vec::new()
     };
@@ -521,6 +562,7 @@ pub async fn read_worktree_status(
         tips,
         branches,
         refs,
+        ..
     } = shared;
 
     Ok(GitStatus {

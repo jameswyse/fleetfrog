@@ -113,6 +113,7 @@ const capabilities = {
   updatesItself: true,
   refreshesLimits: true,
   reportsLiveUsage: true,
+  pacesGitStatus: true,
 };
 
 const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
@@ -128,7 +129,7 @@ const stream = [
   tag("Configure", { ...configuration, archiveFolder: null }),
   tag("Configure", {
     ...configuration,
-    schedule: { ...configuration.schedule, liveUsageSeconds: 2 },
+    schedule: { ...configuration.schedule, liveUsageSeconds: 2, dashboardVisible: true },
     archiveFolder: null,
   }),
   tag("Configure", {

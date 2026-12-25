@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::git::CheckoutLocation;
+use crate::git::{CheckoutLocation, RepositoryRefs};
 use crate::paths;
-use crate::process::{run_git, run_tool};
+use crate::process::run_tool;
 use crate::protocol::{
     Count, GitStatus, GithubState, Head, MergedPullRequest, PullRequest, RepositoryIdentity,
 };
@@ -232,6 +232,7 @@ impl GithubReader {
         &self,
         location: &CheckoutLocation,
         local_branches: &[String],
+        refs: &RepositoryRefs,
         maximum_age: Duration,
     ) -> Option<GithubState> {
         let RepositoryIdentity::Remote { host, path } = &location.identity else {
@@ -290,14 +291,8 @@ impl GithubReader {
         let Reading::Read(remote) = reading else {
             return None;
         };
-        let tracking = format!("refs/remotes/origin/{}", remote.default_branch);
-        let tracking_sha = run_git(
-            &location.path,
-            &["rev-parse", "--verify", "--quiet", &tracking],
-        )
-        .await
-        .ok()
-        .map(|sha| sha.trim().to_string());
+        let tracking_sha = refs.remote_commit(&remote.default_branch);
+
         Some(remote.for_checkout(tracking_sha, local_branches))
     }
 }

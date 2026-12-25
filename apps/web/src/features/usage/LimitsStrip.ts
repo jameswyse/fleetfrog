@@ -56,7 +56,7 @@ function FactHeading<M>(
   { problem = false }: { readonly problem?: boolean } = {},
 ) {
   return h.div
-    .class("flex items-baseline justify-between gap-x-2")
+    .class("flex flex-wrap items-baseline justify-between gap-x-2")
     .children(
       h.span.class("min-w-0 font-medium wrap-anywhere").children(label),
       value !== null &&
@@ -283,96 +283,99 @@ export const LimitsStrip = Html.component({
           "Plan limits are up to date.",
       })(refresh);
 
-      return h.section.attr("aria-labelledby", "plan-limits").children(
-        h.div.class(`${titleHeading} sm:px-5`).children(
-          h.h2
-            .attr("id", "plan-limits")
-            .class("me-auto shrink-0 text-base font-semibold")
-            .children("Plan limits"),
-          h.p
-            .attr("role", "status")
-            .class(failed ? "min-w-0 truncate text-[0.8125rem] text-danger" : "sr-only")
-            .children(announcement),
-          marked &&
+      return h.section
+        .attr("aria-labelledby", "plan-limits")
+        .class("@container")
+        .children(
+          h.div.class(`${titleHeading} flex-wrap sm:px-5`).children(
+            h.h2
+              .attr("id", "plan-limits")
+              .class("me-auto shrink-0 text-base font-semibold")
+              .children("Plan limits"),
             h.p
-              .attr("aria-hidden", "true")
-              .class(
-                `shrink-0 items-center gap-1.5 text-[0.8125rem] text-ink-muted ${failed ? "hidden sm:flex" : "flex"}`,
-              )
-              .children(h.span.class("h-3 w-0.5 bg-ink"), "Time passed"),
-          Button(h, {
-            tone: "quiet",
-            size: "compact",
-            className: "-me-2.5 shrink-0",
-            disabled: refreshing,
-            focusableWhenDisabled: true,
-            onPress: Message.Refreshed(),
-          }).children(
-            h.span
-              .class("grid size-4 place-items-center")
-              .children(refreshing ? Spinner(h) : Icon(h, RefreshCw, "size-3.5")),
-            h.span.class("max-[24rem]:sr-only").children("Refresh"),
+              .attr("role", "status")
+              .class(failed ? "min-w-0 truncate text-[0.8125rem] text-danger" : "sr-only")
+              .children(announcement),
+            marked &&
+              h.p
+                .attr("aria-hidden", "true")
+                .class(
+                  `shrink-0 items-center gap-1.5 text-[0.8125rem] text-ink-muted ${failed ? "hidden sm:flex" : "flex"}`,
+                )
+                .children(h.span.class("h-3 w-0.5 bg-ink"), "Time passed"),
+            Button(h, {
+              tone: "quiet",
+              size: "compact",
+              className: "-me-2.5 shrink-0",
+              disabled: refreshing,
+              focusableWhenDisabled: true,
+              onPress: Message.Refreshed(),
+            }).children(
+              h.span
+                .class("grid size-4 place-items-center")
+                .children(refreshing ? Spinner(h) : Icon(h, RefreshCw, "size-3.5")),
+              h.span.class("max-[24rem]:sr-only").children("Refresh"),
+            ),
           ),
-        ),
-        h.ul.class(`${unclippedBody} divide-y divide-line px-4 sm:px-5`).children(
-          limits.map((account) => {
-            const { tool, plan, windows, readAt, homes, payAsYouGo } = account;
-            const [{ machine, home }] = homes;
+          h.ul.class(`${unclippedBody} divide-y divide-line px-4 sm:px-5`).children(
+            limits.map((account) => {
+              const { tool, plan, windows, readAt, homes, payAsYouGo } = account;
+              const [{ machine, home }] = homes;
 
-            const place = placeOf(account, limits);
+              const place = placeOf(account, limits);
 
-            const details = [plan, place].filter((detail) => detail !== null);
-            const checked = shownCheck(account);
-            const { credits, resets = [] } = creditsAndResetsAt(account, now.value);
+              const details = [plan, place].filter((detail) => detail !== null);
+              const checked = shownCheck(account);
+              const { credits, resets = [] } = creditsAndResetsAt(account, now.value);
 
-            return h.li
-              .key(JSON.stringify([tool, machine, home]))
-              .class(
-                "grid grid-cols-[minmax(0,1fr)_8rem] gap-x-6 gap-y-2 py-2.5 lg:grid-cols-[12rem_minmax(0,1fr)_8rem]",
-              )
-              .children(
-                h.div
-                  .class("flex min-w-0 items-start gap-2.5")
-                  .children(
-                    AgentIcon(h, tool, "mt-0.5"),
-                    h.div
-                      .class("min-w-0")
-                      .children(
-                        h.h3.class("font-semibold").children(agentName(tool)),
-                        h.p
-                          .class("text-[0.8125rem] wrap-anywhere text-ink-muted empty:hidden")
-                          .children(details.join(" · ")),
-                      ),
-                  ),
-                h.p
-                  .class(
-                    "min-h-15 text-end text-[0.8125rem] leading-5 text-ink-muted tabular-nums lg:col-start-3 lg:row-start-1",
-                  )
-                  .children(
-                    h.span.class("block").children("Checked "),
-                    formatRelative(readAt, now.value),
-                    checked &&
-                      h.span
-                        .attr("title", checked.full)
-                        .class(`block ${refreshing ? "" : "font-medium text-ink"}`)
-                        .children(checked.short),
-                  ),
-                h.ul
-                  .class(
-                    "col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 min-[24rem]:grid-cols-2 sm:gap-x-6 md:grid-cols-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 xl:grid-cols-4",
-                  )
-                  .children(
-                    windows.map((window, index) =>
-                      WindowFact(h, window, account, now.value).key(String(index)),
+              return h.li
+                .key(JSON.stringify([tool, machine, home]))
+                .class(
+                  "grid grid-cols-[minmax(0,1fr)_8rem] gap-x-6 gap-y-2 py-2.5 lg:grid-cols-[12rem_minmax(0,1fr)_8rem] @max-[16rem]:grid-cols-[minmax(0,1fr)]",
+                )
+                .children(
+                  h.div
+                    .class("flex min-w-0 items-start gap-2.5")
+                    .children(
+                      AgentIcon(h, tool, "mt-0.5"),
+                      h.div
+                        .class("min-w-0")
+                        .children(
+                          h.h3.class("font-semibold").children(agentName(tool)),
+                          h.p
+                            .class("text-[0.8125rem] wrap-anywhere text-ink-muted empty:hidden")
+                            .children(details.join(" · ")),
+                        ),
                     ),
-                    credits && CreditsFact(h, credits).key("credits"),
-                    payAsYouGo && SpendingFact(h, payAsYouGo).key("spending"),
-                    resets.length > 0 && ResetsFact(h, resets, now.value).key("resets"),
-                  ),
-              );
-          }),
-        ),
-      );
+                  h.p
+                    .class(
+                      "min-h-15 text-end text-[0.8125rem] leading-5 text-ink-muted tabular-nums lg:col-start-3 lg:row-start-1 @max-[16rem]:min-h-0 @max-[16rem]:text-start",
+                    )
+                    .children(
+                      h.span.class("block").children("Checked "),
+                      formatRelative(readAt, now.value),
+                      checked &&
+                        h.span
+                          .attr("title", checked.full)
+                          .class(`block ${refreshing ? "" : "font-medium text-ink"}`)
+                          .children(checked.short),
+                    ),
+                  h.ul
+                    .class(
+                      "col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 min-[24rem]:grid-cols-2 sm:gap-x-6 md:grid-cols-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 xl:grid-cols-4 @max-[16rem]:col-span-1 @max-[16rem]:grid-cols-[minmax(0,1fr)]",
+                    )
+                    .children(
+                      windows.map((window, index) =>
+                        WindowFact(h, window, account, now.value).key(String(index)),
+                      ),
+                      credits && CreditsFact(h, credits).key("credits"),
+                      payAsYouGo && SpendingFact(h, payAsYouGo).key("spending"),
+                      resets.length > 0 && ResetsFact(h, resets, now.value).key("resets"),
+                    ),
+                );
+            }),
+          ),
+        );
     },
   })
   .pipe(Component.provide(Now.layer));
