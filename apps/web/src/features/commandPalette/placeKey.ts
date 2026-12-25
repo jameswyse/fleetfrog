@@ -1,0 +1,11 @@
+import { AppRoute } from "#/app/routes.ts";
+
+export function placeKey(route: AppRoute) {
+  if (route._tag === "LibraryVersion") {
+    return AppRoute.LibraryItem.href({ params: { item: route.params.item } });
+  }
+
+  return route._tag === "Repositories" && route.search.repo !== undefined
+    ? AppRoute.Repositories.href({ search: { repo: route.search.repo } })
+    : AppRoute.printPath(route);
+}

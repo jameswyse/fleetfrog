@@ -17,9 +17,12 @@ import { Role } from "@fleetfrog/protocol/domain/user";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
-import { PaletteSearch } from "./PaletteSearch.ts";
-import { placeKey } from "./places.ts";
+import { placeKey } from "./placeKey.ts";
 import { loadVisits, saveVisit } from "./visits.ts";
+
+const PaletteSearch = Component.lazy("PaletteSearch", () =>
+  import("./PaletteSearch.ts").then((module) => module.PaletteSearch),
+);
 
 const Opening = Schema.Struct({ visits: Schema.Array(Schema.String), dark: Schema.Boolean });
 
@@ -42,16 +45,18 @@ const open = Command.make(
   "CommandPalette/open",
   { args: { viewer, scheme: Schema.NullOr(Schema.Literals(["light", "dark"])) } },
   ({ viewer: owner, scheme }) =>
-    Effect.sync(() =>
-      Message.Opened({
-        opening: {
-          visits: loadVisits(owner),
-          dark:
-            scheme === null
-              ? window.matchMedia("(prefers-color-scheme: dark)").matches
-              : scheme === "dark",
-        },
-      }),
+    Effect.promise(() => PaletteSearch.preload().catch(() => undefined)).pipe(
+      Effect.map(() =>
+        Message.Opened({
+          opening: {
+            visits: loadVisits(owner),
+            dark:
+              scheme === null
+                ? window.matchMedia("(prefers-color-scheme: dark)").matches
+                : scheme === "dark",
+          },
+        }),
+      ),
     ),
 );
 
@@ -184,6 +189,15 @@ export const CommandPalette = Html.component({
                 key: "search",
                 props: { owner, access, here: placeKey(route), ...opening },
                 onEmit: (event) => event,
+                fallback: ({ _tag }) =>
+                  _tag === "Failure"
+                    ? h.p
+                        .attr("role", "alert")
+                        .class("px-4 py-6 pe-12 text-sm text-ink-muted")
+                        .children(
+                          "Unable to load search. Check your connection and reload the page.",
+                        )
+                    : null,
               }),
             dialog
               .close(

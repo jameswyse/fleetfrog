@@ -5,7 +5,8 @@ import { AppRoute } from "#/app/routes.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { fleet, machine } from "../fleet/testFleet.ts";
-import { knownPlaces, placeKey, recentPlaces, type Known } from "./places.ts";
+import { placeKey } from "./placeKey.ts";
+import { knownPlaces, recentPlaces, type Known } from "./places.ts";
 import { rankPlaces } from "./rankPlaces.ts";
 
 const named = (id: string, customName: string) => ({

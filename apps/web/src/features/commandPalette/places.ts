@@ -26,6 +26,7 @@ import { kinds } from "../library/libraryTypes.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
 import { sessionTitle } from "../sessions/sessionsView.ts";
 import { visibleSettings } from "../settings/settingsPages.ts";
+import { placeKey } from "./placeKey.ts";
 
 import type { FoundNames } from "@fleetfrog/protocol/dashboard/foundNames";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -64,16 +65,6 @@ export interface Known {
 }
 
 const icon = (node: IconNode): Mark => ({ _tag: "Icon", icon: node });
-
-export function placeKey(route: AppRoute) {
-  if (route._tag === "LibraryVersion") {
-    return AppRoute.LibraryItem.href({ params: { item: route.params.item } });
-  }
-
-  return route._tag === "Repositories" && route.search.repo !== undefined
-    ? AppRoute.Repositories.href({ search: { repo: route.search.repo } })
-    : AppRoute.printPath(route);
-}
 
 const pageAt = (
   route: AppRoute,

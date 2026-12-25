@@ -13,7 +13,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { fleet, live, machine, testPreferences } from "../fleet/testFleet.ts";
 import { lidSession, pumpSession, testSessionHub } from "../sessions/testSessions.ts";
 import { PaletteSearch } from "./PaletteSearch.ts";
-import { placeKey } from "./places.ts";
+import { placeKey } from "./placeKey.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
