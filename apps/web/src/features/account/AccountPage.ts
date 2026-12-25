@@ -7,8 +7,10 @@ import { CurrentSession } from "#/rpc/SessionService.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 
 import { PreferenceSettings } from "../preferences/PreferenceSettings.ts";
+import { LinkedAccounts } from "./LinkedAccounts.ts";
 import { PasswordSection } from "./PasswordSection.ts";
 import { ProfileSection } from "./ProfileSection.ts";
+import { signInFailureMessage } from "./signInFailures.ts";
 
 export const AccountPage = Html.component({
   name: "AccountPage",
@@ -27,16 +29,38 @@ export const AccountPage = Html.component({
     }
 
     const signedIn = session.value._tag === "SignedIn" ? session.value : null;
+    const failure = signInFailureMessage(h.props.route.search.failure);
 
     return SidebarPage(h, {
       title: signedIn === null ? "Appearance" : "Profile",
       content: [
         h.div.class("space-y-8").children(
+          failure !== null &&
+            h.p
+              .attr("role", "alert")
+              .class(
+                "rounded-xl border border-danger/30 bg-danger-soft px-5 py-4 max-xs:px-3 text-sm text-danger",
+              )
+              .children("Linking didn't work. ", failure),
           signedIn && ProfileSection(h, { key: signedIn.user.id, props: { user: signedIn.user } }),
           signedIn &&
             signedIn.methods.passwords &&
             signedIn.user.hasPassword &&
             PasswordSection(h, { key: signedIn.user.id, props: { email: signedIn.user.email } }),
+          signedIn &&
+            (signedIn.methods.provider ?? signedIn.methods.tailscale) !== null &&
+            LinkedAccounts(h, {
+              key: signedIn.user.id,
+              props: {
+                user: signedIn.user,
+                passwords: signedIn.methods.passwords,
+                provider: signedIn.methods.provider?.name ?? null,
+                tailscale: signedIn.methods.tailscale && {
+                  login: signedIn.tailscaleLogin ?? null,
+                  isOwn: signedIn.ownsTailscaleLogin ?? false,
+                },
+              },
+            }),
           PreferenceSettings(h, {
             key: "preferences",
             props: {

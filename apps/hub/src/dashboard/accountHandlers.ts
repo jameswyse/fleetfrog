@@ -1,4 +1,4 @@
-import { Duration, Effect, Option } from "effect";
+import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -7,15 +7,15 @@ import {
   InvalidImage,
   ManagedByProvider,
   NotSignedIn,
-  TooManyAttempts,
   WrongPassword,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { confirmPassword } from "../auth/confirmPassword.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { LoginThrottle } from "../auth/loginThrottle.ts";
-import { checkPassword, hashPassword } from "../auth/passwords.ts";
+import { hashPassword } from "../auth/passwords.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
@@ -120,20 +120,10 @@ export const AccountHandlers = AccountRpcs.toLayer(
         Effect.gen(function* () {
           const { sessionHash } = yield* signedIn;
           const record = yield* ownRecord;
-          const attempt = { email: record.email, address: null };
-          const wait = yield* throttle.reserve(attempt);
 
-          if (Option.isSome(wait)) {
-            return yield* new TooManyAttempts({
-              retryAfterSeconds: Math.ceil(Duration.toSeconds(wait.value)),
-            });
-          }
-
-          if (!(yield* checkPassword({ password: currentPassword, hash: record.passwordHash }))) {
-            return yield* new WrongPassword();
-          }
-
-          yield* throttle.succeeded(attempt);
+          yield* confirmPassword(record, currentPassword).pipe(
+            Effect.provideService(LoginThrottle, throttle),
+          );
 
           const replacement = yield* hashPassword(newPassword);
 

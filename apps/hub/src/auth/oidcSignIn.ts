@@ -11,12 +11,13 @@ import { DashboardSessions } from "./dashboardSessions.ts";
 import { UserStore } from "./userStore.ts";
 
 import type { Viewer } from "@fleetfrog/protocol/dashboard/rpcs";
+import type { Role } from "@fleetfrog/protocol/domain/user";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
 const sameProvider = Schema.toEquivalence(OidcSettings);
 
-const OidcIntent = Schema.Literals(["SignIn", "Activate"]);
+const OidcIntent = Schema.Literals(["SignIn", "Activate", "Link", "LinkTailscale"]);
 type OidcIntent = typeof OidcIntent.Type;
 
 export class OidcFailure extends Schema.TaggedError<
@@ -30,10 +31,16 @@ export class OidcFailure extends Schema.TaggedError<
 
 const pendingLifetime = Duration.minutes(10);
 const maximumPending = 1000;
+const clockTolerance = Duration.minutes(1);
 
 export type OidcStart = { readonly redirect: string } & (
   | { readonly intent: "SignIn" }
-  | { readonly intent: "Activate"; readonly sessionHash: string }
+  | { readonly intent: "Activate" | "Link"; readonly sessionHash: string }
+  | {
+      readonly intent: "LinkTailscale";
+      readonly sessionHash: string;
+      readonly tailscaleLogin: string;
+    }
 );
 
 type Pending = OidcStart & {
@@ -65,7 +72,7 @@ function describe(cause: unknown) {
   return cause.cause instanceof Error ? `${cause.message}: ${cause.cause.message}` : cause.message;
 }
 
-function roleFromGroups(adminGroup: string | null, groups: ReadonlyArray<string>) {
+function roleFromGroups(adminGroup: string | null, groups: ReadonlyArray<string>): Role | null {
   if (adminGroup === null) {
     return null;
   }
@@ -190,6 +197,9 @@ export class OidcSignIn extends Context.Service<
                 code_challenge_method: "S256",
                 state,
                 nonce,
+                ...((request.intent === "Link" || request.intent === "LinkTailscale") && {
+                  max_age: "0",
+                }),
               }),
               state,
             };
@@ -215,7 +225,7 @@ export class OidcSignIn extends Context.Service<
               return yield* failure("Expired", "Sign-in expired or settings changed. Try again.");
             }
 
-            if (started.intent === "SignIn" && !(yield* auth.methods).provider) {
+            if (started.intent !== "Activate" && !(yield* auth.methods).provider) {
               return yield* failure("ProviderOff", "Signing in through a provider is off.");
             }
 
@@ -224,7 +234,10 @@ export class OidcSignIn extends Context.Service<
             const providerError = current.searchParams.get("error_description");
 
             if (providerError !== null) {
-              return yield* failure("ProviderRefused", `The provider said: ${providerError}`);
+              return yield* failure(
+                "ProviderRefused",
+                `The callback carried this error: ${providerError.slice(0, 200)}`,
+              );
             }
 
             const tokens = yield* Effect.tryPromise({
@@ -246,6 +259,24 @@ export class OidcSignIn extends Context.Service<
 
             if (fromToken === undefined) {
               return yield* failure("Incomplete", "The provider didn't send an ID token.");
+            }
+
+            if (started.intent === "LinkTailscale" && fromToken.auth_time === undefined) {
+              return yield* failure(
+                "UndatedProviderSignIn",
+                "The provider didn't say when the person signed in.",
+              );
+            }
+
+            if (
+              (started.intent === "Link" || started.intent === "LinkTailscale") &&
+              fromToken.auth_time !== undefined &&
+              fromToken.auth_time * 1000 < started.startedAt - Duration.toMillis(clockTolerance)
+            ) {
+              return yield* failure(
+                "ReusedProviderSignIn",
+                `The provider reused an earlier sign-in, from ${Math.round((started.startedAt - fromToken.auth_time * 1000) / 1000)} seconds before this one started by the hub's clock.`,
+              );
             }
 
             const fromUserInfo: Partial<oidc.UserInfoResponse> =
@@ -306,52 +337,110 @@ export class OidcSignIn extends Context.Service<
                   return yield* failure("Expired", "Sign-in settings changed. Try again.");
                 }
 
-                let admin = null;
+                let own = null;
 
-                if (started.intent === "Activate") {
+                if (started.intent !== "SignIn") {
                   const session = Option.getOrNull(yield* viewer);
 
                   if (
-                    session === null ||
-                    !isSignedInAdmin(session) ||
-                    session.sessionHash !== started.sessionHash
+                    session?._tag !== "SignedIn" ||
+                    session.sessionHash !== started.sessionHash ||
+                    (activating && !isSignedInAdmin(session))
                   ) {
                     return yield* failure("Expired", "Your session changed. Try again.");
                   }
 
-                  admin = session.userId;
+                  own = session.userId;
                 }
 
-                const { user, roleChanged } = yield* users
-                  .signInFromProvider({
-                    issuer: config.serverMetadata().issuer,
-                    subject: sub,
-                    email: address.value,
-                    name: name ?? preferred_username ?? null,
-                    picture: picture !== undefined && isHttpUrl(picture) ? picture : null,
-                    emailVerified:
-                      claims.value.email_verified === true &&
-                      (fromUserInfo.email_verified === true ||
-                        Option.contains(decodeEmail(fromToken["email"]), address.value)),
-                    groupRole,
-                    activating,
-                  })
-                  .pipe(
-                    Effect.catchTag("EmailTaken", () =>
-                      Effect.fail(
-                        failure(
-                          "EmailTaken",
-                          `Another FleetFrog user already has ${address.value} as their email. If it's yours, ask your provider's admin to mark it verified.`,
-                        ),
+                const identity = {
+                  issuer: config.serverMetadata().issuer,
+                  subject: sub,
+                  email: address.value,
+                  name: name ?? preferred_username ?? null,
+                  picture: picture !== undefined && isHttpUrl(picture) ? picture : null,
+                  groupRole,
+                };
+
+                if (own !== null && started.intent === "LinkTailscale") {
+                  const { oidc: linked } = yield* users
+                    .find(own)
+                    .pipe(
+                      Effect.catchTag("UserNotFound", () =>
+                        Effect.fail(failure("Expired", "The account was deleted.")),
                       ),
+                    );
+
+                  if (linked?.issuer !== identity.issuer || linked.subject !== identity.subject) {
+                    return yield* failure(
+                      "OtherProviderAccount",
+                      "That isn't the provider account the FleetFrog user is linked to.",
+                    );
+                  }
+
+                  yield* users.linkTailscale({ userId: own, login: started.tailscaleLogin }).pipe(
+                    Effect.catchTag("UserNotFound", () =>
+                      Effect.fail(failure("Expired", "The account was deleted.")),
+                    ),
+                    Effect.catchTag(
+                      ["TailscaleLoginTaken", "LinkedToAnotherTailscaleLogin"],
+                      ({ _tag }) =>
+                        Effect.fail(failure(_tag, "The Tailscale login can't be linked.")),
                     ),
                   );
 
-                if (admin !== null) {
-                  if (user.id !== admin) {
-                    return yield* failure("WrongAdminAccount", "Sign in with your admin account.");
-                  }
-                } else if (roleChanged) {
+                  return [{ token: null, redirect: started.redirect }, latest] as const;
+                }
+
+                const { user, roleChanged } =
+                  own !== null && started.intent === "Link"
+                    ? yield* users.linkProvider({ userId: own, identity }).pipe(
+                        Effect.catchTags({
+                          UserNotFound: () =>
+                            Effect.fail(failure("Expired", "The account was deleted.")),
+                          EmailTaken: () =>
+                            Effect.fail(
+                              failure(
+                                "EmailInUse",
+                                "Another FleetFrog user already has the provider account's email address.",
+                              ),
+                            ),
+                          ProviderAccountTaken: () =>
+                            Effect.fail(
+                              failure(
+                                "ProviderAccountTaken",
+                                "That provider account belongs to another FleetFrog user.",
+                              ),
+                            ),
+                        }),
+                      )
+                    : yield* users
+                        .signInFromProvider({
+                          ...identity,
+                          emailVerified:
+                            claims.value.email_verified === true &&
+                            (fromUserInfo.email_verified === true ||
+                              Option.contains(decodeEmail(fromToken["email"]), address.value)),
+                          activating,
+                        })
+                        .pipe(
+                          Effect.catchTag("EmailTaken", () =>
+                            Effect.fail(
+                              failure(
+                                "EmailTaken",
+                                "Another FleetFrog user already has that email address.",
+                              ),
+                            ),
+                          ),
+                        );
+
+                if (activating && user.id !== own) {
+                  return yield* failure("WrongAdminAccount", "Sign in with your admin account.");
+                }
+
+                const newSession = started.intent === "SignIn" || (!activating && roleChanged);
+
+                if (!activating && roleChanged) {
                   yield* sessions.endForUser(user.id);
                 }
 
@@ -362,7 +451,7 @@ export class OidcSignIn extends Context.Service<
                   );
                 }
 
-                const token = admin === null ? yield* sessions.start(user.id) : null;
+                const token = newSession ? yield* sessions.start(user.id) : null;
 
                 const since = latest.signedInSinceProviderChange ?? [];
 

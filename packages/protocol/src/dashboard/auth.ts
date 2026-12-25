@@ -26,6 +26,7 @@ export const Session = Schema.TaggedUnion({
   SignedIn: {
     methods: SignInMethods,
     tailscaleLogin: Schema.optionalKey(Schema.String),
+    ownsTailscaleLogin: Schema.optionalKey(Schema.Boolean),
     user: User,
     preferences: Preferences,
     repositoryLayout: SavedRepositoryLayout,
@@ -60,6 +61,17 @@ export const SignInFailure = Schema.Literals([
   "NotInAdminGroup",
   "WrongAdminAccount",
   "EmailTaken",
+  "EmailInUse",
+  "ProviderAccountTaken",
+  "ReusedProviderSignIn",
+  "UndatedProviderSignIn",
+  "WrongPassword",
+  "TooManyAttempts",
+  "OwnerUnconfirmed",
+  "TailscaleUnavailable",
+  "TailscaleLoginTaken",
+  "LinkedToAnotherTailscaleLogin",
+  "OtherProviderAccount",
 ]);
 export type SignInFailure = typeof SignInFailure.Type;
 
