@@ -1,13 +1,9 @@
 import { Effect, Equal, Stream, SubscriptionRef } from "effect";
 
-import {
-  Forbidden,
-  isSignedInAdmin,
-  TailscaleRejected,
-  TailscaleRpcs,
-} from "@fleetfrog/protocol/dashboard/rpcs";
+import { TailscaleRejected, TailscaleRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { AuditLog } from "../activity/auditLog.ts";
+import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
@@ -61,9 +57,7 @@ export const TailscaleHandlers = TailscaleRpcs.toLayer(
           return yield* store.save(
             (settings) => ({ clientSecret, ignored: settings?.ignored ?? [] }),
             Effect.fnUntraced(function* (previous) {
-              if (!isSignedInAdmin(yield* sessions.viewer(headers, "write"))) {
-                return yield* new Forbidden();
-              }
+              yield* confirmSignedInAdmin(sessions, headers);
 
               return yield* audit.record(
                 { _tag: "TailscaleConnected", ...(previous !== null && { replaced: true }) },
