@@ -5,7 +5,7 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, type SessionOrigin } from "#/app/routes.ts";
 import { isNextRefused, keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { backToList } from "#/ui/backToList.ts";
@@ -30,15 +30,14 @@ import {
 } from "@fleetfrog/protocol/domain/history";
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
-import { openedFrom } from "../projects/openedFrom.ts";
-import { sessionsTab } from "../projects/OpenProjectList.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationEvents, conversationTurn } from "./conversation.ts";
 import { movedPlace, numbered } from "./eventPlace.ts";
 import { providersOn } from "./otherProviders.ts";
-import { listPrompts, openingText } from "./outline/promptDays.ts";
+import { listPrompts, openingText, ownPrompts } from "./outline/promptDays.ts";
 import { PromptsSidebar } from "./outline/PromptsSidebar.ts";
+import { PromptSteps } from "./outline/PromptSteps.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import {
   listArgs,
@@ -50,6 +49,7 @@ import {
   typedArgs,
 } from "./sessionList.ts";
 import { describeCopies, SessionOptions } from "./SessionOptions.ts";
+import { backFrom, originOf } from "./sessionOrigin.ts";
 import {
   FindInSession,
   FoundText,
@@ -91,8 +91,6 @@ import type {
   SessionOutline,
   StartedBy,
 } from "@fleetfrog/protocol/domain/history";
-
-import type { OpenedFrom } from "../projects/openedFrom.ts";
 
 const SessionRoute = AppRoute.subset(["Session"]);
 type SessionRoute = typeof SessionRoute.Type;
@@ -170,7 +168,7 @@ function starterLine<M>(
   h: Html.H<M>,
   startedBy: StartedBy,
   place: SessionOutline["startingPrompt"],
-  search: OpenedFrom,
+  search: SessionOrigin,
 ) {
   const { kind, session } = startedBy;
 
@@ -207,7 +205,7 @@ function starterLine<M>(
 function latestCopyLine<M>(
   h: Html.H<M>,
   latest: NonNullable<SessionOutline["session"]["latest"]>,
-  search: OpenedFrom,
+  search: SessionOrigin,
 ) {
   return h.p
     .key("latest")
@@ -225,7 +223,7 @@ function earlierCopiesList<M>(
   h: Html.H<M>,
   copies: SessionOutline["earlierCopies"],
   view: "timeline" | undefined,
-  search: OpenedFrom,
+  search: SessionOrigin,
 ) {
   return h.details
     .key("earlier-copies")
@@ -363,17 +361,6 @@ function describeMatches<M>(h: Html.H<M>, count: number | null, current: number 
     : [h.span.class("sr-only").children("Match "), `${whole.format(current + 1)} of ${total}`];
 }
 
-const listRoute = ({
-  route,
-  overview,
-}: {
-  readonly route: SessionRoute;
-  readonly overview: Extract<AppRoute, { _tag: "Sessions" }>;
-}) =>
-  route.search.project === undefined
-    ? overview
-    : sessionsTab(route.search.project, overview.search);
-
 const refreshConversation = Command.make(
   "Sessions/refreshConversation",
   { args: { readOn: Schema.Boolean } },
@@ -386,7 +373,7 @@ const listing = ({
   queries,
 }: {
   readonly props: Omit<Parameters<typeof listArgs>[0], "route" | "project"> &
-    Parameters<typeof listRoute>[0];
+    Parameters<typeof backFrom>[0];
   readonly queries: Parameters<typeof listArgs>[1];
 }) =>
   listArgs(
@@ -648,7 +635,7 @@ export const SessionReader = Html.component({
       Outdated: ($) => $.run(refreshReader.make({}), refreshSessions.make({})),
       Deleted: ($) =>
         $.run(
-          Router.replace(AppRoute, listRoute($.props)).pipe(Command.asNoop),
+          Router.replace(AppRoute, backFrom($.props).route).pipe(Command.asNoop),
           refreshSessions.make({}),
         ),
     },
@@ -664,9 +651,9 @@ export const SessionReader = Html.component({
       const found = keepLoaded(h.queries.found);
       const id = route.params.session;
       const { at } = route.search;
-      const within = openedFrom(route.search.project);
-      const back = AppRoute.print(listRoute({ route, overview }));
-      const backLabel = route.search.project === undefined ? "All sessions" : "Back to project";
+      const within = originOf(route.search);
+      const { route: backTo, label: backLabel } = backFrom({ route, overview });
+      const back = AppRoute.print(backTo);
       const outline = AsyncResult.isSuccess(outlined) ? outlined.value : null;
       const failure = refused ? new Denied() : failureOf(outlined, conversation);
 
@@ -725,6 +712,7 @@ export const SessionReader = Html.component({
           ? undefined
           : listedPrompts.findLast(({ ordinal }) => ordinal <= place);
 
+      const own = ownPrompts(listedPrompts);
       const title = sessionTitle(session);
       const from = instant(session.startedAt);
       const until = instant(session.activeAt);
@@ -851,6 +839,20 @@ export const SessionReader = Html.component({
               step("Previous match", previous, ChevronUp),
               step("Next match", next, ChevronDown),
             ],
+            typedText === "" &&
+              own.length > 0 &&
+              h.div
+                .key("prompts")
+                .class("-me-1.5 md:hidden")
+                .children(
+                  PromptSteps(h, {
+                    props: { prompts: own, current: current?.ordinal ?? null },
+                    onEmit: {
+                      Opened: ({ at: chosen }) =>
+                        Message.Opened({ at: chosen, match: null, keepFocus: true }),
+                    },
+                  }),
+                ),
             h.p
               .key("status")
               .attr("role", "status")
@@ -1072,7 +1074,7 @@ export const SessionReader = Html.component({
                     session: id,
                     tool: session.tool,
                     machine: session.machine,
-                    project: route.search.project ?? null,
+                    within,
                   },
                 }),
               ),

@@ -7,9 +7,8 @@ import { numbered } from "./eventPlace.ts";
 
 import type { Html } from "effect/ui/html";
 
+import type { SessionOrigin } from "#/app/routes.ts";
 import type { SessionId, SessionSave } from "@fleetfrog/protocol/domain/history";
-
-import type { OpenedFrom } from "../projects/openedFrom.ts";
 
 const kindNames = {
   library: "Library",
@@ -66,7 +65,7 @@ function savedThing(save: SessionSave) {
 export function sessionSaves<M>(
   h: Html.H<M>,
   saves: ReadonlyArray<SessionSave>,
-  { session, within }: { readonly session: typeof SessionId.Type; readonly within: OpenedFrom },
+  { session, within }: { readonly session: typeof SessionId.Type; readonly within: SessionOrigin },
 ) {
   return saves.length === 0
     ? h.p.key("none").class("text-ink-muted").children("This session has no saves to show.")

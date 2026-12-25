@@ -39,3 +39,8 @@ export const previewFailure = <M>(
     );
 
 export const previewLoading = <M>(h: Html.H<M>) => paneLoadingMark(h, "size-full");
+
+export const previewEmpty = <M>(h: Html.H<M>) =>
+  h.p
+    .class("grid size-full place-content-center p-6 text-ink-muted")
+    .children("This file is empty.");
