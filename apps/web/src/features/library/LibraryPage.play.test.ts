@@ -1564,6 +1564,22 @@ test(
       });
 
       yield* reopened.expect(link("Old plan 6")).toExist();
+
+      const filterBy = (name: RegExp) =>
+        reopened
+          .click(HtmlLocator.role("checkbox", { name }))
+          .pipe(Effect.andThen(TestHost.settle));
+
+      yield* reopened.click(button("Filter"));
+      yield* filterBy(/^Orchard/u);
+      yield* filterBy(/^Workshop/u);
+      yield* reopened.click(group(/^Orchard/u));
+      yield* TestHost.settle;
+      yield* reopened.expect(link("Old plan 6")).toBeAbsent();
+      yield* filterBy(/^Orchard/u);
+      yield* filterBy(/^Workshop/u);
+      yield* reopened.expect(link("Old plan 6")).toExist();
+
       const older = () => reopened.root.all(group(/^Unknown project/u));
       yield* reopened.click(
         HtmlLocator.role("button", { name: /^Unknown project/u, expanded: true }),

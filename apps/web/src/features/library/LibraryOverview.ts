@@ -264,7 +264,7 @@ export const LibraryOverview = Html.component({
           ),
         ),
       ToggledGroup: ($, { opened, older }) =>
-        $.evolve({ older }).run(
+        $.evolve({ older: (current) => older || current }).run(
           Command.map(SavePreference.make({ patch: { openLibraryProjects: opened } }), (state) =>
             Message.FinishedSave({ state }),
           ),
