@@ -4,26 +4,36 @@ use serde_json::{Value, json};
 use super::super::content::{clean, instant, tokens};
 use super::super::zcode::{compaction, parts, tool_call, tools};
 use super::super::zcode_database::session_key;
-use super::{Emitted, Fact, Files, Outcome, SettingsInUse, Turn, shortened};
+use super::{Emitted, Fact, Files, Outcome, SettingsInUse, Turn, line_count, shortened};
 use crate::sha256_hex;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(in super::super) struct Reader {
     turn: Option<Turn>,
     settings: SettingsInUse,
+    recorded: bool,
 }
 
 fn files(tool: &Value) -> Option<Vec<Value>> {
     let display = &tool["display"];
-    if display["kind"] != "file_diff" {
-        return None;
-    }
     let mut files = Files::default();
-    files.add(
-        display["filePath"].as_str()?,
-        tokens(display, "additions")?,
-        tokens(display, "deletions")?,
-    );
+    if display["kind"] == "file_diff" {
+        files.add(
+            display["filePath"].as_str()?,
+            tokens(display, "additions")?,
+            tokens(display, "deletions")?,
+        );
+    } else if tool["tool"] == "Write"
+        && tool["output"]
+            .as_str()?
+            .starts_with("File created successfully at: ")
+    {
+        files.add(
+            tool["input"]["file_path"].as_str()?,
+            line_count(tool["input"]["content"].as_str()?),
+            0,
+        );
+    }
     files.into_option()
 }
 
@@ -38,8 +48,11 @@ impl Reader {
             );
             let trigger = parts(row)
                 .find(|p| p["type"] == "compaction")
-                .and_then(|p| p["auto"].as_bool())
-                .map(|auto| if auto { "automatic" } else { "requested" });
+                .and_then(|p| match p["trigger"].as_str()? {
+                    "auto" | "reactive" => Some("automatic"),
+                    "manual" => Some("requested"),
+                    _ => None,
+                });
             facts.push(
                 Fact::new("compaction", &key, at)
                     .with("event", emitted.user)
@@ -57,13 +70,31 @@ impl Reader {
                     .to_string()
                     .as_bytes(),
             );
-            self.turn = Some(Turn {
+            let turn = Turn {
                 id,
                 event: Some(event),
                 at,
-            });
+            };
+            let final_state = &row["turn"];
+            let outcome = match final_state["status"].as_str() {
+                Some("completed") => Some("finished"),
+                Some("cancelled") => Some("interrupted"),
+                Some("error") => Some("failed"),
+                _ => None,
+            };
+            if let Some(outcome) = outcome {
+                facts.push(
+                    turn.fact()
+                        .time("until", instant(&final_state["completed"]))
+                        .with("outcome", outcome)
+                        .with("error", final_state["error"].as_str().map(shortened))
+                        .into_value(),
+                );
+            }
+            self.recorded = outcome.is_some();
+            self.turn = Some(turn);
         }
-        if row["role"] != "assistant" || row["semantics"]["kind"] == "timeline_event" {
+        if row["role"] != "assistant" || row["kind"] == "timeline_event" {
             return;
         }
         self.settings.current.version = row["version"].as_str().map(shortened);
@@ -108,13 +139,16 @@ impl Reader {
                     .into_value(),
             );
         }
-        if let Some(completed) = instant(&row["time"]["completed"])
+        if !self.recorded
+            && let Some(completed) = instant(&row["time"]["completed"])
             && row["finish"] != "tool-calls"
             && tools(row).next().is_none()
             && let Some(turn) = self.turn.take()
         {
             let outcome = if row["error"].is_null() {
                 "finished"
+            } else if row["error"]["data"]["turnResult"] == "cancelled" {
+                "interrupted"
             } else {
                 "failed"
             };
@@ -122,7 +156,13 @@ impl Reader {
                 turn.fact()
                     .time("until", Some(completed))
                     .with("outcome", outcome)
-                    .with("error", row["error"]["message"].as_str().map(shortened))
+                    .with(
+                        "error",
+                        row["error"]["data"]["message"]
+                            .as_str()
+                            .filter(|_| outcome == "failed")
+                            .map(shortened),
+                    )
                     .into_value(),
             );
         }

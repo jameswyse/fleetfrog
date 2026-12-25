@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -8,30 +8,39 @@ use serde_json::{Value, json};
 
 use super::sources::{ACTIVE_FOR, SessionFile, SessionKey, Source, hashed_key};
 use super::sqlite::{self, Readings};
-use crate::paths;
 use crate::protocol::{HistoryOrigin, HistoryTool, Recording};
 use crate::time::Utc;
+use crate::{paths, sha256_hex};
 
 const SESSIONS: &str = "
     select id, parent_id, task_type, directory, case when title_source <> 'default' then title end,
            time_created, version, time_updated,
-           (select count(*) from message where session_id = s.id),
-           (select count(*) from model_usage where session_id = s.id)
-      from session s where time_deleted is null";
+           coalesce((select max(sequence) from message where session_id = s.id), 0),
+           case when time_updated >= ?1 then
+             (select count(*) from model_usage where session_id = s.id) +
+             (select count(completed_at) from turn_usage where session_id = s.id)
+           else 0 end
+      from session s where time_deleted is null
+       and exists(select 1 from message where session_id = s.id)";
 
 const MESSAGES: &str = "
     select id from message where session_id = ?1
      order by sequence is null, sequence, time_created, rowid";
 
 const MESSAGE: &str = "
-    select case when json_valid(data) then json_object(
+    select case when json_valid(data) then case
+      when data ->> 'visibility' = 'model-only' or
+        (data ->> '$.semantics.transcriptVisibility' = 'hidden'
+         and data ->> '$.semantics.kind' is not 'compact_summary')
+      then json_object('role','hidden')
+      else json_object(
         'role', data -> 'role', 'time', data -> 'time', 'synthetic', data -> 'synthetic',
-        'source', data -> 'source', 'visibility', data -> 'visibility',
-        'semantics', data -> 'semantics', 'summary', data -> 'summary',
+        'source', data -> 'source',
+        'kind', data -> '$.semantics.kind', 'summary', data ->> 'summary' is 1,
         'modelId', data -> 'modelId', 'providerId', data -> 'providerId',
-        'mode', data -> 'mode', 'reasoningLevel', data -> 'reasoningLevel',
+        'mode', data -> 'mode',
         'tokens', data -> 'tokens', 'finish', data -> 'finish', 'error', data -> 'error')
-        end from message where id = ?1 and session_id = ?2";
+        end end from message where id = ?1 and session_id = ?2";
 
 const PARTS: &str = "
     select case when json_valid(data) then case data ->> 'type'
@@ -39,10 +48,10 @@ const PARTS: &str = "
             'synthetic', data -> 'synthetic', 'ignored', data -> 'ignored',
             'blockIndex', data -> 'blockIndex', 'time', data -> 'time')
         when 'reasoning' then json_object('type', 'reasoning', 'blockIndex', data -> 'blockIndex')
-        when 'compaction' then json_object('type', 'compaction', 'auto', data -> 'auto')
+        when 'compaction' then json_object('type', 'compaction', 'trigger', data -> 'trigger')
         when 'tool' then case when data ->> '$.state.input.source' is not 'browser_turn_end'
             then json_object('type', 'tool', 'blockIndex', data -> 'blockIndex',
-                'tool', data -> 'tool', 'callID', data -> 'callID',
+                'tool', data -> 'tool',
                 'child', data -> '$.metadata.childSessionId', 'background', data -> '$.metadata.background',
                 'status', data -> '$.state.status', 'time', data -> '$.state.time',
                 'input', data -> '$.state.input', 'output', data -> '$.state.output',
@@ -51,13 +60,28 @@ const PARTS: &str = "
                 'display', data -> '$.state.metadata.display') end
         end end
       from part where message_id = ?1 and session_id = ?2
+       and (not ?3 or (json_valid(data) and data ->> 'type' = 'compaction'))
      order by sequence is null, sequence, time_created, id";
 
-const BACKGROUND: &str = "
-    select id, provider_id, model_id, started_at, input_tokens, output_tokens, reasoning_tokens,
-           cache_read_input_tokens, cache_creation_input_tokens
-      from model_usage where session_id = ?1 and assistant_message_id is null
-       and (input_tokens > 0 or output_tokens > 0)
+const EXTRA_USAGE: &str = "
+    select u.id, u.provider_id, u.model_id, u.started_at, u.input_tokens, u.output_tokens, u.reasoning_tokens,
+           u.cache_read_input_tokens, u.cache_creation_input_tokens
+      from model_usage u
+     where u.session_id = ?1 and (u.input_tokens > 0 or u.output_tokens > 0)
+       and not exists (
+         select 1 from message m
+          where m.id = u.assistant_message_id and m.session_id = u.session_id
+            and case when json_valid(m.data) then
+              m.data ->> '$.tokens.input' > 0 or m.data ->> '$.tokens.output' > 0 end)
+     order by u.started_at, u.id";
+
+const TURNS: &str = "
+    select user_message_id, status, completed_at, error_type from turn_usage
+     where session_id = ?1 and user_message_id is not null and completed_at is not null";
+
+const EFFORTS: &str = "
+    select assistant_message_id, variant from model_usage
+     where session_id = ?1 and assistant_message_id is not null and variant is not null
      order by started_at, id";
 
 #[derive(Debug)]
@@ -69,7 +93,7 @@ pub(super) struct Session {
     pub version: String,
     pub created: i64,
     updated: i64,
-    messages: u64,
+    sequence: u64,
     requests: u64,
 }
 
@@ -78,8 +102,9 @@ pub(super) fn session_key(id: &str) -> String {
 }
 
 fn sessions(db: &Connection, database: &Path) -> rusqlite::Result<Vec<Arc<Session>>> {
+    let active_since = Utc::now().millis() - ACTIVE_FOR.as_millis() as i64;
     db.prepare(SESSIONS)?
-        .query_map([], |row| {
+        .query_map([active_since], |row| {
             let parent = row.get::<_, Option<String>>(1)?.as_deref().map(session_key);
             let fork = row.get_ref(2)?.as_str()? == "fork";
             let folder = row.get::<_, String>(3)?;
@@ -96,7 +121,7 @@ fn sessions(db: &Connection, database: &Path) -> rusqlite::Result<Vec<Arc<Sessio
                 created: row.get(5)?,
                 version: row.get(6)?,
                 updated: row.get(7)?,
-                messages: row.get(8)?,
+                sequence: row.get(8)?,
                 requests: row.get(9)?,
             }))
         })?
@@ -112,7 +137,6 @@ fn sessions_in(database: &Path) -> Vec<SessionFile> {
         .or_else(|| SESSIONS.last(database))
         .iter()
         .flat_map(|sessions| sessions.iter())
-        .filter(|session| session.messages > 0)
         .map(|session| {
             let key = session_key(&session.id);
             SessionFile {
@@ -124,7 +148,7 @@ fn sessions_in(database: &Path) -> Vec<SessionFile> {
                         subagent: None,
                     },
                 },
-                size: session.messages,
+                size: session.sequence + 1,
                 modified: session.updated.saturating_mul(1_000_000),
                 changed: 0,
                 inode: session.requests,
@@ -157,41 +181,68 @@ pub(super) struct Messages<'a> {
     session: &'a Session,
     ids: VecDeque<String>,
     page: VecDeque<Value>,
+    efforts: HashMap<String, String>,
+    turns: HashMap<String, Value>,
     wait: bool,
 }
 
-fn background(db: &Connection, id: &str) -> rusqlite::Result<VecDeque<Value>> {
-    db.prepare(BACKGROUND)?
+fn extra_usage(db: &Connection, id: &str) -> rusqlite::Result<VecDeque<Value>> {
+    db.prepare(EXTRA_USAGE)?
         .query_map([id], |row| {
             let count = |i| row.get::<_, i64>(i);
-            Ok(json!({"role":"background", "id":row.get::<_,String>(0)?,
-            "providerId":row.get::<_,String>(1)?, "modelId":row.get::<_,String>(2)?,
-            "time":{"created":count(3)?}, "tokens":{"input":count(4)?, "output":count(5)?,
-            "reasoning":count(6)?, "cache":{"read":count(7)?, "write":count(8)?}}}))
+            Ok(json!({
+                "role": "background", "id": row.get::<_,String>(0)?,
+                "providerId": row.get::<_,String>(1)?, "modelId": row.get::<_,String>(2)?,
+                "time": {"created": count(3)?},
+                "tokens": {
+                    "input": count(4)?, "output": count(5)?, "reasoning": count(6)?,
+                    "cache": {"read": count(7)?, "write": count(8)?}
+                }
+            }))
         })?
         .collect()
 }
 
 impl<'a> Messages<'a> {
     pub(super) fn open(session: &'a Session, offset: u64, wait: bool) -> io::Result<Self> {
-        let db = sqlite::open(&session.database).map_err(sqlite::failure)?;
-        let mut background = background(&db, &session.id).map_err(sqlite::failure)?;
-        let mut ids = db
-            .prepare(MESSAGES)
-            .and_then(|mut statement| {
-                statement
-                    .query_map([&session.id], |row| row.get(0))?
-                    .collect::<rusqlite::Result<VecDeque<String>>>()
-            })
-            .map_err(sqlite::failure)?;
-        let skip = offset as usize;
-        ids.drain(..skip.saturating_sub(background.len()).min(ids.len()));
-        background.drain(..skip.min(background.len()));
+        Self::load(session, offset as usize, wait).map_err(sqlite::failure)
+    }
+
+    fn load(session: &'a Session, skip: usize, wait: bool) -> rusqlite::Result<Self> {
+        let db = sqlite::open(&session.database)?;
+        let snapshot = db.unchecked_transaction()?;
+        let id = &session.id;
+        let mut page = extra_usage(&snapshot, id)?;
+        let efforts = snapshot
+            .prepare(EFFORTS)?
+            .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let turns = snapshot
+            .prepare(TURNS)?
+            .query_map([id], |row| {
+                Ok((
+                    row.get(0)?,
+                    json!({
+                        "status":row.get::<_,String>(1)?, "completed":row.get::<_,i64>(2)?,
+                        "error":row.get::<_,Option<String>>(3)?
+                    }),
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut ids = snapshot
+            .prepare(MESSAGES)?
+            .query_map([id], |row| row.get(0))?
+            .collect::<rusqlite::Result<VecDeque<String>>>()?;
+        drop(snapshot);
+        ids.drain(..skip.saturating_sub(page.len()).min(ids.len()));
+        page.drain(..skip.min(page.len()));
         Ok(Self {
             db,
             session,
             ids,
-            page: background,
+            page,
+            efforts,
+            turns,
             wait,
         })
     }
@@ -214,9 +265,10 @@ impl<'a> Messages<'a> {
                 bytes += data.len();
                 Ok(sqlite::decode(data.as_bytes()))
             })?;
-            if row.is_object() {
+            if row.is_object() && row["role"] != "hidden" {
                 let mut content = Vec::new();
-                let mut rows = parts.query(params![id, self.session.id])?;
+                let mut rows =
+                    parts.query(params![id, self.session.id, super::zcode::compaction(&row)])?;
                 while let Some(part) = rows.next()? {
                     if let Some(data) = part.get_ref(0)?.as_str_or_null()? {
                         bytes += data.len();
@@ -227,6 +279,25 @@ impl<'a> Messages<'a> {
                     && content.iter().all(|part| part["blockIndex"].is_u64())
                 {
                     content.sort_by_key(|part| part["blockIndex"].as_u64());
+                }
+                for (index, tool) in content
+                    .iter_mut()
+                    .filter(|p| p["type"] == "tool")
+                    .enumerate()
+                {
+                    let identity = json!([
+                        row["time"]["created"],
+                        tool["time"]["start"],
+                        tool["tool"],
+                        index
+                    ]);
+                    tool["callID"] = json!(sha256_hex(identity.to_string().as_bytes()));
+                }
+                if let Some(turn) = self.turns.remove(&id) {
+                    row["turn"] = turn;
+                }
+                if let Some(effort) = self.efforts.remove(&id) {
+                    row["reasoningLevel"] = Value::String(effort);
                 }
                 row["parts"] = Value::Array(content);
                 row["id"] = json!(id);

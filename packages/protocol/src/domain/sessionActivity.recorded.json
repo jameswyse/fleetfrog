@@ -1407,7 +1407,7 @@
     {
       "at": "2026-06-03T10:00:03.000Z",
       "event": 5,
-      "key": "shell-call",
+      "key": "572e9b2350cb2e8a6c419a33628cce4a96ade17f0eb12b0a7e92f7b28442e02a",
       "kind": "tool",
       "outcome": "failed",
       "turn": "e65b18041f4c03ae5803f6babcb05751da6ecf0e7a4f18b5caff0930cedbc351",
@@ -1415,7 +1415,7 @@
     },
     {
       "at": "2026-06-03T10:00:03.000Z",
-      "call": "agent-call",
+      "call": "eb6bbb284a255a6a50a1c09707ac673268fd11340a13b8137616ba314a6dda1d",
       "event": 6,
       "key": "bf74d092-014c-8e4a-9949-0e021eb7d5c1",
       "kind": "subagent",
@@ -1459,7 +1459,7 @@
           "removed": 1
         }
       ],
-      "key": "edit-call",
+      "key": "eb8822125e77d97a09646d575056dc61f26103066d5408d200f81626ad8934f3",
       "kind": "tool",
       "outcome": "ok",
       "turn": "ca662776a15fc2c57be86a8acfa9054eb7862a52ec2a102712bb98323847f06a",

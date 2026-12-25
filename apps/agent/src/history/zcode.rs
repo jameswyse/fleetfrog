@@ -21,7 +21,7 @@ pub(super) fn tool_call(tool: &Value) -> Option<String> {
 }
 
 pub(super) fn compaction(row: &Value) -> bool {
-    row["semantics"]["kind"] == "compact_summary" || row["summary"] == true
+    row["kind"] == "compact_summary" || row["summary"] == 1
 }
 
 fn model(row: &Value) -> Option<String> {
@@ -85,13 +85,10 @@ fn prompt(row: &Value) -> Option<Value> {
         && (row["synthetic"] == true
             || !row["source"].is_null()
             || !matches!(
-                row["semantics"]["kind"].as_str(),
+                row["kind"].as_str(),
                 None | Some("user_prompt" | "slash_command")
             ));
-    if row["visibility"] == "model-only"
-        || row["semantics"]["transcriptVisibility"] == "hidden"
-        || parts(row).any(|part| part["type"] == "compaction")
-    {
+    if parts(row).any(|part| part["type"] == "compaction") {
         return None;
     }
     let body = parts(row)
@@ -160,21 +157,13 @@ impl Transcript {
 
         let mut report = usage(row);
         if compaction(row) {
-            let summary = row["summary"]["body"]
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| parts(row).filter_map(text).collect::<Vec<_>>().join("\n"));
-            send(
-                json!({"kind":"compaction","body":clean(&summary)}),
-                created,
-                None,
-            )?;
+            send(json!({"kind":"compaction","body":""}), created, None)?;
         } else if row["role"] == "user" {
             return match prompt(row) {
                 Some(event) => send(event, created, None),
                 None => Ok(()),
             };
-        } else if row["semantics"]["kind"] == "timeline_event" {
+        } else if row["role"] == "hidden" || row["kind"] == "timeline_event" {
             return Ok(());
         } else if row["role"] == "assistant" {
             let mut reply = String::new();

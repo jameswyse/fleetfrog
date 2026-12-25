@@ -4496,21 +4496,43 @@ async fn zcode_collects_the_conversation_and_its_children_from_a_live_database()
             .map(|e| e["response"].clone())
             .collect::<Vec<_>>()
     };
+    let calls = |events: &[Value]| {
+        events
+            .iter()
+            .filter(|e| e["kind"] == "call")
+            .map(|e| e["call"].clone())
+            .collect::<Vec<_>>()
+    };
+    let original = calls(&events);
+    assert_eq!(calls(&copy.events()), original[..2]);
+    assert_ne!(original[0], original[1]);
     let reports = responses(events);
     assert_eq!(reports[0]["uncached"], 500);
     assert_eq!(reports[0]["output"], 80);
     assert_eq!(responses(copy.events()), reports[..2]);
     let facts = &parent.activity.rows;
-    assert!(facts.iter().any(|row| row["kind"] == "subagent"
-        && row["key"] == child
-        && row["call"] == "agent-call"));
+    assert!(
+        facts.iter().any(|row| row["kind"] == "subagent"
+            && row["key"] == child
+            && row["call"] == original[1])
+    );
     assert!(
         facts
             .iter()
-            .any(|row| row["key"] == "shell-call" && row["outcome"] == "failed")
+            .any(|row| row["key"] == original[0] && row["outcome"] == "failed")
     );
-    assert!(facts.iter().any(|row| row["key"] == "edit-call"
+    assert!(facts.iter().any(|row| row["key"] == original[2]
         && row["files"] == json!([{"path":"trees","added":1,"removed":1}])));
+    assert!(
+        facts
+            .iter()
+            .any(|row| row["kind"] == "settings" && row["effort"] == "high")
+    );
+    assert!(
+        facts
+            .iter()
+            .any(|row| row["kind"] == "compaction" && row["trigger"] == "automatic")
+    );
     let sent = json!([parent.text, facts]).to_string();
     assert!(!sent.contains("Hidden"));
     assert!(!sent.contains("orchard1234"));
@@ -4554,4 +4576,74 @@ async fn zcode_waits_for_the_last_reply_and_picks_up_an_edit_in_place() {
         })
         .await;
     assert!(!world.stored(&id).text.contains("Incomplete"));
+}
+
+#[tokio::test]
+async fn zcode_keeps_hidden_context_private_and_accounts_for_recovery_and_cancellation() {
+    let mut world = World::new().await;
+    world.collect(&["zcode"]);
+    world.state().takes_activity = true;
+    world.state().event_version = Some(2);
+    let db = zcode_database(&world);
+    db.execute_batch(r#"
+        update message set data=json_set(data,'$.visibility','model-only',
+          '$.semantics.transcriptVisibility','hidden') where id='copy-step';
+        update part set data=json_set(data,'$.state.output','Inherited result') where id='copy-p6';
+        insert into message values
+          ('retry','orchard',1780480800300,1780480800600,'{"role":"assistant","time":{"created":1780480800300,"completed":1780480800600},"error":{"data":{"message":"Context exceeded"}},"tokens":{"input":0,"output":0}}',0);
+        insert into model_usage values
+          ('retry-request','orchard','retry','main_turn','zai-api','glm-5.3',1780480800300,37,9,0,0,0,null),
+          ('discarded','orchard','gone-reply','main_turn','zai-api','glm-5.3',1780480800400,26,4,0,0,0,null);
+        insert into turn_usage values
+          ('orchard','first','ask','completed',1780480808100,null),
+          ('orchard','last','custom','cancelled',1780480817100,null);
+        update message set data=json_set(data,'$.error',json('{"data":{"turnResult":"cancelled","message":"Stopped"}}')) where id='final';
+        insert into part values
+          ('create','edit','orchard',1780480812000,1780480813000,'{"type":"tool","tool":"Write","callID":"make","state":{"status":"completed","input":{"file_path":"new","content":"one\ntwo\n"},"output":"File created successfully at: new","time":{"start":1780480812000,"end":1780480813000}}}',1);
+    "#).unwrap();
+    let parent = key("zcode", ZCODE_SESSION, None);
+    let copy = key("zcode", "d802d0c3-c4ee-8350-830c-b0be18d695bc", None);
+    world.start();
+    world.until_collected(&[parent.clone(), copy.clone()]).await;
+    world
+        .until("activity reaches the hub", |state| {
+            state.stored[&parent]
+                .activity
+                .rows
+                .iter()
+                .any(|row| row["kind"] == "turn")
+        })
+        .await;
+    let copy = world.stored(&copy);
+    assert!(!copy.text.contains("Inherited result"));
+    assert!(!copy.text.contains("Checking."));
+    assert!(
+        !copy
+            .activity
+            .rows
+            .iter()
+            .any(|row| row["kind"] == "tool" || row["kind"] == "subagent")
+    );
+    let stored = world.stored(&parent);
+    assert!(!stored.text.contains("Hidden"));
+    let output = stored
+        .events()
+        .iter()
+        .filter_map(|e| e["response"]["output"].as_u64())
+        .sum::<u64>();
+    assert_eq!(output, 213);
+    let facts = &stored.activity.rows;
+    assert!(
+        facts
+            .iter()
+            .any(|row| row["files"] == json!([{"path":"new","added":2,"removed":0}]))
+    );
+    let turns = facts
+        .iter()
+        .filter(|row| row["kind"] == "turn")
+        .collect::<Vec<_>>();
+    assert_eq!(turns.len(), 3);
+    assert_eq!(turns[0]["outcome"], "finished");
+    assert_eq!(turns[0]["until"], "2026-06-03T10:00:08.100Z");
+    assert_eq!(turns[2]["outcome"], "interrupted");
 }

@@ -2374,7 +2374,7 @@
     {
       "at": "2026-06-03T10:00:03.000Z",
       "body": "{\"command\":\"cat trees\"}",
-      "call": "shell-call",
+      "call": "572e9b2350cb2e8a6c419a33628cce4a96ade17f0eb12b0a7e92f7b28442e02a",
       "kind": "call",
       "model": "zai/glm-5.3",
       "name": "Bash",
@@ -2383,7 +2383,7 @@
     {
       "at": "2026-06-03T10:00:03.000Z",
       "body": "{\"prompt\":\"Inspect the orchard.\"}",
-      "call": "agent-call",
+      "call": "eb6bbb284a255a6a50a1c09707ac673268fd11340a13b8137616ba314a6dda1d",
       "kind": "call",
       "model": "zai/glm-5.3",
       "name": "Agent",
@@ -2392,7 +2392,7 @@
     {
       "at": "2026-06-03T10:00:04.000Z",
       "body": "No such file",
-      "call": "shell-call",
+      "call": "572e9b2350cb2e8a6c419a33628cce4a96ade17f0eb12b0a7e92f7b28442e02a",
       "kind": "result",
       "model": null,
       "turn": null
@@ -2400,7 +2400,7 @@
     {
       "at": "2026-06-03T10:00:05.000Z",
       "body": "Two.",
-      "call": "agent-call",
+      "call": "eb6bbb284a255a6a50a1c09707ac673268fd11340a13b8137616ba314a6dda1d",
       "kind": "result",
       "model": null,
       "turn": null
@@ -2431,7 +2431,7 @@
     },
     {
       "at": "2026-06-03T10:00:09.000Z",
-      "body": "Two trees counted.",
+      "body": "",
       "kind": "compaction",
       "model": null,
       "turn": null
@@ -2463,7 +2463,7 @@
     {
       "at": "2026-06-03T10:00:12.000Z",
       "body": "{\"file_path\":\"trees\",\"new_string\":\"two\",\"old_string\":\"one\"}",
-      "call": "edit-call",
+      "call": "eb8822125e77d97a09646d575056dc61f26103066d5408d200f81626ad8934f3",
       "kind": "call",
       "model": "zai/glm-5.3",
       "name": "Edit",
@@ -2472,7 +2472,7 @@
     {
       "at": "2026-06-03T10:00:13.000Z",
       "body": "Saved",
-      "call": "edit-call",
+      "call": "eb8822125e77d97a09646d575056dc61f26103066d5408d200f81626ad8934f3",
       "kind": "result",
       "model": null,
       "turn": null
