@@ -80,6 +80,7 @@ import { libraryFolders } from "./0080_libraryFolders.ts";
 import { kimiCodeSessions } from "./0081_kimiCodeSessions.ts";
 import { antigravitySessions } from "./0082_antigravitySessions.ts";
 import { failureReasons } from "./0083_failureReasons.ts";
+import { sessionMoves } from "./0084_sessionMoves.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -164,4 +165,5 @@ export const migrations = {
   "0081_kimiCodeSessions": kimiCodeSessions,
   "0082_antigravitySessions": antigravitySessions,
   "0083_failureReasons": failureReasons,
+  "0084_sessionMoves": sessionMoves,
 };
