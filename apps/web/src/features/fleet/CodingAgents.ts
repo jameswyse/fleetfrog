@@ -25,7 +25,8 @@ export const CodingAgents = Html.component({
   queries: {
     versions: {
       query: ReadSessionVersions,
-      args: ({ props: { owner } }) => (owner === null ? undefined : { owner }),
+      args: ({ props: { owner, machine } }) =>
+        owner === null ? undefined : { owner, machine: machine.id },
     },
   },
 })

@@ -217,7 +217,7 @@ export const ProjectRpcs = RpcGroup.make(
     error: ProjectsUnavailable,
   }),
   Rpc.make("ReadMachines", {
-    payload: {},
+    payload: { machine: Schema.optionalKey(VisibleMachine.fields.machineId) },
     success: Schema.Array(VisibleMachine),
     error: ProjectsUnavailable,
   }),
@@ -370,7 +370,10 @@ export const HistoryRpcs = RpcGroup.make(
   }),
   Rpc.make("Activity", { payload: ActivityRead, success: ActivityReport }),
   Rpc.make("FailedCalls", { payload: FailedCallsRead, success: FailedCalls }),
-  Rpc.make("SessionVersions", { payload: {}, success: Schema.Array(SessionVersion) }),
+  Rpc.make("SessionVersions", {
+    payload: { machine: Schema.optionalKey(SessionVersion.fields.machine) },
+    success: Schema.Array(SessionVersion),
+  }),
   Rpc.make("Session", { payload: HistoryRead.Session, success: SessionPage }),
   Rpc.make("Move", {
     payload: HistoryChange.Move,

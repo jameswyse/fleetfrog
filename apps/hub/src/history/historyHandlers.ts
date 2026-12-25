@@ -150,7 +150,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
             read((reader) => readFailedCalls(reader, { ...input, timeZone })),
           ),
         ),
-      SessionVersions: () => read(readSessionVersions),
+      SessionVersions: ({ machine }) => read((reader) => readSessionVersions(reader, machine)),
       Search: (input) => read((reader) => searchHistory(reader, input)),
       SessionMatches: (input) => read((reader) => findMatches(reader, input)),
       Session: (input) => read((reader) => readSession(reader, input)),

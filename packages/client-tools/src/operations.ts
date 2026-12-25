@@ -199,7 +199,7 @@ export const operations = [
     "Compare the machines' purpose, operating system, processor, memory, disks and CPU use. Set machine for everything about one, adding its model, links, features, agent version, network speed, CPU temperature and coding agent versions. An offline machine keeps its last reading, so check usage.sampledAt before relying on it. A machine with repositories turned off lists none until they're turned on again. One with sessions turned off sends no new ones, and those already collected stay readable. usage.disks lists every ZFS pool and local disk on Linux, and the startup disk on a Mac. An older agentVersion can leave some out. holdsHome marks the one that holds the home folder of the user running the agent. usage.networkSpeed and usage.cpuCelsius are missing when the machine can't report them. sessionVersions gives the version of each coding agent last seen in a session you can read, with when, so it may have been updated since. It's missing without session access. t3CodeVersion is the T3 Code installed there. Other installed apps aren't reported.",
     Schema.Struct({ machine: machineFilter }),
     (client, { machine: chosen }) =>
-      client("ReadMachines", {}).pipe(
+      client("ReadMachines", chosen === undefined ? {} : { machine: chosen }).pipe(
         requestResult,
         Effect.map((machines) => ({
           machines:

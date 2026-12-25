@@ -17,7 +17,8 @@ import type { SessionVersion } from "@fleetfrog/protocol/domain/sessionVersion";
 const elsewhere = { _tag: "Remote", host: "example.test", path: "elsewhere" } as const;
 const hour = (at: number) => `2026-06-10T${String(at).padStart(2, "0")}:00:00.000Z`;
 
-const opening = line({ ...common, at: hour(0), kind: "user", body: "Fill the pond." });
+const said = (at: number) =>
+  line({ ...common, at: hour(at), kind: "user", body: "Fill the pond." });
 
 const versionedHub = Effect.gen(function* () {
   const hub = yield* setup;
@@ -47,12 +48,14 @@ const versionedHub = Effect.gen(function* () {
     tool = "claude-code",
     repository = origin.repository,
     forkedFrom = null,
+    active: [start, end] = [0, 0],
     versions,
   }: {
     readonly machine?: MachineId;
     readonly tool?: HistoryTool;
     readonly repository?: (typeof HistoryOrigin.Encoded)["repository"];
     readonly forkedFrom?: string | null;
+    readonly active?: readonly [start: number, end: number];
     readonly versions: ReadonlyArray<readonly [at: number, version?: string]>;
   }) {
     const recording = { ...key, tool, session: randomUUID() };
@@ -60,8 +63,8 @@ const versionedHub = Effect.gen(function* () {
     const saved = yield* history.append(machine, {
       ...recording,
       position,
-      target: 2,
-      pieces: [header, opening],
+      target: 3,
+      pieces: [header, said(start), said(end)],
       origin: { ...origin, repository, forkedFrom },
     });
 
@@ -153,6 +156,34 @@ test(
 );
 
 test(
+  "an older session that carried on after an upgrade shows the new version",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { admin, laptop, machineId, report } = yield* versionedHub;
+
+      yield* report({
+        active: [1, 9],
+        versions: [
+          [1, "2.3.8"],
+          [8, "2.4.0"],
+        ],
+      });
+      yield* report({ active: [2, 3], versions: [[2, "2.3.8"]] });
+      yield* report({ active: [5, 6], versions: [[5, "2.3.9"]] });
+      yield* report({ active: [7, 7], versions: [[7]] });
+      yield* report({ machine: laptop, active: [4, 4], versions: [[4, "2.2.0"]] });
+
+      const onMachine = `${machineId} claude-code 2.4.0 ${hour(8)}`;
+      const onLaptop = `${laptop} claude-code 2.2.0 ${hour(4)}`;
+      const everywhere = yield* admin("SessionVersions", {});
+      const onOne = yield* admin("SessionVersions", { machine: laptop });
+      assert.deepEqual(new Set(everywhere.map(listed)), new Set([onMachine, onLaptop]));
+      assert.deepEqual(onOne.map(listed), [onLaptop]);
+    }),
+  ),
+);
+
+test(
   "a client learns versions only from sessions it can read, and another admin learns none",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -175,7 +206,7 @@ test(
 
       const { client, id } = yield* grant(owner, "read", [project]);
 
-      const onMachine = client("ReadMachines", {}).pipe(
+      const onMachine = client("ReadMachines", { machine: machineId }).pipe(
         Effect.map((machines) => machines.map(({ sessionVersions }) => sessionVersions)),
       );
 
@@ -194,6 +225,7 @@ test(
       );
 
       assert.deepEqual(yield* onMachine, [[fromProject]]);
+      assert.equal((yield* client("ReadMachines", {}))[0]?.sessionVersions, undefined);
 
       assert.deepEqual(
         new Set((yield* admin("SessionVersions", {})).map(listed)),

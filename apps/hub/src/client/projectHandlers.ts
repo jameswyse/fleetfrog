@@ -94,11 +94,12 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       return { fleet, selection, snapshot: projectSnapshot(saved, fleet, selection) };
     }).pipe(rpcStorage);
 
-    const sessionVersions = Effect.gen(function* () {
-      const { owner, history } = yield* CurrentCaller;
+    const sessionVersions = Effect.fnUntraced(
+      function* (machine: string) {
+        const { owner, history } = yield* CurrentCaller;
 
-      return yield* readSessionVersions({ owner, projects: yield* history });
-    }).pipe(
+        return yield* readSessionVersions({ owner, projects: yield* history }, machine);
+      },
       sql.withTransaction,
       Effect.catchTag("Denied", () => Effect.succeed(null)),
       rpcStorage,
@@ -144,12 +145,17 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             visibleRepositories(fleet, snapshot, selection),
           ),
         ),
-      ReadMachines: () =>
-        Effect.gen(function* () {
-          const { fleet, snapshot } = yield* read;
+      ReadMachines: Effect.fnUntraced(function* ({ machine }) {
+        const { fleet, snapshot } = yield* read;
 
-          return visibleMachines(fleet, snapshot, yield* sessionVersions);
-        }),
+        if (machine === undefined) {
+          return visibleMachines(fleet, snapshot, null);
+        }
+
+        const machines = visibleMachines(fleet, snapshot, yield* sessionVersions(machine));
+
+        return machines.filter(({ machineId }) => machineId === machine);
+      }),
       WatchProjects: () =>
         Stream.unwrap(
           Effect.gen(function* () {
