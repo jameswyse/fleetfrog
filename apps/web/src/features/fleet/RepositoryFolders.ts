@@ -148,7 +148,7 @@ function row(
       h.span
         .class("min-w-0 grow basis-36 max-sm:basis-[calc(100%-1.75rem)]")
         .children(
-          h.span.class("block wrap-anywhere font-mono text-[13px]").children(path),
+          h.span.class("block wrap-anywhere font-mono text-[0.8125rem]").children(path),
           creation?._tag === "Failed" &&
             h.span
               .attr("role", "alert")
@@ -157,7 +157,8 @@ function row(
         ),
       h.span
         .class(
-          "whitespace-nowrap " + (note.problem && !creating ? "text-changes" : "text-ink-muted"),
+          "whitespace-nowrap max-xs:whitespace-normal " +
+            (note.problem && !creating ? "text-changes" : "text-ink-muted"),
         )
         .children(creating ? (creation._tag === "Creating" ? "Creating…" : "Created") : note.text),
       status === "Missing" &&

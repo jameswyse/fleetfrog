@@ -42,7 +42,9 @@ export function repositoryHeading<M>(h: Html.H<M>, title: string) {
   return h.h3
     .onMount(focusOnOpen({}))
     .attr("tabindex", "-1")
-    .class("text-lg leading-tight font-semibold wrap-anywhere focus-visible:outline-none")
+    .class(
+      "text-lg leading-tight font-semibold max-xs:min-w-0 wrap-anywhere max-xs:wrap-break-word focus-visible:outline-none",
+    )
     .children(title);
 }
 
@@ -84,7 +86,7 @@ function machineChoice<M>(
         machine,
         runs,
         align: "Start",
-        absent: h.span.class("text-[13px] text-ink-muted").children("No copy"),
+        absent: h.span.class("text-[0.8125rem] text-ink-muted").children("No copy"),
       }),
     );
 }

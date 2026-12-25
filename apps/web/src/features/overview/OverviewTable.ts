@@ -24,7 +24,7 @@ export interface OverviewColumn<Column extends string> {
 }
 
 const grid =
-  "grid grid-cols-6 gap-x-3 ps-4 pe-8 @md:gap-x-4 @md:pe-10 @min-[68rem]:gap-x-7 @min-[68rem]:ps-6 @min-[68rem]:pe-12 ";
+  "grid grid-cols-6 gap-x-3 ps-4 pe-8 max-xs:ps-3 max-xs:pe-4 @md:gap-x-4 @md:pe-10 @min-[68rem]:gap-x-7 @min-[68rem]:ps-6 @min-[68rem]:pe-12 ";
 
 export const overviewGrids = {
   even:
@@ -33,11 +33,12 @@ export const overviewGrids = {
   wideName: grid + "@machines:flex",
 };
 
-export const overviewCell = "min-w-0 @machines:col-span-1 ";
+export const overviewCell = "min-w-0 max-xs:col-span-full max-xs:text-start @machines:col-span-1 ";
 
 export function detailNote(compact: boolean) {
   return (
-    "text-[0.8125rem] leading-snug text-ink-muted " + (compact ? "hidden " : "block truncate ")
+    "text-[0.8125rem] leading-snug text-ink-muted " +
+    (compact ? "hidden " : "block truncate max-xs:line-clamp-4 ")
   );
 }
 
@@ -48,7 +49,7 @@ export function emptyOverviewCell<M>(h: Html.H<M>, column: string) {
 const densities = {
   regular: "gap-y-3 py-3 @machines:min-h-17 @machines:py-2",
   compact: "gap-y-1 py-1.5 @machines:min-h-11 @machines:py-1",
-  nested: "h-(--nested-row) content-center",
+  nested: "h-(--nested-row) content-center max-xs:h-auto max-xs:min-h-(--nested-row) max-xs:py-1.5",
 } as const;
 
 interface OverviewLinkOptions<M, R> {
@@ -97,7 +98,7 @@ export function OverviewLink<M, R = never>(
       Icon(
         h,
         ChevronRight,
-        "absolute end-2.5 top-1/2 @md:end-3.5 -translate-y-1/2 text-ink-muted group-hover:text-accent-text @min-[68rem]:end-5 rtl:-scale-x-100",
+        "absolute end-2.5 top-1/2 max-xs:end-1 @md:end-3.5 -translate-y-1/2 text-ink-muted group-hover:text-accent-text @min-[68rem]:end-5 rtl:-scale-x-100",
       ),
     );
 }
@@ -201,19 +202,23 @@ function groupHeading<M>(
 ) {
   const { id, group, title, count } = options;
 
-  return h.div.class(overviewCell + "col-span-6 flex min-h-9 items-center gap-2.5").children(
-    group !== null && groupIcon(h, group, "size-4.5"),
-    h.h2
-      .attr("id", id)
-      .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
-      .children(
-        h.span
-          .class("shared-element truncate")
-          .onMount(sharedElement({ name: id }))
-          .children(title),
-        h.span.class("text-sm font-normal text-ink-muted tabular-nums").children(String(count)),
-      ),
-  );
+  return h.div
+    .class(
+      overviewCell + "col-span-6 flex min-h-9 items-center gap-2.5 max-xs:flex-wrap max-xs:gap-y-0",
+    )
+    .children(
+      group !== null && groupIcon(h, group, "size-4.5"),
+      h.h2
+        .attr("id", id)
+        .class("flex min-w-0 items-baseline gap-2 text-base font-semibold max-xs:flex-wrap")
+        .children(
+          h.span
+            .class("shared-element truncate")
+            .onMount(sharedElement({ name: id }))
+            .children(title),
+          h.span.class("text-sm font-normal text-ink-muted tabular-nums").children(String(count)),
+        ),
+    );
 }
 
 export function overviewGroup<M, R = never>(

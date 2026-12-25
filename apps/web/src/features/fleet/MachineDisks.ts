@@ -65,11 +65,11 @@ function diskRow(
   return h.li
     .key(disk.name)
     .class(
-      "grid grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-x-4 gap-y-1.5 px-4 py-3 @min-[40rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_9rem_3.5rem]",
+      "grid grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-x-4 gap-y-1.5 px-4 py-3 max-xs:grid-cols-[minmax(0,1fr)_auto_auto] max-xs:gap-x-2 @min-[40rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_9rem_3.5rem]",
     )
     .children(
       h.div
-        .class("flex min-w-0 items-center gap-3 @min-[40rem]:row-span-2")
+        .class("flex min-w-0 items-center gap-3 max-xs:col-span-3 @min-[40rem]:row-span-2")
         .children(
           Icon(h, HardDrive, "size-5 text-ink-muted"),
           h.div
@@ -87,7 +87,9 @@ function diskRow(
         .class("@max-[40rem]:order-1 @max-[40rem]:col-span-3")
         .children(Gauge(h, { share, addedShare, problem })),
       h.span
-        .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
+        .class(
+          "text-end text-[0.8125rem] text-ink-muted tabular-nums max-xs:col-span-2 max-xs:text-start",
+        )
         .children(describeDiskAmount(disk)),
       h.span
         .class(

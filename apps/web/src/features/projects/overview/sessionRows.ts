@@ -36,7 +36,7 @@ export function sessionRows<M>(
 
           return h.li
             .key(conversation)
-            .class(rowClass + "flex items-center gap-2 px-4 py-2.5")
+            .class(rowClass + "flex items-center gap-2 px-4 py-2.5 max-xs:block")
             .children(
               providerMarks(h, item, { id: `providers-${session}` }),
               h.div.class("min-w-0 flex-1").children(
@@ -52,7 +52,9 @@ export function sessionRows<M>(
                   .children(
                     h.span
                       .attr("dir", "auto")
-                      .class("line-clamp-2 font-semibold @min-[34rem]:line-clamp-1")
+                      .class(
+                        "line-clamp-2 font-semibold max-xs:line-clamp-4 max-xs:wrap-break-word @min-[34rem]:line-clamp-1",
+                      )
                       .children(sessionTitle(item)),
                   ),
                 rowDetails(h, {

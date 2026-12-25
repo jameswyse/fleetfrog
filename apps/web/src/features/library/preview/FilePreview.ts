@@ -138,11 +138,13 @@ export const FilePreview = Html.component({
       .children(
         h.div
           .key("bar")
-          .class("flex h-11 shrink-0 items-center gap-3 border-b border-line ps-4 pe-1.5")
+          .class(
+            "flex min-h-11 shrink-0 items-center gap-3 border-b border-line ps-4 pe-1.5 max-xs:flex-wrap max-xs:gap-x-2 max-xs:gap-y-0",
+          )
           .children(
             h.p
               .attrs({ dir: "ltr", title: file.path })
-              .class("min-w-0 flex-1 truncate text-[0.8125rem] text-ink-muted")
+              .class("min-w-0 flex-1 truncate text-[0.8125rem] text-ink-muted max-xs:basis-full")
               .children(file.path),
             images.length > 1 &&
               position !== -1 &&

@@ -121,7 +121,7 @@ export function RepositoryRow<R>(
       h.th
         .attr("scope", "row")
         .class(
-          `sticky start-0 z-[1] h-px border-e border-b border-line p-0 text-start align-middle font-medium ${rowSelected ? "bg-accent-soft" : "bg-surface"}`,
+          `sticky start-0 z-[1] h-px max-xs:start-auto border-e border-b border-line p-0 text-start align-middle font-medium ${rowSelected ? "bg-accent-soft" : "bg-surface"}`,
         )
         .children(
           h.div

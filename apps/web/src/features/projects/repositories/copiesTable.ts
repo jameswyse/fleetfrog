@@ -75,7 +75,7 @@ function copyCell<M>(
     .ref(copyLink.at(selectionKey({ repository: repository.key, machine: machine.id })))
     .attr("href", href(key, machine))
     .class(
-      "flex min-h-14 items-center gap-3 px-4 py-2 hover:bg-surface-raised focus-visible:-outline-offset-2",
+      "flex min-h-14 items-center gap-3 px-4 py-2 max-xs:flex-wrap max-xs:gap-y-0 max-xs:px-3 hover:bg-surface-raised focus-visible:-outline-offset-2",
     )
     .children(
       h.span
@@ -85,7 +85,7 @@ function copyCell<M>(
           h.span.class("@max-machines:hidden").children(`${machineLabel(machine)}: `),
         ),
       h.span
-        .class("w-34 shrink-0 text-ink-muted @machines:hidden")
+        .class("w-34 shrink-0 text-ink-muted max-xs:w-full @machines:hidden")
         .children(machineName(h, { key: `${key}-${machine.id}`, machine, className: "truncate" })),
       h.span.class("min-w-0 flex-1").children(
         machineCell(h, {
@@ -134,11 +134,11 @@ function repositoryRowHeader<M>(
       .children(
         h.span.class("block truncate font-semibold").children(title),
         note !== "" &&
-          h.span.class("block truncate text-[13px] font-normal text-ink-muted").children(note),
+          h.span.class("block truncate text-[0.8125rem] font-normal text-ink-muted").children(note),
       ),
   ];
 
-  const layout = "flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 ps-4 pe-1";
+  const layout = "flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 ps-4 pe-1 max-xs:flex-wrap";
 
   return h.th
     .attr("scope", "row")

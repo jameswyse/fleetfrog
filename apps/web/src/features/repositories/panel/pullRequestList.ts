@@ -22,7 +22,7 @@ export function pullRequestList<M>(h: Html.H<M>, pullRequests: ReadonlyArray<Pul
               .children(
                 `#${number} ${title}`,
                 h.span
-                  .class("block font-mono text-xs text-ink-muted")
+                  .class("block font-mono text-xs wrap-break-word text-ink-muted")
                   .children(branch, draft && " · draft"),
               ),
             h.span.class("sr-only").children(" (opens in a new tab)"),

@@ -219,7 +219,7 @@ export const ProviderForm = Html.component({
           .children(
             turningOn &&
               h.p
-                .class("rounded-xl border border-line bg-surface px-5 py-4 text-sm")
+                .class("rounded-xl border border-line bg-surface px-5 py-4 max-xs:px-3 text-sm")
                 .children(
                   "To turn on OpenID Connect, sign in through your provider with this admin account after saving.",
                 ),
@@ -231,7 +231,7 @@ export const ProviderForm = Html.component({
             SettingsSection(h, {
               title: "Provider",
               children: [
-                h.div.class("space-y-4 px-5 py-4").children(
+                h.div.class("space-y-4 px-5 py-4 max-xs:px-3").children(
                   h.p
                     .class("text-sm text-ink-muted")
                     .children(
@@ -286,7 +286,7 @@ export const ProviderForm = Html.component({
                       h.p.class("font-medium").children("Redirect URI"),
                       h.p
                         .class(
-                          "min-h-9 rounded-md border border-line bg-surface-raised px-2.5 py-2 font-mono text-[13px] break-all select-all",
+                          "min-h-9 rounded-md border border-line bg-surface-raised px-2.5 py-2 font-mono text-[0.8125rem] break-all select-all",
                         )
                         .children(new URL("/auth/oidc/callback", h.props.origin).href),
                       h.p
@@ -302,7 +302,7 @@ export const ProviderForm = Html.component({
             SettingsSection(h, {
               title: "Groups",
               children: [
-                h.div.class("grid gap-4 px-5 py-4 sm:grid-cols-2").children(
+                h.div.class("grid gap-4 px-5 py-4 max-xs:px-3 sm:grid-cols-2").children(
                   TextField(h, {
                     ...field("adminGroup"),
                     label: "Admin group (optional)",

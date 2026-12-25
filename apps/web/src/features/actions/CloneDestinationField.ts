@@ -8,7 +8,7 @@ import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import type { DestinationDraft } from "./cloneDestinationDraft.ts";
 
-const pathText = "font-mono text-[13px]";
+const pathText = "font-mono text-[0.8125rem]";
 export const destinationRef = Html.ref("Destination", "input");
 
 export function CloneDestinationField<M>(

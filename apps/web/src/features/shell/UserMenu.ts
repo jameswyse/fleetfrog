@@ -97,14 +97,14 @@ export const UserMenu = Html.component({
         open: model.open,
         onOpenChange: (open) => Message.ChangedMenu({ open }),
         triggerClass: user
-          ? "-me-2 flex min-h-10 shrink-0 items-center gap-2 rounded-full py-1 ps-1 pe-2.5 text-sm hover:bg-surface-raised"
+          ? "-me-2 flex min-h-10 shrink-0 items-center gap-2 rounded-full py-1 ps-1 pe-2.5 text-sm max-xs:pe-1 hover:bg-surface-raised"
           : "-me-2 grid size-10 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-surface-raised hover:text-ink",
         trigger: user
           ? [
               Avatar(h, { key: "trigger", props: { ...user, size: 28 } }),
               model.signOut !== "Failed" &&
                 h.span.class("hidden max-w-40 truncate xl:inline").children(user.displayName),
-              Icon(h, ChevronDown, "text-ink-muted"),
+              Icon(h, ChevronDown, "text-ink-muted max-xs:hidden"),
             ]
           : [Icon(h, Settings2)],
         content: [

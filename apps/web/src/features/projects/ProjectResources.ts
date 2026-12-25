@@ -55,12 +55,12 @@ function resource(
               .children(" · ", providerName, " · ", id, " (opens in a new tab)"),
           )
       : h.strong.class("font-semibold").children(title),
-    h.p.class("mt-0.5 text-[13px] text-ink-muted").attr("dir", "ltr").children(id),
+    h.p.class("mt-0.5 text-[0.8125rem] text-ink-muted").attr("dir", "ltr").children(id),
   );
 }
 
-const row = "flex items-center gap-3 px-4 py-3.5 @lg:gap-5 @lg:px-5";
-const provider = "flex w-24 shrink-0 items-center gap-2 text-[13px] text-ink-muted @lg:w-32";
+const row = "flex items-center gap-3 px-4 py-3.5 max-xs:flex-wrap @lg:gap-5 @lg:px-5";
+const provider = "flex w-24 shrink-0 items-center gap-2 text-[0.8125rem] text-ink-muted @lg:w-32";
 
 function referenceRow(
   h: Html.H<Message>,
@@ -94,7 +94,9 @@ function referenceRow(
 
     return li.children(
       h.div
-        .class("flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 @lg:gap-x-5")
+        .class(
+          "flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 max-xs:basis-full @lg:gap-x-5",
+        )
         .children(
           h.span
             .class(provider + " @max-lg:w-full")
@@ -106,7 +108,7 @@ function referenceRow(
               h.strong.class("font-semibold").children(label),
               scope && h.span.class("ml-2 text-xs text-ink-muted").children(scope),
               h.code
-                .class("mt-0.5 block whitespace-pre-wrap text-[13px] text-ink-muted")
+                .class("mt-0.5 block whitespace-pre-wrap text-[0.8125rem] text-ink-muted")
                 .attr("dir", "ltr")
                 .children(target.path),
             ),
@@ -128,11 +130,15 @@ function referenceRow(
       .attr("title", brand.name)
       .children(mark(h, brand.path, brand.tone), h.span.class("sr-only").children(brand.name)),
     h.div
-      .class("flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-1.5")
+      .class("flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-1.5 max-xs:basis-full")
       .children(
         resource(h, label, id, href, brand.name),
         scope &&
-          h.span.class("rounded-md bg-canvas px-2 py-1 text-xs text-ink-muted").children(scope),
+          h.span
+            .class(
+              "max-w-full rounded-md bg-canvas px-2 py-1 text-xs text-ink-muted max-xs:wrap-break-word",
+            )
+            .children(scope),
       ),
     edit(brand.name + " · " + id),
   );
@@ -193,7 +199,7 @@ function directory(
       "Add folder",
       Page.Reference({ value: draft() }),
     ),
-    h.div.class("flex flex-wrap items-center gap-x-2 text-[13px] text-ink-muted").children(
+    h.div.class("flex flex-wrap items-center gap-x-2 text-[0.8125rem] text-ink-muted").children(
       h.span.children("Project ID"),
       h.span.class("flex min-w-0 items-center gap-x-2").children(
         h.code.class("wrap-anywhere").children(project.projectId),

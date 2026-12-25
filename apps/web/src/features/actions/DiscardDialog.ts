@@ -34,7 +34,7 @@ export const DiscardDialog = confirmation(
             "max-h-48 overflow-auto overscroll-contain rounded-md border border-line px-3 py-2",
           )
           .children(
-            paths.map((path) => h.li.class("font-mono text-[13px] break-all").children(path)),
+            paths.map((path) => h.li.class("font-mono text-[0.8125rem] break-all").children(path)),
             files > paths.length &&
               h.li.class("text-ink-muted").children(`and ${files - paths.length} more`),
           ),

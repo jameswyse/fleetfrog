@@ -56,7 +56,9 @@ export function clientList<M>(
 
           return h.li
             .key(id)
-            .class("flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4")
+            .class(
+              "flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4 max-xs:px-3",
+            )
             .children(
               h.div
                 .class("min-w-0 flex-1 basis-64")
@@ -77,7 +79,7 @@ export function clientList<M>(
                   showsId &&
                     h.code.attr("dir", "ltr").class("block text-xs text-ink-muted").children(id),
                 ),
-              h.div.class("flex shrink-0 gap-2").children(
+              h.div.class("flex shrink-0 gap-2 max-xs:shrink max-xs:flex-wrap").children(
                 Button(h, {
                   onPress: onOpen(Redacted.make({ _tag: "Edit", grant })),
                 }).children("Edit", actionFor),

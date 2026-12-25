@@ -206,7 +206,7 @@ export const ProjectRecords = Html.component({
       };
 
       const details = h.div.class(
-        "mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[13px] text-ink-muted",
+        "mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted",
       );
 
       const confirmed = h.span
@@ -238,7 +238,7 @@ export const ProjectRecords = Html.component({
             h.span
               .class("self-start text-ink-muted @max-3xl:col-start-1 @max-3xl:row-start-1")
               .children(kind === "result" ? "Result" : "Decision"),
-            h.div.class("min-w-0 wrap-anywhere").children(
+            h.div.class("min-w-0 wrap-anywhere max-xs:wrap-break-word").children(
               says(record, "font-semibold"),
               details.children(
                 origin(record),
@@ -261,10 +261,10 @@ export const ProjectRecords = Html.component({
                     earlier.map((before) =>
                       h.li
                         .key(before.recordId)
-                        .class("flex items-start justify-between gap-3")
+                        .class("flex items-start justify-between gap-3 max-xs:flex-wrap")
                         .children(
                           h.div
-                            .class("min-w-0")
+                            .class("min-w-0 max-xs:basis-full")
                             .children(
                               says(before, "text-ink-muted"),
                               details.children(before.confirmedAt && confirmed, origin(before)),

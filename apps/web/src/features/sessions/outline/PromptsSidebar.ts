@@ -399,7 +399,7 @@ export const PromptsSidebar = Html.component({
             .onMount(backToList())
             .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
           h.h2
-            .class("min-w-0 flex-1 px-1 font-semibold")
+            .class("min-w-0 flex-1 px-1 font-semibold max-xs:px-0 max-xs:wrap-normal")
             .children(
               "Prompts ",
               h.span

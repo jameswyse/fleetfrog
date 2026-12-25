@@ -117,7 +117,7 @@ export const RepositoryToolbar = Html.component({
                 "inline-flex size-9 items-center justify-center rounded-md border border-line " +
                 (filtered ? "bg-accent text-accent-ink" : "bg-surface hover:bg-surface-raised"),
               trigger: [Icon(h, Search, "size-4")],
-              content: [h.div.class("grid gap-2 p-1").children(controls)],
+              content: [h.div.class("grid gap-2 p-1 max-xs:grid-cols-1").children(controls)],
             })
           : controls,
         h.button

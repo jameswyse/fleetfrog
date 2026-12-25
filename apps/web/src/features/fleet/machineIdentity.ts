@@ -26,56 +26,62 @@ export function machineIdentity<M>(
   const saysOffline = marksStatus && connection._tag === "Offline";
   const shownNote = "block truncate text-[0.8125rem] leading-snug font-medium ";
 
-  return h.span.class("flex min-w-0 items-center " + (compact ? "gap-3" : "gap-3.5")).children(
-    h.span.class("relative shrink-0").children(
-      h.span
-        .class("shared-element block")
-        .onMount(sharedElement({ name: "machine-art-" + machine.id }))
-        .children(
-          MachineArt(h, {
-            key: machine.id,
-            machine,
-            className:
-              "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
-              (compact ? "w-8 " : "w-11.25 ") +
-              (online ? "" : "grayscale"),
-          }),
-        ),
-      marksStatus && statusDot(h, { running: online, className: cornerDot }),
-    ),
-    h.span
-      .class(
-        "min-w-0 " + (compact ? "@machines:flex @machines:items-baseline @machines:gap-3" : ""),
-      )
-      .children(
+  return h.span
+    .class(
+      "flex min-w-0 items-center max-xs:flex-col max-xs:items-start max-xs:gap-1.5 " +
+        (compact ? "gap-3" : "gap-3.5"),
+    )
+    .children(
+      h.span.class("relative shrink-0").children(
         h.span
-          .onMount(sharedElement({ name: "machine-name-" + machine.id }))
-          .class(
-            "shared-element block w-fit max-w-full truncate leading-snug font-semibold group-hover:text-accent-text " +
-              (compact ? "text-[0.9375rem] " : "text-base ") +
-              (online ? "text-ink" : "text-ink-muted"),
-          )
-          .children(name),
-        h.span
-          .attr("id", "machine-note-" + machine.id)
-          .class(
-            saysOffline
-              ? shownNote + "text-ink-muted"
-              : update === null
-                ? detailNote(compact)
-                : shownNote + updateTones[update.tone],
-          )
+          .class("shared-element block")
+          .onMount(sharedElement({ name: "machine-art-" + machine.id }))
           .children(
-            marksStatus && online && h.span.class("sr-only").children("Online. "),
-            saysOffline
-              ? connection.lastSeenAt === null
-                ? "Never connected"
-                : [
-                    "Offline, seen ",
-                    RelativeTime(h, { key: machine.id, props: { at: connection.lastSeenAt } }),
-                  ]
-              : (update?.label ?? hardware),
+            MachineArt(h, {
+              key: machine.id,
+              machine,
+              className:
+                "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
+                (compact ? "w-8 " : "w-11.25 ") +
+                (online ? "" : "grayscale"),
+            }),
           ),
+        marksStatus && statusDot(h, { running: online, className: cornerDot }),
       ),
-  );
+      h.span
+        .class(
+          "min-w-0 max-w-full " +
+            (compact ? "@machines:flex @machines:items-baseline @machines:gap-3" : ""),
+        )
+        .children(
+          h.span
+            .onMount(sharedElement({ name: "machine-name-" + machine.id }))
+            .class(
+              "shared-element block w-fit max-w-full truncate leading-snug font-semibold group-hover:text-accent-text " +
+                (compact ? "text-[0.9375rem] " : "text-base ") +
+                (online ? "text-ink" : "text-ink-muted"),
+            )
+            .children(name),
+          h.span
+            .attr("id", "machine-note-" + machine.id)
+            .class(
+              saysOffline
+                ? shownNote + "text-ink-muted"
+                : update === null
+                  ? detailNote(compact)
+                  : shownNote + updateTones[update.tone],
+            )
+            .children(
+              marksStatus && online && h.span.class("sr-only").children("Online. "),
+              saysOffline
+                ? connection.lastSeenAt === null
+                  ? "Never connected"
+                  : [
+                      "Offline, seen ",
+                      RelativeTime(h, { key: machine.id, props: { at: connection.lastSeenAt } }),
+                    ]
+                : (update?.label ?? hardware),
+            ),
+        ),
+    );
 }

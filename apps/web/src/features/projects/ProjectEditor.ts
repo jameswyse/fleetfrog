@@ -132,7 +132,7 @@ export const ProjectEditor = Html.component({
     const creating = page._tag === "Create" && !page.created;
 
     return h.form
-      .class("grid gap-4 text-left")
+      .class("grid gap-4 text-left max-xs:grid-cols-1")
       .on("submit", Message.SubmittedDetails())
       .children(
         creating &&
@@ -165,7 +165,9 @@ export const ProjectEditor = Html.component({
             .attr("type", "button")
             .disabled(blocked)
             .attr("aria-expanded", model.picking ? "true" : "false")
-            .class("flex min-h-14 w-full items-center gap-3 px-3 text-left font-medium")
+            .class(
+              "flex min-h-14 w-full items-center gap-3 px-3 text-left font-medium max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-2",
+            )
             .on("click", Message.ToggledIcons())
             .children(
               h.span

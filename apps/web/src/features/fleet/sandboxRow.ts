@@ -71,7 +71,11 @@ function identity<M>(
   const { id, name, startedWith } = sandbox;
 
   return h.span
-    .class(overviewCell + "col-span-6 flex items-center " + (compact ? "gap-3" : "gap-3.5"))
+    .class(
+      overviewCell +
+        "col-span-6 flex items-center max-xs:flex-col max-xs:items-start max-xs:gap-1.5 " +
+        (compact ? "gap-3" : "gap-3.5"),
+    )
     .children(
       h.span
         .attr("title", "Boat")
@@ -89,7 +93,7 @@ function identity<M>(
         ),
       h.span
         .class(
-          "min-w-0 " +
+          "min-w-0 max-w-full " +
             (compact
               ? "@machines:flex @machines:flex-wrap @machines:items-baseline @machines:gap-x-3"
               : ""),
@@ -97,7 +101,7 @@ function identity<M>(
         .children(
           h.span
             .class(
-              "block leading-snug font-semibold wrap-anywhere " +
+              "block leading-snug font-semibold wrap-anywhere max-xs:wrap-break-word " +
                 (compact ? "text-[0.9375rem] " : "text-base ") +
                 (awake ? "text-ink" : "text-ink-muted"),
             )

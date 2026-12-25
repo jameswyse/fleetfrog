@@ -82,7 +82,7 @@ export const RecentBackups = Html.component({
             failed !== null &&
               h.div
                 .key("failed")
-                .class("flex gap-3 bg-danger-soft px-5 py-4 text-sm")
+                .class("flex gap-3 bg-danger-soft px-5 py-4 max-xs:px-3 text-sm")
                 .children(
                   Icon(h, TriangleAlert, "mt-0.5 shrink-0 text-danger"),
                   h.div

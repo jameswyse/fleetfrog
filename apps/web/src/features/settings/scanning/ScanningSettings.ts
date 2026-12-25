@@ -106,7 +106,7 @@ export const Intervals = Html.component({
         return SettingsRow(h, {
           title: label,
           htmlFor: name,
-          control: h.span.class("flex items-center gap-2 text-sm").children(
+          control: h.span.class("flex items-center gap-2 text-sm max-xs:flex-wrap").children(
             h.span.class("text-ink-muted").children("Every"),
             h.input
               .ref(input(name))

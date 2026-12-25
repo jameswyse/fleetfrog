@@ -142,7 +142,7 @@ export const GithubPage = Html.component({
               SettingsSection(h, {
                 title: "Connect GitHub",
                 children: [
-                  h.div.class("px-5 py-4").children(
+                  h.div.class("px-5 py-4 max-xs:px-3").children(
                     TokenForm(h, {
                       key: "first",
                       props: { connected: status !== null, account: null, dialog: null },

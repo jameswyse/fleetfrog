@@ -79,7 +79,7 @@ function TreeLabel<M>(h: Html.H<M>, { tree }: { readonly tree: WorkingTree }) {
   }
 
   return h.span
-    .class("min-w-0 wrap-anywhere font-mono text-[13px]")
+    .class("min-w-0 wrap-anywhere font-mono text-[0.8125rem]")
     .children(tree.branch ?? "Detached HEAD");
 }
 
@@ -115,7 +115,7 @@ function TreeRow<M>(
   const content = [
     Icon(h, icon, "mt-0.5 shrink-0 self-start text-ink-muted"),
     h.span
-      .class("min-w-0 flex-1")
+      .class("min-w-0 flex-1 max-xs:basis-2/3")
       .children(
         h.span
           .class("flex min-w-0 items-center gap-2 font-medium")
@@ -130,7 +130,7 @@ function TreeRow<M>(
   if (tree.entry === null) {
     return h.li
       .key(tree.path)
-      .class("flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm")
+      .class("flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm max-xs:flex-wrap")
       .attr("title", tree.path)
       .children(
         content,
@@ -158,7 +158,7 @@ function TreeRow<M>(
         .on("click", onToggle)
         .attr("title", tree.path)
         .class(
-          "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-start text-sm hover:bg-fill",
+          "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-start text-sm max-xs:flex-wrap hover:bg-fill",
         )
         .children(
           content,
@@ -265,13 +265,13 @@ export function WorkingTreeOutline<M>(
             const open = groupOverrides(kind) ?? trees.some(({ path }) => path === selectedPath);
 
             return h.li.key(kind).children(
-              h.div.class("flex items-center gap-2 pe-1").children(
+              h.div.class("flex items-center gap-2 pe-1 max-xs:flex-wrap").children(
                 h.button
                   .attr("type", "button")
                   .attr("aria-expanded", open ? "true" : "false")
                   .on("click", onToggleGroup(kind, !open))
                   .class(
-                    "flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-start text-sm hover:bg-fill",
+                    "flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-start text-sm max-xs:basis-full max-xs:flex-wrap hover:bg-fill",
                   )
                   .children(
                     Icon(
@@ -279,9 +279,13 @@ export function WorkingTreeOutline<M>(
                       ChevronRight,
                       `shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`,
                     ),
-                    h.span.class("font-medium whitespace-nowrap").children(groupWords[kind].title),
+                    h.span
+                      .class("min-w-0 font-medium whitespace-nowrap max-xs:whitespace-normal")
+                      .children(groupWords[kind].title),
                     CountPill(h, { count: trees.length }),
-                    h.span.class("truncate text-xs text-ink-muted").children(groupWords[kind].note),
+                    h.span
+                      .class("truncate text-xs text-ink-muted max-xs:basis-full")
+                      .children(groupWords[kind].note),
                   ),
                 kind === "Finished" &&
                   onCleanUp !== null &&

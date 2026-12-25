@@ -97,103 +97,111 @@ export const AppShell = Html.component({
         view: (toasts) => {
           const body = page(h, route, user, pageRevision);
 
-          return h.div.class("flex min-h-dvh flex-col has-[[data-fills-viewport]]:h-dvh").children(
-            h.a
-              .attrs({ href: "#content", rel: "external" })
-              .class(
-                "sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-10 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2",
-              )
-              .children("Skip to content"),
-            h.header
-              .class(
-                "app-header sticky top-0 z-[5] h-(--app-header-height) border-b border-line bg-surface/90 backdrop-blur",
-              )
-              .children(
-                h.div
-                  .class("flex h-full items-center gap-x-2 px-4 sm:px-6 md:gap-x-4 lg:gap-x-6")
-                  .children(
-                    h.a
-                      .attr("href", startPage(user?.role ?? "Open"))
-                      .class(
-                        "flex shrink-0 items-center overflow-hidden rounded-md max-lg:w-[33px]",
-                      )
-                      .children(Logo(h, "h-7 w-auto max-w-none shrink-0")),
-                    MainNavigation(h, {
-                      key: "main",
-                      props: {
-                        route,
-                        account: user?.role ?? "Open",
-                      },
-                    }),
-                    h.div
-                      .class("ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 lg:gap-x-4")
-                      .children(
-                        HubStatus(h, {
-                          props: {
-                            status: state?.status ?? "Connecting",
-                            stale:
-                              state?.status === "Reconnecting" || state?.status === "Restarting"
-                                ? (state.snapshot?.receivedAt ?? null)
-                                : null,
-                            fleet: user?.role === "user" ? null : fleet,
-                          },
-                        }),
-                        active > 0 &&
-                          h.a
-                            .attr("href", AppRoute.Running.href())
-                            .class(
-                              "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync hover:bg-surface-raised",
-                            )
-                            .children(
-                              Spinner(h),
-                              h.span(
-                                h.span.class("sr-only").children("Actions: "),
-                                String(active),
-                                h.span.class("max-lg:sr-only").children(" running"),
-                              ),
-                            ),
-                        UserMenu(h, {
-                          key: user?.id ?? "open",
-                          props: {
-                            user,
-                            version: fleet?.hubVersion ?? null,
-                            colorScheme: prefs?.colorScheme ?? "system",
-                          },
-                        }),
-                      ),
-                  ),
-              ),
-            h.main
-              .attrs({ id: "content", tabindex: "-1" })
-              .class("flex min-h-0 flex-1 flex-col")
-              .children(
-                user === null &&
-                  h.p
+          return h.div
+            .class(
+              "flex min-h-dvh flex-col has-[[data-fills-viewport]]:h-dvh max-xs:has-[[data-fills-viewport]]:h-auto",
+            )
+            .children(
+              h.a
+                .attrs({ href: "#content", rel: "external" })
+                .class(
+                  "sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-10 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2",
+                )
+                .children("Skip to content"),
+              h.header
+                .class(
+                  "app-header sticky top-0 z-[5] h-(--app-header-height) border-b border-line bg-surface/90 backdrop-blur",
+                )
+                .children(
+                  h.div
                     .class(
-                      "border-b border-changes/30 bg-changes-soft px-4 py-2 text-sm text-changes sm:px-6",
+                      "flex h-full items-center gap-x-2 px-4 max-xs:gap-x-0 max-xs:ps-1 max-xs:pe-2 sm:px-6 md:gap-x-4 lg:gap-x-6",
                     )
                     .children(
-                      "Sign-in is off, so anyone who can open this page can use it as an admin. To turn it on, remove FLEETFROG_AUTH_MODE from the hub's environment and deploy it again.",
-                    ),
-                withSidebar
-                  ? SidebarLayout(
-                      h,
-                      SettingsSidebar(h, {
-                        key: "settings",
+                      h.a
+                        .attr("href", startPage(user?.role ?? "Open"))
+                        .class(
+                          "flex shrink-0 items-center overflow-hidden rounded-md max-lg:w-[2.0625rem] max-xs:hidden",
+                        )
+                        .children(Logo(h, "h-7 w-auto max-w-none shrink-0")),
+                      MainNavigation(h, {
+                        key: "main",
                         props: {
                           route,
-                          access: user?.role ?? "Open",
-                          backupFailed: (fleet?.failedBackup ?? null) !== null,
+                          account: user?.role ?? "Open",
                         },
                       }),
-                      body,
-                    )
-                  : body,
-              ),
-            BatchResults(h, { key: "batch-results", props: { route, userId: user?.id ?? null } }),
-            ReloadNotice(h, { key: "reload-notice" }),
-            Toasts(h, toasts, { onReload: Message.RequestedReload() }),
-          );
+                      h.div
+                        .class(
+                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 max-xs:gap-x-0 lg:gap-x-4",
+                        )
+                        .children(
+                          HubStatus(h, {
+                            props: {
+                              status: state?.status ?? "Connecting",
+                              stale:
+                                state?.status === "Reconnecting" || state?.status === "Restarting"
+                                  ? (state.snapshot?.receivedAt ?? null)
+                                  : null,
+                              fleet: user?.role === "user" ? null : fleet,
+                            },
+                          }),
+                          active > 0 &&
+                            h.a
+                              .attr("href", AppRoute.Running.href())
+                              .class(
+                                "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync max-xs:gap-0 max-xs:px-1 hover:bg-surface-raised",
+                              )
+                              .children(
+                                Spinner(h),
+                                h.span(
+                                  h.span.class("sr-only").children("Actions: "),
+                                  h.span.class("max-xs:sr-only").children(String(active)),
+                                  h.span.class("max-lg:sr-only").children(" running"),
+                                ),
+                              ),
+                          UserMenu(h, {
+                            key: user?.id ?? "open",
+                            props: {
+                              user,
+                              version: fleet?.hubVersion ?? null,
+                              colorScheme: prefs?.colorScheme ?? "system",
+                            },
+                          }),
+                        ),
+                    ),
+                ),
+              h.main
+                .attrs({ id: "content", tabindex: "-1" })
+                .class("flex min-h-0 flex-1 flex-col")
+                .children(
+                  user === null &&
+                    h.p
+                      .class(
+                        "border-b border-changes/30 bg-changes-soft px-4 py-2 text-sm text-changes sm:px-6",
+                      )
+                      .children(
+                        "Sign-in is off, so anyone who can open this page can use it as an admin. To turn it on, remove FLEETFROG_AUTH_MODE from the hub's environment and deploy it again.",
+                      ),
+                  withSidebar
+                    ? SidebarLayout(
+                        h,
+                        SettingsSidebar(h, {
+                          key: "settings",
+                          props: {
+                            route,
+                            access: user?.role ?? "Open",
+                            backupFailed: (fleet?.failedBackup ?? null) !== null,
+                          },
+                        }),
+                        body,
+                      )
+                    : body,
+                ),
+              BatchResults(h, { key: "batch-results", props: { route, userId: user?.id ?? null } }),
+              ReloadNotice(h, { key: "reload-notice" }),
+              Toasts(h, toasts, { onReload: Message.RequestedReload() }),
+            );
         },
       });
     },

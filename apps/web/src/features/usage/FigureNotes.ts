@@ -1,7 +1,7 @@
 import { Info, TriangleAlert } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
-import { Menu, withinScreen } from "#/ui/Menu.ts";
+import { Menu } from "#/ui/Menu.ts";
 
 import {
   countingText,
@@ -69,7 +69,6 @@ export function FigureNotes<M>(
       open,
       onOpenChange,
       align: "start",
-      minWidthClass: withinScreen,
       triggerClass:
         "inline-flex min-h-8 items-center gap-1.5 rounded text-[0.8125rem] font-medium text-ink-muted hover:text-accent-text",
       trigger: [

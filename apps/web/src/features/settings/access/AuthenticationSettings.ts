@@ -130,7 +130,7 @@ export const AuthenticationSettings = Html.component({
             h.p
               .attr("role", "alert")
               .class(
-                "rounded-xl border border-danger/30 bg-danger-soft px-5 py-4 text-sm text-danger",
+                "rounded-xl border border-danger/30 bg-danger-soft px-5 py-4 max-xs:px-3 text-sm text-danger",
               )
               .children("OpenID Connect is still off. ", failure),
           SettingsSection(h, {

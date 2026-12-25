@@ -45,7 +45,7 @@ export const downloadAddress = (item: string, version: number, path: string) =>
 function fact<M>(h: Html.H<M>, name: string, value: View.Children<M, never>) {
   return h.div
     .key(name)
-    .class("grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3")
+    .class("grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 max-xs:grid-cols-1")
     .children(
       h.dt.class("text-ink-muted").children(name),
       h.dd.class("min-w-0 space-y-0.5").children(value),
@@ -183,11 +183,14 @@ export function itemFiles<M>(
                   })
                   .on("click", onChoose(path))
                   .class(
-                    "flex min-h-10 min-w-0 flex-1 items-center gap-3 ps-4 pe-3 text-start hover:bg-surface-raised focus-visible:-outline-offset-2 " +
+                    "flex min-h-10 min-w-0 flex-1 items-center gap-3 ps-4 pe-3 text-start max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-2 hover:bg-surface-raised focus-visible:-outline-offset-2 " +
                       chosenRow,
                   )
                   .children(
-                    h.span.attr("dir", "ltr").class("min-w-0 flex-1 truncate").children(path),
+                    h.span
+                      .attr("dir", "ltr")
+                      .class("min-w-0 flex-1 truncate max-xs:flex-auto")
+                      .children(path),
                     h.span
                       .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
                       .children(missing ? "Missing" : formatBytes(size)),
@@ -260,7 +263,7 @@ export function itemVersions<M, R>(
                 "aria-current": version === item.shown.version ? "page" : undefined,
               })
               .class(
-                "flex min-h-10 items-center gap-3 px-4 hover:bg-surface-raised focus-visible:-outline-offset-2 in-[li:last-child]:rounded-ee-[0.6875rem] " +
+                "flex min-h-10 items-center gap-3 px-4 max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-2 hover:bg-surface-raised focus-visible:-outline-offset-2 in-[li:last-child]:rounded-ee-[0.6875rem] " +
                   chosenRow,
               )
               .children(
@@ -272,7 +275,7 @@ export function itemVersions<M, R>(
                     h.span.class("sr-only").children(String(version)),
                   ),
                 h.span
-                  .class("min-w-0 flex-1 truncate")
+                  .class("min-w-0 flex-1 truncate max-xs:flex-auto")
                   .children(
                     saved !== null &&
                       RelativeTime(h, { key: String(version), props: { at: saved } }),

@@ -237,7 +237,7 @@ function section<M>(
     .children(
       h.summary
         .class(
-          "flex min-h-8 cursor-pointer list-none items-center gap-2 px-3 py-1.5 -outline-offset-2 hover:bg-fill-hover [&::-webkit-details-marker]:hidden",
+          "flex min-h-8 cursor-pointer list-none items-center gap-2 px-3 py-1.5 -outline-offset-2 max-xs:flex-wrap hover:bg-fill-hover [&::-webkit-details-marker]:hidden",
         )
         .children(
           Icon(
@@ -249,12 +249,12 @@ function section<M>(
             h,
             reading,
             part,
-            "[details:not([open])>summary>&]:truncate max-sm:[details:not([open])>summary>&]:max-w-1/2",
+            "[details:not([open])>summary>&]:truncate max-sm:[details:not([open])>summary>&]:max-w-1/2 max-xs:[details:not([open])>summary>&]:max-w-2/3",
           ),
           h.span
             .attr("dir", "auto")
             .class(
-              "min-w-0 flex-1 truncate text-ink-muted select-none [details[open]>summary>&]:invisible",
+              "min-w-0 flex-1 truncate text-ink-muted select-none max-xs:line-clamp-2 max-xs:basis-full [details[open]>summary>&]:invisible max-xs:[details[open]>summary>&]:hidden",
             )
             .children(firstWords(source, part.parts)),
           h.span
@@ -262,7 +262,7 @@ function section<M>(
             .children(!loading && plural(lines, "line")),
         ),
       h.div
-        .class("space-y-2 ps-8.5 pe-3 pt-0.5 pb-3")
+        .class("space-y-2 ps-8.5 pe-3 pt-0.5 pb-3 max-xs:ps-3")
         .children(
           otherAttributes !== "" &&
             h.p

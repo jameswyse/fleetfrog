@@ -36,7 +36,7 @@ function targeted(
 }
 
 export const disclosureRow =
-  "flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-sm hover:bg-surface-raised";
+  "flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-sm max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-1 hover:bg-surface-raised";
 
 export function chevron<M>(h: Html.H<M>, open: boolean) {
   return Icon(

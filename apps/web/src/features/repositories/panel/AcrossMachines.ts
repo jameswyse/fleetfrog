@@ -80,7 +80,9 @@ export function AcrossMachines<M>(
                   ? []
                   : Fact(h, {
                       term: "Default branch",
-                      children: [h.span.class("font-mono text-[13px]").children(defaultBranch)],
+                      children: [
+                        h.span.class("font-mono text-[0.8125rem]").children(defaultBranch),
+                      ],
                     })),
                 ...Fact(h, {
                   term: "Pull requests",
@@ -165,15 +167,21 @@ export function AcrossMachines<M>(
                     ),
                     git !== null &&
                       git.lastCommit !== null &&
-                      h.span.class("mt-1 flex gap-2 text-xs text-ink-muted").children(
-                        h.span.class("min-w-0 flex-1 truncate").children(git.lastCommit.subject),
-                        h.span.class("shrink-0").children(
-                          RelativeTime(h, {
-                            key: machine.id,
-                            props: { at: git.lastCommit.committedAt },
-                          }),
+                      h.span
+                        .class(
+                          "mt-1 flex gap-2 text-xs text-ink-muted max-xs:flex-wrap max-xs:gap-y-0",
+                        )
+                        .children(
+                          h.span
+                            .class("min-w-0 flex-1 truncate max-xs:basis-full")
+                            .children(git.lastCommit.subject),
+                          h.span.class("shrink-0").children(
+                            RelativeTime(h, {
+                              key: machine.id,
+                              props: { at: git.lastCommit.committedAt },
+                            }),
+                          ),
                         ),
-                      ),
                   ),
               );
             }),

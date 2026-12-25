@@ -233,7 +233,7 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
     .attrs({ tabindex: "-1", "aria-current": chosen ? "true" : undefined })
     .class(
       chosenRow +
-        " grid grid-cols-[minmax(0,1fr)] gap-x-4 px-4 py-3 wrap-anywhere @lg:grid-cols-[5rem_minmax(0,1fr)] @lg:px-5 @4xl:grid-cols-[5rem_minmax(0,1fr)_auto]",
+        " grid grid-cols-[minmax(0,1fr)] gap-x-4 px-4 py-3 wrap-anywhere max-xs:wrap-break-word @lg:grid-cols-[5rem_minmax(0,1fr)] @lg:px-5 @4xl:grid-cols-[5rem_minmax(0,1fr)_auto]",
     )
     .children(
       h.span.class("text-ink-muted tabular-nums @max-lg:mb-1").children(plural(reports, "report")),
@@ -251,7 +251,9 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
               .children("Workaround: ", withInlineCode(h, workaround)),
           amongClosed && closingLine(h, problem, clients),
           h.div
-            .class("mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[13px] text-ink-muted")
+            .class(
+              "mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted",
+            )
             .children(
               cost !== null && h.span.attr("dir", "auto").children(`Cost: ${cost}`),
               recordOrigin(h, { source, client: problem.reportedBy, clients, machines, project }),

@@ -139,7 +139,7 @@ export const TextPreview = Html.component({
               .key("markdown")
               .onMount(measured)
               .class(
-                "mx-auto max-w-3xl space-y-4 px-5 py-6 text-[0.9375rem] leading-relaxed sm:px-8",
+                "mx-auto max-w-3xl space-y-4 px-5 py-6 max-xs:px-3 text-[0.9375rem] leading-relaxed sm:px-8",
               )
               .children(
                 Markdown.view(
