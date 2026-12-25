@@ -6,8 +6,8 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
-import { waitingForHub } from "#/ui/waitingForHub.ts";
 
+import { unreadSettings } from "../unreadSettings.ts";
 import { LiveAuth } from "./liveAccess.ts";
 import { ProviderForm } from "./ProviderForm.ts";
 
@@ -28,12 +28,7 @@ export const OidcSettings = Html.component({
       return SidebarPage(h, {
         title: "OpenID Connect",
         content: [
-          settings === null && waitingForHub(h, h.queries.fleet, "settings"),
-          settings?._tag === "Failed" &&
-            h.p
-              .attr("role", "alert")
-              .class("py-16 text-center text-sm text-danger")
-              .children(settings.message),
+          unreadSettings(h, settings, h.queries.fleet),
           settings?._tag === "Ready" &&
             ProviderForm(h, {
               key: "provider",

@@ -12,8 +12,8 @@ import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { Switch } from "#/ui/TextField.ts";
-import { waitingForHub } from "#/ui/waitingForHub.ts";
 
+import { unreadSettings } from "../unreadSettings.ts";
 import { LiveAuth } from "./liveAccess.ts";
 import { Method, MethodDialog } from "./MethodDialog.ts";
 import { UserDialog } from "./UserDialog.ts";
@@ -84,26 +84,13 @@ export const AuthenticationSettings = Html.component({
       const title = "Sign-in";
       const { auth, session } = h.queries;
 
-      if (!AsyncResult.isSuccess(auth)) {
-        return SidebarPage(h, {
-          title,
-          content: [waitingForHub(h, h.queries.fleet, "settings")],
-        });
+      const read = AsyncResult.isSuccess(auth) ? auth.value : null;
+
+      if (read?._tag !== "Ready") {
+        return SidebarPage(h, { title, content: [unreadSettings(h, read, h.queries.fleet)] });
       }
 
-      if (auth.value._tag === "Failed") {
-        return SidebarPage(h, {
-          title,
-          content: [
-            h.p
-              .attr("role", "alert")
-              .class("py-16 text-center text-sm text-danger")
-              .children(auth.value.message),
-          ],
-        });
-      }
-
-      const settings = auth.value.value;
+      const settings = read.value;
       const { passwords, provider, tailscale, oidc } = settings;
 
       const signedIn =

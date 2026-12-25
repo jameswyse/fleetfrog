@@ -5,10 +5,10 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
-import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { sandboxProviderNames, type SandboxProvider } from "@fleetfrog/protocol/domain/sandbox";
 
 import { connectionSection } from "../connections/connectionSection.ts";
+import { unreadSettings } from "../unreadSettings.ts";
 import { LiveSandboxes } from "./liveSandboxes.ts";
 
 const Message = UiSchema.TaggedEnum({ LostFocus: {} });
@@ -54,12 +54,7 @@ export function sandboxProviderPage(provider: SandboxProvider, connection: Provi
           title: service,
           heading,
           content: [
-            read === null && waitingForHub(h, fleet, "settings"),
-            read?._tag === "Failed" &&
-              h.p
-                .attr("role", "alert")
-                .class("py-16 text-center text-sm text-danger")
-                .children(read.message),
+            unreadSettings(h, read, fleet),
             read?._tag === "Ready" &&
               Connection(h, {
                 key: "connection",
