@@ -25,6 +25,7 @@ use crate::limits::{self, FailingHomes};
 use crate::live_usage;
 use crate::log;
 use crate::machine::{UsageReader, read_machine_info};
+use crate::process::Cancel;
 use crate::protocol::{
     ActionUpdate, AgentCapabilities, AgentRequest, AgentSchedule, Configuration, GithubCli,
     HistoryTool, HubCommand, Tier, failed,
@@ -503,10 +504,7 @@ impl Session {
 }
 
 /// Waits for `future` unless the owner stops the agent first.
-async fn unless_stopped<T>(
-    stopping: &crate::process::Cancel,
-    future: impl Future<Output = T>,
-) -> Option<T> {
+async fn unless_stopped<T>(stopping: &Cancel, future: impl Future<Output = T>) -> Option<T> {
     tokio::select! {
         biased;
         () = stopping.cancelled() => None,
@@ -517,7 +515,7 @@ async fn unless_stopped<T>(
 /// One connection to the hub: follows its commands until the connection ends.
 async fn run_session(
     config: &AgentConfig,
-    stopping: &crate::process::Cancel,
+    stopping: &Cancel,
     reports: &PendingReports,
     usage_reader: &UsageReader,
     failing_limits: &FailingHomes,
@@ -695,7 +693,7 @@ async fn run_session(
 
 /// Stays connected to the hub, reconnecting with backoff, until the machine is removed, the owner
 /// stops the agent, or it updates itself.
-pub async fn run_agent(stopping: crate::process::Cancel) -> AgentStopped {
+pub async fn run_agent(stopping: Cancel) -> AgentStopped {
     let config = match load_agent_config() {
         Err(error) => return AgentStopped::ConfigUnavailable(error),
         Ok(None) => return AgentStopped::NotPaired,
