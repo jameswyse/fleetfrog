@@ -39,6 +39,7 @@ import { BucketBackups } from "../backups/bucketBackups.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
+import { DashboardSocket } from "../dashboard/dashboardSocket.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { keepReadingGithub } from "../github/keepReadingGithub.ts";
@@ -107,7 +108,9 @@ function* serveInstallation(
   );
 
   const context = yield* Layer.build(
-    HttpRouter.serve(Layer.merge(ClientServer, AuthRoutes), { disableLogger: true }).pipe(
+    HttpRouter.serve(Layer.mergeAll(ClientServer, DashboardSocket, AuthRoutes), {
+      disableLogger: true,
+    }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provideMerge(StoredServices.pipe(Layer.provideMerge(store))),
       Layer.provideMerge(database),
