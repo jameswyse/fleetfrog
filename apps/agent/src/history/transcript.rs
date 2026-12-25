@@ -583,7 +583,7 @@ mod resuming_tests {
             for (kind, contents) in [("whole", contents.to_vec()), ("damaged", damaged(contents))] {
                 let path = std::path::PathBuf::from(home.path("session.jsonl"));
                 let recording = Recording {
-                    session: "00000001-0000-4000-8000-000000000001".into(),
+                    session: "0f8fad5b-d9cb-469f-a165-70867728950e".into(),
                     subagent: None,
                 };
                 let read_from = |from: &Checkpoint, contents: &[u8]| {
@@ -595,6 +595,11 @@ mod resuming_tests {
                 };
                 let start = Checkpoint::start(tool, EventForm::read_by(Some(2)));
                 let whole = read_from(&start, &contents);
+
+                assert!(
+                    whole.is_some() || kind == "damaged",
+                    "a whole {tool:?} session"
+                );
 
                 for written in (0..contents.len()).step_by(contents.len().div_ceil(60)) {
                     let resumed = read_from(&start, &contents[..written])
