@@ -15,7 +15,7 @@ import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 function networkFigures<M>(h: Html.H<M>, speeds: ReadonlyArray<number>, compact: boolean) {
   return h.span
     .class(
-      "flex min-w-0 flex-wrap gap-x-3 leading-snug @max-machines:justify-end @max-[22rem]:flex-col @machines:flex-col " +
+      "flex min-w-0 flex-wrap gap-x-3 leading-snug @max-machines:justify-end @max-[23rem]:flex-col @machines:flex-col " +
         (compact ? "@machines:leading-tight" : ""),
     )
     .children(
