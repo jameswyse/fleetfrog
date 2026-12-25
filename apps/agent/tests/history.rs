@@ -2563,18 +2563,29 @@ async fn kimi_code_keeps_late_tokens_with_their_reply_and_skill_text_out_of_the_
         ]
         .concat()
     };
-    let content = json!([
-        {"type":"text","text":"User activated the skill","meta":{"source":"skill activation"}},
-        {"type":"text","text":"Prune the pears."}
-    ]);
-    let rows = [
-        kimi_header("1.1"),
+    let prompt = |seconds: u64, skill: Value, typed: &str| {
+        let message = json!({"role":"user","content":[skill,{"type":"text","text":typed}],
+            "origin":{"kind":"user","skillActivations":[{"skillName":"prune"}]}});
+
         kimi_row(
             "context.append_message",
+            seconds,
+            json!({"message":message}),
+        )
+    };
+    let rows = [
+        kimi_header("1.1"),
+        prompt(
             1,
-            json!({"message":{"role":"user","content":content,"origin":{"kind":"user"}}}),
+            json!({"type":"text","text":"How to prune"}),
+            "Prune the pears.",
         ),
         reply(2, "11111111-0a0b-4c0d-8e0f-000000000001", "Pruning.", 3),
+        prompt(
+            3,
+            json!({"type":"text","text":"How to prune","meta":{"source":"skill activation"}}),
+            "Prune the figs.",
+        ),
         reply(4, "22222222-0a0b-4c0d-8e0f-000000000001", "Pruned.", 5),
     ];
 
@@ -2600,9 +2611,11 @@ async fn kimi_code_keeps_late_tokens_with_their_reply_and_skill_text_out_of_the_
         shown,
         [
             ("user", json!("Prune the pears.")),
-            ("developer", json!("User activated the skill")),
+            ("developer", json!("How to prune")),
             ("assistant", json!("Pruning.")),
             ("usage", json!(3)),
+            ("user", json!("Prune the figs.")),
+            ("developer", json!("How to prune")),
             ("assistant", json!("Pruned.")),
             ("usage", json!(5)),
         ]

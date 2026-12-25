@@ -149,7 +149,7 @@ A model that someone set up with their own key has the provider in front of its 
 
 ### Kimi Code's activity
 
-A command can move to the background, such as when it runs past its time limit, so its call has a result before the command ends. The agent then takes the outcome from the `task.terminated` row with the same task ID. Replacing a whole file with `Write` reports no removed lines, because the log doesn't have the earlier text.
+A command can run in the background, so its call has a result before the command ends. The agent then takes the outcome from the `task.terminated` row with the same task ID. Replacing a whole file with `Write` reports no removed lines, because the log doesn't have the earlier text.
 
 ## Antigravity
 

@@ -147,11 +147,27 @@ fn is_prompt(origin: &Value) -> bool {
     }
 }
 
-fn prompt(sent: &Value) -> Vec<Value> {
+fn prompt(message: &Value) -> Vec<Value> {
+    let sent = &message["content"];
     let parts = sent.as_array().map_or(&[][..], Vec::as_slice);
-    let (added, typed): (Vec<&Value>, Vec<&Value>) = parts
+    let marked = |part: &Value| part["meta"]["source"].is_string();
+    let skills = message["origin"]["skillActivations"]
+        .as_array()
+        .map_or(0, Vec::len);
+    let marks_skills = parts
         .iter()
-        .partition(|part| part["meta"]["source"].is_string());
+        .any(|part| part["meta"]["source"] == "skill activation");
+    let mut unmarked_skills = if marks_skills { 0 } else { skills };
+    let (added, typed): (Vec<&Value>, Vec<&Value>) = parts.iter().partition(|part| {
+        if marked(part) {
+            return true;
+        }
+
+        let skill = part["type"] == "text" && unmarked_skills > 0;
+
+        unmarked_skills -= usize::from(skill);
+        skill
+    });
     let typed = if added.is_empty() {
         text(sent)
     } else {
@@ -171,17 +187,16 @@ fn prompt(sent: &Value) -> Vec<Value> {
 
 fn incoming(message: &Value) -> Vec<Value> {
     let origin = &message["origin"];
-    let body = text(&message["content"]);
 
     if origin["kind"] == "compaction_summary" {
         return Vec::new();
     }
     if is_prompt(origin) {
-        return prompt(&message["content"]);
+        return prompt(message);
     }
 
     let command = typed_command(origin).map(|body| json!({"kind":"user","body":body}));
-    let setup = body.map(|body| json!({"kind":"developer","body":body}));
+    let setup = text(&message["content"]).map(|body| json!({"kind":"developer","body":body}));
 
     command.into_iter().chain(setup).collect()
 }
