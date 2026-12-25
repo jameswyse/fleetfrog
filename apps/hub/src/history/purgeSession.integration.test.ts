@@ -101,6 +101,10 @@ test(
       const { sessions } = yield* reader.client("Sessions", {});
       assert.match(sessions, [{ session, worked: 240_000 }]);
 
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set saved_title='Fix the pump'`,
+      ).pipe(Effect.provide(database));
+
       for (const purged of [session, randomUUID()]) {
         const purge = { _tag: "Purge", session: purged, otherCopies: 0 };
         assert.equal((yield* rpc(owner, purge)).outcome, "Success");

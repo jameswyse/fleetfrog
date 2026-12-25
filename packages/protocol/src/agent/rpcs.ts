@@ -15,7 +15,7 @@ import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { T3CodeTurn, T3ThreadAnswer } from "../domain/t3Code.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
-import { HistoryActivityReply, HistoryPositions, HistoryReply } from "./history.ts";
+import { HistoryActivityReply, HistoryPositions, HistoryReply, SessionTitles } from "./history.ts";
 import { ReportedUsage } from "./reportedUsage.ts";
 
 import type { MachineId } from "../domain/machine.ts";
@@ -51,6 +51,7 @@ export const HubCommand = Schema.TaggedUnion({
     limitTools: Schema.Array(LimitTool),
     decompressedMessageLimit: Schema.optionalKey(Count),
     readsT3Threads: Schema.optionalKey(Schema.Boolean),
+    savesSessionTitles: Schema.optionalKey(Schema.Boolean),
   },
   Refresh: {},
   RefreshLimits: {},
@@ -107,6 +108,7 @@ export class AgentRpcs extends RpcGroup.make(
     payload: { requestId: Schema.String, result: DiskUseResult },
   }),
   Rpc.make("ReportSessions", { payload: { counts: Schema.Array(CollectionCounts) } }),
+  Rpc.make("ReportSessionTitles", { payload: SessionTitles }),
   Rpc.make("ReportLimits", {
     payload: { homes: Schema.Array(HomeLimits) },
     success: LimitsTurn,

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use support::{World, key};
 
 const PUBLIC: &str = "11111111-1111-4111-8111-111111111111";
+const CODEX_NAMES: &str = ".codex/session_index.jsonl";
 const LATER: &str = "22222222-2222-4222-8222-222222222222";
 const KIMI: &str = include_str!("fixtures/activity/kimi-code.jsonl");
 const GROK: &str = include_str!("fixtures/activity/grok-build.jsonl");
@@ -53,6 +54,21 @@ fn append(world: &World, path: &str, row: &Value) {
         .unwrap()
         .write_all(lines(std::slice::from_ref(row)).as_bytes())
         .unwrap();
+}
+
+fn codex_name(id: &str, name: &str) -> Value {
+    json!({"id":id,"thread_name":name,"updated_at":"2026-12-24T16:30:00Z"})
+}
+
+fn noise(seed: usize) -> String {
+    (0..4_000)
+        .map(|index| {
+            format!(
+                "{:x} ",
+                (index + 1) * (seed + 7) * 2_654_435_761 % 4_294_967_291
+            )
+        })
+        .collect()
 }
 
 fn field(number: u8, contents: &str) -> String {
@@ -250,6 +266,24 @@ async fn nothing_about_a_private_folders_sessions_reaches_the_hub() {
         40,
     );
 
+    world.write(
+        CODEX_NAMES,
+        lines(
+            &(0..folders.len())
+                .chain([20, 21, 22, 23, 26])
+                .map(|number| codex_name(&numbered(number), "Private name"))
+                .chain([codex_name(PUBLIC, "Public name")])
+                .collect::<Vec<_>>(),
+        ),
+        20,
+    );
+    append(
+        &world,
+        &claude_path(&claude),
+        &json!({"type":"custom-title","customTitle":"Private name","sessionId":claude}),
+    );
+    world.state().configuration["savesSessionTitles"] = json!(true);
+
     run(&world, &["deny", "sessions", &link]).await;
     run(
         &world,
@@ -275,7 +309,72 @@ async fn nothing_about_a_private_folders_sessions_reaches_the_hub() {
             {"tool":"claude-code","found":0,"collected":0}
         ])
     );
+    world
+        .until("the shared session's name arrives", |state| {
+            state.titles
+                == [json!({"tool":"codex","titles":[{"session":PUBLIC,"title":"Public name"}]})]
+        })
+        .await;
     never_received(&world, "aaaaaaaa-aaaa-4aaa-8aaa");
+    never_received(&world, "Private name");
+}
+
+#[tokio::test]
+async fn a_name_given_after_a_session_moves_into_a_private_folder_stays_here() {
+    let mut world = World::with_a_dashboard_open().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("work");
+    let uploading = numbered(1);
+
+    fs::create_dir_all(&private).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    world.write(
+        &codex_path(PUBLIC),
+        codex(PUBLIC, Some(&elsewhere), None),
+        0,
+    );
+    world.state().configuration["savesSessionTitles"] = json!(true);
+    run(&world, &["deny", "sessions", &private]).await;
+    world.start();
+    world.until_collected(&[key("codex", PUBLIC, None)]).await;
+
+    world.state().bytes_per_second = Some(200_000);
+    world.write(
+        &claude_path(&uploading),
+        lines(
+            &(0..40)
+                .map(|row| claude_row(&uploading, &elsewhere, &noise(row)))
+                .chain([
+                    json!({"type":"custom-title","customTitle":"Long notes","sessionId":uploading}),
+                ])
+                .collect::<Vec<_>>(),
+        ),
+        0,
+    );
+    world
+        .until("part of the long session arrives", |state| {
+            state
+                .stored
+                .contains_key(&key("claude-code", &uploading, None))
+        })
+        .await;
+    append(
+        &world,
+        &codex_path(PUBLIC),
+        &json!({"timestamp":"2026-12-20T00:00:02Z","type":"turn_context","payload":{"cwd":private}}),
+    );
+    world.write(CODEX_NAMES, lines(&[codex_name(PUBLIC, "Private name")]), 0);
+    world.state().bytes_per_second = None;
+    world
+        .until("the long session's title arrives", |state| {
+            state
+                .titles
+                .iter()
+                .any(|sent| sent["tool"] == "claude-code")
+        })
+        .await;
+
+    never_received(&world, "Private name");
 }
 
 #[tokio::test]
@@ -531,17 +630,6 @@ async fn choosing_a_folder_stops_an_upload_under_way() {
     let last = "the last thing said";
 
     fs::create_dir_all(&private).unwrap();
-
-    let noise = |seed: usize| -> String {
-        (0..4_000)
-            .map(|index| {
-                format!(
-                    "{:x} ",
-                    (index + 1) * (seed + 7) * 2_654_435_761 % 4_294_967_291
-                )
-            })
-            .collect()
-    };
 
     world.write(
         &claude_path(&uploading),

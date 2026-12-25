@@ -82,7 +82,11 @@ The hub reads references from unsuccessful calls and the error's call log. It ig
 
 The hub works out each session's title, starter and working time once, when events arrive, and every list, search and client reads the saved answer. The [session describer](../../apps/hub/src/history/sessionDescriber.ts) checks every two seconds for sessions with events it hasn't read. They can be missing or out of date until the describer reaches that session. It reads the most recently active sessions first.
 
-A title is the opening of the first request, after removing the text an app or tool put around it. A title an agent gives its own session through an app replaces it. So does the name a tool recorded, unless an app made that name up from its own ID, as T3 Code does for Grok Build. The title a [T3 Code thread](#t3-code-threads) has now replaces all of these.
+A title is the opening of the first request, after removing the text an app or tool put around it. A title an agent gives its own session through an app replaces it. So does the name a tool recorded, unless an app made that name up from its own ID, as T3 Code does for Grok Build.
+
+Codex, Claude Code, DeepSeek Harness and Pi can name or rename a session at any time, so the agent sends their titles apart from the transcript, in `ReportSessionTitles`. It sends a title once the hub has the whole session, and again when the title changes or the agent reconnects. It reads the title while it reads the session's file, so a session collected by an older agent gets its title after its file next changes, or once that file has then been quiet for ten minutes if the title came before the point that agent had read to. Codex keeps its names in one file, `session_index.jsonl`, so those arrive straight away. These titles rank with the names other tools record, below a title given through an app. A hub that knows the request says so with `savesSessionTitles` in `Configure`.
+
+The title a [T3 Code thread](#t3-code-threads) has now replaces all of these.
 
 A session can start another in two ways. `parent` is the link a tool records for its own subagents. `started_by` is a session the hub matched because an app such as T3 Code passed on the prompt. Lists nest both. Everything that follows `parent` ignores `started_by`: a session's cost and usage include its subagents only, and moving, sharing and purging a session leave the sessions it started through an app alone.
 
