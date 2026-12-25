@@ -2,9 +2,10 @@ import { Effect, Queue, Schema, Stream } from "effect";
 import { Command, UiSchema, type Query } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
-import { LibrarySave } from "@fleetfrog/protocol/library/libraryItem";
+import { addressUnder, LibrarySave } from "@fleetfrog/protocol/library/libraryItem";
 
 import { CountItems, ListItems, ReadItem, ReadNeighbours } from "../libraryQueries.ts";
+import { ChosenFile } from "./chosenFiles.ts";
 import { FileUpload } from "./FileUpload.ts";
 import {
   cancelSave,
@@ -37,7 +38,7 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
     owner: Schema.String,
     save: Id,
     to: LibrarySave.fields.to,
-    files: Schema.NonEmptyArray(Schema.File),
+    files: Schema.NonEmptyArray(ChosenFile),
   },
   success: Upload,
   stream: true,
@@ -50,7 +51,7 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
       return ({ owner, save, to, files }) =>
         Stream.callback<Upload, never, Query.Cache>((queue) => {
           const [first, ...others] = files;
-          const declare = ({ name, size }: File) => ({ path: name, size });
+          const declare = ({ path, file }: ChosenFile) => ({ path, size: file.size });
 
           const input: LibrarySave = {
             save,
@@ -59,7 +60,7 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
           };
 
           const start = startSave(api, owner, input);
-          const sent = new Map(files.map(({ name, size }) => [name, size]));
+          const sent = new Map(files.map(({ path, file }) => [path, file.size]));
 
           const report = () =>
             Queue.offerUnsafe(
@@ -76,18 +77,19 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
               return started.item;
             }
 
-            const waiting = files.filter(({ name }) => started.waiting.includes(name));
-            waiting.forEach(({ name }) => sent.set(name, 0));
+            const waiting = files.filter(({ path }) => started.waiting.includes(path));
+            waiting.forEach(({ path }) => sent.set(path, 0));
             report();
 
             yield* Effect.forEach(
               waiting,
-              (file) =>
+              ({ path, file }) =>
                 upload.send({
-                  address: `${started.address}/${encodeURIComponent(file.name)}`,
+                  address: addressUnder(started.address, path),
+                  path,
                   file,
                   onProgress: (bytes) => {
-                    sent.set(file.name, Math.min(bytes, file.size));
+                    sent.set(path, Math.min(bytes, file.size));
                     report();
                   },
                 }),

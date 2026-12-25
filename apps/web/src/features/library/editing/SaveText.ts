@@ -81,7 +81,12 @@ const makeSaveText = Effect.gen(function* () {
       }
 
       yield* upload
-        .send({ address: addressUnder(started.address, path), file, onProgress: () => undefined })
+        .send({
+          address: addressUnder(started.address, path),
+          path,
+          file,
+          onProgress: () => undefined,
+        })
         .pipe(Effect.catchTag("LibraryUploadClosed", () => Effect.void));
 
       const finished = yield* startSave(api, owner, input);

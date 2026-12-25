@@ -4,43 +4,85 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 import { FilePath, maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
 import { longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
-const isUsableName = Schema.is(FilePath);
+export const ChosenFile = Schema.Struct({ path: Schema.String, file: Schema.File });
+export type ChosenFile = typeof ChosenFile.Type;
 
-const nameOnDisk = ({ name }: File) => name.normalize("NFC").toLowerCase();
+export const Choice = Schema.Struct({
+  files: Schema.Array(ChosenFile),
+  leftOut: Schema.Boolean,
+});
+export type Choice = typeof Choice.Type;
 
-export function titleFrom([first]: readonly File[]) {
-  return first === undefined
-    ? ""
-    : (first.name.replace(/(.)\.[^.]*$/u, "$1") || first.name).trim().slice(0, longestTitle);
+export const tooManyFiles = `An item can have up to ${maximumFiles.toLocaleString()} files. Choose fewer, or a smaller folder.`;
+
+const isUsablePath = Schema.is(FilePath);
+
+export const isHidden = (name: string) => name.startsWith(".");
+
+const pathOnDisk = (path: string) => path.normalize("NFC").toLowerCase();
+
+const foldersAround = (path: string) => {
+  const names = path.split("/");
+
+  return names.slice(1).map((_, index) => names.slice(0, index + 1).join("/"));
+};
+
+export function filesFromInput(chosen: readonly File[]): Choice {
+  const files = chosen.flatMap((file) => {
+    const path = file.webkitRelativePath || file.name;
+
+    return path.split("/").slice(1).some(isHidden) ? [] : [{ path, file }];
+  });
+
+  return { files, leftOut: files.length < chosen.length };
 }
 
-export function describeProblems(files: readonly File[], largest: number | null) {
-  const taken = new Set<string>();
+function sharedFolder(files: readonly ChosenFile[]) {
+  const [folder = "", ...inside] = files[0]?.path.split("/") ?? [];
 
-  return files.map((file) => {
-    const name = nameOnDisk(file);
-    const repeated = taken.has(name);
-    taken.add(name);
+  return inside.length > 0 && files.every(({ path }) => path.startsWith(`${folder}/`))
+    ? folder
+    : null;
+}
+
+export function placeFiles(files: readonly ChosenFile[]): readonly ChosenFile[] {
+  const folder = sharedFolder(files);
+
+  return folder === null
+    ? files
+    : files.map(({ path, file }) => ({ path: path.slice(folder.length + 1), file }));
+}
+
+export function titleFrom(files: readonly ChosenFile[]) {
+  const name = files[0]?.file.name ?? "";
+  const title = sharedFolder(files) ?? (name.replace(/(.)\.[^.]*$/u, "$1") || name);
+
+  return title.trim().slice(0, longestTitle);
+}
+
+export function describeProblems(files: readonly ChosenFile[], largest: number | null) {
+  const taken = new Set(files.flatMap(({ path }) => foldersAround(pathOnDisk(path))));
+
+  return files.map(({ path, file }) => {
+    const place = pathOnDisk(path);
+    const repeated = taken.has(place);
+    taken.add(place);
 
     if (repeated) {
-      return "Another file has the same name. Remove one of the duplicates.";
+      return "Another file or folder has the same name. Remove one of them.";
     }
 
     if (largest !== null && file.size > largest) {
       return `Too large. The maximum upload size is ${formatBytes(largest)}.`;
     }
 
-    return isUsableName(file.name) ? null : "Rename this file, then choose it again.";
+    return isUsablePath(path) ? null : "Rename this file, then choose it again.";
   });
 }
 
-export function whyNotReady(files: readonly File[], largest: number | null) {
+export function whyNotReady(files: readonly ChosenFile[], largest: number | null) {
   if (files.length === 0) {
     return "Choose at least one file.";
-  }
-
-  if (files.length > maximumFiles) {
-    return `An item can have up to ${maximumFiles.toLocaleString()} files. Remove some to continue.`;
   }
 
   const refused = describeProblems(files, largest).filter((problem) => problem !== null).length;
