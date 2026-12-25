@@ -16,12 +16,14 @@ export interface AppFacts {
 }
 
 export interface SessionApp {
+  readonly name: string;
   readonly server: string;
   readonly tools: readonly string[];
   readonly wrapper: { readonly before: RegExp; readonly after: RegExp };
   readonly placeholderTitle: RegExp;
   readonly notes: readonly RegExp[];
   readonly sentByAgent: readonly RegExp[];
+  readonly sentByApp: readonly RegExp[];
   readonly unwrap: (prompt: string) => AppPrompt | null;
   readonly readCall: (call: AppCall) => AppFacts;
 }
