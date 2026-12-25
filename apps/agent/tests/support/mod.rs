@@ -95,6 +95,8 @@ pub struct State {
     pub bytes_per_second: Option<u64>,
     pub bytes_received: usize,
     pub configuration: Value,
+    pub t3_reports: Vec<Value>,
+    pub t3_threads: VecDeque<&'static str>,
 }
 
 pub fn key(tool: &str, session: &str, subagent: Option<&str>) -> String {
@@ -284,6 +286,13 @@ impl State {
             "ReportSessions" => {
                 self.counts = payload["counts"].clone();
                 Answer::Reply(Value::Null)
+            }
+            "ReportT3Code" => {
+                self.t3_reports.push(payload.clone());
+                Answer::Reply(match self.t3_threads.pop_front() {
+                    Some(thread) => json!({"_tag": "Read", "thread": thread}),
+                    None => json!({"_tag": "Wait", "seconds": 600}),
+                })
             }
             _ => Answer::Reply(Value::Null),
         }

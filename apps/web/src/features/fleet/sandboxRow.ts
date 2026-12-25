@@ -6,6 +6,14 @@ import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { IconArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
+import {
+  sandboxProviderNames,
+  type AwakeSandbox,
+  type EndedSandbox,
+  type NotAwakeSandbox,
+  type SandboxLifetime,
+  type SandboxProvider,
+} from "@fleetfrog/protocol/domain/sandbox";
 
 import {
   detailNote,
@@ -16,6 +24,7 @@ import {
 import { money } from "../usage/usageLabels.ts";
 import { isNearlyFull } from "./fleetView.ts";
 import { ReadingCell } from "./ReadingCell.ts";
+import { stateWords, type Listed } from "./sandboxGroup.ts";
 import { cornerDot, statusDot } from "./statusDot.ts";
 import { statusLabel } from "./statusLabel.ts";
 import { describeDiskShare, describeMemoryShare, formatMemory, percent } from "./systemFormat.ts";
@@ -23,7 +32,7 @@ import { describeDiskShare, describeMemoryShare, formatMemory, percent } from ".
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { AwakeSandbox, EndedSandbox, SandboxLifetime } from "@fleetfrog/protocol/domain/boat";
+import type { ShownIcon } from "#/ui/machineIcons/shownIcon.ts";
 import type { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 
 import type { ReadingMetric } from "./readingSeries.ts";
@@ -50,14 +59,26 @@ const hourlyPrice = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 3,
 });
 
-const vCpus = ({ vcpus }: AwakeSandbox | EndedSandbox) => plural(vcpus, "vCPU");
+type AnySandbox = AwakeSandbox | NotAwakeSandbox | EndedSandbox;
 
-const describeSize = (sandbox: AwakeSandbox | EndedSandbox) =>
-  `${vCpus(sandbox)}, ${formatMemory(sandbox.memoryBytes)}`;
+const providerIcons = {
+  boat: { _tag: "Logo", name: "boat" },
+  exeDev: { _tag: "Device", name: "vm" },
+} satisfies Record<SandboxProvider, ShownIcon>;
+
+const vCpus = ({ vcpus }: AnySandbox) => (vcpus === null ? null : plural(vcpus, "vCPU"));
+
+const memory = ({ memoryBytes }: AnySandbox) =>
+  memoryBytes === null ? null : formatMemory(memoryBytes);
+
+const joined = (parts: ReadonlyArray<string | null>, separator: string) =>
+  parts.filter((part) => part !== null).join(separator);
+
+const describeSize = (sandbox: AnySandbox) => joined([vCpus(sandbox), memory(sandbox)], ", ");
 
 function identity<M>(
   h: Html.H<M>,
-  sandbox: AwakeSandbox | EndedSandbox,
+  { from: { provider }, sandbox }: Listed<AnySandbox>,
   {
     awake,
     compact,
@@ -78,12 +99,12 @@ function identity<M>(
     )
     .children(
       h.span
-        .attr("title", "Boat")
+        .attr("title", sandboxProviderNames[provider])
         .class("relative shrink-0")
         .children(
           IconArt(h, {
             key: id,
-            icon: { _tag: "Logo", name: "boat" },
+            icon: providerIcons[provider],
             className:
               "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
               (compact ? "w-8 " : "w-11.25 ") +
@@ -105,7 +126,10 @@ function identity<M>(
                 (compact ? "text-[0.9375rem] " : "text-base ") +
                 (awake ? "text-ink" : "text-ink-muted"),
             )
-            .children(name),
+            .children(
+              name,
+              h.span.class("sr-only").children(` on ${sandboxProviderNames[provider]}`),
+            ),
           h.span
             .class(
               detailNote(compact) +
@@ -127,12 +151,16 @@ function identity<M>(
 
 function costCell<M>(
   h: Html.H<M>,
-  { dollarsThisMonth }: AwakeSandbox | EndedSandbox,
+  { dollarsThisMonth }: AnySandbox,
   {
     compact,
     dollarsPerHour,
   }: { readonly compact: boolean; readonly dollarsPerHour: number | null },
 ) {
+  if (dollarsThisMonth === null) {
+    return emptyOverviewCell(h, "cost");
+  }
+
   return h.span
     .key("cost")
     .class(wideOnPhones)
@@ -164,7 +192,13 @@ function describeStop(stopsAt: DateTime.Utc, now: number) {
 }
 
 const awakeFor = ({ awakeSince }: AwakeSandbox, now: number) =>
-  `Up ${formatMinutes(now - DateTime.toEpochMillis(awakeSince))}`;
+  awakeSince === null ? "Running" : `Up ${formatMinutes(now - DateTime.toEpochMillis(awakeSince))}`;
+
+const stateLabel = ({ state }: NotAwakeSandbox) => {
+  const words = stateWords(state);
+
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
 
 const endedAgo = ({ endedAt }: EndedSandbox, now: number) =>
   `Ended ${formatRelative(endedAt, now)}`;
@@ -180,7 +214,7 @@ function noAutoStop<M>(h: Html.H<M>) {
 const wrapsInTable = "@machines:text-balance @machines:whitespace-normal";
 
 function awakeStatus<M>(h: Html.H<M>, sandbox: AwakeSandbox, { compact, now }: RowOptions) {
-  const { stopsAt } = sandbox;
+  const { stops } = sandbox;
 
   return h.span
     .key("status")
@@ -191,33 +225,36 @@ function awakeStatus<M>(h: Html.H<M>, sandbox: AwakeSandbox, { compact, now }: R
         className: wrapsInTable,
         children: awakeFor(sandbox, now),
       }),
-      stopsAt === null
-        ? h.span
-            .class(
-              "block text-[0.8125rem] leading-snug font-medium whitespace-nowrap text-changes " +
-                wrapsInTable,
-            )
-            .children(noAutoStop(h))
-        : h.span
-            .class(detailNote(compact) + "@machines:ps-4 " + wrapsInTable)
-            .children(describeStop(stopsAt, now)),
+      stops?._tag === "OnlyWhenAsked" &&
+        h.span
+          .class(
+            "block text-[0.8125rem] leading-snug font-medium whitespace-nowrap text-changes " +
+              wrapsInTable,
+          )
+          .children(noAutoStop(h)),
+      stops?._tag === "At" &&
+        h.span
+          .class(detailNote(compact) + "@machines:ps-4 " + wrapsInTable)
+          .children(describeStop(stops.time, now)),
     );
 }
 
 function sandboxReading<M>(
   h: Html.H<M>,
-  sandbox: AwakeSandbox,
+  sandbox: AwakeSandbox | NotAwakeSandbox,
   { reading, compact }: { readonly reading: ReadingMetric; readonly compact: boolean },
 ) {
-  const { usage, disk, memoryBytes } = sandbox;
+  const { memoryBytes } = sandbox;
+  const awake = "usage" in sandbox;
+  const { usage, disk } = awake ? sandbox : { usage: null, disk: null };
 
   const shown = {
     cpu: { share: usage?.cpuShare ?? null, amount: vCpus(sandbox) },
     memory: {
       share: usage?.memoryShare ?? null,
       amount:
-        usage === null
-          ? formatMemory(memoryBytes)
+        usage === null || memoryBytes === null
+          ? memory(sandbox)
           : describeMemoryShare(usage.memoryShare, memoryBytes),
     },
     disk: {
@@ -230,7 +267,7 @@ function sandboxReading<M>(
     reading,
     compact,
     ...shown,
-    unread: "not reported yet",
+    unread: awake ? "not reported yet" : "not running",
     problem: reading === "disk" && isNearlyFull(shown.share),
   });
 }
@@ -245,13 +282,13 @@ function pastReading<M>(
   const { share, amount, title } = {
     cpu: {
       share: lifetime?.peakCpuShare ?? null,
-      amount: `Peak, ${vCpus(sandbox)}`,
+      amount: joined(["Peak", vCpus(sandbox)], ", "),
       title: "Highest while it ran",
     },
     memory: {
       share: lifetime?.peakMemoryShare ?? null,
       amount:
-        lifetime !== null && lifetime.peakMemoryShare !== null
+        lifetime !== null && lifetime.peakMemoryShare !== null && memoryBytes !== null
           ? `Peak, ${describeMemoryShare(lifetime.peakMemoryShare, memoryBytes)}`
           : null,
       title: "Highest while it ran",
@@ -277,9 +314,12 @@ function pastReading<M>(
   });
 }
 
-export function awakeRow<M>(h: Html.H<M>, sandbox: AwakeSandbox, options: RowOptions) {
+const rowId = ({ from: { provider }, sandbox: { id } }: Listed<AnySandbox>) => `${provider}:${id}`;
+
+export function awakeRow<M>(h: Html.H<M>, listed: Listed<AwakeSandbox>, options: RowOptions) {
   const { columns, compact, now } = options;
-  const { id, dollarsPerHour, stopsAt } = sandbox;
+  const { sandbox } = listed;
+  const { dollarsPerHour, stops } = sandbox;
 
   const cells = {
     status: () => awakeStatus(h, sandbox, options),
@@ -290,19 +330,54 @@ export function awakeRow<M>(h: Html.H<M>, sandbox: AwakeSandbox, options: RowOpt
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
   return OverviewPlainRow(h, {
-    id,
+    id: rowId(listed),
     compact,
-    identity: identity(h, sandbox, {
+    identity: identity(h, listed, {
       awake: true,
       compact,
       state: showsStatus(columns)
         ? null
         : [
             awakeFor(sandbox, now),
-            stopsAt === null
-              ? h.span.class("font-medium text-changes").children(noAutoStop(h))
-              : describeStop(stopsAt, now),
+            ...(stops?._tag === "OnlyWhenAsked"
+              ? [h.span.class("font-medium text-changes").children(noAutoStop(h))]
+              : []),
+            ...(stops?._tag === "At" ? [describeStop(stops.time, now)] : []),
           ],
+    }),
+    cells: columns.map((column) =>
+      isSandboxColumn(column) ? cells[column]() : emptyOverviewCell(h, column),
+    ),
+  });
+}
+
+export function notAwakeRow<M>(
+  h: Html.H<M>,
+  listed: Listed<NotAwakeSandbox>,
+  { columns, compact }: Omit<RowOptions, "now">,
+) {
+  const { sandbox } = listed;
+  const state = stateLabel(sandbox);
+
+  const cells = {
+    status: () =>
+      h.span
+        .key("status")
+        .class(wideOnPhones)
+        .children(statusLabel(h, { running: false, className: wrapsInTable, children: state })),
+    cpu: () => sandboxReading(h, sandbox, { reading: "cpu", compact }),
+    memory: () => sandboxReading(h, sandbox, { reading: "memory", compact }),
+    disk: () => sandboxReading(h, sandbox, { reading: "disk", compact }),
+    cost: () => costCell(h, sandbox, { compact, dollarsPerHour: null }),
+  } satisfies Record<SandboxColumn, () => View.Content<M>>;
+
+  return OverviewPlainRow(h, {
+    id: rowId(listed),
+    compact,
+    identity: identity(h, listed, {
+      awake: false,
+      compact,
+      state: showsStatus(columns) ? null : [state],
     }),
     cells: columns.map((column) =>
       isSandboxColumn(column) ? cells[column]() : emptyOverviewCell(h, column),
@@ -312,10 +387,11 @@ export function awakeRow<M>(h: Html.H<M>, sandbox: AwakeSandbox, options: RowOpt
 
 export function endedRow<M>(
   h: Html.H<M>,
-  sandbox: EndedSandbox,
+  listed: Listed<EndedSandbox>,
   { columns, compact, now, endedThisMonth }: RowOptions & { readonly endedThisMonth: boolean },
 ) {
-  const { id, lifetime } = sandbox;
+  const { sandbox } = listed;
+  const { lifetime } = sandbox;
 
   const status = () =>
     h.span
@@ -347,9 +423,9 @@ export function endedRow<M>(
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
   return OverviewPlainRow(h, {
-    id,
+    id: rowId(listed),
     compact,
-    identity: identity(h, sandbox, {
+    identity: identity(h, listed, {
       awake: false,
       compact,
       state: showsStatus(columns)

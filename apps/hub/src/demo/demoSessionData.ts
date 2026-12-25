@@ -55,6 +55,7 @@ export interface DemoSession {
   readonly minutes: number;
   readonly turns: ReadonlyArray<DemoTurn>;
   readonly helper?: DemoTurn;
+  readonly thread?: string;
   readonly handovers?: ReadonlyArray<DemoHandover>;
   readonly earlierCopy?: DemoEarlierCopy;
 }
@@ -216,6 +217,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
       reply:
         "Three places read it. `resend.ts` accepts `failed` already. `DeliveryRow.tsx` shows a grey label for anything it doesn't know, so it needs a **Failed** label.",
     },
+    thread: "Stop retrying webhooks after a day",
     handovers: [
       {
         agent: "sol",

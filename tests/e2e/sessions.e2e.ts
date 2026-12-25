@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -331,6 +331,68 @@ testOwner(
 
 const request = "Find the failing `revision`.\n\n```ts\nconst revision = 2;\n```";
 const reply = `Fixed 🐸\n\n${"- Switched to **revision** two.\n".repeat(700)}The end.`;
+
+const thread = "0a7c3e52-5d1f-4b0e-8a39-6f2b1c9d4e70";
+const threadLink = `https://app.t3.codes/threads/shed/${thread}`;
+
+const testThread = createOwnerTest((directory) => {
+  recordCodexSession(directory);
+
+  const calls = [
+    {
+      type: "function_call",
+      name: "mcp__t3-code__t3_thread_list",
+      arguments: "{}",
+      call_id: "call_threads",
+    },
+    {
+      type: "function_call_output",
+      call_id: "call_threads",
+      output: JSON.stringify({ threads: [], currentThreadId: thread }),
+    },
+  ];
+
+  appendFileSync(
+    path.join(directory, ".codex/sessions", `rollout-${recorded.id}.jsonl`),
+    calls
+      .map((payload) => ({ timestamp: "2026-12-20T00:00:09Z", type: "response_item", payload }))
+      .map((line) => `${JSON.stringify(line)}\n`)
+      .join(""),
+  );
+
+  const answer = { thread: { threadId: thread, title: "Mend the shed pump", link: threadLink } };
+  const programs = path.join(directory, ".local/bin");
+  mkdirSync(programs, { recursive: true });
+  writeFileSync(
+    path.join(programs, "t3"),
+    `#!/bin/sh
+case "$*" in
+  --version) echo "t3 v0.1.17" ;;
+  "thread show ${thread} --json --messages 0") echo '${JSON.stringify(answer)}' ;;
+  *) exit 1 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+});
+
+testThread(
+  "[deterministic] a session from T3 Code takes its thread's title and opens the thread, and its machine shows T3's version",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/sessions`);
+    const session = screen.getByRole("link", { name: /Mend the shed pump/ });
+    await expect(session).toBeVisible({ timeout: 90_000 });
+    await session.click();
+    await expect(screen.getByRole("link", { name: /^Open in T3 Code/ })).toHaveAttribute(
+      "href",
+      threadLink,
+    );
+
+    await openPage(screen, "Fleet");
+    await link(screen, "E2E machine").click();
+    await expect(screen.getByText("0.1.17", { exact: true })).toBeVisible();
+  },
+);
 
 const testLongReply = createOwnerTest((directory) => {
   const rules = Array.from({ length: 40 }, (_, index) => `Rule ${index + 1}: tend the orchard.`);

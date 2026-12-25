@@ -16,6 +16,7 @@ import {
   scriptTool,
   withoutPlaceholder,
 } from "./apps/sessionApps.ts";
+import { placeThreads } from "./currentThreads.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { markWritersIn } from "./saveWriters.ts";
 import { promptBody } from "./sessionHeader.ts";
@@ -51,6 +52,8 @@ const decodeCalls = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
       session: SessionId,
+      call: Schema.String,
+      ordinal: Count,
       name: Schema.String,
       input: Schema.String,
       result: Schema.String,
@@ -99,7 +102,7 @@ const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly U
     ),
   );
 
-  return yield* sql`select s.session,c.details::json->>'name' as name,
+  return yield* sql`select s.session,r.call,r.ordinal,c.details::json->>'name' as name,
       left(c.body,${maxCallLength}::integer) as input,left(r.body,${maxCallLength}::integer) as result
     from jsonb_to_recordset(${ranges}::jsonb) as s(session uuid,read integer,events integer)
     cross join lateral (
@@ -158,7 +161,10 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
 
   const described = unread.map(
     ({ session, read, events, subagent, title, prompts, respondedAt }) => {
-      const facts = (calls.get(session) ?? []).flatMap(readAppCalls);
+      const facts = (calls.get(session) ?? []).flatMap((recorded) =>
+        readAppCalls(recorded).map((fact) => ({ ...fact, ...recorded })),
+      );
+
       const opening = readOpening(prompts);
       const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
 
@@ -170,7 +176,18 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
         sender: subagent ? null : opening.sender,
         responded: readTime(respondedAt),
         worked: worked.get(session) ?? 0,
-        threads: facts.flatMap(({ thread }) => thread ?? []),
+        threads: [...Map.groupBy(facts, ({ thread }) => thread)].flatMap(([thread, naming]) =>
+          thread === null
+            ? []
+            : [
+                {
+                  thread,
+                  calls: naming.map(({ call }) => call),
+                  named: Math.max(...naming.map(({ ordinal }) => ordinal)),
+                  retitled: read > 0 && naming.some((fact) => fact.title !== null),
+                },
+              ],
+        ),
       };
     },
   );
@@ -178,19 +195,27 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
   const sessions = unread.map(({ session }) => session);
   const reread = unread.flatMap(({ session, read }) => (read === 0 ? [session] : []));
 
-  const replaced = yield* sql`delete from history_threads
-    where owner=${owner} and session=any(${reread}::uuid[]) returning thread`.pipe(
-    Effect.flatMap(decodeThreads),
+  const held = JSON.stringify(
+    described.flatMap(({ session, threads }) => threads.map((thread) => ({ session, ...thread }))),
   );
 
-  const held = described.flatMap(({ session, threads }) =>
-    threads.map((thread) => ({ session, thread })),
-  );
+  const replaced = yield* sql`delete from history_threads t
+    where t.owner=${owner} and t.session=any(${reread}::uuid[]) and not exists(
+      select 1 from jsonb_to_recordset(${held}::jsonb) as h(thread text,session uuid)
+      where h.thread=t.thread and h.session=t.session
+    ) returning thread`.pipe(Effect.flatMap(decodeThreads));
 
-  yield* sql`insert into history_threads(owner,thread,session)
-    select ${owner},thread,session
-    from jsonb_to_recordset(${JSON.stringify(held)}::jsonb) as t(thread text,session uuid)
-    on conflict do nothing`;
+  yield* sql`insert into history_threads as t (owner,thread,session,calls,named_at)
+    select ${owner},thread,session,calls,named
+    from jsonb_to_recordset(${held}::jsonb) as h(thread text,session uuid,calls text[],named integer)
+    on conflict (owner,thread,session) do update set named_at=excluded.named_at,
+      calls=case when excluded.session=any(${reread}::uuid[]) then excluded.calls
+        else t.calls||excluded.calls end`;
+
+  yield* sql`update history_threads set asked_at=null
+    where owner=${owner} and thread=any(${described.flatMap(({ threads }) =>
+      threads.flatMap(({ thread, retitled }) => (retitled ? [thread] : [])),
+    )}::text[])`;
 
   yield* markWritersIn(owner, unread);
 
@@ -207,11 +232,10 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
   const current = yield* sql`select distinct thread from history_threads
     where owner=${owner} and session=any(${sessions}::uuid[])`.pipe(Effect.flatMap(decodeThreads));
 
-  yield* placeSessions(
-    owner,
-    sessions,
-    [...replaced, ...current].map(({ thread }) => thread),
-  );
+  const threads = [...replaced, ...current].map(({ thread }) => thread);
+
+  yield* placeSessions(owner, sessions, threads);
+  yield* placeThreads(owner, sessions, threads);
 
   return updated.some(({ linked }) => linked)
     ? (["sessions", "saves"] as const)

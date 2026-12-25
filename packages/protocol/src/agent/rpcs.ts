@@ -13,6 +13,7 @@ import { LiveUsage, ReportedMachineInfo } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
+import { T3CodeTurn, T3ThreadAnswer } from "../domain/t3Code.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
 import { HistoryActivityReply, HistoryPositions, HistoryReply } from "./history.ts";
 import { ReportedUsage } from "./reportedUsage.ts";
@@ -49,6 +50,7 @@ export const HubCommand = Schema.TaggedUnion({
     collectSessions: Schema.Array(HistoryTool),
     limitTools: Schema.Array(LimitTool),
     decompressedMessageLimit: Schema.optionalKey(Count),
+    readsT3Threads: Schema.optionalKey(Schema.Boolean),
   },
   Refresh: {},
   RefreshLimits: {},
@@ -106,6 +108,13 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("ReportLimits", {
     payload: { homes: Schema.Array(HomeLimits) },
     success: LimitsTurn,
+  }),
+  Rpc.make("ReportT3Code", {
+    payload: {
+      version: Schema.NullOr(ReportedText),
+      answer: Schema.optionalKey(T3ThreadAnswer),
+    },
+    success: T3CodeTurn,
   }),
   Rpc.make("HistoryPositions", { payload: Schema.Unknown, success: HistoryPositions })
     .annotate(RequestTrace, "history")

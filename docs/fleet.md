@@ -42,11 +42,11 @@ The agent searches `~/Projects`, `~/projects`, `~/code`, `~/src` and `~/dev`, up
 
 To archive repos you're finished with, set an **Archive folder** there too.
 
-## See cloud sandboxes from Boat
+## See cloud sandboxes
 
-If you or your agents start sandboxes on [Boat](https://boat.dev), Fleet can show them in a **Cloud sandboxes** group: how busy each one is, when it stops and what it has cost this month. Connect it in **Settings › Boat** with a key that has only the `sandbox.read` action.
+Fleet can show your sandboxes from [Boat](https://boat.dev) and your VMs from [exe.dev](https://exe.dev) in a **Cloud sandboxes** group, with how busy each one is. Connect them in **Settings › Boat**, with a key that has only the `sandbox.read` action, and **Settings › exe.dev**, with a token made by the command on that page. The token can only list your VMs and read their usage.
 
-The group shows while a sandbox is awake, and for 24 hours after one ends. A sandbox that has ended shows how long it ran and the most CPU and memory it used. Move it among your own groups in **Manage groups**.
+Boat's sandboxes also show when they stop and what they have cost this month, and stay for 24 hours after they end. exe.dev doesn't report those, and updates its CPU, memory and disk readings about every 10 minutes. Move the group among your own in **Manage groups**.
 
 FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and the cost is Boat's own figure for machine time at list price, before anything your plan includes.
 
@@ -54,12 +54,12 @@ FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins s
 
 You decide what the hub can ask each computer's agent to do. Everything is allowed by default.
 
-| Permission | What it allows                                                        |
-| ---------- | --------------------------------------------------------------------- |
-| `git`      | Fetch, pull, clone, switch branches and stash                         |
-| `cleanup`  | Archive, move to the trash and delete                                 |
-| `update`   | Update the agent to the hub's version                                 |
-| `sessions` | Collect coding agent sessions and [plan limits](usage.md#plan-limits) |
+| Permission | What it allows                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------- |
+| `git`      | Fetch, pull, clone, switch branches and stash                                               |
+| `cleanup`  | Archive, move to the trash and delete                                                       |
+| `update`   | Update the agent to the hub's version                                                       |
+| `sessions` | Collect coding agent sessions, their T3 Code titles and [plan limits](usage.md#plan-limits) |
 
 Change them on the computer itself:
 

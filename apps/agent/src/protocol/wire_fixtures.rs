@@ -105,6 +105,9 @@ fn hub_replies_match_the_agent_decoders() {
                 "ReportLimits" => {
                     assert_eq!(json!(LimitsTurn::deserialize(reply).unwrap()), *reply)
                 }
+                "ReportT3Code" => {
+                    assert_eq!(json!(T3CodeTurn::deserialize(reply).unwrap()), *reply)
+                }
                 "HistoryPositions" => {
                     assert_eq!(json!(HistoryPositions::deserialize(reply).unwrap()), *reply)
                 }
@@ -232,6 +235,8 @@ fn rust_variants_have_examples() {
     covered::<HistoryTool>(commands, "collectSessions");
     covered::<HomeLimits>(&MESSAGES["ReportLimits"].payload, "homes._tag");
     covered::<LimitsTurn>(&MESSAGES["ReportLimits"].success, "_tag");
+    covered::<T3ThreadAnswer>(&MESSAGES["ReportT3Code"].payload, "answer._tag");
+    covered::<T3CodeTurn>(&MESSAGES["ReportT3Code"].success, "_tag");
     covered::<HistoryTool>(&MESSAGES["HistoryPositions"].payload, "tool");
     covered::<HistoryPositions>(&MESSAGES["HistoryPositions"].success, "_tag");
     covered::<HistoryBatch>(&MESSAGES["HistoryBatch"].payload, "_tag");

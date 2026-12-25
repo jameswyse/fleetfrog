@@ -22,6 +22,7 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { createFolder, inspect, planAction } from "./demoActions.ts";
 import { sampleDiskUse } from "./demoDiskUse.ts";
 import { sampleLimits } from "./demoLimits.ts";
+import { answerDemoThread, demoT3CodeVersion, hasDemoT3Code } from "./demoT3Code.ts";
 import {
   machineInfo,
   renderCheckouts,
@@ -35,6 +36,7 @@ import type { RpcGroup } from "effect/rpc";
 import type { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import type { ActionRequest, AgentCapabilities } from "@fleetfrog/protocol/domain/action";
 import type { RunId } from "@fleetfrog/protocol/domain/activity";
+import type { T3ThreadAnswer } from "@fleetfrog/protocol/domain/t3Code";
 
 import type { DemoWorld, SimMachine } from "./demoWorld.ts";
 
@@ -56,6 +58,7 @@ const capabilities: AgentCapabilities = {
 const usageInterval = Duration.minutes(1);
 const limitsInterval = Duration.minutes(10);
 const limitsReadTime = Duration.seconds(2);
+const demoT3CodeRetry = Duration.minutes(1);
 const inspectionTime = Duration.millis(700);
 const diskMeasuringTime = Duration.seconds(4);
 const concurrentActions = 3;
@@ -147,6 +150,21 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     Effect.flatMap((now) => send(client.ReportLimits({ homes: sampleLimits(machine.spec, now) }))),
   );
 
+  const followT3Code = (answer?: T3ThreadAnswer): Effect.Effect<void> =>
+    send(
+      client.ReportT3Code({ version: demoT3CodeVersion, ...(answer !== undefined && { answer }) }),
+    ).pipe(
+      Effect.flatMap((turn) => {
+        if (turn?._tag === "Read") {
+          return followT3Code(answerDemoThread(turn.thread));
+        }
+
+        return Effect.suspend(() => followT3Code()).pipe(
+          Effect.delay(turn?._tag === "Wait" ? Duration.seconds(turn.seconds) : demoT3CodeRetry),
+        );
+      }),
+    );
+
   const handle = (command: HubCommand) =>
     HubCommand.match(command, {
       Configure: (next) => {
@@ -231,6 +249,11 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   );
 
   yield* reportLimits.pipe(Effect.repeat(Schedule.spaced(limitsInterval)), Effect.forkScoped);
+
+  if (hasDemoT3Code(machine.spec.key)) {
+    yield* followT3Code().pipe(Effect.forkScoped);
+  }
+
   yield* reportUsage.pipe(Effect.repeat(Schedule.spaced(usageInterval)), Effect.forkScoped);
 
   yield* Effect.suspend(() => Effect.sleep(Duration.seconds(statusSeconds))).pipe(

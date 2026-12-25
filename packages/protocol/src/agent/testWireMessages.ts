@@ -137,6 +137,7 @@ const stream = [
     ...configuration,
     archiveFolder: "/fixture/archive",
     decompressedMessageLimit: 2_097_152,
+    readsT3Threads: true,
   }),
   tag("Refresh"),
   tag("RefreshLimits"),
@@ -669,6 +670,27 @@ export const wireMessages = {
       },
     ],
     [tag("Read", { home: 2 }), tag("Wait", { seconds: 600 })],
+  ),
+  ReportT3Code: rpc(
+    [
+      { version: null },
+      { version: "0.1.18-nightly.1" },
+      {
+        version: "0.1.18",
+        answer: tag("Read", {
+          thread: "mcp:fixture",
+          title: "Fixture",
+          link: "https://app.t3.codes/threads/fixture/mcp%3Afixture",
+        }),
+      },
+      {
+        version: "0.1.18",
+        answer: tag("Read", { thread: "fixture", title: "Fixture", link: null }),
+      },
+      { version: "0.1.18", answer: tag("Missing", { thread: "fixture" }) },
+      { version: "0.1.18", answer: tag("Failed", { thread: "fixture" }) },
+    ],
+    [tag("Read", { thread: "mcp:fixture" }), tag("Wait", { seconds: 60 })],
   ),
   HistoryPositions: rpc(
     [

@@ -38,6 +38,7 @@ const record: MachineRecord = {
   links: [],
   features: { repositories: true, sessions: true },
   sessionCollection: [],
+  t3CodeVersion: null,
 };
 
 test("pairs each configured discovery folder with what the agent last found there", () => {
