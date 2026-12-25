@@ -138,14 +138,19 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
       : Session.cases.NotSetUp.make({});
   }
 
-  const user = yield* users.find(userId).pipe(Effect.flatMap(users.describe));
+  const account = yield* users.find(userId);
+
+  const linkedElsewhere =
+    account.oidc !== null &&
+    oidc !== null &&
+    URL.parse(account.oidc.issuer)?.href !== URL.parse(oidc.issuerUrl)?.href;
 
   return Session.cases.SignedIn.make({
     methods,
     ...(identity !== null && { tailscaleLogin: identity.login }),
     providerLinkOutdated:
-      user.linkedToProvider && signedInSinceProviderChange?.includes(userId) === false,
-    user,
+      linkedElsewhere && signedInSinceProviderChange?.includes(userId) === false,
+    user: yield* users.describe(account),
     preferences: yield* preferences.get(userId),
     repositoryLayout: yield* repositoryLayouts.get(userId),
   });

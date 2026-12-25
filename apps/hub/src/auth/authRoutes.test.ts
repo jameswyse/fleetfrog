@@ -1012,10 +1012,19 @@ test(
         Effect.map((session) => session._tag === "SignedIn" && session.providerLinkOutdated),
       );
 
-      assert.equal(yield* linkOutdated, false);
-      yield* auth.update((current) => ({ ...current, signedInSinceProviderChange: [] }));
+      const withIssuer = (issuerUrl: string) =>
+        auth.update((current) => ({
+          ...current,
+          oidc: current.oidc && { ...current.oidc, issuerUrl },
+          signedInSinceProviderChange: [],
+        }));
+
+      const { oidc: configured } = yield* auth.current;
+      assert(configured);
+
+      yield* withIssuer("https://new-issuer.example.test");
       assert.equal(yield* linkOutdated, true);
-      assert.equal(yield* signIn, account.id);
+      yield* withIssuer(configured.issuerUrl);
       assert.equal(yield* linkOutdated, false);
 
       const other = yield* users.create({

@@ -226,7 +226,10 @@ export class OidcSignIn extends Context.Service<
             const providerError = current.searchParams.get("error_description");
 
             if (providerError !== null) {
-              return yield* failure("ProviderRefused", `The provider said: ${providerError}`);
+              return yield* failure(
+                "ProviderRefused",
+                `The callback carried this error: ${providerError.slice(0, 200)}`,
+              );
             }
 
             const tokens = yield* Effect.tryPromise({
@@ -376,7 +379,7 @@ export class OidcSignIn extends Context.Service<
                             Effect.fail(
                               failure(
                                 "EmailTaken",
-                                "Another FleetFrog user already has that email address. The provider didn't say it's verified, or that user is linked to another of its accounts.",
+                                "Another FleetFrog user already has that email address.",
                               ),
                             ),
                           ),
