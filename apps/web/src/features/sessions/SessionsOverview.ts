@@ -6,6 +6,7 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
@@ -273,6 +274,7 @@ export const SessionsOverview = Html.component({
         project === null
           ? "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8"
           : "space-y-4",
+        clearsAppHeader,
       );
 
       const failure = refused ? new Denied() : failureOf(projects, sessions);
