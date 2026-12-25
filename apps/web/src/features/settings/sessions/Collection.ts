@@ -154,7 +154,7 @@ export const Collection = Html.component({
                         h.ul
                           .attr("role", "list")
                           .class(
-                            "mt-1 grid grid-cols-[repeat(auto-fill,minmax(min(9rem,100%),1fr))] gap-x-4 gap-y-1",
+                            "mt-1 grid grid-cols-[repeat(auto-fill,minmax(min(9rem,100%),1fr))] sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-x-4 gap-y-1",
                           )
                           .children(
                             machine.sessionCollection.map(({ tool, enabled }) =>
