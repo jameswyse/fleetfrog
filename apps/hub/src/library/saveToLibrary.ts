@@ -30,6 +30,7 @@ import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
 import { isArchived } from "./archivedItems.ts";
 import { claimLibrary, requireLibrary } from "./installedLibrary.ts";
 import { libraryEditor, projectsReady, requireProject } from "./libraryAccess.ts";
+import { lockFolders, suggestFolders, resolveFolder } from "./libraryFolders.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
 import { describeFiles, keepsBody, readableText } from "./saveContents.ts";
 import { findSimilar } from "./similarItems.ts";
@@ -143,13 +144,14 @@ const resumeSave = Effect.fnUntraced(function* (
 
 const createItem = Effect.fnUntraced(function* (
   { owner }: CurrentCaller["Service"],
-  { title, project }: Extract<LibrarySave["to"], { _tag: "New" }>,
+  { title, project, folder }: Extract<LibrarySave["to"], { _tag: "New" }>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* requireProject(owner, project);
+  yield* lockFolders(owner);
 
-  const [created] = yield* sql`insert into library_items(owner,project_id,title)
-    values (${owner},${project},${title}) returning id`;
+  const [created] = yield* sql`insert into library_items(owner,project_id,title,folder)
+    values (${owner},${project},${title},${yield* resolveFolder(owner, project, folder ?? null)}) returning id`;
 
   return created?.id;
 });
@@ -285,7 +287,11 @@ export const startSave = Effect.fn("Library.startSave")(function* (input: Librar
   );
 
   return caller._tag === "Grant" && input.to._tag === "New" && started._tag === "Uploading"
-    ? { ...started, ...(yield* findSimilar(caller.owner, input.to)) }
+    ? {
+        ...started,
+        ...(yield* findSimilar(caller.owner, input.to)),
+        ...(yield* suggestFolders(caller.owner, input.to)),
+      }
     : started;
 });
 

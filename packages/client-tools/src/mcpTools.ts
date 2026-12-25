@@ -26,6 +26,7 @@ const additions = new Set<string>([
   "report-problem",
   "fix-problem",
   "library-save",
+  "library-edit",
   "library-archive",
   "library-restore",
 ]);

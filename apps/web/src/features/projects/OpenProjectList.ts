@@ -24,11 +24,12 @@ const Message = UiSchema.TaggedEnum({ Searched: { text: SearchText }, Moved: {},
 export const { Searched } = Message;
 
 export function projectLibrary({ search }: ProjectRoute) {
-  const { type, machines, period, from, to, archived } = search;
+  const { type, folders, machines, period, from, to, archived } = search;
 
   return AppRoute.Library({
     search: {
       ...(type && { type }),
+      ...(folders && { folders }),
       ...(machines && { machines }),
       ...(period && { period }),
       ...(from && { from }),

@@ -13,11 +13,11 @@ const places = sessionPlaces({
 const day = { today: "2026-09-10", zone: DateTime.zoneMakeNamedUnsafe("Australia/Brisbane") };
 
 const rows = [
-  { project: orchard, machine: studio, kind: "image", items: 1 },
-  { project: orchard, machine: studio, kind: "gallery", items: 2 },
-  { project: orchard, machine: null, kind: "document", items: 4 },
-  { project: workshop, machine: studio, kind: "model", items: 8 },
-  { project: null, machine: null, kind: "gallery", items: 16 },
+  { project: orchard, folder: null, machine: studio, kind: "image", items: 1 },
+  { project: orchard, folder: null, machine: studio, kind: "gallery", items: 2 },
+  { project: orchard, folder: null, machine: null, kind: "document", items: 4 },
+  { project: workshop, folder: null, machine: studio, kind: "model", items: 8 },
+  { project: null, folder: null, machine: null, kind: "gallery", items: 16 },
 ] as const;
 
 const counts = (

@@ -165,6 +165,8 @@ export const OwnerDetail = Schema.Struct({
   change: Schema.optionalKey(ProjectChange),
   version: Schema.optionalKey(Schema.Int),
   projectsChanged: Schema.optionalKey(Schema.Literal(true)),
+  folder: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  pinned: Schema.optionalKey(Schema.Boolean),
   sessionAccess: Schema.optionalKey(Schema.Boolean),
   viaClient: Schema.optionalKey(Schema.String),
 });

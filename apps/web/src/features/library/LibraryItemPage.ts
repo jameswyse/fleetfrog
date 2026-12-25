@@ -31,6 +31,7 @@ import { ArchiveItem } from "./archive/ArchiveItem.ts";
 import { archiveNotice } from "./archive/archiveNotice.ts";
 import { ArchiveChange, ArchiveOutcome, ChangeArchive } from "./archive/ChangeArchive.ts";
 import { CopyLink } from "./CopyLink.ts";
+import { PlaceItem } from "./folders/PlaceItem.ts";
 import { itemDecisions } from "./itemDecisions.ts";
 import {
   downloadAddress,
@@ -586,6 +587,19 @@ export const LibraryItemPage = Html.component({
                   .key("actions")
                   .class("flex flex-wrap items-start gap-1")
                   .children(
+                    current &&
+                      PlaceItem(h, {
+                        key: "place",
+                        props: {
+                          owner,
+                          item: item.item,
+                          title: item.title,
+                          project: item.project,
+                          folder: item.folder,
+                          pinned: item.pinned,
+                          projects: [...places.projects].map(([id, { name }]) => ({ id, name })),
+                        },
+                      }),
                     current &&
                       ArchiveItem(h, {
                         key: "archive",

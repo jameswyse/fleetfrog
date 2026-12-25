@@ -1,0 +1,135 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect } from "effect";
+import { assert, test } from "ubqtest";
+
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { recordedEntries } from "../activity/testAuditLog.ts";
+import { describe, librarySetup, newest } from "./testLibrary.ts";
+
+const contents = { "a.md": "Water the beds" };
+
+test(
+  "a project keeps one spelling of each folder, and an item leaves its folder when its project does",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, editor, save, project, create, sql } = yield* librarySetup;
+      const other = randomUUID();
+      yield* create(other, dashboard, "remote:example.test/other");
+
+      const saveAs = (title: string, folder?: string) =>
+        save(contents, { to: { _tag: "New", title, project, ...(folder && { folder }) } }).pipe(
+          Effect.map(({ item }) => item),
+        );
+
+      const first = yield* saveAs("First", "Site Reports");
+      const second = yield* saveAs("Second", "site reports");
+      const third = yield* saveAs("Third");
+      const place = { item: third, title: "Third", project, folder: null, pinned: false };
+
+      assert.deepEqual(yield* editor.client("EditLibraryItem", { item: third }), place);
+      assert.deepEqual(
+        yield* editor.client("EditLibraryItem", { item: third, folder: "Drawings", pinned: true }),
+        { ...place, folder: "Drawings", pinned: true },
+      );
+
+      const inFolder = (folder: string | null) =>
+        dashboard("LibraryItems", { sort: newest, folders: [folder] }).pipe(
+          Effect.map(({ items }) => items.map(({ item }) => item)),
+        );
+
+      assert.deepEqual(yield* inFolder("Site Reports"), [second, first]);
+      assert.deepEqual(yield* inFolder(null), []);
+      assert.match(yield* dashboard("LibraryCounts", {}), [
+        { folder: "Drawings", items: 1 },
+        { folder: "Site Reports", items: 2 },
+      ]);
+
+      assert.match(yield* dashboard("EditLibraryItem", { item: first, project: other }), {
+        project: other,
+        folder: null,
+      });
+      yield* dashboard("EditLibraryItem", { item: first, folder: "Site Reports" });
+      assert.match(yield* dashboard("EditLibraryItem", { item: second, project: other }), {
+        folder: "Site Reports",
+      });
+      assert.match(
+        yield* dashboard("EditLibraryItem", { item: second, project: null, folder: "A" }),
+        {
+          project: null,
+          folder: null,
+        },
+      );
+
+      assert.match((yield* recordedEntries(sql, ["Library"])).slice(3, 4), [
+        { event: { _tag: "LibraryItemChanged" }, detail: { folder: "Drawings", pinned: true } },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a client saving a new item hears which folders the project has, unless it used one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, save, start, project, dashboard } = yield* librarySetup;
+
+      const saving = (title: string, folder?: string) => ({
+        save: randomUUID(),
+        to: { _tag: "New" as const, title, project, ...(folder && { folder }) },
+        files: describe(contents),
+      });
+
+      assert(!("folders" in (yield* start(editor.client, saving("Early")))));
+      yield* save(contents, { to: { _tag: "New", title: "Plan", project, folder: "Reports" } });
+      assert.match(yield* start(editor.client, saving("Loose")), { folders: ["Reports"] });
+      assert.match(yield* start(editor.client, saving("Near", "Report")), { folders: ["Reports"] });
+      assert(!("folders" in (yield* start(editor.client, saving("Filed", "reports")))));
+      assert(!("folders" in (yield* start(dashboard, saving("By hand")))));
+    }),
+  ),
+);
+
+test(
+  "pinned items come first in their project, and paging and Previous and Next follow that order",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save, project } = yield* librarySetup;
+
+      const items = yield* Effect.forEach(["One", "Two", "Three", "Four"], (title) =>
+        save(contents, { to: { _tag: "New", title, project } }).pipe(
+          Effect.map(({ item }) => item),
+        ),
+      );
+
+      const [one, two, three, four] = items;
+      assert(one && two && three && four);
+      yield* dashboard("EditLibraryItem", { item: one, pinned: true });
+      yield* dashboard("EditLibraryItem", { item: three, pinned: true });
+
+      const read = { sort: newest, projects: [project], limit: 3 } as const;
+      const first = yield* dashboard("LibraryItems", read);
+      assert(first.next);
+      const rest = yield* dashboard("LibraryItems", { ...read, after: first.next });
+      const order = [...first.items, ...rest.items].map(({ item }) => item);
+
+      assert.deepEqual(order, [three, one, four, two]);
+      assert.match(yield* dashboard("LibraryNeighbours", { ...read, item: four }), {
+        previous: one,
+        next: two,
+        position: 3,
+      });
+      assert.deepEqual(
+        (yield* dashboard("LibraryItems", { sort: newest })).items.map(({ item }) => item),
+        [four, three, two, one],
+      );
+      assert.deepEqual(
+        (yield* dashboard("LibraryItems", { sort: newest, pinned: true })).items.map(
+          ({ item }) => item,
+        ),
+        [three, one],
+      );
+    }),
+  ),
+);

@@ -72,6 +72,7 @@ import { libraryArchives } from "./0072_libraryArchives.ts";
 import { t3CodeThreads } from "./0073_t3CodeThreads.ts";
 import { exeDevConnection } from "./0074_exeDevConnection.ts";
 import { libraryVisibleText } from "./9000_libraryVisibleText.ts";
+import { libraryFolders } from "./9001_libraryFolders.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -148,4 +149,5 @@ export const migrations = {
   "0073_t3CodeThreads": t3CodeThreads,
   "0074_exeDevConnection": exeDevConnection,
   "9000_libraryVisibleText": libraryVisibleText,
+  "9001_libraryFolders": libraryFolders,
 };

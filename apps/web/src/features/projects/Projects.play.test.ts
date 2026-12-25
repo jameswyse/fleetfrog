@@ -852,6 +852,7 @@ test(
         project,
         kind,
         items,
+        folder: null,
         machine: null,
       });
 

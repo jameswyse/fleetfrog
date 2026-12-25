@@ -6,6 +6,7 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { numbered } from "../sessions/eventPlace.ts";
@@ -103,6 +104,19 @@ export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
               ]
             : [project],
         ),
+        item.project !== null &&
+          item.folder !== null &&
+          fact(h, "Folder", [
+            h.a
+              .attrs({
+                href: AppRoute.Library.href({
+                  search: { projects: [ProjectId.make(item.project)], folders: [item.folder] },
+                }),
+                dir: "auto",
+              })
+              .class("block " + link)
+              .children(item.folder),
+          ]),
         fact(h, "Made in", madeIn(h, options)),
         fact(h, "Size", [
           formatBytes(shown.size),

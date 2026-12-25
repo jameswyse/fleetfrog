@@ -433,7 +433,7 @@ test(
       );
       assert.equal((yield* reader.client("LibraryItems", list)).items.length, 3);
       assert.deepEqual(yield* client("LibraryCounts", {}), [
-        { kind: "document", project, machine: null, items: 1 },
+        { kind: "document", project, folder: null, machine: null, items: 1 },
       ]);
       assert.deepEqual(yield* client("LibraryNeighbours", { ...list, item: mine.item }), {
         previous: null,

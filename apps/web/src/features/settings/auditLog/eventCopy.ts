@@ -123,13 +123,25 @@ function describeAccountChange({
   return others.length === 0 ? assigned : `${assigned} and changed their ${list.format(others)}`;
 }
 
-function describeItemChange({ name, previousName, projectsChanged }: OwnerDetail) {
+function describeMove({ name, folder, pinned }: OwnerDetail) {
+  if (folder !== undefined) {
+    return folder === null
+      ? `Moved “${name}” out of its folder in the Library`
+      : `Moved “${name}” to the folder “${folder}” in the Library`;
+  }
+
+  return pinned ? `Pinned “${name}” in the Library` : `Unpinned “${name}” in the Library`;
+}
+
+function describeItemChange(detail: OwnerDetail) {
+  const { name, previousName, projectsChanged } = detail;
+
   if (name === undefined) {
     return "Changed a Library item";
   }
 
   if (previousName === undefined) {
-    return `Changed the project of “${name}”`;
+    return projectsChanged ? `Changed the project of “${name}”` : describeMove(detail);
   }
 
   const renamed = `Renamed “${previousName}” to “${name}” in the Library`;

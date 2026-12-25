@@ -120,8 +120,8 @@ test(
       ]);
       assert.deepEqual(yield* find({ to: "2020-01-01T00:00:00Z" }), []);
       assert.deepEqual(yield* dashboard("LibraryCounts", { text: "heron" }), [
-        { kind: "document", project, machine: null, items: 1 },
-        { kind: "model", project: null, machine: null, items: 1 },
+        { kind: "document", project, folder: null, machine: null, items: 1 },
+        { kind: "model", project: null, folder: null, machine: null, items: 1 },
       ]);
     }),
   ),

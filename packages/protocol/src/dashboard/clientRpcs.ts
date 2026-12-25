@@ -34,6 +34,7 @@ import {
   LibraryCounts,
   LibraryDownload,
   LibraryEdit,
+  LibraryPlace,
   LibraryFileContent,
   LibraryFileMissing,
   LibraryFileTooLarge,
@@ -442,6 +443,7 @@ export const LibraryRpcs = RpcGroup.make(
   Rpc.make("CancelLibrarySave", { payload: { save: LibrarySave.fields.save } }),
   Rpc.make("EditLibraryItem", {
     payload: LibraryEdit,
+    success: LibraryPlace,
     error: Schema.Union([LibraryItemMissing, ProjectsUnavailable]),
   }).annotate(Changes, ["saves"]),
   Rpc.make("ArchiveLibraryItem", {
