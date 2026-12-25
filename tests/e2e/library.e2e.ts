@@ -533,6 +533,7 @@ testOwner(
     await expect(task("Prime the pump")).toBeChecked();
     await expect(task("Order a hose")).toBeChecked();
 
+    await browser.setViewport({ width: 1280, height: 800 });
     await button(screen, "Edit").click();
     await editor.fill("# Chores\n\nAll done on Friday.\n");
     await expect(screen.getByRole("region", { name: "Preview" })).toContainText(
