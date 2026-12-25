@@ -1,4 +1,4 @@
-import { Deferred, Effect, Layer, Redacted, Stream } from "effect";
+import { Deferred, Effect, Layer, Redacted } from "effect";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -326,7 +326,6 @@ test(
                 Effect.andThen(Deferred.await(reply)),
                 Effect.ensuring(Deferred.succeed(finished, undefined)),
               ),
-            watch: () => Stream.die("Unexpected watch"),
             save: () => Effect.die("Unexpected project edit"),
             arrange: () => Effect.die("Unexpected directory change"),
           }),
