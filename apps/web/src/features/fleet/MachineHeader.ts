@@ -20,7 +20,7 @@ import { MachineIconControl } from "./MachineIconControl.ts";
 import { MachineLinkList } from "./MachineLinkList.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
 import { purposeLabels } from "./PurposeSelect.ts";
-import { describeProcessorCount, formatMemory, shortProcessorName } from "./systemFormat.ts";
+import { describeProcessorCount, formatMemory, shortHardwareName } from "./systemFormat.ts";
 
 import type { View } from "effect/ui";
 
@@ -92,7 +92,7 @@ function facts<M>(
 
   const hardware = [
     ...intended,
-    shortProcessorName(system.cpu.model),
+    shortHardwareName(system),
     describeProcessorCount(system),
     formatMemory(system.memoryBytes),
     system.os,

@@ -93,6 +93,7 @@ const trademarks = /\((?:R|TM)\)/gi;
 const clockSpeed = /\s+CPU\s+@\s+[\d.]+\s*GHz$/i;
 const coreCountSuffix = /\s+(?:\d+-Core )?Processor$/i;
 const repeatedSpaces = /\s{2,}/g;
+const boardRevision = /\s+Rev\s+[\d.]+$/;
 
 export function shortProcessorName(model: string): string {
   return model
@@ -101,6 +102,12 @@ export function shortProcessorName(model: string): string {
     .replace(coreCountSuffix, "")
     .replace(repeatedSpaces, " ")
     .trim();
+}
+
+export function shortHardwareName({ model, cpu }: Pick<SystemInfo, "model" | "cpu">): string {
+  return model?.name.startsWith("Raspberry Pi")
+    ? model.name.replace(boardRevision, "")
+    : shortProcessorName(cpu.model);
 }
 
 export function describeProcessorCount(system: SystemInfo): string {

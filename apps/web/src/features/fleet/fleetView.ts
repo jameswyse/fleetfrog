@@ -14,7 +14,7 @@ import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts"
 import { repositoryTotals, type RepositoryTotals } from "../repositories/repositoryTotals.ts";
 import { costRank } from "../usage/recentCosts.ts";
 import { valuesOf, type ChartedMetric } from "./readingSeries.ts";
-import { shortProcessorName } from "./systemFormat.ts";
+import { shortHardwareName } from "./systemFormat.ts";
 
 import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { NetworkSpeed } from "@fleetfrog/protocol/domain/machine";
@@ -41,7 +41,7 @@ export interface FleetMachine extends CurrentReadings {
   readonly machine: Machine;
   readonly name: string;
   readonly groupId: Machine["groupId"];
-  readonly processor: string | null;
+  readonly hardware: string | null;
   readonly online: boolean;
   readonly repositories: RepositoryTotals;
   readonly needsAttention: boolean;
@@ -101,7 +101,7 @@ function describe(machine: Machine, cells: ReadonlyArray<CellSummary>): FleetMac
     machine,
     name: machineLabel(machine),
     groupId: machine.groupId,
-    processor: info.system && shortProcessorName(info.system.cpu.model),
+    hardware: info.system && shortHardwareName(info.system),
     online: machine.connection._tag === "Online",
     ...readings,
     repositories,
@@ -147,9 +147,9 @@ function passesFilters(machine: FleetMachine, filters: ReadonlyArray<MachineFilt
   );
 }
 
-const searchedWords = ({ machine: { info }, processor }: FleetMachine) => [
+const searchedWords = ({ machine: { info }, hardware }: FleetMachine) => [
   info.hostname,
-  processor,
+  hardware,
   info.system?.model?.name,
   info.system?.os,
 ];
