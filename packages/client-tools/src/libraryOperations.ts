@@ -326,7 +326,12 @@ export const libraryOperations = [
                 .slice(0, mostFilesListed)
                 .map((listed) => Struct.pick(listed, ["path", "size", "mediaType", "missing"])),
             }
-          : { item: found.item, ...describeStanding(origin, found), version };
+          : {
+              item: found.item,
+              ...describeStanding(origin, found),
+              version,
+              link: libraryLink(origin, found.item, input.version),
+            };
 
       const value = { ...details, file: Struct.pick(file, ["path", "size", "mediaType"]) };
 

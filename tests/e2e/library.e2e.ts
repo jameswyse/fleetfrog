@@ -483,7 +483,8 @@ testOwner(
       const first = width === 1280 ? 1 : 4;
 
       for (const step of [0, 1, 2]) {
-        const start = Array.from({ length: step * 6 + 3 }, () => `Added at ${width}.`).join("\n\n");
+        const added = Array.from({ length: step * 6 + 3 }, () => `Added at ${width}.`);
+        const start = [`Edition ${width + step}.`, ...added].join("\n\n");
         const text = guide(start, `Lift with ${width + step} hands.`);
         await saveVersion(browser, item, { file, text, after: first + step });
       }
@@ -496,7 +497,48 @@ testOwner(
 
     await expect(button(screen, "+6 versions saved around the same time")).toBeVisible();
     await screen.getByRole("button", { name: /^Updated by you/ }).click();
-    await expect(screen.getByText("Added at 390.").first()).toBeInViewport();
+    await expect(screen.getByText("Edition 392.")).toBeInViewport();
+  },
+);
+
+testOwner(
+  "[deterministic] an open text file keeps the reader's line when lines change around it",
+  async ({ fleet, browser, screen }) => {
+    const lines = Array.from({ length: 200 }, (_, index) => `Reading ${index + 1}`);
+    const file = "readings.txt";
+    await addItem({ fleet, browser, screen }, "Pump readings", { [file]: lines.join("\n") });
+    const item = await itemIdFromAddress(browser);
+    await expect(screen.getByText("Reading 100", { exact: false }).first()).toBeVisible();
+
+    const placeOfLine = () =>
+      browser.evaluate<number>(`(() => {
+        const walker = document.createTreeWalker(document.querySelector("[data-text-revision]"), NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const place = walker.currentNode.data.indexOf("Reading 100\\n");
+          if (place !== -1) {
+            const range = document.createRange();
+            range.setStart(walker.currentNode, place);
+            range.setEnd(walker.currentNode, place + 1);
+            return Math.round(range.getBoundingClientRect().top);
+          }
+        }
+      })()`);
+
+    await browser.evaluate(
+      `document.querySelector("[data-text-revision]").closest("[data-link-scroller]").scrollTop = 1900`,
+    );
+    const before = await placeOfLine();
+
+    const text = [
+      ...Array.from({ length: 30 }, () => "Before the first reading"),
+      ...lines.slice(0, 150),
+      ...lines.slice(180),
+      "After the last reading",
+    ].join("\n");
+
+    await saveVersion(browser, item, { file, text, after: 1 });
+    await expect(screen.getByRole("button", { name: /^Updated by you/ })).toBeVisible();
+    assert(Math.abs((await placeOfLine()) - before) <= 2);
   },
 );
 

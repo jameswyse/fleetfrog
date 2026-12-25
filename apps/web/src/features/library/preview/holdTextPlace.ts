@@ -1,38 +1,114 @@
 import { Effect } from "effect";
 import { Component, Mount, Renderer } from "effect/ui";
 
-import { changedMark } from "../../markdown/followedViews.ts";
 import { linkScroller } from "../../markdown/followLinks.ts";
+import { linesIn, pairLines } from "./changedText.ts";
+
+export const textRevision = "data-text-revision";
+
+const mostHeld = 24;
+
+interface ShownText {
+  readonly revision: string | null;
+  readonly lines: ReadonlyArray<string>;
+  readonly starts: ReadonlyArray<number>;
+}
+
+function shownIn(text: HTMLElement): ShownText {
+  const lines = linesIn(text.textContent);
+  let start = 0;
+
+  const starts = lines.map((line) => {
+    const from = start;
+    start += line.length;
+
+    return from;
+  });
+
+  return { revision: text.getAttribute(textRevision), lines, starts };
+}
+
+function lineBox(text: HTMLElement, start: number) {
+  const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+  let before = 0;
+
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const length = node.textContent?.length ?? 0;
+
+    if (start < before + length) {
+      const range = document.createRange();
+      range.setStart(node, start - before);
+      range.setEnd(node, start - before + 1);
+
+      return range.getBoundingClientRect();
+    }
+
+    before += length;
+  }
+
+  return null;
+}
+
+const isBlank = (line: string | undefined) => line === undefined || line.trim() === "";
+
+function linesFrom(text: HTMLElement, { lines, starts }: ShownText, edge: number) {
+  const filled = lines.flatMap((line, index) => (isBlank(line) ? [] : [index]));
+  const boxOf = (index: number | undefined) => lineBox(text, starts[index ?? -1] ?? 0);
+  let low = 0;
+  let high = filled.length;
+
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+
+    if ((boxOf(filled[middle])?.bottom ?? 0) > edge) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+
+  return filled
+    .slice(low, low + mostHeld)
+    .map((line) => ({ line, top: (boxOf(line)?.top ?? edge) - edge }));
+}
 
 export const holdTextPlace = Mount.make("HoldTextPlace", {}, (text: HTMLElement) =>
   Effect.gen(function* () {
     const scroller = text.closest(`[${linkScroller}]`);
-    const markIn = () => text.querySelector(`[${changedMark}]`);
-    const revisionOf = (mark: Element | null) => mark?.getAttribute(changedMark) ?? null;
-    let before = { revision: revisionOf(markIn()), height: 0, scrolled: 0 };
 
     if (scroller !== null) {
+      const edgeOf = () => scroller.getBoundingClientRect().top;
+      let shown = shownIn(text);
+      let held: ReturnType<typeof linesFrom> = [];
+      let scrolled = 0;
+
       yield* Renderer.onFlush({
         before: () => {
-          before = {
-            revision: revisionOf(markIn()),
-            height: text.offsetHeight,
-            scrolled: scroller.scrollTop,
-          };
+          scrolled = scroller.scrollTop;
+          held = scrolled > 0 ? linesFrom(text, shown, edgeOf()) : [];
         },
         after: () => {
-          const mark = markIn();
-
-          if (mark === null || revisionOf(mark) === before.revision) {
+          if (text.getAttribute(textRevision) === shown.revision) {
             return;
           }
 
-          const grown = text.offsetHeight - before.height;
-          const edge = scroller.getBoundingClientRect().top;
-          const bottom = mark.getBoundingClientRect().bottom + scroller.scrollTop - before.scrolled;
+          const before = shown;
+          shown = shownIn(text);
 
-          if (bottom - grown <= edge) {
-            scroller.scrollTop = before.scrolled + grown;
+          const places = new Map(
+            Array.from(pairLines(before.lines, shown.lines), ([now, then]) => [then, now]),
+          );
+
+          const kept = held.find(({ line }) => places.has(line));
+          const start = shown.starts[places.get(kept?.line ?? -1) ?? -1];
+          const box = start === undefined ? null : lineBox(text, start);
+
+          if (kept !== undefined && box !== null) {
+            const moved = box.top - edgeOf() + scroller.scrollTop - scrolled - kept.top;
+
+            if (Math.abs(moved) >= 0.5) {
+              scroller.scrollTop = scrolled + moved;
+            }
           }
         },
       });

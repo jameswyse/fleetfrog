@@ -1,37 +1,43 @@
+import { pairSame } from "../../markdown/pairSame.ts";
+
 export interface ChangedText {
   readonly from: number;
   readonly to: number;
 }
 
-export function changedText(before: string, after: string): ChangedText {
-  const shortest = Math.min(before.length, after.length);
-  let same = 0;
+const mostMarks = 200;
 
-  while (same < shortest && before[same] === after[same]) {
-    same += 1;
-  }
+export const linesIn = (text: string): ReadonlyArray<string> =>
+  text.match(/[^\n]*\n|[^\n]+$/gu) ?? [];
 
-  if (same === before.length && same === after.length) {
-    return { from: same, to: same };
-  }
+export const pairLines = (before: ReadonlyArray<string>, after: ReadonlyArray<string>) =>
+  pairSame(before, after, (line) => line);
 
-  const from = after.lastIndexOf("\n", same - 1) + 1;
-  let end = 0;
+export function changedText(before: string, after: string): ReadonlyArray<ChangedText> {
+  const lines = linesIn(after);
+  const pairs = pairLines(linesIn(before), lines);
+  const changes: Array<{ from: number; to: number }> = [];
+  let from = 0;
 
-  while (
-    end < shortest - from &&
-    before[before.length - 1 - end] === after[after.length - 1 - end]
-  ) {
-    end += 1;
-  }
+  lines.forEach((line, index) => {
+    const to = from + line.length;
+    const last = changes.at(-1);
 
-  const to = after.length - end;
+    if (!pairs.has(index)) {
+      if (last?.to === from) {
+        last.to = to;
+      } else {
+        changes.push({ from, to });
+      }
+    }
 
-  if (to === from || after[to - 1] === "\n") {
-    return { from, to };
-  }
+    from = to;
+  });
 
-  const lineEnd = after.indexOf("\n", to);
+  const [first] = changes;
+  const last = changes.at(-1);
 
-  return { from, to: lineEnd === -1 ? after.length : lineEnd + 1 };
+  return first && last && changes.length > mostMarks
+    ? [{ from: first.from, to: last.to }]
+    : changes;
 }

@@ -33,7 +33,7 @@ const Message = UiSchema.TaggedEnum({
   ShowedPage: {},
   ChangedScreen: { filled: Schema.Boolean },
   ReadHeadings: { path: Schema.String, headings: Schema.Array(DocumentHeading) },
-  FollowedFiles: { newer: Schema.Boolean },
+  FollowedFiles: { newer: Schema.Boolean, sameFile: Schema.Boolean },
   Changed: { path: Schema.String, marked: Schema.Boolean },
   Announced: {},
   ToggledOutline: { open: Schema.Boolean },
@@ -170,9 +170,14 @@ export const FilePreview = Html.component({
     changedIn: null,
   }),
   onPropsChange: (props, previous) =>
-    props.files === previous.files && props.versions === previous.versions
+    props.files === previous.files &&
+    props.versions === previous.versions &&
+    props.path === previous.path
       ? undefined
-      : Message.FollowedFiles({ newer: props.version > previous.version }),
+      : Message.FollowedFiles({
+          newer: props.version > previous.version,
+          sameFile: props.path === previous.path,
+        }),
   update: {
     ChoseFile: ($, { path }) => $.emit(Events.ChoseFile({ path })),
     Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
@@ -185,17 +190,17 @@ export const FilePreview = Html.component({
         outline: { path, headings, open: $.model.outline.open && path === $.model.outline.path },
       }),
     ToggledOutline: ($, { open }) => $.evolve({ outline: { ...$.model.outline, open } }),
-    FollowedFiles: ($, { newer }) => {
+    FollowedFiles: ($, { newer, sameFile }) => {
       const followed = followFiles($.model.followed, $.props);
 
       return newer
         ? $.evolve({
             followed,
             updated: true,
-            announced: `Updated by ${$.props.savedBy}`,
+            announced: `Updated to version ${$.props.version} by ${$.props.savedBy}`,
             changedIn: null,
           })
-        : $.evolve({ followed });
+        : $.evolve({ followed, changedIn: sameFile ? $.model.changedIn : null });
     },
     Changed: ($, { path, marked }) => $.evolve({ changedIn: marked ? path : null }),
     Announced: ($) => $.evolve({ announced: "" }),

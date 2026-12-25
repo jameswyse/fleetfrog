@@ -341,6 +341,13 @@ test(
         const pinned = yield* call("library-read", { item: receipt.item, version: 1 });
         assert.match(pinned.structuredContent, { link: `${link}/versions/1` });
 
+        const { path: imagePath } = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({ file: Schema.Struct({ path: Schema.String }) }),
+        )(read.structuredContent).pipe(Effect.map(({ file }) => file));
+
+        const named = yield* call("library-read", { item: receipt.item, path: imagePath });
+        assert.match(named.structuredContent, { link });
+
         const downloads = yield* call("library-download", { item: receipt.item });
         const { files } = yield* decodeDownloads(downloads.structuredContent);
         const downloaded = yield* Effect.promise((signal) => fetch(files[0].address, { signal }));

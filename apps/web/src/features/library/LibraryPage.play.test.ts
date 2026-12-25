@@ -71,7 +71,7 @@ const openPage = Effect.fnUntraced(function* (
   options: {
     readonly items?: Parameters<typeof testLibraryHub>[0];
     readonly pageSize?: number;
-    readonly text?: string | ((address: string) => string);
+    readonly text?: string | ((address: string) => string | null);
     readonly page?: (preferences: Preferences) => SavedPage;
     readonly held?: string;
     readonly unreadable?: boolean;
@@ -100,11 +100,11 @@ const openPage = Effect.fnUntraced(function* (
     }
 
     const lead = /\/(report\.md|index\.html)$/u.test(url.pathname);
-    const written = lead ? options.text : undefined;
+    const written = lead || Predicate.isFunction(options.text) ? options.text : undefined;
     const text = Predicate.isFunction(written) ? written(url.pathname) : written;
 
     const answer = new Response(text ?? `Saved at ${url.pathname}`, {
-      status: options.unreadable ? 404 : 200,
+      status: options.unreadable || text === null ? 404 : 200,
     });
 
     return Effect.succeed(HttpClientResponse.fromWeb(request, answer));
@@ -623,12 +623,68 @@ test(
       assert.equal(play.root.get(HtmlLocator.role("img", { name: "Flow" })).attrs?.src, picture);
 
       yield* play.expect(button(/^Updated by Codex/u)).toExist();
-      const announced = Locator.text("Updated by Codex", { exact: true });
+      const announced = Locator.text("Updated to version 3 by Codex", { exact: true });
       yield* play.expect(announced).toExist();
       yield* TestClock.adjust("10 seconds");
       yield* TestHost.settle;
       yield* play.expect(announced).toHaveCount(0);
       yield* play.expect(button(/^Updated by Codex/u)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+for (const path of ["report.md", "order.txt"]) {
+  test(
+    `when a new version of ${path} can't be read, the last one stays, says so and can be retried`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { items, newer } = twoReports();
+        const [text, chart] = newer.files;
+        assert(chart);
+        let reachable = false;
+
+        const { play, change } = yield* openPage(
+          AppRoute.LibraryItem({ params: { item: itemId(1) }, search: { file: path } }),
+          {
+            items,
+            text: (address) =>
+              address.includes("/3/") ? (reachable ? "Works again." : null) : "Works.",
+          },
+        );
+
+        yield* play.expect(Locator.text("Works.")).toExist();
+        yield* change([{ ...newer, files: [text, chart, savedFile("order.txt", 2_400, "3")] }]);
+        yield* play.expect(Locator.text("Works.")).toExist();
+        yield* play
+          .expect(Locator.text("Couldn’t refresh this file. It may be out of date."))
+          .toExist();
+
+        reachable = true;
+        yield* play.click(button("Try again"));
+        yield* TestHost.settle;
+        yield* play.expect(Locator.text("Works again.")).toExist();
+        yield* play.expect(button("Try again")).toHaveCount(0);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
+test(
+  "a change isn't offered again after opening another file and coming back",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { items, text, newer } = twoReports();
+      const { play, change, visit } = yield* openPage(latest(1), { items, text });
+
+      const fileAddress = (file: string) =>
+        AppRoute.LibraryItem.href({ params: { item: itemId(1) }, search: { file } });
+
+      yield* change([newer]);
+      yield* play.expect(button(/^Updated by Codex/u)).toExist();
+      yield* visit(fileAddress("order.txt"));
+      yield* visit(fileAddress("report.md"));
+      yield* play.expect(marked).toHaveCount(0);
+      assert.equal(play.root.all(button(/^Updated by Codex/u)).length, 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

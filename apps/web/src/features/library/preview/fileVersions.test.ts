@@ -5,6 +5,17 @@ import { followFiles } from "./fileVersions.ts";
 
 const saved = (path: string, contents: string) => ({ ...savedFile(path), sha256: contents });
 
+test("a missing file opens from the version that has it again", () => {
+  const lost = { ...saved("notes.md", "a"), missing: true };
+  const first = followFiles(new Map(), { version: 1, versions: [1], files: [lost] });
+  const files = [saved("notes.md", "a")];
+
+  assert.equal(
+    followFiles(first, { version: 2, versions: [2, 1], files }).get("notes.md")?.version,
+    2,
+  );
+});
+
 test("a file keeps its address until it changes or the version it came from goes", () => {
   const first = followFiles(new Map(), {
     version: 1,
