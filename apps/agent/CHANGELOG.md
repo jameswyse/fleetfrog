@@ -1,5 +1,15 @@
 # @fleetfrog/agent
 
+## 1.2.0
+
+### Minor Changes
+
+- See new messages in a running session sooner. While the dashboard is on screen, machines that are up to date check for them after as little as 5 seconds instead of 15. Busy computers and slow connections wait longer. ([#360](https://github.com/jameswyse/fleetfrog/pull/360))
+- See CPU, memory, network speed and temperature change every two seconds on Fleet and a machine's page. Figures that stop arriving are marked. Update each machine's agent to get live readings. ([#342](https://github.com/jameswyse/fleetfrog/pull/342))
+- See a saved file, commit or new branch on the dashboard within about 10 seconds, and a new clone or worktree within about 30, while the dashboard is on screen. A machine with many repos checks the ones you've used in the last hour first. If the pace while the dashboard is on screen was still the old 30 seconds, it's now 10. Update each machine's agent to get the faster checks. ([#351](https://github.com/jameswyse/fleetfrog/pull/351))
+- See new and merged pull requests sooner for repos you've used in the last hour, while the dashboard is on screen. This needs the GitHub CLI signed in on the machine. ([#359](https://github.com/jameswyse/fleetfrog/pull/359))
+- See a machine's network speed and CPU temperature on its Overview, now and over the last hour, day or week. Coding agents get the latest figures too. Update each machine's agent to start collecting them. ([#332](https://github.com/jameswyse/fleetfrog/pull/332))
+
 ## 1.1.0
 
 ### Minor Changes

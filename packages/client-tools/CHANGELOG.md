@@ -1,5 +1,12 @@
 # @fleetfrog/client-tools
 
+## 1.2.0
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @fleetfrog/protocol@1.2.0
+
 ## 1.1.0
 
 ### Patch Changes
