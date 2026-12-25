@@ -31,31 +31,6 @@ struct Walked {
     failed: Vec<String>,
 }
 
-struct Entry {
-    name: String,
-    is_directory: bool,
-}
-
-fn list_directory(directory: &str, steps: &Steps) -> Result<Vec<Entry>, Silent> {
-    let mut entries = Vec::new();
-
-    for entry in answered(std::fs::read_dir(directory))?
-        .into_iter()
-        .flatten()
-    {
-        steps.advance();
-
-        if let Some(entry) = answered(entry)? {
-            entries.push(Entry {
-                name: entry.file_name().to_string_lossy().into_owned(),
-                is_directory: answered(entry.file_type())?.is_some_and(|kind| kind.is_dir()),
-            });
-        }
-    }
-
-    Ok(entries)
-}
-
 /// Directories under `root` that contain a `.git` entry, without descending into repositories or
 /// into `skipped`, such as an Archive folder inside a repository folder.
 fn find_repository_directories(
@@ -78,12 +53,23 @@ fn find_repository_directories(
             continue;
         }
         // Missing roots and unreadable directories contribute nothing.
-        let Ok(entries) = list_directory(&directory, steps) else {
+        let listed: Result<Vec<_>, Silent> =
+            answered(std::fs::read_dir(&directory)).and_then(|entries| {
+                entries
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| {
+                        steps.advance();
+                        answered(entry).transpose()
+                    })
+                    .collect()
+            });
+        let Ok(entries) = listed else {
             walked.failed.push(directory);
             continue;
         };
 
-        if entries.iter().any(|entry| entry.name == ".git") {
+        if entries.iter().any(|entry| entry.file_name() == ".git") {
             walked.repositories.push(directory);
             continue;
         }
@@ -92,11 +78,18 @@ fn find_repository_directories(
             continue;
         }
 
-        for Entry { name, is_directory } in entries {
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
             let child = paths::join(&directory, &name);
+            let Ok(kind) = answered(entry.file_type()) else {
+                walked.failed.push(child);
+                continue;
+            };
+
+            steps.advance();
 
             // Symbolic links are skipped so a link back up the tree cannot loop.
-            if is_directory
+            if kind.is_some_and(|kind| kind.is_dir())
                 && !name.starts_with('.')
                 && !SKIPPED_DIRECTORIES.contains(&name.as_str())
                 && Some(child.as_str()) != skipped
