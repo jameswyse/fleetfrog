@@ -37,7 +37,7 @@ const fields: ReadonlyArray<Field> = [
   },
   {
     name: "githubSeconds",
-    label: "GitHub default branches and pull requests",
+    label: "GitHub when no dashboard is on screen",
     unit: "minutes",
   },
 ];
