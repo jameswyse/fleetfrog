@@ -42,6 +42,26 @@ const decodeFound = Schema.decodeEffect(
   ),
 );
 
+const decodeMatches = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      items: Schema.Array(
+        Schema.Struct({
+          item: Schema.String,
+          match: Schema.optionalKey(
+            Schema.Struct({
+              version: Schema.Int,
+              path: Schema.String,
+              line: Schema.NullOr(Schema.String),
+            }),
+          ),
+        }),
+      ),
+      before: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
+
 const decodeRead = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -57,6 +77,7 @@ const decodeRead = Schema.decodeEffect(
 const decodeListed = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
+      link: Schema.String,
       fileCount: Schema.Int,
       files: Schema.Array(Schema.Unknown),
       content: Schema.optionalKey(Schema.Struct({ text: Schema.String })),
@@ -76,6 +97,8 @@ const decodeUploads = Schema.decodeUnknownEffect(
 const decodeDownloads = Schema.decodeUnknownEffect(
   Schema.Struct({ files: Schema.Tuple([Address]) }),
 );
+
+const decodeLink = Schema.decodeUnknownEffect(Schema.Struct({ link: Schema.String }));
 
 const clients = Effect.gen(function* () {
   const { signIn, grant, libraryDirectory, url, sql } = yield* installation;
@@ -132,7 +155,7 @@ test(
       const { receipt, version, link } = yield* decodeSaved(saved);
       const { item } = receipt;
       assert.equal(version, 1);
-      assert.contains(link, `/library/${item}/versions/1`);
+      assert(link.endsWith(`/library/${item}`));
 
       for (const name of [".env", ".cache", "linked"]) {
         assert.contains(saved, path.join(lid, name));
@@ -155,6 +178,46 @@ test(
       assert.deepEqual((yield* decodeSaved(repeated)).receipt, receipt);
       assert.contains(found, item);
       assert.contains(read, "Print the heron lid slowly.");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "an agent's search puts the best match first, says which line matched and pages in that order",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, fs, folder } = yield* clients;
+
+      const save = Effect.fnUntraced(function* (title: string, content: string) {
+        const file = path.join(folder, "notes.md");
+        yield* fs.writeFileString(file, content);
+
+        return (yield* decodeSaved(yield* cli("library-save", file, "--title", title))).receipt
+          .item;
+      });
+
+      const titled = yield* save("Heron pond liner", "Cut it to size.");
+      const mentioned = yield* save("Shopping", "Seeds\nA liner for the pond\nGravel");
+
+      const search = (...more: ReadonlyArray<string>) =>
+        cli("library-search", "--text", "pond liner", "--limit", "1", ...more).pipe(
+          Effect.flatMap(decodeMatches),
+        );
+
+      const first = yield* search();
+      assert.match(first, { items: [{ item: titled }] });
+      assert(first.before);
+      const second = yield* search("--before", first.before);
+
+      assert.deepEqual(second, {
+        items: [
+          {
+            item: mentioned,
+            match: { version: 1, path: "notes.md", line: "A liner for the pond" },
+          },
+        ],
+        before: null,
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -333,6 +396,7 @@ test(
 
       assert.equal(details.files.length, 21);
       assert.equal(details.content, undefined);
+      assert(details.link.endsWith(`/library/${item}`));
 
       assert.contains(
         yield* refusal("library-read", "--item", item, "--only", "details", "--path", "0.md"),
@@ -400,6 +464,19 @@ test(
         });
         const image = read.content.find((part) => part.type === "image");
         assert.deepEqual(image?.data, png);
+
+        const { link } = yield* decodeLink(read.structuredContent);
+        assert(link.endsWith(`/library/${receipt.item}`));
+
+        const pinned = yield* call("library-read", { item: receipt.item, version: 1 });
+        assert.match(pinned.structuredContent, { link: `${link}/versions/1` });
+
+        const { path: imagePath } = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({ file: Schema.Struct({ path: Schema.String }) }),
+        )(read.structuredContent).pipe(Effect.map(({ file }) => file));
+
+        const named = yield* call("library-read", { item: receipt.item, path: imagePath });
+        assert.match(named.structuredContent, { link });
 
         const downloads = yield* call("library-download", { item: receipt.item });
         const { files } = yield* decodeDownloads(downloads.structuredContent);

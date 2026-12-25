@@ -1,0 +1,15 @@
+import type { SqlClient, Statement } from "effect/sql";
+
+export function sessionInThread(
+  sql: SqlClient.SqlClient,
+  { owner, thread, at }: Record<"owner" | "thread" | "at", Statement.Fragment>,
+) {
+  return sql`(select case when count(distinct running.started_at)=1 then (array_agg(running.session
+      order by running.fork_seen_at nulls first,running.active_at,running.session))[1] end
+    from (
+      select s.session,s.started_at,s.active_at,s.fork_seen_at
+      from history_threads t join history_sessions s using(owner,session)
+      where t.owner=${owner} and t.thread=${thread} and s.responded_at<${at}
+      order by least(s.active_at,${at}) desc fetch first 1 row with ties
+    ) running)`;
+}

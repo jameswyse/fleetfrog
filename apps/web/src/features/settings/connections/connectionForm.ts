@@ -35,7 +35,7 @@ export function connectionForm({
 }: {
   readonly service: string;
   readonly secret: Schema.Codec<string>;
-  readonly label: "Token" | "Key";
+  readonly label: "Token" | "Key" | "Client secret";
   readonly placeholder: string;
   readonly invalid: string;
   readonly explain: (props: typeof Props.Type) => ReadonlyArray<string>;
@@ -49,6 +49,7 @@ export function connectionForm({
   ) => Effect.Effect<void, DashboardError>;
 }) {
   const noun = label.toLowerCase();
+  const field = noun.replace(" ", "-");
   const input = Html.ref(`${service} ${noun}`, "input");
   const Secret = Schema.Redacted(secret);
 
@@ -78,7 +79,7 @@ export function connectionForm({
     HtmlCommand.focus(input.at(account ?? ""), () => Component.noop);
 
   const submit = ({ fields }: Html.SubmitPayload) =>
-    Schema.decodeOption(secret)(fields[noun] ?? "").pipe(
+    Schema.decodeOption(secret)(fields[field] ?? "").pipe(
       Option.match({
         onNone: () => Message.Refused(),
         onSome: (value) => Message.Submitted({ secret: Redacted.make(value) }),
@@ -150,7 +151,7 @@ export function connectionForm({
             externalLink(h, text, href),
             h.div.key(String(saves)).children(
               TextField(h, {
-                name: noun,
+                name: field,
                 label,
                 error: refused ? invalid : state._tag === "Failed" ? state.message : undefined,
                 element: h.input.ref(input.at(account ?? "")).attrs({

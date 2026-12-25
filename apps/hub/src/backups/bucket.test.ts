@@ -177,6 +177,21 @@ test(
 );
 
 test(
+  "a folder with more files than the storage lists at once is listed whole",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { location, addEmptyFiles } = yield* testStorage();
+      yield* addEmptyFiles("garden", 1500);
+      yield* addEmptyFiles("meadow", 1);
+
+      const listed = yield* openBucket(location).list("garden/");
+      assert.equal(new Set(listed).size, 1500);
+      assert(listed.every((key) => key.startsWith("garden/")));
+    }).pipe(overHttp),
+  ),
+);
+
+test(
   "a full bucket refuses the upload",
   liveEffect(() =>
     Effect.gen(function* () {

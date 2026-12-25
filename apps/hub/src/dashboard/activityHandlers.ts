@@ -28,7 +28,11 @@ export const ActivityHandlers = ActivityRpcs.toLayer(
 
           return { batchId: yield* dispatcher.start(request, yield* dashboardActor) };
         }).pipe(rpcStorage),
-      Cancel: ({ target }) => dispatcher.cancel(target).pipe(rpcStorage),
+      Cancel: ({ target }) =>
+        CurrentViewer.pipe(
+          Effect.flatMap((viewer) => dispatcher.cancel(target, viewerRole(viewer))),
+          rpcStorage,
+        ),
       WatchRuns: () => activity.watchRuns.pipe(streamStorage),
       WatchActivity: (query) =>
         Stream.unwrap(

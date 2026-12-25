@@ -4,11 +4,12 @@ use std::collections::{BTreeSet, HashSet};
 
 use crate::git::{self, CheckoutLocation, remote::cloneable_url};
 use crate::paths::{self, DestinationCheck};
-use crate::process::{Cancel, GitAction, GitError, run_git, run_git_action};
+use crate::process::{Cancel, CommandFailed, GitAction, GitError, run_git, run_git_action};
 use crate::protocol::{
     ActionOutcome, ActionResult, BranchAtCommit, Count, DELETED_BRANCH_PREFIX, GitStatus, Head,
     SkipReason, SkippedBranch, failed, parse_deleted_ref, skipped, succeeded,
 };
+use crate::silent_drives::ask;
 use crate::time::{Utc, stash_date};
 
 use super::Context;
@@ -468,8 +469,18 @@ pub async fn clone_repository(
         ));
     }
 
-    let problem = clone_destination_problem(target, &paths::expand_home(root, home), home, archive)
-        .unwrap_or_else(|error| Some(format!("Couldn't check the destination: Error: {error}")));
+    let root = paths::expand_home(root, home);
+    let problem = {
+        let [target, root, home] = [target, &root, home].map(String::from);
+        let archive = archive.map(String::from);
+
+        ask(&root.clone(), move || {
+            clone_destination_problem(&target, &root, &home, archive.as_deref())
+        })
+        .await
+        .map_err(CommandFailed::from)?
+        .unwrap_or_else(|error| Some(format!("Couldn't check the destination: Error: {error}")))
+    };
 
     if let Some(problem) = problem {
         return Ok(failed(problem));
