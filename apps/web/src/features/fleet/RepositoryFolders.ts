@@ -305,6 +305,7 @@ export const RepositoryFolders = Html.component({
 
           return $.evolve({
             saving: null,
+            submitted: Equal.equals(paths, saved(machine)) ? [] : $.model.submitted,
             ...(creating !== null &&
               !present(creating.path) && {
                 creations: {

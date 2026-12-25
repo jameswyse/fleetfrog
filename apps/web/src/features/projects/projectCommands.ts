@@ -4,7 +4,7 @@ import { Command, Query } from "effect/ui";
 import { Hub } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { tabVisible } from "#/rpc/tabVisible.ts";
-import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { ProjectReceipt } from "@fleetfrog/protocol/projects";
 
@@ -90,12 +90,16 @@ function save(client: OwnerConnection, write: ProjectWrite): Effect.Effect<Messa
   return client.save(write.command).pipe(
     Effect.mapError((error) => Message.Failed({ ...write, error })),
     Effect.flatMap((receipt): Effect.Effect<Message, Message> => {
-      const revision = receipt.directoryRevision;
+      if ("appearance" in write.command) {
+        const revision = receipt.directoryRevision;
 
-      if (revision !== undefined) {
-        return revision === null
-          ? Effect.fail(Message.FailedDirectory({ error: new Conflict(), receipt }))
-          : Effect.succeed(Message.SavedDirectory({ revision, receipt }));
+        if (Predicate.isNotNullish(revision)) {
+          return Effect.succeed(Message.SavedDirectory({ revision, receipt }));
+        }
+
+        const error = revision === null ? new Conflict() : new ProjectsUnavailable();
+
+        return Effect.fail(Message.FailedDirectory({ error, receipt }));
       }
 
       const next = write.remaining && nextLink(receipt.projectId, write.remaining);

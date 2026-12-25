@@ -336,38 +336,41 @@ test(
   ),
 );
 
-test(
-  "a failed appearance save after a rename closes the picker and keeps the chosen icon",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const services = projectLayer({
-        watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
-        save: (command) =>
-          Effect.succeed({
-            projectId: other,
-            commandId: command.commandId,
-            revision: 2,
-            status: "Saved" as const,
-            directoryRevision: null,
-          }),
-      });
+for (const confirmation of [{ directoryRevision: null }, {}]) {
+  test(
+    "a rename keeps the chosen icon when its save is " +
+      ("directoryRevision" in confirmation ? "refused" : "unconfirmed"),
+    testEffect(() =>
+      Effect.gen(function* () {
+        const services = projectLayer({
+          watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
+          save: (command) =>
+            Effect.succeed({
+              projectId: other,
+              commandId: command.commandId,
+              revision: 2,
+              status: "Saved" as const,
+              ...confirmation,
+            }),
+        });
 
-      const { play } = yield* openPage(services);
+        const { play } = yield* openPage(services);
 
-      const icon = HtmlLocator.role("button", { name: /Project icon/ });
-      const leaf = HtmlLocator.role("radio", { name: "leaf" });
-      yield* play.click("Edit project");
-      yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden");
-      yield* play.click(icon);
-      yield* play.click(leaf);
-      yield* play.click("Save changes");
-      yield* play.expect(Locator.text("Name saved.")).toExist();
-      assert(play.root.query(Locator.and(icon, Locator.attr("aria-expanded", "false"))));
-      yield* play.click(icon);
-      assert(HtmlLocator.checked(play.root.get(leaf)));
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
+        const icon = HtmlLocator.role("button", { name: /Project icon/ });
+        const leaf = HtmlLocator.role("radio", { name: "leaf" });
+        yield* play.click("Edit project");
+        yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden");
+        yield* play.click(icon);
+        yield* play.click(leaf);
+        yield* play.click("Save changes");
+        yield* play.expect(Locator.text("Name saved.")).toExist();
+        assert(play.root.query(Locator.and(icon, Locator.attr("aria-expanded", "false"))));
+        yield* play.click(icon);
+        assert(HtmlLocator.checked(play.root.get(leaf)));
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
 
 test(
   "leaving Projects during a rename still saves the chosen appearance",

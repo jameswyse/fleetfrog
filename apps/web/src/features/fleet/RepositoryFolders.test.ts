@@ -137,6 +137,31 @@ test("a combined report can match an earlier default after two selections", () =
   assert.equal(scene.query(HtmlLocator.role("button", { name: "Make /b the default" })), undefined);
 });
 
+test("undoing an addition before a report does not hide a later addition", () => {
+  const scene = HtmlScene.start(RepositoryFolders, folders(["/a"]))
+    .type(HtmlLocator.role("textbox", { name: "New repository folder" }), "/b")
+    .submit(Locator.tag("form"))
+    .emitted(SaveState.Saving())
+    .next(
+      SaveRoots,
+      FolderMessage.FinishedSaving({ added: "/b", creating: null, state: SaveState.Saved() }),
+    )
+    .emitted(SaveState.Saved())
+    .end(SaveRoots)
+    .click(HtmlLocator.role("button", { name: "Remove /b" }))
+    .emitted(SaveState.Saving())
+    .resolve(HtmlCommand.Focus, { found: true })
+    .next(
+      SaveRoots,
+      FolderMessage.FinishedSaving({ added: null, creating: null, state: SaveState.Saved() }),
+    )
+    .emitted(SaveState.Saved())
+    .end(SaveRoots)
+    .props(folders(["/a", "/b"]));
+
+  assert(scene.query(HtmlLocator.role("button", { name: "Remove /b" })));
+});
+
 test("a delayed folder report cannot undo a later removal", () => {
   const props = (paths: ReadonlyArray<string>) => ({
     machine: {
