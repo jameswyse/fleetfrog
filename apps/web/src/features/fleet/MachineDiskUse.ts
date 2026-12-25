@@ -232,7 +232,7 @@ function copies(
   ] as const;
 
   return h.section.attr("aria-labelledby", "copies-title").children(
-    h.div.class(`${titleHeading} flex-wrap justify-between gap-y-1 py-1.5`).children(
+    h.div.class(`${titleHeading} flex-wrap justify-between *:my-1`).children(
       h.h3
         .attr("id", "copies-title")
         .class("text-base font-semibold")
@@ -289,6 +289,7 @@ function measureButton(
 ) {
   return Button(h, {
     tone: measured || measuring ? "secondary" : "primary",
+    size: measured ? "compact" : "regular",
     disabled: !online,
     onPress: measuring ? Message.RequestedStop() : Message.RequestedMeasurement(),
   }).children(measuring ? "Stop" : measured ? "Measure again" : "Measure disk");
@@ -301,7 +302,7 @@ function measuringStatus(
 ) {
   return h.div
     .attr("role", "status")
-    .class("min-w-0 text-[0.8125rem] text-ink-muted")
+    .class("min-h-5 min-w-0 text-[0.8125rem] text-ink-muted")
     .children(
       measurement._tag === "Measuring" &&
         h.span
@@ -404,7 +405,7 @@ export const MachineDiskUse = Html.component({
 
       return h.div.class("space-y-6").children(
         h.section.attr("aria-labelledby", "disk-use-title").children(
-          h.div.class(`${titleHeading} flex-wrap justify-between gap-y-1 py-1.5`).children(
+          h.div.class(`${titleHeading} flex-wrap justify-between *:my-1`).children(
             h.div.class("flex min-w-0 flex-wrap items-baseline gap-x-2.5").children(
               h.h3
                 .attr("id", "disk-use-title")
