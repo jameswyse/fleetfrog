@@ -90,7 +90,7 @@ test("[deterministic] a machine leaves Repos while its features are off, and ret
     await repositories.click();
     await sessions.click();
     await expect(folder).toBeHidden();
-    await expect(tabs.getByRole("link")).toHaveText(["Overview", "Settings"]);
+    await expect(tabs.getByRole("link")).toHaveText(["Overview", "Disk", "Settings"]);
     await expect.poll(current).toEqual({ id, folders: [], copies: 0 });
 
     await app.open("/fleet");
