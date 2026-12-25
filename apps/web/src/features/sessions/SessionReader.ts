@@ -408,6 +408,7 @@ export const SessionReader = Html.component({
     purges: Schema.NullOr(Count),
     route: SessionRoute,
     overview: AppRoute.subset(["Sessions"]),
+    library: AppRoute.subset(["Library"]),
     text: SearchText,
     held: Schema.NullOr(HeldRows),
   }),
@@ -677,7 +678,7 @@ export const SessionReader = Html.component({
       return outline === null ? [] : [Head.title(sessionTitle(outline.session) + " · FleetFrog")];
     },
     view: (h, { start, refused, opened, text, recording }) => {
-      const { owner, purges, route, overview } = h.props;
+      const { owner, purges, route } = h.props;
       const { sessions, projects, preferences, day } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
       const conversation = keepLoadedPages(h.queries.conversation, ({ next }) => next !== null);
@@ -685,7 +686,7 @@ export const SessionReader = Html.component({
       const id = route.params.session;
       const { at } = route.search;
       const within = originOf(route.search);
-      const { route: backTo, label: backLabel } = backFrom({ route, overview });
+      const { route: backTo, label: backLabel } = backFrom(h.props);
       const back = AppRoute.print(backTo);
       const outline = AsyncResult.isSuccess(outlined) ? outlined.value : null;
       const failure = refused ? new Denied() : failureOf(outlined, conversation);

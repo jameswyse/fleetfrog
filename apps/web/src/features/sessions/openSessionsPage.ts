@@ -9,6 +9,7 @@ import { TestHost } from "effect/ui/testing";
 import { AppRoute, routing } from "#/app/routes.ts";
 
 import { testPreferences } from "../fleet/testFleet.ts";
+import { OpenLibraryList } from "../library/OpenLibraryList.ts";
 import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { ProjectSessions } from "../projects/tabs/ProjectSessions.ts";
 import { SessionsPage } from "./SessionsPage.ts";
@@ -45,6 +46,10 @@ const Page = Html.component({
       {
         provider: OpenProjectList,
         props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ owner: "tester", route }),
+      },
+      {
+        provider: OpenLibraryList,
+        props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ route }),
       },
     ]),
   );

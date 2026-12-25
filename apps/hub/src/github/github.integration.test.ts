@@ -1,4 +1,4 @@
-import { Effect, Option, Stream } from "effect";
+import { DateTime, Effect, Option, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
 
@@ -249,6 +249,51 @@ test(
 
       const seen = yield* fleetOf(user).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
       assert.deepEqual(seen.rejectedGithubOwners, []);
+    }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+  }),
+);
+
+test(
+  "only admins are told when the token expires, and replacing it is recorded without either token",
+  liveEffect(() => {
+    const { fetch, tokenExpiries } = github();
+    tokenExpiries.set(token, "2027-01-04 09:30:00 UTC");
+
+    return Effect.gen(function* () {
+      const { admin, user, dashboard, fleetOf, sql } = yield* setUp;
+      const orchard = GithubOwner.make("orchard");
+      yield* dashboard.ConnectGithub({ owner: orchard, token }, { headers: admin });
+
+      const expiriesBecome = (count: number) =>
+        fleetOf(admin).pipe(
+          Stream.map(({ githubTokenExpiries }) => githubTokenExpiries),
+          Stream.filter(({ length }) => length === count),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+
+      assert.deepEqual<unknown>(yield* expiriesBecome(1), [
+        { owner: orchard, expiresAt: DateTime.makeUnsafe("2027-01-04T09:30:00Z") },
+      ]);
+
+      const seen = yield* fleetOf(user).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      assert.deepEqual(seen.githubTokenExpiries, []);
+
+      yield* dashboard.ConnectGithub(
+        { owner: orchard, token: "github_pat_bee" },
+        { headers: admin },
+      );
+      yield* expiriesBecome(0);
+
+      const entries = yield* recordedEntries(sql, ["Settings"]);
+      assert.deepEqual<unknown>(
+        entries.map(({ event }) => event),
+        [
+          { _tag: "GithubConnected", login: "gardener", owner: "orchard" },
+          { _tag: "GithubConnected", login: "gardener", owner: "orchard", replaced: true },
+        ],
+      );
+      assert(!JSON.stringify(entries).includes("github_pat"));
     }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
   }),
 );

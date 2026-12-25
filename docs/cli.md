@@ -86,7 +86,7 @@ fleetfrog-cli library-read --item "$item"
 fleetfrog-cli library-download --item "$item" --version 2 --to ./case
 ```
 
-Add `--confirmed` to a search to find only items with a result you've confirmed.
+Add `--confirmed` to a search to find only items with a result you've confirmed. To find which item and version a file on your computer is, run `library-search --file ./lid.stl`.
 
 ## Start a local MCP server
 
