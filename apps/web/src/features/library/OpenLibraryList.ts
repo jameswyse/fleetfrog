@@ -12,7 +12,7 @@ export const ListedLibrary = Schema.Struct({
 });
 type ListedLibrary = typeof ListedLibrary.Type;
 
-const Message = UiSchema.TaggedEnum({ Searched: { text: SearchText }, Moved: {}, Forgot: {} });
+const Message = UiSchema.TaggedEnum({ Searched: { text: SearchText }, Moved: {} });
 
 export const { Searched } = Message;
 
@@ -23,22 +23,15 @@ const listedAt = (route: AppRoute, listed: ListedLibrary): ListedLibrary =>
 
 export const OpenLibraryList = Component.define({
   name: "OpenLibraryList",
-  props: Schema.Struct({ owner: Schema.NullOr(Schema.String), route: AppRoute }),
+  props: Schema.Struct({ route: AppRoute }),
   model: ListedLibrary,
   message: Message,
   shares: { value: ({ model }) => model, receives: ["Searched"] },
 }).make({
   init: ({ props }) => listedAt(props.route, unsearched),
-  onPropsChange: ({ owner, route }, previous) => {
-    if (owner !== previous.owner) {
-      return Message.Forgot();
-    }
-
-    return route === previous.route ? undefined : Message.Moved();
-  },
+  onPropsChange: () => Message.Moved(),
   update: {
     Searched: ($, { text }) => $.evolve({ text }),
     Moved: ($) => $.set(listedAt($.props.route, $.model)),
-    Forgot: ($) => $.set(listedAt($.props.route, unsearched)),
   },
 });

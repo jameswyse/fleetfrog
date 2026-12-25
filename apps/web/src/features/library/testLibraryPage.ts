@@ -33,11 +33,6 @@ type PageRoute = typeof PageRoute.Type;
 
 const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: PageRoute } });
 
-const openList = (_: { readonly route: PageRoute }, route: PageRoute) => ({
-  owner: "tester",
-  route,
-});
-
 const Page = Html.component({
   name: "TestLibraryPage",
   props: Schema.Struct({ route: PageRoute }),
@@ -62,8 +57,14 @@ const Page = Html.component({
   })
   .pipe(
     Component.provide([
-      { provider: OpenProjectList, props: openList },
-      { provider: OpenLibraryList, props: openList },
+      {
+        provider: OpenProjectList,
+        props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ owner: "tester", route }),
+      },
+      {
+        provider: OpenLibraryList,
+        props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ route }),
+      },
     ]),
   );
 
