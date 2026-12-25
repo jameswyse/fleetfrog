@@ -98,7 +98,7 @@ function openPullRequests<M>(h: Html.H<M>, repositories: ReadonlyArray<Repositor
 
   const total = counts.reduce((sum, count) => sum + count, 0);
 
-  return h.p.class("px-5 py-4 text-sm").children(
+  return h.p.class("px-5 py-4 max-xs:px-3 text-sm").children(
     total === 0
       ? h.span.class("text-ink-muted").children("No open pull requests")
       : h.a

@@ -56,7 +56,9 @@ export function clientList<M>(
 
           return h.li
             .key(id)
-            .class("flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4")
+            .class(
+              "flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4 max-xs:px-3",
+            )
             .children(
               h.div
                 .class("min-w-0 flex-1 basis-64")

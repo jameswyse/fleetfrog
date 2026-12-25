@@ -5,13 +5,30 @@ import { startDemoHub } from "../../tools/demo/demoHub.ts";
 
 const screenWidths = [320, 390, 768, 1280];
 
-test("[deterministic] every page and menu fits the screen with text at 200%", async ({
+test("[deterministic] every page and menu grows and fits the screen with text at 200%", async ({
   browser,
   screen,
 }) => {
   const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
 
   const enlargeText = () => browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
+
+  const labelsLeftSmall = () =>
+    browser.evaluate<ReadonlyArray<string>>(`(() => {
+      const fontSize = (element) => Number.parseFloat(getComputedStyle(element).fontSize);
+
+      const labels = [...document.body.querySelectorAll(":not(svg, svg *, script, style)")]
+        .filter(({ childNodes }) =>
+          [...childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.data.trim() !== ""),
+        )
+        .map((element) => ({ element, before: fontSize(element) }));
+
+      document.documentElement.style.fontSize = "200%";
+
+      return labels
+        .filter(({ element, before }) => fontSize(element) < before * 1.5)
+        .map(({ element }) => element.textContent);
+    })()`);
 
   const sidewaysScroll = () =>
     browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
@@ -58,7 +75,7 @@ test("[deterministic] every page and menu fits the screen with text at 200%", as
     for (const { address, shows } of pages) {
       await browser.goto(address);
       await expect(screen.getByRole("heading", { name: shows }).first()).toBeVisible();
-      await enlargeText();
+      expect(await labelsLeftSmall()).toEqual([]);
 
       for (const width of screenWidths) {
         await browser.setViewport({ width, height: 844 });

@@ -130,22 +130,24 @@ export const IgnoredBranches = Html.component({
         title: "Ignored branches",
         status: SaveStatus(h, model),
         children: [
-          h.div.class("space-y-3 px-5 py-4").children(
+          h.div.class("space-y-3 px-5 py-4 max-xs:px-3").children(
             h.p
               .class("text-sm text-ink-muted")
               .children("Tidy branches skips branches with exactly these names, on every machine."),
             h.div.class("rounded-lg border border-line").children(
               branches.length === 0
                 ? h.p.class("px-3 py-2.5 text-sm text-ink-muted").children("No branches ignored.")
-                : h.ul.class("flex flex-wrap gap-1.5 px-3 py-2.5").children(
+                : h.ul.class("flex flex-wrap gap-1.5 px-3 py-2.5 max-xs:px-1").children(
                     branches.map((branch) =>
                       h.li
                         .key(branch)
                         .class(
-                          "inline-flex items-center gap-0.5 rounded-md border border-line bg-canvas ps-2",
+                          "inline-flex max-w-full items-center gap-0.5 rounded-md border border-line bg-canvas ps-2",
                         )
                         .children(
-                          h.span.class("font-mono text-[0.8125rem] break-all").children(branch),
+                          h.span
+                            .class("min-w-0 font-mono text-[0.8125rem] wrap-break-word")
+                            .children(branch),
                           h.button
                             .attrs({
                               type: "button",
@@ -155,7 +157,7 @@ export const IgnoredBranches = Html.component({
                             .disabled(saving)
                             .on("click", BranchMessage.RemovedBranch({ branch }))
                             .class(
-                              "grid size-7 place-items-center rounded-md text-ink-muted pointer-coarse:size-9 hover:bg-surface-raised hover:text-danger",
+                              "grid size-7 shrink-0 place-items-center rounded-md text-ink-muted max-xs:w-5 pointer-coarse:size-9 hover:bg-surface-raised hover:text-danger",
                             )
                             .children(Icon(h, X, "size-3.5")),
                         ),

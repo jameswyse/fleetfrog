@@ -108,7 +108,7 @@ export const Collection = Html.component({
       const counts = loadedValue(h.queries.counts);
 
       const cell =
-        "px-5 py-2 text-start align-top wrap-anywhere max-xs:wrap-break-word @2xl:px-3 @2xl:py-3 @2xl:first:ps-5 @2xl:last:pe-5";
+        "px-5 py-2 max-xs:px-3 text-start align-top wrap-anywhere max-xs:wrap-break-word @2xl:px-3 @2xl:py-3 @2xl:first:ps-5 @2xl:last:pe-5";
 
       return SettingsSection(h, {
         title: "Collection",
@@ -122,11 +122,11 @@ export const Collection = Html.component({
         children: [
           machines.length > 0 &&
             h.p
-              .class("px-5 py-3 text-sm text-ink-muted")
+              .class("px-5 py-3 max-xs:px-3 text-sm text-ink-muted")
               .children("Turning one off keeps the sessions already collected."),
           machines.length === 0
             ? h.p
-                .class("px-5 py-4 text-sm text-ink-muted")
+                .class("px-5 py-4 max-xs:px-3 text-sm text-ink-muted")
                 .children(
                   ...(fleet.machines.length === 0
                     ? [

@@ -266,7 +266,7 @@ export const BucketForm = Html.component({
           part === "All" &&
             SettingsSection(h, {
               title: "Bucket",
-              children: [h.div.class("px-5 py-4").children(bucketFields)],
+              children: [h.div.class("px-5 py-4 max-xs:px-3").children(bucketFields)],
             }),
           part !== "Bucket" &&
             SettingsSection(h, {

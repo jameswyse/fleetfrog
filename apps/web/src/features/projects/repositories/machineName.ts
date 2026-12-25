@@ -15,7 +15,7 @@ export function machineName<M>(
     h.span
       .class("size-2 shrink-0 rounded-full " + (online ? "bg-clean" : "bg-ink-muted"))
       .attrs({ "aria-hidden": "true", title: online ? "Online" : "Offline" }),
-    MachineGlyph(h, { key, machine, className: "size-4.5 shrink-0" }),
+    MachineGlyph(h, { key, machine, className: "size-4.5 shrink-0 max-xs:hidden" }),
     h.span
       .class("min-w-0 leading-tight " + className)
       .attr("title", machineLabel(machine))

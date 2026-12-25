@@ -127,7 +127,9 @@ export const UsersSettings = Html.component({
 
                     return h.li
                       .key(user.id)
-                      .class("flex items-center gap-4 px-5 py-3 max-xs:flex-wrap max-xs:gap-y-2")
+                      .class(
+                        "flex items-center gap-4 px-5 py-3 max-xs:px-3 max-xs:flex-wrap max-xs:gap-y-2",
+                      )
                       .children(
                         Avatar(h, { key: user.id, props: { ...user, size: 36 } }),
                         h.div

@@ -245,13 +245,13 @@ export const LibrarySettings = Html.component({
                       title: "Missing files",
                       children: [
                         h.p
-                          .class("px-5 py-4 text-sm text-ink-muted")
+                          .class("px-5 py-4 max-xs:px-3 text-sm text-ink-muted")
                           .children("Copy these back into the Library’s folder from a backup."),
                         h.ul.class("divide-y divide-line text-sm").children(
                           without.map(({ item, title, version, paths }) =>
                             h.li
                               .key(`${item}-${version}`)
-                              .class("px-5 py-3 wrap-anywhere max-xs:wrap-break-word")
+                              .class("px-5 py-3 max-xs:px-3 wrap-anywhere max-xs:wrap-break-word")
                               .children(
                                 h.a
                                   .attrs({

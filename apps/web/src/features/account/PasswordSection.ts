@@ -129,7 +129,7 @@ export const PasswordSection = Html.component({
           h.form
             .ref(form)
             .attrs({ novalidate: "", method: "post" })
-            .class("space-y-4 px-5 py-4")
+            .class("space-y-4 px-5 py-4 max-xs:px-3")
             .on("submit", ({ fields }) =>
               Message.Submitted({
                 current: Redacted.make(fields.current ?? ""),
