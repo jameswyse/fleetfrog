@@ -1,7 +1,16 @@
 import { DateTime, Schema } from "effect";
 
 import { diskShare, shownDisk } from "@fleetfrog/protocol/domain/disk";
-import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
+import {
+  machineLabel,
+  type Fleet,
+  type Machine,
+  type MachineCheckout,
+} from "@fleetfrog/protocol/domain/fleet";
+import {
+  machineRepositoryTotals,
+  type RepositoryTotals,
+} from "@fleetfrog/protocol/domain/repositoryTotals";
 import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
 import {
@@ -10,8 +19,6 @@ import {
   type GroupSelection,
   type OverviewSection,
 } from "../overview/overviewSections.ts";
-import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts";
-import { repositoryTotals, type RepositoryTotals } from "../repositories/repositoryTotals.ts";
 import { costRank } from "../usage/recentCosts.ts";
 import { describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
 import { valuesOf, type ChartedMetric } from "./readingSeries.ts";
@@ -58,17 +65,6 @@ interface FleetSnapshot {
 
 export type FleetSection = OverviewSection<FleetMachine>;
 
-function cellsByMachine({ repositories }: Fleet) {
-  return Map.groupBy(
-    repositories.flatMap(({ checkouts }) =>
-      [...Map.groupBy(checkouts, ({ machineId }) => machineId).values()].flatMap(
-        (entries) => summariseCell(entries) ?? [],
-      ),
-    ),
-    ({ primary }) => primary.machineId,
-  );
-}
-
 export const currentUsage = ({ connection, usage }: Machine) =>
   connection._tag === "Online" ? usage : null;
 
@@ -104,11 +100,14 @@ export function currentReadings(machine: Machine): CurrentReadings {
 function describe(
   { fleet, receivedAt }: FleetSnapshot,
   machine: Machine,
-  cells: ReadonlyArray<CellSummary>,
+  copies: ReadonlyArray<MachineCheckout>,
 ): FleetMachine {
   const { info } = machine;
   const readings = currentReadings(machine);
-  const repositories = repositoryTotals(cells.map((cell) => [cell]));
+
+  const repositories =
+    machine.repositoryTotals ?? machineRepositoryTotals(copies.map(({ checkout }) => checkout));
+
   const key = endingKey(machine, receivedAt);
   const agentUpdate = describeAgentUpdate(machine, fleet);
 
@@ -130,16 +129,23 @@ function describe(
   };
 }
 
+function copiesByMachine(fleet: Fleet) {
+  return Map.groupBy(
+    fleet.repositories.flatMap(({ checkouts }) => checkouts),
+    ({ machineId }) => machineId,
+  );
+}
+
 export function describeFleet(snapshot: FleetSnapshot) {
-  const cells = cellsByMachine(snapshot.fleet);
+  const copies = copiesByMachine(snapshot.fleet);
 
   return snapshot.fleet.machines.map((machine) =>
-    describe(snapshot, machine, cells.get(machine.id) ?? []),
+    describe(snapshot, machine, copies.get(machine.id) ?? []),
   );
 }
 
 export const describeMachine = (snapshot: FleetSnapshot, machine: Machine) =>
-  describe(snapshot, machine, cellsByMachine(snapshot.fleet).get(machine.id) ?? []);
+  describe(snapshot, machine, copiesByMachine(snapshot.fleet).get(machine.id) ?? []);
 
 function passesFilter({ online, needsAttention }: FleetMachine, filter: MachineFilter) {
   switch (filter) {

@@ -155,3 +155,29 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "both choices reach the hub after somebody leaves the page",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, sent, write } = yield* controlledHub;
+      const connected = yield* Layer.build(hub);
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(AutomationSettings, {
+          route: AppRoute.AutomationSettings(),
+        });
+
+        yield* play.click(updateAgents);
+        yield* play.click(updateAgents);
+      }).pipe(Effect.provide(connected), Effect.scoped);
+
+      const first = yield* Queue.take(sent);
+      assert.deepEqual(first.payload, { patch: { updateAgents: true } });
+      yield* write({ _tag: "Exit", clientId: 0, requestId: first.id, exit: Exit.void });
+      yield* TestHost.settle;
+      assert.equal(yield* Queue.size(sent), 1);
+      assert.deepEqual((yield* Queue.take(sent)).payload, { patch: { updateAgents: false } });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

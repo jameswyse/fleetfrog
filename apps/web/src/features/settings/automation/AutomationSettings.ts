@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Semaphore } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -29,13 +29,17 @@ class SaveAutomation extends Command.Service<SaveAutomation>()("web/SaveAutomati
   args: { patch: AutomationPatch },
   success: Schema.Void,
   error: HubRequestError,
-  mode: "queue",
   optimistic: ({ patch }) => [
     patchFleet((fleet) => ({ ...fleet, automation: { ...fleet.automation, ...patch } })),
   ],
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(Hub, (hub) => (change) => hub.write((client) => client.UpdateAutomation(change))),
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      const lock = yield* Semaphore.make(1);
+
+      return (change) => hub.write((client) => lock.withPermit(client.UpdateAutomation(change)));
+    }),
   );
 }
 

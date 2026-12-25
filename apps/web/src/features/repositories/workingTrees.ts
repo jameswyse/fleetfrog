@@ -1,6 +1,5 @@
 import { clonePath, conflictedFiles } from "@fleetfrog/protocol/domain/checkout";
-
-import { mergeProof } from "../branches/branchTidying.ts";
+import { mergeProof } from "@fleetfrog/protocol/domain/checkoutSummary";
 
 import type {
   Checkout,
@@ -9,9 +8,8 @@ import type {
   LocalBranch,
   Operation,
 } from "@fleetfrog/protocol/domain/checkout";
+import type { MergeProof } from "@fleetfrog/protocol/domain/checkoutSummary";
 import type { MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
-
-import type { MergeProof } from "../branches/branchTidying.ts";
 
 type WorkingTreeLifecycle =
   | { readonly _tag: "Active" }
