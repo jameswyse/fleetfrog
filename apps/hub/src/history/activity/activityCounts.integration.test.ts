@@ -303,6 +303,7 @@ test(
           calls: 2,
           example: {
             session,
+            numbering: 0,
             ordinal: 4,
             tool: "Bash",
             input: "cargo-nope",
@@ -314,6 +315,7 @@ test(
           calls: 1,
           example: {
             session,
+            numbering: 0,
             ordinal: 6,
             tool: "Bash",
             input: "git push",
@@ -325,6 +327,7 @@ test(
           calls: 1,
           example: {
             session,
+            numbering: 0,
             ordinal: 8,
             tool: "Bash",
             input: "./pump",

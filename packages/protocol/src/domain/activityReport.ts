@@ -202,7 +202,9 @@ const FailedCall = Schema.Struct({
 const ReasonCount = Schema.Struct({
   reason: Schema.NullOr(FailureReason),
   calls: Count,
-  example: FailedCall.mapFields(Struct.pick(["session", "ordinal", "tool", "input", "output"])),
+  example: FailedCall.mapFields(
+    Struct.pick(["session", "numbering", "ordinal", "tool", "input", "output"]),
+  ),
 });
 
 export const FailedCalls = Schema.Struct({

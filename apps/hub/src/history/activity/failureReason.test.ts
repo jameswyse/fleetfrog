@@ -38,6 +38,9 @@ const printed = [
     "script-error",
     "Traceback (most recent call last):\n  File \"pond.py\", line 1\nKeyError: 'depth'",
   ],
+  ["wrong-arguments", 'npm error Unknown command: "intsall"'],
+  ["wrong-arguments", "ERR_PNPM_NO_SCRIPT  Missing script: test"],
+  ["timed-out", "curl: (28) Operation timed out after 1001 milliseconds with 0 bytes received"],
   ["timed-out", "command timed out after 10000 milliseconds"],
   ["wrong-path", "error: pathspec 'pond' did not match any file(s) known to git"],
   [null, "error: failed to push some refs to 'example.test:pond.git'"],
@@ -70,6 +73,7 @@ for (const [agent, output] of [
     'Script completed\nWall time 1.2 seconds\nOutput:\n\n{"chunk_id":"a1","wall_time_seconds":0.5,"exit_code":1,"output":""}',
   ],
   ["DeepSeek", "[exit code: 1]"],
+  ["Pi", "(no output)\n\nCommand exited with code 1"],
 ] as const) {
   test(`a search that ${agent} says printed nothing found nothing`, () => {
     assert.equal(failureReason({ ...call, programs: ["rg"], output }), "nothing-found");
@@ -79,6 +83,15 @@ for (const [agent, output] of [
 test("a silent command is unexplained when it isn't a search or its search went wrong", () => {
   assert.equal(failureReason({ ...call, programs: ["git push"] }), null);
   assert.equal(failureReason({ ...call, programs: ["rg"], exitCode: 2 }), null);
+});
+
+test("a test runner that found no tests has no failed test", () => {
+  const output = "===== no tests ran in 0.01s =====";
+
+  assert.equal(
+    failureReason({ ...call, programs: ["pytest"], exitCode: 5, output }),
+    "nothing-found",
+  );
 });
 
 test("a test runner or a checker that says nothing recognisable is named by what it runs", () => {

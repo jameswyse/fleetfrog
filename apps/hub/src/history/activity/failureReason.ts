@@ -22,24 +22,25 @@ const endings = {
 const signs: readonly (readonly [FailureReason, RegExp])[] = [
   [
     "missing-command",
-    /command not found|executable file not found|is not recognized as (?:an internal|the name)|^(?:\S+: )?(?:\d+: )?\S+: not found$|\bspawn \S+ ENOENT|unknown command: \S+$/im,
+    /command not found|executable file not found|is not recognized as (?:an internal|the name)|^(?:\S+: )?(?:\d+: )?\S+: not found$|\bspawn \S+ ENOENT/im,
   ],
   [
     "edit-mismatch",
     /string to replace|has been modified since|has not been read yet|apply_patch verification failed|failed to find (?:expected lines|context)|oldstring not found|could not find (?:the )?(?:exact text|oldstring)|patch does not apply|patch failed:/i,
   ],
+  ["nothing-found", /^(?:=* ?)?no tests? (?:ran|found|files found)/im],
   [
     "failed-tests",
     /\b[1-9]\d* (?:tests? |specs? |suites? )?(?:failed|failing|failures?)\b|\btest result: FAILED|^(?:not ok \d|FAIL\b|--- FAIL)|\bAssertionError\b/im,
   ],
-  ["timed-out", /command timed out|^(?:error: )?timed out after \d/im],
+  ["timed-out", /command timed out|(?:^|operation |error: )timed out after \d/im],
   [
     "failed-check",
     /\berror TS\d+|\berror\[E\d+\]|could not compile|✖ \d+ problems?|\bfound [1-9]\d* (?:errors?|warnings?)|code style issues|format issues found/i,
   ],
   [
     "wrong-arguments",
-    /(?:unknown|unrecognized|unrecognised|invalid|illegal|unexpected|missing required) (?:option|flag|argument|parameter|shorthand|subcommand|command)|inputvalidationerror|required parameter|not a (?:git|gh|npm|pnpm|docker) command|^usage: /im,
+    /(?:unknown|unrecognized|unrecognised|invalid|illegal|unexpected|missing required) (?:option|flag|argument|parameter|shorthand|subcommand|command)|inputvalidationerror|required parameter|not a (?:git|gh|npm|pnpm|docker) command|missing script: |^usage: /im,
   ],
   [
     "network",
@@ -73,7 +74,7 @@ const outputHeader =
   /^(?:(?:Chunk ID|Exit code|Wall time|Process exited|Original token count)[^\n]*\n)+Output:\n/;
 
 const emptyNotices =
-  /^(?:exit code:? \d+|\[exit code: \d+\]|\(?no (?:output|matches found|content)\)?)$/gim;
+  /^(?:exit code:? \d+|command exited with code \d+|\[exit code: \d+\]|\(?no (?:output|matches found|content)\)?)$/gim;
 
 function printedBy(output: string) {
   return (

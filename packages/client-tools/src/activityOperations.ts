@@ -20,6 +20,12 @@ import {
 } from "./operation.ts";
 import { eventLink } from "./sessionLinks.ts";
 
+interface LinkedCall {
+  readonly session: string;
+  readonly ordinal: number;
+  readonly numbering: number | undefined;
+}
+
 const callFilters = {
   ...Struct.pick(CallsRead.fields, ["project", "agent", "model", "tool", "program"]),
   machine: machineFilter,
@@ -109,14 +115,23 @@ const listFailures = operation(
       { concurrency: 2 },
     ).pipe(requestResult);
 
+    const linkTo = ({ session, ordinal, numbering }: LinkedCall) =>
+      eventLink(origin, session, { ordinal, numbering, offset: 0 });
+
     return {
       ...days,
       ...found,
       calls: found.calls.map(({ numbering, ...call }) => ({
         ...call,
         ...names(call),
-        link: eventLink(origin, call.session, { ordinal: call.ordinal, numbering, offset: 0 }),
+        link: linkTo({ ...call, numbering }),
       })),
+      ...(found.reasons && {
+        reasons: found.reasons.map(({ example: { numbering, ...example }, ...reason }) => ({
+          ...reason,
+          example: { ...example, link: linkTo({ ...example, numbering }) },
+        })),
+      }),
     };
   }),
 );

@@ -62,10 +62,11 @@ export const readFailedCalls = Effect.fnUntraced(function* (
       from failures c order by reason,${newestFirst}
     )
     select coalesce(json_agg(json_build_object('reason',c.reason,'calls',c.calls,
-      'example',json_build_object('session',c.session,'ordinal',c.ordinal,'tool',c.tool,
+      'example',json_build_object('session',c.session,'numbering',s.numbering,'ordinal',c.ordinal,'tool',c.tool,
         'input',${callSummary(sql)},'output',result.output)
       ) order by c.reason is null,c.calls desc,c.reason),'[]')
-    from newest c join history_events e using(owner,session,ordinal)
+    from newest c join retained_history_sessions s using(owner,session)
+      join history_events e using(owner,session,ordinal)
       ${failureDetails(sql, { opening: 80, ending: 120 })})`;
 
   const [page] = yield* sql`with failures as (
