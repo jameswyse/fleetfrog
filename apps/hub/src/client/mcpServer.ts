@@ -28,6 +28,8 @@ import { ProjectHandlers } from "./projectHandlers.ts";
 
 import type { SqlClient } from "effect/sql";
 
+import type { ChangeNotices } from "../dashboard/changeNotices.ts";
+
 const sessionHeader = "mcp-session-id";
 
 function sealSessions() {
@@ -74,7 +76,7 @@ const unknownSession = HttpServerResponse.jsonUnsafe(
 
 const BearerOnly = HttpRouter.middleware(
   Effect.gen(function* () {
-    const context = yield* Effect.context<SqlClient.SqlClient>();
+    const context = yield* Effect.context<SqlClient.SqlClient | ChangeNotices>();
     const { seal, open } = sealSessions();
 
     return (serve) =>
