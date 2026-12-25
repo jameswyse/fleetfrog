@@ -10,7 +10,7 @@
     <script>
       document.documentElement.toggleAttribute(
         "data-opens-settings",
-        /^\/settings(\/|$)/.test(location.pathname),
+        /^\/(settings|account)(\/|$)/.test(location.pathname),
       );
 
       addEventListener(

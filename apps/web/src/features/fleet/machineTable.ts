@@ -1,7 +1,5 @@
 import { AppRoute } from "#/app/routes.ts";
-import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { sharedElement } from "#/ui/sharedElement.ts";
 import { diskShare } from "@fleetfrog/protocol/domain/disk";
 
 import {
@@ -13,9 +11,9 @@ import {
 } from "../overview/OverviewTable.ts";
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
 import { CostCell } from "../usage/CostCell.ts";
-import { describeAgentUpdate } from "./AgentUpdate.ts";
 import { isNearlyFull } from "./fleetView.ts";
 import { LiveReadingCell } from "./LiveReadingCell.ts";
+import { machineIdentity } from "./machineIdentity.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
 import { MachineReadingCell } from "./ReadingCell.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
@@ -32,6 +30,7 @@ import type { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 
 import type { RecentCosts } from "../usage/recentCosts.ts";
 import type { FleetMachine } from "./fleetView.ts";
+import type { ChartedMetric } from "./readingSeries.ts";
 
 interface MachineColumn extends OverviewColumn<FleetColumn> {
   readonly feature?: MachineFeature;
@@ -42,6 +41,13 @@ export const machineColumns = [
   { column: "cpu", label: readingLabels.cpu, icon: readingIcons.cpu },
   { column: "memory", label: readingLabels.memory, icon: readingIcons.memory },
   { column: "disk", label: readingLabels.disk, icon: readingIcons.disk },
+  { column: "network", label: readingLabels.network, icon: readingIcons.network },
+  {
+    column: "temperature",
+    label: "Temperature",
+    heading: "Temp",
+    icon: readingIcons.temperature,
+  },
   { column: "repositories", label: "Repos", feature: "repositories" },
   { column: "cost", label: "Cost", feature: "sessions" },
 ] as const satisfies ReadonlyArray<MachineColumn>;
@@ -93,57 +99,6 @@ function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact:
     );
 }
 
-const updateTones = { changes: "text-changes", sync: "text-sync", danger: "text-danger" };
-
-function identity<M>(
-  h: Html.H<M>,
-  { machine, name, processor, online }: FleetMachine,
-  { hubVersion, compact }: { hubVersion: string; compact: boolean },
-) {
-  const update = describeAgentUpdate(machine, hubVersion);
-
-  return h.span
-    .class(overviewCell + "col-span-4 flex items-center " + (compact ? "gap-3" : "gap-3.5"))
-    .children(
-      h.span
-        .class("shared-element shrink-0")
-        .onMount(sharedElement({ name: "machine-art-" + machine.id }))
-        .children(
-          MachineArt(h, {
-            key: machine.id,
-            machine,
-            className:
-              "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
-              (compact ? "w-8 " : "w-11.25 ") +
-              (online ? "" : "grayscale"),
-          }),
-        ),
-      h.span
-        .class(
-          "min-w-0 " + (compact ? "@machines:flex @machines:items-baseline @machines:gap-3" : ""),
-        )
-        .children(
-          h.span
-            .onMount(sharedElement({ name: "machine-name-" + machine.id }))
-            .class(
-              "shared-element block w-fit max-w-full truncate leading-snug font-semibold group-hover:text-accent-text " +
-                (compact ? "text-[0.9375rem] " : "text-base ") +
-                (online ? "text-ink" : "text-ink-muted"),
-            )
-            .children(name),
-          h.span
-            .attr("id", "machine-note-" + machine.id)
-            .class(
-              update === null
-                ? detailNote(compact)
-                : "block truncate text-[0.8125rem] leading-snug font-medium " +
-                    updateTones[update.tone],
-            )
-            .children(update === null ? processor : update.label),
-        ),
-    );
-}
-
 function tallyCell(compact: boolean) {
   return (
     overviewCell +
@@ -171,7 +126,7 @@ export function machineRow<M>(
 ) {
   const { id } = machine.machine;
 
-  const liveCell = (reading: "cpu" | "memory") =>
+  const liveCell = (reading: ChartedMetric) =>
     LiveReadingCell(h, {
       key: `${reading}-${id}`,
       props: { machine: machine.machine, reading, compact, live },
@@ -191,6 +146,8 @@ export function machineRow<M>(
         keepsAmount: machine.diskName !== null,
         warning: nearlyFullNote(machine),
       }),
+    network: () => liveCell("network"),
+    temperature: () => liveCell("temperature"),
     repositories: () => RepositoryTallies(h, machine.repositories, tallyCell(compact)),
     cost: () => CostCell(h, { costs, id, compact }),
   } satisfies Record<FleetColumn, () => View.Content<M, Hub>>;
@@ -201,7 +158,9 @@ export function machineRow<M>(
     label: machine.name,
     describedBy: "machine-note-" + id,
     compact,
-    identity: identity(h, machine, { hubVersion, compact }),
+    identity: h.span
+      .class(overviewCell + "col-span-4")
+      .children(machineIdentity(h, machine, { hubVersion, compact })),
     cells: columns.map((column) =>
       hasColumn(machine.machine, column)
         ? cells[column.column]()

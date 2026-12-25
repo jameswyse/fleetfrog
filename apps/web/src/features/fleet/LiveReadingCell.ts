@@ -4,14 +4,21 @@ import { Html } from "effect/ui/html";
 
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 
-import { describeLiveReading, WatchedReadings } from "./liveReadings.ts";
+import { FigureCell } from "./FigureCell.ts";
+import {
+  describeLiveReading,
+  liveReadingOf,
+  WatchedReadings,
+  withLiveReading,
+} from "./liveReadings.ts";
 import { MachineReadingCell } from "./ReadingCell.ts";
+import { ChartedMetric } from "./readingSeries.ts";
 
 export const LiveReadingCell = Html.component({
   name: "LiveReadingCell",
   props: Schema.Struct({
     machine: Machine,
-    reading: Schema.Literals(["cpu", "memory"]),
+    reading: ChartedMetric,
     compact: Schema.Boolean,
     live: Schema.Boolean,
   }),
@@ -29,6 +36,18 @@ export const LiveReadingCell = Html.component({
     update: () => null,
     view: (h) => {
       const { machine, reading, compact } = h.props;
+
+      if (reading === "network" || reading === "temperature") {
+        const live = liveReadingOf(h.queries.readings, machine.id);
+
+        return FigureCell(h, {
+          stored: machine,
+          machine: withLiveReading(machine, live),
+          reading,
+          compact,
+          stopped: live?.stopped ?? false,
+        });
+      }
 
       return MachineReadingCell(h, {
         ...describeLiveReading(h.queries.readings, machine, reading),

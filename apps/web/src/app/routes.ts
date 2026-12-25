@@ -251,7 +251,7 @@ export const libraryTrashHref = `${AppRoute.Trash.href()}#${libraryTrashId}`;
 export const titles = {
   Home: "Home",
   Repositories: "Repos",
-  Account: "Appearance",
+  Account: "Profile",
   RetiredActivity: "Audit log",
   RetiredRunning: "Running",
   AuditLog: "Audit log",
@@ -266,7 +266,7 @@ export const titles = {
   LibrarySettings: "Library",
   BackupSettings: "Backups",
   ClientSettings: "Clients",
-  Authentication: "Authentication",
+  Authentication: "Sign-in",
   Users: "Users",
   Oidc: "OpenID Connect",
   Fleet: "Fleet",
@@ -294,7 +294,7 @@ export const titles = {
 } satisfies Record<AppRoute["_tag"], string>;
 
 export function besideSettingsMenu(route: AppRoute) {
-  return /^\/settings(\/|$)/u.test(AppRoute.printPath(route));
+  return /^\/(settings|account)(\/|$)/u.test(AppRoute.printPath(route));
 }
 
 export const routing = { routes: AppRoute, restore: false } as const;

@@ -14,6 +14,7 @@ import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { BatchId, type ActionBatch, type ActionRun } from "@fleetfrog/protocol/domain/activity";
 
 import { describeActiveRun, describeBatch } from "../../actions/actionCopy.ts";
+import { AuditLogTabs } from "./AuditLogTabs.ts";
 import { BatchDetailPanel, showBatch } from "./BatchDetailPanel.ts";
 import { BatchCancellation, RunCancellation, runLabels } from "./CancelButton.ts";
 import { RunCountChips } from "./RunCountChips.ts";
@@ -141,8 +142,8 @@ export const RunningPage = Html.component({
     const labelFor = runLabels(active);
 
     return SidebarPage(h, {
-      title: "Running",
-      parents: [{ label: "Audit log", href: AppRoute.AuditLog.href({ search: filters }) }],
+      title: "Audit log",
+      tabs: AuditLogTabs(h, { key: "views", props: { route } }),
       content: [
         !loaded && waitingForHub(h, fleet, "settings"),
         loaded &&
@@ -154,7 +155,7 @@ export const RunningPage = Html.component({
               h.a
                 .attr("href", AppRoute.AuditLog.href({ search: filters }))
                 .class("mt-4 inline-block text-accent-text hover:underline")
-                .children("See the audit log"),
+                .children("Show history"),
             ),
         ...activeBatches.map((batch) =>
           runningBatch(

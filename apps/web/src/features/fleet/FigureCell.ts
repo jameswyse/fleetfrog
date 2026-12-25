@@ -1,0 +1,89 @@
+import { Pause } from "lucide";
+
+import { Icon } from "#/ui/Icon.ts";
+
+import { overviewCell } from "../overview/OverviewTable.ts";
+import { currentValues } from "./fleetView.ts";
+import { missingReading, notUpdating, unreadNote } from "./ReadingCell.ts";
+import { networkDirections, readingIcons, readingLabels } from "./readingLabels.ts";
+import { describeValues, formatReading } from "./readingScale.ts";
+
+import type { Html } from "effect/ui/html";
+
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+
+function networkFigures<M>(h: Html.H<M>, speeds: ReadonlyArray<number>, compact: boolean) {
+  return h.span
+    .class(
+      "flex min-w-0 flex-wrap gap-x-3 leading-snug @max-machines:justify-end @max-[23rem]:flex-col @machines:flex-col " +
+        (compact ? "@machines:leading-tight" : ""),
+    )
+    .children(
+      networkDirections.map(({ name, arrow }, line) =>
+        h.span
+          .key(name)
+          .class("flex items-center gap-1 font-medium whitespace-nowrap")
+          .children(
+            Icon(h, arrow, "size-3.25 shrink-0 text-ink-muted"),
+            formatReading.network(speeds[line] ?? 0),
+          ),
+      ),
+    );
+}
+
+export function FigureCell<M>(
+  h: Html.H<M>,
+  options: {
+    readonly stored: Machine;
+    readonly machine: Machine;
+    readonly reading: "network" | "temperature";
+    readonly compact: boolean;
+    readonly stopped: boolean;
+  },
+) {
+  const { stored, machine, reading, compact, stopped } = options;
+  const values = currentValues(machine, reading);
+  const [value] = values;
+  const storedValues = currentValues(stored, reading);
+
+  return h.span
+    .key(reading)
+    .class(
+      overviewCell +
+        "flex items-baseline justify-between gap-x-2 tabular-nums @machines:block " +
+        (reading === "network" ? "col-span-4" : "col-span-2 flex-wrap"),
+    )
+    .children(
+      h.span
+        .class("self-center text-ink-muted @md:hidden")
+        .children(Icon(h, readingIcons[reading], "size-3.75")),
+      h.span
+        .class("text-ink-muted @max-md:sr-only @machines:sr-only")
+        .children(readingLabels[reading] + " "),
+      value === undefined
+        ? missingReading(h, unreadNote(machine))
+        : h.span
+            .class("flex min-w-0 items-center gap-1 " + (stopped ? "text-ink-muted" : ""))
+            .children(
+              h.span
+                .class("sr-only")
+                .children(
+                  (storedValues.length === 0
+                    ? "no reading"
+                    : describeValues(reading, storedValues)) +
+                    (stopped ? `, ${notUpdating.toLowerCase()}` : ""),
+                ),
+              stopped && Icon(h, Pause, "size-3.5 shrink-0"),
+              h.span
+                .attr("aria-hidden", "true")
+                .class("min-w-0")
+                .children(
+                  reading === "network"
+                    ? networkFigures(h, values, compact)
+                    : h.span
+                        .class("font-semibold @machines:text-[0.9375rem]")
+                        .children(formatReading.temperature(value)),
+                ),
+            ),
+    );
+}

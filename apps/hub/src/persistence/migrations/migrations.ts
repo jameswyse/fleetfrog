@@ -64,6 +64,7 @@ import { openCodeSessions } from "./0063_openCodeSessions.ts";
 import { githubOwners } from "./0064_githubOwners.ts";
 import { networkAndTemperature } from "./0066_networkAndTemperature.ts";
 import { sandboxesPlace } from "./0067_sandboxesPlace.ts";
+import { optionalFleetColumns } from "./0068_optionalFleetColumns.ts";
 import { quickerGitStatus } from "./0069_quickerGitStatus.ts";
 
 export const migrations = {
@@ -133,5 +134,6 @@ export const migrations = {
   "0064_githubOwners": githubOwners,
   "0066_networkAndTemperature": networkAndTemperature,
   "0067_sandboxesPlace": sandboxesPlace,
+  "0068_optionalFleetColumns": optionalFleetColumns,
   "0069_quickerGitStatus": quickerGitStatus,
 };

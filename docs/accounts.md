@@ -1,6 +1,6 @@
 # Accounts and sign-in
 
-The first account is an admin. Admins can add more people in **Settings › Authentication › Users**.
+The first account is an admin. Admins can add more people in **Settings › Users**.
 
 ## What people can do
 
@@ -20,10 +20,10 @@ You stay signed in for 30 days after your last visit.
 
 You can let people sign in through an OpenID Connect provider, such as Authentik.
 
-1. In FleetFrog, open **Settings › Authentication › OpenID Connect** and copy the redirect URI.
+1. In FleetFrog, open **Settings › OpenID Connect** and copy the redirect URI.
 2. In your provider, create a confidential client that uses that redirect URI.
 3. Back in FleetFrog, enter the issuer URL, client ID, client secret and a name for the sign-in button, then save.
-4. In **Settings › Authentication**, turn on **OpenID Connect** and sign in through the provider with your admin account.
+4. In **Settings › Sign-in**, turn on **OpenID Connect** and sign in through the provider with your admin account.
 
 People get an account the first time they sign in. If they already have one with the same email address, they keep it, as long as the provider sends `email_verified` as `true`. Authentik sends `false` until you [change its email scope mapping](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/verify-email-address/).
 
@@ -56,4 +56,4 @@ Anyone who can open the dashboard is then an admin. Projects, sessions, the Libr
 
 ## Profile pictures
 
-People without a picture get one from [Gravatar](https://gravatar.com). Your browser sends Gravatar a hash of the person's email address to fetch it. Admins can turn this off in **Settings › Authentication**.
+People without a picture get one from [Gravatar](https://gravatar.com). Your browser sends Gravatar a hash of the person's email address to fetch it. Admins can turn this off in **Settings › Sign-in**.

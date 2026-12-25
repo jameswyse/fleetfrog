@@ -147,7 +147,7 @@ export const UserMenu = Html.component({
               .class(menuItemClass)
               .children(
                 Icon(h, user ? UserRound : Settings2, "text-ink-muted"),
-                user ? "Profile & Settings" : "Appearance",
+                user ? "Profile" : "Appearance",
               ),
             h.a
               .attr("href", AppRoute.Trash.href())
