@@ -488,11 +488,11 @@ export const operations = [
           requestResult,
           Effect.filterOrFail(
             ({ runs: [run] }) => run.ordinal === asked,
-            ({ runs: [run] }) =>
+            () =>
               invalid([
                 {
                   argument: "prompt",
-                  message: `Event ${asked} isn't a prompt. The prompt before it is ${run.ordinal}`,
+                  message: "That event isn't a prompt. Leave prompt out to list them",
                 },
               ]),
           ),

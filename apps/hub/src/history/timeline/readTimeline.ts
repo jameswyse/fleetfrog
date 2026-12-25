@@ -8,6 +8,7 @@ import { addTokens } from "../../usage/modelResponses.ts";
 import { sessionTotals } from "../../usage/sessionTotals.ts";
 import { readEarlierCopies } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
+import { promptBody } from "../sessionHeader.ts";
 import { promptExcerpt } from "../sessionSummary.ts";
 import { usageFormats } from "../usageFormats.ts";
 import { eventTime, formatTime } from "./eventTime.ts";
@@ -164,8 +165,8 @@ export const readTimeline = Effect.fnUntraced(function* (
   const from = ordered.findIndex(({ ordinal }) => ordinal === after) + 1;
   const page = ordered.slice(from, from + limit);
 
-  const texts = yield* sql`select ordinal,body from history_events
-    where owner=${reader.owner} and session=${session}
+  const texts = yield* sql`select ordinal,${promptBody(sql)} as body from history_events
+    where owner=${reader.owner} and session=${session} and prompt
       and ordinal=any(${page.map(({ ordinal }) => ordinal)}::integer[])`.pipe(
     Effect.flatMap(decodeTexts),
   );

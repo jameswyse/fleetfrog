@@ -42,13 +42,10 @@ export function timeTaken({ start, end }: Span) {
   return start === null || end === null || end <= start ? null : end - start;
 }
 
-function lastEnd(spans: readonly Span[]) {
-  return Math.max(...spans.flatMap(({ end }) => (end === null ? [] : [end])));
-}
-
 export function promptTime({ runs }: PromptSteps) {
-  const [{ steps }, ...subagents] = runs;
-  const durationMs = timeTaken({ start: 0, end: lastEnd(runs) });
+  const [prompt, ...subagents] = runs;
+  const { steps } = prompt;
+  const durationMs = timeTaken(prompt);
   const tools = steps.filter((step) => step.kind === "tool");
 
   if (durationMs === null || intervals(steps).length === 0) {
