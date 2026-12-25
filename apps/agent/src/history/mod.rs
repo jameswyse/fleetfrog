@@ -7,6 +7,7 @@ mod content;
 mod deepseek;
 #[cfg(test)]
 mod event_examples;
+mod folder_places;
 mod grok;
 mod grok_calls;
 mod kimi;
@@ -16,6 +17,7 @@ mod opencode_database;
 mod origin;
 mod pace;
 mod pi;
+pub mod private_sessions;
 mod protobuf;
 mod record;
 pub mod sources;
@@ -37,6 +39,7 @@ use tokio::time::Instant;
 use crate::config::{AgentConfig, load_policy};
 use crate::hub::rpc::HubClient;
 use crate::log;
+use crate::private_folders::{self, PrivateFolders};
 use crate::protocol::{
     ActivityPosition, AgentRequest, CollectionCounts, HISTORY_VERSION, HistoryActivity,
     HistoryActivityReply, HistoryBatch, HistoryOrigin, HistoryPieces, HistoryPosition,
@@ -46,6 +49,7 @@ use crate::scanner::Scanner;
 use activity::upload::ActivityUpload;
 use origin::{Repositories, read_origin};
 use pace::Pace;
+use private_sessions::{PrivateSessions, screen};
 use record::{Record, Scan};
 use sources::{SessionFile, SessionKey};
 use transcript::{Checkpoint, EventForm, read};
@@ -112,6 +116,7 @@ impl Session {
 
 pub struct Progress {
     record: Record,
+    private: Option<PrivateSessions>,
     pace: Pace,
     unsaved: bool,
     saved_at: Option<Instant>,
@@ -123,6 +128,7 @@ impl Progress {
 
         Arc::new(Mutex::new(Self {
             record: in_background(move || Record::load(&config)).await,
+            private: None,
             pace: Pace::default(),
             unsaved: false,
             saved_at: None,
@@ -181,6 +187,8 @@ pub struct Collector {
     positions: HashMap<SessionKey, Option<Held>>,
     refusals_cleared_at: Instant,
     denied: HashSet<HistoryTool>,
+    private_folders: PrivateFolders,
+    blocked: bool,
     unreadable: HashMap<String, (u64, i64, i64)>,
     deferred: HashSet<SessionKey>,
     turns: HashMap<SessionKey, Instant>,
@@ -209,6 +217,8 @@ impl Collector {
             positions: HashMap::new(),
             refusals_cleared_at: Instant::now(),
             denied: HashSet::new(),
+            private_folders: PrivateFolders::default(),
+            blocked: false,
             unreadable: HashMap::new(),
             deferred: HashSet::new(),
             turns: HashMap::new(),
@@ -287,6 +297,61 @@ impl Collector {
             .collect()
     }
 
+    fn has_screened_for_current_folders(&self) -> bool {
+        private_folders::load().is_ok_and(|folders| folders == self.private_folders)
+    }
+
+    fn may_send(&self, tool: HistoryTool) -> bool {
+        self.collected_tools().contains(&tool) && self.has_screened_for_current_folders()
+    }
+
+    async fn without_private(&mut self, files: Vec<SessionFile>) -> Option<Vec<SessionFile>> {
+        let folders = match private_folders::load() {
+            Ok(folders) => folders,
+            Err(error) => {
+                self.block(&format!("Could not read {}", error.path), error.message);
+                return None;
+            }
+        };
+        let is_new_list = folders != self.private_folders;
+
+        self.private_folders = folders;
+
+        if self.private_folders.is_empty() {
+            self.blocked = false;
+            self.progress.private = None;
+            return Some(files);
+        }
+
+        let stopping = self.client.stop_retries.clone();
+        let private = &mut self.progress.private;
+
+        match screen(private, files, &self.private_folders, stopping).await {
+            Ok(screened) => {
+                if is_new_list || self.blocked {
+                    log::info(&format!(
+                        "Sessions staying on this machine: {}",
+                        screened.kept
+                    ));
+                }
+                self.blocked = false;
+                Some(screened.shared)
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => None,
+            Err(error) => {
+                self.block("Could not tell which folders sessions ran in", error);
+                None
+            }
+        }
+    }
+
+    fn block(&mut self, problem: &str, cause: impl std::fmt::Display) {
+        if !self.blocked {
+            log::error(&format!("{problem}, so no sessions are sent"), cause);
+        }
+        self.blocked = true;
+    }
+
     async fn request<T: DeserializeOwned>(&self, request: AgentRequest) -> Option<T> {
         let reply = tokio::time::timeout(REPLY_TIMEOUT, self.client.call(request))
             .await
@@ -336,6 +401,10 @@ impl Collector {
         let files = in_background(move || sources::list(&listed)).await;
 
         self.progress.record.keep_only(&files);
+
+        let Some(files) = self.without_private(files).await else {
+            return Pass::CaughtUp;
+        };
 
         let mut sessions = group_copies(files);
 
@@ -593,7 +662,7 @@ impl Collector {
                 break;
             };
 
-            if !self.collected_tools().contains(&file.key.tool) {
+            if !self.may_send(file.key.tool) {
                 return Err(Interruption::TurnedOff);
             }
             if batch.from != resumed
@@ -673,7 +742,7 @@ impl Collector {
         let started = Instant::now();
 
         while let Some((tool, keys)) = self.next_unknown(sessions) {
-            if started.elapsed() > LOOKING_UP_PER_PASS {
+            if started.elapsed() > LOOKING_UP_PER_PASS || !self.has_screened_for_current_folders() {
                 return Ok(false);
             }
 
@@ -781,7 +850,7 @@ impl Collector {
     async fn collect(&mut self, session: &Session) -> Result<(), Interruption> {
         for copy in &session.copies {
             if !self.is_unreadable(copy) && self.progress.record.current(copy).is_none() {
-                self.scan(copy).await;
+                self.scan(copy).await?;
             }
         }
 
@@ -791,7 +860,33 @@ impl Collector {
         }
     }
 
-    async fn scan(&mut self, file: &SessionFile) {
+    async fn has_moved(&mut self, file: &SessionFile, was_continued: bool) -> bool {
+        let Some(private) = &mut self.progress.private else {
+            return false;
+        };
+        let visited = private.last_visit(file);
+        let read = file.clone();
+        let has_moved = in_background(move || {
+            visited.is_none_or(|visited| {
+                let visited = if was_continued {
+                    visited
+                } else {
+                    visited.rewound()
+                };
+
+                visited.has_moved_since(&read).unwrap_or(true)
+            })
+        })
+        .await;
+
+        if has_moved {
+            private.visit_again(file);
+        }
+
+        has_moved
+    }
+
+    async fn scan(&mut self, file: &SessionFile) -> Result<(), Interruption> {
         let earlier = self.progress.record.earlier(file).cloned();
         let stopping = self.client.stop_retries.clone();
         let scanned = file.clone();
@@ -815,6 +910,12 @@ impl Collector {
         })
         .await;
 
+        let was_continued = result.as_ref().is_ok_and(|scan| scan.continued);
+
+        if self.has_moved(file, was_continued).await {
+            return Err(Interruption::FileChanged);
+        }
+
         match result {
             Ok(scan) => {
                 self.unreadable.remove(&file.path);
@@ -827,6 +928,8 @@ impl Collector {
                     .insert(file.path.clone(), (file.size, file.modified, file.changed));
             }
         }
+
+        Ok(())
     }
 
     async fn describe_origin(&mut self, file: &SessionFile) -> Result<HistoryOrigin, Interruption> {
@@ -917,7 +1020,7 @@ impl Collector {
                 break;
             };
 
-            if !self.collected_tools().contains(&file.key.tool) {
+            if !self.may_send(file.key.tool) {
                 return Err(Interruption::TurnedOff);
             }
 
@@ -999,7 +1102,8 @@ impl Collector {
             })
             .collect();
 
-        if counts.is_empty() || counts == self.reported {
+        if counts.is_empty() || counts == self.reported || !self.has_screened_for_current_folders()
+        {
             return;
         }
 

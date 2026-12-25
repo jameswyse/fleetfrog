@@ -135,18 +135,16 @@ fn is_commit_or_branch(head: &str) -> bool {
 }
 
 fn unreadable_part(git_directory: &Path, common_directory: &Path) -> Option<PathBuf> {
-    let head = git_directory.join("HEAD");
     let has_head =
-        std::fs::read_to_string(&head).is_ok_and(|content| is_commit_or_branch(&content));
+        |head: &PathBuf| std::fs::read_to_string(head).is_ok_and(|head| is_commit_or_branch(&head));
+    let heads = [git_directory, common_directory].map(|directory| directory.join("HEAD"));
+    let folders = ["objects", "refs"].map(|folder| common_directory.join(folder));
 
-    if !has_head {
-        return Some(head);
-    }
-
-    ["objects", "refs"]
-        .map(|folder| common_directory.join(folder))
-        .into_iter()
-        .find(|folder| !folder.is_dir())
+    heads.into_iter().find(|head| !has_head(head)).or_else(|| {
+        folders
+            .into_iter()
+            .find(|folder| std::fs::read_dir(folder).is_err())
+    })
 }
 
 struct GitDirectories {
@@ -181,7 +179,14 @@ pub async fn locate_damaged_checkout(directory: &str) -> Option<CheckoutLocation
     let config = paths::join(&common, "config");
     let origin = run_git(
         "/",
-        &["config", "--file", &config, "--get", "remote.origin.url"],
+        &[
+            "config",
+            "--includes",
+            "--file",
+            &config,
+            "--get",
+            "remote.origin.url",
+        ],
     )
     .await
     .ok()?;

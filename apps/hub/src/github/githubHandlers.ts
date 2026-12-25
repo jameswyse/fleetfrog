@@ -1,14 +1,10 @@
 import { Effect, Stream, SubscriptionRef } from "effect";
 
-import {
-  Forbidden,
-  GithubRejected,
-  GithubRpcs,
-  isSignedInAdmin,
-} from "@fleetfrog/protocol/dashboard/rpcs";
+import { GithubRejected, GithubRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 
 import { AuditLog } from "../activity/auditLog.ts";
+import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { sameSecret } from "../auth/sameSecret.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
@@ -69,9 +65,7 @@ export const GithubHandlers = GithubRpcs.toLayer(
               };
             },
             Effect.fnUntraced(function* (previous) {
-              if (!isSignedInAdmin(yield* sessions.viewer(headers, "write"))) {
-                return yield* new Forbidden();
-              }
+              yield* confirmSignedInAdmin(sessions, headers);
 
               const holder = previous?.connections.find(
                 (saved) => saved.owner !== owner && sameSecret(saved.token, token),

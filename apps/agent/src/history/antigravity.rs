@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, ErrorCode};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -11,7 +11,7 @@ use super::content::{clean, identifier, is_token_count, tokens};
 use super::origin;
 use super::protobuf::Message;
 use super::sources::{SessionFile, Source, session_file};
-use super::sqlite;
+use super::sqlite::{self, is_busy};
 use crate::config::is_uuid;
 use crate::protocol::{HistoryOrigin, HistoryTool, Recording};
 use crate::sha256_hex;
@@ -75,13 +75,6 @@ fn changed_with_database(file: SessionFile) -> SessionFile {
         .fold(file, SessionFile::changed_with)
 }
 
-fn is_busy(error: &rusqlite::Error) -> bool {
-    matches!(
-        error.sqlite_error_code(),
-        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
-    )
-}
-
 fn read_database<T: Default>(
     log: &str,
     read: impl FnOnce(&Connection) -> rusqlite::Result<T>,
@@ -123,13 +116,19 @@ fn folder(uri: &str) -> Option<String> {
     origin::folder(&json!(path.to_str()?))
 }
 
-fn metadata_folder(metadata: &Message) -> Option<String> {
+fn metadata_folders(metadata: &Message) -> Vec<String> {
     let workspaces = metadata.messages(1);
 
     workspaces
         .iter()
-        .find_map(|workspace| workspace.text(1).and_then(folder))
-        .or_else(|| metadata.texts(7).find_map(folder))
+        .filter_map(|workspace| workspace.text(1))
+        .chain(metadata.texts(7))
+        .filter_map(folder)
+        .collect()
+}
+
+fn metadata_folder(metadata: &Message) -> Option<String> {
+    metadata_folders(metadata).into_iter().next()
 }
 
 fn session_id(id: &str) -> Option<String> {
@@ -148,6 +147,16 @@ fn stored_metadata(db: &Connection) -> rusqlite::Result<Vec<u8>> {
         .next()
         .map(|(_, data)| data)
         .unwrap_or_default())
+}
+
+pub(super) fn folders(file: &SessionFile) -> io::Result<Vec<String>> {
+    read_database(&file.path, |db| {
+        let metadata = stored_metadata(db)?;
+
+        Ok(metadata_folders(
+            &Message::parse(&metadata).unwrap_or_default(),
+        ))
+    })
 }
 
 pub(super) fn origin(file: &SessionFile) -> io::Result<HistoryOrigin> {

@@ -13,7 +13,13 @@ export const VisibleMachine = Schema.Struct({
   purpose: Schema.NullOr(MachinePurpose),
   links: MachineLinks,
   features: MachineFeatures,
-  ...Struct.pick(MachineInfo.fields, ["hostname", "platform", "agentVersion", "system"]),
+  ...Struct.pick(MachineInfo.fields, [
+    "hostname",
+    "platform",
+    "agentVersion",
+    "agentCommit",
+    "system",
+  ]),
   connection: Schema.Union([
     Connection.cases.Online.mapFields(Struct.omit(["capabilities"])),
     Connection.cases.Offline,

@@ -80,6 +80,7 @@ export const MachineInfo = Schema.Struct({
   platform: Platform,
   homeDirectory: ReportedText,
   agentVersion: ReportedText,
+  agentCommit: Schema.optionalKey(ReportedText),
   agentRuntime: AgentRuntime,
   githubCli: GithubCli,
   system: Schema.NullOr(SystemInfo),

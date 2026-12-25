@@ -284,19 +284,10 @@ export const FleetHandlers = FleetRpcs.toLayer(
         }).pipe(commitMachineChange(sessions.disconnect(machineId)), rpcStorage),
       UpdateAgent: ({ machineId }) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(machineId);
+          const started = yield* updates.start({ machineId, automatic: false });
 
-          yield* updates.start({ machineId, automatic: false });
           yield* feed.invalidate;
-          yield* recordCompleted(
-            {
-              _tag: "AgentUpdateStarted",
-              machineId,
-              machineName: machineLabel(machine),
-              version: updates.targetVersion,
-            },
-            machineId,
-          );
+          yield* recordCompleted(started, machineId);
         }).pipe(rpcStorage),
       UpdatePolling: ({ patch }) =>
         polling

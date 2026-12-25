@@ -701,7 +701,7 @@ const isShown = (play: Effect.Success<ReturnType<typeof openFleet>>) => ({
 });
 
 test(
-  "the sandboxes' filter shows only them, and goes a day after the last one ends",
+  "the sandboxes' filter keeps the empty result until the provider disconnects",
   testEffect(() =>
     withFleet(
       ({ play, answerSandboxes }) =>
@@ -719,6 +719,12 @@ test(
             ...onlyBoat,
             connected: [{ ...boat, reading: { ...boatReading, awake: [] } }],
           });
+          const group = play.root.get(HtmlLocator.role("region", { name: /Cloud sandboxes/ }));
+          assert.contains(
+            Locator.textOf(group),
+            "No Boat sandboxes are awake or have ended in the last 24 hours.",
+          );
+          yield* answerSandboxes({ connected: [], before: null });
           assert.match(isShown(play), { sandboxes: false, chip: false, nas: true, laptop: true });
         }),
       { sandboxes: onlyBoat },
@@ -803,15 +809,23 @@ test(
       ({ play, answerSandboxes }) =>
         Effect.gen(function* () {
           const statuses = () =>
-            play.root.all(HtmlLocator.role("status")).map((region) => Locator.textOf(region));
+            play.root
+              .all(HtmlLocator.role("status"))
+              .map((region) => Locator.textOf(region))
+              .filter(Boolean);
 
-          const quiet = statuses();
-          yield* answerSandboxes({ connected: [{ ...none, failure: "Offline." }], before: null });
-          assert.deepEqual(statuses(), quiet.with(0, "The hub can't read Boat."));
+          const empty = ["No Boat sandboxes are awake or have ended in the last 24 hours."];
+          yield* TestClock.adjust("3 seconds");
+          yield* TestHost.settle;
+          assert.deepEqual(statuses(), ["Reading Boat…"]);
           yield* answerSandboxes({ connected: [none], before: null });
-          assert.deepEqual(statuses(), quiet);
+          assert.deepEqual(statuses(), empty);
+          yield* answerSandboxes({ connected: [{ ...none, failure: "Offline." }], before: null });
+          assert.deepEqual(statuses(), ["The hub can't read Boat."]);
+          yield* answerSandboxes({ connected: [none], before: null });
+          assert.deepEqual(statuses(), empty);
         }),
-      { sandboxes: { connected: [none], before: null } },
+      { sandboxes: unread },
     );
   }),
 );
@@ -826,8 +840,21 @@ test(
           assert.match(isShown(play), { greenhouse: true, nas: true });
           assert.equal(hasVm(), false);
 
+          const notices = () =>
+            play.root.all(HtmlLocator.role("status")).map((region) => Locator.textOf(region));
+
+          assert.contains(notices(), "Reading exe.dev…");
+          yield* answerSandboxes({
+            connected: [
+              boat,
+              { ...exeDev, reading: { ...boatReading, awake: [], thisMonth: null } },
+            ],
+            before: null,
+          });
+          assert.contains(notices(), "exe.dev returned no VMs.");
           yield* answerSandboxes({ connected: [boat, exeDev], before: null });
           assert.equal(hasVm(), true);
+          assert.notContains(notices(), "exe.dev returned no VMs.");
 
           yield* answerSandboxes({
             connected: [boat, { ...exeDev, reading: null }],
@@ -838,7 +865,10 @@ test(
           yield* answerSandboxes(onlyBoat);
           assert.equal(hasVm(), false);
         }),
-      { sandboxes: { connected: [boat, { ...exeDev, reading: null }], before: null } },
+      {
+        sandboxes: { connected: [boat, { ...exeDev, reading: null }], before: null },
+        hiddenColumns: ["status"],
+      },
     ),
   ),
 );

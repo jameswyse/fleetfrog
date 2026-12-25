@@ -121,19 +121,32 @@ impl<T> Readings<T> {
         Ok(contents)
     }
 
-    pub(super) fn last(&self, path: &Path) -> Option<Arc<T>> {
-        let readings = self.0.lock().unwrap();
+    pub(super) fn read_or_last(
+        &self,
+        path: &Path,
+        read: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> Option<Arc<T>> {
+        self.read(path, read).ok().or_else(|| {
+            let readings = self.0.lock().unwrap();
 
-        readings.get(path).map(|reading| reading.contents.clone())
+            readings.get(path).map(|reading| reading.contents.clone())
+        })
     }
 }
 
+pub(super) fn is_busy(error: &rusqlite::Error) -> bool {
+    matches!(
+        error.sqlite_error_code(),
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+    )
+}
+
 pub(super) fn failure(error: rusqlite::Error) -> io::Error {
-    match error.sqlite_error_code() {
-        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => io::ErrorKind::ResourceBusy,
-        _ => io::ErrorKind::InvalidData,
+    if is_busy(&error) {
+        io::ErrorKind::ResourceBusy.into()
+    } else {
+        io::ErrorKind::InvalidData.into()
     }
-    .into()
 }
 
 pub(super) fn decode(data: &[u8]) -> Value {

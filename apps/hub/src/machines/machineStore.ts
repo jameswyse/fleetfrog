@@ -16,7 +16,7 @@ import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
 import { MachineLinks } from "@fleetfrog/protocol/domain/machineLink";
 import { MachineReading, readingRanges } from "@fleetfrog/protocol/domain/machineReading";
 import { TailscaleNodeId } from "@fleetfrog/protocol/domain/tailscale";
-import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
+import { RecordedTrashedCheckout, type TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -51,7 +51,7 @@ const MachineRow = Schema.Struct({
   root_statuses_json: JsonColumn(Schema.Array(ReportedRoot)),
   usage_json: Schema.NullOr(JsonColumn(SystemUsage)),
   disk_figure_json: JsonColumn(DiskFigure),
-  trash_json: JsonColumn(Schema.Array(TrashedCheckout)),
+  trash_json: JsonColumn(Schema.Array(RecordedTrashedCheckout)),
   paired_at: Timestamp,
   last_seen_at: Schema.NullOr(Timestamp),
   last_discovery_at: Schema.NullOr(Timestamp),
@@ -80,7 +80,7 @@ export interface MachineRecord {
   readonly rootStatuses: ReadonlyArray<ReportedRoot>;
   readonly usage: SystemUsage | null;
   readonly diskFigure: DiskFigure;
-  readonly trash: ReadonlyArray<TrashedCheckout>;
+  readonly trash: ReadonlyArray<RecordedTrashedCheckout>;
   readonly pairedAt: DateTime.Utc;
   readonly lastSeenAt: DateTime.Utc | null;
   readonly lastDiscoveryAt: DateTime.Utc | null;
@@ -141,7 +141,12 @@ const encodeLinks = Schema.encodeSync(JsonColumn(MachineLinks));
 const encodeUsage = Schema.encodeSync(JsonColumn(SystemUsage));
 const encodeCollectionCounts = Schema.encodeSync(JsonColumn(Schema.Array(CollectionCounts)));
 const encodeAgentUpdate = Schema.encodeSync(JsonColumn(AgentUpdate));
-const encodeTrash = Schema.encodeSync(JsonColumn(Schema.Array(TrashedCheckout)));
+
+const decodeTrash = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct(Struct.pick(MachineRow.fields, ["trash_json"]))),
+);
+
+const encodeTrash = Schema.encodeSync(JsonColumn(Schema.Array(RecordedTrashedCheckout)));
 
 function toSaved(choice: MachineIconChoice) {
   if (choice._tag !== "Upload") {
@@ -548,11 +553,25 @@ export class MachineStore extends Context.Service<
             sql`update machines set discovery_roots_json = ${encodeRoots(roots)} where id = ${machineId} returning id`,
           ),
         ),
-        recordTrash: Effect.fn("MachineStore.recordTrash")(
-          ({ machineId, items }) =>
-            sql`update machines set trash_json = ${encodeTrash(items)} where id = ${machineId}`,
-          Effect.asVoid,
-        ),
+        recordTrash: Effect.fn("MachineStore.recordTrash")(function* ({ machineId, items }) {
+          const [machine] =
+            yield* sql`select trash_json from machines where id = ${machineId} for no key update`.pipe(
+              Effect.flatMap(decodeTrash),
+            );
+
+          const firstSeen = new Map(
+            machine?.trash_json.map(({ id, firstSeenAt }) => [id, firstSeenAt]),
+          );
+
+          const reportedAt = yield* DateTime.now;
+
+          const trash = items.map((item) => ({
+            ...item,
+            firstSeenAt: firstSeen.get(item.id) ?? reportedAt,
+          }));
+
+          yield* sql`update machines set trash_json = ${encodeTrash(trash)} where id = ${machineId}`;
+        }, sql.withTransaction),
         setArchiveFolder: Effect.fn("MachineStore.setArchiveFolder")(({ machineId, folder }) =>
           updateOne(
             machineId,

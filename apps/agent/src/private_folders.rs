@@ -1,0 +1,166 @@
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::audit::{self, AuditEntry};
+use crate::config::{ConfigUnavailable, config_directory, describe_io, lock_policy, read_optional};
+use crate::files::replace_private;
+use crate::paths;
+use crate::silent_drives::ask;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+struct PrivateFolder {
+    path: String,
+    resolved: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrivateFolders {
+    folders: Vec<PrivateFolder>,
+}
+
+pub struct Boundaries(Vec<String>);
+
+impl Boundaries {
+    pub fn hold<'a>(&self, places: impl IntoIterator<Item = &'a String>) -> bool {
+        places
+            .into_iter()
+            .any(|place| self.0.iter().any(|folder| paths::is_within(place, folder)))
+    }
+}
+
+pub enum NotShared {
+    NotListed,
+    Inside(String),
+}
+
+impl PrivateFolders {
+    pub fn is_empty(&self) -> bool {
+        self.folders.is_empty()
+    }
+
+    pub fn paths(&self) -> Vec<String> {
+        self.folders
+            .iter()
+            .map(|folder| folder.path.clone())
+            .collect()
+    }
+
+    pub async fn boundaries(&self) -> Boundaries {
+        let mut boundaries = Vec::new();
+
+        for PrivateFolder { path, resolved } in &self.folders {
+            let linked = path.clone();
+            let now = ask(path, move || paths::resolve_existing(&linked)).await;
+
+            boundaries.extend([path.clone(), resolved.clone()]);
+            boundaries.extend(now.into_iter().flatten());
+        }
+
+        boundaries.sort_unstable();
+        boundaries.dedup();
+        Boundaries(boundaries)
+    }
+
+    fn add(&mut self, folder: PrivateFolder) -> bool {
+        let is_new = !self.folders.contains(&folder);
+
+        if is_new {
+            self.folders.retain(|listed| listed.path != folder.path);
+            self.folders.push(folder);
+            self.folders
+                .sort_by(|left, right| left.path.cmp(&right.path));
+        }
+
+        is_new
+    }
+
+    fn remove(&mut self, folder: &PrivateFolder) -> Result<(), NotShared> {
+        let listed = self.folders.len();
+
+        self.folders
+            .retain(|other| other.path != folder.path && other.resolved != folder.resolved);
+
+        if let Some(outer) = self.folders.iter().find(|other| {
+            paths::is_within(&folder.path, &other.path)
+                || paths::is_within(&folder.resolved, &other.resolved)
+        }) {
+            return Err(NotShared::Inside(outer.path.clone()));
+        }
+        if self.folders.len() == listed {
+            return Err(NotShared::NotListed);
+        }
+
+        Ok(())
+    }
+}
+
+pub fn list_path() -> String {
+    paths::join(&config_directory(), "private-folders.json")
+}
+
+pub fn load() -> Result<PrivateFolders, ConfigUnavailable> {
+    let path = list_path();
+
+    match read_optional(&path)? {
+        None => Ok(PrivateFolders::default()),
+        Some(text) => serde_json::from_str(&text).map_err(|_| ConfigUnavailable {
+            path,
+            message: "It isn't a valid list of folders.".into(),
+        }),
+    }
+}
+
+fn save(folders: &PrivateFolders) -> Result<(), ConfigUnavailable> {
+    let path = list_path();
+    let json = serde_json::to_string(folders).expect("the folders encode as JSON");
+
+    replace_private(&path, format!("{json}\n").as_bytes()).map_err(|error| ConfigUnavailable {
+        path,
+        message: describe_io(&error),
+    })?;
+    audit::write(AuditEntry::PrivateFoldersChanged {
+        folders: folders.paths(),
+    });
+    Ok(())
+}
+
+fn named(path: &str) -> PrivateFolder {
+    PrivateFolder {
+        path: path.to_string(),
+        resolved: paths::resolve_existing(path).unwrap_or_else(|_| path.to_string()),
+    }
+}
+
+pub fn is_folder_or_missing(path: &str) -> bool {
+    std::fs::metadata(path).map_or(true, |found| found.is_dir())
+}
+
+pub fn is_missing(path: &str) -> bool {
+    !Path::new(path).exists()
+}
+
+pub fn keep(path: &str) -> Result<bool, ConfigUnavailable> {
+    let _lock = lock_policy()?;
+    let mut folders = load()?;
+    let is_new = folders.add(named(path));
+
+    if is_new {
+        save(&folders)?;
+    }
+
+    Ok(is_new)
+}
+
+pub fn share(path: &str) -> Result<Result<(), NotShared>, ConfigUnavailable> {
+    let _lock = lock_policy()?;
+    let mut folders = load()?;
+    let before = folders.clone();
+    let shared = folders.remove(&named(path));
+
+    if folders != before {
+        save(&folders)?;
+    }
+
+    Ok(shared)
+}

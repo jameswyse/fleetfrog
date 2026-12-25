@@ -25,7 +25,7 @@ import type {
 } from "@fleetfrog/protocol/domain/activity";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
-import type { ActivityReader } from "./activityStore.ts";
+import type { ActivityReader, RunReader } from "./activityStore.ts";
 
 const samePage = Schema.toEquivalence(ActivityPage);
 const pruneInterval = Duration.hours(6);
@@ -34,7 +34,7 @@ export class ActivityFeed extends Context.Service<
   ActivityFeed,
   {
     readonly invalidate: Effect.Effect<void>;
-    readonly watchRuns: Stream.Stream<RunsSnapshot, StorageError>;
+    readonly watchRuns: (reader: RunReader) => Stream.Stream<RunsSnapshot, StorageError>;
     readonly watchActivity: (query: {
       readonly reader: ActivityReader;
       readonly filter: ActivityFilter;
@@ -43,6 +43,7 @@ export class ActivityFeed extends Context.Service<
     }) => Stream.Stream<ActivityPage, StorageError>;
     readonly watchBatch: (
       batchId: BatchId,
+      reader: RunReader,
     ) => Stream.Stream<BatchDetail, StorageError | BatchNotFound>;
   }
 >()("fleetfrog/ActivityFeed") {
@@ -75,21 +76,22 @@ export class ActivityFeed extends Context.Service<
 
       return {
         invalidate,
-        watchRuns: onChange(
-          runsChanged,
-          Effect.all({
-            activeBatches: store.activeBatches,
-            active: store.activeRuns,
-            latest: store.latestRuns,
-          }),
-        ),
+        watchRuns: (reader) =>
+          onChange(
+            runsChanged,
+            Effect.all({
+              activeBatches: store.activeBatches(reader),
+              active: store.activeRuns(reader),
+              latest: store.latestRuns(reader),
+            }),
+          ).pipe(Stream.withSpan("ActivityFeed.watchRuns")),
         watchActivity: (query) =>
           onChange(activityChanged, store.activity(query)).pipe(
             Stream.changesWith(samePage),
             Stream.withSpan("ActivityFeed.watchActivity"),
           ),
-        watchBatch: (batchId) =>
-          onChange(runsChanged, store.batch(batchId)).pipe(
+        watchBatch: (batchId, reader) =>
+          onChange(runsChanged, store.batch(batchId, reader)).pipe(
             Stream.withSpan("ActivityFeed.watchBatch"),
           ),
       };

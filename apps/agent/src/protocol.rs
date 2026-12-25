@@ -910,6 +910,8 @@ pub struct MachineInfo {
     pub platform: &'static str,
     pub home_directory: String,
     pub agent_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_commit: Option<&'static str>,
     pub agent_runtime: &'static str,
     pub github_cli: GithubCli,
     pub system: SystemInfo,
@@ -1430,10 +1432,19 @@ pub enum T3ThreadAnswer {
 
 #[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize)]
+pub struct ThreadSession {
+    pub tool: HistoryTool,
+    pub session: String,
+}
+
+#[cfg_attr(test, derive(Serialize))]
+#[derive(Deserialize)]
 #[serde(tag = "_tag")]
 pub enum T3CodeTurn {
     Read {
         thread: String,
+        #[serde(default)]
+        sessions: Vec<ThreadSession>,
     },
     Wait {
         #[serde(deserialize_with = "wait_seconds")]

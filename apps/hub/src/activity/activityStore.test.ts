@@ -107,22 +107,22 @@ describe("ActivityStore", () => {
         const run = { runId: sent.id, machineId: studio };
 
         assert.deepEqual(
-          (yield* store.activeBatches).map(({ id: active }) => active),
+          (yield* store.activeBatches(anyone)).map(({ id: active }) => active),
           [batchId],
         );
 
         yield* store.markStarted({ ...run, at: at(1) });
         yield* store.markProgress({ ...run, line: "Receiving objects: 43%" });
 
-        assert.match((yield* store.activeRuns)[0]?.state, {
+        assert.match((yield* store.activeRuns(anyone))[0]?.state, {
           _tag: "Running",
           progress: "Receiving objects: 43%",
         });
 
         yield* store.markFinished({ ...run, outcome: fetched, output: ["done"], at: at(2) });
 
-        assert.deepEqual(yield* store.activeBatches, []);
-        const { batch, runs } = yield* store.batch(batchId);
+        assert.deepEqual(yield* store.activeBatches(anyone), []);
+        const { batch, runs } = yield* store.batch(batchId, anyone);
         assert.match(batch, {
           finishedAt: at(3),
           counts: { MachineOffline: 1, Succeeded: 2, Queued: 0, Running: 0 },
@@ -154,7 +154,7 @@ describe("ActivityStore", () => {
           false,
         );
         assert.deepEqual(
-          (yield* store.activeRuns).map(({ id: active }) => active),
+          (yield* store.activeRuns(anyone)).map(({ id: active }) => active),
           [sent.id],
         );
       }).pipe(Effect.provide(TestStore)),
@@ -183,7 +183,7 @@ describe("ActivityStore", () => {
         ]);
 
         assert.deepEqual(
-          (yield* store.latestRuns).map(({ id: latest }) => latest),
+          (yield* store.latestRuns(anyone)).map(({ id: latest }) => latest),
           [newer.id],
         );
       }).pipe(Effect.provide(TestStore)),
@@ -216,7 +216,7 @@ describe("ActivityStore", () => {
         yield* recordBatch(3, [newClone]);
 
         assert.deepEqual(
-          new Set((yield* store.latestRuns).map(({ id: latest }) => latest)),
+          new Set((yield* store.latestRuns(anyone)).map(({ id: latest }) => latest)),
           new Set([stuck.id, deleted.id, newClone.id]),
         );
       }).pipe(Effect.provide(TestStore)),
@@ -339,7 +339,7 @@ test(
       assert(runs[1]);
 
       yield* overlapWrites(finish(runs[0]), finish(runs[1]));
-      assert.deepEqual(yield* store.activeBatches, []);
+      assert.deepEqual(yield* store.activeBatches(anyone), []);
     }).pipe(Effect.scoped, Effect.provide(TestStore)),
   ),
 );

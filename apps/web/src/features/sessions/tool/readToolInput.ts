@@ -3,8 +3,10 @@ import { Option, Predicate, Schema } from "effect";
 import { diffLines } from "../../diff/diffLines.ts";
 import { type FileAction, type PatchedFile, type PatchedText, readPatches } from "./readPatch.ts";
 
+import type { EditedLine } from "../../diff/editedLines.ts";
+
 export interface EditLine {
-  readonly kind: "same" | "removed" | "added" | "skipped";
+  readonly kind: EditedLine["kind"];
   readonly texts: readonly [number, ...number[]];
   readonly number: number | null;
 }

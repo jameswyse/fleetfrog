@@ -15,6 +15,7 @@ export default createLintConfig({
     "tools/demo/**",
     "tools/performance/**",
     "tests/compose/**",
+    "apps/hub/src/hubBuild.ts",
   ],
   boundaries: [
     {

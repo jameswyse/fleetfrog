@@ -23,9 +23,9 @@ export const emptyOldTrash = Effect.fnUntraced(
 
     const old = machines
       .filter((machine) => actionBlocker(machine, "Purge") === null)
-      .flatMap(({ id, trash }) => trash.map((trashed) => ({ machineId: id, trashed })))
-      .filter(({ trashed }) => {
-        const keptUntil = trashKeptUntil(trashed, { emptyTrashDays });
+      .flatMap((machine) => machine.trash.map((trashed) => ({ machine, trashed })))
+      .filter(({ machine, trashed }) => {
+        const keptUntil = trashKeptUntil(trashed, machine, { emptyTrashDays });
 
         return keptUntil !== null && DateTime.isLessThanOrEqualTo(keptUntil, now);
       });
@@ -43,8 +43,8 @@ export const emptyOldTrash = Effect.fnUntraced(
       .filter(({ trashed }) => !tried.has(trashed.id))
       .toSorted((left, right) => DateTime.Order(left.trashed.trashedAt, right.trashed.trashedAt))
       .slice(0, maximumBatchRuns)
-      .map(({ machineId, trashed }) => ({
-        machineId,
+      .map(({ machine, trashed }) => ({
+        machineId: machine.id,
         request: { _tag: "Purge" as const, target: { _tag: "Checkout" as const, id: trashed.id } },
       }));
 
@@ -62,7 +62,7 @@ const stopEmptying = Effect.gen(function* () {
   const activity = yield* ActivityStore;
   const dispatcher = yield* ActionDispatcher;
 
-  const started = (yield* activity.activeBatches).filter(
+  const started = (yield* activity.activeBatches({ role: "admin" })).filter(
     ({ kind, requestedBy }) => kind === "Purge" && Equal.equals(requestedBy, fleetFrog),
   );
 

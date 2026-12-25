@@ -93,6 +93,7 @@ export const offline = {
 
 export const fleet: RepositoryFleet = {
   hubVersion: "1.1.0",
+  hubCommit: null,
   newerVersion: null,
   failedBackup: null,
   rejectedGithubOwners: [],
