@@ -225,7 +225,15 @@ const EventWindows = Html.component({
           case "assistant":
             return FormattedReply(h, { props: { body, text, match: place, wanted } });
           case "input":
-            return ToolInput(h, { props: { body, text, match: place, wanted } });
+            return ToolInput(h, {
+              props: {
+                body,
+                text,
+                match: place,
+                wanted,
+                editedLine: loaded?.pages[0]?.editedLine ?? null,
+              },
+            });
           case "user":
           case "setup":
             return FormattedPrompt(h, {

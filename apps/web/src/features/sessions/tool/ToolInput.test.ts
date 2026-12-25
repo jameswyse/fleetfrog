@@ -5,8 +5,14 @@ import { assert, test } from "ubqtest";
 
 import { ToolInput } from "./ToolInput.ts";
 
-const open = (body: string, phrase = "") =>
-  HtmlScene.start(ToolInput, { body, text: Redacted.make(phrase), match: null, wanted: false });
+const open = (body: string, phrase = "", editedLine: number | null = null) =>
+  HtmlScene.start(ToolInput, {
+    body,
+    text: Redacted.make(phrase),
+    match: null,
+    wanted: false,
+    editedLine,
+  });
 
 const marks = Locator.tag("mark");
 const names = Locator.tag("dt");
@@ -79,6 +85,32 @@ for (const [agent, input] of Object.entries(replacements)) {
   });
 }
 
+const numberedLines = (scene: ReturnType<typeof open>) =>
+  [Locator.tag("span"), signs.removed, signs.added]
+    .flatMap((lines) => scene.all(lines))
+    .flatMap((line) =>
+      line.attrs?.["data-line"] === undefined
+        ? []
+        : [`${line.attrs["data-line"]} ${Locator.textOf(line)}`],
+    );
+
+test("an edit is numbered from the line it was made at", () => {
+  const input = JSON.stringify(replacements["Claude Code"]);
+
+  assert.deepEqual(numberedLines(open(input, "", 98)), [
+    "98 start();",
+    "101 stop();",
+    "99 lift(40);",
+    "99 lift(60);",
+    "100 rest();",
+  ]);
+  assert.deepEqual(numberedLines(open(input)), []);
+});
+
+test("several edits in one call have no line numbers, because only one place is known", () => {
+  assert.deepEqual(numberedLines(open(JSON.stringify(replacements.Pi), "", 98)), []);
+});
+
 test("an edit that only adds or only removes text shows no other change", () => {
   const edited = (old_string: string, new_string: string) =>
     changedLines(open(JSON.stringify({ file_path: "pump.ts", old_string, new_string })));
@@ -141,6 +173,11 @@ for (const [place, body] of Object.entries(patchCalls)) {
     }
   });
 }
+
+test("only the new files in a patch have line numbers", () => {
+  const twoLines = patch.replace("+open();", "+open();\n+close();");
+  assert.deepEqual(numberedLines(open(twoLines)), ["1 open();", "2 close();"]);
+});
 
 test("a script around a patch is still shown", () => {
   const scene = open(patchCalls["in a script"]);

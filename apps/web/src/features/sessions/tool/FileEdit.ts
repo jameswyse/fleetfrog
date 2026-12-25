@@ -53,7 +53,7 @@ export function fileEdit<M>(
           .children(
             editedLines(
               h,
-              lines.map(({ kind, texts }) => ({ kind, content: show(texts) })),
+              lines.map(({ kind, texts, number }) => ({ kind, number, content: show(texts) })),
             ),
           ),
     );

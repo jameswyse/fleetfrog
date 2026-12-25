@@ -137,6 +137,7 @@
       "files": [
         {
           "added": 2,
+          "line": 2,
           "path": "/orchard/labels.txt",
           "removed": 1
         }
