@@ -209,6 +209,44 @@ test(
 );
 
 test(
+  "only an admin can cancel a run that a user couldn't have started",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { admin, as, dashboard, sql } = hub;
+      const user = yield* hub.signIn("mary", "user");
+      yield* hub.scan("orchard");
+
+      const { batchId } = yield* dashboard.StartBatch(
+        { request: { _tag: "Fetch", scope: { _tag: "All" } } },
+        as(admin),
+      );
+
+      const [run] = (yield* dashboard
+        .WatchBatch({ batchId }, as(admin))
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow))).runs;
+
+      assert(run);
+      const batch = { target: { _tag: "Batch", batchId } } as const;
+      const oneRun = { target: { _tag: "Run", runId: run.run.id } } as const;
+
+      yield* sql`update action_runs set status='Queued',outcome_json=null,finished_at=null`;
+      yield* dashboard.Cancel(batch, as(user));
+      yield* dashboard.Cancel(oneRun, as(user));
+
+      yield* sql`update action_runs
+        set request_json=${JSON.stringify({ _tag: "Archive", path: run.run.path })}`;
+
+      for (const target of [batch, oneRun]) {
+        const refused = yield* Effect.flip(dashboard.Cancel(target, as(user)));
+        assert.equal(refused._tag, "Forbidden");
+        yield* dashboard.Cancel(target, as(admin));
+      }
+    }),
+  ),
+);
+
+test(
   "pairing a machine is recorded under the person who created the code, the first time and again",
   liveEffect(() =>
     Effect.gen(function* () {

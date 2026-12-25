@@ -65,7 +65,8 @@ export const joinConversation = Effect.fnUntraced(function* (owner: UserId, sess
       where owner=${owner} and parent=${session}
     ) moved
     where owner=${owner} and session=${main} and assigned_project is null
-      and moved.project is not null`;
+      and moved.project is not null
+      and machine=(select machine from history_sessions where owner=${owner} and session=${session})`;
 
   yield* shareProjectWithSubagents(owner, [main]);
 });
