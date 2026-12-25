@@ -101,6 +101,28 @@ test(
 );
 
 test(
+  "the owner sees which client saved each version, and other clients don't",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, dashboard, save } = yield* librarySetup;
+      const { item } = yield* save(report);
+      yield* save(report, {
+        client: dashboard,
+        to: { _tag: "Version", item, expectedVersion: 1 },
+      });
+
+      const labels = (client: typeof dashboard) =>
+        client("LibraryItem", { item }).pipe(
+          Effect.map(({ versions }) => versions.map(({ savedByLabel }) => savedByLabel)),
+        );
+
+      assert.deepEqual(yield* labels(dashboard), [null, "Test client"]);
+      assert.deepEqual(yield* labels(editor.client), [null, null]);
+    }),
+  ),
+);
+
+test(
   "a Library restored without its folder for incoming files still takes them",
   liveEffect(() =>
     Effect.gen(function* () {

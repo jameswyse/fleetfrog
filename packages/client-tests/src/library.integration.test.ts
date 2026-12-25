@@ -67,6 +67,8 @@ const decodeDownloads = Schema.decodeUnknownEffect(
   Schema.Struct({ files: Schema.Tuple([Address]) }),
 );
 
+const decodeLink = Schema.decodeUnknownEffect(Schema.Struct({ link: Schema.String }));
+
 const clients = Effect.gen(function* () {
   const { signIn, grant, libraryDirectory, url } = yield* installation;
   const cookie = yield* signIn("owner");
@@ -122,7 +124,7 @@ test(
       const { receipt, version, link } = yield* decodeSaved(saved);
       const { item } = receipt;
       assert.equal(version, 1);
-      assert.contains(link, `/library/${item}/versions/1`);
+      assert(link.endsWith(`/library/${item}`));
 
       for (const name of [".env", ".cache", "linked"]) {
         assert.contains(saved, path.join(lid, name));
@@ -332,6 +334,12 @@ test(
         });
         const image = read.content.find((part) => part.type === "image");
         assert.deepEqual(image?.data, png);
+
+        const { link } = yield* decodeLink(read.structuredContent);
+        assert(link.endsWith(`/library/${receipt.item}`));
+
+        const pinned = yield* call("library-read", { item: receipt.item, version: 1 });
+        assert.match(pinned.structuredContent, { link: `${link}/versions/1` });
 
         const downloads = yield* call("library-download", { item: receipt.item });
         const { files } = yield* decodeDownloads(downloads.structuredContent);
