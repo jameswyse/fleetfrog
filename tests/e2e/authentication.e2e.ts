@@ -20,6 +20,27 @@ async function signIn(
   await expect(screen.getByRole("button", { name: /^Account menu for/ })).toBeVisible();
 }
 
+async function enterProvider(
+  screen: Screen,
+  { issuer, clientSecret }: { issuer: string; clientSecret: string },
+) {
+  await screen.getByRole("textbox", { name: "Name", exact: true }).fill("E2E provider");
+  await screen.getByRole("textbox", { name: "Issuer URL", exact: true }).fill(issuer);
+  await screen.getByRole("textbox", { name: "Client ID", exact: true }).fill("fleetfrog-e2e");
+  const secret = screen.getByLabel("Client secret", { exact: true });
+  await secret.fill(clientSecret);
+
+  return secret;
+}
+
+async function turnOnProvider(screen: Screen) {
+  const providerSwitch = screen.getByRole("switch", { name: "OpenID Connect", exact: true });
+  await expect(providerSwitch).not.toBeChecked();
+  await providerSwitch.press("Enter");
+  await screen.getByRole("button", { name: "Sign in with E2E provider", exact: true }).click();
+  await expect(providerSwitch).toBeChecked();
+}
+
 testOwner(
   "[deterministic] password sign-in rejects wrong credentials and preserves return route",
   async ({ fleet, app, browser, screen }) => {
@@ -238,11 +259,7 @@ testOwner(
         "aria-invalid",
         "true",
       );
-      await screen.getByRole("textbox", { name: "Name", exact: true }).fill("E2E provider");
-      await screen.getByRole("textbox", { name: "Issuer URL", exact: true }).fill(provider.issuer);
-      await screen.getByRole("textbox", { name: "Client ID", exact: true }).fill("fleetfrog-e2e");
-      const secret = screen.getByLabel("Client secret", { exact: true });
-      await secret.fill(provider.clientSecret);
+      const secret = await enterProvider(screen, provider);
       await screen
         .getByRole("textbox", { name: "Sign-in group (optional)", exact: true })
         .fill("fleetfrog-users");
@@ -255,10 +272,7 @@ testOwner(
       ).toBeVisible();
       await expect(secret).toBeFocused();
       await browser.goto(`${fleet.url}/settings/authentication`);
-      const providerSwitch = screen.getByRole("switch", { name: "OpenID Connect", exact: true });
-      await providerSwitch.press("Enter");
-      await screen.getByRole("button", { name: "Sign in with E2E provider", exact: true }).click();
-      await expect(providerSwitch).toBeChecked();
+      await turnOnProvider(screen);
       await browser.goto(`${fleet.url}/settings/authentication/oidc`);
       await screen
         .getByRole("textbox", { name: "Admin group (optional)", exact: true })
@@ -268,10 +282,7 @@ testOwner(
         screen.getByRole("status").filter({ hasText: "OpenID Connect is off" }),
       ).toBeVisible();
       await browser.goto(`${fleet.url}/settings/authentication`);
-      await expect(providerSwitch).not.toBeChecked();
-      await providerSwitch.press("Enter");
-      await screen.getByRole("button", { name: "Sign in with E2E provider", exact: true }).click();
-      await expect(providerSwitch).toBeChecked();
+      await turnOnProvider(screen);
       await app.clearState();
       await browser.goto(`${fleet.url}/login`);
       await screen.getByRole("link", { name: /E2E provider/ }).click();
@@ -305,18 +316,11 @@ testOwner(
 
     try {
       await browser.goto(`${fleet.url}/settings/authentication/oidc`);
-      await screen.getByRole("textbox", { name: "Name", exact: true }).fill("E2E provider");
-      await screen.getByRole("textbox", { name: "Issuer URL", exact: true }).fill(provider.issuer);
-      await screen.getByRole("textbox", { name: "Client ID", exact: true }).fill("fleetfrog-e2e");
-      const secret = screen.getByLabel("Client secret", { exact: true });
-      await secret.fill(provider.clientSecret);
+      const secret = await enterProvider(screen, provider);
       await secret.press("Enter");
       await expect(screen.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
       await browser.goto(`${fleet.url}/settings/authentication`);
-      const providerSwitch = screen.getByRole("switch", { name: "OpenID Connect", exact: true });
-      await providerSwitch.press("Enter");
-      await screen.getByRole("button", { name: "Sign in with E2E provider", exact: true }).click();
-      await expect(providerSwitch).toBeChecked();
+      await turnOnProvider(screen);
 
       await browser.goto(`${fleet.url}/settings/authentication/users`);
       await screen.getByRole("button", { name: "Add user", exact: true }).click();

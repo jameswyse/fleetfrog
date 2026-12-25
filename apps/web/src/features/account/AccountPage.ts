@@ -47,13 +47,20 @@ export const AccountPage = Html.component({
             signedIn.methods.passwords &&
             signedIn.user.hasPassword &&
             PasswordSection(h, { key: signedIn.user.id, props: { email: signedIn.user.email } }),
-          signedIn?.methods.provider &&
+          signedIn &&
+            (signedIn.methods.provider ?? signedIn.methods.tailscale) !== null &&
             LinkedAccounts(h, {
               key: signedIn.user.id,
               props: {
                 user: signedIn.user,
                 passwords: signedIn.methods.passwords,
-                provider: signedIn.methods.provider.name,
+                provider: signedIn.methods.provider && {
+                  name: signedIn.methods.provider.name,
+                  outdated: signedIn.providerLinkOutdated === true,
+                },
+                tailscale: signedIn.methods.tailscale && {
+                  login: signedIn.tailscaleLogin ?? null,
+                },
               },
             }),
           PreferenceSettings(h, {

@@ -112,7 +112,7 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
   const repositoryLayouts = yield* RepositoryLayoutStore;
   const users = yield* UserStore;
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const { oidc } = yield* auth.current;
+  const { oidc, signedInSinceProviderChange } = yield* auth.current;
   const icon = yield* ProviderIconStore.use((icons) => SubscriptionRef.get(icons.current));
 
   if (auth.overridden) {
@@ -143,6 +143,8 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
   return Session.cases.SignedIn.make({
     methods,
     ...(identity !== null && { tailscaleLogin: identity.login }),
+    providerLinkOutdated:
+      user.linkedToProvider && signedInSinceProviderChange?.includes(userId) === false,
     user,
     preferences: yield* preferences.get(userId),
     repositoryLayout: yield* repositoryLayouts.get(userId),

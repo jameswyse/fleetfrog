@@ -120,7 +120,8 @@ for (const { hasPassword, passwords, asks } of [
   test(`linking a provider ${asks ? "asks for" : "doesn't ask for"} a password with passwords ${passwords ? "on" : "off"} and ${hasPassword ? "one" : "none"} set`, () => {
     const scene = HtmlScene.start(LinkedAccounts, {
       user: { ...admin, hasPassword, linkedToProvider: false },
-      provider: "Greenhouse",
+      provider: { name: "Greenhouse", outdated: false },
+      tailscale: null,
       passwords,
     }).click(HtmlLocator.role("button", { name: "Link… Greenhouse" }));
 
@@ -129,12 +130,44 @@ for (const { hasPassword, passwords, asks } of [
   });
 }
 
-test("a linked provider has nothing left to link", () => {
-  const scene = HtmlScene.start(LinkedAccounts, {
-    user: { ...admin, linkedToProvider: true },
-    provider: "Greenhouse",
-    passwords: true,
-  });
+test("a linked provider can be linked again only once its settings have changed", () => {
+  const linkAgain = HtmlLocator.role("button", { name: /^Link/ });
 
-  assert(!scene.query(HtmlLocator.role("button", { name: "Link… Greenhouse" })));
+  const linked = {
+    user: { ...admin, linkedToProvider: true },
+    tailscale: null,
+    passwords: true,
+  };
+
+  const offersLink = (outdated: boolean) =>
+    HtmlScene.start(LinkedAccounts, {
+      ...linked,
+      provider: { name: "Greenhouse", outdated },
+    }).query(linkAgain) !== undefined;
+
+  assert(!offersLink(false));
+  assert(offersLink(true));
+});
+
+test("someone the provider created confirms a Tailscale login there, and only from their tailnet", () => {
+  const props = {
+    user: { ...admin, hasPassword: false },
+    provider: { name: "Greenhouse", outdated: false },
+    passwords: true,
+  };
+
+  const link = HtmlLocator.role("button", { name: "Link… Tailscale" });
+
+  const scene = HtmlScene.start(LinkedAccounts, {
+    ...props,
+    tailscale: { login: "ada@tailnet.example" },
+  }).click(link);
+
+  assert(scene.query(Locator.text("ada@tailnet.example")));
+  assert(scene.query(HtmlLocator.role("button", { name: "Continue to Greenhouse" })));
+  assert(!scene.query(HtmlLocator.label("Your FleetFrog password")));
+  assert(scene.query(Locator.attr("action", "/auth/tailscale/link")));
+
+  const elsewhere = HtmlScene.start(LinkedAccounts, { ...props, tailscale: { login: null } });
+  assert(!elsewhere.query(link));
 });

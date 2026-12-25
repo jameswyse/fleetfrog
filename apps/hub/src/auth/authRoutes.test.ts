@@ -1011,6 +1011,25 @@ test(
       assert.equal((yield* users.find(account.id)).email, "ada@example.com");
       assert.equal(yield* signIn, account.id);
 
+      const linkOutdated = handler.pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(
+            new Request("http://hub/auth/session", { headers: { cookie } }),
+          ),
+        ),
+        Effect.map(HttpServerResponse.toWeb),
+        Effect.flatMap((response) => Effect.promise(() => response.json())),
+        Effect.map(decodeSession),
+        Effect.map((session) => session._tag === "SignedIn" && session.providerLinkOutdated),
+      );
+
+      assert.equal(yield* linkOutdated, false);
+      yield* auth.update((current) => ({ ...current, signedInSinceProviderChange: [] }));
+      assert.equal(yield* linkOutdated, true);
+      assert.equal(yield* signIn, account.id);
+      assert.equal(yield* linkOutdated, false);
+
       const other = yield* users.create({
         email: Email.make("other@example.com"),
         displayName: "Other",
@@ -1027,6 +1046,12 @@ test(
 
       assert.equal(yield* finish(taken, another), "/account?failure=ProviderAccountTaken");
       assert.equal((yield* users.find(other.id)).oidc, null);
+
+      yield* handler.pipe(linkProvider(another, randomUUID()), Effect.repeat({ times: 5 }));
+      assert.equal(
+        (yield* handler.pipe(linkProvider(another, password))).headers.location,
+        "/account?failure=TooManyAttempts",
+      );
     }).pipe(
       Effect.provide(services),
       Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 }),
