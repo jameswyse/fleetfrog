@@ -6,9 +6,9 @@ import { Html } from "effect/ui/html";
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub, watchResult } from "#/rpc/Hub.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
-import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { BackupStatus } from "@fleetfrog/protocol/domain/backup";
 
+import { unreadSettings } from "../unreadSettings.ts";
 import { BackupEncryption } from "./BackupEncryption.ts";
 import { BucketForm } from "./BucketForm.ts";
 import { RecentBackups } from "./RecentBackups.ts";
@@ -39,12 +39,7 @@ export const BackupsPage = Html.component({
       return SidebarPage(h, {
         title: "Backups",
         content: [
-          read === null && waitingForHub(h, h.queries.fleet, "settings"),
-          read?._tag === "Failed" &&
-            h.p
-              .attr("role", "alert")
-              .class("py-16 text-center text-sm text-danger")
-              .children(read.message),
+          unreadSettings(h, read, h.queries.fleet),
           read?._tag === "Ready" &&
             read.value.settings !== null &&
             RecentBackups(h, { key: "recent", props: { status: read.value } }),

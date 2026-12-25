@@ -9,12 +9,12 @@ import { Hub, watchResult } from "#/rpc/Hub.ts";
 import { notice } from "#/ui/notice.ts";
 import { save, SaveState } from "#/ui/SaveState.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
-import { waitingForHub } from "#/ui/waitingForHub.ts";
 import {
   IgnoredTailscaleDeviceChange,
   TailscaleStatus,
 } from "@fleetfrog/protocol/domain/tailscale";
 
+import { unreadSettings } from "../unreadSettings.ts";
 import { TailscaleConnection } from "./TailscaleConnection.ts";
 import { UnpairedDevices } from "./UnpairedDevices.ts";
 
@@ -87,12 +87,7 @@ export const TailscalePage = Html.component({
         title: "Tailscale",
         heading,
         content: [
-          read === null && waitingForHub(h, fleet, "settings"),
-          read?._tag === "Failed" &&
-            h.p
-              .attr("role", "alert")
-              .class("py-16 text-center text-sm text-danger")
-              .children(read.message),
+          unreadSettings(h, read, fleet),
           read?._tag === "Ready" &&
             TailscaleConnection(h, {
               key: "connection",
