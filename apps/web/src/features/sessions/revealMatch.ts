@@ -32,7 +32,8 @@ export const revealMatch = Mount.make(
             let found: Element | undefined;
 
             for (const mark of marks) {
-              const isCurrent = wanted && mark.dataset["match"] === String(current);
+              const matches = mark.dataset["match"]?.split(" ") ?? [];
+              const isCurrent = wanted && matches.includes(String(current));
               mark.toggleAttribute("data-current", isCurrent);
               found ??= isCurrent ? mark : undefined;
             }
