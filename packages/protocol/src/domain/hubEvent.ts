@@ -51,6 +51,8 @@ const accountRole = {
   roleFrom: Schema.optionalKey(Schema.Literal("ProviderGroup")),
 };
 
+const credentialReplaced = { replaced: Schema.optionalKey(Schema.Literal(true)) };
+
 export const HubEvent = Schema.TaggedUnion({
   MachinePaired: { machineId: MachineId, machineName: Schema.String },
   MachineRemoved: { machineId: MachineId, machineName: Schema.String },
@@ -111,16 +113,20 @@ export const HubEvent = Schema.TaggedUnion({
   BackupKeyShown: {},
   BackupFinished: { bytes: Schema.Finite },
   BackupFailed: { reason: Schema.String },
-  GithubConnected: { login: Schema.String, owner: Schema.optionalKey(GithubOwner) },
+  GithubConnected: {
+    login: Schema.String,
+    owner: Schema.optionalKey(GithubOwner),
+    ...credentialReplaced,
+  },
   GithubDisconnected: { owner: Schema.optionalKey(GithubOwner) },
   IgnoredGithubOwnersChanged: IgnoredGithubOwnerChange.fields,
-  BoatConnected: {},
+  BoatConnected: credentialReplaced,
   BoatDisconnected: {},
-  ExeDevConnected: {},
+  ExeDevConnected: credentialReplaced,
   ExeDevDisconnected: {},
-  FlyConnected: {},
+  FlyConnected: credentialReplaced,
   FlyDisconnected: {},
-  TailscaleConnected: {},
+  TailscaleConnected: credentialReplaced,
   TailscaleDisconnected: {},
   AccountCreated: { ...account, ...accountRole },
   AccountChanged: { ...account, fields: Schema.Array(AccountField), ...accountRole },

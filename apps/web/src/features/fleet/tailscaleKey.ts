@@ -1,8 +1,8 @@
-import { DateTime, Duration } from "effect";
+import { DateTime } from "effect";
+
+import { expiresSoon } from "./expiresSoon.ts";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
-
-const warnedBefore = Duration.days(14);
 
 export interface EndingKey {
   readonly expiresAt: DateTime.Utc;
@@ -12,10 +12,7 @@ export interface EndingKey {
 export function endingKey({ tailscale }: Machine, now: DateTime.Utc): EndingKey | null {
   const expiresAt = tailscale?.keyExpiresAt ?? null;
 
-  if (
-    expiresAt === null ||
-    DateTime.isGreaterThan(expiresAt, DateTime.addDuration(now, warnedBefore))
-  ) {
+  if (expiresAt === null || !expiresSoon(expiresAt, now)) {
     return null;
   }
 
