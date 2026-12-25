@@ -35,11 +35,8 @@ export function periodOf(sql: Sql, { from, to, timeZone }: Period) {
   };
 }
 
-export function sessionGroupings(sql: Sql, localTime: Statement.Fragment) {
+export function periodGroupings(sql: Sql, localTime: Statement.Fragment) {
   return {
-    agent: sql`s.tool`,
-    project: sql`s.project`,
-    machine: sql`s.machine`,
     week: sql`to_char(date_trunc('week',${localTime}),'YYYY-MM-DD')`,
     day: sql`to_char(${localTime},'YYYY-MM-DD')`,
   };
