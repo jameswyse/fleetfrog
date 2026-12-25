@@ -5,6 +5,7 @@ import { BatchId, everyActivity, RunId } from "@fleetfrog/protocol/domain/activi
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -184,6 +185,32 @@ describe("ActivityStore", () => {
         assert.deepEqual(
           (yield* store.latestRuns).map(({ id: latest }) => latest),
           [newer.id],
+        );
+      }).pipe(Effect.provide(TestStore)),
+    ),
+  );
+
+  test(
+    "keeps the result for a trashed copy when something newer happens where it used to be",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const store = yield* ActivityStore;
+
+        const purge = (trashed: string, outcome: ActionOutcome): NewRun => ({
+          ...newRun({ machineId: studio, path: "/shop", outcome }),
+          request: { _tag: "Purge", target: { _tag: "Checkout", id: TrashId.make(trashed) } },
+        });
+
+        const stuck = purge(id(), { _tag: "Failed", message: "A worktree still uses it." });
+        const deleted = purge(id(), { _tag: "Succeeded", result: { _tag: "Purged" } });
+        const newClone = newRun({ machineId: studio, path: "/shop", outcome: fetched });
+        yield* recordBatch(0, [stuck]);
+        yield* recordBatch(1, [deleted]);
+        yield* recordBatch(2, [newClone]);
+
+        assert.deepEqual(
+          new Set((yield* store.latestRuns).map(({ id: latest }) => latest)),
+          new Set([stuck.id, deleted.id, newClone.id]),
         );
       }).pipe(Effect.provide(TestStore)),
     ),

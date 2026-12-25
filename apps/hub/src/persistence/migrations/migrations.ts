@@ -73,6 +73,7 @@ import { t3CodeThreads } from "./0073_t3CodeThreads.ts";
 import { exeDevConnection } from "./0074_exeDevConnection.ts";
 import { eventPositions } from "./0075_eventPositions.ts";
 import { automation } from "./9000_automation.ts";
+import { emptyTrash } from "./9001_emptyTrash.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -150,4 +151,5 @@ export const migrations = {
   "0074_exeDevConnection": exeDevConnection,
   "0075_eventPositions": eventPositions,
   "9000_automation": automation,
+  "9001_emptyTrash": emptyTrash,
 };

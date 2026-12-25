@@ -99,8 +99,20 @@ begin
 end
 $$;`;
 
+const keepTheReposTrash = `do $$
+begin
+  if exists (select from information_schema.columns
+    where table_schema = 'hub' and table_name = 'settings' and column_name = 'automation_json') then
+    update hub.settings
+      set automation_json = (automation_json::jsonb || '{"emptyTrashDays":null}')::text
+      where automation_json::jsonb ? 'emptyTrashDays';
+  end if;
+end
+$$;`;
+
 const afterRestoring = `delete from hub.dashboard_sessions;
 ${forgetTheBackupInProgress}
+${keepTheReposTrash}
 update hub.settings set auth_json = (auth_json::jsonb - 'setUpCode')::text;
 update hub.library_items set trashed_at = clock_timestamp() where trashed_at is not null;
 update hub.library_versions set trashed_at = clock_timestamp() where trashed_at is not null;

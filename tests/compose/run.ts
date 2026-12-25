@@ -86,6 +86,10 @@ for (const [service, revision] of [
 
 const { backup, setUpCode } = await step("The running installation was backed up", () => {
   query(hub, "update hub.library_items set trashed_at = trashed_at - interval '31 days'");
+  query(
+    hub,
+    `update hub.settings set automation_json = '{"updateAgents":true,"emptyTrashDays":7}'`,
+  );
 
   return {
     setUpCode: createSetUpCode(hub),
@@ -155,6 +159,11 @@ const signedInAgain = await step("A second installation restored the backup", as
   const signedIn = { ...orchard, cookie: await recoverOwner(restored) };
   await checkOrchard(restored, signedIn, 3);
   assert.deepEqual(await trashedTitles(restored, signedIn), ["Old map"], "The trash was emptied");
+  assert.match(
+    String(query(restored, "select automation_json from hub.settings")),
+    /"emptyTrashDays": null/,
+    "The repos trash would be emptied after a restore",
+  );
   await machineConnects(restored, signedIn);
 
   return signedIn;

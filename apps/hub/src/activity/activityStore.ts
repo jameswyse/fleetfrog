@@ -17,6 +17,7 @@ import {
 } from "@fleetfrog/protocol/domain/hubEvent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { TrashId } from "@fleetfrog/protocol/domain/trash";
 
 import { JsonColumn } from "../persistence/database.ts";
 
@@ -90,6 +91,7 @@ const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(CountRow));
 const decodeMachineNames = Schema.decodeUnknownEffect(Schema.Array(MachineNameRow));
 const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(EventRow));
 const decodeTargets = Schema.decodeUnknownEffect(Schema.Array(RunTargetRow));
+const decodeTrashIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: TrashId })));
 const encodeRequest = Schema.encodeSync(JsonColumn(ActionRequest));
 const encodeOutcome = Schema.encodeSync(JsonColumn(ActionOutcome));
 const encodeOutput = Schema.encodeSync(JsonColumn(Schema.Array(Schema.String)));
@@ -192,6 +194,10 @@ export class ActivityStore extends Context.Service<
     readonly activeBatches: Effect.Effect<ReadonlyArray<ActionBatch>, StorageError>;
     readonly activeRuns: Effect.Effect<ReadonlyArray<ActionRun>, StorageError>;
     readonly latestRuns: Effect.Effect<ReadonlyArray<ActionRun>, StorageError>;
+    readonly triedToPurge: (
+      ids: ReadonlyArray<TrashId>,
+      since: DateTime.Utc,
+    ) => Effect.Effect<ReadonlySet<TrashId>, StorageError>;
     readonly activity: (query: {
       readonly reader: ActivityReader;
       readonly filter: ActivityFilter;
@@ -349,12 +355,30 @@ export class ActivityStore extends Context.Service<
         latestRuns: DateTime.now.pipe(
           Effect.map(DateTime.subtract({ days: latestRunDays })),
           Effect.flatMap(
-            (since) => sql`select distinct on (machine_id, path) ${runColumns} from action_runs
+            (
+              since,
+            ) => sql`select distinct on (machine_id, path, request_json::json -> 'target' ->> 'id')
+                ${runColumns} from action_runs
               where finished_at >= ${DateTime.formatIso(since)} and status != 'MachineOffline'
-              order by machine_id, path, finished_at desc, sequence desc`,
+              order by machine_id, path, request_json::json -> 'target' ->> 'id', finished_at desc, sequence desc`,
           ),
           Effect.flatMap(decodeRuns),
           Effect.map((rows) => rows.map(toRun)),
+        ),
+        triedToPurge: Effect.fn("ActivityStore.triedToPurge")((ids, since) =>
+          sql`with purges as (
+                select status, request_json::json -> 'target' ->> 'id' as id from action_runs
+                where batch_id in (
+                  select id from action_batches
+                  where kind = 'Purge' and requested_at >= ${DateTime.formatIso(since)}
+                )
+              )
+              select distinct id from purges
+              where ${sql.in("id", ids)}
+                and status not in ('Interrupted', 'MachineOffline')`.pipe(
+            Effect.flatMap(decodeTrashIds),
+            Effect.map((rows) => new Set(rows.map(({ id }) => id))),
+          ),
         ),
         activity: Effect.fn("ActivityStore.activity")(function* ({
           reader,

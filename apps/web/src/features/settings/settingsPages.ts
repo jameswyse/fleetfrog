@@ -132,7 +132,10 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         name: "Automation",
         icon: Timer,
         synonyms: "automatic by itself chores background",
-        settings: [{ name: "Update agents", synonyms: "upgrade version" }],
+        settings: [
+          { name: "Update agents", synonyms: "upgrade version" },
+          { name: "Empty the trash", synonyms: "delete purge retention days" },
+        ],
       },
     ],
   },

@@ -42,7 +42,7 @@ These steps restore a backup into a new installation.
    docker compose up -d --wait
    ```
 
-Everyone has to sign in again. Your machines reconnect by themselves if the address they use hasn't changed.
+**Empty the repos trash** is off, so nothing is deleted before you've looked. Everyone has to sign in again. Your machines reconnect by themselves if the address they use hasn't changed.
 
 ### Restore from a bucket
 

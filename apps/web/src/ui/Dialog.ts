@@ -12,6 +12,7 @@ export function Dialog<M, R>(
   options: {
     key: string;
     title: string;
+    describedBy?: string;
     open: boolean;
     onClose: M;
     dismissible?: boolean;
@@ -75,10 +76,12 @@ export function Dialog<M, R>(
                 .children(
                   p
                     .popup(
-                      part.class(
-                        "scroll-pt-17 overflow-y-auto overscroll-contain border-line bg-surface text-ink shadow-2xl " +
-                          position,
-                      ),
+                      part
+                        .attr("aria-describedby", options.describedBy)
+                        .class(
+                          "scroll-pt-17 overflow-y-auto overscroll-contain border-line bg-surface text-ink shadow-2xl " +
+                            position,
+                        ),
                     )
                     .children(
                       h.div

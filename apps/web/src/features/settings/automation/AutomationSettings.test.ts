@@ -1,15 +1,18 @@
-import { Effect, Exit, Layer, Queue, SubscriptionRef } from "effect";
+import { DateTime, Effect, Exit, Layer, Queue, SubscriptionRef } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
+import { TrashId, type TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { controlledHub, fleet, live } from "../../fleet/testFleet.ts";
+import { controlledHub, fleet, live, machine } from "../../fleet/testFleet.ts";
 import { AutomationSettings } from "./AutomationSettings.ts";
 
+const now = DateTime.makeUnsafe("2026-12-01T00:00:00Z");
 const updateAgents = HtmlLocator.role("switch", { name: "Update agents" });
 
 test(
@@ -40,10 +43,81 @@ test(
 
       yield* play.click(updateAgents);
       yield* reply(Exit.void);
-      yield* SubscriptionRef.set(state, live({ ...fleet, automation: { updateAgents: true } }));
+      yield* SubscriptionRef.set(
+        state,
+        live({ ...fleet, automation: { ...fleet.automation, updateAgents: true } }),
+      );
       yield* TestHost.settle;
       assert.equal(isOn(), "true");
       assert(play.root.query(Locator.text("Saved")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "emptying the trash asks first, says what goes straight away, and is saved only once confirmed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, state, sent } = yield* controlledHub;
+
+      const trashed = (days: number, id: string): TrashedCheckout => ({
+        id: TrashId.make(`aaaaaaaa-0000-4000-8000-0000000000${id}`),
+        originalPath: "/work/shop",
+        identity: { _tag: "RootCommit", sha: "0123456789abcdef" },
+        directoryName: "shop",
+        branch: "main",
+        lastCommit: null,
+        trashedAt: DateTime.subtract(now, { days }),
+        sizeBytes: 2_000_000_000,
+        worktrees: [],
+      });
+
+      yield* TestClock.setTime(now.epochMilliseconds);
+      yield* SubscriptionRef.set(
+        state,
+        live({
+          ...fleet,
+          machines: [
+            {
+              ...machine,
+              connection: { _tag: "Offline", lastSeenAt: null },
+              trash: [trashed(31, "11"), trashed(29, "12")],
+            },
+          ],
+        }),
+      );
+
+      const play = yield* HtmlPlay.make(AutomationSettings, {
+        route: AppRoute.AutomationSettings(),
+      }).pipe(Effect.provide(yield* Layer.build(hub)));
+
+      const choice = HtmlLocator.role("combobox", { name: "Empty the trash" });
+      const button = (name: string) => HtmlLocator.role("button", { name });
+
+      yield* play.change(choice, "30");
+      yield* play
+        .expect(HtmlLocator.role("dialog", { name: "Empty the trash after 30 days?" }))
+        .toHaveText(/exist nowhere else.*1 checkout is already that old.*2 GB.*offline/su);
+      const warning = play.root.get(HtmlLocator.role("dialog")).attrs?.["aria-describedby"];
+      assert.match(
+        Locator.textOf(play.root.get(Locator.attr("id", String(warning)))),
+        /exist nowhere else/u,
+      );
+
+      yield* play.click(button("Cancel"));
+      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
+      assert.equal(yield* Queue.size(sent), 0);
+
+      yield* play.change(choice, "30");
+      yield* play.click(button("Delete after 30 days"));
+      assert.deepEqual((yield* Queue.take(sent)).payload, { patch: { emptyTrashDays: 30 } });
+      assert.equal(play.root.get(choice).props?.value, "30");
+
+      yield* play.change(choice, "90");
+      yield* play.expect(HtmlLocator.role("dialog")).toHaveText(/after 90 days/u);
+      yield* play.click(button("Cancel"));
+      yield* play.change(choice, "");
+      assert.deepEqual((yield* Queue.take(sent)).payload, { patch: { emptyTrashDays: null } });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

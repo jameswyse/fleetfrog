@@ -46,7 +46,10 @@ test(
       const { settings } = yield* AutomationStore;
       const { find } = yield* MachineStore;
 
-      assert.deepEqual(yield* SubscriptionRef.get(settings), { updateAgents: false });
+      assert.deepEqual(yield* SubscriptionRef.get(settings), {
+        updateAgents: false,
+        emptyTrashDays: null,
+      });
       assert.equal((yield* find(machine)).update, null);
     }).pipe(
       Effect.provide(

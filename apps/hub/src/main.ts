@@ -1,6 +1,7 @@
 import { NodeRuntime } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 
+import { keepTrashEmptied } from "./actions/emptyOldTrash.ts";
 import { AgentServer } from "./agents/agentServer.ts";
 import { keepAgentsUpdated } from "./agents/keepAgentsUpdated.ts";
 import { announceAccess } from "./auth/announceAccess.ts";
@@ -24,14 +25,16 @@ const ReadConnections = Layer.effectDiscard(
   Effect.all([Effect.forkScoped(keepReadingGithub), Effect.forkScoped(keepReadingSandboxes)]),
 );
 
-const UpdateAgents = Layer.effectDiscard(Effect.forkScoped(keepAgentsUpdated));
+const DoChores = Layer.effectDiscard(
+  Effect.all([Effect.forkScoped(keepAgentsUpdated), Effect.forkScoped(keepTrashEmptied)]),
+);
 
 const PairedHub = Layer.mergeAll(
   AgentServer,
   DashboardServer,
   BackUpToBucket,
   ReadConnections,
-  UpdateAgents,
+  DoChores,
 ).pipe(Layer.provide(Layer.effectDiscard(announceAccess)));
 
 const DemoHub = DashboardServer.pipe(

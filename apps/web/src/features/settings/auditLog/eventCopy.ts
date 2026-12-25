@@ -184,10 +184,15 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     PollingChanged: () => "Changed the scan intervals",
     IntegrationsChanged: () => "Changed the integration settings",
     CleanupChanged: () => "Changed the ignored branches",
-    AutomationChanged: ({ patch }) =>
-      patch.updateAgents
-        ? "Turned on automatic agent updates"
-        : "Turned off automatic agent updates",
+    AutomationChanged: ({ patch: { updateAgents, emptyTrashDays } }) => {
+      if (updateAgents !== undefined) {
+        return `Turned ${updateAgents ? "on" : "off"} automatic agent updates`;
+      }
+
+      return emptyTrashDays
+        ? `Set the trash to empty after ${emptyTrashDays} days`
+        : "Stopped emptying the trash automatically";
+    },
     ArchiveFolderChanged: ({ machineName, folder }) =>
       folder === null
         ? `Turned off archiving on ${machineName}`

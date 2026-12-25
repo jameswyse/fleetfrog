@@ -7,12 +7,14 @@ import { Archive, FolderGit2, GitBranch } from "lucide";
 
 import { LiveRuns } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { dateOnly } from "#/ui/dateFormats.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { TrashTarget } from "@fleetfrog/protocol/domain/action";
-import { ActionRun } from "@fleetfrog/protocol/domain/activity";
+import { ActionRun, type RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
+import { trashKeptUntil } from "@fleetfrog/protocol/domain/automation";
 import { DeletedBranch, DroppedStash } from "@fleetfrog/protocol/domain/checkout";
 import { Fleet, Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
@@ -33,7 +35,27 @@ function activeRunOn(active: ReadonlyArray<ActionRun>, entry: TrashEntry) {
   );
 }
 
-function entryDetails<M>(h: Html.H<M>, entry: TrashEntry) {
+function failedDeletion(latest: ReadonlyArray<ActionRun>, entry: TrashEntry) {
+  const failed = latest.find(
+    (run) =>
+      run.machineId === entry.machine.id &&
+      run.request._tag === "Purge" &&
+      sameTarget(run.request.target, entry.target),
+  );
+
+  return failed?.state._tag === "Finished" && failed.state.outcome._tag === "Failed"
+    ? failed.state.outcome.message
+    : null;
+}
+
+function entryDetails<M>(
+  h: Html.H<M>,
+  {
+    entry,
+    keptUntil,
+    problem,
+  }: { entry: TrashEntry; keptUntil: number | null; problem: string | null },
+) {
   const { item } = entry;
 
   const where = h.p
@@ -51,6 +73,8 @@ function entryDetails<M>(h: Html.H<M>, entry: TrashEntry) {
       ),
       item._tag === "Checkout" && h.span.attr("aria-hidden", "true").children("·"),
       item._tag === "Checkout" && h.span.children(formatBytes(item.checkout.sizeBytes)),
+      keptUntil !== null && h.span.attr("aria-hidden", "true").children("·"),
+      keptUntil !== null && h.span.children(`kept until ${dateOnly.format(keptUntil)}`),
     );
 
   if (item._tag === "Stash") {
@@ -81,7 +105,18 @@ function entryDetails<M>(h: Html.H<M>, entry: TrashEntry) {
           " ",
           checkout.lastCommit.subject,
         ),
+    problem !== null && h.p.class("text-xs text-danger").children(`Couldn't delete it. ${problem}`),
   ];
+}
+
+const noRuns: Pick<RunsSnapshot, "active" | "latest"> = { active: [], latest: [] };
+
+function whenEmptied({ machine, item }: TrashEntry, automation: Fleet["automation"]) {
+  const refuses = machine.connection._tag === "Online" && machineBlocker(machine, "Purge") !== null;
+
+  return item._tag !== "Checkout" || refuses
+    ? null
+    : (trashKeptUntil(item.checkout, automation)?.epochMilliseconds ?? null);
 }
 
 const Message = UiSchema.TaggedEnum({
@@ -113,6 +148,8 @@ const TrashRow = Html.component({
       }),
     }),
     run: Schema.UndefinedOr(ActionRun),
+    keptUntil: Schema.NullOr(Schema.Finite),
+    problem: Schema.NullOr(Schema.String),
   }),
   model: Schema.Struct({ pending: Schema.Boolean }),
   message: RowMessage,
@@ -143,7 +180,7 @@ const TrashRow = Html.component({
         $.evolve({ pending: false }).send(ToastProvider, actionStart.failed(error.message)),
     },
     view: (h, { pending }) => {
-      const { entry, run } = h.props;
+      const { entry, run, keptUntil, problem } = h.props;
       const blocked = machineBlocker(entry.machine, "Restore");
       const purgeBlocked = machineBlocker(entry.machine, "Purge");
       const icon = { Branch: GitBranch, Stash: Archive, Checkout: FolderGit2 }[entry.item._tag];
@@ -152,7 +189,7 @@ const TrashRow = Html.component({
         Icon(h, icon, "text-ink-muted"),
         h.div
           .class("min-w-0 flex-1 wrap-anywhere max-md:basis-48")
-          .children(entryDetails(h, entry)),
+          .children(entryDetails(h, { entry, keptUntil, problem })),
         run !== undefined
           ? h.span.class("text-sm text-sync").children(`${describeActiveRunBriefly(run)}…`)
           : h.div.class("flex flex-wrap items-center gap-2").children(
@@ -186,12 +223,19 @@ export const RepositoryTrash = Html.component({
   },
   view: (h, purging) => {
     const { runs } = h.queries;
-    const active = AsyncResult.isSuccess(runs) ? runs.value.active : [];
+    const { active, latest } = AsyncResult.isSuccess(runs) ? runs.value : noRuns;
+    const { automation } = h.props.fleet;
 
-    const rows = trashEntries(h.props.fleet).map((entry) => ({
-      entry,
-      run: activeRunOn(active, entry),
-    }));
+    const rows = trashEntries(h.props.fleet).map((entry) => {
+      const problem = failedDeletion(latest, entry);
+
+      return {
+        entry,
+        run: activeRunOn(active, entry),
+        problem,
+        keptUntil: problem === null ? whenEmptied(entry, automation) : null,
+      };
+    });
 
     const purgeable = rows.flatMap(({ entry, run }) =>
       run === undefined && machineBlocker(entry.machine, "Purge") === null ? [entry] : [],
