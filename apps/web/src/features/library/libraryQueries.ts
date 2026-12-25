@@ -48,6 +48,12 @@ const phrase = (text: typeof SearchText.Type) => {
   return typed === "" ? {} : { text: typed };
 };
 
+const bestFirst = (text: typeof SearchText.Type) => {
+  const typed = typedText(text);
+
+  return typed === "" ? {} : ({ text: typed, arrange: "match" } as const);
+};
+
 interface Searchable {
   readonly text: typeof SearchText.Type;
 }
@@ -76,7 +82,7 @@ export class ListItems extends Query.InfiniteService<ListItems>()("Library/list"
       read(owner, (client) =>
         client("LibraryItems", {
           ...filter,
-          ...phrase(text),
+          ...bestFirst(text),
           sort,
           ...(Option.isSome(cursor) && { after: cursor.value }),
         }),
@@ -138,7 +144,7 @@ export class ReadNeighbours extends Query.Service<ReadNeighbours>()("Library/nei
   static readonly layer = this.toLayer(
     stayRefused(({ owner, text, filter, sort, item }) =>
       read(owner, (client) =>
-        client("LibraryNeighbours", { ...filter, ...phrase(text), sort, item }),
+        client("LibraryNeighbours", { ...filter, ...bestFirst(text), sort, item }),
       ),
     ),
   );

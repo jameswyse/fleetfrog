@@ -10,12 +10,21 @@ const { RegExp: Pattern, escape } = RegExp;
 
 const foldDottedCapital = (text: string) => text.replaceAll("İ", "i");
 
-export function matchesOf(body: string, phrase: string): ReadonlyArray<SourceRange> {
-  if (phrase === "") {
+type Wanted = string | ReadonlyArray<string>;
+
+export function matchesOf(body: string, wanted: Wanted): ReadonlyArray<SourceRange> {
+  const phrases = (typeof wanted === "string" ? [wanted] : wanted).filter(
+    (phrase) => phrase !== "",
+  );
+
+  if (phrases.length === 0) {
     return [];
   }
 
-  const pattern = new Pattern(escape(foldDottedCapital(phrase)), "giu");
+  const pattern = new Pattern(
+    phrases.map((phrase) => escape(foldDottedCapital(phrase))).join("|"),
+    "giu",
+  );
 
   return Array.from(foldDottedCapital(body).matchAll(pattern), ({ index, 0: found }) => ({
     from: index,
@@ -27,8 +36,8 @@ export const hasMatch = (body: string, phrase: string) => matchesOf(body, phrase
 
 const leadingContext = 16;
 
-export function nearMatch(snippet: string, phrase: string) {
-  const matchAt = matchesOf(snippet, phrase)[0]?.from ?? snippet.length;
+export function nearMatch(snippet: string, wanted: Wanted) {
+  const matchAt = matchesOf(snippet, wanted)[0]?.from ?? snippet.length;
   const cut = matchAt - leadingContext;
 
   if (cut <= 0 || matchAt === snippet.length) {
@@ -52,8 +61,8 @@ export const mark = <M>(
     )
     .children(text);
 
-export function highlighted<M>(h: Html.H<M>, body: string, phrase: string, earlier = 0) {
-  const matches = matchesOf(body, phrase);
+export function highlighted<M>(h: Html.H<M>, body: string, wanted: Wanted, earlier = 0) {
+  const matches = matchesOf(body, wanted);
 
   return [
     ...matches.flatMap(({ from, to }, index) => [

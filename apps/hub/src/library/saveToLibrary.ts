@@ -33,6 +33,7 @@ import { libraryEditor, projectsReady, requireProject } from "./libraryAccess.ts
 import { LibraryStorage } from "./libraryStorage.ts";
 import { describeFiles, keepsBody, readableText } from "./saveContents.ts";
 import { findSimilar } from "./similarItems.ts";
+import { visibleText } from "./visibleText.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -426,7 +427,8 @@ const finishFile = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const { save, item, folder } = upload;
   yield* sql`select 1 from library_items where id=${item} for update`;
-  yield* sql`update library_files f set received=true,body=${body}
+  yield* sql`update library_files f set received=true,body=${body},
+      visible_text=${visibleText(path, body)}
     from library_versions v where v.save_id=f.save_id and v.folder=${folder} and path=${path}`;
 
   const [found] =

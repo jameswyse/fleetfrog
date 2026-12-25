@@ -44,14 +44,35 @@ export const LibrarySort = Schema.Struct({
 });
 export type LibrarySort = typeof LibrarySort.Type;
 
+export const LibraryArrangement = Schema.Literals(["match"]);
+export type LibraryArrangement = typeof LibraryArrangement.Type;
+
+const arranged = { arrange: Schema.optionalKey(LibraryArrangement) };
+
 export const LibraryCursor = Schema.Struct({
+  rank: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(longestTitle))),
   key: Schema.Union([Schema.String.check(Schema.isMaxLength(longestTitle)), Count]),
   item: Id,
 });
 
-const continuesSort = Schema.makeFilter(
-  ({ sort, after }: { sort: LibrarySort; after?: typeof LibraryCursor.Type }) =>
-    after === undefined || Predicate.isString(after.key) === (sort.by === "title"),
+interface Ordered {
+  readonly text?: string;
+  readonly sort: LibrarySort;
+  readonly arrange?: LibraryArrangement;
+  readonly after?: typeof LibraryCursor.Type;
+}
+
+const continuesOrder = Schema.makeFilter(
+  ({ sort, arrange, after }: Ordered) =>
+    after === undefined ||
+    (Predicate.isString(after.key) === (sort.by === "title") &&
+      (after.rank === undefined) === (arrange === undefined)),
+);
+
+const matchesText = Schema.makeFilter(
+  (wanted: Pick<Ordered, "text" | "arrange">) =>
+    wanted.arrange !== "match" || wanted.text !== undefined,
+  { expected: "text to match" },
 );
 
 export const itemsPerPage = 60;
@@ -60,11 +81,12 @@ export const LibraryRead = {
   Items: Schema.Struct({
     ...LibraryFilter.fields,
     sort: LibrarySort,
+    ...arranged,
     after: Schema.optionalKey(LibraryCursor),
     limit: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: itemsPerPage })),
     ),
-  }).check(continuesSort),
+  }).check(continuesOrder, matchesText),
   Counts: Schema.Struct(found),
   Item: Schema.Struct({ item: Id, version: Schema.optionalKey(Version) }),
   File: Schema.Struct({
@@ -73,7 +95,12 @@ export const LibraryRead = {
     path: FilePath,
     offset: Schema.optionalKey(Count),
   }),
-  Neighbours: Schema.Struct({ ...LibraryFilter.fields, sort: LibrarySort, item: Id }),
+  Neighbours: Schema.Struct({
+    ...LibraryFilter.fields,
+    sort: LibrarySort,
+    ...arranged,
+    item: Id,
+  }).check(matchesText),
 };
 export type LibraryRead = {
   [Name in keyof typeof LibraryRead]: (typeof LibraryRead)[Name]["Type"];
@@ -96,6 +123,12 @@ export const LibraryArchived = Schema.Struct({
   replacement: Schema.NullOr(Schema.Struct({ item: Id, title: Title, archived: Schema.Boolean })),
 });
 export type LibraryArchived = typeof LibraryArchived.Type;
+
+export const LibraryMatch = Schema.Struct({
+  path: Schema.String,
+  line: Schema.NullOr(Schema.String),
+});
+export type LibraryMatch = typeof LibraryMatch.Type;
 
 const savedVersion = {
   version: Version,
@@ -121,6 +154,7 @@ export const LibraryListing = Schema.Struct({
   ),
   decisions: noneFromOlderHubs(LibraryDecision),
   archived: Schema.optionalKey(LibraryArchived),
+  match: Schema.optionalKey(LibraryMatch),
 });
 export type LibraryListing = typeof LibraryListing.Type;
 

@@ -128,6 +128,101 @@ test(
 );
 
 test(
+  "a search puts the best matches first, each with the line that matched, and pages in that order",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save } = yield* librarySetup;
+
+      const saveAs = (title: string, contents: Record<string, string>) =>
+        save(contents, { client: dashboard, to: { _tag: "New", title, project: null } }).pipe(
+          Effect.map(({ item }) => item),
+        );
+
+      const exact = yield* saveAs("Heron grass", { "a.md": "Planting" });
+      const titled = yield* saveAs("Care of heron grass", { "a.md": "Watering" });
+      const reversed = yield* saveAs("Grass for the heron", { "a.md": "Seeds" });
+      const file = yield* saveAs("Drawings", { "a.md": "Plans", "heron grass.svg": "<svg/>" });
+
+      const often = yield* saveAs("Pond", {
+        "a.md": "Heron grass\n\nHeron grass\n\nHeron grass",
+      });
+
+      const page = yield* saveAs("Beds", {
+        "a.html":
+          "<style>.lawn{}</style><p>Beside the bed</p><p>Cut the HERON <b>grass</b> &amp; reeds</p><script>lawn()</script>",
+      });
+
+      const scattered = yield* saveAs("Paths", { "a.md": "The heron stands\nbeside the grass" });
+      yield* saveAs("Only one word", { "a.md": "A heron" });
+
+      const read = { text: "heron grass", sort: newest, arrange: "match" } as const;
+      const found = yield* dashboard("LibraryItems", read);
+
+      assert.deepEqual(
+        found.items.map(({ item, match }) => ({ item, match })),
+        [
+          { item: exact, match: undefined },
+          { item: titled, match: undefined },
+          { item: reversed, match: undefined },
+          { item: file, match: { path: "heron grass.svg", line: null } },
+          { item: often, match: { path: "a.md", line: "Heron grass" } },
+          { item: page, match: { path: "a.html", line: "Cut the HERON grass & reeds" } },
+          { item: scattered, match: { path: "a.md", line: "The heron stands" } },
+        ],
+      );
+      assert.deepEqual((yield* dashboard("LibraryItems", { ...read, text: "lawn" })).items, []);
+
+      const order = found.items.map(({ item }) => item);
+      let after: Reads["after"];
+
+      for (const [index, item] of order.entries()) {
+        const { items, next } = yield* dashboard("LibraryItems", {
+          ...read,
+          limit: 1,
+          ...(after && { after }),
+        });
+
+        assert.deepEqual(
+          items.map((shown) => shown.item),
+          [item],
+        );
+        assert.deepEqual(yield* dashboard("LibraryNeighbours", { ...read, item }), {
+          previous: order[index - 1] ?? null,
+          next: order[index + 1] ?? null,
+          position: index + 1,
+          total: order.length,
+        });
+        after = next ?? undefined;
+      }
+
+      assert.equal(after, undefined);
+
+      const newestFirst = yield* dashboard("LibraryItems", { text: read.text, sort: newest });
+      assert.deepEqual(
+        newestFirst.items.map(({ item }) => item),
+        [scattered, page, often, file, reversed, titled, exact],
+      );
+    }),
+  ),
+);
+
+test(
+  "a matching line is cut between words when it is long",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save } = yield* librarySetup;
+      const filler = "word ".repeat(60).trim();
+      yield* save({ "a.md": `Heading\n${filler} 🐸 heron ${filler}\nEnd` }, { client: dashboard });
+
+      const { items } = yield* dashboard("LibraryItems", { text: "heron", sort: newest });
+      const shown = items[0]?.match?.line ?? "";
+      assert.match(shown, /^…(?:word )+🐸 heron(?: word)+…$/u);
+      assert(shown.length < 180);
+    }),
+  ),
+);
+
+test(
   "a version links to the collected session that saved it, and only for readers of that session",
   liveEffect(() =>
     Effect.gen(function* () {
