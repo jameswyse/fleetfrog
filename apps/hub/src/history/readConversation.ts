@@ -16,12 +16,19 @@ import { conversationTokens, sessionTotals } from "../usage/sessionTotals.ts";
 import { callFailures } from "./activity/callFailures.ts";
 import { readCompactions } from "./activity/readCompactions.ts";
 import { callSummary } from "./callSummary.ts";
-import { inNoLaterCopy, recordingsOfConversation } from "./copies/conversationCopies.ts";
+import {
+  inNoLaterCopy,
+  isEarlierCopy,
+  recordingsOfConversation,
+} from "./copies/conversationCopies.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { openSession } from "./openSession.ts";
-import { isoTime, promptBody, sessionHeader } from "./sessionHeader.ts";
-import { promptExcerpt, readTime } from "./sessionSummary.ts";
+import { isoTime, promptBody, sessionHeader, startedSessions } from "./sessionHeader.ts";
+import { isFromAgent, promptExcerpt, readTime } from "./sessionSummary.ts";
 import { sessionUsage } from "./sessionUsage.ts";
+import { eventTime } from "./timeline/eventTime.ts";
+import { promptDuring } from "./timeline/promptDuring.ts";
+import { startedBeneath } from "./timeline/readStartedTotals.ts";
 import { toolCounterparts } from "./toolCounterparts.ts";
 import { readableBy } from "./visibleHistory.ts";
 
@@ -45,12 +52,39 @@ const decodeMoves = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ moves: SessionOutline.fields.moves })]),
 );
 
+const recordedTime = Schema.NullOr(Schema.String);
+
 const decodePrompts = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ ordinal: Schema.Int, body: Schema.String })),
+  Schema.Array(
+    Schema.Struct({
+      ordinal: Schema.Int,
+      at: recordedTime,
+      body: Schema.String,
+    }),
+  ),
+);
+
+const decodePromptTimes = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ ordinal: Schema.Int, at: recordedTime })),
 );
 
 const decodeCount = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ subagents: SessionOutline.fields.subagents })]),
+);
+
+const decodeStarted = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      ...Struct.omit(SessionOutline.fields.started.value.fields, ["prompt"]),
+      startedAt,
+    }),
+  ),
+);
+
+const { numbering } = SessionOutline.fields.session.fields;
+
+const decodeStarts = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ startedAt, numbering })),
 );
 
 const EarlierCopy = SessionOutline.fields.earlierCopies.value;
@@ -133,6 +167,63 @@ const describeEarlierCopies = Effect.fnUntraced(function* (
   }));
 });
 
+const withTime = <Prompt extends { readonly at: string | null }>(prompts: readonly Prompt[]) =>
+  prompts.map((prompt) => ({ ...prompt, at: eventTime(prompt.at) }));
+
+const describeStarted = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  starters: ReadonlyArray<typeof SessionId.Type>,
+  prompts: ReadonlyArray<{ readonly ordinal: number; readonly at: string | null }>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const started = yield* sql`select s.session,s.title,s.tool,
+      ${isoTime(sql, sql`beneath.started_at`)} as "startedAt",
+      started_sessions.started
+    from ${startedBeneath(sql, reader, sql`${starters}::uuid[]`)} beneath
+    join retained_history_sessions s on s.owner=${reader.owner} and s.session=beneath.session
+    cross join ${startedSessions(sql, reader, readableBy(sql, reader, "c"))}
+    where not ${isEarlierCopy(sql, reader, "s")}
+    order by beneath.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));
+
+  const sent = withTime(prompts);
+
+  return started.map(({ startedAt: time, ...other }) => ({
+    ...other,
+    prompt: promptDuring(sent, eventTime(time))?.ordinal ?? null,
+  }));
+});
+
+const findStartingPrompt = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  session: typeof SessionId.Type,
+  starter: SessionOutline["session"]["startedBy"],
+) {
+  if (starter === null || starter.session === null) {
+    return null;
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+
+  const [place] = yield* sql`select ${isoTime(sql, sql`beneath.started_at`)} as "startedAt",
+      (select numbering from retained_history_sessions where owner=${reader.owner} and session=${starter.session})
+    from ${startedBeneath(sql, reader, sql`array[${starter.session}]::uuid[]`)} beneath
+    where beneath.session=${session}`.pipe(Effect.flatMap(decodeStarts));
+
+  if (place === undefined) {
+    return null;
+  }
+
+  const prompts = yield* sql`select ordinal,details::json->>'at' as at from history_events
+    where owner=${reader.owner} and session=${starter.session} and prompt
+    order by ordinal`.pipe(Effect.flatMap(decodePromptTimes));
+
+  const { startedAt: time, ...current } = place;
+  const prompt = promptDuring(withTime(prompts), eventTime(time));
+
+  return prompt ? { ...current, ordinal: prompt.ordinal } : null;
+});
+
 export const readOutline = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { session }: HistoryRead["Outline"],
@@ -149,9 +240,19 @@ export const readOutline = Effect.fnUntraced(function* (
   const [{ moves }] = yield* sql`select moves from history_sessions
     where owner=${owner} and session=${session}`.pipe(Effect.flatMap(decodeMoves));
 
-  const prompts = yield* sql`select ordinal,${promptBody(sql)} as body
+  const recorded = yield* sql`select ordinal,details::json->>'at' as at,${promptBody(sql)} as body
     from history_events where owner=${owner} and session=${session} and prompt
     order by ordinal`.pipe(Effect.flatMap(decodePrompts));
+
+  const isSubagent = about.startedBy?.kind === "subagent";
+
+  const prompts = recorded.flatMap(({ ordinal, at, body }) => {
+    const text = promptExcerpt(body);
+
+    return text === null
+      ? []
+      : [{ ordinal, at: readTime(at), fromAgent: isSubagent || isFromAgent(body), text }];
+  });
 
   const recordings = yield* recordingsOfConversation(reader, session);
 
@@ -160,6 +261,9 @@ export const readOutline = Effect.fnUntraced(function* (
     where ${readableBy(sql, reader, "s")} and s.parent=any(${recordings}::uuid[])`.pipe(
     Effect.flatMap(decodeCount),
   );
+
+  const earlierCopies = yield* describeEarlierCopies(reader, session);
+  const covered = [session, ...earlierCopies.map((copy) => copy.session)];
 
   const { events, activityVersion, counted, cost } = yield* sessionTotals(reader, recordings);
 
@@ -173,14 +277,12 @@ export const readOutline = Effect.fnUntraced(function* (
     moves,
     tokens,
     cost,
-    prompts: prompts.flatMap(({ ordinal, body }) => {
-      const text = promptExcerpt(body);
-
-      return text === null ? [] : [{ ordinal, text }];
-    }),
+    prompts,
+    started: header.started === 0 ? [] : yield* describeStarted(reader, covered, recorded),
+    startingPrompt: yield* findStartingPrompt(reader, session, about.startedBy),
     subagents,
     otherCopies: recordings.length - 1,
-    earlierCopies: yield* describeEarlierCopies(reader, session),
+    earlierCopies,
     eventsWithSubagents: events,
     activityVersion,
     counted,

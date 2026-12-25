@@ -66,8 +66,8 @@ test(
         tokens: { known: 60, complete: true },
       });
       assert.deepEqual(outline.prompts, [
-        { ordinal: 4, text: shortened },
-        { ordinal: 6, text: "Thanks" },
+        { ordinal: 4, at: null, fromAgent: false, text: shortened },
+        { ordinal: 6, at: null, fromAgent: false, text: "Thanks" },
       ]);
     }),
   ),
