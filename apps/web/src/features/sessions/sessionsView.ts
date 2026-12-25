@@ -239,7 +239,7 @@ export function describeCounts(
     ),
     agents: facetOptions(
       rows && byAgent,
-      HistoryTool.literals.toSorted(),
+      [...(rows === null ? HistoryTool.literals : rows.map(({ tool }) => tool)), ...(agents ?? [])],
       (tool) => agentNames[tool],
     ),
   };
