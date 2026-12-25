@@ -16,16 +16,19 @@ import {
   Schema,
 } from "effect";
 import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { Session } from "@fleetfrog/protocol/dashboard/auth";
+import { AuthenticationRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { Email, UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { startIdentityProvider } from "../../../../tools/e2e/oidc.ts";
 import { installation } from "../client/testInstallation.ts";
+import { AuthenticationHandlers } from "../dashboard/authenticationHandlers.ts";
 import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
@@ -34,6 +37,7 @@ import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { AuthRoutes } from "./authRoutes.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
+import { DashboardAuthenticationLive } from "./dashboardAuthenticationLive.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
 import { LoginThrottle } from "./loginThrottle.ts";
 import { OidcSignIn } from "./oidcSignIn.ts";
@@ -595,6 +599,61 @@ test(
       assert.equal(yield* activate(owner, owner), "/settings/authentication");
       assert.equal((yield* auth.methods).provider, true);
       assert.equal((yield* users.find(account.id)).oidc?.issuer, provider.issuer);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "an admin can't rely on a provider link from before its access changed until they sign in with it again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn } = yield* providerSignIn({ email_verified: true });
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+      const sessions = yield* DashboardSessions;
+
+      const create = (name: string) =>
+        users.create({
+          email: Email.make(`${name}@example.com`),
+          displayName: name,
+          role: "admin",
+          passwordHash: randomUUID(),
+        });
+
+      const sessionOf = (userId: UserId) =>
+        sessions.start(userId).pipe(Effect.map((token) => "fleetfrog_session=" + token));
+
+      const ada = yield* create("ada");
+      const bea = yield* create("bea");
+
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+      assert.equal(yield* signIn, ada.id);
+
+      const client = yield* RpcTest.makeClient(AuthenticationRpcs).pipe(
+        Effect.provide(Layer.merge(DashboardAuthenticationLive, AuthenticationHandlers)),
+      );
+
+      const { oidc } = yield* auth.current;
+      assert(oidc);
+
+      yield* client.SetOidcSettings(
+        { settings: { ...oidc, requiredGroup: "fleetfrog-users" } },
+        { headers: Headers.fromInput({ cookie: yield* sessionOf(bea.id) }) },
+      );
+      yield* auth.update((current) => ({ ...current, provider: true }));
+
+      const turnPasswordsOff = Effect.gen(function* () {
+        const answer = yield* handler.pipe(
+          post("methods", { _tag: "DisablePasswords" }, yield* sessionOf(ada.id)),
+        );
+
+        return answer.status;
+      });
+
+      assert.equal(yield* turnPasswordsOff, 409);
+      assert.equal(yield* signIn, ada.id);
+      assert.equal(yield* turnPasswordsOff, 200);
     }).pipe(Effect.provide(services)),
   ),
 );
