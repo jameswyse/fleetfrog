@@ -62,3 +62,26 @@ test("every block has its own key, even when several say the same thing", () => 
 
   assert.equal(new Set(keysOf(after)).size, 7);
 });
+
+test("a diagram that appears twice stays the same diagram when text is added around one", () => {
+  const diagram = "```mermaid\ngraph TD\n```";
+  const before = read(joined(["# Lift", diagram, "# Flow", diagram]));
+  const after = read(joined(["# Lift", "Above", diagram, "Below", "# Flow", diagram]), before);
+
+  assert.deepEqual(
+    [0, 2, 4, 5].map((index) => keysOf(after)[index]),
+    keysOf(before),
+  );
+  assert.equal(changedText(after).length, 2);
+});
+
+test("a section added between two alike keeps each one's own notes", () => {
+  const notes = "<details><summary>Notes</summary>\n\nNone\n\n</details>";
+  const before = read(joined(["# Alpha", notes, "# Bravo", notes]));
+  const after = read(joined(["# Alpha", notes, "# New", notes, "# Bravo", notes]), before);
+
+  assert.deepEqual(
+    [0, 1, 4, 5].map((index) => keysOf(after)[index]),
+    keysOf(before),
+  );
+});

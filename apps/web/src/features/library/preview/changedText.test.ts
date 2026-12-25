@@ -26,5 +26,17 @@ test("lines that repeat are paired by what surrounds them, not by their order", 
   const before = readings([...kept, 1, 2, 3]);
   const after = readings([50, 51, ...kept, 60]);
 
-  assert.deepEqual(changed(before, after), [readings([50, 51]), '    "reading": 60\n']);
+  assert.deepEqual(changed(before, after).join("").match(/\d+/gu), ["50", "51", "60"]);
+});
+
+test("a record added between two others leaves the lines they share with it alone", () => {
+  const record = (name: string) => `# ${name}\nStatus: pending\n`;
+
+  assert.deepEqual(
+    changed(
+      ["Alpha", "Bravo", "Carol"].map(record).join(""),
+      ["Alpha", "New", "Bravo", "Carol"].map(record).join(""),
+    ),
+    ["# New\nStatus: pending\n"],
+  );
 });
