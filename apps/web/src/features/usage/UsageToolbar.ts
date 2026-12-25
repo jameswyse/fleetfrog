@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { CalendarRange, Check, ChevronDown, ListFilter, Settings2, X } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
-import { Menu, menuItemClass } from "#/ui/Menu.ts";
+import { Menu, menuItemClass, withinScreen } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
 import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
@@ -68,6 +68,7 @@ function filterMenu<M>(
     onOpenChange,
     triggerRef,
     triggerClass: toolClass(active > 0),
+    minWidthClass: withinScreen,
     trigger: [Icon(h, ListFilter), h.span.class("max-md:hidden").children("Filter")],
     content: [
       h.div.class("grid gap-2 p-2").children(
@@ -76,11 +77,12 @@ function filterMenu<M>(
 
           return h.label
             .key(name)
-            .class("grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2 text-sm")
+            .class("flex flex-wrap items-center gap-2 text-sm")
             .children(
-              groupingLabels[name].label,
+              h.span.class("w-18").children(groupingLabels[name].label),
               Select(h, {
                 tone: "soft",
+                className: "grow basis-32",
                 element: h.select
                   .value(chosen === undefined ? everything : groupKey(chosen))
                   .on("change", ({ value }) =>
@@ -133,7 +135,10 @@ function rangeMenu<M>(
     open,
     onOpenChange,
     align: "start",
-    triggerClass: toolClass(false) + " min-w-37 tabular-nums pointer-coarse:text-base md:min-w-64",
+    minWidthClass: withinScreen,
+    triggerClass:
+      toolClass(false) +
+      " min-w-[min(9.25rem,100%)] max-w-full text-start tabular-nums pointer-coarse:text-base md:min-w-64",
     trigger: [
       Icon(h, CalendarRange, "text-ink-muted max-md:hidden"),
       label,
@@ -234,6 +239,7 @@ export function UsageToolbar<M>(
           open: view.open,
           onOpenChange: view.onOpenChange,
           triggerClass: toolClass(false),
+          minWidthClass: withinScreen,
           trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
           content: [
             h.fieldset.children(
@@ -281,7 +287,7 @@ export function UsageToolbar<M>(
                 })
                 .on("click", onFilter(name, undefined))
                 .class(
-                  "inline-flex min-h-8 items-center gap-2 rounded-md border border-accent/50 bg-accent-soft px-2.5 text-[0.8125rem] font-medium text-accent-text",
+                  "inline-flex min-h-8 items-center gap-2 rounded-md border border-accent/50 bg-accent-soft px-2.5 text-start text-[0.8125rem] font-medium wrap-anywhere text-accent-text",
                 )
                 .children(Icon(h, icon), label, Icon(h, X, "size-3.5")),
             );

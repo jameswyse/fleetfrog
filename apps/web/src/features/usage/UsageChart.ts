@@ -242,20 +242,26 @@ export function UsageChart<M>(
             `${measureLabels[measure]}, ${slot ? describeStart(slot.start) : describeDays(period)}`,
           )
           .class(
-            "grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-x-6 gap-y-1 text-[0.8125rem]",
+            "grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-x-6 gap-y-1 text-[0.8125rem]",
           )
           .children(
             series.map((item, index) =>
               h.li
                 .key(item.color ?? "rest")
-                .class("flex min-w-0 items-center gap-2")
+                .class(
+                  "flex min-w-0 items-center gap-2 @max-[14rem]:grid @max-[14rem]:grid-cols-[auto_minmax(0,1fr)] @max-[14rem]:gap-y-0",
+                )
                 .children(
                   h.span
                     .attr("aria-hidden", "true")
                     .class("size-2.5 shrink-0 rounded-xs " + seriesPaint(item.color).swatch),
-                  h.span.class("truncate").children(seriesName(item, { by, names })),
                   h.span
-                    .class("ms-auto shrink-0 text-ink-muted tabular-nums")
+                    .class("truncate @max-[14rem]:whitespace-normal @max-[14rem]:wrap-anywhere")
+                    .children(seriesName(item, { by, names })),
+                  h.span
+                    .class(
+                      "ms-auto shrink-0 text-ink-muted tabular-nums @max-[14rem]:col-start-2 @max-[14rem]:ms-0",
+                    )
                     .children(
                       amounts[index] && AmountFigure(h, { measure, amount: amounts[index] }),
                     ),
