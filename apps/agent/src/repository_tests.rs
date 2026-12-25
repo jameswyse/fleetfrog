@@ -402,6 +402,29 @@ async fn deleted_ref(location: &CheckoutLocation, name: &str) -> String {
 }
 
 #[tokio::test]
+async fn branch_cleanup_leaves_a_branch_checked_out_in_another_worktree() {
+    use crate::actions::git_actions;
+    use crate::protocol::{BranchAtCommit, SkipReason, skipped};
+
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    let branch = BranchAtCommit {
+        name: "topic".into(),
+        sha: git(&linked.path, &["rev-parse", "HEAD"]).await,
+    };
+    let result = git_actions::delete_branches(&main, std::slice::from_ref(&branch), &context())
+        .await
+        .unwrap();
+    assert_eq!(
+        result,
+        skipped(SkipReason::BranchCheckedOut {
+            branch: "topic".into()
+        })
+    );
+    assert_eq!(git(&linked.path, &["rev-parse", "HEAD"]).await, branch.sha);
+}
+
+#[tokio::test]
 async fn cleanup_requires_the_reviewed_branch_and_commit_and_keeps_its_work_recoverable() {
     use crate::actions::{git_actions, worktree};
     use crate::protocol::{ActionOutcome, ActionResult, BranchAtCommit, SkipReason, skipped};
@@ -1274,6 +1297,31 @@ async fn checkout_inspection_counts_only_worktrees_that_move() {
         .unwrap();
     assert_eq!(inspection.linked_worktrees, 0);
     assert_eq!(inspection.broken_worktrees, 1);
+}
+
+#[tokio::test]
+async fn trash_restores_ignored_build_files_when_cache_removal_is_declined() {
+    use crate::actions::trash;
+
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    fs::write(home.path("main/.git/info/exclude"), "build/\n").unwrap();
+    fs::create_dir(home.path("main/build")).unwrap();
+    let file = home.path("main/build/output");
+    fs::write(&file, "keep").unwrap();
+    let context = context();
+    let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
+        .await
+        .unwrap();
+    let trash = home.path("trash");
+    trash::trash_checkout(&main, &inspection.fingerprint, false, &trash, &context)
+        .await
+        .unwrap();
+    let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
+    trash::restore_checkout(&trash, &item.id, &context)
+        .await
+        .unwrap();
+    assert_eq!(fs::read_to_string(file).unwrap(), "keep");
 }
 
 #[tokio::test]
