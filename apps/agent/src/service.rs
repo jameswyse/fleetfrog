@@ -104,6 +104,7 @@ Wants=network-online.target
 [Service]
 ExecStart={}
 {}
+CPUWeight=20
 Restart=on-failure
 RestartSec=10
 # Stopping with SIGTERM lets running actions finish, after which the agent exits with 130.

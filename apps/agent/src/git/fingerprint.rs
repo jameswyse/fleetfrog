@@ -234,6 +234,16 @@ mod tests {
 
         git(&main, &["worktree", "prune"]).await;
         assert_ne!(missing, read());
+
+        for name in ["older", "newer"] {
+            fs::write(home.path("main/notes"), name).unwrap();
+            git(&main, &["stash", "push", "-u", "-m", name]).await;
+        }
+
+        let both = read();
+
+        git(&main, &["reflog", "delete", "--rewrite", "refs/stash@{1}"]).await;
+        assert_ne!(both, read());
     }
 
     #[tokio::test]

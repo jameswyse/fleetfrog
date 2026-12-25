@@ -106,13 +106,14 @@ function diskRow(
         ),
       h.p
         .class(
-          "order-2 col-span-3 flex flex-wrap gap-x-4 gap-y-0.5 text-[0.8125rem] text-ink-muted tabular-nums @min-[40rem]:col-start-2",
+          "order-2 col-span-3 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[0.8125rem] text-ink-muted tabular-nums @min-[40rem]:col-start-2",
         )
         .children(
           h.span.children(
             `${free} free${purgeable === null ? "" : `, including ${purgeable} macOS can purge`}`,
           ),
           trend && trendFigures(h, trend, problem),
+          problem && disk.holdsHome && forwardLink(h, AppRoute.Trash.href(), "Open Trash"),
         ),
     );
 }
@@ -150,7 +151,7 @@ export const MachineDisks = Html.component({
         h.div.class(titleHeading).children(
           h.h3
             .attr("id", "disks-title")
-            .class("text-base font-semibold")
+            .class("shrink-0 text-base font-semibold")
             .children(disks.length === 1 ? "Disk" : "Disks"),
           disks.length > 1 &&
             h.span
