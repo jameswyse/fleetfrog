@@ -51,15 +51,20 @@ pub(super) fn read_title(tool: HistoryTool, row: &Value, saved: &mut Option<Save
     }
 }
 
-#[derive(Clone, Default)]
+struct CodexName {
+    updated_at: String,
+    text: Option<String>,
+}
+
+#[derive(Default)]
 pub struct CodexNames {
     files: Vec<(PathBuf, u64, i64)>,
-    names: HashMap<String, Option<String>>,
+    names: HashMap<String, CodexName>,
 }
 
 impl CodexNames {
     pub fn get(&self, session: &str) -> Option<Option<String>> {
-        self.names.get(session).cloned()
+        self.names.get(session).map(|name| name.text.clone())
     }
 
     pub fn refreshed(self) -> Self {
@@ -76,7 +81,7 @@ impl CodexNames {
             return self;
         }
 
-        let mut names = HashMap::new();
+        let mut names: HashMap<String, CodexName> = HashMap::new();
 
         for (path, ..) in &files {
             let Some(mut input) = path.to_str().and_then(|path| open(path, 0).ok()) else {
@@ -89,7 +94,20 @@ impl CodexNames {
                     && let (Some(session), Some(name)) =
                         (row["id"].as_str(), row["thread_name"].as_str())
                 {
-                    names.insert(session.to_ascii_lowercase(), tidy(name));
+                    let session = session.to_ascii_lowercase();
+                    let updated_at = row["updated_at"].as_str().unwrap_or_default();
+
+                    if names
+                        .get(&session)
+                        .is_none_or(|known| known.updated_at.as_str() <= updated_at)
+                    {
+                        let name = CodexName {
+                            updated_at: updated_at.to_owned(),
+                            text: tidy(name),
+                        };
+
+                        names.insert(session, name);
+                    }
                 }
             }
         }

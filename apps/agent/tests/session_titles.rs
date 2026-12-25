@@ -136,6 +136,27 @@ async fn codex_names_come_from_its_index() {
 }
 
 #[tokio::test]
+async fn codex_names_in_two_folders_give_the_newest() {
+    let mut world = world_that_saves_titles("codex").await;
+    let copied = json!({"id":FIXTURE_ID,"thread_name":"Count fruit",
+        "updated_at":"2026-12-01T08:00:00Z"});
+
+    world.write(
+        &format!(".codex/sessions/rollout-2026-12-20T00-00-00-{FIXTURE_ID}.jsonl"),
+        include_str!("fixtures/codex.jsonl"),
+        60,
+    );
+    world.write(
+        ".codex/session_index.jsonl",
+        lines(&[codex_name("Mango stocktake")]),
+        60,
+    );
+    world.write(".codex-backup/session_index.jsonl", lines(&[copied]), 60);
+    world.start();
+    until_titled(&world, "codex", FIXTURE_ID, Some("Mango stocktake")).await;
+}
+
+#[tokio::test]
 async fn deepseek_titles_leave_out_its_own_cut_of_the_first_prompt() {
     let mut world = world_that_saves_titles("deepseek").await;
     let path = format!(".dsh/sessions/orchard/{FIXTURE_ID}/session.v4.jsonl");

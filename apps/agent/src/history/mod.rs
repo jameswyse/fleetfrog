@@ -1012,11 +1012,11 @@ impl Collector {
             })
             .collect();
 
+        self.reported_at = Some(Instant::now());
+
         if counts.is_empty() || counts == self.reported {
             return;
         }
-
-        self.reported_at = Some(Instant::now());
 
         let request = AgentRequest::ReportSessions {
             counts: counts.clone(),

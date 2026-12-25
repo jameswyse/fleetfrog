@@ -24,7 +24,7 @@ When a message settles something, choose **Record a decision** beside its **Copy
 
 The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.
 
-A session takes the title that Codex, Claude Code, DeepSeek Harness or Pi saved for it, including one you gave it there. Without one, its title is the start of your first message.
+A session takes the title its tool saved for it, including one you gave it there. Without one, its title is the start of your first message.
 
 If you use [T3 Code](https://t3.codes), sessions from its threads take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. A new title can take a while to appear, longer for older threads.
 
