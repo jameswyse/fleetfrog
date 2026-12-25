@@ -103,11 +103,11 @@ export function StepDetails<M>(
   const at = ordinalOf(place.step);
 
   return h.section
-    .key("details")
+    .key("details:" + row.key)
     .attr("aria-labelledby", "step-details")
     .on("keydown", ({ key }) => (key === "Escape" ? onClose : undefined), { preventDefault: true })
     .class(
-      "@container sticky bottom-4 z-[2] flex h-(--details) flex-col rounded-lg border border-line bg-surface shadow-lg max-xs:overflow-y-auto max-xs:overscroll-contain short:overflow-y-auto short:overscroll-contain",
+      "[container-type:size] sticky bottom-4 z-[2] flex h-(--details) flex-col overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface shadow-lg",
     )
     .children(
       h.div.class("flex items-start gap-2 border-b border-line py-2 ps-4 pe-2").children(
@@ -164,10 +164,9 @@ export function StepDetails<M>(
           .children(Icon(h, X)),
       ),
       h.div
-        .key(row.key)
         .attrs({ tabindex: "0", role: "region", "aria-label": "Step contents" })
         .class(
-          "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 max-xs:flex-none max-xs:overflow-visible short:flex-none short:overflow-visible [&_pre]:max-h-none",
+          "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain rounded-b-lg px-4 py-3 focus-visible:-outline-offset-2 [@container(height<13.5rem)]:flex-none [@container(height<13.5rem)]:overflow-visible [&_pre]:max-h-none",
         )
         .children(
           note !== null && h.p.class("text-xs text-ink-muted").children(note),

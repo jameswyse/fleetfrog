@@ -21,10 +21,10 @@ export const toolClass = (active: boolean) =>
     : "border-line bg-surface hover:bg-surface-raised");
 
 export const menuRow =
-  "flex min-h-11 items-center justify-between gap-3 px-3 max-xs:flex-wrap max-xs:gap-y-1";
+  "flex min-h-11 items-center justify-between gap-3 px-3 max-xs:flex-wrap max-xs:gap-y-1 max-xs:px-1";
 
 export const menuDivider = "border-t border-line pt-1 mt-1";
-export const menuLegend = "px-3 pt-2 pb-1 text-xs text-ink-muted";
+export const menuLegend = "px-3 pt-2 pb-1 text-xs text-ink-muted max-xs:px-1";
 
 interface OpenState<M> {
   readonly open: boolean;

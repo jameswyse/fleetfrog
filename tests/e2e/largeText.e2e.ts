@@ -48,6 +48,16 @@ test("[deterministic] every page and menu grows and fits the screen with text at
         .map((control) => control.textContent || control.getAttribute("aria-label"));
     })()`);
 
+  const endOfStepCanBeRead = () =>
+    browser.evaluate<boolean>(`(() => {
+      const step = document.querySelector("[aria-label='Step contents']");
+      const end = step.lastElementChild;
+      end.scrollIntoView({ block: "end" });
+      const { left, bottom } = end.getBoundingClientRect();
+
+      return step.contains(document.elementFromPoint(left + 1, bottom - 1));
+    })()`);
+
   const addressOf = async (list: string, name: string | RegExp) => {
     await browser.goto(`${hub.url}${list}`);
     const link = screen.getByRole("main").getByRole("link", { name }).first();
@@ -89,6 +99,16 @@ test("[deterministic] every page and menu grows and fits the screen with text at
         await expect.poll(sidewaysScroll).toBe(0);
       }
     }
+
+    await browser.setViewport({ width: 768, height: 600 });
+    await browser.goto(`${session}?view=timeline`);
+    await enlargeText();
+    await screen
+      .getByRole("button", { name: /^Reply/ })
+      .first()
+      .click();
+    await expect(screen.getByRole("region", { name: "Step contents" })).toBeAttached();
+    await expect.poll(endOfStepCanBeRead).toBe(true);
 
     await browser.setViewport({ width: 320, height: 844 });
 
