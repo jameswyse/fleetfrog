@@ -3,11 +3,12 @@
 use crate::discovery::LocalFolders;
 use crate::git::CheckoutLocation;
 use crate::paths;
-use crate::process::GitError;
+use crate::process::{CommandFailed, GitError};
 use crate::protocol::{
     ActionOutcome, ActionResult, MovedFolder, Placement, SkipReason, Worktree, failed, skipped,
     succeeded,
 };
+use crate::silent_drives::ask;
 use crate::store::{self, ArchiveRecord, ArchivedWorktree};
 use crate::time::Utc;
 
@@ -139,9 +140,14 @@ pub async fn unarchive_checkout(
         ));
     };
     // A worktree moved or removed since it was archived isn't at its archived path, so it stays.
-    let returning: Vec<ArchivedWorktree> = store::read_archive_record(&location.common_directory)
-        .map(|record| record.worktrees)
-        .unwrap_or_default();
+    let common_directory = location.common_directory.clone();
+    let returning: Vec<ArchivedWorktree> = ask(&location.common_directory, move || {
+        store::read_archive_record(&common_directory)
+    })
+    .await
+    .map_err(CommandFailed::from)?
+    .map(|record| record.worktrees)
+    .unwrap_or_default();
     let planned = match plan_checkout_move(
         &location.path,
         &location.common_directory,

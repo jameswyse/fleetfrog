@@ -13,7 +13,7 @@ use tokio::sync::{OnceCell, watch};
 
 use crate::actions::archive::Folders;
 use crate::discovery::{
-    UnknownCheckout, by_repository, discover_checkouts, find_unknown_checkouts,
+    UnknownCheckout, ask_checkout, by_repository, discover_checkouts, find_unknown_checkouts,
     name_main_checkouts, repository_checkouts, root_path,
 };
 use crate::git::fingerprint::{Fingerprint, fingerprint_repository};
@@ -330,7 +330,10 @@ impl Scanner {
                     .read_checkout(&location, &repository, github_maximum_age)
                     .await;
 
-                (!is_silent(&location.common_directory)).then_some(checkout)
+                let unread = matches!(checkout.status, CheckoutStatus::Failed { .. })
+                    && ask_checkout(&location.path).await.is_err();
+
+                (!unread && !is_silent(&location.common_directory)).then_some(checkout)
             })
             .buffered(READ_CONCURRENCY)
             .filter_map(std::future::ready)
