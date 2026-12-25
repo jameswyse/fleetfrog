@@ -26,6 +26,7 @@ import {
   Today,
 } from "./sessionQueries.ts";
 import { nestingAt, sessionLink } from "./sessionRow.ts";
+import { narrowRows } from "./sessionRows.ts";
 import { sessionTitle } from "./sessionsView.ts";
 
 import type { View } from "effect/ui";
@@ -109,7 +110,7 @@ const StartedSessions = Html.component({
       const row = "flex min-h-(--nested-row) items-center gap-3 text-[0.8125rem] text-ink-muted ";
 
       const rows = loaded
-        ? list.items.map((item) =>
+        ? narrowRows(list.items, h.props.filter).map((item) =>
             // oxlint-disable-next-line eslint/no-use-before-define -- A session and the list beneath it draw each other.
             sessionBranch(h, item, {
               ...h.props,

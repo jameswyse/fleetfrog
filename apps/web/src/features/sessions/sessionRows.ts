@@ -89,19 +89,22 @@ function byDay(
   return [...days].map(([date, dated]) => ({ date, items: dated.map(({ item }) => item) }));
 }
 
-export function narrowSections(
-  sections: ReturnType<typeof byDay>,
+export const narrowRows = (
+  rows: ReadonlyArray<ListedSession>,
   { projects, machines, tools, activeFrom, activeTo }: SessionFilter,
-) {
-  const matches = ({ project, machine, tool, startedAt, activeAt }: ListedSession) =>
-    (projects?.includes(project) ?? true) &&
-    (machines?.some((id) => id === machine) ?? true) &&
-    (tools?.includes(tool) ?? true) &&
-    (activeFrom === undefined || (activeAt !== null && activeAt >= activeFrom)) &&
-    (activeTo === undefined || (startedAt !== null && startedAt < activeTo));
+) =>
+  rows.filter(
+    ({ project, machine, tool, startedAt, activeAt }) =>
+      (projects?.includes(project) ?? true) &&
+      (machines?.some((id) => id === machine) ?? true) &&
+      (tools?.includes(tool) ?? true) &&
+      (activeFrom === undefined || (activeAt !== null && activeAt >= activeFrom)) &&
+      (activeTo === undefined || (startedAt !== null && startedAt < activeTo)),
+  );
 
+export function narrowSections(sections: ReturnType<typeof byDay>, filter: SessionFilter) {
   return sections
-    .map(({ date, items }) => ({ date, items: items.filter(matches) }))
+    .map(({ date, items }) => ({ date, items: narrowRows(items, filter) }))
     .filter(({ items }) => items.length > 0);
 }
 

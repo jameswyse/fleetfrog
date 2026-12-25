@@ -1475,6 +1475,24 @@ test(
 );
 
 test(
+  "a filter also hides the sessions it leaves out beneath an open one before the hub answers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(list);
+      yield* play.click(button(/started by Which pump/));
+      yield* play.click(button(/started by Compare the valves/));
+      yield* play.expect(link(/Check the stock/)).toExist();
+
+      yield* hub.hold("Sessions");
+      yield* play.click(button(/Filter/));
+      yield* play.click(HtmlLocator.role("checkbox", { name: /Codex/ }));
+      assert(play.root.query(link(/Compare the valves/)));
+      assert.equal(play.root.query(link(/Check the stock/)), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a session with more than fifty beneath it offers the rest",
   testEffect(() =>
     Effect.gen(function* () {

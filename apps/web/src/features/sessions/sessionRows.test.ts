@@ -5,7 +5,7 @@ import { assert, test } from "ubqtest";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { noText } from "./sessionList.ts";
-import { arrangeRows, holdRows, narrowSections } from "./sessionRows.ts";
+import { arrangeRows, holdRows, narrowRows } from "./sessionRows.ts";
 import { listed } from "./testSessions.ts";
 
 const order = "active" as const;
@@ -82,13 +82,13 @@ test("a range of days keeps a session that overlaps it, as the hub does", () => 
     during("After", "2026-09-03T00:00:00.000Z", "2026-09-04T02:00:00.000Z"),
   ];
 
-  const kept = narrowSections([{ date: "2026-09-02", items }], {
+  const kept = narrowRows(items, {
     activeFrom: "2026-09-02T00:00:00.000Z",
     activeTo: "2026-09-03T00:00:00.000Z",
   });
 
   assert.deepEqual(
-    kept.flatMap((section) => section.items.map(({ title }) => title)),
+    kept.map(({ title }) => title),
     ["Into it", "Out of it"],
   );
 });
