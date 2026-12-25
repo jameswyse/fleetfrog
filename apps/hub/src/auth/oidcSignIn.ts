@@ -196,7 +196,9 @@ export class OidcSignIn extends Context.Service<
                 code_challenge_method: "S256",
                 state,
                 nonce,
-                ...(request.intent === "LinkTailscale" && { max_age: "0" }),
+                ...((request.intent === "Link" || request.intent === "LinkTailscale") && {
+                  max_age: "0",
+                }),
               }),
               state,
             };
