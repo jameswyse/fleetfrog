@@ -53,6 +53,18 @@ test(
 
       assert.contains(results[1]?.errors ?? "", "session: Required");
       assert.contains(results[2]?.errors ?? "", "Did you mean --session?");
+      assert.notContains(results[2]?.errors ?? "", "--sesion");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a flag that belongs to another command is named",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { errors } = yield* run(["read", "--item", "private"]);
+      assert.contains(decodeFailure(errors).message, "This command doesn't have --item.");
+      assert.notContains(errors, "private");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -155,8 +167,10 @@ test(
           ["history-search", "--text", "pond", "--project", unknown],
           ["history-sessions", "--project", unknown],
           ["history-usage", "--project", unknown],
+          ["read", "--project", unknown],
+          ["problems", "--project", unknown],
           ["read", "--project-id", unknown],
-          ["problems", "--project-id", unknown],
+          ["library-search", `--project-id=${unknown}`],
         ],
         (args) => run(args, env),
         { concurrency: 4 },

@@ -1,8 +1,32 @@
+import { String } from "effect";
+
 import { invalid } from "@fleetfrog/client-tools/clientFailure";
+import { fileOperations } from "@fleetfrog/client-tools/libraryOperations";
+import { earlierNames } from "@fleetfrog/client-tools/operation";
+import { operations } from "@fleetfrog/client-tools/operations";
 
 import type { CliError } from "effect/cli";
 
 import type { Problem } from "@fleetfrog/client-tools/clientFailure";
+
+const flagOf = (name: string) => `--${String.kebabCase(name)}`;
+
+const flags = new Set(
+  [...operations, ...fileOperations].flatMap(({ schema }) =>
+    Object.keys(schema.fields).map(flagOf),
+  ),
+);
+
+const earlierFlags = new Map(
+  Object.entries(earlierNames).map(([name, earlier]) => [flagOf(earlier), flagOf(name)]),
+);
+
+export const withCurrentFlags = (args: readonly string[]) =>
+  args.map((arg) => {
+    const [flag = "", ...value] = arg.split("=");
+
+    return [earlierFlags.get(flag) ?? flag, ...value].join("=");
+  });
 
 const general = (message: string): Problem => ({ argument: null, message });
 
@@ -27,17 +51,28 @@ function problemsIn(error: CliError.CliError): readonly Problem[] {
       return [{ argument: error.option, message: "Required" }];
     case "MissingArgument":
       return [{ argument: error.argument, message: "Required" }];
-    case "UnrecognizedOption":
+
+    case "UnrecognizedOption": {
+      const known = flags.has(error.option);
+
       return [
         general(
           [
-            "This command doesn't have one of those flags.",
+            known
+              ? `This command doesn't have ${error.option}.`
+              : "This command doesn't have one of those flags.",
             ...error.suggestions.slice(0, 1).map((flag) => `Did you mean ${flag}?`),
-            "Run it with --help to list them.",
-            "Join a value that starts with a hyphen to its flag with =, such as --text=--draft",
+            `Run it with --help to list them${known ? "" : "."}`,
+            ...(known
+              ? []
+              : [
+                  "Join a value that starts with a hyphen to its flag with =, such as --text=--draft",
+                ]),
           ].join(" "),
         ),
       ];
+    }
+
     case "UnexpectedArgument":
       return [general("Give each value with a flag")];
     case "UnknownSubcommand":

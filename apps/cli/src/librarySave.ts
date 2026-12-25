@@ -69,8 +69,7 @@ export const librarySave = Command.make(
 
     const { client, origin } = yield* hubConnection;
     const started = yield* startSave(client, input);
-    const receipt = saveReceipt(started);
-    yield* Console.error(JSON.stringify(receipt));
+    yield* Console.error(JSON.stringify(saveReceipt(started)));
 
     if (started._tag === "Uploading") {
       const waiting = new Set(started.waiting);
@@ -94,7 +93,7 @@ export const librarySave = Command.make(
     return yield* Console.log(
       JSON.stringify(
         {
-          receipt,
+          receipt: saveReceipt(saved),
           version,
           link,
           ...(leftOut.length > 0 && { leftOut }),
@@ -107,6 +106,6 @@ export const librarySave = Command.make(
   }, Effect.scoped),
 ).pipe(
   Command.withDescription(
-    `Save files to the Library, so people and other agents can open them from anywhere, even after this folder is gone. Save finished work worth keeping, such as a report, drawing, photo, recording, printable part or small website. Don't save source code that belongs in a repository, or anything containing secrets. Give --title for a new item, or --item with --expected-version to add a version. A newer version by someone else is refused, never replaced. Pass files, or a folder to keep its structure, up to ${maximumFiles} files. Hidden files and links inside a folder are left out and listed in leftOut. The version appears once every file has arrived.`,
+    `Save files to the Library, so people and other agents can open them from anywhere, even after this folder is gone. Save finished work worth keeping, such as a report, drawing, photo, recording, printable part or small website. Don't save source code that belongs in a repository, or anything containing secrets. Give --title for a new item, or --item with --expected-version to add a version. A newer version by someone else is refused, never replaced. Pass files, or a folder to keep its structure, up to ${maximumFiles} files. Hidden files and links inside a folder are left out and listed in leftOut. The version appears once every file has arrived. A receipt with the status SavedToLibrary means the save has finished.`,
   ),
 );

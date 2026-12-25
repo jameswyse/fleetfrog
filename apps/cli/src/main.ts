@@ -5,7 +5,6 @@ import { CliError, CliOutput, Command, Flag } from "effect/cli";
 
 import { clientFailure, internalError } from "@fleetfrog/client-tools/clientFailure";
 import { operations } from "@fleetfrog/client-tools/operations";
-import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import packageJson from "../package.json" with { type: "json" };
 import { groupCommands, summarize } from "./groupCommands.ts";
@@ -13,7 +12,7 @@ import { hubConnection } from "./hubConnection.ts";
 import { libraryDownload } from "./libraryDownload.ts";
 import { librarySave } from "./librarySave.ts";
 import { mcp } from "./mcp.ts";
-import { wrongFlags } from "./wrongFlags.ts";
+import { withCurrentFlags, wrongFlags } from "./wrongFlags.ts";
 
 const json = (name: string) =>
   Flag.String(name).pipe(Flag.withSchema(Schema.fromJsonString(Schema.Json)));
@@ -66,15 +65,11 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
       );
     }
 
-    if (key === "commandId" || key === "projectId" || key === "linkId") {
-      const id = Flag.String(flagName).pipe(Flag.withSchema(ProjectCommand.cases.Link.fields[key]));
-
-      return newIds.some((idKey) => idKey === key)
-        ? id.pipe(
-            Flag.withDefault(Effect.sync(() => crypto.randomUUID())),
-            Flag.withDescription("Generated if omitted. Reuse on retry."),
-          )
-        : id.pipe(Flag.withDescription("Required."));
+    if (newIds.some((idKey) => idKey === key)) {
+      return Flag.String(flagName).pipe(
+        Flag.withDefault(Effect.sync(() => crypto.randomUUID())),
+        Flag.withDescription("Generated if omitted. Reuse on retry."),
+      );
     }
 
     const flag: Flag.Flag<unknown> = SchemaAST.isBoolean(type)
@@ -99,8 +94,8 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
   return Command.make(name, flags, (args) =>
     Effect.gen(function* () {
       if (newIds.length > 0) {
-        const { projectId, commandId, linkId } = args;
-        yield* Console.error(JSON.stringify({ projectId, commandId, linkId }));
+        const { project, commandId, linkId } = args;
+        yield* Console.error(JSON.stringify({ project, commandId, linkId }));
       }
 
       const { value: result } = yield* run(
@@ -118,7 +113,7 @@ const quietPresenter = CliOutput.layerPresenter({
     event._tag === "InvalidInvocation" ? Effect.void : CliOutput.defaultPresenter.present(event),
 });
 
-Command.make("fleetfrog-cli").pipe(
+const cli = Command.make("fleetfrog-cli").pipe(
   Command.withDescription(
     "Read your FleetFrog projects, sessions, usage and Library. Set FLEETFROG_HUB_URL to your hub's address and FLEETFROG_PROJECTS_TOKEN to a token from Settings › Clients. Run fleetfrog-cli <command> --help for everything a command can do.",
   ),
@@ -130,7 +125,11 @@ Command.make("fleetfrog-cli").pipe(
       summarize(startMcp),
     ]),
   ),
-  Command.run({ version: packageJson.version }),
+);
+
+Command.runWith(cli, { version: packageJson.version })(
+  withCurrentFlags(process.argv.slice(2)),
+).pipe(
   Effect.catchTag("ShowHelp", (shown) =>
     shown.errors.length > 0 ? Effect.fail(shown) : Effect.void,
   ),

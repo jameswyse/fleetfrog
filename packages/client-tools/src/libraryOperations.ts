@@ -14,6 +14,7 @@ import {
   type LibraryItem,
   type LibraryListing,
   type LibrarySaveProgress,
+  type LibrarySaveReceipt,
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { invalid, SaveIdReused } from "./clientFailure.ts";
@@ -102,10 +103,15 @@ export const startSave = Effect.fnUntraced(function* (
   );
 });
 
-export const saveReceipt = ({ item, save }: Pick<LibrarySaveProgress, "item" | "save">) => ({
+const saveStatus = {
+  Uploading: "SavingToLibrary",
+  Saved: "SavedToLibrary",
+} satisfies Record<LibrarySaveProgress["_tag"], typeof LibrarySaveReceipt.Type.status>;
+
+export const saveReceipt = ({ item, save, _tag }: LibrarySaveProgress) => ({
   item,
   save,
-  status: "SavingToLibrary" as const,
+  status: saveStatus[_tag],
 });
 
 export const libraryLink = (origin: string, item: string, version?: number) =>
