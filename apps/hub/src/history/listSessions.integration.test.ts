@@ -353,7 +353,7 @@ test(
       const recorded = yield* record(
         Array.makeBy(150, (hours) => ({
           at: new Date(start - hours * 3_600_000).toISOString(),
-          events: [say(hours % 3 === 1 ? "Prune" : "Valve")],
+          events: [say(hours % 5 === 1 ? "Prune" : "Valve")],
         })),
       );
 
@@ -365,7 +365,7 @@ test(
           where s.session=held.session`,
       ).pipe(Effect.provide(database));
 
-      const expected = recorded.filter((_, index) => index % 3 !== 1);
+      const expected = recorded.filter((_, index) => index % 5 !== 1);
       const listed = yield* allPages(reader.client, "valve");
       const searched: string[] = [];
       let hitsBefore: string | null | undefined;
