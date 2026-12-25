@@ -19,6 +19,7 @@ const {
   polling,
   cleanup,
   automation,
+  prices,
 } = Fleet.fields;
 
 export const fleetViewHeader = "x-fleetfrog-view";
@@ -31,6 +32,7 @@ const MachineChange = Schema.Struct({
 type MachineChange = typeof MachineChange.Type;
 
 export const FleetChange = Schema.Struct({
+  more: Schema.optionalKey(Schema.Literal(true)),
   hubVersion,
   newerVersion,
   failedBackup,
@@ -38,6 +40,7 @@ export const FleetChange = Schema.Struct({
   polling,
   cleanup,
   automation,
+  prices,
   rejectedGithubOwners,
   tailscaleFailure,
   changedPullRequests: Schema.Array(PullRequestReading),
@@ -136,14 +139,58 @@ export const fleetChanges = Stream.mapAccum(nothingKnown, (before, next: FleetPa
   [changeSince(before, next)],
 ]);
 
+const copiesPerFrame = 500;
+
+function* frames(change: FleetChange): Generator<FleetChange> {
+  let batch: Array<MachineChange> = [];
+  let remaining = copiesPerFrame;
+
+  for (const entry of change.changedMachines) {
+    const { changedCheckouts } = entry;
+    let start = 0;
+
+    while (changedCheckouts.length - start > remaining) {
+      if (remaining > 0) {
+        batch.push({
+          machine: entry.machine,
+          changedCheckouts: changedCheckouts.slice(start, start + remaining),
+          removedPaths: [],
+        });
+      }
+
+      yield {
+        ...change,
+        more: true,
+        changedMachines: batch,
+        removedMachines: [],
+        changedPullRequests: [],
+        removedPullRequests: [],
+      };
+
+      start += remaining;
+      remaining = copiesPerFrame;
+      batch = [];
+    }
+
+    batch.push(start === 0 ? entry : { ...entry, changedCheckouts: changedCheckouts.slice(start) });
+    remaining -= changedCheckouts.length - start;
+  }
+
+  yield { ...change, changedMachines: batch };
+}
+
+export const batchFleetChanges = Stream.flatMap((change: FleetChange) =>
+  Stream.fromIterable(frames(change), { chunkSize: 1 }),
+);
+
 interface Shown {
   readonly known: Known;
-  readonly grouped: GroupedCheckouts;
+  readonly grouped: GroupedCheckouts | undefined;
 }
 
 const nothingShown = (): Shown => ({
   known: nothingKnown(),
-  grouped: { repositories: [], archive: [] },
+  grouped: undefined,
 });
 
 const changesRepositories = ({
@@ -159,7 +206,15 @@ const changesRepositories = ({
 
 export const fleetsFrom = Stream.mapAccum(nothingShown, (shown, change: FleetChange) => {
   const parts = withChange(shown.known, change);
-  const grouped = changesRepositories(change) ? groupCheckouts(parts) : shown.grouped;
+
+  if (change.more) {
+    return [{ known: parts, grouped: undefined }, []];
+  }
+
+  const grouped =
+    shown.grouped === undefined || changesRepositories(change)
+      ? groupCheckouts(parts)
+      : shown.grouped;
 
   return [{ known: parts, grouped }, [buildFleet(parts, grouped)]];
 });

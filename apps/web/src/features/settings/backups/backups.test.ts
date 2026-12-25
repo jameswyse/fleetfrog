@@ -9,6 +9,7 @@ import { Hub, HubRequestFailed, LiveFleet } from "#/rpc/Hub.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { BackupEncryption } from "./BackupEncryption.ts";
 import { BackupsPage } from "./BackupsPage.ts";
 import { BucketForm, ClearSecret, SaveBucket } from "./BucketForm.ts";
 import { RecentBackups, RequestBackup } from "./RecentBackups.ts";
@@ -168,7 +169,9 @@ test("a failed backup shows its reason beside the last good one, and another can
 
   const status = {
     settings: saved,
+    encrypted: false,
     running: null,
+    checked: null,
     finished: { at, bytes: 1_200_000_000 },
     failed: { at, reason: "There's no space left for the backup in orchard." },
     next: at,
@@ -180,10 +183,21 @@ test("a failed backup shows its reason beside the last good one, and another can
   scene.click(button("Back up now")).expectExact(RequestBackup);
 
   const running = HtmlScene.start(RecentBackups, {
-    status: { ...status, failed: null, running: { startedAt: at, sent: 300_000_000 } },
+    status: {
+      ...status,
+      failed: null,
+      running: { startedAt: at, sent: 300_000_000, checking: false },
+    },
   });
 
   assert(running.query(Locator.text("300 MB saved to the bucket")));
+
+  const checked = HtmlScene.start(RecentBackups, {
+    status: { ...status, checked: { at } },
+  });
+
+  assert(checked.query(Locator.text(" · Downloaded a backup and read all of it")));
+
   running.click(button("Back up now")).expectNone();
 });
 
@@ -195,7 +209,15 @@ test(
       const at = DateTime.makeUnsafe("2026-12-20T18:00:00Z");
 
       const play = yield* HtmlPlay.make(RecentBackups, {
-        status: { settings: saved, running: null, finished: null, failed: null, next: at },
+        status: {
+          settings: saved,
+          encrypted: false,
+          running: null,
+          checked: null,
+          finished: null,
+          failed: null,
+          next: at,
+        },
       }).pipe(Effect.provide([Router.memory(routing), Layer.mock(Hub, hub)]));
 
       const dialog = HtmlLocator.role("dialog", { name: "Change the bucket" });
@@ -232,7 +254,16 @@ test(
         ]),
       );
 
-      const status = { settings: null, running: null, finished: null, failed: null, next: null };
+      const status = {
+        settings: null,
+        encrypted: false,
+        running: null,
+        checked: null,
+        finished: null,
+        failed: null,
+        next: null,
+      };
+
       const { id: watching } = yield* Queue.take(requests);
       yield* write({ _tag: "Chunk", clientId: 0, requestId: watching, values: [status] });
 
@@ -251,6 +282,48 @@ test(
 
       yield* play.expect(button("Save")).toBeFocused();
       assert(play.root.query(Locator.text("Saved")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "encryption starts only once the admin says the key is saved elsewhere",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { requests, hub, write } = yield* testDashboard;
+
+      const play = yield* HtmlPlay.make(BackupEncryption, { encrypted: false }).pipe(
+        Effect.provide([Router.memory(routing), Layer.mock(Hub, hub)]),
+      );
+
+      yield* play.click(button("Encrypt backups"));
+      const shown = yield* Queue.take(requests);
+      assert.equal(shown.tag, "ShowBackupKey");
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: shown.id,
+        exit: Exit.succeed({ secret: "AGE-SECRET-KEY-PQ-1ORCHARD", recipient: "age1pq1orchard" }),
+      });
+
+      const dialog = HtmlLocator.role("dialog", { name: "Encrypt backups" });
+      yield* play.expect(Locator.text("AGE-SECRET-KEY-PQ-1ORCHARD")).toExist();
+      const encrypt = Locator.inside(dialog, button("Encrypt backups"));
+      const keptElsewhere = HtmlLocator.label("I've saved this key somewhere other than this hub");
+
+      yield* play.click(encrypt);
+      yield* play.expect(Locator.text("Save the key, then tick this box.")).toExist();
+      yield* play.expect(keptElsewhere).toBeFocused();
+
+      yield* play.click(keptElsewhere);
+      yield* play.click(encrypt);
+      const turnedOn = yield* Queue.take(requests);
+      assert.deepEqual<unknown>(
+        [turnedOn.tag, turnedOn.payload],
+        ["SetBackupEncryption", { recipient: "age1pq1orchard" }],
+      );
+      yield* write({ _tag: "Exit", clientId: 0, requestId: turnedOn.id, exit: Exit.void });
+      yield* play.expect(dialog).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

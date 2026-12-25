@@ -121,6 +121,7 @@ const fleet: Fleet = {
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
   automation: defaultAutomationSettings,
+  prices: [],
 };
 
 describe("trashEntries", () => {

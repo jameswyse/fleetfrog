@@ -1084,6 +1084,20 @@ test(
       assert.deepEqual(yield* hits("review", "agent"), []);
       assert.deepEqual(yield* hits("weekly", "person"), []);
 
+      const command =
+        "<command-message>survey</command-message>\n<command-name>/survey</command-name>\n<command-args>the culvert</command-args>";
+
+      const [surveyed] = yield* record([{ events: [{ kind: "user", body: command }] }]);
+
+      assert.match(yield* hits("culvert", "person"), [
+        { session: surveyed, offset: command.indexOf("culvert") },
+      ]);
+      assert.match(yield* hits("/survey", "person"), [{ session: surveyed }]);
+
+      for (const tag of ["command-message", "command-name", "command-args"]) {
+        assert.deepEqual(yield* hits(tag, "person"), []);
+      }
+
       for (const wrap of [wrappedForDeepSeek, wrappedForGrok]) {
         const typed = wrap("Mend the trellis");
         const sent = wrap(sentFromThread("pond", "Prune the quince"));

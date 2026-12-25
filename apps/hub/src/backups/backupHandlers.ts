@@ -12,12 +12,14 @@ import { AuditLog } from "../activity/auditLog.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
+import { BackupEncryption } from "./backupEncryption.ts";
 import { BackupStore } from "./backupStore.ts";
 import { BucketBackups } from "./bucketBackups.ts";
 
 export const BackupHandlers = BackupRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* BackupStore;
+    const encryption = yield* BackupEncryption;
     const backups = yield* BucketBackups;
     const sessions = yield* DashboardSessions;
     const audit = yield* AuditLog;
@@ -89,6 +91,25 @@ export const BackupHandlers = BackupRpcs.toLayer(
           )
           .pipe(rpcStorage),
       BackUpNow: () => backups.backUpNow,
+      ShowBackupKey: () =>
+        Effect.gen(function* () {
+          const key = yield* encryption.key;
+          yield* audit.record({ _tag: "BackupKeyShown" }, yield* dashboardActor);
+
+          return key;
+        }).pipe(rpcStorage),
+      SetBackupEncryption: ({ recipient }) =>
+        encryption
+          .change(
+            recipient,
+            Effect.flatMap(dashboardActor, (actor) =>
+              audit.record(
+                { _tag: "BackupEncryptionChanged", encrypted: recipient !== null },
+                actor,
+              ),
+            ),
+          )
+          .pipe(rpcStorage),
     };
   }),
 );

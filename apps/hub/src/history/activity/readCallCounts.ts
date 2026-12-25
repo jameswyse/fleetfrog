@@ -34,7 +34,13 @@ const decodeGroups = Schema.decodeUnknownEffect(
 export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader, read: CallsRead) {
   const sql = yield* SqlClient.SqlClient;
   const { by, split, order } = read;
-  const { from, areChosen, localTime, uncounted } = yield* chosenCalls(reader, read, sql`true`);
+  const onlyFailures = by === "reason" || split === "reason";
+
+  const { from, areChosen, localTime, uncounted } = yield* chosenCalls(
+    reader,
+    read,
+    onlyFailures ? sql`c.outcome<>'ok'` : sql`true`,
+  );
 
   const groupings = {
     ...periodGroupings(sql, localTime(sql`c.at`)),
@@ -44,6 +50,7 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
     tool: sql`c.tool`,
     program: ranPrograms(sql, read.program),
     model: sql`c.model`,
+    reason: sql`c.reason`,
   };
 
   const outcomes = {
@@ -57,7 +64,7 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
   };
 
   const calls = sql`select ${groupings[by]} as first,${split ? groupings[split] : sql`null`} as second,
-      c.outcome,c.repeated,c.at,c.session,c.ordinal as event
+      c.outcome,c.repeated,c.at,c.session,c.ordinal as event,c.numbering
     from ${from} where ${areChosen}`;
 
   const columns = Object.entries(outcomes).map(
@@ -84,7 +91,9 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
         counts: {
           ...counted,
           failureRate:
-            known === 0 ? null : Number(((counted.failed + counted.timedOut) / known).toFixed(4)),
+            known === 0 || onlyFailures
+              ? null
+              : Number(((counted.failed + counted.timedOut) / known).toFixed(4)),
         },
       };
     }),

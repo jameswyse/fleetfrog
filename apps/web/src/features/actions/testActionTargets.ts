@@ -192,4 +192,5 @@ export const fleet: RepositoryFleet = {
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
   automation: defaultAutomationSettings,
+  prices: [],
 };

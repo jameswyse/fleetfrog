@@ -120,6 +120,7 @@ function fleetWith(checkouts: Repository["checkouts"]) {
     polling: defaultPollingSettings,
     cleanup: defaultCleanupSettings,
     automation: defaultAutomationSettings,
+    prices: [],
   } satisfies Fleet;
 }
 

@@ -9,6 +9,7 @@ import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { BackupStatus } from "@fleetfrog/protocol/domain/backup";
 
+import { BackupEncryption } from "./BackupEncryption.ts";
 import { BucketForm } from "./BucketForm.ts";
 import { RecentBackups } from "./RecentBackups.ts";
 
@@ -56,6 +57,8 @@ export const BackupsPage = Html.component({
                 lastBytes: read.value.finished?.bytes ?? null,
               },
             }),
+          read?._tag === "Ready" &&
+            BackupEncryption(h, { key: "encryption", props: { encrypted: read.value.encrypted } }),
         ],
       });
     },

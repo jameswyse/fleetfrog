@@ -76,6 +76,7 @@ test("each agent's way of writing a command is read", () => {
     ["exec_command", { cmd: "rg valve", workdir: "/pond" }],
     ["shell", { command: ["bash", "-lc", "cd pond && rg valve"] }],
     ["shell", { command: ["rg", "valve pump"] }],
+    ["run_command", { CommandLine: "rg valve", Cwd: "/pond" }],
   ] as const;
 
   for (const [tool, input] of cases) {

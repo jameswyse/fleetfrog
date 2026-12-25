@@ -122,6 +122,7 @@ export const UsageSummary = Html.component({
           measure &&
           UsagePanel(h, {
             props: {
+              owner: h.props.owner,
               period,
               measure,
               names: { snapshot: null, fleet: null },
