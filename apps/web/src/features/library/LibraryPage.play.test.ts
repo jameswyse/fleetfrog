@@ -475,8 +475,20 @@ test(
         items: [about(1, "Pump", 2), about(2, "Valve", 1)],
       });
 
-      assert.contains(Locator.textOf(play.root.get(link("Pump"))), "Confirmed result: Pump works");
-      assert(!/result/i.test(Locator.textOf(play.root.get(link("Valve")))));
+      const showsLatestOnly = () => {
+        assert.contains(
+          Locator.textOf(play.root.get(link("Pump"))),
+          "Confirmed result: Pump works",
+        );
+        assert(!/result/i.test(Locator.textOf(play.root.get(link("Valve")))));
+      };
+
+      showsLatestOnly();
+      yield* play.click(button("View options"));
+      yield* play.click(Locator.text("Grid"));
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("list", { name: "Items" })).toExist();
+      showsLatestOnly();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
