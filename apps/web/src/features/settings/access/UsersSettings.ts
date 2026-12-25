@@ -142,10 +142,12 @@ export const UsersSettings = Html.component({
                               .children(
                                 h.p
                                   .class(
-                                    "flex items-center gap-2 text-sm font-medium max-xs:flex-wrap",
+                                    "flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium",
                                   )
                                   .children(
-                                    h.span.class("truncate").children(user.displayName),
+                                    h.span
+                                      .class("min-w-0 wrap-anywhere")
+                                      .children(user.displayName),
                                     isMe && Chip(h, "neutral").children("You"),
                                     user.role === "admin" && Chip(h, "neutral").children("Admin"),
                                   ),

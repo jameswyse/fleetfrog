@@ -1,12 +1,37 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempDisposableSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { assert, test } from "ubqtest";
 
 import { addMachineCommand } from "./addMachineCommand.ts";
 
-test("adding a machine installs the hub's own release", () => {
+function runCommand(download: string) {
+  using bin = mkdtempDisposableSync(join(tmpdir(), "pair-"));
+  symlinkSync("/bin/sh", join(bin.path, "sh"));
+  writeFileSync(join(bin.path, "curl"), `#!/bin/sh\n${download}\n`, { mode: 0o755 });
+
+  return spawnSync("sh", ["-c", addMachineCommand("1.2.3", "ffp1_code")], {
+    env: { PATH: bin.path },
+    encoding: "utf8",
+  });
+}
+
+test("adding a machine installs the hub's own release and passes the code", () => {
+  const result = runCommand(`echo "$2" >&2; echo 'echo "$FLEETFROG_VERSION $1"'`);
+  assert.equal(result.status, 0);
   assert.equal(
-    addMachineCommand("1.2.3", "ffp1_code"),
-    "curl -fsSL https://github.com/jameswyse/fleetfrog/releases/download/v1.2.3/install.sh | FLEETFROG_VERSION=1.2.3 sh -s -- ffp1_code",
+    result.stderr.trim(),
+    "https://github.com/jameswyse/fleetfrog/releases/download/v1.2.3/install.sh",
   );
+  assert.equal(result.stdout.trim(), "1.2.3 ffp1_code");
+});
+
+test("a failed download stops the command without running a partial installer", () => {
+  const result = runCommand(`echo 'echo started'; exit 18`);
+  assert.equal(result.status, 18);
+  assert.equal(result.stdout, "");
 });
 
 test("adding a machine never puts a pre-v1 or malformed version into a shell command", () => {
