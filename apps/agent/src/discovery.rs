@@ -25,6 +25,37 @@ pub fn root_path(root: &str) -> String {
     paths::expand_home(root, &paths::home())
 }
 
+#[derive(Default)]
+struct Walked {
+    repositories: Vec<String>,
+    failed: Vec<String>,
+}
+
+struct Entry {
+    name: String,
+    is_directory: bool,
+}
+
+fn list_directory(directory: &str, steps: &Steps) -> Result<Vec<Entry>, Silent> {
+    let mut entries = Vec::new();
+
+    for entry in answered(std::fs::read_dir(directory))?
+        .into_iter()
+        .flatten()
+    {
+        steps.advance();
+
+        if let Some(entry) = answered(entry)? {
+            entries.push(Entry {
+                name: entry.file_name().to_string_lossy().into_owned(),
+                is_directory: answered(entry.file_type())?.is_some_and(|kind| kind.is_dir()),
+            });
+        }
+    }
+
+    Ok(entries)
+}
+
 /// Directories under `root` that contain a `.git` entry, without descending into repositories or
 /// into `skipped`, such as an Archive folder inside a repository folder.
 fn find_repository_directories(
@@ -32,8 +63,8 @@ fn find_repository_directories(
     skipped: Option<&str>,
     candidates: Option<&[String]>,
     steps: &Steps,
-) -> Result<Vec<String>, Silent> {
-    let mut found = Vec::new();
+) -> Walked {
+    let mut walked = Walked::default();
     let mut pending = vec![(root.to_string(), 0)];
 
     while let Some((directory, depth)) = pending.pop() {
@@ -47,17 +78,13 @@ fn find_repository_directories(
             continue;
         }
         // Missing roots and unreadable directories contribute nothing.
-        let entries: Vec<_> = answered(std::fs::read_dir(&directory))?
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| {
-                steps.advance();
-                answered(entry).transpose()
-            })
-            .collect::<Result<_, Silent>>()?;
+        let Ok(entries) = list_directory(&directory, steps) else {
+            walked.failed.push(directory);
+            continue;
+        };
 
-        if entries.iter().any(|entry| entry.file_name() == ".git") {
-            found.push(directory);
+        if entries.iter().any(|entry| entry.name == ".git") {
+            walked.repositories.push(directory);
             continue;
         }
 
@@ -65,14 +92,10 @@ fn find_repository_directories(
             continue;
         }
 
-        for entry in entries {
-            let name = entry.file_name().to_string_lossy().into_owned();
+        for Entry { name, is_directory } in entries {
             let child = paths::join(&directory, &name);
+
             // Symbolic links are skipped so a link back up the tree cannot loop.
-            let is_directory = answered(entry.file_type())?.is_some_and(|kind| kind.is_dir());
-
-            steps.advance();
-
             if is_directory
                 && !name.starts_with('.')
                 && !SKIPPED_DIRECTORIES.contains(&name.as_str())
@@ -83,17 +106,21 @@ fn find_repository_directories(
         }
     }
 
-    Ok(found)
+    walked
 }
 
-async fn walk(root: &str, skipped: Option<&str>) -> Result<Vec<String>, Silent> {
+async fn walk(root: &str, skipped: Option<&str>) -> Walked {
     let folder = root.to_string();
     let skipped = skipped.map(String::from);
 
     ask_in_steps(root, move |steps| {
         find_repository_directories(&folder, skipped.as_deref(), None, steps)
     })
-    .await?
+    .await
+    .unwrap_or_else(|Silent| Walked {
+        repositories: Vec::new(),
+        failed: vec![root.to_string()],
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -164,11 +191,7 @@ pub async fn find_unknown_checkouts(
     let mut directories = Vec::new();
 
     for root in &folders.roots {
-        directories.extend(
-            walk(root, folders.archive.as_deref())
-                .await
-                .unwrap_or_default(),
-        );
+        directories.extend(walk(root, folders.archive.as_deref()).await.repositories);
     }
 
     for (checkouts, read) in repositories {
@@ -398,10 +421,10 @@ pub async fn discover_checkouts(roots: &[String], archive_folder: Option<&str>) 
     let mut silent = Vec::new();
 
     for (folder, skipped) in folders {
-        match walk(folder, skipped).await {
-            Ok(found) => directories.extend(found),
-            Err(Silent) => silent.push(folder.to_string()),
-        }
+        let walked = walk(folder, skipped).await;
+
+        directories.extend(walked.repositories);
+        silent.extend(walked.failed);
     }
 
     let answered: Vec<Result<Vec<String>, String>> = stream::iter(directories.clone())
@@ -531,7 +554,7 @@ pub async fn recovery_checkout(
                 .into_string()
                 .ok()?;
             let mut found =
-                find_repository_directories(&root, None, Some(&candidates), steps).ok()?;
+                find_repository_directories(&root, None, Some(&candidates), steps).repositories;
 
             found.retain(|directory| {
                 candidates.contains(directory) && git_metadata_survives(directory, &removing)
