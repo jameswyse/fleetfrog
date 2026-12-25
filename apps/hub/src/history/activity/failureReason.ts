@@ -5,7 +5,7 @@ interface FailedCall {
   readonly outcome: ToolFailure["outcome"];
   readonly exitCode: number | null;
   readonly error: string | null;
-  readonly output: string;
+  readonly output: string | null;
   readonly tool: string;
   readonly programs: readonly string[];
 }
@@ -68,6 +68,8 @@ const checkPrograms =
 const searchPrograms = /^(?:rg|grep|pgrep|which|find|git grep)$/;
 const searchTools = /^(?:grep|glob|search|find|ripgrep)$/i;
 
+export const codexScriptOpening = "Script completed\n";
+
 const codexCommand =
   /"exit_code":(-?\d+)[^{}]*?"output":"((?:[^"\\\p{Cc}]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*)/gu;
 
@@ -78,18 +80,24 @@ const emptyNotices =
   /^(?:exit code:? \d+|command exited with code \d+|\[exit code: \d+\]|\(?no (?:output|matches found|content)\)?)$/gim;
 
 function failedCommand({ output, programs }: FailedCall) {
-  const commands = output.startsWith("Script completed\n")
-    ? [...output.matchAll(codexCommand)]
-    : [];
+  if (output === null) {
+    return { printed: null, programs };
+  }
+
+  const commands = output.startsWith(codexScriptOpening) ? [...output.matchAll(codexCommand)] : [];
 
   const [, , printed] = commands.find(([, exitCode]) => Number(exitCode) !== 0) ?? [];
 
-  return printed === undefined
+  if (printed !== undefined) {
+    return {
+      printed: String(JSON.parse(`"${printed}"`)),
+      programs: commands.length === 1 || new Set(programs).size === 1 ? programs : [],
+    };
+  }
+
+  return commands.length === 0
     ? { printed: output.replace(outputHeader, "").replace(emptyNotices, ""), programs }
-    : {
-        printed: String(JSON.parse(`"${printed}"`)),
-        programs: commands.length === 1 || new Set(programs).size === 1 ? programs : [],
-      };
+    : { printed: null, programs: [] };
 }
 
 type FailedCommand = ReturnType<typeof failedCommand>;
@@ -102,7 +110,7 @@ function isSearchWithoutMatches(
 
   return (
     exitCode === 1 &&
-    printed.trim() === "" &&
+    printed?.trim() === "" &&
     (searchTools.test(tool) || (program !== undefined && searchPrograms.test(program)))
   );
 }

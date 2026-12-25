@@ -12,7 +12,7 @@ import { catchUpSessions, type StaleSession } from "../catchUpSessions.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { readTime } from "../sessionSummary.ts";
 import { recordedOutcome } from "./callFailures.ts";
-import { failureReason } from "./failureReason.ts";
+import { codexScriptOpening, failureReason } from "./failureReason.ts";
 import { shellPrograms, shellTools } from "./shellPrograms.ts";
 
 import type { StorageError } from "../../persistence/storageFailure.ts";
@@ -59,9 +59,11 @@ const withPrograms = ({ command, ...event }: StoredEvent) => ({
 type CallEvent = ReturnType<typeof withPrograms>;
 
 const mostSampled = 1000;
+const mostScriptRead = 65_536;
 
 function outputSample(sql: SqlClient.SqlClient) {
-  return sql`case when length(e.body)<=${2 * mostSampled}::integer then e.body
+  return sql`case when e.body like ${`${codexScriptOpening}%`} then left(e.body,${mostScriptRead}::integer)
+    when length(e.body)<=${2 * mostSampled}::integer then e.body
     else left(e.body,${mostSampled}::integer) || E'\n' || right(e.body,${mostSampled}::integer) end`;
 }
 
@@ -129,7 +131,7 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
                 error: event.error,
                 programs,
                 tool: name,
-                output: result?.output ?? "",
+                output: result?.output ?? null,
               }),
         repeated: previous !== "ok",
       },

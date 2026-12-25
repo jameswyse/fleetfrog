@@ -271,6 +271,36 @@ test(
 );
 
 test(
+  "a long Codex script's failure is explained by the end of what the failed command printed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader } = yield* countedHub;
+
+      const script = (...commands: readonly object[]) =>
+        ["Script completed", "Output:", ...commands.map((command) => JSON.stringify(command))].join(
+          "\n",
+        );
+
+      const output = script(
+        { exit_code: 0, output: "Permission denied\n".repeat(20) },
+        { exit_code: 1, output: `${"pond ".repeat(180)}\nTypeError: the valve is undefined\n` },
+        { exit_code: 0, output: "ok ".repeat(350) },
+      );
+
+      yield* upload({
+        events: [said("user", 0), ...ran("one", "node pond.js", minute(1), output)],
+        rows: [failed("one", 2)],
+      });
+
+      yield* prepare;
+
+      const { calls } = yield* listFailures(reader.client, {});
+      assert.match(calls, [{ reason: "script-error" }]);
+    }),
+  ),
+);
+
+test(
   "failures are counted by why they happened, with the newest example of each",
   liveEffect(() =>
     Effect.gen(function* () {

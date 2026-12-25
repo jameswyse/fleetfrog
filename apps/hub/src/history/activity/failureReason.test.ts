@@ -105,18 +105,17 @@ for (const [reason, programs, exitCode, output] of [
     codexScript([0, ""], [1, "cat: a: No such file or directory\n"]),
   ],
   [null, ["pnpm test", "rg"], 1, codexScript([0, "ok"], [1, ""])],
-  [
-    "failed-check",
-    ["pnpm typecheck", "cat"],
-    1,
-    `${codexScript([2, "pond.ts(3,1): error TS2322: Type 'string' is wrong.\n".repeat(9)]).slice(0, 300)}\n${codexScript([1, "cat: a: No such file or directory\n"]).slice(-90)}`,
-  ],
+  [null, ["cat"], 1, codexScript([0, "cat: a: Permission denied"])],
   ["nothing-found", ["pytest"], 5, codexScript([5, "== 1 warning ==\nno tests ran in 0.01s\n"])],
 ] as const) {
   test(`a Codex script that ran ${programs.join(" and ")} fails for its failed command's reason, ${reason ?? "unknown"}`, () => {
     assert.equal(failureReason({ ...call, programs, exitCode, output }), reason);
   });
 }
+
+test("a search whose output wasn't recorded has no known reason", () => {
+  assert.equal(failureReason({ ...call, programs: ["rg"], output: null }), null);
+});
 
 test("a silent command is unexplained when it isn't a search or its search went wrong", () => {
   assert.equal(failureReason({ ...call, programs: ["git push"] }), null);
