@@ -15,7 +15,7 @@ The list starts with the sessions that were active most recently. **View** chang
 ## Read a session
 
 - **Conversation** shows each prompt and reply, with the tool calls between them. Open an edit to see the lines it changed. It marks calls that failed and the points where the agent compacted the conversation.
-- **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them ran.
+- **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them was working, and the sessions they started open in place.
 - **Saved** lists the Library versions, decisions, results and problems the agent saved, with a link to each one and to the step that saved it. It appears once the session has saved something.
 
 When a message settles something, choose **Record a decision** beside its **Copy** button. The [record](projects.md#records) links back to that message, and only people who can open the session can follow the link.

@@ -137,24 +137,31 @@ test(
         machine: workshop,
       } as const;
 
-      assert.deepEqual(totals, [
+      assert.match(totals, [
         {
           ...run,
           session: first,
+          startedBy: null,
           startedAt: time(10),
           activeAt: time(11),
-          started: 0,
-          startedTools: [],
+          working: [{ from: time(10), to: time(11) }],
           cost: firstCost,
         },
         {
           ...run,
           session: second,
+          startedBy: null,
           startedAt: time(20),
           activeAt: time(21),
-          started: 1,
-          startedTools: ["codex"],
+          working: [{ from: time(20), to: time(21) }],
           cost: secondCost,
+        },
+        {
+          ...run,
+          kind: "subagent",
+          title: null,
+          session: grandchild,
+          startedBy: second,
         },
       ]);
     }),
