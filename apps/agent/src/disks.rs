@@ -265,24 +265,6 @@ fn read_startup_volume(_home: &str) -> StartupVolume {
     StartupVolume::default()
 }
 
-fn read_startup_disk() -> Vec<Disk> {
-    let home = paths::home();
-    let Some(space) = space_at(&home) else {
-        return Vec::new();
-    };
-    let volume = read_startup_volume(&home);
-
-    vec![Disk {
-        name: volume.name.unwrap_or_else(|| "Startup disk".into()),
-        holds_home: true,
-        total_bytes: space.total_bytes,
-        free_bytes: space.free_bytes,
-        purgeable_bytes: volume
-            .capacity_after_purging
-            .map_or(0, |available| available.saturating_sub(space.free_bytes)),
-    }]
-}
-
 #[derive(Clone, Default)]
 pub struct DiskReader {
     unanswered: Arc<Mutex<HashSet<String>>>,
@@ -385,11 +367,34 @@ impl DiskReader {
         disks
     }
 
+    async fn read_startup_disk(&self) -> Vec<Disk> {
+        let home = paths::home();
+        let volume_folder = home.clone();
+        let (space, volume) = tokio::join!(
+            self.ask_space("startup disk", &home),
+            self.ask("startup volume", move || read_startup_volume(
+                &volume_folder
+            )),
+        );
+        let volume = volume.unwrap_or_default();
+
+        space
+            .map(|space| Disk {
+                name: volume.name.unwrap_or_else(|| "Startup disk".into()),
+                holds_home: true,
+                total_bytes: space.total_bytes,
+                free_bytes: space.free_bytes,
+                purgeable_bytes: volume
+                    .capacity_after_purging
+                    .map_or(0, |available| available.saturating_sub(space.free_bytes)),
+            })
+            .into_iter()
+            .collect()
+    }
+
     pub async fn read(&self) -> Vec<Disk> {
         if cfg!(target_os = "macos") {
-            self.ask("startup disk", read_startup_disk)
-                .await
-                .unwrap_or_default()
+            self.read_startup_disk().await
         } else {
             self.read_linux_disks().await
         }

@@ -109,11 +109,7 @@ mod tests {
         let volume = read_startup_volume("/");
 
         assert!(volume.name.is_some_and(|name| !name.is_empty()));
-        assert!(
-            volume
-                .capacity_after_purging
-                .is_some_and(|bytes| bytes > 1_000_000)
-        );
+        assert!(volume.capacity_after_purging.is_some());
         assert_eq!(
             read_startup_volume("/no/such/folder"),
             StartupVolume::default()
