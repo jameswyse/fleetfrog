@@ -95,6 +95,20 @@ fn latest_status<'a>(state: &'a support::State, path: &str) -> Option<&'a Value>
         .map(|checkout| &checkout["status"]["git"])
 }
 
+fn latest_main_path<'a>(state: &'a support::State, path: &str) -> Option<&'a str> {
+    let lists = state
+        .reports
+        .iter()
+        .rev()
+        .filter_map(|report| report.get("changed").or_else(|| report.get("checkouts")));
+
+    lists
+        .filter_map(Value::as_array)
+        .flatten()
+        .find(|checkout| checkout["path"] == path)
+        .and_then(|checkout| checkout["worktree"]["mainPath"].as_str())
+}
+
 fn names(list: &Value) -> Vec<&str> {
     list["items"]
         .as_array()
@@ -377,5 +391,74 @@ async fn follows_a_repository_that_has_been_quiet_and_checkouts_that_arrive() {
         })
         .await;
 
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn keeps_new_worktrees_with_a_main_checkout_whose_git_directory_is_elsewhere() {
+    let mut world = World::new().await;
+    world.repository("Projects/orchard", None);
+
+    let orchard = world.text_path("Projects/orchard");
+    let [spring, autumn] =
+        ["spring", "autumn"].map(|name| world.text_path(&format!("trees/{name}")));
+
+    world.git(
+        "Projects/orchard",
+        &[
+            "init",
+            "-q",
+            "--separate-git-dir",
+            &world.text_path("orchard.git"),
+        ],
+    );
+    world.git("Projects/orchard", &["worktree", "add", "-q", &spring]);
+    world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
+    world.start();
+    world
+        .until("the first scan arrives", |state| {
+            latest_main_path(state, &spring).is_some()
+        })
+        .await;
+    world.git("Projects/orchard", &["worktree", "add", "-q", &autumn]);
+    world
+        .until("the new worktree arrives", |state| {
+            latest_main_path(state, &autumn).is_some()
+        })
+        .await;
+
+    for tree in [&spring, &autumn] {
+        assert_eq!(latest_main_path(&world.state(), tree), Some(&*orchard));
+    }
+
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn follows_a_worktree_whose_main_checkout_left_the_scanned_folders() {
+    let mut world = World::new().await;
+    world.repository("Projects/orchard", None);
+
+    let tree = world.text_path("Projects/harvest");
+    let moved = world.text_path("elsewhere/orchard");
+
+    world.git("Projects/orchard", &["worktree", "add", "-q", &tree]);
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
+    world.start();
+    world
+        .until("the first scan arrives", |state| {
+            latest_main_path(state, &tree).is_some()
+        })
+        .await;
+    std::fs::create_dir_all(world.path("elsewhere")).unwrap();
+    std::fs::rename(world.path("Projects/orchard"), &moved).unwrap();
+    world.git("elsewhere/orchard", &["worktree", "repair", &tree]);
+    world
+        .until("the worktree is read from the new place", |state| {
+            latest_main_path(state, &tree) == Some(&*moved)
+                && latest_status(state, &tree).is_some_and(|git| git["head"]["name"] == "harvest")
+        })
+        .await;
     world.stop().await;
 }

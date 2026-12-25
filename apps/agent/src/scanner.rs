@@ -12,7 +12,8 @@ use tokio::sync::{OnceCell, watch};
 
 use crate::actions::archive::Folders;
 use crate::discovery::{
-    UnknownCheckout, discover_checkouts, find_unknown_checkouts, repository_checkouts, root_path,
+    UnknownCheckout, discover_checkouts, find_unknown_checkouts, name_main_checkouts,
+    repository_checkouts, root_path,
 };
 use crate::git::fingerprint::{Fingerprint, fingerprint_repository};
 use crate::git::{self, CheckoutLocation, RepositoryRefs};
@@ -80,6 +81,8 @@ impl State {
                 None => self.locations.push(location.clone()),
             }
         }
+
+        name_main_checkouts(&mut self.locations);
     }
 
     fn is_quiet(&self, location: &CheckoutLocation) -> bool {
@@ -528,7 +531,12 @@ impl Scanner {
 
         state.follow(&arrived);
         state.searched = Some(Finished::now(cost));
-        arrived
+        state
+            .locations
+            .iter()
+            .filter(|known| arrived.iter().any(|location| location.path == known.path))
+            .cloned()
+            .collect()
     }
 
     fn until_in_use_are_due(&self, interval: Duration) -> Duration {

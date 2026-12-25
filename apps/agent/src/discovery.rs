@@ -89,7 +89,11 @@ pub fn find_unknown_checkouts(
     folders: &LocalFolders,
     known: &[CheckoutLocation],
 ) -> Vec<UnknownCheckout> {
-    let known_paths: HashSet<&str> = known.iter().map(|known| known.path.as_str()).collect();
+    let known_paths: HashSet<&str> = known
+        .iter()
+        .filter(|known| Path::new(&known.common_directory).exists())
+        .map(|known| known.path.as_str())
+        .collect();
     let repositories: BTreeSet<&str> = known
         .iter()
         .filter(|known| known.placement == Placement::Repositories)
@@ -190,6 +194,22 @@ pub struct Discovery {
     pub complete: Result<(), String>,
 }
 
+pub fn name_main_checkouts(locations: &mut [CheckoutLocation]) {
+    let mains: HashMap<_, _> = locations
+        .iter()
+        .filter(|location| location.worktree == Worktree::Main)
+        .map(|location| (location.common_directory.clone(), location.path.clone()))
+        .collect();
+
+    for location in locations {
+        if let Worktree::Linked { main_path } = &mut location.worktree
+            && let Some(known) = mains.get(&location.common_directory)
+        {
+            main_path.clone_from(known);
+        }
+    }
+}
+
 async fn locate_all(
     candidates: impl IntoIterator<Item = String>,
     archive: Option<&str>,
@@ -224,18 +244,8 @@ async fn locate_all(
         }
     }
 
-    let mains: HashMap<_, _> = locations
-        .iter()
-        .filter(|location| location.worktree == Worktree::Main)
-        .map(|location| (location.common_directory.clone(), location.path.clone()))
-        .collect();
-    for location in &mut locations {
-        if let Worktree::Linked { main_path } = &mut location.worktree
-            && let Some(known) = mains.get(&location.common_directory)
-        {
-            main_path.clone_from(known);
-        }
-    }
+    name_main_checkouts(&mut locations);
+
     Discovery {
         locations,
         complete,
