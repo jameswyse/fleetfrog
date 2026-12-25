@@ -203,6 +203,8 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-clean: var(--clean);
+  --color-inserted: var(--code-inserted);
+  --color-deleted: var(--code-deleted);
   --color-logo-frog: var(--logo-frog);
   --color-logo-tile: var(--logo-tile);
   --color-anthropic-1: var(--anthropic-1);
@@ -259,8 +261,35 @@
     outline: none;
   }
 
+  ::placeholder {
+    color: var(--ink-muted);
+  }
+
   dialog::backdrop {
     background: var(--scrim);
+  }
+}
+
+@media (forced-colors: active) {
+  [aria-pressed="true"],
+  [role="tab"][aria-selected="true"],
+  label:has(> .sr-only:checked),
+  button[aria-current="true"],
+  nav a[aria-current] {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+
+    &:focus-visible,
+    &:has(:focus-visible) {
+      outline: 2px solid HighlightText;
+      outline-offset: -4px;
+    }
+
+    & * {
+      background-color: transparent;
+      color: inherit;
+    }
   }
 }
 

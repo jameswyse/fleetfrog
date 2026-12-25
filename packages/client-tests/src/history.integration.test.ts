@@ -548,14 +548,14 @@ test(
       const [hyphens, id, starter] = yield* Effect.all(
         [
           refusal("history-search", "--text", "--private phrase"),
-          refusal("read", "--project-id", "private"),
+          refusal("read", "--project", "private"),
           refusal("history-sessions", "--started-by", "private"),
         ],
         { concurrency: 3 },
       );
 
       assert.contains(hyphens, "--text=--draft");
-      assert.contains(id, "project-id: Expected a UUID.");
+      assert.contains(id, "project: Expected a UUID.");
       assert.contains(starter, "started-by: Expected a UUID.");
       assert.notContains(hyphens + id + starter, "private");
     }).pipe(Effect.provide(NodeServices.layer)),

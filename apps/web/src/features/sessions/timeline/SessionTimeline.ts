@@ -20,7 +20,13 @@ import { ReadPromptSteps, refreshReader } from "../sessionQueries.ts";
 import { StepDetails } from "./StepDetails.ts";
 import { splitParts } from "./timelineLabels.ts";
 import { isWithin, openedRows, rowKey, RowPlace, type TimelineRow } from "./timelineRows.ts";
-import { promptLength, rowButton, RowKeyName, timelineTable } from "./TimelineTable.ts";
+import {
+  promptLength,
+  promptScale,
+  rowButton,
+  RowKeyName,
+  timelineTable,
+} from "./TimelineTable.ts";
 import { splitTime } from "./timeSplit.ts";
 
 import type { PromptSteps } from "@fleetfrog/protocol/domain/history";
@@ -364,6 +370,12 @@ export const SessionTimeline = Html.component({
             Button(h, { onPress: Message.RequestedMore() })
               .key("more")
               .children(`Show more, ${plural(rows.length - shown.length, "step")} left`),
+          steps !== null &&
+            (promptScale(steps)?.waits.length ?? 0) > 0 &&
+            h.p
+              .key("waits")
+              .class("text-xs text-ink-muted")
+              .children("Breaks in the lines are long waits, drawn shorter."),
           selected !== undefined &&
             StepDetails(h, {
               row: selected,
