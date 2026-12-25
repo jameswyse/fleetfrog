@@ -144,8 +144,11 @@ fn edited_line(result: &Value) -> Option<usize> {
     let [old, new, original] =
         ["oldString", "newString", "originalFile"].map(|name| result[name].as_str());
     let (old, new, original) = (old?, new?, original?);
-    let line_breaks = |text: &str| text.matches('\n').count();
-    let is_shown_whole = |text: &str| line_breaks(&clean(text)) == line_breaks(text);
+    let is_shown_whole = |text: &str| {
+        let stored = json!(text).to_string();
+
+        clean(&stored).matches("\\n").count() == stored.matches("\\n").count()
+    };
     let start = original.find(old)?;
 
     (!old.is_empty()
@@ -154,7 +157,7 @@ fn edited_line(result: &Value) -> Option<usize> {
         && result["userModified"] != true
         && is_shown_whole(old)
         && is_shown_whole(new))
-    .then(|| line_breaks(&original[..start]) + 1)
+    .then(|| original[..start].matches('\n').count() + 1)
 }
 
 fn changed_files(result: &Value) -> Option<Vec<Value>> {
@@ -610,6 +613,8 @@ mod tests {
     #[test]
     fn an_edit_whose_lines_are_uncertain_has_no_line() {
         let key = "-----BEGIN PRIVATE KEY-----\nAbCd\n-----END PRIVATE KEY-----";
+        let quoted_markers =
+            "START = \"-----BEGIN PRIVATE KEY-----\"\nEND = \"-----END PRIVATE KEY-----\"";
 
         for change in [
             json!({"originalFile": null}),
@@ -619,6 +624,7 @@ mod tests {
             json!({"replaceAll": true}),
             json!({"userModified": true}),
             json!({"newString": key}),
+            json!({"newString": quoted_markers}),
         ] {
             assert_eq!(line_after(change.clone()), None, "{change}");
         }
