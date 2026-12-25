@@ -64,6 +64,14 @@ impl Visited {
             }
     }
 
+    pub fn rewound(self) -> Self {
+        Self {
+            size: 0,
+            offset: 0,
+            ..self
+        }
+    }
+
     pub fn has_moved_since(&self, file: &SessionFile) -> io::Result<bool> {
         if !records_each_folder(file) || file.is_compressed() {
             return Ok(false);
@@ -352,6 +360,14 @@ impl PrivateSessions {
 
     pub fn last_visit(&self, file: &SessionFile) -> Option<Visited> {
         self.facts.files.get(&file.path).cloned()
+    }
+
+    pub fn visit_again(&mut self, file: &SessionFile) {
+        if let Some(visited) = self.facts.files.remove(&file.path) {
+            self.facts
+                .files
+                .insert(file.path.clone(), visited.rewound());
+        }
     }
 }
 

@@ -860,22 +860,30 @@ impl Collector {
         }
     }
 
-    async fn has_moved(&self, file: &SessionFile) -> bool {
-        if self.private_folders.is_empty() {
+    async fn has_moved(&mut self, file: &SessionFile, was_continued: bool) -> bool {
+        let Some(private) = &mut self.progress.private else {
             return false;
+        };
+        let visited = private.last_visit(file);
+        let read = file.clone();
+        let has_moved = in_background(move || {
+            visited.is_none_or(|visited| {
+                let visited = if was_continued {
+                    visited
+                } else {
+                    visited.rewound()
+                };
+
+                visited.has_moved_since(&read).unwrap_or(true)
+            })
+        })
+        .await;
+
+        if has_moved {
+            private.visit_again(file);
         }
 
-        let visited = self
-            .progress
-            .private
-            .as_ref()
-            .and_then(|private| private.last_visit(file));
-        let file = file.clone();
-
-        in_background(move || {
-            visited.is_none_or(|visited| visited.has_moved_since(&file).unwrap_or(true))
-        })
-        .await
+        has_moved
     }
 
     async fn scan(&mut self, file: &SessionFile) -> Result<(), Interruption> {
@@ -902,7 +910,9 @@ impl Collector {
         })
         .await;
 
-        if self.has_moved(file).await {
+        let was_continued = result.as_ref().is_ok_and(|scan| scan.continued);
+
+        if self.has_moved(file, was_continued).await {
             return Err(Interruption::FileChanged);
         }
 
