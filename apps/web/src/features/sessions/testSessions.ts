@@ -5,6 +5,7 @@ import { Locator } from "effect/ui/testing";
 
 import { MachineIcons } from "#/rpc/Hub.ts";
 import { makeOwnerClient, OwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
+import { testProjectHub } from "#/rpc/testProjectHub.ts";
 import {
   ClientAuthentication,
   ClientRpcs,
@@ -170,6 +171,11 @@ export const wrappedPrompt = {
     '[T3 Code: the agent in T3 thread "greenhouse" sent this message, not the user.]\n\n' +
     "Drain the pond\n</user_request>\n\n" +
     "<runtime_info>\nYou run in the greenhouse.\n</runtime_info>",
+};
+
+export const longCall = {
+  ordinal: 511,
+  text: JSON.stringify({ content: "Water the orchard.\n".repeat(13_000), mode: "0644" }),
 };
 
 const longResult = {
@@ -740,9 +746,9 @@ export const makeTestHub = Effect.fnUntraced(function* (
           return { entries: rest.slice(0, 3), next: rest[3]?.ordinal ?? null };
         }),
       ),
-      Event: answer("Event", ({ session, ordinal, offset }) =>
+      Event: answer("Event", ({ session, ordinal, offset, size = windowSize }) =>
         Effect.map(open(session), () => {
-          const long = [longReply, longResult, wrappedPrompt].find(
+          const long = [longReply, longResult, longCall, wrappedPrompt].find(
             (event) => event.ordinal === ordinal,
           );
 
@@ -750,7 +756,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
           return {
             kind: long === longReply ? "assistant" : "result",
-            body: text.slice(offset, offset + windowSize),
+            body: text.slice(offset, offset + size),
             length: text.length,
           };
         }),
@@ -847,8 +853,25 @@ export const makeTestHub = Effect.fnUntraced(function* (
     Effect.provide([handlers, library, authentication]),
   );
 
+  const projectHub = yield* testProjectHub(() => client("WatchProjects", {}));
+
   const request: OwnerConnection["request"] = (call) =>
     call(client).pipe(Effect.catchTag("RpcClientError", Effect.die));
+
+  const ownerLayer = Layer.mergeAll(
+    Reactivity.layer,
+    MachineIcons.toLayer(() => Stream.concat(Stream.make(pictured), Stream.never)),
+    Layer.effect(
+      OwnerClient,
+      makeOwnerClient(() =>
+        Effect.succeed({
+          request,
+          save: () => Effect.die("Unexpected project change"),
+          arrange: () => Effect.die("Unexpected directory change"),
+        }),
+      ),
+    ),
+  );
 
   return {
     requests,
@@ -893,21 +916,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
     recordFailure: Ref.set(recordsFailure, true),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
-    layer: Layer.mergeAll(
-      Reactivity.layer,
-      MachineIcons.toLayer(() => Stream.concat(Stream.make(pictured), Stream.never)),
-      Layer.effect(
-        OwnerClient,
-        makeOwnerClient(() =>
-          Effect.succeed({
-            request,
-            watch: () => client("WatchProjects", {}),
-            save: () => Effect.die("Unexpected project change"),
-            arrange: () => Effect.die("Unexpected directory change"),
-          }),
-        ),
-      ),
-    ),
+    ownerLayer,
+    layer: Layer.merge(projectHub.layer, ownerLayer),
   };
 });
 

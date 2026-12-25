@@ -56,9 +56,11 @@ export const NetworkSpeed = Schema.Struct({
 });
 export type NetworkSpeed = typeof NetworkSpeed.Type;
 
+export const maximumDisks = 100;
+
 export const SystemUsage = Schema.Struct({
   cpuUsedShare: Schema.NullOr(Share),
-  disks: ReportedList(Disk),
+  disks: ReportedList(Disk, maximumDisks),
   memoryUsedBytes: Schema.NullOr(Amount),
   loadAverage: Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite]),
   networkSpeed: Schema.optionalKey(NetworkSpeed),

@@ -28,6 +28,7 @@ import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
 import { TopSessions } from "./TopSessions.ts";
+import { usageCsv } from "./usageCsv.ts";
 import { countingText, describeCoverage, describeDays } from "./usageLabels.ts";
 import { UsagePanel } from "./UsagePanel.ts";
 import { UsageTable } from "./UsageTable.ts";
@@ -87,14 +88,18 @@ const pageClass = `${clearsAppHeader} w-full space-y-4 px-4 py-5 text-sm sm:px-8
 
 const nothingFiltered = {
   project: undefined,
+  repository: undefined,
   machine: undefined,
   model: undefined,
   agent: undefined,
 };
 
-function filtersOf({ search: { project, machine, model, agent } }: UsageRoute): UsageFilters {
+function filtersOf({
+  search: { project, repository, machine, model, agent },
+}: UsageRoute): UsageFilters {
   return {
     ...(project !== undefined && { project }),
+    ...(repository !== undefined && { repository }),
     ...(machine !== undefined && { machine }),
     ...(model !== undefined && { model }),
     ...(agent !== undefined && { agent }),
@@ -139,6 +144,18 @@ function filterPatch(name: typeof FilterName.Type, id: string | null | undefined
   return { [name]: decoded._tag === "Some" ? decoded.value[name] : undefined };
 }
 
+function usedIds(
+  usage: AsyncResult.AsyncResult<UsagePeriod, unknown>,
+  chosen: string | null | undefined,
+) {
+  return [
+    ...new Set([
+      ...(AsyncResult.isSuccess(usage) ? usage.value.groups.map(({ id }) => id) : []),
+      ...(chosen === undefined ? [] : [chosen]),
+    ]),
+  ];
+}
+
 export const UsageView = Html.component({
   name: "UsagePage",
   props: Schema.Struct({ route: UsageRoute, owner: Schema.String }),
@@ -166,6 +183,11 @@ export const UsageView = Html.component({
         AsyncResult.isSuccess(result) && !result.waiting
           ? Message.Received({ period: result.value })
           : undefined,
+    },
+    repositories: {
+      query: ReadUsage,
+      args: ({ props: { owner, route }, model: { menu } }) =>
+        menu === "filter" ? { owner, ...periodOf(route), by: "repository" as const } : undefined,
     },
     models: {
       query: ReadUsage,
@@ -271,7 +293,7 @@ export const UsageView = Html.component({
   view: (h, { menu, colored, colors: held, refined }) => {
     const { route } = h.props;
     const { by = defaultGrouping, range = defaultRange } = route.search;
-    const { projects, models, machines, preferences } = h.queries;
+    const { projects, repositories, models, machines, preferences } = h.queries;
     const usage = keepLoaded(h.queries.usage);
     const filters = filtersOf(route);
     const filtering = Object.keys(filters).length > 0;
@@ -285,6 +307,9 @@ export const UsageView = Html.component({
 
     const toggle = (name: typeof OpenMenu.Type) => (open: boolean) =>
       Message.ToggledMenu({ menu: name, open });
+
+    const isCurrent =
+      period !== null && period.by === by && isSameScope(period.scope, scopeOf(route));
 
     const page = h.div.class(pageClass).children(
       h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Usage"),
@@ -308,6 +333,7 @@ export const UsageView = Html.component({
           filters,
           choices: {
             project: [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null],
+            repository: usedIds(repositories, filters.repository),
             machine: [
               ...new Set([
                 ...machinesWith(snapshot?.machines ?? [], "sessions").map(
@@ -319,12 +345,7 @@ export const UsageView = Html.component({
                 ...(filters.machine === undefined ? [] : [filters.machine]),
               ]),
             ],
-            model: [
-              ...new Set([
-                ...(AsyncResult.isSuccess(models) ? models.value.groups.map(({ id }) => id) : []),
-                ...(filters.model === undefined ? [] : [filters.model]),
-              ]),
-            ],
+            model: usedIds(models, filters.model),
             agent: HistoryTool.literals,
           },
           names,
@@ -337,6 +358,13 @@ export const UsageView = Html.component({
           open: menu === "view",
           onOpenChange: toggle("view"),
           onChange: (next) => Message.ChoseColumns({ columns: next }),
+          csv:
+            menu === "view" && period !== null && isCurrent && period.groups.length > 0
+              ? usageCsv(period, {
+                  names,
+                  ...sortOf(route, shownMeasure(period, route.search.measure)),
+                })
+              : null,
         },
         onGroup: (next) => Message.Grouped({ by: next }),
       }),
@@ -364,9 +392,6 @@ export const UsageView = Html.component({
       return page.children(refined ? PanelLoading(h, "Loading usage…") : pageLoadingMark(h));
     }
 
-    const replacing =
-      usage.waiting && (period.by !== by || !isSameScope(period.scope, scopeOf(route)));
-
     const { total, uncounted, claudeUsageMayBeIncompleteBefore } = period;
     const measure = shownMeasure(period, route.search.measure);
     const colors = chartedColors(period.by === colored ? held : {}, period, measure);
@@ -381,7 +406,7 @@ export const UsageView = Html.component({
     const counting = uncounted > 0 ? countingText(uncounted) : null;
 
     const report = h.div
-      .attr("aria-busy", replacing ? "true" : undefined)
+      .attr("aria-busy", usage.waiting && !isCurrent ? "true" : undefined)
       .class("space-y-4 transition-opacity aria-busy:opacity-50");
 
     if (totalTokens(total) === 0) {

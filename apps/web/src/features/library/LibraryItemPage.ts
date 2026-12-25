@@ -270,7 +270,12 @@ export const LibraryItemPage = Html.component({
         });
       },
       ChoseFile: ($, { path }) =>
-        $.run(Router.patchSearch(AppRoute, $.props.route, { file: path }).pipe(Command.asNoop)),
+        $.run(
+          Router.replace(AppRoute, {
+            ...$.props.route,
+            search: { ...$.props.route.search, file: path },
+          }).pipe(Command.asNoop),
+        ),
       Pictured: ($, { item }) =>
         $.run(SaveItemPicture.make({ owner: $.props.owner, ...item }).pipe(Command.asNoop)),
       Edited: ($, { path }) => $.evolve({ editing: { path, saved: null } }),
