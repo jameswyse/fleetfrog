@@ -70,6 +70,7 @@ import {
 } from "../projects/projectRecord.ts";
 import { ProjectSnapshot, RepositoryCopies } from "../projects/projectSnapshot.ts";
 import { VisibleMachine } from "../projects/visibleMachine.ts";
+import { Changes } from "./changeTopic.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
 import {
   ApprovedSignIn,
@@ -159,7 +160,7 @@ export const ProjectRpcs = RpcGroup.make(
     payload: RecordInput.fields,
     success: RecordReceipt,
     error: Schema.Union([Conflict, LibraryVersionMissing, ProjectsUnavailable]),
-  }),
+  }).annotate(Changes, ["saves"]),
   Rpc.make("ReadRecords", {
     payload: {
       projectId: RecordTarget.fields.projectId,
@@ -172,14 +173,22 @@ export const ProjectRpcs = RpcGroup.make(
     payload: RecordTarget.fields,
     success: RecordTarget,
     error: changeError,
-  }),
+  }).annotate(Changes, ["saves"]),
   Rpc.make("DeleteRecord", {
     payload: RecordTarget.fields,
     success: RecordTarget,
     error: changeError,
-  }),
-  Rpc.make("ReportProblem", { payload: ProblemReport, success: RecordReceipt, error: changeError }),
-  Rpc.make("CloseProblem", { payload: ProblemClosing, success: RecordReceipt, error: changeError }),
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("ReportProblem", {
+    payload: ProblemReport,
+    success: RecordReceipt,
+    error: changeError,
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("CloseProblem", {
+    payload: ProblemClosing,
+    success: RecordReceipt,
+    error: changeError,
+  }).annotate(Changes, ["saves"]),
   Rpc.make("ReadProblems", {
     payload: { projectId: RecordTarget.fields.projectId },
     success: Schema.Array(ProjectProblem),
@@ -217,7 +226,7 @@ export const ProjectRpcs = RpcGroup.make(
     payload: Struct.omit(project.Delete.fields, ["_tag"]),
     success: ProjectReceipt,
     error: EditError,
-  }),
+  }).annotate(Changes, ["saves"]),
   Rpc.make("Link", {
     payload: Struct.omit(project.Link.fields, ["_tag"]),
     success: ProjectReceipt,
@@ -273,17 +282,17 @@ export const ProjectRpcs = RpcGroup.make(
     payload: Struct.omit(grant.IssueGrant.fields, ["_tag"]),
     success: IssuedGrant,
     error: grantError,
-  }),
+  }).annotate(Changes, ["clients"]),
   Rpc.make("Update", {
     payload: Struct.omit(grant.Update.fields, ["_tag"]),
     success: GrantReceipt,
     error: grantError,
-  }),
+  }).annotate(Changes, ["clients"]),
   Rpc.make("Revoke", {
     payload: Struct.omit(grant.Revoke.fields, ["_tag"]),
     success: GrantReceipt,
     error: Conflict,
-  }),
+  }).annotate(Changes, ["clients"]),
   Rpc.make("ReviewSignIn", { payload: ClientSignIn.fields, success: ClientSignInReview }),
   Rpc.make("ApproveSignIn", { payload: ClientSignInApproval.fields, success: ApprovedSignIn }),
 ).middleware(ClientAuthentication);
@@ -430,18 +439,22 @@ export const LibraryRpcs = RpcGroup.make(
   Rpc.make("EditLibraryItem", {
     payload: LibraryEdit,
     error: Schema.Union([LibraryItemMissing, ProjectsUnavailable]),
-  }),
+  }).annotate(Changes, ["saves"]),
   Rpc.make("SaveLibraryPreview", {
     payload: LibraryPreview,
     error: Schema.Union([missing, LibraryPreviewRefused]),
-  }),
+  }).annotate(Changes, ["saves"]),
   Rpc.make("LibraryTrash", { payload: {}, success: LibraryTrash }),
   Rpc.make("TrashFromLibrary", {
     payload: LibraryTarget,
     error: Schema.Union([missing, LibraryOnlyVersion]),
-  }),
-  Rpc.make("RestoreToLibrary", { payload: LibraryTarget, error: missing }),
-  Rpc.make("EraseFromLibrary", { payload: LibraryTarget, error: missing }),
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("RestoreToLibrary", { payload: LibraryTarget, error: missing }).annotate(Changes, [
+    "saves",
+  ]),
+  Rpc.make("EraseFromLibrary", { payload: LibraryTarget, error: missing }).annotate(Changes, [
+    "saves",
+  ]),
   Rpc.make("MissingLibraryFiles", { payload: {}, success: MissingLibraryFiles }),
 ).middleware(ClientAuthentication);
 

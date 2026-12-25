@@ -220,6 +220,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     ...noLibrary,
     LibraryItems: Effect.fnUntraced(function* (wanted: LibraryRead["Items"]) {
       requests.push(wanted);
+
+      if (yield* Ref.get(interrupted)) {
+        return yield* new StorageUnavailable();
+      }
+
       const { after, ...filter } = wanted;
       const found = yield* matching(filter);
       const start = found.findIndex(({ item }) => item === after?.item) + 1;

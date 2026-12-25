@@ -1,4 +1,5 @@
 import { Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -26,7 +27,7 @@ const grant = (id: string, label: string) => ({
 });
 
 test(
-  "returning to an open Clients page shows a client allowed in another tab, and keeps the list meanwhile",
+  "returning to an open Clients page shows a client allowed in another tab, keeps the list meanwhile, and still checks every five minutes",
   testEffect(() =>
     Effect.gen(function* () {
       yield* browserPage;
@@ -54,6 +55,11 @@ test(
       yield* release;
       yield* TestHost.settle;
       assert.deepEqual(listed(), ["Workshop", "Orchard notebook"]);
+
+      grants.pop();
+      yield* TestClock.adjust("5 minutes");
+      yield* TestHost.settle;
+      assert.deepEqual(listed(), ["Workshop"]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

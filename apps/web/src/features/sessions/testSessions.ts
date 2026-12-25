@@ -1,4 +1,5 @@
 import { Deferred, Effect, Layer, Predicate, Ref, Stream } from "effect";
+import { Reactivity } from "effect/reactivity";
 import { RpcTest } from "effect/rpc";
 
 import { makeOwnerClient, OwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
@@ -842,15 +843,18 @@ export const makeTestHub = Effect.fnUntraced(function* (
     recordFailure: Ref.set(recordsFailure, true),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
-    layer: Layer.effect(
-      OwnerClient,
-      makeOwnerClient(() =>
-        Effect.succeed({
-          request,
-          watch: () => client("WatchProjects", {}),
-          save: () => Effect.die("Unexpected project change"),
-          arrange: () => Effect.die("Unexpected directory change"),
-        }),
+    layer: Layer.merge(
+      Reactivity.layer,
+      Layer.effect(
+        OwnerClient,
+        makeOwnerClient(() =>
+          Effect.succeed({
+            request,
+            watch: () => client("WatchProjects", {}),
+            save: () => Effect.die("Unexpected project change"),
+            arrange: () => Effect.die("Unexpected directory change"),
+          }),
+        ),
       ),
     ),
   };

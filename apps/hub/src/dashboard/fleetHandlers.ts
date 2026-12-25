@@ -20,6 +20,7 @@ import { FolderRequests } from "../agents/folderRequests.ts";
 import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
+import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { searchedFolders } from "../machines/searchedFolders.ts";
@@ -27,6 +28,7 @@ import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
+import { ChangeNotices } from "./changeNotices.ts";
 import { dashboardActor } from "./dashboardActor.ts";
 import { DashboardPresence } from "./dashboardPresence.ts";
 
@@ -38,6 +40,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const sql = yield* SqlClient.SqlClient;
     const feed = yield* FleetFeed;
     const presence = yield* DashboardPresence;
+    const notices = yield* ChangeNotices;
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
     const groups = yield* MachineGroupStore;
@@ -48,6 +51,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const folders = yield* FolderRequests;
     const inspections = yield* InspectionRequests;
     const updates = yield* AgentUpdates;
+    const liveUsage = yield* LiveUsage;
 
     const viewerId = CurrentViewer.useSync((viewer) =>
       viewer._tag === "Anyone" ? null : viewer.userId,
@@ -88,6 +92,12 @@ export const FleetHandlers = FleetRpcs.toLayer(
           }),
         ).pipe(streamStorage),
       StayPresent: () => presence.watch,
+      WatchChanges: () =>
+        Stream.unwrap(
+          CurrentViewer.useSync((viewer) =>
+            viewer._tag === "SignedIn" ? notices.watch(viewer.userId) : Stream.never,
+          ),
+        ),
       Refresh: ({ target }) =>
         RefreshTarget.match(target, {
           All: () => sessions.refresh("all"),
@@ -166,6 +176,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
       SetMachineDiskFigure: (update) =>
         machines.setDiskFigure(update).pipe(commitMachineChange(), rpcStorage),
+      WatchLiveReadings: () => liveUsage.watch,
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),
       ReadDiskReadings: ({ machineId }) => machines.diskReadings(machineId).pipe(rpcStorage),
       DeleteMachineGroup: ({ groupId }) =>

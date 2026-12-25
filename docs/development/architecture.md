@@ -54,11 +54,19 @@ A link in a project never grants access to anything.
 
 Work that runs more often while someone uses FleetFrog follows [`DashboardPresence`](../../apps/hub/src/dashboard/dashboardPresence.ts), which counts the dashboards that are on screen. A dashboard in a background tab doesn't count, and one that stops answering stops counting within a minute.
 
+## Telling open pages what changed
+
+A page on screen listens for [`ChangeNotices`](../../apps/hub/src/dashboard/changeNotices.ts), which name the topics that changed and nothing else. It then loads the queries on screen that list a topic in their `reactivityKeys`. A notice goes only to pages of the account that owns the data, so nobody learns that someone else is busy. Queries also reload every five minutes in case a notice is missed, or after 30 seconds when a read failed.
+
+When a request changes something that a page shows, annotate its RPC with `Changes`. For a change that doesn't come from an RPC, call `publish` through `sql.afterCommit`, so that no page loads the old data.
+
 ## The hub and the agent
 
 The agent opens the connection, so machines don't need an open port. The hub asks for named actions, never commands. The agent checks each one against the machine's own policy and records it in a log that the hub can't change.
 
 An agent stops when the hub answers a request with `Unauthorised`, which means its machine was removed. If the connection itself is refused, it only tries again. So the hub gives an agent it doesn't know that answer, on a short-lived connection that accepts only small messages. When PostgreSQL is down, the hub must say it's unavailable, not that the agent isn't allowed.
+
+An agent reports its machine's readings once a minute, and the hub stores them. While a page that shows them is open and visible, the hub asks every agent for live readings every two seconds, through the same `Configure` command that sets its other timers. [`liveUsage.ts`](../../apps/hub/src/machines/liveUsage.ts) keeps those in memory only and sends each page the ones that changed, at most once a second. They aren't stored and never reach the fleet feed.
 
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 

@@ -1,4 +1,5 @@
 import { Deferred, Effect, Layer, Ref, Schema, Stream, SubscriptionRef } from "effect";
+import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -98,6 +99,7 @@ function openPage(services: Layer.Layer<OwnerClient>, route: ProjectsRoute = pro
         CurrentSession.toLayer(() => Stream.never),
         CurrentLayout.toLayer(() => Stream.never),
         Layer.mock(Hub, {}),
+        Reactivity.layer,
         Layer.mock(RepositoryLayoutService, {}),
         Router.memory({ ...routing, history }),
       ),

@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Option, Schema } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 
+import { Changes } from "@fleetfrog/protocol/dashboard/changeTopic";
 import { ClientGrant, ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
 import {
   ClientAuthentication,
@@ -13,6 +14,7 @@ import { RequestTrace } from "@fleetfrog/protocol/domain/requestTrace";
 import { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
@@ -181,6 +183,7 @@ const clientAuthentication = (
   Layer.effect(ClientAuthentication)(
     Effect.gen(function* () {
       const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
+      const notices = yield* ChangeNotices;
 
       return (effect, { rpc, remoteParentSpan }) => {
         const history = Context.get(rpc.annotations, RequestTrace) === "history";
@@ -203,7 +206,9 @@ const clientAuthentication = (
             rpcStorage,
           );
 
-          return yield* Effect.provideService(effect, CurrentCaller, caller);
+          return yield* Effect.provideService(effect, CurrentCaller, caller).pipe(
+            Effect.tap(() => notices.publish(caller.owner, Context.get(rpc.annotations, Changes))),
+          );
         }).pipe(
           Effect.tapError((error) =>
             Effect.annotateCurrentSpan(

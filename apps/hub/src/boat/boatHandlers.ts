@@ -12,27 +12,30 @@ import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
-import { readSandboxes } from "./boatApi.ts";
 import { BoatReadings } from "./boatReadings.ts";
 import { BoatStore } from "./boatStore.ts";
+import { checkBoatKey } from "./readSandboxes.ts";
+import { SandboxesPlaceStore } from "./sandboxesPlaceStore.ts";
 
 export const BoatHandlers = BoatRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* BoatStore;
     const readings = yield* BoatReadings;
+    const sandboxes = yield* SandboxesPlaceStore;
     const sessions = yield* DashboardSessions;
     const audit = yield* AuditLog;
     const { demo } = yield* HubConfig;
 
     return {
       WatchBoat: () =>
-        Stream.zipLatest(
+        Stream.zipLatestAll(
           SubscriptionRef.changes(store.connection),
           SubscriptionRef.changes(readings),
+          SubscriptionRef.changes(sandboxes.before),
         ).pipe(
           Stream.map(
-            ([connection, { reading, failure }]) =>
-              connection && { reading, failure: failure?.message ?? null },
+            ([connection, { reading, failure }, before]) =>
+              connection && { reading, failure: failure?.message ?? null, before },
           ),
         ),
       ConnectBoat: ({ key }, { headers }) =>
@@ -41,7 +44,7 @@ export const BoatHandlers = BoatRpcs.toLayer(
             return yield* new BoatRejected({ message: "The demo can't connect to Boat." });
           }
 
-          yield* readSandboxes(key).pipe(
+          yield* checkBoatKey(key).pipe(
             Effect.mapError(({ message }) => new BoatRejected({ message })),
           );
 
@@ -56,6 +59,7 @@ export const BoatHandlers = BoatRpcs.toLayer(
             }),
           );
         }).pipe(rpcStorage),
+      PlaceSandboxes: ({ before }) => sandboxes.place(before).pipe(rpcStorage),
       DisconnectBoat: () =>
         store
           .save(

@@ -22,6 +22,7 @@ import {
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { hashGrant } from "../client/clientGrants.ts";
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
@@ -400,6 +401,7 @@ const publish = Effect.fnUntraced(function* (
       detail: { name: title, version },
     }),
   );
+  yield* sql.afterCommit(ChangeNotices.use((notices) => notices.publish(owner, ["saves"])));
 });
 
 type FinishedFile = Result.Result<
@@ -410,7 +412,7 @@ type FinishedFile = Result.Result<
 const finishFile = Effect.fnUntraced(function* (
   upload: Upload,
   { path, body, token }: { path: string; body: string | null; token: string },
-): Effect.fn.Return<FinishedFile, StorageError, SqlClient.SqlClient | AuditLog> {
+): Effect.fn.Return<FinishedFile, StorageError, SqlClient.SqlClient | AuditLog | ChangeNotices> {
   const sql = yield* SqlClient.SqlClient;
   const { save, item, folder } = upload;
   yield* sql`select 1 from library_items where id=${item} for update`;

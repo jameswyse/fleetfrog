@@ -61,6 +61,10 @@ async function addItem(
   await expect(screen.getByRole("heading", { name: title })).toBeVisible();
 }
 
+async function itemIdFromAddress(browser: Browser) {
+  return /\/library\/([\da-f-]+)/u.exec(await browser.url())?.[1] ?? "";
+}
+
 testOwner(
   "[deterministic] Library adds a PDF and a 3D model by hand, shows both, and restores a deleted item",
   async ({ fleet, browser, screen }) => {
@@ -98,6 +102,35 @@ testOwner(
   },
 );
 
+testOwner(
+  "[deterministic] an open Library shows a change made on another device",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Check the lid." });
+    const item = await itemIdFromAddress(browser);
+    await openPage(screen, "Library");
+    await expect(screen.getByRole("link", { name: /^Pump notes/ })).toBeVisible();
+
+    const renamed = await browser.evaluate(async (id: string) => {
+      const response = await fetch("/client", {
+        method: "POST",
+        headers: { "content-type": "application/x-ndjson" },
+        body: `${JSON.stringify({
+          _tag: "Request",
+          id: "1",
+          tag: "EditLibraryItem",
+          payload: { item: id, title: "Pump checks" },
+          headers: [],
+        })}\n`,
+      });
+
+      return response.text();
+    }, item);
+
+    assert.match(renamed, /"_tag":"Success"/);
+    await expect(screen.getByRole("link", { name: /^Pump checks/ })).toBeVisible();
+  },
+);
+
 async function connectReader({
   fleet,
   browser,
@@ -117,10 +150,6 @@ async function connectReader({
   const token = await screen.getByRole("textbox", { name: "Token" }).inputValue();
 
   return { address, token };
-}
-
-async function itemIdFromAddress(browser: Browser) {
-  return /\/library\/([\da-f-]+)/u.exec(await browser.url())?.[1] ?? "";
 }
 
 const attack = "parent.postMessage('attack', '*')";

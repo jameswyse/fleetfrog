@@ -1,5 +1,5 @@
-import { DateTime, Effect, Stream } from "effect";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { DateTime, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
+import { HtmlLocator, HtmlPlay, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -9,7 +9,15 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { checkoutWith, mainGit, repository } from "../actions/testActionTargets.ts";
 import { MachineSidebar } from "./MachineSidebar.ts";
-import { fleet, homelab, live, machine, unconfirmedHub } from "./testFleet.ts";
+import {
+  controlledHub,
+  fleet,
+  homelab,
+  live,
+  machine,
+  takeRequest,
+  unconfirmedHub,
+} from "./testFleet.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -174,5 +182,40 @@ test(
         ),
       ),
     ),
+  ),
+);
+
+test(
+  "a phone asks for live readings only while its machine list is open",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { sent, interrupts, hub, state } = yield* controlledHub;
+      yield* SubscriptionRef.set(state, live(value));
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachineSidebar, {
+          open: openMachine(machine, { tab: "repos" }),
+          owner: null,
+          overviewUrl,
+        });
+
+        const toggle = HtmlLocator.role("button", { name: "Machine list" });
+
+        yield* TestHost.settle;
+        assert.equal(yield* Queue.size(sent), 0);
+
+        yield* play.click(toggle);
+        const request = yield* takeRequest(sent, "WatchLiveReadings");
+
+        yield* play.click(toggle);
+        yield* TestHost.settle;
+        assert.equal(yield* Queue.take(interrupts), request.id);
+
+        const { set } = yield* TestMediaQueries.TestMediaQueries;
+        set("(min-width: 48rem)", true);
+        yield* TestHost.settle;
+        yield* takeRequest(sent, "WatchLiveReadings");
+      }).pipe(Effect.provide(yield* Layer.build(Layer.merge(hub, TestMediaQueries.layer))));
+    }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

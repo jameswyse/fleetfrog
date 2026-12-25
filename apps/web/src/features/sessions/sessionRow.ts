@@ -5,7 +5,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
-import { formatDuration } from "#/ui/formatDuration.ts";
+import { formatMinutes } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -115,12 +115,6 @@ export function placeOf(
         offset: match.offset,
         length: lengthOf(text),
       };
-}
-
-function inMinutes(milliseconds: number) {
-  const seconds = Math.round(milliseconds / 1000);
-
-  return formatDuration(seconds < 60 ? milliseconds : (seconds - (seconds % 60)) * 1000);
 }
 
 const excerptId = (session: string) => `match-${session}`;
@@ -322,7 +316,7 @@ export function sessionLink<M>(
             ? h.span.class("sr-only").children("Duration unknown")
             : [
                 h.span.class("@machines:sr-only").children("Lasted "),
-                inMinutes(DateTime.toEpochMillis(active) - DateTime.toEpochMillis(started)),
+                formatMinutes(DateTime.toEpochMillis(active) - DateTime.toEpochMillis(started)),
               ],
         ),
     working: () =>
@@ -332,7 +326,7 @@ export function sessionLink<M>(
         .children(
           item.worked === 0
             ? h.span.class("sr-only").children("Working time unknown")
-            : [h.span.class("@machines:sr-only").children("Worked "), inMinutes(item.worked)],
+            : [h.span.class("@machines:sr-only").children("Worked "), formatMinutes(item.worked)],
         ),
   } satisfies Record<SessionColumn, () => View.Content<M>>;
 

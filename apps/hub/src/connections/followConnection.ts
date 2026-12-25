@@ -1,4 +1,4 @@
-import { Duration, Effect, Stream, SubscriptionRef } from "effect";
+import { Duration, Effect, Option, Stream, SubscriptionRef } from "effect";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
@@ -18,6 +18,7 @@ export const followConnection = Effect.fnUntraced(function* <
   readingsFrom,
   read,
   interval,
+  freshFor,
   task,
 }: {
   readonly connection: SubscriptionRef.SubscriptionRef<Connection | null>;
@@ -25,12 +26,19 @@ export const followConnection = Effect.fnUntraced(function* <
   readonly readingsFrom: (connection: Connection | null, earlier: Readings) => Readings;
   readonly read: (connection: Connection) => Effect.Effect<void, StorageError, R>;
   readonly interval: Effect.Effect<Duration.Duration>;
+  readonly freshFor: Effect.Effect<Duration.Duration>;
   readonly task: string;
 }) {
   const presence = yield* DashboardPresence;
 
   const dashboardOpen = SubscriptionRef.changes(presence.watchers).pipe(
     Stream.filter((watchers) => watchers > 0),
+    Stream.runHead,
+  );
+
+  const anotherDashboardOpened = SubscriptionRef.changes(presence.watchers).pipe(
+    Stream.zipWithPrevious,
+    Stream.filter(([before, watchers]) => Option.exists(before, (count) => watchers > count)),
     Stream.runHead,
   );
 
@@ -42,7 +50,13 @@ export const followConnection = Effect.fnUntraced(function* <
 
       const pause = failure === null ? Duration.zero : Duration.max(failure.wait, shortestRetry);
 
-      yield* Effect.sleep(Duration.max(yield* interval, pause));
+      const longest = Duration.max(yield* interval, pause);
+      const shortest = Duration.min(longest, Duration.max(yield* freshFor, pause));
+
+      yield* Effect.sleep(shortest);
+      yield* Effect.sleep(Duration.subtract(longest, shortest)).pipe(
+        Effect.raceFirst(anotherDashboardOpened),
+      );
     }).pipe(Effect.forever);
 
   const untilReconnected = Effect.gen(function* () {
