@@ -423,6 +423,16 @@
       "name": "Lid drawing",
       "previousName": "Lid",
       "projectsChanged": true
+    },
+    {
+      "name": "Lid drawing",
+      "folder": "Drawings",
+      "pinned": true
+    },
+    {
+      "name": "Lid drawing",
+      "folder": null,
+      "pinned": false
     }
   ]
 }

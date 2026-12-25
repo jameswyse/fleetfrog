@@ -77,6 +77,9 @@ const SessionUsage = Schema.Struct({
   tokens: Amount,
   cost: Schema.NullOr(Amount),
   unpriced: Amount,
+  subagents: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ sessions: Count, tokens: Amount, cost: Schema.NullOr(Amount) })),
+  ),
   wholeCost: Schema.optionalKey(SessionCost),
 });
 
@@ -96,6 +99,7 @@ export const UsageReport = Schema.Struct({
   topSessions: Schema.Struct({
     cost: Schema.Array(SessionUsage),
     tokens: Schema.Array(SessionUsage),
+    subagents: Schema.optionalKey(Schema.Array(SessionUsage)),
   }),
   uncounted: Count,
   claudeUsageMayBeIncompleteBefore: Schema.NullOr(CalendarDay),
