@@ -18,12 +18,17 @@ function interrupt(signal: NodeJS.Signals) {
   child?.kill(signal);
 }
 
-process.once("SIGINT", interrupt);
-process.once("SIGTERM", interrupt);
+process.on("SIGHUP", interrupt);
+process.on("SIGINT", interrupt);
+process.on("SIGTERM", interrupt);
 
 const mode = command === "ubq" ? "tests" : "app";
 const database = startPostgres(mode);
-const environment = { FLEETFROG_TEST_DATABASE_URL: database.url };
+
+const environment = {
+  FLEETFROG_TEST_DATABASE_URL: database.url,
+  FLEETFROG_TEST_POSTGRES_CONTAINER: database.id,
+};
 
 try {
   if (mode === "tests") {
