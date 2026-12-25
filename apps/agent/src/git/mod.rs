@@ -318,8 +318,12 @@ async fn read_stashes(directory: &str) -> Result<Vec<Stash>, CommandFailed> {
         .collect())
 }
 
-async fn read_commit(directory: &str) -> Result<Commit, CommandFailed> {
-    let output = run_git(directory, &["log", "-1", "--format=%H%x00%cI%x00%s"]).await?;
+async fn read_commit(directory: &str, sha: &str) -> Result<Commit, CommandFailed> {
+    let output = run_git(
+        directory,
+        &["log", "-1", "--format=%H%x00%cI%x00%s", sha, "--"],
+    )
+    .await?;
     let mut fields = output.trim_end().split('\0');
     let mut next = || fields.next().unwrap_or("").to_string();
     let (sha, committed_at, subject) = (next(), next(), next());
@@ -593,8 +597,16 @@ fn capped<T>(mut items: Vec<T>) -> Capped<T> {
     Capped { items, total }
 }
 
+#[derive(Clone)]
+struct DetachedHead {
+    unpushed_commits: Count,
+    commit: Commit,
+}
+
 pub struct RepositoryRefs {
     worktrees: OnceCell<Vec<WorktreeRecord>>,
+    stashes: OnceCell<Vec<Stash>>,
+    detached_heads: Mutex<HashMap<String, DetachedHead>>,
     tips: Vec<Commit>,
     branches: Vec<LocalBranch>,
     refs: ParsedRefs,
@@ -610,6 +622,32 @@ impl RepositoryRefs {
             .filter_map(|remote| remote.split_once(' '))
             .find(|(remote, _)| *remote == name)
             .map(|(_, sha)| sha.to_string())
+    }
+
+    async fn read_detached_head(
+        &self,
+        directory: &str,
+        sha: &str,
+    ) -> Result<DetachedHead, CommandFailed> {
+        if let Some(known) = self.detached_heads.lock().unwrap().get(sha) {
+            return Ok(known.clone());
+        }
+
+        let (unpushed_commits, commit) = tokio::try_join!(
+            count_commits_only_in(directory, sha, &[]),
+            read_commit(directory, sha),
+        )?;
+        let head = DetachedHead {
+            unpushed_commits,
+            commit,
+        };
+
+        self.detached_heads
+            .lock()
+            .unwrap()
+            .insert(sha.to_string(), head.clone());
+
+        Ok(head)
     }
 }
 
@@ -629,6 +667,8 @@ async fn read_repository_refs(
 
     Ok(RepositoryRefs {
         worktrees: OnceCell::new(),
+        stashes: OnceCell::new(),
+        detached_heads: Mutex::default(),
         tips,
         branches: read_branch_tips(location, branches, &refs).await?,
         refs,
@@ -687,27 +727,39 @@ async fn read_status_from_git(
         Vec::new()
     };
     let stashes = if status.stash_count > 0 {
-        read_stashes(&location.path).await?
+        shared
+            .stashes
+            .get_or_try_init(|| read_stashes(&location.path))
+            .await?
+            .clone()
     } else {
         Vec::new()
     };
-    let head = match (status.head, &status.commit) {
-        (Some(head), _) => head,
-        (None, Some(sha)) => Head::Detached {
-            unpushed_commits: count_commits_only_in(&location.path, sha, &[]).await?,
-        },
+    let (head, last_commit) = match (status.head, &status.commit) {
+        (Some(head), None) => (head, None),
+        (Some(head), Some(sha)) => {
+            let commit = match shared.tips.iter().find(|tip| tip.sha == *sha) {
+                Some(tip) => tip.clone(),
+                None => read_commit(&location.path, sha).await?,
+            };
+
+            (head, Some(commit))
+        }
+        (None, Some(sha)) => {
+            let detached = shared.read_detached_head(&location.path, sha).await?;
+
+            (
+                Head::Detached {
+                    unpushed_commits: detached.unpushed_commits,
+                },
+                Some(detached.commit),
+            )
+        }
         (None, None) => {
             return Err(CommandFailed {
                 message: "The repository is damaged. Its current branch can't be read.".into(),
             });
         }
-    };
-    let last_commit = match &status.commit {
-        None => None,
-        Some(sha) => match shared.tips.iter().find(|tip| tip.sha == *sha) {
-            Some(tip) if !matches!(head, Head::Detached { .. }) => Some(tip.clone()),
-            _ => Some(read_commit(&location.path).await?),
-        },
     };
     let RepositoryRefs {
         tips,
