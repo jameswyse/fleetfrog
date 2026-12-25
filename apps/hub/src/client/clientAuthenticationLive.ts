@@ -160,6 +160,9 @@ export const authenticateClient = Effect.fn(
     yield* sql`update project_grants set last_used_at=now() where (owner,id) in (
       select owner,id from project_grants where owner=${owner} and id=${id} and ${useDue}
       for no key update skip locked)`;
+
+    const notices = yield* ChangeNotices;
+    yield* sql.afterCommit(notices.publish(owner, ["clients"]));
   }
 
   const check = (operation: "projects" | "history") =>
@@ -205,7 +208,10 @@ const clientAuthentication = (
 ) =>
   Layer.effect(ClientAuthentication)(
     Effect.gen(function* () {
-      const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
+      const context = yield* Effect.context<
+        SqlClient.SqlClient | DashboardSessions | HubConfig | ChangeNotices
+      >();
+
       const notices = yield* ChangeNotices;
 
       return (effect, { headers, rpc, remoteParentSpan }) => {
