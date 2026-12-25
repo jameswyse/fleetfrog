@@ -7,6 +7,24 @@ import { migrations } from "./migrations.ts";
 
 import type { SqlClient } from "effect/sql";
 
+import type { FleetView, ProjectsView } from "@fleetfrog/protocol/domain/preferences";
+
+export const upgradedFleetView: FleetView = {
+  sort: null,
+  compact: false,
+  grouped: true,
+  hideEmptyGroups: false,
+  hiddenColumns: ["network", "temperature", "status"],
+};
+
+export const upgradedProjectsView: ProjectsView = {
+  sort: { by: "name", descending: false },
+  compact: true,
+  grouped: true,
+  hideEmptyGroups: false,
+  hiddenColumns: [],
+};
+
 export function upgradedTestDatabase<E>(
   firstNewMigration: string,
   seedOldSchema: Effect.Effect<void, E, SqlClient.SqlClient>,

@@ -9,7 +9,11 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferencesStore } from "../../settings/preferencesStore.ts";
-import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
+import {
+  upgradedFleetView,
+  upgradedProjectsView,
+  upgradedTestDatabase,
+} from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 
@@ -37,7 +41,14 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const preferences = yield* PreferencesStore;
-      const expected = { ...defaultPreferences, colorScheme: "dark", blurPersonal: true } as const;
+
+      const expected = {
+        ...defaultPreferences,
+        colorScheme: "dark",
+        blurPersonal: true,
+        fleet: upgradedFleetView,
+        projects: upgradedProjectsView,
+      } as const;
 
       assert.deepEqual(yield* preferences.get(owner), expected);
       assert.deepEqual(yield* preferences.get(null), expected);

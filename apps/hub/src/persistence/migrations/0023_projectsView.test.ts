@@ -14,7 +14,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferencesStore } from "../../settings/preferencesStore.ts";
-import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
+import { upgradedProjectsView, upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 const newcomer = UserId.make(randomUUID());
@@ -43,14 +43,6 @@ const shared = {
   },
 };
 
-const projects = {
-  sort: { by: "name", descending: false },
-  compact: true,
-  grouped: true,
-  hideEmptyGroups: false,
-  hiddenColumns: [],
-};
-
 const withNewColumnsHidden = <View extends { readonly hiddenColumns: readonly string[] }>(
   view: View,
 ) => ({ ...view, hiddenColumns: [...view.hiddenColumns, "network", "temperature", "status"] });
@@ -76,7 +68,7 @@ test(
       assert.deepEqual<unknown>(yield* get(owner), {
         ...personal,
         fleet: withNewColumnsHidden(personal.fleet),
-        projects,
+        projects: upgradedProjectsView,
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         usage: defaultUsageView,
@@ -85,7 +77,7 @@ test(
       assert.deepEqual<unknown>(yield* get(null), {
         ...shared,
         fleet: withNewColumnsHidden(shared.fleet),
-        projects,
+        projects: upgradedProjectsView,
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         usage: defaultUsageView,

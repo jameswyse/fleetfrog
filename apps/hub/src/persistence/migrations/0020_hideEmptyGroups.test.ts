@@ -6,7 +6,6 @@ import { assert, test } from "ubqtest";
 
 import {
   defaultPreferences,
-  defaultProjectsView,
   defaultLibraryView,
   defaultSessionsView,
   defaultUsageView,
@@ -15,7 +14,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferencesStore } from "../../settings/preferencesStore.ts";
-import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
+import { upgradedProjectsView, upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 const newcomer = UserId.make(randomUUID());
@@ -62,7 +61,7 @@ test(
       assert.deepEqual<unknown>(yield* get(owner), {
         ...personal,
         fleet: { ...withNewColumnsHidden(personal.fleet), hideEmptyGroups: false },
-        projects: defaultProjectsView,
+        projects: upgradedProjectsView,
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         usage: defaultUsageView,
@@ -71,7 +70,7 @@ test(
       assert.deepEqual<unknown>(yield* get(null), {
         ...shared,
         fleet: { ...withNewColumnsHidden(shared.fleet), hideEmptyGroups: false },
-        projects: defaultProjectsView,
+        projects: upgradedProjectsView,
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         usage: defaultUsageView,

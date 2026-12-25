@@ -340,7 +340,7 @@ test(
           }
         }),
       {
-        hiddenColumns: defaultFleetView.hiddenColumns,
+        hiddenColumns: ["network", "temperature"],
         shown: {
           ...grouped,
           machines: grouped.machines.map((each) =>
@@ -439,11 +439,12 @@ test(
 
         yield* SubscriptionRef.set(state, live({ ...grouped, groups: [cloud, homelab] }));
         yield* TestHost.settle;
+        yield* play.click(button("View options"));
+        yield* play.click(HtmlLocator.role("switch", { name: "Hide empty groups" }));
         yield* play.click(button(/^Cloud/));
         yield* play.expect(cloudHeading).toExist();
         yield* play.expect(link("nas")).toBeAbsent();
 
-        yield* play.click(button("View options"));
         yield* play.click(HtmlLocator.role("switch", { name: "Hide empty groups" }));
 
         yield* play.expect(link("nas")).toExist();

@@ -80,6 +80,11 @@ const openPage = Effect.fnUntraced(function* (
   const hub = yield* testLibraryHub(options.items, options.pageSize);
   const preferences = yield* testPreferences;
 
+  yield* SubscriptionRef.update(preferences.state, (saved) => ({
+    ...saved,
+    library: { ...saved.library, layout: "list" as const, compact: false },
+  }));
+
   if (options.held !== undefined) {
     yield* hub.hold(options.held);
   }

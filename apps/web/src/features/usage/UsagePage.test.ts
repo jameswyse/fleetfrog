@@ -329,28 +329,27 @@ for (const { reason, error, tables, notices } of [
 }
 
 test(
-  "a few token columns start shown, and changing them saves the whole choice, even an empty one",
+  "every token column starts shown, and changing them saves the whole choice, even an empty one",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, saves } = yield* openPage(({ by }) => Effect.succeed(report(by)));
 
       const checkbox = (name: string) => HtmlLocator.role("checkbox", { name });
-      const starting = ["Input", "Cache read", "Output"];
+      const others = ["Input", "Cache read", "Cache write", "Output", "Cache savings"];
 
-      for (const name of starting) {
+      for (const name of [...others, "Reasoning"]) {
         yield* play.expect(column(name)).toExist();
       }
 
-      yield* play.expect(column("Reasoning")).toBeAbsent();
+      yield* play.expect(Locator.text("Not reported")).toExist();
       yield* play.click(button("View options"));
       yield* play.click(checkbox("Reasoning"));
-      yield* play.expect(column("Reasoning")).toExist();
-      yield* play.expect(Locator.text("Not reported")).toExist();
+      yield* play.expect(column("Reasoning")).toBeAbsent();
       assert.deepEqual(yield* Queue.take(saves), {
-        usage: { columns: ["input", "cacheRead", "output", "reasoning"] },
+        usage: { columns: ["input", "cacheRead", "cacheWrite", "output", "cacheSaving"] },
       });
 
-      for (const name of [...starting, "Reasoning"]) {
+      for (const name of others) {
         yield* play.click(checkbox(name));
         yield* play.expect(column(name)).toBeAbsent();
       }

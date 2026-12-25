@@ -36,20 +36,22 @@ export function RepositoryTallies<M>(
     .key("repositories")
     .class(className)
     .children(
-      h.span.class("flex items-center gap-2.5 font-medium whitespace-nowrap").children(
-        total === 0
-          ? h.span.class("font-normal text-ink-muted").children("No repos")
-          : plural(total, "repo"),
-        problems > 0 &&
-          h.span
-            .attr("title", `${plural(problems, "repository", "repositories")} with problems`)
-            .class("inline-flex items-center gap-1 text-danger")
-            .children(
-              Icon(h, TriangleAlert, "size-3.5"),
-              String(problems),
-              h.span.class("sr-only").children(" with problems "),
-            ),
-      ),
+      h.span
+        .class("flex items-center gap-1.5 font-medium whitespace-nowrap @min-[68rem]:gap-2.5")
+        .children(
+          total === 0
+            ? h.span.class("font-normal text-ink-muted").children("No repos")
+            : plural(total, "repo"),
+          problems > 0 &&
+            h.span
+              .attr("title", `${plural(problems, "repository", "repositories")} with problems`)
+              .class("inline-flex items-center gap-1 text-danger")
+              .children(
+                Icon(h, TriangleAlert, "size-3.5"),
+                String(problems),
+                h.span.class("sr-only").children(" with problems "),
+              ),
+        ),
       total > 0 &&
         h.span
           .class("flex items-center gap-x-3 truncate text-[0.8125rem] leading-snug font-medium")

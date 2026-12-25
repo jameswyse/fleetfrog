@@ -16,11 +16,7 @@ import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
-import {
-  defaultUsageColumns,
-  defaultUsageView,
-  usageColumns,
-} from "@fleetfrog/protocol/domain/preferences";
+import { defaultUsageView, usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import { totalTokens, UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
@@ -283,7 +279,7 @@ export const UsageView = Html.component({
     const snapshot = AsyncResult.isSuccess(projects) ? projects.value : null;
     const names = { snapshot, fleet: currentFleet(h.queries.fleet) };
 
-    const { columns = defaultUsageColumns } = AsyncResult.isSuccess(preferences)
+    const { columns = usageColumns } = AsyncResult.isSuccess(preferences)
       ? preferences.value.usage
       : defaultUsageView;
 
