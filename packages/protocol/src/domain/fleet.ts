@@ -17,6 +17,7 @@ import { MachineLinks } from "./machineLink.ts";
 import { PollingSettings } from "./polling.ts";
 import { ReportedText } from "./reported.ts";
 import { RepositoryIdentity, RepositoryKey } from "./repositoryIdentity.ts";
+import { RepositoryTotals } from "./repositoryTotals.ts";
 import { TailscaleDevice } from "./tailscale.ts";
 import { TrashedCheckout } from "./trash.ts";
 
@@ -49,6 +50,7 @@ export const SessionCollection = Schema.Struct({
 export type SessionCollection = typeof SessionCollection.Type;
 
 export const Machine = Schema.Struct({
+  repositoryTotals: Schema.optionalKey(RepositoryTotals),
   id: MachineId,
   info: MachineInfo,
   customName: Schema.NullOr(Schema.String),

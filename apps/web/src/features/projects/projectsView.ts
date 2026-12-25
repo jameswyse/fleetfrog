@@ -1,17 +1,20 @@
 import { DateTime, Schema } from "effect";
 
 import {
+  repositoryTotals,
+  type RepositoryTotals,
+} from "@fleetfrog/protocol/domain/repositoryTotals";
+
+import {
   overviewSections,
   searchedItems,
   type GroupSelection,
 } from "../overview/overviewSections.ts";
-import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts";
-import { repositoryTotals, type RepositoryTotals } from "../repositories/repositoryTotals.ts";
 import { costRank } from "../usage/recentCosts.ts";
 import { projectTitle, repositoryTitle } from "./projectLabels.ts";
 import { serviceKind } from "./referenceDraft.ts";
 
-import type { Commit } from "@fleetfrog/protocol/domain/checkout";
+import type { Checkout, Commit } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { ProjectColumn, ProjectsView } from "@fleetfrog/protocol/domain/preferences";
 import type { OpenProblems, Project } from "@fleetfrog/protocol/projects";
@@ -49,18 +52,9 @@ export interface OverviewProject {
   readonly lastCommit: Commit | null;
 }
 
-function summariseRepository({ checkouts }: Repository): ReadonlyArray<CellSummary> {
-  return [...Map.groupBy(checkouts, ({ machineId }) => machineId).values()].flatMap(
-    (entries) => summariseCell(entries) ?? [],
-  );
-}
-
-function newestCommit(cells: ReadonlyArray<CellSummary>) {
-  return cells
-    .flatMap(({ entries }) => entries)
-    .flatMap(({ checkout: { status } }) =>
-      status._tag === "Read" ? (status.git.lastCommit ?? []) : [],
-    )
+function newestCommit(copies: ReadonlyArray<Checkout>) {
+  return copies
+    .flatMap(({ status }) => (status._tag === "Read" ? (status.git.lastCommit ?? []) : []))
     .reduce<Commit | null>(
       (newest, commit) =>
         newest === null || DateTime.isGreaterThan(commit.committedAt, newest.committedAt)
@@ -89,7 +83,7 @@ export function describeProjects(
     const linked = links.map(({ key }) => {
       const repository = repositories.get(key);
 
-      return repository === undefined ? [] : summariseRepository(repository);
+      return repository?.checkouts.map(({ checkout }) => checkout) ?? [];
     });
 
     const machineIds = new Set([
