@@ -18,9 +18,9 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { HistoryReader } from "../visibleHistory.ts";
 
 const goalLength = 4000;
-const laterPromptLength = 600;
+const laterPromptLength = 1000;
+const laterPromptsLength = 12_000;
 const replyLength = 3000;
-const laterPrompts = 8;
 const lastCalls = 8;
 const mostEdited = 40;
 const mostOrdinals = 10;
@@ -69,6 +69,21 @@ function quote({ ordinal, at }: Message, text: string, length: number) {
   };
 }
 
+function newestWithin<Entry extends { readonly text: string }>(
+  entries: readonly Entry[],
+  most: number,
+) {
+  let length = 0;
+
+  const first = entries.findLastIndex(({ text }) => {
+    length += text.length;
+
+    return length > most;
+  });
+
+  return entries.slice(first + 1);
+}
+
 const readPrompts = Effect.fnUntraced(function* (owner: UserId, session: typeof SessionId.Type) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -90,9 +105,10 @@ const readPrompts = Effect.fnUntraced(function* (owner: UserId, session: typeof 
     prompts: goal
       ? [
           quote(goal.message, goal.text, goalLength),
-          ...later
-            .slice(-laterPrompts)
-            .map(({ message, text }) => quote(message, text, laterPromptLength)),
+          ...newestWithin(
+            later.map(({ message, text }) => quote(message, text, laterPromptLength)),
+            laterPromptsLength,
+          ),
         ]
       : [],
   };
