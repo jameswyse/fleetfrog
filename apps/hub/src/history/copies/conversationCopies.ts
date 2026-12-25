@@ -42,11 +42,13 @@ export function hasLaterCopy(
     sql`(coalesce(${sql(copy)}.active_at,'-infinity'),${sql(copy)}.session)`;
 
   return sql`(${sql(session)}.copy_of is not null and exists(
-    select 1 from (select ${latestCopy(sql, reader, session)} as session) latest
-    join retained_history_sessions later
-      on (later.session=latest.session or later.copy_of=latest.session
-        and ${position("later")}>${position(session)})
-    where ${readableBy(sql, reader, "later")} and ${fits("later")}
+    select 1 from (
+      select copy.* from (select ${latestCopy(sql, reader, session)} as session) latest
+      join retained_history_sessions copy
+        on (copy.session=latest.session or copy.copy_of=latest.session
+          and ${position("copy")}>${position(session)})
+      offset 0
+    ) later where ${readableBy(sql, reader, "later")} and ${fits("later")}
   ))`;
 }
 

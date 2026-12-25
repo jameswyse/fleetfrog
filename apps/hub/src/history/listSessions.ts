@@ -1,7 +1,12 @@
-import { Effect, Schema, Struct } from "effect";
+import { Effect, Order, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { historyPageSize, SessionCounts, SessionList } from "@fleetfrog/protocol/domain/history";
+import {
+  historyPageSize,
+  SessionCounts,
+  SessionId,
+  SessionList,
+} from "@fleetfrog/protocol/domain/history";
 
 import {
   conversationSessions,
@@ -48,6 +53,16 @@ type Counts = HistoryRead["SessionCounts"] & Narrowing;
 const recentlyActive = 5;
 
 const decodeList = Schema.decodeUnknownEffect(SessionList.fields.sessions);
+
+const decodeSessions = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId })),
+);
+
+const byLastEdit = Order.make<{ readonly session: string; readonly at: string | null }>(
+  (left, right) =>
+    Order.String(right.at ?? "", left.at ?? "") || Order.String(left.session, right.session),
+);
+
 const decodeCounts = Schema.decodeUnknownEffect(SessionCounts);
 
 function during(
@@ -194,12 +209,32 @@ const selectSessions = Effect.fnUntraced(function* (
   );
 });
 
-function withEditTimes(sql: SqlClient.SqlClient, edits: Narrowing["edits"]) {
-  const found = [...(edits ?? [])];
+const lastEdited = Effect.fnUntraced(function* (
+  visible: Statement.Fragment,
+  edits: FoundEdits | null,
+  before: string | undefined,
+  most: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [last, session] = before?.split("/") ?? [];
 
+  const shown = yield* sql`select s.session from retained_history_sessions s
+    where ${visible}`.pipe(Effect.flatMap(decodeSessions));
+
+  return shown
+    .flatMap((listed) => edits?.get(listed.session) ?? [])
+    .filter((edit) => session === undefined || byLastEdit(edit, { at: last || null, session }) > 0)
+    .toSorted(byLastEdit)
+    .slice(0, most);
+});
+
+function withEditTimes(
+  sql: SqlClient.SqlClient,
+  edits: ReadonlyArray<{ readonly session: string; readonly at: string | null }>,
+) {
   return sql`(select r.*,e.edited_at from retained_history_sessions r
-    join unnest(${found.map(([session]) => session)}::uuid[],
-      ${found.map(([, { at }]) => at)}::timestamptz[]) e(session,edited_at) using(session))`;
+    join unnest(${edits.map(({ session }) => session)}::uuid[],
+      ${edits.map(({ at }) => at)}::timestamptz[]) e(session,edited_at) using(session))`;
 }
 
 function positionIn(order: ListOrder, { startedAt, activeAt, edit }: ListedSession) {
@@ -214,12 +249,27 @@ const listSessions = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { text, saidBy: speaker, before, order, edits } = input;
+
+  if (order === "edited") {
+    const page = yield* lastEdited(visible, edits, before, most);
+
+    const found = yield* selectSessions(reader, {
+      columns: sql`s.*`,
+      sessions: withEditTimes(sql, page),
+      from: sql``,
+      order: newestFirst(sql, order),
+      most,
+      counted,
+    });
+
+    return { found, stoppedAfter: null };
+  }
+
   const remaining = before ? listedAfter(sql, { before, order }, sql`false`) : sql`true`;
 
   const list = (columns: Statement.Fragment, matching: Statement.Fragment, match = sql``) =>
     selectSessions(reader, {
       columns,
-      ...(order === "edited" && { sessions: withEditTimes(sql, edits) }),
       from: sql`${matching} where ${visible} and ${remaining}`,
       order: newestFirst(sql, order),
       most,
@@ -227,7 +277,7 @@ const listSessions = Effect.fnUntraced(function* (
       match,
     });
 
-  if (!text || order === "edited") {
+  if (!text) {
     return { found: yield* list(sql`s.*`, sql``), stoppedAfter: null };
   }
 
