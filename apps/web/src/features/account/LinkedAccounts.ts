@@ -12,7 +12,12 @@ const Message = UiSchema.TaggedEnum({ Opened: {}, Closed: {} });
 
 export const LinkedAccounts = Html.component({
   name: "LinkedAccounts",
-  props: Schema.Struct({ user: User, provider: Schema.String, passwords: Schema.Boolean }),
+  props: Schema.Struct({
+    user: User,
+    provider: Schema.String,
+    outdated: Schema.Boolean,
+    passwords: Schema.Boolean,
+  }),
   model: Schema.Struct({ open: Schema.Boolean }),
   message: Message,
 }).make({
@@ -22,17 +27,22 @@ export const LinkedAccounts = Html.component({
     Closed: () => ({ open: false }),
   },
   view: (h, { open }) => {
-    const { user, provider, passwords } = h.props;
+    const { user, provider, outdated, passwords } = h.props;
+    const linked = user.linkedToProvider && !outdated;
 
     return SettingsSection(h, {
       title: "Linked accounts",
       children: [
         SettingsRow(h, {
           title: provider,
-          description: user.linkedToProvider ? "Linked" : "Not linked",
-          ...(!user.linkedToProvider && {
+          description: linked
+            ? "Linked"
+            : outdated
+              ? "Linked before its settings changed"
+              : "Not linked",
+          ...(!linked && {
             control: Button(h, { onPress: Message.Opened() }).children(
-              "Link…",
+              outdated ? "Link again…" : "Link…",
               h.span.class("sr-only").children(` ${provider}`),
             ),
           }),
@@ -52,16 +62,24 @@ export const LinkedAccounts = Html.component({
                     `Next, sign in to ${provider}. Your name, email address and picture will then come from there, and it may set your role.`,
                   ),
                   passwords &&
-                    user.hasPassword &&
-                    TextField(h, {
-                      label: "Your FleetFrog password",
-                      name: "password",
-                      element: h.input.attrs({
-                        type: "password",
-                        autocomplete: "current-password",
-                        required: "",
+                    user.hasPassword && [
+                      h.input.attrs({
+                        hidden: "",
+                        readonly: "",
+                        name: "username",
+                        autocomplete: "username",
+                        value: user.email,
                       }),
-                    }),
+                      TextField(h, {
+                        label: "Your FleetFrog password",
+                        name: "password",
+                        element: h.input.attrs({
+                          type: "password",
+                          autocomplete: "current-password",
+                          required: "",
+                        }),
+                      }),
+                    ],
                   h.div
                     .class("flex flex-wrap justify-end gap-3")
                     .children(

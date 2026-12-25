@@ -121,6 +121,7 @@ for (const { hasPassword, passwords, asks } of [
     const scene = HtmlScene.start(LinkedAccounts, {
       user: { ...admin, hasPassword, linkedToProvider: false },
       provider: "Greenhouse",
+      outdated: false,
       passwords,
     }).click(HtmlLocator.role("button", { name: "Link… Greenhouse" }));
 
@@ -129,12 +130,15 @@ for (const { hasPassword, passwords, asks } of [
   });
 }
 
-test("a linked provider has nothing left to link", () => {
-  const scene = HtmlScene.start(LinkedAccounts, {
+test("a linked provider can be linked again only once its settings have changed", () => {
+  const linkAgain = HtmlLocator.role("button", { name: /^Link/ });
+
+  const linked = {
     user: { ...admin, linkedToProvider: true },
     provider: "Greenhouse",
     passwords: true,
-  });
+  };
 
-  assert(!scene.query(HtmlLocator.role("button", { name: "Link… Greenhouse" })));
+  assert(!HtmlScene.start(LinkedAccounts, { ...linked, outdated: false }).query(linkAgain));
+  assert(HtmlScene.start(LinkedAccounts, { ...linked, outdated: true }).query(linkAgain));
 });

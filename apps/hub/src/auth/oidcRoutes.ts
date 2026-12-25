@@ -23,11 +23,15 @@ const LinkRequest = Schema.Struct({ password: Schema.optionalKey(PasswordAttempt
 
 const returnsTo = { SignIn: "/login", Activate: "/settings/authentication", Link: "/account" };
 
-function failed({ intent, kind }: Pick<OidcFailure, "intent" | "kind">) {
+function failed({
+  intent,
+  kind,
+  detail,
+}: Pick<OidcFailure, "intent" | "kind"> & Partial<Pick<OidcFailure, "detail">>) {
   const page = returnsTo[intent];
 
   return Effect.logWarning("Sign-in through the provider didn't work").pipe(
-    Effect.annotateLogs({ intent, kind }),
+    Effect.annotateLogs({ intent, kind, ...(detail !== undefined && { detail }) }),
     Effect.as(
       HttpServerResponse.redirect(`${page}?${new URLSearchParams({ failure: kind }).toString()}`),
     ),

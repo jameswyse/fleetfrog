@@ -218,6 +218,37 @@ test(
 );
 
 test(
+  "won't replace an account's link with another account at the same provider",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const users = yield* UserStore;
+      const { id: userId } = yield* create("ada@example.com", "user");
+
+      const identity = {
+        issuer: "https://auth.example.com",
+        subject: "ada-at-provider",
+        email: Email.make("ada@example.com"),
+        name: null,
+        picture: null,
+        groupRole: null,
+      };
+
+      yield* users.linkProvider({ userId, identity });
+
+      const other = { ...identity, subject: "someone-else" };
+      const refused = yield* Effect.flip(users.linkProvider({ userId, identity: other }));
+      assert.equal(refused._tag, "LinkedToAnotherProviderAccount");
+
+      const moved = { ...other, issuer: "https://new-auth.example.com" };
+      assert.deepEqual((yield* users.linkProvider({ userId, identity: moved })).user.oidc, {
+        issuer: moved.issuer,
+        subject: moved.subject,
+      });
+    }).pipe(Effect.provide(TestStore)),
+  ),
+);
+
+test(
   "keeps the last admin an admin when the provider's group would demote them",
   testEffect(() =>
     Effect.gen(function* () {

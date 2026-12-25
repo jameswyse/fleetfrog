@@ -52,6 +52,7 @@ export const AccountPage = Html.component({
               key: signedIn.user.id,
               props: {
                 user: signedIn.user,
+                outdated: signedIn.providerLinkOutdated === true,
                 passwords: signedIn.methods.passwords,
                 provider: signedIn.methods.provider.name,
               },

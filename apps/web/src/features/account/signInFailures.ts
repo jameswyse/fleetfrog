@@ -31,7 +31,7 @@ const copy = {
   LinkedToAnotherProviderAccount:
     "You're already linked to a different account at the provider. Sign in there with that one.",
   WrongPassword: "That isn't your FleetFrog password. Try again.",
-  TooManyAttempts: "Too many attempts. Try again in a few minutes.",
+  TooManyAttempts: "Too many wrong passwords. Wait a few minutes, then try again.",
   OwnerUnconfirmed:
     "FleetFrog couldn't check that it's you. Open the dashboard at its Tailscale address, or ask an admin to set you a password.",
 } satisfies Record<SignInFailure, string>;

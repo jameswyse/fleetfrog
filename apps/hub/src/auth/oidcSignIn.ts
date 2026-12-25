@@ -342,7 +342,7 @@ export class OidcSignIn extends Context.Service<
                             Effect.fail(
                               failure(
                                 "EmailInUse",
-                                `Another FleetFrog user already has ${address.value} as their email.`,
+                                "Another FleetFrog user already has the provider account's email address.",
                               ),
                             ),
                           ProviderAccountTaken: () =>
@@ -375,7 +375,7 @@ export class OidcSignIn extends Context.Service<
                             Effect.fail(
                               failure(
                                 "EmailTaken",
-                                `Another FleetFrog user already has ${address.value} as their email. If it's yours, ask your provider's admin to mark it verified.`,
+                                "Another FleetFrog user already has that email address. The provider didn't say it's verified, or that user is linked to another of its accounts.",
                               ),
                             ),
                           ),
