@@ -56,7 +56,7 @@ Reports and failure traces are in `.e2e/runs/<sandbox-name>/`. Agent recordings 
 
 While the fleet runs, inspect the repositories and agent data in the directory printed after `Temporary E2E sandbox`. Use `pnpm test:e2e:serve` to keep it running until you press Ctrl+C. When the run ends, the runner removes the sandbox and Docker discards the private PostgreSQL 18 database.
 
-If the fleet fails to start or a test fails, check the terminal output and `.e2e/last-failure.log`. It collects the available hub and agent logs in separate sections. Each fleet with an account has its own `owner-*` prefix. The next failure in this worktree replaces the file. Passing and interrupted runs leave it alone.
+If the fleet fails to start or a test fails, open the log path printed in the terminal. Each run saves the available hub and agent logs in separate sections of `.e2e/runs/<sandbox-name>/fleet.log`. Each fleet with an account has its own `owner-*` prefix. You can also open the latest failure at `.e2e/last-failure.log`. Passing and interrupted runs leave it alone.
 
 Each agent has its own home directory, configuration, discovery roots, session folders, archives and trash inside the sandbox. Cleanup tests permanently delete only sandbox files. Git remotes and the OIDC provider run locally. The test hub only fetches URLs on `127.0.0.1`, and the agents use an empty GitHub CLI configuration. The agents deny self-updates.
 

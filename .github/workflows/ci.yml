@@ -18,6 +18,7 @@ jobs:
     runs-on: &linux >-
       ${{
         github.repository == 'jameswyse/fleetfrog' &&
+        github.run_attempt == '1' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
         contains(fromJSON('["jameswyse", "sunny-dot-bot[bot]"]'), github.event.pull_request.user.login) &&
         contains(fromJSON('["jameswyse", "sunny-dot-bot[bot]"]'), github.actor) &&
@@ -78,7 +79,7 @@ jobs:
     name: Verify
     needs: [build, checks]
     if: always()
-    runs-on: *linux
+    runs-on: ubuntu-slim
     timeout-minutes: 2
     steps:
       - run: test "${{ needs.build.result }}" = success && test "${{ needs.checks.result }}" = success

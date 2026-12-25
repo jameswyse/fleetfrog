@@ -110,6 +110,10 @@ export function fleetDirectory() {
   return currentFleet().directory;
 }
 
+export function fleetReportDirectory(directory: string) {
+  return path.join(".e2e", "runs", path.basename(directory));
+}
+
 export function registerFleetRunner() {
   const { directory, owner } = currentFleet();
   writeFileSync(path.join(directory, `.runner-${process.pid}`), "");

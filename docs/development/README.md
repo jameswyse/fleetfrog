@@ -79,7 +79,7 @@ This runs formatting, lint, type checks, builds and unit tests. The hub's tests 
 
 CI also checks the project invariants and runs [end-to-end tests](end-to-end-tests.md). Run `pnpm test:invariants` to check the invariants locally.
 
-You don't need a Boat account to contribute. For pull requests from approved accounts within this repository, Boat runs the Linux builds and tests. GitHub hosts all other jobs, including pushes to `main` and pull requests from forks.
+You don't need a Boat account to contribute. For pull requests from approved accounts within this repository, Boat runs the first attempt at the Linux builds and tests. If Boat can't start a runner, cancel the run and select **Re-run all jobs** to use GitHub-hosted runners. GitHub also hosts pushes to `main` and pull requests from forks.
 
 Before requesting a Mac, CI checks for a previous macOS test result with the same inputs. When Turbo finds one, GitHub marks **Agents on macOS** as skipped. If the lookup fails, CI runs the tests on a Mac.
 

@@ -3,6 +3,8 @@ import { once } from "node:events";
 import {
   appendFileSync,
   closeSync,
+  constants,
+  copyFileSync,
   mkdirSync,
   mkdtempDisposableSync,
   mkdtempSync,
@@ -24,7 +26,7 @@ import { MachineId } from "../../packages/protocol/src/domain/machine.ts";
 import { encodePairingString } from "../../packages/protocol/src/pairing/pairingString.ts";
 import { startPostgres } from "../database/startPostgres.ts";
 import { withDashboard } from "./dashboard.ts";
-import { createFleetDirectory, fleetDirectory } from "./fleetDirectory.ts";
+import { createFleetDirectory, fleetDirectory, fleetReportDirectory } from "./fleetDirectory.ts";
 import { freePort } from "./freePort.ts";
 import { startGitRemote } from "./gitRemote.ts";
 import { createRepositories, fixturePaths, git } from "./repositories.ts";
@@ -126,7 +128,7 @@ function saveFailureLogs(directory: string) {
 
   using staging = mkdtempDisposableSync(path.join(output, "failure-"));
   const file = path.join(staging.path, "fleet.log");
-  const destination = path.join(output, "last-failure.log");
+  const latest = path.join(output, "last-failure.log");
 
   appendFileSync(file, `Fleet: ${directory}\n`, { mode: 0o600 });
 
@@ -137,7 +139,18 @@ function saveFailureLogs(directory: string) {
     }
   }
 
-  renameSync(file, destination);
+  const report = path.join(repository, fleetReportDirectory(directory));
+  let destination = path.join(report, "fleet.log");
+
+  try {
+    mkdirSync(report, { recursive: true });
+    copyFileSync(file, destination, constants.COPYFILE_EXCL);
+  } catch (error) {
+    process.stderr.write(`Could not save ${destination}: ${String(error)}\n`);
+    destination = latest;
+  }
+
+  renameSync(file, latest);
   process.stderr.write(`E2E failure logs saved in ${destination}\n`);
 }
 
