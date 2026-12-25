@@ -1,9 +1,11 @@
 import { detectLanguage } from "@speed-highlight/core/detect";
 import * as grammars from "@speed-highlight/core/languages";
 import { tokenizeWith, type ShjLanguageData, type ShjToken } from "@speed-highlight/core/tokenize";
-import { Predicate, Record, Struct } from "effect";
+import { Array as Arr, Predicate, Record, Struct } from "effect";
 
 import { startsLog } from "@fleetfrog/protocol/transcript/pastedCode";
+
+import type { EditedLine } from "./editedLine.ts";
 
 type CodeColour = "comment" | "string" | "keyword" | "number" | "inserted" | "deleted";
 
@@ -40,22 +42,29 @@ const grammarNames = new Map(Object.entries(languages));
 const otherNames = new Map(
   Object.entries({
     "c++": "c",
+    cc: "c",
+    cjs: "js",
     cpp: "c",
+    cts: "ts",
     cs: "java",
     csharp: "java",
     console: "bash",
     dockerfile: "docker",
     golang: "go",
     h: "c",
+    hpp: "c",
     javascript: "js",
     json5: "json",
     jsonc: "json",
     jsonl: "json",
     jsx: "js",
     kotlin: "java",
+    kt: "java",
     makefile: "make",
+    mk: "make",
     markdown: "md",
     mjs: "js",
+    mts: "ts",
     patch: "diff",
     perl: "pl",
     python: "py",
@@ -112,4 +121,76 @@ export function codeColours(code: string, language: string | null): ReadonlyArra
   );
 
   return found;
+}
+
+const languageOf = (path: string) => /[^./\\]*$/.exec(path)?.[0] ?? "";
+
+interface PlacedLine extends EditedLine {
+  readonly from: number;
+}
+
+function sideColours(
+  lines: ReadonlyArray<PlacedLine>,
+  side: "removed" | "added",
+  language: string,
+): ReadonlyArray<ColouredRange> {
+  const read = lines.filter(({ kind }) => kind === "same" || kind === side);
+  const coloured = codeColours(read.map(({ text }) => text).join("\n"), language);
+  let start = 0;
+  let first = 0;
+
+  return read.flatMap(({ kind, text, from }) => {
+    const [begin, end] = [start, start + text.length];
+    start = end + 1;
+
+    while ((coloured[first]?.to ?? Number.POSITIVE_INFINITY) <= begin) {
+      first++;
+    }
+
+    const own: Array<ColouredRange> = [];
+
+    for (let index = first; (coloured[index]?.from ?? Number.POSITIVE_INFINITY) < end; index++) {
+      const found = coloured[index];
+
+      if (found !== undefined && (kind === side || side === "added")) {
+        own.push({
+          from: from + Math.max(found.from, begin) - begin,
+          to: from + Math.min(found.to, end) - begin,
+          colour: found.colour,
+        });
+      }
+    }
+
+    return own;
+  });
+}
+
+export function editColours(
+  lines: ReadonlyArray<EditedLine>,
+  path: string,
+): ReadonlyArray<ColouredRange> {
+  const language = languageOf(path);
+  let from = 0;
+
+  const placed = lines.map((line): PlacedLine => {
+    const start = from;
+    from += line.text.length;
+
+    return { ...line, from: start };
+  });
+
+  if (!Arr.isArrayNonEmpty(placed)) {
+    return [];
+  }
+
+  return Arr.groupWith(
+    placed,
+    (left, right) => (left.kind === "skipped") === (right.kind === "skipped"),
+  )
+    .filter(([first]) => first.kind !== "skipped")
+    .flatMap((together) => [
+      ...sideColours(together, "removed", language),
+      ...sideColours(together, "added", language),
+    ])
+    .toSorted((left, right) => left.from - right.from);
 }

@@ -1,16 +1,19 @@
 import { Effect, Schema, Stream } from "effect";
 import { Component, Mount } from "effect/ui";
 
+import { EditedLine } from "./editedLine.ts";
+
+import type * as CodeTokens from "./codeTokens.ts";
 import type { ColouredRange } from "./codeTokens.ts";
 
 const mostColoured = 12_000;
 const longestLine = 1000;
 const nearby = "600px";
 
-const isColoured = (code: string) =>
+const isColoured = (lines: ReadonlyArray<string>) =>
   "highlights" in CSS &&
-  code.length <= mostColoured &&
-  code.split("\n").every((line) => line.length <= longestLine);
+  lines.reduce((total, line) => total + line.length + 1, 0) <= mostColoured &&
+  lines.every((line) => line.length <= longestLine);
 
 const nearView = (block: Element) =>
   Effect.callback<void>((resume) => {
@@ -77,26 +80,47 @@ function addColours(block: Element, coloured: ReadonlyArray<ColouredRange>) {
   return added;
 }
 
+const colourNearView = (
+  block: Element,
+  read: (tokens: typeof CodeTokens) => ReadonlyArray<ColouredRange>,
+) =>
+  Stream.fromEffect(
+    Effect.gen(function* () {
+      yield* nearView(block);
+      const tokens = yield* Effect.promise(() => import("./codeTokens.ts"));
+
+      yield* Effect.acquireRelease(
+        Effect.sync(() => addColours(block, read(tokens))),
+        (added) => Effect.sync(() => added.forEach((remove) => remove())),
+      );
+
+      return yield* Effect.never;
+    }).pipe(Effect.scoped, Effect.ignoreCause({ log: true })),
+  );
+
 export const colourCode = Mount.make(
   "ColourCode",
   { args: { code: Schema.String, language: Schema.NullOr(Schema.String), marks: Schema.String } },
   (block: HTMLElement, _args, changes) =>
     changes.pipe(
       Stream.switchMap(({ code, language }) =>
-        isColoured(code)
-          ? Stream.fromEffect(
-              Effect.gen(function* () {
-                yield* nearView(block);
-                const { codeColours } = yield* Effect.promise(() => import("./codeTokens.ts"));
+        isColoured(code.split("\n"))
+          ? colourNearView(block, ({ codeColours }) => codeColours(code, language))
+          : Stream.empty,
+      ),
+      Stream.runDrain,
+      Effect.as(Component.noop),
+    ),
+);
 
-                yield* Effect.acquireRelease(
-                  Effect.sync(() => addColours(block, codeColours(code, language))),
-                  (added) => Effect.sync(() => added.forEach((remove) => remove())),
-                );
-
-                return yield* Effect.never;
-              }).pipe(Effect.scoped, Effect.ignoreCause({ log: true })),
-            )
+export const colourEdit = Mount.make(
+  "ColourEdit",
+  { args: { lines: Schema.Array(EditedLine), path: Schema.String, marks: Schema.String } },
+  (block: HTMLElement, _args, changes) =>
+    changes.pipe(
+      Stream.switchMap(({ lines, path }) =>
+        isColoured(lines.map(({ text }) => text))
+          ? colourNearView(block, ({ editColours }) => editColours(lines, path))
           : Stream.empty,
       ),
       Stream.runDrain,
