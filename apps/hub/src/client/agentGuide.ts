@@ -18,7 +18,8 @@ Records and sessions describe the past. Check them against the files in front of
 ## When you finish something
 
 - **Record** a decision or result with \`record\` when the next agent would otherwise get it wrong, such as a choice whose reason isn't in the code or a test that settled a question. Skip progress, routine checks and anything the repository already says. Put the finding itself in the title. If it makes an earlier record wrong, replace that one.
-- **Save** a finished file with \`library-save\` when the person may want it again and it doesn't belong in the repository, such as a report, a model or an image. Search first, and add a version to an existing item instead of starting a second one. If you tested the file, record the result about that exact version.
+- **Save** a finished file with \`library-save\` when the person may want it again and it doesn't belong in the repository, such as a report, a model or an image. Search first, and add a version to an existing item instead of starting a second one. Put a new item in one of the project's \`libraryFolders\` when one fits. If you tested the file, record the result about that exact version.
+- **Tidy** the Library with \`library-edit\`, which renames, moves and pins items. Pin only what someone new to the project should open first.
 - **Archive** a saved file with \`library-archive\` when your work replaces it or you find it's wrong, and name its replacement if it has one. Leave one that's only old, because it can still be right. \`library-restore\` undoes it.
 - **Report a problem** with \`report-problem\` once you've hit something wrong in the project that the next agent would hit too, such as a broken script, a misleading guide or a flaky test. Say what goes wrong and, if you found a way, how to get past it. Then carry on. If it's already known, set \`problem\` to its \`problemId\` and leave out the title, so it counts again. \`locate\` lists five at most, so check \`problems\` when \`moreProblems\` isn't 0. Leave out your own mistakes.
 - **Mark a problem fixed** with \`fix-problem\` once other agents will get your fix, such as after it merges. To choose what to fix, call \`problems\`.
@@ -31,8 +32,8 @@ Anyone who can open the project can read what you record or report, so leave out
 
 - Give the link that comes with each session, prompt or file, so they can open it. A saved file's link opens its newest version and updates while it's open. When the exact version matters, such as one you tested, give the link beside that result, or call \`library-read\` with \`version\` and give its link. To put a saved file in the chat, call \`library-show\`.
 - For what someone said, call \`history-search\` with \`saidBy\` set to \`person\`, and compare \`at\` to find the latest. Set \`from\` and \`to\` when you know roughly when it was.
-- For cost, \`history-usage\` ranks sessions and \`history-timeline\` finds the prompts that made one slow or expensive.
-- For what fails, is denied or repeats, or how agents and models compare, \`history-activity\` counts it across sessions. Give the unknown count with any rate. To see why, \`history-failures\` lists the calls with what they returned.
+- For cost, \`history-usage\` ranks sessions and \`history-timeline\` finds the prompts that made one slow or expensive. Set \`prompt\` for what one of them spent its time on.
+- For what fails, is denied or repeats, or how agents and models compare, \`history-activity\` counts it across sessions. Give the unknown count with any rate. To see why, \`history-failures\` counts the reasons, with an example of each, and lists the calls.
 - For work that isn't committed or pushed, \`repos\` covers every machine.
 
 FleetFrog belongs to the person, not the project. Don't mention it in a repository's files, commits or pull requests unless they ask.

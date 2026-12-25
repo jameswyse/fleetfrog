@@ -31,6 +31,7 @@ import { ArchiveItem } from "./archive/ArchiveItem.ts";
 import { archiveNotice } from "./archive/archiveNotice.ts";
 import { ArchiveChange, ArchiveOutcome, ChangeArchive } from "./archive/ChangeArchive.ts";
 import { CopyLink } from "./CopyLink.ts";
+import { PlaceItem } from "./folders/PlaceItem.ts";
 import { itemDecisions } from "./itemDecisions.ts";
 import {
   downloadAddress,
@@ -42,7 +43,7 @@ import {
 } from "./itemDetails.ts";
 import { describeFailure } from "./libraryFailure.ts";
 import { kindLabel, saverName } from "./libraryLabels.ts";
-import { listArgs } from "./libraryListing.ts";
+import { isGrouped, listArgs, withinProject } from "./libraryListing.ts";
 import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQueries.ts";
 import { FilePreview, loadingFrame } from "./preview/FilePreview.ts";
 import { SaveItemPicture } from "./SaveItemPicture.ts";
@@ -224,12 +225,19 @@ export const LibraryItemPage = Html.component({
       query: ReadNeighbours,
       dropPrevious: true,
       args: ({ props, queries }) => {
-        const listing = listArgs(
-          { ...props, project: props.route.search.project ?? null },
-          queries,
-        );
+        const { item } = props.route.params;
+        const opened = { ...props, project: props.route.search.project ?? null };
+        const listing = listArgs(opened, queries);
 
-        return listing && { ...listing, item: props.route.params.item };
+        if (listing === undefined || !isGrouped(opened)) {
+          return listing && { ...listing, item };
+        }
+
+        const shown = loadedValue(queries.item);
+
+        return shown?.item === item
+          ? { ...withinProject(listing, shown.project), item }
+          : undefined;
       },
     },
   },
@@ -605,6 +613,18 @@ export const LibraryItemPage = Html.component({
                   .key("actions")
                   .class("flex flex-wrap items-start gap-1")
                   .children(
+                    current &&
+                      PlaceItem(h, {
+                        key: "place",
+                        props: {
+                          owner,
+                          item: item.item,
+                          project: item.project,
+                          folder: item.folder,
+                          pinned: item.pinned,
+                          projects: [...places.projects].map(([id, { name }]) => ({ id, name })),
+                        },
+                      }),
                     current &&
                       ArchiveItem(h, {
                         key: "archive",

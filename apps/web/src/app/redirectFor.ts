@@ -16,6 +16,7 @@ const signedInAdminPages: ReadonlyArray<AppRoute["_tag"]> = [
   "FlySettings",
   "TailscaleSettings",
   "SessionSettings",
+  "PriceSettings",
 ];
 
 const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
@@ -143,7 +144,7 @@ export function redirectFor(
   const path = AppRoute.printPath(route);
 
   if (access === "user" && adminPath.test(path) && !everyonesSettings.includes(route._tag)) {
-    return start;
+    return { _tag: "Denied", fallback: AppRoute.Repositories() } as const;
   }
 
   return null;

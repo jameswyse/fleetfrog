@@ -68,18 +68,19 @@ export function showMore<M, E>(
     readonly more: Query.More<E>;
     readonly label: string;
     readonly note?: string | null;
+    readonly className?: string;
     readonly describe: (error: E) => string;
     readonly onPress: M;
   },
 ) {
-  const { more, label, note, describe, onPress } = options;
+  const { more, label, note, className = "", describe, onPress } = options;
 
   return (
     more._tag !== "End" &&
     h.div
       .key("more")
       .onMount(focusNewRows({ rows: rowControls }))
-      .class("flex flex-col items-center gap-2 text-sm")
+      .class("flex flex-col items-center gap-2 text-sm " + className)
       .children(
         more._tag === "Failed" &&
           h.p.attr("role", "alert").class("text-danger").children(describe(more.error)),

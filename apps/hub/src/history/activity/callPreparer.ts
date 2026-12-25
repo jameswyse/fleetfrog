@@ -12,6 +12,7 @@ import { catchUpSessions, type StaleSession } from "../catchUpSessions.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { readTime } from "../sessionSummary.ts";
 import { recordedOutcome } from "./callFailures.ts";
+import { codexScriptOpening, failureReason } from "./failureReason.ts";
 import { shellPrograms, shellTools } from "./shellPrograms.ts";
 
 import type { StorageError } from "../../persistence/storageFailure.ts";
@@ -41,6 +42,9 @@ const decodeEvents = Schema.decodeUnknownEffect(
       describedEvent: Schema.NullOr(Schema.Int),
       describedAt: Schema.NullOr(Schema.String),
       outcome: Schema.NullOr(ToolOutcome),
+      exitCode: Schema.NullOr(Schema.Int),
+      error: Schema.NullOr(Schema.String),
+      output: Schema.NullOr(Schema.String),
     }),
   ),
 );
@@ -54,6 +58,15 @@ const withPrograms = ({ command, ...event }: StoredEvent) => ({
 
 type CallEvent = ReturnType<typeof withPrograms>;
 
+const mostSampled = 1000;
+const mostScriptRead = 65_536;
+
+function outputSample(sql: SqlClient.SqlClient) {
+  return sql`case when e.body like ${`${codexScriptOpening}%`} then left(e.body,${mostScriptRead}::integer)
+    when length(e.body)<=${2 * mostSampled}::integer then e.body
+    else left(e.body,${mostSampled}::integer) || E'\n' || right(e.body,${mostSampled}::integer) end`;
+}
+
 function sourceOf(sql: SqlClient.SqlClient) {
   return sql`(chain || '/' || activity_events::text || '/' || activity_chain)`;
 }
@@ -61,11 +74,18 @@ function sourceOf(sql: SqlClient.SqlClient) {
 function resultOf(events: readonly CallEvent[], call: CallEvent) {
   const [first, second] = events;
 
-  return events.length === 2 && first === call && second?.name === null ? second.ordinal : null;
+  return events.length === 2 && first === call && second?.name === null ? second : null;
 }
 
 function identityOf(agent: HistoryTool, call: string, at: string | null) {
-  const copiesKeepTheirTime = ["claude-code", "pi", "opencode"].includes(agent);
+  const copiesKeepTheirTime = [
+    "claude-code",
+    "pi",
+    "opencode",
+    "kimi-code",
+    "antigravity",
+  ].includes(agent);
+
   const canBeCopied = agent === "codex" || (copiesKeepTheirTime && at !== null);
 
   return canBeCopied
@@ -89,9 +109,11 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
       return [];
     }
 
+    const result = resultOf(sharingId.get(call) ?? [], event);
+
     const outcome = recordedOutcome(
       { hasRow, covered, outcome: describedEvent === ordinal ? event.outcome : null },
-      resultOf(sharingId.get(call) ?? [], event),
+      result?.ordinal ?? null,
     );
 
     const run = `${name} ${input}`;
@@ -107,6 +129,17 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
         tool: name,
         programs,
         outcome,
+        reason:
+          outcome === null || outcome === "ok"
+            ? null
+            : failureReason({
+                outcome,
+                exitCode: event.exitCode,
+                error: event.error,
+                programs,
+                tool: name,
+                output: result?.output ?? null,
+              }),
         repeated: previous !== "ok",
       },
     ];
@@ -140,10 +173,11 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
       case when e.kind='call' then md5(e.body) end as input,
       case when e.details->>'name'=any(${shellTools}::text[]) then left(e.body,65536) end as command,
       a.key is not null as "hasRow",a.event as "describedEvent",
-      ${isoTime(sql, sql`coalesce(a.at,a.until)`)} as "describedAt",a.details->>'outcome' as outcome
-    from events e left join history_activity a on e.kind='call' and a.owner=${owner}
-      and a.session=${session} and a.source='log' and a.kind='tool' and a.key=e.details->>'call'
-      and a.reader>0
+      ${isoTime(sql, sql`coalesce(a.at,a.until)`)} as "describedAt",a.details->>'outcome' as outcome,
+      a.details->'exitCode' as "exitCode",a.details->>'error' as error,
+      case when e.kind='result' and a.details->>'outcome'<>'ok' then ${outputSample(sql)} end as output
+    from events e left join history_activity a on a.owner=${owner} and a.session=${session}
+      and a.source='log' and a.kind='tool' and a.key=e.details->>'call' and a.reader>0
     order by e.ordinal`.stream.pipe(
     Stream.mapArrayEffect((rows) => decodeEvents(rows)),
     Stream.map(withPrograms),
@@ -164,21 +198,24 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
 
       yield* sql`with current as (
           select * from jsonb_to_recordset(${calls}::jsonb) as c(ordinal integer,identity uuid,
-            at timestamptz,model text,tool text,programs text[],outcome text,repeated boolean)
+            at timestamptz,model text,tool text,programs text[],outcome text,reason text,
+            repeated boolean)
         ), removed as (
           delete from history_tool_calls where owner=${owner} and session=${session}
             and ordinal not in (select ordinal from current)
         )
         insert into history_tool_calls as c
-          (owner,session,ordinal,identity,at,model,tool,programs,outcome,repeated)
-        select ${owner},${session}::uuid,ordinal,identity,at,model,tool,programs,outcome,repeated
+          (owner,session,ordinal,identity,at,model,tool,programs,outcome,reason,repeated)
+        select ${owner},${session}::uuid,ordinal,identity,at,model,tool,programs,outcome,reason,
+          repeated
         from current
         on conflict(owner,session,ordinal) do update
         set identity=excluded.identity,at=excluded.at,model=excluded.model,tool=excluded.tool,
-          programs=excluded.programs,outcome=excluded.outcome,repeated=excluded.repeated
-        where (c.identity,c.at,c.model,c.tool,c.programs,c.outcome,c.repeated) is distinct from
+          programs=excluded.programs,outcome=excluded.outcome,reason=excluded.reason,
+          repeated=excluded.repeated
+        where (c.identity,c.at,c.model,c.tool,c.programs,c.outcome,c.reason,c.repeated) is distinct from
           (excluded.identity,excluded.at,excluded.model,excluded.tool,excluded.programs,
-            excluded.outcome,excluded.repeated)`;
+            excluded.outcome,excluded.reason,excluded.repeated)`;
     }),
   );
 

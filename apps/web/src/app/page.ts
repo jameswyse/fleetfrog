@@ -56,6 +56,10 @@ const AuditLogPage = Component.lazy("AuditLogPage", () =>
   import("#/features/settings/auditLog/AuditLogPage.ts").then((module) => module.AuditLogPage),
 );
 
+const PriceSettings = Component.lazy("PriceSettings", () =>
+  import("#/features/settings/prices/PriceSettings.ts").then((module) => module.PriceSettings),
+);
+
 const RunningPage = Component.lazy("RunningPage", () =>
   import("#/features/settings/auditLog/RunningPage.ts").then((module) => module.RunningPage),
 );
@@ -155,6 +159,7 @@ export function page<M>(
     Scanning: (route) => ScanningSettings(h, { fallback, key, props: { route } }),
     CleanupSettings: (route) => CleanupSettings(h, { fallback, key, props: { route } }),
     SessionSettings: () => owner && h.div.key(key).children(SessionSettings(h, { owner })),
+    PriceSettings: () => owner && PriceSettings(h, { fallback, key, props: { owner } }),
     LibrarySettings: () => owner && LibrarySettings(h, { fallback, key, props: { owner } }),
     BackupSettings: () => BackupsPage(h, { fallback, key, props: {} }),
     GithubSettings: () => GithubPage(h, { fallback, key, props: {} }),

@@ -56,7 +56,7 @@ Work that runs more often while someone uses FleetFrog follows [`DashboardPresen
 
 ## Telling open pages what changed
 
-The dashboard asks `WatchFleet` for machine status and repository counts with the `x-fleetfrog-view: overview` header. Older dashboards omit the header and get every working copy. Pages that need working copies use `repositoryQuery`. The dashboard keeps that stream live for 30 seconds after you leave the page so you can return without downloading it again.
+The dashboard asks `WatchFleet` for machine status and repository counts with the `x-fleetfrog-view: overview` header. Pages that need working copies use `repositoryQuery`, which requests `x-fleetfrog-view: batched`. The hub sends up to 500 working copies per message. The dashboard applies the whole update at once. Older dashboards still receive each update in one message. The dashboard keeps that stream live for 30 seconds after you leave the page so you can return without downloading it again.
 
 A page on screen listens for [`ChangeNotices`](../../apps/hub/src/dashboard/changeNotices.ts), which name the topics that changed and nothing else. It then loads the queries on screen that list a topic in their `reactivityKeys`. A notice goes only to pages of the account that owns the data, so nobody learns that someone else is busy. Queries also reload every five minutes in case a notice is missed, or after 30 seconds when a read failed.
 
@@ -95,6 +95,8 @@ In a chat, the MCP App is a small script that loads the viewer from the hub. The
 ## Backups and upgrades
 
 `fleetfrog-hub backup` writes both schemas, the Library's files and the certificate to one archive. A restore replaces the database in one transaction, then puts the files in place. Scheduled backups upload the same archive to a bucket in parts, and complete the upload only after `tar` has finished, so a failed backup never appears there.
+
+Encrypted backups use the [age](https://age-encryption.org) format. The database holds only the public half of the key, which is all the hub needs to encrypt. The secret half is in `backup-key` in the data folder, and never in the database, because every backup includes the database.
 
 Before new migrations run, the hub saves the same dump in its data folder, and `fleetfrog-hub undo-upgrade` returns to it. The hub refuses to start on a database that a newer version has changed.
 

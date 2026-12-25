@@ -1,5 +1,6 @@
-import { Console, Effect, FileSystem } from "effect";
+import { Console, Effect, FileSystem, Option } from "effect";
 
+import { readBackupKey } from "../backups/backupKeyFile.ts";
 import { databaseMigration } from "../persistence/migrationHistory.ts";
 import { isWholeArchive, prepareArchive } from "./archive.ts";
 import { runTool } from "./databaseBackup.ts";
@@ -25,7 +26,13 @@ export const backUp = Effect.gen(function* () {
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "fleetfrog-backup-" });
 
   yield* Console.error("Saving the database…");
-  const { hasFiles, write } = yield* prepareArchive(directory, migration);
+  const key = yield* readBackupKey;
+
+  const { hasFiles, write } = yield* prepareArchive(directory, {
+    migration,
+    ...(Option.isSome(key) && { backupKey: key.value.secret }),
+  });
+
   yield* Console.error(hasFiles ? "Saving the Library's files…" : "The Library has no files.");
 
   if (!isWholeArchive(yield* runTool(write("inherit")))) {

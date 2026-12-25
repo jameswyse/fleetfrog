@@ -12,7 +12,7 @@ import {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 import { FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
+import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
@@ -29,6 +29,7 @@ import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
+import { PriceStore } from "../settings/priceStore.ts";
 import { ChangeNotices } from "./changeNotices.ts";
 import { dashboardActor } from "./dashboardActor.ts";
 import { DashboardPresence } from "./dashboardPresence.ts";
@@ -47,6 +48,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const groups = yield* MachineGroupStore;
     const polling = yield* PollingStore;
     const cleanup = yield* CleanupStore;
+    const prices = yield* PriceStore;
     const offers = yield* PairingOffers;
     const audit = yield* AuditLog;
     const folders = yield* FolderRequests;
@@ -81,10 +83,14 @@ export const FleetHandlers = FleetRpcs.toLayer(
       WatchFleet: (_, { headers }) =>
         Stream.unwrap(
           CurrentViewer.useSync((viewer) => {
-            const view = headers[fleetViewHeader] === "overview" ? "overview" : "full";
-            const changes = feed.changesFor(viewerRole(viewer), view);
+            const view = headers[fleetViewHeader];
 
-            return isSignedInAdmin(viewer)
+            const changes = feed.changesFor(
+              viewerRole(viewer),
+              view === "overview" ? "overview" : "full",
+            );
+
+            const visible = isSignedInAdmin(viewer)
               ? changes
               : Stream.map(changes, (change) => ({
                   ...change,
@@ -96,6 +102,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
                     machine: { ...changed.machine, tailscale: null },
                   })),
                 }));
+
+            return view === "batched" ? batchFleetChanges(visible) : visible;
           }),
         ).pipe(streamStorage),
       StayPresent: () => presence.watch,
@@ -284,6 +292,10 @@ export const FleetHandlers = FleetRpcs.toLayer(
         cleanup
           .update(change, (applied) => recordChange({ _tag: "CleanupChanged", change: applied }))
           .pipe(rpcStorage),
+      UpdatePrice: ({ change }) =>
+        prices
+          .update(change, (applied) => recordChange({ _tag: "PriceChanged", ...applied }))
+          .pipe(Effect.andThen(notices.publish("everyone", ["sessions"])), rpcStorage),
       SetArchiveFolder: ({ machineId, folder }) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(machineId);

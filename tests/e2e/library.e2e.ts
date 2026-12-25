@@ -76,7 +76,7 @@ testOwner(
     await screen.getByRole("button", { name: /^manual\.pdf/ }).click();
     await expect(screen.getByRole("region", { name: "Page 1 of 1" })).toContainText("Pump manual");
 
-    await button(screen, "Delete item").click();
+    await button(screen, "Move item to the trash").click();
     await link(screen, "trash").click();
     await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
     await button(screen, "Restore Pump lid").click();
@@ -90,8 +90,11 @@ testOwner(
     await browser.evaluate(`(() => {
       Object.defineProperty(document, "fullscreenEnabled", { value: false });
       scrollTo(0, 100);
+      addEventListener("click", () => { window.leftAt = scrollY; }, { capture: true, once: true });
     })()`);
     await lid.click();
+    const leftAt = Number(await browser.evaluate("leftAt"));
+    assert(leftAt >= 100);
     await button(screen, "Fill the screen").click();
     await expect(link(screen, "Back to the Library")).toBeHidden();
     await expect(screen.getByRole("region", { name: "Preview" })).toBeVisible();
@@ -100,7 +103,7 @@ testOwner(
     await expect(screen.getByRole("heading", { name: "Pump notes" })).toBeVisible();
     await link(screen, "Back to the Library").click();
     await expect(lid).toBeVisible();
-    await expect.poll(() => browser.evaluate("scrollY")).toBe(100);
+    await expect.poll(() => browser.evaluate("scrollY")).toBe(leftAt);
   },
 );
 

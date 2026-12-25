@@ -13,6 +13,7 @@ import { MachineFeatures, MachinePurpose } from "./machineFeature.ts";
 import { MachineGroup, MachineGroupId } from "./machineGroup.ts";
 import { MachineIcon } from "./machineIcon.ts";
 import { MachineLinks } from "./machineLink.ts";
+import { SetPrices } from "./modelPrices.ts";
 import { PollingSettings } from "./polling.ts";
 import { ReportedText } from "./reported.ts";
 import { RepositoryIdentity, RepositoryKey } from "./repositoryIdentity.ts";
@@ -103,6 +104,7 @@ export const Fleet = Schema.Struct({
   tailscaleFailure: Schema.NullOr(Schema.String),
   polling: PollingSettings,
   cleanup: CleanupSettings,
+  prices: SetPrices,
 });
 export type Fleet = typeof Fleet.Type;
 

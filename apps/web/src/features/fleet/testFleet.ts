@@ -11,6 +11,7 @@ import {
   type HubState,
 } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { CurrentSession } from "#/rpc/SessionService.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -101,6 +102,7 @@ export const fleet: RepositoryFleet = {
   archive: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
+  prices: [],
 };
 
 export const homelab: MachineGroup = {
@@ -158,6 +160,7 @@ export function unconfirmedHub(stream = Stream.make(live(fleet)), repositories =
     watch: () => Stream.never.pipe(Stream.withSpan("TestHub.watch")),
     request: Effect.fn("TestHub.request")(() => Effect.fail(new HubRequestUnconfirmed())),
     write: Effect.fn("TestHub.write")(() => Effect.fail(new HubRequestUnconfirmed())),
+    saveInterval: Effect.fn("TestHub.saveInterval")(() => Effect.fail(new HubRequestUnconfirmed())),
     startBatch: Effect.fn("TestHub.startBatch")(() => Effect.fail(new HubRequestUnconfirmed())),
     startedBatches: Stream.never,
   });
@@ -166,6 +169,7 @@ export function unconfirmedHub(stream = Stream.make(live(fleet)), repositories =
     LiveFleet.layer.pipe(Layer.provideMerge(hub)),
     Router.memory(routing),
     unchangedPreferences,
+    CurrentSession.toLayer(() => Stream.never),
     Layer.mock(OwnerClient, {}),
   ).pipe(Layer.provideMerge(TestHost.layer()));
 }
@@ -183,6 +187,7 @@ export const controlledHub = Effect.gen(function* () {
       url: AppRoute.Machine.href({ params: { machineId: machine.id } }),
     }),
     unchangedPreferences,
+    CurrentSession.toLayer(() => Stream.never),
     Layer.mock(OwnerClient, {}),
   );
 
