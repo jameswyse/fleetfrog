@@ -22,9 +22,9 @@ import type {
   GitStatus,
   Upstream,
 } from "@fleetfrog/protocol/domain/checkout";
+import type { MergeProof } from "@fleetfrog/protocol/domain/checkoutSummary";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
-import type { MergeProof } from "../../branches/branchTidying.ts";
 import type { WorkingTree, WorkingTreeProblem } from "../workingTrees.ts";
 
 const stateWords = {

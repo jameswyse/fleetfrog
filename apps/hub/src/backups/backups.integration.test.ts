@@ -24,10 +24,15 @@ const setup = Effect.gen(function* () {
     folder: "garden",
     accessKeyId,
     secretAccessKey,
+    every: "day",
     hour: 3,
     timeZone: "Australia/Brisbane",
     keep: 7,
-  };
+    keepDaily: 0,
+    keepWeekly: 4,
+    keepMonthly: 6,
+    keepYearly: 0,
+  } as const;
 
   const status = hub.dashboard
     .WatchBackups(undefined, { headers })

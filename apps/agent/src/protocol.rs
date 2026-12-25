@@ -1,7 +1,7 @@
 //! The agent's side of `@fleetfrog/protocol`, as the JSON the hub encodes and decodes. Field names,
 //! tags and optional fields follow the Effect schemas in `packages/protocol/src`, which own them.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::time::Utc;
 
@@ -629,6 +629,7 @@ pub struct TrashedCheckout {
     pub last_commit: Option<Commit>,
     pub trashed_at: Utc,
     pub size_bytes: Count,
+    #[serde(default)]
     pub worktrees: Vec<TrashedWorktree>,
 }
 
@@ -856,14 +857,38 @@ pub struct MachineInfo {
 
 // Hub commands and reports.
 
+const SHORTEST_WAIT_SECONDS: u64 = 1;
+const LONGEST_WAIT_SECONDS: u64 = 100 * 365 * 24 * 60 * 60;
+
+fn waitable(seconds: u64) -> u64 {
+    seconds.clamp(SHORTEST_WAIT_SECONDS, LONGEST_WAIT_SECONDS)
+}
+
+fn wait_seconds<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+    u64::deserialize(deserializer).map(waitable)
+}
+
+fn optional_wait_seconds<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    Option::deserialize(deserializer).map(|seconds| seconds.map(waitable))
+}
+
 #[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSchedule {
+    #[serde(deserialize_with = "wait_seconds")]
     pub status_seconds: u64,
+    #[serde(deserialize_with = "wait_seconds")]
     pub discovery_seconds: u64,
+    #[serde(deserialize_with = "wait_seconds")]
     pub github_seconds: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "optional_wait_seconds",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub live_usage_seconds: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dashboard_visible: bool,
@@ -952,6 +977,29 @@ pub enum ScanReport {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_wait_no_hub_should_ask_for_neither_spins_nor_overflows() {
+        let schedule: AgentSchedule = serde_json::from_value(json!({
+            "statusSeconds": 0,
+            "discoverySeconds": u64::MAX,
+            "githubSeconds": 900,
+            "liveUsageSeconds": 0,
+        }))
+        .unwrap();
+
+        assert!(schedule.status_seconds > 0 && schedule.live_usage_seconds > Some(0));
+        assert!(
+            std::time::Instant::now()
+                .checked_add(std::time::Duration::from_secs(schedule.discovery_seconds))
+                .is_some()
+        );
+        assert_eq!(schedule.github_seconds, 900);
+        assert!(matches!(
+            serde_json::from_value(json!({"_tag": "Wait", "seconds": 0})).unwrap(),
+            LimitsTurn::Wait { seconds } if seconds > 0
+        ));
+    }
 
     #[test]
     fn encodes_tagged_unions_as_effect_does() {
@@ -1286,8 +1334,13 @@ pub enum HomeLimits {
 #[derive(Deserialize)]
 #[serde(tag = "_tag")]
 pub enum LimitsTurn {
-    Read { home: usize },
-    Wait { seconds: u64 },
+    Read {
+        home: usize,
+    },
+    Wait {
+        #[serde(deserialize_with = "wait_seconds")]
+        seconds: u64,
+    },
 }
 
 #[cfg_attr(test, derive(Deserialize))]
@@ -1311,8 +1364,13 @@ pub enum T3ThreadAnswer {
 #[derive(Deserialize)]
 #[serde(tag = "_tag")]
 pub enum T3CodeTurn {
-    Read { thread: String },
-    Wait { seconds: u64 },
+    Read {
+        thread: String,
+    },
+    Wait {
+        #[serde(deserialize_with = "wait_seconds")]
+        seconds: u64,
+    },
 }
 
 #[derive(Serialize)]
@@ -1344,6 +1402,8 @@ pub enum AgentRequest {
     },
     ReportUsage {
         usage: SystemUsage,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tailscale_node: Option<String>,
     },
     ReportLiveUsage {
         usage: LiveUsage,

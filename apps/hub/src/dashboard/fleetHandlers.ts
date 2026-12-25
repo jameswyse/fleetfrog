@@ -12,6 +12,7 @@ import {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 import { FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
@@ -77,10 +78,11 @@ export const FleetHandlers = FleetRpcs.toLayer(
         );
 
     return {
-      WatchFleet: () =>
+      WatchFleet: (_, { headers }) =>
         Stream.unwrap(
           CurrentViewer.useSync((viewer) => {
-            const changes = feed.changesFor(viewerRole(viewer));
+            const view = headers[fleetViewHeader] === "overview" ? "overview" : "full";
+            const changes = feed.changesFor(viewerRole(viewer), view);
 
             return isSignedInAdmin(viewer)
               ? changes
@@ -88,6 +90,11 @@ export const FleetHandlers = FleetRpcs.toLayer(
                   ...change,
                   failedBackup: null,
                   rejectedGithubOwners: [],
+                  tailscaleFailure: null,
+                  changedMachines: change.changedMachines.map((changed) => ({
+                    ...changed,
+                    machine: { ...changed.machine, tailscale: null },
+                  })),
                 }));
           }),
         ).pipe(streamStorage),

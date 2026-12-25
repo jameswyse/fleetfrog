@@ -29,25 +29,99 @@ testOwner(
       window.letHubAnswer = answered.resolve;
     `);
 
-    const timing = () =>
-      browser.evaluate<{ delay: number; startTime: number }>(`() => {
-        const [animation] = document.querySelector(".page-loader > p").getAnimations();
-        return { delay: animation.effect.getTiming().delay, startTime: animation.startTime };
+    const loaderState = () =>
+      browser.evaluate<{
+        delay: number;
+        startTime: number;
+        centerX: number;
+        centerY: number;
+      }>(`() => {
+        const message = document.querySelector(".page-loader > p");
+        const [animation] = message.parentElement.getAnimations();
+        const box = message.getBoundingClientRect();
+        return {
+          delay: animation.effect.getTiming().delay,
+          startTime: animation.startTime,
+          centerX: Math.round(box.x + box.width / 2),
+          centerY: Math.round(box.y + box.height / 2),
+        };
       }`);
 
     await browser.goto(`${fleet.url}/projects`);
-    const loader = screen.getByText("Loading…", { exact: true });
+    const loader = screen.getByText("Loading…", { exact: true }).first();
     await expect(loader).toBeVisible();
-    const first = await timing();
+    const first = await loaderState();
     expect(first.delay).toBeGreaterThan(0);
 
     session.resolve();
     await expect(browser.locator('main [data-loading="page"]')).toBeAttached();
-    expect(await timing()).toEqual(first);
+    expect(await loaderState()).toEqual(first);
 
     await browser.evaluate("() => window.letHubAnswer()");
     await expect(button(screen, "Create project")).toBeVisible();
     await expect(loader).toBeHidden();
+  },
+);
+
+testOwner(
+  "[deterministic] opening the records tab directly keeps the loading layout stable",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    const records = new URL(await browser.url());
+    records.searchParams.set("tab", "records");
+
+    const session = Promise.withResolvers<void>();
+    const recordsResponse = Promise.withResolvers<void>();
+    let recordsHeld = false;
+
+    await browser.route(/\/auth\/session$/, async (route) => {
+      await session.promise;
+      await route.continue();
+    });
+    await browser.route(/\/client\/$/, async (route) => {
+      if (route.request.postData?.includes('"tag":"ReadRecords"')) {
+        recordsHeld = true;
+        await recordsResponse.promise;
+      }
+
+      await route.continue();
+    });
+    await browser.addInitScript(`
+      window.largestLayoutShift = 0;
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          if (!entry.hadRecentInput) {
+            window.largestLayoutShift = Math.max(window.largestLayoutShift, entry.value);
+          }
+        }
+      }).observe({ type: "layout-shift", buffered: true });
+    `);
+
+    const loader = browser.locator(".page-loader > p:visible");
+
+    try {
+      await browser.goto(records.href);
+      await expect(loader).toHaveCount(1);
+      session.resolve();
+      await expect.poll(() => recordsHeld).toBe(true);
+      await expect(browser.locator('main [data-loading="pane"]')).toBeAttached();
+      expect(await loader.count()).toBe(1);
+    } finally {
+      session.resolve();
+      recordsResponse.resolve();
+    }
+
+    await expect(screen.getByText("No decisions or results yet.")).toBeVisible();
+    await expect(loader).toHaveCount(0);
+
+    const shift = await browser.evaluate<number>(`
+      () => new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.largestLayoutShift)));
+      })
+    `);
+
+    expect(shift).toBeLessThan(0.1);
   },
 );
 

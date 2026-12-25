@@ -20,6 +20,7 @@ import { placeThreads } from "./currentThreads.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { markWritersIn } from "./saveWriters.ts";
 import { promptBody } from "./sessionHeader.ts";
+import { sessionInThread } from "./sessionInThread.ts";
 import { readTime } from "./sessionSummary.ts";
 import { givenTitle, readOpening } from "./sessionTitle.ts";
 
@@ -102,23 +103,44 @@ const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly U
     ),
   );
 
-  return yield* sql`select s.session,r.call,r.ordinal,c.details::json->>'name' as name,
+  return yield* sql`with results as materialized (
+      select s.session,r.call,r.ordinal
+      from jsonb_to_recordset(${ranges}::jsonb) as s(session uuid,read integer,events integer)
+      cross join lateral (
+        select ordinal,details::json->>'call' as call from history_events
+        where owner=${owner} and session=s.session and kind='result'
+          and ordinal>=s.read and ordinal<s.events offset 0
+      ) r
+    ), calls as materialized (
+      select named.session,named.call,c.ordinal
+      from (select distinct session,call from results) named
+      cross join lateral (
+        select ordinal from history_events
+        where owner=${owner} and session=named.session and kind='call'
+          and details::json->>'call'=named.call offset 0
+      ) c
+    ), matched as materialized (
+      select session,call,ordinal,added,max(ordinal) filter (where not added)
+        over (partition by session,call order by ordinal) as called
+      from (
+        select session,call,ordinal,true as added from results
+        union all select session,call,ordinal,false from calls
+      ) both_kinds
+    )
+    select m.session,m.call,m.ordinal,c.details::json->>'name' as name,
       left(c.body,${maxCallLength}::integer) as input,left(r.body,${maxCallLength}::integer) as result
-    from jsonb_to_recordset(${ranges}::jsonb) as s(session uuid,read integer,events integer)
-    cross join lateral (
-      select ordinal,body,details::json->>'call' as call from history_events
-      where owner=${owner} and session=s.session and kind='result'
-        and ordinal>=s.read and ordinal<s.events offset 0
-    ) r
+    from matched m
     cross join lateral (
       select details,body from history_events
-      where owner=${owner} and session=s.session and kind='call'
-        and details::json->>'call'=r.call and ordinal<r.ordinal
-      order by ordinal desc limit 1
+      where owner=${owner} and session=m.session and ordinal=m.called offset 0
     ) c
-    where c.details::json->>'name'=any(${appToolNames}::text[])
-      or c.details::json->>'name'=${scriptTool} and c.body ~ ${scriptedAppCall}
-    order by s.session,r.ordinal`.pipe(Effect.flatMap(decodeCalls));
+    cross join lateral (
+      select body from history_events
+      where owner=${owner} and session=m.session and ordinal=m.ordinal offset 0
+    ) r
+    where m.added and m.called is not null and (c.details::json->>'name'=any(${appToolNames}::text[])
+      or c.details::json->>'name'=${scriptTool} and c.body ~ ${scriptedAppCall})
+    order by m.session,m.ordinal`.pipe(Effect.flatMap(decodeCalls));
 });
 
 const placeSessions = Effect.fnUntraced(function* (
@@ -128,21 +150,17 @@ const placeSessions = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
+  const starter = sessionInThread(sql, {
+    owner: sql`c.owner`,
+    thread: sql`c.sender`,
+    at: sql`c.started_at`,
+  });
+
   yield* sql`update history_sessions h set started_by=placed.starter
     from (
-      select c.session,
-        case when count(distinct running.started_at)=1 then (array_agg(running.session
-          order by running.fork_seen_at nulls first,running.active_at,running.session))[1] end as starter
-      from history_sessions c
-      left join lateral (
-        select s.session,s.started_at,s.active_at,s.fork_seen_at
-        from history_threads t join history_sessions s using(owner,session)
-        where t.owner=c.owner and t.thread=c.sender and s.responded_at<c.started_at
-        order by least(s.active_at,c.started_at) desc fetch first 1 row with ties
-      ) running on true
+      select c.session,${starter} as starter from history_sessions c
       where c.owner=${owner}
         and (c.session=any(${sessions}::uuid[]) or c.sender=any(${threads}::text[]))
-      group by c.session
     ) placed
     where h.owner=${owner} and h.session=placed.session
       and h.started_by is distinct from placed.starter`;
@@ -183,7 +201,7 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
                 {
                   thread,
                   calls: naming.map(({ call }) => call),
-                  named: Math.max(...naming.map(({ ordinal }) => ordinal)),
+                  named: naming.reduce((latest, { ordinal }) => Math.max(latest, ordinal), 0),
                   retitled: read > 0 && naming.some((fact) => fact.title !== null),
                 },
               ],

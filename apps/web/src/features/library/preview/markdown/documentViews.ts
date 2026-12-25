@@ -1,7 +1,6 @@
 import { Link } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
-import { addressUnder } from "@fleetfrog/protocol/library/libraryItem";
 
 import { headingLinkedBy } from "../../../markdown/documentHeadings.ts";
 import { markdownViews } from "../../../markdown/markdownViews.ts";
@@ -9,8 +8,6 @@ import { fileBeside } from "../fileBeside.ts";
 import { pictureBeside } from "./pictureBeside.ts";
 
 import type { Html, Markdown } from "effect/ui/html";
-
-import type { ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
 import type { Highlighter } from "../../../sessions/highlighted.ts";
 import type { PictureSize } from "./measurePictures.ts";
@@ -45,17 +42,13 @@ function picture<M>(
 
 export function documentViews<M>(
   highlighter: Highlighter,
-  { headings, pictures }: SavedDocument,
+  { headings, pictures, files }: SavedDocument,
   {
-    folder,
-    files,
     path,
     linksHeadings,
     drawsDiagrams,
     openFile,
   }: {
-    readonly folder: string;
-    readonly files: ReadonlyArray<ShownFile>;
     readonly path: string;
     readonly linksHeadings: boolean;
     readonly drawsDiagrams: boolean;
@@ -100,9 +93,11 @@ export function documentViews<M>(
         return views.Image(h, image);
       }
 
-      const source = addressUnder(folder, file.path);
-
-      return picture(h, { source, alt: image.alt, size: pictures[source] });
+      return picture(h, {
+        source: file.address,
+        alt: image.alt,
+        size: pictures[file.address],
+      });
     },
     Link: (h, link, content) => {
       const heading = headingLinkedBy(link.url);

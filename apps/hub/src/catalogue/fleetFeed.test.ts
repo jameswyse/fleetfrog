@@ -34,7 +34,7 @@ test(
       const versions = yield* Effect.gen(function* () {
         const feed = yield* FleetFeed;
 
-        return yield* feed.changesFor("admin").pipe(
+        return yield* feed.changesFor("admin", "full").pipe(
           Stream.map(({ newerVersion }) => newerVersion),
           Stream.debounce("300 millis"),
           Stream.tap(() =>

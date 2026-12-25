@@ -8,7 +8,7 @@ const wrapper = {
   after: /<\/user_request>(?:[^<]|<(?!\/user_request>))*$/,
 };
 
-const placeholderTitle = /^T3 Code \S*[0-9a-f]{8}\S*$/;
+const placeholderTitle = /^T3 Code (?=\S*$)\S*?[0-9a-f]{8}/;
 
 const agentNote =
   /^\[T3 Code: (?:the agent in T3 thread "([^"\s]{1,200})"(?: on linked environment "[^"\n]*")? sent this message, not the user\.|this message came through T3 Code's tools, not from the user typing in this chat\.)\]\s*/;
@@ -69,12 +69,14 @@ function onlyThread(tool: string, result: string) {
 }
 
 export const t3Code: SessionApp = {
+  name: "T3 Code",
   server: "t3-code",
   tools: [...threadIn.keys()],
   wrapper,
   placeholderTitle,
   notes: [agentNote, delegatedRole, scheduleNote],
   sentByAgent: [agentNote, delegatedRole, ownNotice],
+  sentByApp: [ownNotice, scheduleNote],
   unwrap: (prompt) => {
     const request = withoutWrapper(prompt);
     const [note = "", thread = null] = agentNote.exec(request) ?? [];

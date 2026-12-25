@@ -23,6 +23,7 @@ import {
 } from "./copies/conversationCopies.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { openSession } from "./openSession.ts";
+import { readPromptSenders } from "./promptSenders.ts";
 import { isoTime, promptBody, sessionHeader, startedSessions } from "./sessionHeader.ts";
 import { isFromAgent, promptExcerpt, readTime } from "./sessionSummary.ts";
 import { sessionUsage } from "./sessionUsage.ts";
@@ -257,12 +258,16 @@ export const readOutline = Effect.fnUntraced(function* (
 
   const isSubagent = about.startedBy?.kind === "subagent";
 
+  const senders = yield* readPromptSenders(reader, recorded);
+
   const prompts = recorded.flatMap(({ ordinal, at, body }) => {
     const text = promptExcerpt(body);
+    const fromAgent = isSubagent || isFromAgent(body);
+    const sender = senders.get(ordinal);
 
     return text === null
       ? []
-      : [{ ordinal, at: readTime(at), fromAgent: isSubagent || isFromAgent(body), text }];
+      : [{ ordinal, at: readTime(at), fromAgent, ...(sender && { sender }), text }];
   });
 
   const recordings = yield* recordingsOfConversation(reader, session);
@@ -384,13 +389,13 @@ export const readConversation = Effect.fnUntraced(function* (
 
 export const readEvent = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  { session, ordinal, offset }: HistoryRead["Event"],
+  { session, ordinal, offset, size = windowSize }: HistoryRead["Event"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* openSession(reader, session);
 
   const [event] =
-    yield* sql`select kind,coalesce(substring(body from ${offset + 1}::integer for ${windowSize}::integer),'') as body,
+    yield* sql`select kind,coalesce(substring(body from ${offset + 1}::integer for ${size}::integer),'') as body,
       coalesce(length(body),0) as length,${executorResult(sql)} as "resultBody"
     from history_events where owner=${reader.owner} and session=${session} and ordinal=${ordinal}`.pipe(
       Effect.flatMap(decodeBody),

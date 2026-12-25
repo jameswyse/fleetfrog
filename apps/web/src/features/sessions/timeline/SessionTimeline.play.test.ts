@@ -4,6 +4,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { windowSize } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { openPage } from "../openSessionsPage.ts";
@@ -123,8 +124,8 @@ test(
       assert.deepEqual(
         read.map(({ payload }) => payload),
         [
-          { session: lidSession, ordinal: 3, offset: 0 },
-          { session: pumpSession, ordinal: 503, offset: 0 },
+          { session: lidSession, ordinal: 3, offset: 0, size: windowSize },
+          { session: pumpSession, ordinal: 503, offset: 0, size: windowSize },
         ],
       );
 

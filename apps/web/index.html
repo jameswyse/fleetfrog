@@ -8,6 +8,22 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>FleetFrog</title>
     <script>
+      addEventListener(
+        "error",
+        ({ target }) => {
+          const [visit] = performance.getEntriesByType("navigation");
+
+          if (
+            document.readyState !== "complete" &&
+            target.matches?.("link[rel=stylesheet], script") &&
+            visit?.type !== "reload"
+          ) {
+            location.reload();
+          }
+        },
+        { capture: true },
+      );
+
       document.documentElement.toggleAttribute(
         "data-opens-settings",
         /^\/(settings|account)(\/|$)/.test(location.pathname),
@@ -39,7 +55,10 @@
   </head>
   <body>
     <div id="root"></div>
-    <div class="page-loader" role="status"><p>Loading…</p></div>
+    <div class="page-loader" role="status">
+      <p>Loading…</p>
+      <p class="anchored-loader">Loading…</p>
+    </div>
     <script type="module" src="/src/effectMain.ts"></script>
   </body>
 </html>

@@ -827,6 +827,9 @@ test(
           { tokens: tokensOf(500, 50), complete: true },
         ],
       });
+      assert.match(yield* hub.reader.client("StartedTotals", { session: parent }), [
+        { session: fork, working: [{ from: time("10:00:11"), to: time("10:00:40") }] },
+      ]);
     }),
   ),
 );
@@ -980,6 +983,9 @@ test(
       assert.match((yield* client("PromptSteps", { session, at: 0 })).runs[0].steps, [
         { kind: "reply", start: 0, end: 9000 },
       ]);
+      assert.match((yield* client("Timeline", { session, order: "time" })).prompts, [
+        { ordinal: 0, text: null },
+      ]);
     }),
   ),
 );
@@ -1017,7 +1023,73 @@ test(
 );
 
 test(
-  "a started session's count and cost leave out sessions the reader can't open",
+  "a started session shows when it worked on each prompt, and nothing when a time is missing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const at = time("10:00:00");
+      const [parent] = yield* hub.record([{ at, events: [ask("10:00:00", "Fix the pump")] }]);
+
+      const [helper, undated, atOnce, untimed] = yield* hub.record([
+        {
+          at,
+          parent,
+          events: [
+            ask("10:00:00", "Measure the seal"),
+            say("10:02:00", "Measured."),
+            ask("10:30:00", "Thanks"),
+            ask("10:40:00", "Measure it again"),
+            say("10:41:00", "Measured again."),
+          ],
+        },
+        {
+          at,
+          parent,
+          events: [
+            ask("10:00:00", "Measure the valve"),
+            { ...say("10:02:00", "Measured."), at: null },
+            ask("10:40:00", "Measure it again"),
+            say("10:41:00", "Measured again."),
+          ],
+        },
+        {
+          at,
+          parent,
+          events: [
+            ask("10:00:00", "Measure the pipe"),
+            say("10:00:00", "Measured."),
+            ask("10:00:00", "Measure it again"),
+            say("10:00:00", "Measured again."),
+          ],
+        },
+        {
+          at,
+          parent,
+          events: [
+            ask("10:00:00", "Measure the drain"),
+            say("10:02:00", "Measured."),
+            ask("10:40:00", "Measure it again"),
+            say("10:40:00", "Measured again."),
+          ],
+        },
+      ]);
+
+      assert(undated && atOnce && untimed);
+      const totals = yield* hub.reader.client("StartedTotals", { session: parent });
+      const working = new Map(totals.map((started) => [started.session, started.working]));
+
+      assert.deepEqual(working.get(helper), [
+        { from: time("10:00:00"), to: time("10:02:00") },
+        { from: time("10:40:00"), to: time("10:41:00") },
+      ]);
+      assert.deepEqual(working.get(atOnce), [{ from: at, to: at }]);
+      assert.deepEqual([working.get(undated), working.get(untimed)], [null, null]);
+    }),
+  ),
+);
+
+test(
+  "started sessions and their costs leave out what the reader can't open and everything beneath it",
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* sessionLibrary;
@@ -1030,7 +1102,7 @@ test(
         { at, parent, events: [tokenMeter()("10:00:05", "helper", 1000, 100)] },
       ]);
 
-      yield* hub.record([
+      const [hidden] = yield* hub.record([
         {
           at,
           parent: helper,
@@ -1039,16 +1111,30 @@ test(
         },
       ]);
 
+      const [beneath] = yield* hub.record([
+        { at, parent: hidden, events: [ask("10:00:09", "Hold the lamp")] },
+      ]);
+
       yield* hub.usageCounter.countStale;
 
       const read = client("StartedTotals", { session: parent });
-      const [everything] = yield* read;
+      const everything = yield* read;
       yield* hub.limitReader([hub.project]);
-      const [limited] = yield* read;
+      const [limited, ...others] = yield* read;
 
-      assert(everything?.cost && limited?.cost);
-      assert.deepEqual([everything.started, limited.started], [1, 0]);
-      assert.close(limited.cost.known, everything.cost.known / 2, 1e-9);
+      assert.deepEqual(
+        new Map(everything.map(({ session, startedBy }) => [session, startedBy])),
+        new Map([
+          [helper, null],
+          [hidden, helper],
+          [beneath, hidden],
+        ]),
+      );
+      assert.deepEqual([limited?.session, others], [helper, []]);
+
+      const whole = everything.find(({ session }) => session === helper);
+      assert(whole?.cost && limited?.cost);
+      assert.close(limited.cost.known, whole.cost.known / 2, 1e-9);
     }),
   ),
 );

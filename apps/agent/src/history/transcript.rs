@@ -543,3 +543,77 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod resuming_tests {
+    use super::*;
+    use crate::history::sources::{Source, session_file};
+    use crate::protocol::Recording;
+    use crate::test_support::Sandbox;
+
+    const FIXTURES: [(HistoryTool, &[u8]); 4] = [
+        (
+            HistoryTool::Codex,
+            include_bytes!("../../tests/fixtures/codex.jsonl"),
+        ),
+        (
+            HistoryTool::ClaudeCode,
+            include_bytes!("../../tests/fixtures/claude-code.jsonl"),
+        ),
+        (
+            HistoryTool::Deepseek,
+            include_bytes!("../../tests/fixtures/deepseek.jsonl"),
+        ),
+        (
+            HistoryTool::Pi,
+            include_bytes!("../../tests/fixtures/activity/pi.jsonl"),
+        ),
+    ];
+
+    fn damaged(contents: &[u8]) -> Vec<u8> {
+        contents
+            .iter()
+            .enumerate()
+            .map(|(index, byte)| if index % 211 == 210 { 0xff } else { *byte })
+            .collect()
+    }
+
+    #[test]
+    fn a_session_read_while_it_is_written_ends_as_one_read_whole() {
+        let home = Sandbox::new();
+
+        for (tool, contents) in FIXTURES {
+            for (kind, contents) in [("whole", contents.to_vec()), ("damaged", damaged(contents))] {
+                let path = std::path::PathBuf::from(home.path("session.jsonl"));
+                let recording = Recording {
+                    session: "0f8fad5b-d9cb-469f-a165-70867728950e".into(),
+                    subagent: None,
+                };
+                let read_from = |from: &Checkpoint, contents: &[u8]| {
+                    std::fs::write(&path, contents).unwrap();
+
+                    let file = session_file(path.clone(), tool, recording.clone(), Source::Log);
+
+                    read(&file.unwrap(), from, None, || false, |_| Ok(())).ok()
+                };
+                let start = Checkpoint::start(tool, EventForm::read_by(Some(2)));
+                let whole = read_from(&start, &contents);
+
+                assert!(
+                    whole.is_some() || kind == "damaged",
+                    "a whole {tool:?} session"
+                );
+
+                for written in (0..contents.len()).step_by(contents.len().div_ceil(60)) {
+                    let resumed = read_from(&start, &contents[..written])
+                        .and_then(|partly| read_from(&partly, &contents));
+
+                    assert!(
+                        resumed == whole,
+                        "a {kind} {tool:?} session cut at byte {written}"
+                    );
+                }
+            }
+        }
+    }
+}

@@ -96,6 +96,7 @@ pub struct State {
     pub bytes_received: usize,
     pub configuration: Value,
     pub t3_reports: Vec<Value>,
+    pub usage_reports: Vec<Value>,
     pub t3_threads: VecDeque<&'static str>,
 }
 
@@ -294,6 +295,10 @@ impl State {
                     None => json!({"_tag": "Wait", "seconds": 600}),
                 })
             }
+            "ReportUsage" => {
+                self.usage_reports.push(payload.clone());
+                Answer::Reply(Value::Null)
+            }
             _ => Answer::Reply(Value::Null),
         }
     }
@@ -441,6 +446,13 @@ impl World {
         self.agent = Some(command.spawn().unwrap());
     }
 
+    pub async fn with_a_dashboard_open() -> Self {
+        let world = World::new().await;
+
+        world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
+        world
+    }
+
     pub async fn stop(&mut self) {
         let mut agent = self.agent.take().unwrap();
         agent.kill().await.unwrap();
@@ -498,6 +510,7 @@ impl World {
 
     pub fn git_never_answers_in_documents(&self) {
         let script = r#"#!/bin/sh
+[ "$1" = -C ] && cd "$2"
 case "$(pwd)" in */Documents/*) exec sleep 40 ;; esac
 PATH="${PATH#*:}" exec git "$@"
 "#;

@@ -3,11 +3,12 @@
 
 use crate::git::{self, CheckoutLocation};
 use crate::paths;
-use crate::process::GitError;
+use crate::process::{CommandFailed, GitError};
 use crate::protocol::{
     ActionOutcome, LinkedWorktree, MovedFolder, SkipReason, Worktree, WorktreeState, failed,
     skipped,
 };
+use crate::silent_drives::ask;
 
 use super::Context;
 
@@ -219,25 +220,57 @@ pub async fn plan_checkout_move(
     when_taken: WhenTaken,
 ) -> Result<Result<CheckoutMove, ActionOutcome>, GitError> {
     let linked = git::read_linked_worktrees(path, common_directory).await?;
+
     plan_with_worktrees(
         path,
         common_directory,
-        &linked,
+        linked,
         destination,
         worktree_destination,
         when_taken,
     )
+    .await
 }
 
-pub(super) fn plan_with_worktrees(
+pub(super) async fn plan_with_worktrees(
     path: &str,
     common_directory: &str,
-    linked: &[LinkedWorktree],
+    linked: Vec<LinkedWorktree>,
     destination: &str,
     mut worktree_destination: impl FnMut(&str) -> Option<String>,
     when_taken: WhenTaken,
 ) -> Result<Result<CheckoutMove, ActionOutcome>, GitError> {
-    let mut wanted = Vec::new();
+    let wanted = linked
+        .iter()
+        .filter(|tree| tree.state == WorktreeState::Present)
+        .filter(|tree| !paths::is_within(&tree.path, path))
+        .filter_map(|tree| {
+            Some(MovedFolder {
+                from: tree.path.clone(),
+                to: worktree_destination(&tree.path)?,
+            })
+        })
+        .collect();
+    let main = MovedFolder {
+        from: path.to_string(),
+        to: destination.to_string(),
+    };
+    let common = common_directory.to_string();
+
+    ask(destination, move || {
+        place_folders(main, &common, &linked, wanted, when_taken)
+    })
+    .await
+    .map_err(CommandFailed::from)?
+}
+
+fn place_folders(
+    main: MovedFolder,
+    common_directory: &str,
+    linked: &[LinkedWorktree],
+    mut wanted: Vec<MovedFolder>,
+    when_taken: WhenTaken,
+) -> Result<Result<CheckoutMove, ActionOutcome>, GitError> {
     let mut links = Vec::new();
 
     for worktree in linked
@@ -248,23 +281,15 @@ pub(super) fn plan_with_worktrees(
             return Ok(Err(skipped(SkipReason::ChangedSinceInspection)));
         };
         links.push(link);
-        if !paths::is_within(&worktree.path, path)
-            && let Some(to) = worktree_destination(&worktree.path)
-        {
-            wanted.push(MovedFolder {
-                from: worktree.path.clone(),
-                to,
-            });
-        }
     }
-    git::check_broken_worktrees(path, linked)?;
+    git::check_broken_worktrees(&main.from, linked)?;
     wanted.sort_by_key(|folder| folder.from.len());
 
-    let main = match place(destination, &[], when_taken) {
-        Ok(main) => main,
+    let main = match place(&main.to, &[], when_taken) {
+        Ok(to) => MovedFolder { to, ..main },
         Err(refused) => return Ok(Err(refused)),
     };
-    let mut chosen = vec![main.clone()];
+    let mut chosen = vec![main.to.clone()];
     let mut separate = Vec::<MovedFolder>::new();
 
     for MovedFolder { from, to } in wanted {
@@ -284,10 +309,7 @@ pub(super) fn plan_with_worktrees(
     }
 
     Ok(Ok(CheckoutMove {
-        main: MovedFolder {
-            from: path.to_string(),
-            to: main,
-        },
+        main,
         links,
         separate,
     }))
