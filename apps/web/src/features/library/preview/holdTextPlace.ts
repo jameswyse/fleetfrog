@@ -49,12 +49,6 @@ function lineBox(text: HTMLElement, start: number) {
   return null;
 }
 
-function appearsOnce(lines: ReadonlyArray<string>, line: string | undefined) {
-  const place = line === undefined ? -1 : lines.indexOf(line);
-
-  return place !== -1 && lines.indexOf(lines[place] ?? "", place + 1) === -1;
-}
-
 const isBlank = (line: string | undefined) => line === undefined || line.trim() === "";
 
 function linesFrom(text: HTMLElement, { lines, starts }: ShownText, edge: number) {
@@ -108,15 +102,7 @@ export const holdTextPlace = Mount.make("HoldTextPlace", {}, (text: HTMLElement)
             Array.from(pairLines(before.lines, shown.lines), ([now, then]) => [then, now]),
           );
 
-          const surviving = held.filter(({ line }) => places.has(line));
-
-          const kept =
-            surviving.find(
-              ({ line }) =>
-                appearsOnce(before.lines, before.lines[line]) &&
-                appearsOnce(shown.lines, before.lines[line]),
-            ) ?? surviving[0];
-
+          const kept = held.find(({ line }) => places.has(line));
           const start = shown.starts[places.get(kept?.line ?? -1) ?? -1];
           const box = start === undefined ? null : lineBox(text, start);
 
