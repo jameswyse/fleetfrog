@@ -6,6 +6,6 @@ export function isRelease(version: string) {
 
 export function addMachineCommand(version: string, pairingString: string) {
   return isRelease(version)
-    ? `curl -fsSL https://github.com/jameswyse/fleetfrog/releases/download/v${version}/install.sh | FLEETFROG_VERSION=${version} sh -s -- ${pairingString}`
+    ? `sh -c 'installer=$(curl -fsSL https://github.com/jameswyse/fleetfrog/releases/download/v${version}/install.sh) && FLEETFROG_VERSION=${version} sh -c "$installer" sh ${pairingString}'`
     : `fleetfrog pair ${pairingString} && fleetfrog service install`;
 }
