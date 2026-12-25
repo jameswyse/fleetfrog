@@ -5,7 +5,7 @@ const tones = {
   changes: { header: "bg-changes-soft", icon: "bg-changes text-surface" },
   sync: { header: "bg-sync-soft", icon: "bg-sync text-surface" },
   danger: { header: "bg-danger-soft", icon: "bg-danger text-surface" },
-  neutral: { header: "bg-canvas", icon: "bg-ink-muted text-surface" },
+  neutral: { header: "section-heading", icon: "bg-ink-muted text-surface" },
 } as const;
 
 type SectionTone = keyof typeof tones;

@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { sectionBody } from "#/ui/sectionBand.ts";
 
 import { CellState } from "../../repositories/CellContent.ts";
 import { machineName } from "../repositories/machineName.ts";
@@ -36,10 +37,7 @@ export function repositoryCopies<M>(
   const shown = copies.slice(0, mostRows);
 
   return h.div
-    .class(
-      "flex flex-col overflow-hidden rounded-xl border border-line bg-surface " +
-        (shown.length < mostRows ? "" : "flex-1"),
-    )
+    .class(`${sectionBody} flex flex-col ${shown.length < mostRows ? "" : "flex-1"}`)
     .children(
       h.a
         .attr("href", repositoryHref(projectId, { key }))

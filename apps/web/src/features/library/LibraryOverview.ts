@@ -13,6 +13,7 @@ import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts"
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
+import { sectionBody } from "#/ui/sectionBand.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import {
@@ -373,7 +374,7 @@ export const LibraryOverview = Html.component({
                   "aria-labelledby": "library-items",
                   "aria-busy": items.waiting ? "true" : undefined,
                 })
-                .class("@container space-y-1.5")
+                .class("@container")
                 .children(
                   libraryHeader(h, {
                     found: counted.found,
@@ -383,7 +384,7 @@ export const LibraryOverview = Html.component({
                     onSort: (sort) => changeView({ ...view, sort }),
                   }),
                   h.ul
-                    .class("overflow-hidden rounded-xl border border-line bg-surface")
+                    .class(sectionBody)
                     .children(
                       list.items.map((item) =>
                         libraryRow(h, item, { places, view: shownView, available, project }),

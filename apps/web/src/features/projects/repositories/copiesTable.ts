@@ -174,11 +174,11 @@ export function copiesTable<M>(h: Html.H<M>, table: CopiesTable<M>) {
     )
     .children(
       h.table.class("w-full border-collapse @max-machines:block @machines:table-fixed").children(
-        h.thead.class("@max-machines:sr-only").children(
-          h.tr.children(
+        h.thead.class("section-heading @max-machines:sr-only").children(
+          h.tr.class("bg-inherit").children(
             h.th
               .attr("scope", "col")
-              .class("sticky start-0 z-[1] w-54 bg-surface px-4 py-2.5 text-start font-semibold")
+              .class("sticky start-0 z-[1] w-54 bg-inherit px-4 py-2.5 text-start font-semibold")
               .children("Repo"),
             machines.map((machine) => machineHeading(h, machine)),
           ),
