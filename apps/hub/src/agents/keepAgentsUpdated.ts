@@ -2,7 +2,6 @@ import { DateTime, Duration, Effect, Schedule, SubscriptionRef } from "effect";
 
 import { fleetFrog } from "@fleetfrog/protocol/domain/activity";
 import { canUpdateAgent, willRetryUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AuditLog } from "../activity/auditLog.ts";
@@ -65,17 +64,9 @@ export const updateNextAgent = Effect.gen(function* () {
     return;
   }
 
-  yield* updates.start({ machineId: machine.id, automatic: true });
+  const started = yield* updates.start({ machineId: machine.id, automatic: true });
   yield* feed.invalidate;
-  yield* audit.record(
-    {
-      _tag: "AgentUpdateStarted",
-      machineId: machine.id,
-      machineName: machineLabel(machine),
-      version: updates.targetVersion,
-    },
-    fleetFrog,
-  );
+  yield* audit.record(started, fleetFrog);
 }).pipe(Effect.catchTag(["AgentNotUpdatable", "MachineNotFound"], () => Effect.void));
 
 export const keepAgentsUpdated = outliveFailures(updateNextAgent, "Updating agents").pipe(

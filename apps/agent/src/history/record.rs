@@ -83,7 +83,7 @@ pub struct Record {
     pub form: EventForm,
 }
 
-fn record_path() -> String {
+pub fn state_folder() -> String {
     let (base, name) = if cfg!(target_os = "macos") {
         (
             paths::join(&paths::home(), "Library/Application Support"),
@@ -97,10 +97,11 @@ fn record_path() -> String {
         )
     };
 
-    paths::join(
-        &paths::join(&base, &instance::named(name)),
-        "collected-sessions.json",
-    )
+    paths::join(&base, &instance::named(name))
+}
+
+fn record_path() -> String {
+    paths::join(&state_folder(), "collected-sessions.json")
 }
 
 impl Record {

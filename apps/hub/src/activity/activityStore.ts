@@ -6,6 +6,7 @@ import {
   ActionKind,
   ActionOutcome,
   ActionRequest,
+  actionTiers,
   OutcomeKind,
 } from "@fleetfrog/protocol/domain/action";
 import { Actor, BatchId, BatchScope, RunId } from "@fleetfrog/protocol/domain/activity";
@@ -18,6 +19,7 @@ import {
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
+import { mayRun } from "@fleetfrog/protocol/domain/user";
 
 import { JsonColumn } from "../persistence/database.ts";
 
@@ -164,6 +166,8 @@ export interface ActivityReader {
   readonly role: Role;
 }
 
+export type RunReader = Pick<ActivityReader, "role">;
+
 export interface UnfinishedRun {
   readonly runId: RunId;
   readonly machineId: MachineId;
@@ -199,9 +203,15 @@ export class ActivityStore extends Context.Service<
       ReadonlyArray<UnfinishedRun & { readonly request: ActionRequest }>,
       StorageError
     >;
-    readonly activeBatches: Effect.Effect<ReadonlyArray<ActionBatch>, StorageError>;
-    readonly activeRuns: Effect.Effect<ReadonlyArray<ActionRun>, StorageError>;
-    readonly latestRuns: Effect.Effect<ReadonlyArray<ActionRun>, StorageError>;
+    readonly activeBatches: (
+      reader: RunReader,
+    ) => Effect.Effect<ReadonlyArray<ActionBatch>, StorageError>;
+    readonly activeRuns: (
+      reader: RunReader,
+    ) => Effect.Effect<ReadonlyArray<ActionRun>, StorageError>;
+    readonly latestRuns: (
+      reader: RunReader,
+    ) => Effect.Effect<ReadonlyArray<ActionRun>, StorageError>;
     readonly triedToPurge: (
       ids: ReadonlyArray<TrashId>,
       since: DateTime.Utc,
@@ -212,7 +222,10 @@ export class ActivityStore extends Context.Service<
       readonly limit: number;
       readonly before?: DateTime.Utc;
     }) => Effect.Effect<ActivityPage, StorageError>;
-    readonly batch: (batchId: BatchId) => Effect.Effect<BatchDetail, StorageError | BatchNotFound>;
+    readonly batch: (
+      batchId: BatchId,
+      reader: RunReader,
+    ) => Effect.Effect<BatchDetail, StorageError | BatchNotFound>;
     readonly prune: (cutoff: DateTime.Utc) => Effect.Effect<void, SqlError.SqlError>;
   }
 >()("fleetfrog/ActivityStore") {
@@ -220,6 +233,21 @@ export class ActivityStore extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const runColumns = sql.csv(Struct.keys(RunRow.fields));
+
+      const batchesFor = ({ role }: RunReader) =>
+        mayRun(role, "cleanup")
+          ? sql`action_batches`
+          : sql`(
+              select * from action_batches as started
+              where ${sql.in(
+                "kind",
+                ActionKind.literals.filter((kind) => mayRun(role, actionTiers[kind])),
+              )}
+                and (kind != 'Switch' or (
+                  select bool_or(request_json::json ->> 'discardChanges' = 'true')
+                  from action_runs where batch_id = started.id
+                ) is not true)
+            )`;
 
       const summarise = Effect.fnUntraced(function* (rows: ReadonlyArray<BatchRow>) {
         const ids = rows.map(({ id }) => id);
@@ -355,32 +383,39 @@ export class ActivityStore extends Context.Service<
             ),
           ),
         ),
-        activeBatches:
-          sql`select * from action_batches where finished_at is null order by requested_at`.pipe(
+        activeBatches: Effect.fn("ActivityStore.activeBatches")((reader) =>
+          sql`select * from ${batchesFor(reader)} as batch
+              where finished_at is null order by requested_at`.pipe(
             Effect.flatMap(decodeBatches),
             Effect.flatMap(summarise),
           ),
-        activeRuns:
-          sql`select ${runColumns} from action_runs where ${sql.in("status", activeStatuses)} order by sequence`.pipe(
+        ),
+        activeRuns: Effect.fn("ActivityStore.activeRuns")((reader) =>
+          sql`select ${runColumns} from action_runs
+              where ${sql.in("status", activeStatuses)}
+                and batch_id in (select id from ${batchesFor(reader)} as batch)
+              order by sequence`.pipe(
             Effect.flatMap(decodeRuns),
             Effect.map((rows) => rows.map(toRun)),
           ),
-        latestRuns: DateTime.now.pipe(
-          Effect.map(DateTime.subtract({ days: latestRunDays })),
-          Effect.flatMap(
-            (since) => sql`with finished as (
-                select action_runs.*, case when action_batches.kind = 'Purge'
+        ),
+        latestRuns: Effect.fn("ActivityStore.latestRuns")(function* (reader) {
+          const since = DateTime.subtract(yield* DateTime.now, { days: latestRunDays });
+
+          const rows = yield* sql`with finished as (
+                select action_runs.*, case when batch.kind = 'Purge'
                   then request_json::json -> 'target' ->> 'id' end as purged_id
-                from action_runs join action_batches on action_batches.id = batch_id
+                from action_runs join ${batchesFor(reader)} as batch on batch.id = batch_id
                 where action_runs.finished_at >= ${DateTime.formatIso(since)}
                   and action_runs.status != 'MachineOffline'
               )
               select distinct on (machine_id, path, purged_id) ${runColumns} from finished
-              order by machine_id, path, purged_id, finished_at desc, sequence desc`,
-          ),
-          Effect.flatMap(decodeRuns),
-          Effect.map((rows) => rows.map(toRun)),
-        ),
+              order by machine_id, path, purged_id, finished_at desc, sequence desc`.pipe(
+            Effect.flatMap(decodeRuns),
+          );
+
+          return rows.map(toRun);
+        }),
         triedToPurge: Effect.fn("ActivityStore.triedToPurge")((ids, since) =>
           sql`with purges as materialized (
                 select status, request_json::json -> 'target' ->> 'id' as id from action_runs
@@ -443,7 +478,7 @@ export class ActivityStore extends Context.Service<
 
           const batchRows =
             kinds.length === 0 || kinds.includes("Git")
-              ? yield* sql`select * from action_batches as batch
+              ? yield* sql`select * from ${batchesFor(reader)} as batch
                   where ${sql.and(batchMatching)}
                   order by requested_at desc limit ${limit + 1}`.pipe(Effect.flatMap(decodeBatches))
               : [];
@@ -479,10 +514,11 @@ export class ActivityStore extends Context.Service<
 
           return { entries: entries.slice(0, limit), hasMore: entries.length > limit };
         }),
-        batch: Effect.fn("ActivityStore.batch")(function* (batchId) {
-          const rows = yield* sql`select * from action_batches where id = ${batchId}`.pipe(
-            Effect.flatMap(decodeBatches),
-          );
+        batch: Effect.fn("ActivityStore.batch")(function* (batchId, reader) {
+          const rows =
+            yield* sql`select * from ${batchesFor(reader)} as batch where id = ${batchId}`.pipe(
+              Effect.flatMap(decodeBatches),
+            );
 
           const [batch] = yield* summarise(rows);
 

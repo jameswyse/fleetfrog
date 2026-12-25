@@ -2,15 +2,14 @@ import { Effect, Option, Redacted, Schema, Stream, Struct, SubscriptionRef } fro
 
 import {
   AuthenticationRpcs,
-  Forbidden,
   InvalidIcon,
   ProviderRejected,
-  isSignedInAdmin,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { AuthSettings, OidcSettings } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { fetchProviderIcon } from "../auth/fetchProviderIcon.ts";
 import { lockoutReason } from "../auth/lockoutReason.ts";
@@ -109,12 +108,7 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
 
           const turnedOff = yield* auth.modifyEffect((latest) =>
             Effect.gen(function* () {
-              const viewer = yield* sessions.viewer(headers, "write");
-
-              if (!isSignedInAdmin(viewer)) {
-                return yield* new Forbidden();
-              }
-
+              const viewer = yield* confirmSignedInAdmin(sessions, headers);
               const previous = latest.oidc;
 
               if (!sameProvider(previous, current.oidc)) {

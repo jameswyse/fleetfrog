@@ -3,9 +3,11 @@ import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Cause, Console, Effect, Layer, Logger, Runtime } from "effect";
 import { Command, Flag } from "effect/cli";
 
-import packageJson from "../package.json" with { type: "json" };
+import { buildName } from "@fleetfrog/protocol/domain/buildName";
+
 import { AuthSettingsStore } from "./auth/authSettingsStore.ts";
 import { createSetUpCode } from "./auth/setUpCode.ts";
+import { hubCommit, hubVersion } from "./hubBuild.ts";
 import { HubConfig } from "./hubConfig.ts";
 import { backUp } from "./installation/backUp.ts";
 import { restore } from "./installation/restore.ts";
@@ -72,7 +74,7 @@ Command.make("fleetfrog-hub").pipe(
     ),
   ]),
   Command.provide(installation),
-  Command.run({ version: packageJson.version }),
+  Command.run({ version: buildName(hubVersion, hubCommit) }),
   Effect.tapErrorTag("InstallationFailure", ({ cause }) =>
     cause ? Effect.logError(cause) : Effect.void,
   ),

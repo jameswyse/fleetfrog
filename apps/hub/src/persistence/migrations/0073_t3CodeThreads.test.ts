@@ -103,7 +103,7 @@ test(
       yield* describeUnread;
       assert.deepEqual(
         yield* answerT3Code({ ...report, answer: undefined }),
-        T3CodeTurn.cases.Read.make({ thread: "orchard" }),
+        T3CodeTurn.cases.Read.make({ thread: "orchard", sessions: [{ tool: "codex", session }] }),
       );
       yield* answerT3Code({
         ...report,

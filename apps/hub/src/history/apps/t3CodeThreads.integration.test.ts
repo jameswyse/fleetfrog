@@ -14,12 +14,16 @@ import { answerT3Code } from "./t3CodeThreads.ts";
 
 import type { SessionId } from "@fleetfrog/protocol/domain/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { ThreadSession } from "@fleetfrog/protocol/domain/t3Code";
 
 import type { RecordedSession } from "../testSessions.ts";
 
 const version = "0.1.18";
 const linkTo = (thread: string) => `https://app.t3.codes/threads/shed/${thread}`;
-const ask = (thread: string) => T3CodeTurn.cases.Read.make({ thread });
+
+const ask = (thread: string, session: string, ...others: readonly ThreadSession[]) =>
+  T3CodeTurn.cases.Read.make({ thread, sessions: [...others, { tool: "codex", session }] });
+
 const nothingDue = T3CodeTurn.cases.Wait.make({ seconds: 60 });
 
 const found = (thread: string, title: string, link: string | null = linkTo(thread)) =>
@@ -136,7 +140,7 @@ test(
       const unmatched = yield* record({ events: [prompt("Plan it")] });
 
       assert.deepEqual(yield* shown(matched), { title: "Plan it", link: null });
-      assert.deepEqual(yield* report(), ask("orchard"));
+      assert.deepEqual(yield* report(), ask("orchard", matched));
       assert.deepEqual(yield* report(found("orchard", "Prune the orchard")), nothingDue);
       assert.deepEqual(yield* shown(matched), {
         title: "Prune the orchard",
@@ -151,7 +155,7 @@ test(
   "a thread is asked about at once when new or renamed by its agent, and ever more rarely as it stays quiet",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { record, report, shown, add, pass, time } = yield* threadLibrary;
+      const { record, report, shown, add, change, pass, time } = yield* threadLibrary;
       const session = yield* record({ events: [prompt("Plan it"), ...inThread("orchard")] });
 
       assert.deepEqual(yield* report(found("orchard", "First")), nothingDue);
@@ -159,12 +163,12 @@ test(
       yield* pass(14);
       assert.deepEqual(yield* report(), nothingDue);
       yield* pass(2);
-      assert.deepEqual(yield* report(), ask("orchard"));
+      assert.deepEqual(yield* report(), ask("orchard", session));
       assert.deepEqual(yield* report(found("orchard", "Second")), nothingDue);
       assert.equal((yield* shown(session)).title, "Second");
 
       yield* add(session, renamed("orchard", "Third"));
-      assert.deepEqual(yield* report(), ask("orchard"));
+      assert.deepEqual(yield* report(), ask("orchard", session));
       assert.deepEqual(yield* report(found("orchard", "Third")), nothingDue);
 
       yield* pass(24 * 60);
@@ -173,11 +177,19 @@ test(
       assert.deepEqual(yield* report(), nothingDue);
 
       const newer = yield* record({
+        tool: "claude-code",
         at: time(47 * 60),
         events: [prompt("Carry on"), ...inThread("orchard")],
       });
 
-      assert.deepEqual(yield* report(), ask("orchard"));
+      const [held] = yield* change(
+        (sql) => sql`select source_session from history_sessions where session=${newer}`,
+      );
+
+      assert.deepEqual(
+        yield* report(),
+        ask("orchard", session, { tool: "claude-code", session: String(held?.source_session) }),
+      );
       assert.deepEqual(yield* report(found("orchard", "Fourth")), nothingDue);
       assert.equal((yield* shown(session)).title, "Fourth");
       assert.equal((yield* shown(newer)).title, "Fourth");
@@ -191,12 +203,13 @@ test(
     Effect.gen(function* () {
       const { record, report, pass, time } = yield* threadLibrary;
 
-      yield* record({ at: time(-180 * 24 * 60), events: inThread("orchard") });
+      const session = yield* record({ at: time(-180 * 24 * 60), events: inThread("orchard") });
+
       yield* report(found("orchard", "Prune the orchard"));
       yield* pass(29 * 24 * 60);
       assert.deepEqual(yield* report(), nothingDue);
       yield* pass(24 * 60);
-      assert.deepEqual(yield* report(), ask("orchard"));
+      assert.deepEqual(yield* report(), ask("orchard", session));
     }),
   ),
 );
@@ -217,12 +230,12 @@ test(
       yield* pass(59);
       assert.deepEqual(yield* report(), nothingDue);
       yield* pass(2);
-      assert.deepEqual(yield* report(), ask("orchard"));
+      assert.deepEqual(yield* report(), ask("orchard", session));
       assert.deepEqual(yield* report(failed("orchard")), nothingDue);
       yield* pass(61);
       assert.deepEqual(yield* report(), nothingDue);
       yield* pass(60);
-      assert.deepEqual(yield* report(), ask("orchard"));
+      assert.deepEqual(yield* report(), ask("orchard", session));
 
       yield* report(missing("orchard"));
       assert.deepEqual(yield* shown(session), { ...kept, link: null });
@@ -287,7 +300,7 @@ test(
       const own = yield* record({ events: reading("orchard", {}) });
       const other = yield* record({ events: reading("pond", { threadId: "pond" }) });
 
-      assert.deepEqual(yield* report(), ask("orchard"));
+      assert.deepEqual(yield* report(), ask("orchard", own));
       assert.deepEqual(yield* report(found("orchard", "Prune the orchard")), nothingDue);
       assert.equal((yield* shown(own)).link, linkTo("orchard"));
       assert.equal((yield* shown(other)).link, null);
@@ -311,10 +324,32 @@ test(
 
       const session = yield* record({ events: inThread("orchard") });
 
-      assert.deepEqual(yield* report(), ask("orchard"));
+      assert.deepEqual(yield* report(), ask("orchard", session));
       yield* machines.setSessionCollection({ machineId, tool: "codex", enabled: false });
       assert.deepEqual(yield* report(found("orchard", "Prune the orchard")), nothingDue);
       assert.deepEqual(yield* shown(session), { title: null, link: null });
+    }),
+  ),
+);
+
+test(
+  "a thread names its sessions from a tool that's no longer collected",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, report, change, machines, machineId } = yield* threadLibrary;
+      const session = yield* record({ events: inThread("orchard") });
+
+      yield* record({ tool: "claude-code", events: inThread("orchard") });
+
+      const [claude] = yield* change(
+        (sql) => sql`select source_session from history_sessions where source_tool='claude-code'`,
+      );
+
+      yield* machines.setSessionCollection({ machineId, tool: "claude-code", enabled: false });
+      assert.deepEqual(
+        yield* report(),
+        ask("orchard", session, { tool: "claude-code", session: String(claude?.source_session) }),
+      );
     }),
   ),
 );
@@ -328,7 +363,7 @@ test(
 
       yield* report(found("orchard", "Prune the orchard"));
       yield* add(session, inThread("pond"));
-      assert.deepEqual(yield* report(), ask("pond"));
+      assert.deepEqual(yield* report(), ask("pond", session));
       yield* report(found("pond", "Drain the pond"));
 
       yield* change((sql) => sql`update history_sessions set read_events=0`);

@@ -20,6 +20,7 @@ import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { BucketBackups } from "../backups/bucketBackups.ts";
 import { GithubReadings } from "../github/githubReadings.ts";
+import { hubCommit } from "../hubBuild.ts";
 import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -136,6 +137,7 @@ export class FleetFeed extends Context.Service<
         const parts: FleetParts = {
           ...settings,
           hubVersion,
+          hubCommit,
           newerVersion: latest !== null && compareVersions(latest, hubVersion) > 0 ? latest : null,
           failedBackup: backup.failed,
           machines: new Map(known),

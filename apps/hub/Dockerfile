@@ -20,6 +20,7 @@ FROM dependencies AS build
 # The build context keeps its owner's file modes; a strict umask would leave the dashboard
 # unreadable by the unprivileged runtime user.
 COPY --chmod=u=rwX,go=rX . .
+ARG FLEETFROG_COMMIT
 RUN pnpm --filter @fleetfrog/web build && pnpm --filter @fleetfrog/hub build
 
 FROM debian:13-slim

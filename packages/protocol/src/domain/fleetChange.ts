@@ -11,6 +11,7 @@ import type { FleetMachine, FleetParts, GroupedCheckouts } from "./buildFleet.ts
 
 const {
   hubVersion,
+  hubCommit,
   newerVersion,
   failedBackup,
   rejectedGithubOwners,
@@ -35,6 +36,7 @@ type MachineChange = typeof MachineChange.Type;
 export const FleetChange = Schema.Struct({
   more: Schema.optionalKey(Schema.Literal(true)),
   hubVersion,
+  hubCommit,
   newerVersion,
   failedBackup,
   groups,

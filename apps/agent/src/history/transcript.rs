@@ -54,7 +54,7 @@ pub(super) fn open(path: &str, offset: u64) -> io::Result<BufReader<Box<dyn Read
 }
 
 pub(super) struct Line {
-    length: u64,
+    pub length: u64,
     pub row: Option<Value>,
 }
 

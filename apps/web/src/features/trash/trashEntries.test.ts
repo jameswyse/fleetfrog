@@ -87,6 +87,7 @@ const git: GitStatus = {
 
 const fleet: Fleet = {
   hubVersion: "0.0.0",
+  hubCommit: null,
   newerVersion: null,
   failedBackup: null,
   rejectedGithubOwners: [],

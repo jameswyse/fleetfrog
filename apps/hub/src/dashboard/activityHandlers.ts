@@ -14,6 +14,11 @@ import { ActivityFeed } from "../activity/activityFeed.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { dashboardActor } from "./dashboardActor.ts";
 
+const currentReader = CurrentViewer.useSync((viewer) => ({
+  userId: viewer._tag === "SignedIn" ? viewer.userId : null,
+  role: viewerRole(viewer),
+}));
+
 export const ActivityHandlers = ActivityRpcs.toLayer(
   Effect.gen(function* () {
     const dispatcher = yield* ActionDispatcher;
@@ -33,22 +38,16 @@ export const ActivityHandlers = ActivityRpcs.toLayer(
           Effect.flatMap((viewer) => dispatcher.cancel(target, viewerRole(viewer))),
           rpcStorage,
         ),
-      WatchRuns: () => activity.watchRuns.pipe(streamStorage),
+      WatchRuns: () =>
+        Stream.unwrap(Effect.map(currentReader, activity.watchRuns)).pipe(streamStorage),
       WatchActivity: (query) =>
         Stream.unwrap(
-          CurrentViewer.pipe(
-            Effect.map((viewer) =>
-              activity.watchActivity({
-                ...query,
-                reader: {
-                  userId: viewer._tag === "SignedIn" ? viewer.userId : null,
-                  role: viewerRole(viewer),
-                },
-              }),
-            ),
-          ),
+          Effect.map(currentReader, (reader) => activity.watchActivity({ ...query, reader })),
         ).pipe(streamStorage),
-      WatchBatch: ({ batchId }) => activity.watchBatch(batchId).pipe(streamStorage),
+      WatchBatch: ({ batchId }) =>
+        Stream.unwrap(
+          Effect.map(currentReader, (reader) => activity.watchBatch(batchId, reader)),
+        ).pipe(streamStorage),
     };
   }),
 );

@@ -161,7 +161,7 @@ const pull = Effect.fn("pull")(function* (target: MachineCheckout) {
     null,
   );
 
-  return yield* activity.watchBatch(batchId).pipe(
+  return yield* activity.watchBatch(batchId, { role: "admin" }).pipe(
     Stream.map(({ runs }) => runs[0]?.run.state),
     Stream.filter((state) => state?._tag === "Finished"),
     Stream.runHead,

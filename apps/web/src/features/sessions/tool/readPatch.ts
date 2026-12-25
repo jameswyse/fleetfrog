@@ -1,17 +1,14 @@
 import { Option, Schema } from "effect";
 
-export type FileAction = "changed" | "created" | "deleted";
+import type { EditedLine } from "../../diff/editedLines.ts";
 
-export interface PatchLine {
-  readonly kind: "same" | "removed" | "added" | "skipped";
-  readonly text: string;
-}
+export type FileAction = "changed" | "created" | "deleted";
 
 export interface PatchedFile {
   readonly action: FileAction;
   readonly path: string;
   readonly movedTo: string | null;
-  readonly lines: ReadonlyArray<PatchLine>;
+  readonly lines: ReadonlyArray<EditedLine>;
 }
 
 export type PatchedText =
@@ -32,7 +29,7 @@ const actions = new Map<string, FileAction>([
   ["Update", "changed"],
 ]);
 
-const lineKinds = new Map<string, PatchLine["kind"]>([
+const lineKinds = new Map<string, EditedLine["kind"]>([
   ["", "same"],
   [" ", "same"],
   ["-", "removed"],
@@ -76,7 +73,7 @@ function readFiles(patch: string) {
     action: FileAction;
     path: string;
     movedTo: string | null;
-    lines: PatchLine[];
+    lines: EditedLine[];
   }> = [];
 
   for (const line of patch.split(/\r?\n/).slice(1, -1)) {

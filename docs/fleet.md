@@ -50,9 +50,11 @@ To archive repos you're finished with, set an **Archive folder** there too.
 
 Fleet can show your sandboxes from [Boat](https://boat.dev), your VMs from [exe.dev](https://exe.dev) and your [Fly.io Sprites](https://docs.fly.io/sprites) in a **Cloud sandboxes** group. Connect Boat in **Settings › Boat**, with a key that has only the `sandbox.read` action. Connect the others in **Settings › exe.dev** and **Settings › Fly.io**, each with a read-only token made by the command on that page.
 
-Boat's sandboxes also show when they stop and what they have cost this month, and stay for 24 hours after they end. exe.dev doesn't report those, and updates its CPU, memory and disk readings about every 10 minutes.
+Fleet keeps Boat sandboxes for 24 hours after they end. Fleet groups GitHub Actions runners by Boat's `ci=github` label. If you have a paired machine, you can also search Fleet by name to find a runner without opening the group.
 
-A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. Its read-only token can't see usage or cost, so those stay empty.
+exe.dev updates its CPU, memory and disk readings about every 10 minutes. If Fleet shows no VMs, compare `ssh exe.dev ls` with the VMs the token can see. A token made with `--tag` can only see VMs with that tag.
+
+A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. The CPU, memory and disk figures are the Sprite's limits. FleetFrog doesn't collect live usage, cost or uptime for Sprites.
 
 Move the group among your own in **Manage groups**.
 
