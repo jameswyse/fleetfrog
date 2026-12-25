@@ -1,4 +1,4 @@
-import { DateTime, Effect, Exit, Layer, Queue, SubscriptionRef } from "effect";
+import { Effect, Exit, Layer, Queue, SubscriptionRef } from "effect";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
@@ -10,7 +10,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { controlledHub, fleet, live, unconfirmedHub, unconfirmed } from "../../fleet/testFleet.ts";
 import { BranchMessage, IgnoredBranches, CleanupSettings } from "./CleanupSettings.ts";
 
-const props = { receivedAt: DateTime.makeUnsafe(0), saved: ["main"] };
+const props = { branches: ["main"] };
 
 test("branch names are trimmed before checking for duplicates", () => {
   const story = Story.start(IgnoredBranches, props)
