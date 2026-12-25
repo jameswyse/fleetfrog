@@ -14,7 +14,7 @@ import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts"
 import { repositoryTotals, type RepositoryTotals } from "../repositories/repositoryTotals.ts";
 import { costRank } from "../usage/recentCosts.ts";
 import { valuesOf, type ChartedMetric } from "./readingSeries.ts";
-import { shortHardwareName } from "./systemFormat.ts";
+import { shortHardwareName, shortProcessorName } from "./systemFormat.ts";
 
 import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { NetworkSpeed } from "@fleetfrog/protocol/domain/machine";
@@ -147,9 +147,9 @@ function passesFilters(machine: FleetMachine, filters: ReadonlyArray<MachineFilt
   );
 }
 
-const searchedWords = ({ machine: { info }, hardware }: FleetMachine) => [
+const searchedWords = ({ machine: { info } }: FleetMachine) => [
   info.hostname,
-  hardware,
+  info.system && shortProcessorName(info.system.cpu.model),
   info.system?.model?.name,
   info.system?.os,
 ];

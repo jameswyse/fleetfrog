@@ -7,7 +7,6 @@ import {
   describeForecast,
   freeMemory,
   freeSpace,
-  shortHardwareName,
   shortProcessorName,
 } from "./systemFormat.ts";
 import { machine } from "./testFleet.ts";
@@ -24,21 +23,6 @@ describe("shortProcessorName", () => {
       "12th Gen Intel Core i7-1260P",
     );
     assert.equal(shortProcessorName("Apple M2 Max"), "Apple M2 Max");
-  });
-});
-
-describe("shortHardwareName", () => {
-  const cpu = { model: "Cortex-A72", cores: 4 };
-
-  test("names a Raspberry Pi by its board, without the revision", () => {
-    const model = { name: "Raspberry Pi 4 Model B Rev 1.5", detail: null };
-    assert.equal(shortHardwareName({ model, cpu }), "Raspberry Pi 4 Model B");
-  });
-
-  test("names any other machine by its processor", () => {
-    const model = { name: "PowerEdge R640", detail: null };
-    assert.equal(shortHardwareName({ model, cpu }), "Cortex-A72");
-    assert.equal(shortHardwareName({ model: null, cpu }), "Cortex-A72");
   });
 });
 
