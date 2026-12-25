@@ -330,8 +330,8 @@ export function itemVersions<M, R>(
               .key("compare")
               .attrs({
                 href: AppRoute.LibraryCompare.href({
-                  params: { item: item.item, ...compared },
-                  search,
+                  params: { item: item.item },
+                  search: { ...search, ...compared },
                 }),
                 "aria-label": "Compare versions",
               })

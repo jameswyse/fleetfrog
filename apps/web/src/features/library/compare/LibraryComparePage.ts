@@ -13,7 +13,6 @@ import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Select } from "#/ui/Select.ts";
-import { isText } from "@fleetfrog/protocol/library/libraryFiles";
 import { libraryFileAddress, type LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 
 import { failureOf } from "../../sessions/sessionFailure.ts";
@@ -21,7 +20,7 @@ import { describeMissing } from "../libraryFailure.ts";
 import { ReadItem, refreshItem } from "../libraryQueries.ts";
 import { shownTextBytes } from "../preview/ReadText.ts";
 import { ChangedFile } from "./ChangedFile.ts";
-import { compareFiles, type FileChange, type SavedFile } from "./compareFiles.ts";
+import { compareFiles, hasLines, type FileChange, type SavedFile } from "./compareFiles.ts";
 import { otherFiles } from "./otherFiles.ts";
 
 const CompareRoute = AppRoute.subset(["LibraryCompare"]);
@@ -37,19 +36,18 @@ const Message = UiSchema.TaggedEnum({
 
 const openedAtFirst = 5;
 
-const hasLines = ({ mediaType, size, missing }: SavedFile) =>
-  isText(mediaType) && !mediaType.startsWith("image/") && size <= shownTextBytes && !missing;
+const canRead = (file: SavedFile) => hasLines(file) && file.size <= shownTextBytes;
 
 type Changed = Extract<FileChange, { readonly kind: "changed" }>;
 
 const isReadable = (change: FileChange): change is Changed =>
   change.kind === "changed" &&
   change.before.sha256 !== change.after.sha256 &&
-  hasLines(change.before) &&
-  hasLines(change.after);
+  canRead(change.before) &&
+  canRead(change.after);
 
 function summarise({ changes, unchanged }: ReturnType<typeof compareFiles>) {
-  const counted = { changed: 0, added: 0, removed: 0 };
+  const counted = { changed: 0, added: 0, removed: 0, unknown: 0 };
 
   for (const { kind } of changes) {
     counted[kind] += 1;
@@ -61,6 +59,7 @@ function summarise({ changes, unchanged }: ReturnType<typeof compareFiles>) {
         counted.changed > 0 && `${plural(counted.changed, "file")} changed`,
         counted.added > 0 && `${plural(counted.added, "file")} added`,
         counted.removed > 0 && `${plural(counted.removed, "file")} removed`,
+        counted.unknown > 0 && `${plural(counted.unknown, "file")} unknown`,
         unchanged > 0 && `${plural(unchanged, "file")} unchanged`,
       ]
         .filter(Boolean)
@@ -90,7 +89,7 @@ export const LibraryComparePage = Html.component({
       args: ({ props: { owner, route } }) => ({
         owner,
         item: route.params.item,
-        version: route.params.from,
+        version: route.search.from,
       }),
     },
     after: {
@@ -99,7 +98,7 @@ export const LibraryComparePage = Html.component({
       args: ({ props: { owner, route } }) => ({
         owner,
         item: route.params.item,
-        version: route.params.to,
+        version: route.search.to,
       }),
       onChange: (result) => (AsyncResult.isInitial(result) ? undefined : Message.Loaded()),
     },
@@ -110,14 +109,9 @@ export const LibraryComparePage = Html.component({
     update: {
       Loaded: ($) => $.evolve({ loaded: true }),
       Chose: ($, { side, version }) => {
-        const { route } = $.props;
+        const chosen = side === "from" ? { from: version } : { to: version };
 
-        return $.run(
-          Router.replace(AppRoute, {
-            ...route,
-            params: { ...route.params, [side]: version },
-          }).pipe(Command.asNoop),
-        );
+        return $.run(Router.patchSearch(AppRoute, $.props.route, chosen).pipe(Command.asNoop));
       },
       Retried: ($) => $.run(refreshItem.make({})),
     },
@@ -129,14 +123,15 @@ export const LibraryComparePage = Html.component({
         : [];
     },
     view: (h, { loaded }) => {
-      const { params, search } = h.props.route;
-      const { item, from, to } = params;
+      const { params, search: compared } = h.props.route;
+      const { item } = params;
+      const { from, to, ...search } = compared;
       const [before, after] = [keepLoaded(h.queries.before), keepLoaded(h.queries.after)];
       const earlier = AsyncResult.isSuccess(before) ? before.value : null;
       const later = AsyncResult.isSuccess(after) ? after.value : null;
       const versions = versionsOf([later, earlier]);
       const failure = failureOf(before, after);
-      const compared = earlier && later && compareFiles(earlier.shown.files, later.shown.files);
+      const files = earlier && later && compareFiles(earlier.shown.files, later.shown.files);
 
       const back =
         later?.versions[0].version === to
@@ -144,7 +139,7 @@ export const LibraryComparePage = Html.component({
           : AppRoute.LibraryVersion.href({ params: { item, version: to }, search });
 
       const chooser = (side: Side) => {
-        const chosen = params[side];
+        const chosen = compared[side];
         const other = side === "from" ? to : from;
         const known = versions.some(({ version }) => version === chosen);
 
@@ -241,12 +236,12 @@ export const LibraryComparePage = Html.component({
             );
         }
 
-        if (compared === null) {
+        if (files === null) {
           return loaded ? paneLoadingMark(h) : pageLoadingMark(h);
         }
 
-        const readable = compared.changes.filter(isReadable);
-        const others = compared.changes.filter((change) => !isReadable(change));
+        const readable = files.changes.filter(isReadable);
+        const others = files.changes.filter((change) => !isReadable(change));
 
         return h.div
           .key("changes")
@@ -286,7 +281,7 @@ export const LibraryComparePage = Html.component({
               .key("summary")
               .attr("role", "status")
               .class("min-h-5 text-ink-muted")
-              .children(failure === undefined && compared && summarise(compared)),
+              .children(failure === undefined && files && summarise(files)),
             content(),
           ),
       );

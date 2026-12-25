@@ -7,6 +7,7 @@ import { ChevronDown } from "lucide";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
+import { plural } from "#/ui/plural.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 
 import { editCounts, editedLines } from "../../diff/editedLines.ts";
@@ -14,14 +15,14 @@ import { ComparedFile, ReadChanges, refreshChanges } from "./ReadChanges.ts";
 
 import type { ComparedLine } from "./compareText.ts";
 
-const mostLines = 1_000;
+const linesAtOnce = 1_000;
 
-const Message = UiSchema.TaggedEnum({ Toggled: {}, ShowedAll: {}, Retried: {} });
+const Message = UiSchema.TaggedEnum({ Toggled: {}, ShowedMore: {}, Retried: {} });
 
 const markLooks = {
   same: "",
-  removed: "rounded-xs bg-deleted/25",
-  added: "rounded-xs bg-inserted/25",
+  removed: "bg-deleted/25",
+  added: "bg-inserted/25",
 };
 
 function lineContent<M>(h: Html.H<M>, line: ComparedLine) {
@@ -34,7 +35,10 @@ function lineContent<M>(h: Html.H<M>, line: ComparedLine) {
   return [
     ...marks.flatMap(({ from, to }, index) => [
       text.slice(marks[index - 1]?.to ?? 0, from),
-      h.span.key(String(index)).class(markLooks[kind]).children(text.slice(from, to)),
+      h.mark
+        .key(String(index))
+        .class("rounded-xs text-inherit underline underline-offset-3 " + markLooks[kind])
+        .children(text.slice(from, to)),
     ]),
     text.slice(marks.at(-1)?.to ?? 0),
   ];
@@ -49,7 +53,7 @@ export const ChangedFile = Html.component({
     after: ComparedFile,
     startsOpen: Schema.Boolean,
   }),
-  model: Schema.Struct({ open: Schema.Boolean, all: Schema.Boolean }),
+  model: Schema.Struct({ open: Schema.Boolean, most: Schema.Int }),
   message: Message,
   queries: {
     changes: {
@@ -59,17 +63,17 @@ export const ChangedFile = Html.component({
   },
 })
   .make({
-    init: ({ props }) => ({ open: props.startsOpen, all: false }),
+    init: ({ props }) => ({ open: props.startsOpen, most: linesAtOnce }),
     update: {
       Toggled: ($) => $.evolve({ open: (open) => !open }),
-      ShowedAll: ($) => $.evolve({ all: true }),
-      Retried: ($) => $.run(refreshChanges.make({})),
+      ShowedMore: ($) => $.evolve({ most: (most) => most + linesAtOnce }),
+      Retried: ($) => $.run(refreshChanges.make({ before: $.props.before, after: $.props.after })),
     },
-    view: (h, { open, all }) => {
+    view: (h, { open, most }) => {
       const { path, earlierPath } = h.props;
       const { changes } = h.queries;
       const lines = open && AsyncResult.isSuccess(changes) ? changes.value : null;
-      const shown = all ? lines : lines?.slice(0, mostLines);
+      const shown = lines?.slice(0, most);
 
       const note = (text: string) => h.p.class("px-4 py-3 text-ink-muted").children(text);
 
@@ -90,7 +94,7 @@ export const ChangedFile = Html.component({
         }
 
         if (!lines || !shown) {
-          return paneLoadingMark(h, "min-h-40");
+          return paneLoadingMark(h, "min-h-svh");
         }
 
         return lines.length === 0
@@ -110,11 +114,11 @@ export const ChangedFile = Html.component({
                 ),
               shown.length < lines.length &&
                 h.div
-                  .key("all")
+                  .key("more")
                   .class("border-t border-line px-4 py-2 text-center")
                   .children(
-                    Button(h, { tone: "quiet", onPress: Message.ShowedAll() }).children(
-                      `Show all ${lines.length.toLocaleString()} lines`,
+                    Button(h, { tone: "quiet", onPress: Message.ShowedMore() }).children(
+                      `Show ${plural(Math.min(lines.length - shown.length, linesAtOnce), "more line")}`,
                     ),
                   ),
             ];

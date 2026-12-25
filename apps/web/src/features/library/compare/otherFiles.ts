@@ -11,13 +11,27 @@ const labels = {
   added: { name: "Added", look: "text-inserted" },
   removed: { name: "Removed", look: "text-deleted" },
   changed: { name: "Changed", look: "text-ink-muted" },
+  unknown: { name: "Unknown", look: "text-ink-muted" },
 } satisfies Record<FileChange["kind"], { readonly name: string; readonly look: string }>;
 
 const sizeOf = ({ missing, size }: SavedFile) => (missing ? "missing" : formatBytes(size));
 
-function describeSize(change: FileChange) {
-  if (change.kind !== "changed") {
+function describe(
+  change: FileChange,
+  { from, to }: { readonly from: number; readonly to: number },
+) {
+  if (change.kind === "added" || change.kind === "removed") {
     return sizeOf(change.file);
+  }
+
+  if (change.kind === "unknown") {
+    return change.before.missing && change.after.missing
+      ? "Missing from both versions"
+      : `Missing from version ${change.before.missing ? from : to}`;
+  }
+
+  if (change.before.path !== change.after.path) {
+    return `Was ${change.before.path}`;
   }
 
   const [before, after] = [sizeOf(change.before), sizeOf(change.after)];
@@ -43,9 +57,9 @@ export function otherFiles<M>(
     .class("divide-y divide-line rounded-t-xl border-t text-sm " + unclippedBody)
     .children(
       changes.map((change) => {
-        const file = change.kind === "changed" ? change.after : change.file;
-        const renamed = change.kind === "changed" && change.before.path !== file.path;
+        const file = "file" in change ? change.file : change.after;
         const label = labels[change.kind];
+        const renamed = change.kind === "changed" && change.before.sha256 === file.sha256;
 
         return h.li
           .key(`${change.kind}:${file.path}`)
@@ -60,15 +74,15 @@ export function otherFiles<M>(
                 dir: "auto",
               })
               .class(
-                "min-w-0 flex-1 basis-48 wrap-anywhere text-accent-text underline-offset-2 hover:underline",
+                "min-w-0 flex-1 basis-36 wrap-anywhere text-accent-text underline-offset-2 hover:underline",
               )
               .children(file.path),
             h.span
-              .class("text-[0.8125rem] text-ink-muted tabular-nums")
-              .children(renamed ? `Was ${change.before.path}` : describeSize(change)),
+              .class("min-w-0 text-[0.8125rem] wrap-anywhere text-ink-muted tabular-nums")
+              .children(describe(change, { from, to })),
             h.span
               .class("text-[0.8125rem] font-medium sm:w-18 sm:text-end " + label.look)
-              .children(renamed && change.before.sha256 === file.sha256 ? "Renamed" : label.name),
+              .children(renamed ? "Renamed" : label.name),
           );
       }),
     );

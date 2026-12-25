@@ -37,7 +37,7 @@ const second = withVersion(first, [
 const third = withVersion(second, second.files);
 
 const compare = (from: number, to: number) =>
-  AppRoute.LibraryCompare({ params: { item: itemId(1), from, to } });
+  AppRoute.LibraryCompare({ params: { item: itemId(1) }, search: { from, to } });
 
 const reports = (address: string) =>
   address.includes("/1/")
@@ -56,7 +56,7 @@ test(
       );
 
       yield* follow(link("Compare versions"));
-      assert.equal(address(), `/library/${itemId(1)}/compare/1/2`);
+      assert.equal(address(), `/library/${itemId(1)}/compare?from=1&to=2`);
 
       yield* play
         .expect(Locator.text("3 files changed · 2 files added · 1 file removed · 1 file unchanged"))
@@ -77,6 +77,7 @@ test(
 
       assert.deepEqual(shown("del"), ["Fill it with clean water."]);
       assert.deepEqual(shown("ins"), ["Fill it with cold water."]);
+      assert.deepEqual(shown("mark"), ["clean", "cold"]);
 
       const files = play.root
         .all(Locator.inside(HtmlLocator.role("list", { name: "Changed files" }), Locator.tag("li")))
@@ -101,7 +102,7 @@ test(
 
       yield* play.change(picker("From"), "2");
       yield* TestHost.settle;
-      assert.equal(address(), `/library/${itemId(1)}/compare/2/3`);
+      assert.equal(address(), `/library/${itemId(1)}/compare?from=2&to=3`);
       yield* play.expect(Locator.text("These versions have the same files.")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -131,6 +132,38 @@ test(
       yield* play.expect(Locator.text("This version is no longer available.")).toExist();
       const latest = play.root.get(link("Open the latest version"));
       assert.equal(latest.attrs?.href, `/library/${itemId(1)}`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "missing and replaced files are listed without a guess about what changed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const kept = savedFile("notes.pdf", 40, "1");
+
+      const earlier = savedItem(1, {
+        title: "Tank notes",
+        kind: "document",
+        files: [kept, savedFile("tank.png", 40, "1")],
+      });
+
+      const later = withVersion(earlier, [
+        { ...kept, missing: true },
+        savedFile("valve.png", 40, "2"),
+      ]);
+
+      const { play } = yield* openPage(compare(1, 2), { items: [later] });
+
+      const rows = play.root
+        .all(Locator.inside(HtmlLocator.role("list", { name: "Changed files" }), Locator.tag("li")))
+        .map(Locator.textOf);
+
+      assert.deepEqual(rows, [
+        "notes.pdfMissing from version 2Unknown",
+        "valve.png40 bytesAdded",
+        "tank.png40 bytesRemoved",
+      ]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

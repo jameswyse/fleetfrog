@@ -197,9 +197,13 @@ export const AppRoute = Route.union({
     params: { item, version: Schema.requiredKey(version) },
     search: shownItem,
   }),
-  LibraryCompare: Route.make("/library/:item/compare/:from/:to", {
-    params: { item, from: Schema.requiredKey(version), to: Schema.requiredKey(version) },
-    search: { project: shownItem.project },
+  LibraryCompare: Route.make("/library/:item/compare", {
+    params: { item },
+    search: {
+      from: Schema.requiredKey(version),
+      to: Schema.requiredKey(version),
+      project: shownItem.project,
+    },
   }),
   Usage: Route.make("/usage", {
     search: {

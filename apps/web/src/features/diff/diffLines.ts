@@ -1,4 +1,4 @@
-import { pairInOrder } from "../markdown/pairSame.ts";
+import { pairInOrder } from "./pairSame.ts";
 
 type Lines = ReadonlyArray<string>;
 type Match = readonly [before: number, after: number];
@@ -42,11 +42,31 @@ function longestShared(before: Lines, after: Lines) {
   return (left: number, right: number) => lengths[left * width + right] ?? 0;
 }
 
+function matchLongText(before: Lines, after: Lines) {
+  const anchors = Array.from(pairInOrder(before, after), ([now, then]): Match => [then, now]);
+  const end: Match = [before.length, after.length];
+  let [left, right] = [0, 0];
+
+  const matches = [...anchors.toSorted(([one], [other]) => one - other), end].flatMap((anchor) => {
+    const [oldStart, newStart] = [left, right];
+    const between = Math.min(anchor[0] - oldStart, anchor[1] - newStart);
+    [left, right] = [anchor[0] + 1, anchor[1] + 1];
+
+    return [
+      ...Array.from({ length: between }, (_, step): Match => [
+        oldStart + step,
+        newStart + step,
+      ]).filter(([oldLine, newLine]) => before[oldLine] === after[newLine]),
+      anchor,
+    ];
+  });
+
+  return matches.slice(0, -1);
+}
+
 function matchLines(before: Lines, after: Lines): ReadonlyArray<Match> {
   if (before.length * after.length > mostCompared) {
-    return Array.from(pairInOrder(before, after), ([now, then]): Match => [then, now]).toSorted(
-      ([left], [right]) => left - right,
-    );
+    return matchLongText(before, after);
   }
 
   const shared = longestShared(before, after);

@@ -8,8 +8,10 @@ import { ComparedLine, compareText } from "./compareText.ts";
 
 export const ComparedFile = Schema.Struct({ address: Schema.String, size: Schema.Int });
 
+const comparedFiles = { before: ComparedFile, after: ComparedFile };
+
 export class ReadChanges extends Query.Service<ReadChanges>()("Library/changes", {
-  args: { before: ComparedFile, after: ComparedFile },
+  args: comparedFiles,
   success: Schema.Array(ComparedLine),
   error: Schema.Union([FileUnread, TextNotEditable]),
   staleTime: "Infinity",
@@ -29,6 +31,8 @@ export class ReadChanges extends Query.Service<ReadChanges>()("Library/changes",
   );
 }
 
-export const refreshChanges = Command.make("Library/refreshChanges", {}, () =>
-  ReadChanges.invalidate().pipe(Effect.as(Component.noop)),
+export const refreshChanges = Command.make(
+  "Library/refreshChanges",
+  { args: comparedFiles },
+  (files) => ReadChanges.invalidate(files).pipe(Effect.as(Component.noop)),
 );
