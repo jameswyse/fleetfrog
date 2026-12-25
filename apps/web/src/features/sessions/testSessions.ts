@@ -5,6 +5,7 @@ import { Locator } from "effect/ui/testing";
 
 import { MachineIcons } from "#/rpc/Hub.ts";
 import { makeOwnerClient, OwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
+import { testProjectHub } from "#/rpc/testProjectHub.ts";
 import {
   ClientAuthentication,
   ClientRpcs,
@@ -850,8 +851,25 @@ export const makeTestHub = Effect.fnUntraced(function* (
     Effect.provide([handlers, library, authentication]),
   );
 
+  const projectHub = yield* testProjectHub(() => client("WatchProjects", {}));
+
   const request: OwnerConnection["request"] = (call) =>
     call(client).pipe(Effect.catchTag("RpcClientError", Effect.die));
+
+  const ownerLayer = Layer.mergeAll(
+    Reactivity.layer,
+    MachineIcons.toLayer(() => Stream.concat(Stream.make(pictured), Stream.never)),
+    Layer.effect(
+      OwnerClient,
+      makeOwnerClient(() =>
+        Effect.succeed({
+          request,
+          save: () => Effect.die("Unexpected project change"),
+          arrange: () => Effect.die("Unexpected directory change"),
+        }),
+      ),
+    ),
+  );
 
   return {
     requests,
@@ -897,21 +915,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
     recordFailure: Ref.set(recordsFailure, true),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
-    layer: Layer.mergeAll(
-      Reactivity.layer,
-      MachineIcons.toLayer(() => Stream.concat(Stream.make(pictured), Stream.never)),
-      Layer.effect(
-        OwnerClient,
-        makeOwnerClient(() =>
-          Effect.succeed({
-            request,
-            watch: () => client("WatchProjects", {}),
-            save: () => Effect.die("Unexpected project change"),
-            arrange: () => Effect.die("Unexpected directory change"),
-          }),
-        ),
-      ),
-    ),
+    ownerLayer,
+    layer: Layer.merge(projectHub.layer, ownerLayer),
   };
 });
 
