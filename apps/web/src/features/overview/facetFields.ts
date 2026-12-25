@@ -155,11 +155,14 @@ export function textFacet<M>(
     readonly id: string;
     readonly legend: string;
     readonly example: string;
+    readonly pattern: string;
+    readonly hint: string;
     readonly value: string | undefined;
     readonly onChange: (value: string) => M;
   },
 ) {
-  const { id, legend, example, value = "", onChange } = options;
+  const { id, legend, example, pattern, hint, value = "", onChange } = options;
+  const hintId = `${id}-hint`;
 
   return h.div
     .key(id)
@@ -175,13 +178,19 @@ export function textFacet<M>(
             id,
             type: "text",
             placeholder: example,
+            pattern,
+            "aria-describedby": hintId,
             autocomplete: "off",
             autocapitalize: "off",
             spellcheck: "false",
           })
-          .class(fieldInput)
+          .class(fieldInput + " peer user-invalid:border-danger")
           .value(value)
           .on("change", (event) => onChange(event.value.trim())),
+        h.p
+          .attrs({ id: hintId, role: "status" })
+          .class("mt-1 hidden text-xs text-danger peer-user-invalid:block")
+          .children(hint),
       ),
     );
 }

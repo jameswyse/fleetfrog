@@ -1,8 +1,9 @@
-import { Effect, Schema } from "effect";
+import { Effect, Order, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
+import { latestCopy } from "../copies/conversationCopies.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { readableBy } from "../visibleHistory.ts";
 import { readKnownRoots } from "./knownRoots.ts";
@@ -12,6 +13,8 @@ import type { HistoryReader } from "../visibleHistory.ts";
 
 const Edit = Schema.Struct({
   session: SessionId,
+  latest: Schema.NullOr(SessionId),
+  activeAt: Schema.NullOr(Schema.Finite),
   machine: Schema.String,
   path: Schema.String,
   at: Schema.NullOr(Schema.String),
@@ -38,7 +41,8 @@ const lastEditsEndingWith = Effect.fnUntraced(function* (
         and edited_file_names(a.details) && ${names}::text[]
     )
     select distinct on (a.session,f.path)
-      a.session,s.machine,f.path,${isoTime(sql, sql`a.at`)} as at,a.event,a.call
+      a.session,${latestCopy(sql, reader, "s")} as latest,
+      extract(epoch from s.active_at)::float8 as "activeAt",s.machine,f.path,${isoTime(sql, sql`a.at`)} as at,a.event,a.call
     from ${recordedFiles(sql, sql`named`)}
     where ${readableBy(sql, reader, "s")}
       and exists(select 1 from unnest(${ends}::text[]) wanted
@@ -46,16 +50,44 @@ const lastEditsEndingWith = Effect.fnUntraced(function* (
     order by a.session,f.path,${latestFirst(sql)}`.pipe(Effect.flatMap(decodeEdits));
 });
 
-function lastInEachSession(edits: readonly Edit[]) {
+const byTime = Order.make<Edit>(
+  (left, right) =>
+    Order.String(left.at ?? "", right.at ?? "") ||
+    Order.Number(left.event ?? -1, right.event ?? -1),
+);
+
+const byCopy = Order.make<Edit>(
+  (left, right) =>
+    Order.Boolean(left.latest === null, right.latest === null) ||
+    Order.Number(left.activeAt ?? 0, right.activeAt ?? 0) ||
+    Order.String(left.session, right.session),
+);
+
+function lastOf(
+  edits: Iterable<Edit>,
+  order: Order.Order<Edit>,
+  key: (edit: Edit) => typeof SessionId.Type,
+) {
   const last = new Map<typeof SessionId.Type, Edit>();
 
   for (const edit of edits) {
-    if ((edit.at ?? "") >= (last.get(edit.session)?.at ?? "")) {
-      last.set(edit.session, edit);
+    const earlier = last.get(key(edit));
+
+    if (earlier === undefined || order(edit, earlier) >= 0) {
+      last.set(key(edit), edit);
     }
   }
 
   return last;
+}
+
+const lastInEachSession = (edits: readonly Edit[]) =>
+  lastOf(edits, byTime, ({ session }) => session);
+
+export function onceInEachConversation(edits: FoundEdits): FoundEdits {
+  const shown = lastOf(edits.values(), byCopy, ({ session, latest }) => latest ?? session);
+
+  return new Map([...shown.values()].map((edit) => [edit.session, edit]));
 }
 
 export const findEdits = Effect.fnUntraced(function* (reader: HistoryReader, asked: string) {

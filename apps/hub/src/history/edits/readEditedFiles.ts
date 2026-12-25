@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { mostEditedFiles, SessionId } from "@fleetfrog/protocol/domain/history";
 
+import { isEarlierCopy, recordingsOfConversation } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { readableBy } from "../visibleHistory.ts";
@@ -37,9 +38,13 @@ export const readEditedFiles = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* openSession(reader, session);
+  const recordings = yield* recordingsOfConversation(reader, session);
 
   const found = yield* sql`with recursive family as (
-      select ${session}::uuid as session
+      (select ${session}::uuid as session
+        union select s.session from retained_history_sessions s
+        where s.parent=any(${recordings}::uuid[]) and ${readableBy(sql, reader, "s")}
+          and not ${isEarlierCopy(sql, reader, "s")})
       union
       select s.session from retained_history_sessions s join family f on s.parent=f.session
       where ${readableBy(sql, reader, "s")}

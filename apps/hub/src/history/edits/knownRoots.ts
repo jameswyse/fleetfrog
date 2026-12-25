@@ -21,6 +21,27 @@ const decodeStarted = Schema.decodeUnknownEffect(
   ),
 );
 
+const decodeRepositories = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ repository: Schema.String })),
+);
+
+const readableRepositories = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  repositories: readonly string[],
+) {
+  if (reader.projects === "all") {
+    return new Set(repositories);
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+
+  const readable = yield* sql`select distinct s.repository from retained_history_sessions s
+    where ${readableBy(sql, reader, "s")}
+      and s.repository=any(${repositories}::text[])`.pipe(Effect.flatMap(decodeRepositories));
+
+  return new Set(readable.map(({ repository }) => repository));
+});
+
 export const readKnownRoots = Effect.fnUntraced(function* (
   reader: HistoryReader,
   paths: readonly string[],
@@ -33,6 +54,14 @@ export const readKnownRoots = Effect.fnUntraced(function* (
     from checkouts c join machines m on m.id=c.machine_id
     where m.owner=${reader.owner} and c.path=any(${folders}::text[])`.pipe(
     Effect.flatMap(decodeCheckouts),
+    Effect.map((rows) =>
+      rows.map(({ identity, ...place }) => ({ ...place, repository: repositoryKey(identity) })),
+    ),
+  );
+
+  const readable = yield* readableRepositories(
+    reader,
+    checkouts.map(({ repository }) => repository),
   );
 
   const started = yield* sql`select distinct on (s.machine,s.folder)
@@ -51,8 +80,10 @@ export const readKnownRoots = Effect.fnUntraced(function* (
     return roots;
   };
 
-  for (const { machine, path, identity } of checkouts) {
-    on(machine).checkouts.set(path, repositoryKey(identity));
+  for (const { machine, path, repository } of checkouts) {
+    if (readable.has(repository)) {
+      on(machine).checkouts.set(path, repository);
+    }
   }
 
   for (const { machine, path, repository } of started) {

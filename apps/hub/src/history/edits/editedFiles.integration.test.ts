@@ -28,6 +28,7 @@ const clone = `${home}/orchard`;
 const secondClone = `${home}/spare`;
 const goneWorktree = `${home}/.t3/worktrees/orchard/ripe`;
 const pond = `${home}/pond`;
+const secondPond = `${home}/pond-copy`;
 const orchardRepository = origin.repository;
 const pondRepository = { _tag: "Remote", host: "example.test", path: "pond" } as const;
 
@@ -71,12 +72,17 @@ const orchard = Effect.gen(function* () {
 
   yield* checkouts.replace({
     machineId,
-    checkouts: [checkout(clone), checkout(secondClone), checkout(pond, pondRepository)],
+    checkouts: [
+      checkout(clone),
+      checkout(secondClone),
+      checkout(pond, pondRepository),
+      checkout(secondPond, pondRepository),
+    ],
   });
 
   const record = Effect.fnUntraced(function* ({
     tool = "claude-code",
-    said = `Tidy basket ${randomUUID()}`,
+    said = "Tidy the basket",
     subagentOf,
     work = [],
     ...place
@@ -88,7 +94,7 @@ const orchard = Effect.gen(function* () {
 
     const pieces = [
       line({ ...common, at, kind: "session", body: place.folder ?? clone }),
-      line({ ...common, at, kind: "call", body: "{}", call: "patch", name: "Edit" }),
+      line({ ...common, at, kind: "call", body: randomUUID(), call: "patch", name: "Edit" }),
       line({ ...common, at, kind: "user", body: said }),
     ];
 
@@ -149,10 +155,16 @@ const editors = Effect.gen(function* () {
 
   const relative = yield* record({ tool: "pi", work: [edited(4, basket)] });
 
+  const fromPackage = yield* record({
+    tool: "pi",
+    folder: `${clone}/packages/till`,
+    work: [edited(5, `../../${basket}`)],
+  });
+
   const inPond = yield* record({
     folder: pond,
     repository: pondRepository,
-    work: [edited(5, `${pond}/${basket}`)],
+    work: [edited(6, `${pond}/${basket}`)],
   });
 
   yield* record({ said: `Look at ${clone}/${basket}` });
@@ -170,13 +182,20 @@ const editors = Effect.gen(function* () {
       inSecondClone: inSecondClone.session,
       inGoneWorktree: inGoneWorktree.session,
       relative: relative.session,
+      fromPackage: fromPackage.session,
       inPond: inPond.session,
       lookalike: lookalike.session,
     },
   };
 });
 
-const inTheRepository = ["relative", "inGoneWorktree", "inSecondClone", "inClone"] as const;
+const inTheRepository = [
+  "fromPackage",
+  "relative",
+  "inGoneWorktree",
+  "inSecondClone",
+  "inClone",
+] as const;
 
 for (const [name, path, expected] of [
   ["a full path, in every copy of the repository", `${clone}/src/basket.ts`, inTheRepository],
@@ -241,6 +260,55 @@ test(
 );
 
 test(
+  "a client limited to some projects learns nothing about another repository's checkouts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, record, rpc, owner, reader, project } = yield* orchard;
+      const { session } = yield* record({ work: [edited(1, `${secondPond}/src/crate.ts`)] });
+      const inOtherCopy = { edited: `${pond}/src/crate.ts` };
+
+      const inside = client("EditedFiles", { session }).pipe(
+        Effect.map(({ files }) => files.map((file) => file.inside)),
+      );
+
+      assert.deepEqual(yield* listed(client, inOtherCopy), [session]);
+      assert.deepEqual(yield* inside, ["src/crate.ts"]);
+
+      yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 2,
+        projects: [project],
+        historyRead: true,
+        label: "Planner",
+      });
+
+      assert.deepEqual(yield* listed(client, inOtherCopy), []);
+      assert.equal(yield* counted(client, inOtherCopy), 0);
+      assert.deepEqual(yield* inside, [null]);
+      assert.deepEqual(yield* listed(client, { edited: `${secondPond}/src/crate.ts` }), [session]);
+    }),
+  ),
+);
+
+test(
+  "a session that edited two files of one name at once shows the later step",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, record } = yield* orchard;
+      const later = `${clone}/apples/index.ts`;
+
+      yield* record({
+        work: [edited(1, `${clone}/pears/index.ts`), { ...edited(1, later), event: 2 }],
+      });
+
+      const { sessions } = yield* client("Sessions", { edited: "index.ts" });
+      assert.match(sessions, [{ edit: { path: later, ordinal: 2 } }]);
+    }),
+  ),
+);
+
+test(
   "a found session shows its last edit of the file, and pages continue from the time of that edit",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -278,20 +346,23 @@ test(
 );
 
 test(
-  "sessions narrow to the folder they started in and the folders inside it",
+  "sessions narrow to the folder they started in and the folders inside it, without its worktrees",
   liveEffect(() =>
     Effect.gen(function* () {
       const { client, record } = yield* orchard;
       const top = yield* record({ folder: goneWorktree });
       const inside = yield* record({ folder: `${goneWorktree}/packages/till` });
       yield* record({ folder: `${goneWorktree}-two` });
-      yield* record({ folder: clone });
+      yield* record({ folder: `${goneWorktree}/.claude/worktrees/unripe` });
+      const inClone = yield* record({ folder: clone });
 
       assert.deepEqual(
         new Set(yield* listed(client, { folder: goneWorktree })),
         new Set([top.session, inside.session]),
       );
       assert.equal(yield* counted(client, { folder: goneWorktree }), 2);
+      assert.equal(yield* counted(client, { folder: `${goneWorktree}/` }), 2);
+      assert.deepEqual(yield* listed(client, { folder: "/" }), [inClone.session]);
     }),
   ),
 );

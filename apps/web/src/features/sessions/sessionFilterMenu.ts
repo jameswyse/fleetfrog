@@ -111,8 +111,11 @@ export function sessionFilterMenu<M>(
         id: "sessions-edited",
         legend: "Edited file",
         example: "src/index.ts",
+        pattern: String.raw`.*[^\/\s]\s*`,
+        hint: "Enter a file name, or a path that ends with one.",
         value: search.edited,
-        onChange: (path) => onChange({ edited: isFilePath(path) ? path : undefined }),
+        onChange: (path) =>
+          onChange(path === "" ? { edited: undefined } : isFilePath(path) ? { edited: path } : {}),
       }),
       dateFacet(h, { id: "sessions-period", legend: "Active", dates: search, onChange }),
     ],

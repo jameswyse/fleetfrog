@@ -351,6 +351,66 @@ test(
 );
 
 test(
+  "a conversation is found once by a file it edited, in the latest copy that recorded the edit",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, history, machineId, claude, record, older, newer, latest } =
+        yield* interrupted;
+
+      const { client } = reader;
+      const helper = yield* record([start], { parent: older, native: "helper" });
+
+      const edit = Effect.fnUntraced(function* (
+        { native, position }: Pick<typeof older, "native" | "position">,
+        path: string,
+        subagent: typeof SubagentId.Type | null = null,
+      ) {
+        const saved = yield* history.activity(machineId, {
+          ...claude,
+          session: native,
+          subagent,
+          transcript: position,
+          rows: [
+            {
+              kind: "tool",
+              key: "edit",
+              at: time(5),
+              event: 0,
+              outcome: "ok",
+              files: [{ path: `${folder}/${path}`, added: 1, removed: 0 }],
+            },
+          ],
+        });
+
+        assert.equal(saved._tag, "Position");
+      });
+
+      const found = client("Sessions", { edited: "nest.ts" });
+      yield* edit(older, "src/nest.ts");
+      yield* edit(newer, "src/nest.ts");
+      yield* edit({ ...helper, native: older.native }, "src/egg.ts", SubagentId.make("helper"));
+
+      assert.deepEqual(
+        (yield* found).sessions.map((one) => [one.session, one.latest]),
+        [[newer.id, latest.id]],
+      );
+      assert.match(yield* client("SessionCounts", { edited: "nest.ts" }), [{ sessions: 1 }]);
+      assert.match((yield* client("EditedFiles", { session: latest.id })).files, [
+        { path: `${folder}/src/egg.ts`, last: { session: helper.id } },
+      ]);
+
+      yield* edit(latest, "src/nest.ts");
+
+      assert.deepEqual(
+        (yield* found).sessions.map((one) => one.session),
+        [latest.id],
+      );
+      assert.match(yield* client("SessionCounts", { edited: "nest.ts" }), [{ sessions: 1 }]);
+    }),
+  ),
+);
+
+test(
   "what only an earlier copy holds is still named when events are added in front of it",
   liveEffect(() =>
     Effect.gen(function* () {

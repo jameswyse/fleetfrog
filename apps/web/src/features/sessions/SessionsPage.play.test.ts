@@ -106,6 +106,32 @@ test(
   ),
 );
 
+for (const [name, open, target] of [
+  ["a file", button("Edited files…"), link("Find sessions that edited src/valve.ts")],
+  ["a folder", null, link("Sessions in this folder")],
+] as const) {
+  test(
+    `finding the sessions of ${name} drops the search that led to the session`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, hub, follow, pass } = yield* openPage(list);
+        yield* play.type(searchBox, "sent. order");
+        yield* pass("300 millis");
+        yield* follow(link(/Which pump/));
+        yield* play.click(button("Session options"));
+
+        if (open !== null) {
+          yield* play.click(open);
+        }
+
+        yield* follow(target);
+        assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
+        assert(!Object.hasOwn(filtersAsked(hub.requests).at(-1) ?? {}, "text"));
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
 test(
   "a session's folder leads to the sessions in it on that machine",
   testEffect(() =>
@@ -132,6 +158,11 @@ test(
       yield* play.change(field, { value: " src/valve.ts " });
       yield* play.expect(link(/Print a lid/)).toBeAbsent();
       assert.match(filtersAsked(hub.requests).at(-1), { edited: "src/valve.ts" });
+
+      yield* play.change(field, { value: "src/" });
+      yield* play.expect(button(/^Remove filter: Edited/)).toExist();
+      yield* play.change(field, { value: "" });
+      yield* play.expect(link(/Print a lid/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

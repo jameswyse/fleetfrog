@@ -1,10 +1,18 @@
 import type { SqlClient, Statement } from "effect/sql";
 
+function resolved(sql: SqlClient.SqlClient) {
+  const leading = sql`substring(r.path from '^(?:[.]{1,2}/+)*')`;
+  const levelsUp = sql`(length(${leading})-length(replace(${leading},'..','')))/2`;
+
+  return sql`regexp_replace(s.folder,'(/[^/]+){0,' || ${levelsUp} || '}$','')
+    || '/' || substr(r.path,length(${leading})+1)`;
+}
+
 export function recordedFiles(sql: SqlClient.SqlClient, activity: Statement.Fragment) {
   return sql`${activity} a join retained_history_sessions s using(owner,session)
     cross join lateral (
       select case when starts_with(r.path,'/') or s.folder is null then r.path
-          else s.folder || '/' || regexp_replace(r.path,'^[.]/+','') end as path,r.added,r.removed
+          else ${resolved(sql)} end as path,r.added,r.removed
       from jsonb_to_recordset(a.details->'files') as r(path text,added float8,removed float8)
     ) f`;
 }

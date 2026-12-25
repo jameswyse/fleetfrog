@@ -11,7 +11,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { SessionId, type EditedFiles } from "@fleetfrog/protocol/domain/history";
+import { FilePath, SessionId, type EditedFiles } from "@fleetfrog/protocol/domain/history";
 
 import { numbered } from "./eventPlace.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
@@ -22,9 +22,18 @@ type Message = typeof Message.Type;
 
 const Events = UiSchema.TaggedEnum({ Closed: {} });
 
-function fileRow(h: Html.H<Message>, file: EditedFiles["files"][number]) {
-  const { path, inside, added, removed, last } = file;
-  const shown = inside ?? path;
+const isFilePath = Schema.is(FilePath);
+
+type EditedFile = EditedFiles["files"][number];
+
+function shownPath({ path, inside }: EditedFile, files: EditedFiles["files"]) {
+  return inside === null || files.some((file) => file.inside === inside && file.path !== path)
+    ? path
+    : inside;
+}
+
+function fileRow(h: Html.H<Message>, file: EditedFile, shown: string) {
+  const { path, added, removed, last } = file;
 
   return h.li
     .key(path)
@@ -51,16 +60,17 @@ function fileRow(h: Html.H<Message>, file: EditedFiles["files"][number]) {
       h.span
         .class("shrink-0 text-xs text-ink-muted tabular-nums")
         .children(`+${added.toLocaleString()} −${removed.toLocaleString()}`),
-      h.a
-        .attrs({
-          href: AppRoute.Sessions.href({ search: { edited: path } }),
-          "aria-label": `Find sessions that edited ${shown}`,
-          title: "Find sessions that edited this file",
-        })
-        .class(
-          "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
-        )
-        .children(Icon(h, History)),
+      isFilePath(path) &&
+        h.a
+          .attrs({
+            href: AppRoute.Sessions.href({ search: { edited: path } }),
+            "aria-label": `Find sessions that edited ${shown}`,
+            title: "Find sessions that edited this file",
+          })
+          .class(
+            "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
+          )
+          .children(Icon(h, History)),
     );
 }
 
@@ -78,7 +88,7 @@ function fileList(h: Html.H<Message>, { files, more }: EditedFiles) {
       h.ul
         .key("files")
         .class("mt-2 divide-y divide-line")
-        .children(files.map((file) => fileRow(h, file))),
+        .children(files.map((file) => fileRow(h, file, shownPath(file, files)))),
     more > 0 &&
       h.p
         .key("more")
