@@ -7,7 +7,7 @@ import { drawMarkdown } from "../../../markdown/drawMarkdown.ts";
 import { followBlocks } from "../../../markdown/followBlocks.ts";
 import { followLinks } from "../../../markdown/followLinks.ts";
 import { readMarkdown } from "../../../markdown/readMarkdown.ts";
-import { tasksIn, Tick } from "../../../markdown/tasks.ts";
+import { tasksIn, tickOf, Tick } from "../../../markdown/tasks.ts";
 import { withoutTicked, withTicks } from "../../../markdown/withTicks.ts";
 import { countingHighlighter } from "../../../sessions/highlighted.ts";
 import { holdPlace } from "../holdPlace.ts";
@@ -31,6 +31,7 @@ type Message = typeof Message.Type;
 
 const Events = UiSchema.TaggedEnum({
   Changed: { marked: Schema.Boolean },
+  Shown: { version: Schema.Int },
   OpenedFile: { path: Schema.String },
   Ticked: { tick: Tick },
 });
@@ -49,8 +50,8 @@ const ticksAfter = (ticks: ShownTicks | null, version: number) =>
         ...ticks.waiting,
       ];
 
-const versionOf = ({ saved, path }: { readonly saved: SavedDocument; readonly path: string }) =>
-  saved.files.find((file) => file.path === path)?.version ?? 0;
+const versionOf = ({ files }: SavedDocument, path: string) =>
+  files.find((file) => file.path === path)?.version ?? 0;
 
 const read = ({ text, emoji }: SavedDocument) => readMarkdown(text, emoji);
 
@@ -67,10 +68,12 @@ export const MarkdownDocument = Html.component({
   message: Message,
   events: Events,
 }).make({
-  init: ({ props }) => ({
-    followed: followBlocks(read(props.saved)),
-    version: versionOf(props),
-  }),
+  init: ($) => {
+    const { saved, path } = $.props;
+    const version = versionOf(saved, path);
+
+    return $.set({ followed: followBlocks(read(saved)), version }).emit(Events.Shown({ version }));
+  },
   onPropsChange: ({ saved }, previous) =>
     saved.text === previous.saved.text ? undefined : Message.Followed(),
   update: {
@@ -78,16 +81,16 @@ export const MarkdownDocument = Html.component({
       const { props, model } = $;
       const { saved, ticks } = props;
       const before = withTicks(model.followed, ticksAfter(ticks, model.version));
-      const version = versionOf(props);
+      const version = versionOf(saved, props.path);
       const after = followBlocks(read(saved), before);
 
       const followed = props.isDraft
         ? { ...after, changed: new Set<number>() }
         : withoutTicked(after, ticksAfter(ticks, version));
 
-      return $.evolve({ followed, version }).emit(
-        Events.Changed({ marked: followed.changed.size > 0 }),
-      );
+      return $.evolve({ followed, version })
+        .emit(Events.Changed({ marked: followed.changed.size > 0 }))
+        .emit(Events.Shown({ version }));
     },
     OpenedFile: ($, opened) => $.emit(opened),
     Ticked: ($, ticked) => $.emit(ticked),
@@ -95,7 +98,7 @@ export const MarkdownDocument = Html.component({
   view: (h, { followed, version }) => {
     const { saved, path, place, ticks, isDraft } = h.props;
     const shown = withTicks(followed, ticksAfter(ticks, version));
-    const { tasks, outline } = tasksIn(shown);
+    const list = tasksIn(shown);
     const highlighter = countingHighlighter("");
 
     const views = documentViews<Message>(highlighter, saved, {
@@ -107,10 +110,9 @@ export const MarkdownDocument = Html.component({
         ticks === null
           ? null
           : (item, done) => {
-              const index = tasks.findIndex((task) => task.item === item);
-              const task = tasks[index];
+              const tick = tickOf(list, item, done);
 
-              return task && Message.Ticked({ tick: { index, words: task.words, outline, done } });
+              return tick && Message.Ticked({ tick });
             },
     });
 

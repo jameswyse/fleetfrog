@@ -1,7 +1,7 @@
 import { assert, test } from "ubqtest";
 
 import { readMarkdown } from "./readMarkdown.ts";
-import { tasksIn, tickTasks } from "./tasks.ts";
+import { tasksIn, tickOf, tickTasks } from "./tasks.ts";
 
 const source = `# Planting
 
@@ -24,46 +24,43 @@ const source = `# Planting
 `;
 
 const emoji = { seedling: "🌱" };
-const outlineOf = (text: string) => tasksIn(readMarkdown(text, emoji)).outline;
 
 const tickIn = (
   text: string,
   {
     index,
-    words,
     done = true,
     seen = text,
   }: {
     readonly index: number;
-    readonly words: string;
     readonly done?: boolean;
     readonly seen?: string;
   },
-) => tickTasks(text, [{ index, words, done, outline: outlineOf(seen) }], emoji);
+) => {
+  const list = tasksIn(readMarkdown(seen, emoji));
+  const task = list.tasks[index];
+  assert(task);
+  const tick = tickOf(list, task.item, done);
+  assert(tick);
+
+  return tickTasks(text, [tick], emoji);
+};
 
 test("ticking a task changes only its own mark, wherever the task is written", () => {
-  const tick = (index: number, words: string, done = true) =>
-    tickIn(source, { index, words, done }).text;
+  const tick = (index: number, done = true) => tickIn(source, { index, done }).text;
 
-  assert.equal(
-    tick(0, "Test the soil", false),
-    source.replace("- [x] Test the soil", "- [ ] Test the soil"),
-  );
-  assert.equal(tick(3, "Pears"), source.replace("2. [ ] Pears", "2. [x] Pears"));
-  assert.equal(
-    tick(4, "Order the trees"),
-    source.replace("</summary>\n\n- [ ]", "</summary>\n\n- [x]"),
-  );
-  assert.equal(tick(5, "Water 🌱"), source.replace("> - [ ]", "> - [x]"));
+  assert.equal(tick(0, false), source.replace("- [x] Test the soil", "- [ ] Test the soil"));
+  assert.equal(tick(3), source.replace("2. [ ] Pears", "2. [x] Pears"));
+  assert.equal(tick(4), source.replace("</summary>\n\n- [ ]", "</summary>\n\n- [x]"));
+  assert.equal(tick(5), source.replace("> - [ ]", "> - [x]"));
 });
 
 test("every task that shows a checkbox can be ticked, however its mark is written", () => {
   const unusual = "\uFEFF- [ ] Prime\n- [\t] Lift\n-\n  [ ] Drain [ ] twice\n- [ ] `[ ] kept`\n";
-  const { tasks } = tasksIn(readMarkdown(unusual));
-  assert.equal(tasks.length, 4);
+  const list = tasksIn(readMarkdown(unusual));
+  assert.equal(list.tasks.length, 4);
 
-  const outline = outlineOf(unusual);
-  const all = tasks.map(({ words }, index) => ({ index, words, outline, done: true }));
+  const all = list.tasks.flatMap(({ item }) => tickOf(list, item, true) ?? []);
   const { text, lost } = tickTasks(unusual, all, {});
 
   assert.equal(text, "\uFEFF- [x] Prime\n- [x] Lift\n-\n  [x] Drain [ ] twice\n- [x] `[ ] kept`\n");
@@ -74,26 +71,30 @@ test("a task that moved is found by its words, unless they no longer say which o
   const seen = "- [ ] Pears\n- [ ] Apples\n";
   const moved = "- [ ] New\r\n- [ ] Pears\r\n- [ ] Apples\r\n- [ ] Apples\r\n";
 
-  assert.equal(
-    tickIn(moved, { index: 0, words: "Pears", seen }).text,
-    moved.replace("- [ ] Pears", "- [x] Pears"),
-  );
+  assert.equal(tickIn(moved, { index: 0, seen }).text, moved.replace("- [ ] Pears", "- [x] Pears"));
 
-  const unclear = tickIn(moved, { index: 1, words: "Apples", seen });
+  const unclear = tickIn(moved, { index: 1, seen });
   assert.equal(unclear.text, moved);
   assert.equal(unclear.lost.length, 1);
-  assert.equal(tickIn(moved, { index: 1, words: "Plums", seen }).lost.length, 1);
+  assert.equal(tickIn("- [ ] Pears\n", { index: 1, seen }).lost.length, 1);
 });
 
 test("a tick never lands on another task that uses the same words", () => {
-  const seen = "# Monday\n\n- [ ] Water\n\n# Tuesday\n\n- [ ] Water\n";
-  const moved = "# Sunday\n\n- [ ] Water\n\n# Monday\n\n- [ ] Water\n";
-  const { text, lost } = tickIn(moved, { index: 0, words: "Water", seen });
+  const day = (name: string) => `# ${name}\n\n- [ ] Water\n\n`;
+  const nested = (name: string) => `- ${name}\n  - [ ] Water\n`;
 
-  assert.equal(text, moved);
-  assert.equal(lost.length, 1);
+  for (const [seen, now] of [
+    [day("Monday") + day("Tuesday"), day("Sunday") + day("Monday")],
+    [day("Monday") + day("Tuesday"), day("Tuesday")],
+    [nested("Monday") + nested("Tuesday"), nested("Tuesday") + nested("Monday")],
+  ] as const) {
+    const { text, lost } = tickIn(now, { index: 0, seen });
+
+    assert.equal(text, now);
+    assert.equal(lost.length, 1);
+  }
 });
 
 test("ticking a task that already has that mark leaves the text alone", () => {
-  assert.equal(tickIn(source, { index: 0, words: "Test the soil" }).text, source);
+  assert.equal(tickIn(source, { index: 0 }).text, source);
 });

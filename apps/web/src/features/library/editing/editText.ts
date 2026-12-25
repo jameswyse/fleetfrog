@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { Command, UiSchema } from "effect/ui";
 
-import { dropDraft, dropDraftOf, keepDraft, readDraft } from "./drafts.ts";
+import { dropDraft, findDraft, keepDraft, newDraftKey } from "./drafts.ts";
 import { readWholeText, TextNotEditable } from "./readWholeText.ts";
 import { describeTextRefusal, SaveText, TextPlace } from "./SaveText.ts";
 import { readForm, TextForm, writeForm } from "./textForm.ts";
@@ -11,10 +11,12 @@ export const Base = Schema.Struct({
   text: Schema.NullOr(Schema.String),
   form: TextForm,
   sha256: Schema.String,
+  draftKey: Schema.String,
 });
 
 export const Opening = UiSchema.TaggedEnum({
   Opened: { base: Base, text: Schema.String },
+  Closed: {},
   Unopened: { message: Schema.String },
 });
 
@@ -40,45 +42,57 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
 
             const { sha256 } = latest;
 
-            const readSaved = Effect.map(
-              readWholeText(http, latest.address, latest.size),
-              readForm,
+            const saved = yield* readWholeText(http, latest.address, latest.size).pipe(
+              Effect.map(readForm),
+              Effect.catchTag("TextNotEditable", (refusal) =>
+                leaving === null && findDraft(place) !== null
+                  ? Effect.succeed(null)
+                  : Effect.fail(refusal),
+              ),
             );
 
-            const draft = leaving === null ? readDraft(place) : null;
+            const draftKey = newDraftKey(place);
+            const found = leaving === null ? findDraft(place) : null;
 
-            const openSaved = ({ text, form }: ReturnType<typeof readForm>) =>
-              Opening.Opened({ base: { text, form, sha256 }, text });
+            if (found !== null && found.text !== saved?.text) {
+              const { key, text, form, sha256: startedFrom } = found;
 
-            if (draft === null) {
-              const saved = yield* readSaved;
-
-              if (leaving !== null) {
-                dropDraftOf(place, leaving);
+              if (keepDraft(draftKey, { text, form, sha256: startedFrom })) {
+                dropDraft(key);
               }
 
-              return openSaved(saved);
+              return Opening.Opened({
+                base: {
+                  text: saved !== null && startedFrom === sha256 ? saved.text : null,
+                  form,
+                  sha256: startedFrom,
+                  draftKey,
+                },
+                text,
+              });
             }
 
-            const saved = yield* readSaved.pipe(
-              Effect.catchTag("TextNotEditable", () => Effect.succeed(null)),
-            );
-
-            if (saved?.text === draft.text) {
-              dropDraft(place);
-
-              return openSaved(saved);
+            if (saved === null) {
+              return yield* new TextNotEditable({ reason: "NotText" });
             }
 
-            return Opening.Opened({
-              base: {
-                text: saved !== null && draft.sha256 === sha256 ? saved.text : null,
-                form: draft.form,
-                sha256: draft.sha256,
-              },
-              text: draft.text,
-            });
+            const finished = leaving ?? found?.key;
+
+            if (finished !== undefined) {
+              dropDraft(finished);
+            }
+
+            return Opening.Opened({ base: { ...saved, sha256, draftKey }, text: saved.text });
           }).pipe(
+            Effect.catchTag("TextNotEditable", (refusal) => {
+              if (leaving === null) {
+                return Effect.fail(refusal);
+              }
+
+              dropDraft(leaving);
+
+              return Effect.succeed(Opening.Closed());
+            }),
             Effect.catch((refusal) =>
               Effect.succeed(Opening.Unopened({ message: describeTextRefusal(refusal) })),
             ),
@@ -99,17 +113,23 @@ class NewerText extends Schema.TaggedError<NewerText, { readonly brand: unique s
 ) {}
 
 export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped", {
-  args: { place: TextPlace, text: Schema.String, form: TextForm, known: Schema.String },
+  args: {
+    place: TextPlace,
+    text: Schema.String,
+    form: TextForm,
+    known: Schema.String,
+    draftKey: Schema.String,
+  },
   success: SaveOutcome,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       SaveText,
       (saveText) =>
-        ({ place, text, form, known }) =>
+        ({ place, text, form, known, draftKey }) =>
           Effect.gen(function* () {
             const whole = writeForm(text, form);
-            keepDraft(place, { text, form, sha256: known });
+            keepDraft(draftKey, { text, form, sha256: known });
 
             const version = yield* saveText.save(
               place,
@@ -122,7 +142,7 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
               }),
             );
 
-            dropDraftOf(place, text);
+            dropDraft(draftKey);
 
             return SaveOutcome.Saved({ version });
           }).pipe(

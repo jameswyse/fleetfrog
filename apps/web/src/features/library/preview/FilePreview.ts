@@ -39,6 +39,7 @@ const Message = UiSchema.TaggedEnum({
   ShowedPage: {},
   ChangedScreen: { filled: Schema.Boolean },
   ReadHeadings: { path: Schema.String, headings: Schema.Array(DocumentHeading) },
+  Shown: { path: Schema.String, version: Schema.Int },
   FollowedFiles: { newer: Schema.Boolean, sameFile: Schema.Boolean },
   Changed: { path: Schema.String, marked: Schema.Boolean },
   Ticked: { path: Schema.String, tick: Tick },
@@ -215,6 +216,13 @@ export const FilePreview = Html.component({
         $.evolve({
           outline: { path, headings, open: $.model.outline.open && path === $.model.outline.path },
         }),
+      Shown: ($, { path, version }) => {
+        const { owner, item } = $.props;
+
+        return $.run(
+          NoteShownVersion.make({ place: { owner, item, path }, version }).pipe(Command.asNoop),
+        );
+      },
       ToggledOutline: ($, { open }) => $.evolve({ outline: { ...$.model.outline, open } }),
       FollowedFiles: ($, { newer, sameFile }) => {
         const followed = followFiles($.model.followed, $.props);
@@ -239,13 +247,7 @@ export const FilePreview = Html.component({
               changedIn: sameFile ? $.model.changedIn : null,
             });
       },
-      Changed: ($, { path, marked }) => {
-        const { owner, item, version } = $.props;
-
-        return $.evolve({ changedIn: marked ? path : null }).run(
-          NoteShownVersion.make({ place: { owner, item, path }, version }).pipe(Command.asNoop),
-        );
-      },
+      Changed: ($, { path, marked }) => $.evolve({ changedIn: marked ? path : null }),
       Ticked: ($, { path, tick }) => {
         const { owner, item } = $.props;
 
@@ -403,8 +405,8 @@ export const FilePreview = Html.component({
                   Failed: () => undefined,
                   Retried: () => Message.Retried(),
                   Measured: () => undefined,
-                  ReadHeadings: ({ path: read, headings }) =>
-                    Message.ReadHeadings({ path: read, headings }),
+                  ReadHeadings: (read) => Message.ReadHeadings(read),
+                  Shown: (shown) => Message.Shown(shown),
                   Ticked: ({ path: ticked, tick }) => Message.Ticked({ path: ticked, tick }),
                   Changed: ({ path: changed, marked }) =>
                     Message.Changed({ path: changed, marked }),

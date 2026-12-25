@@ -524,6 +524,11 @@ testOwner(
     await task("Prime the pump").click();
     await task("Order a hose").click();
     await expect(screen.getByText("Version 2", { exact: false }).first()).toBeVisible();
+    await expect(screen.getByText("Saved", { exact: true }).first()).toBeVisible();
+    assert.equal(
+      await browser.evaluate<number>(`document.querySelectorAll("[data-changed]").length`),
+      0,
+    );
     await browser.reload();
     await expect(task("Prime the pump")).toBeChecked();
     await expect(task("Order a hose")).toBeChecked();

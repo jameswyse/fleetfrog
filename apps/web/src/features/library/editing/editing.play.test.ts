@@ -9,6 +9,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { archivedByAgent, itemId, savedFile, savedItem, withVersion } from "../testLibrary.ts";
 import { openPage } from "../testLibraryPage.ts";
+import { keepDraft, newDraftKey } from "./drafts.ts";
 
 const item = itemId(1);
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -31,11 +32,18 @@ const report = savedItem(1, {
 
 const chores = "# Chores\n\n- [ ] Prime the pump\n- [ ] Order a hose\n";
 
-const storageIn = (kept: Map<string, string>) => ({
-  getItem: (key: string) => kept.get(key) ?? null,
-  setItem: (key: string, value: string) => void kept.set(key, value),
-  removeItem: (key: string) => void kept.delete(key),
-});
+const storageIn = (kept: Map<string, string>) =>
+  new Proxy(
+    {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+      removeItem: (key: string) => void kept.delete(key),
+    },
+    {
+      ownKeys: () => [...kept.keys()],
+      getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+    },
+  );
 
 const rememberDrafts = Effect.acquireRelease(
   Effect.sync(() => {
@@ -76,6 +84,18 @@ const openReport = Effect.fnUntraced(function* (
     saveElsewhere,
     newest: (version: number) => page.hub.texts.get(newestAddress(version)),
   };
+});
+
+type Play = Effect.Success<ReturnType<typeof openReport>>["play"];
+
+const discard = Effect.fnUntraced(function* (play: Play) {
+  yield* play.click(button("Discard changes"));
+  yield* play.click(
+    button("Discard changes").pipe(
+      Locator.inside(HtmlLocator.role("dialog", { name: "Discard changes" })),
+    ),
+  );
+  yield* TestHost.settle;
 });
 
 const afterAMoment = TestClock.adjust("2 seconds").pipe(Effect.andThen(TestHost.settle));
@@ -258,13 +278,7 @@ test(
       yield* TestHost.settle;
       yield* play.expect(editor).toHaveValue("Lift with two people.\n");
 
-      yield* play.click(button("Discard changes"));
-      yield* play.click(
-        button("Discard changes").pipe(
-          Locator.inside(HtmlLocator.role("dialog", { name: "Discard changes" })),
-        ),
-      );
-      yield* TestHost.settle;
+      yield* discard(play);
       yield* play.expect(editor).toHaveValue("Lift by hand.\n");
       assert.equal(kept.size, 0);
     }).pipe(Effect.provide(TestHost.layer())),
@@ -348,6 +362,37 @@ test(
       yield* play.click(button("Continue editing"));
       yield* TestHost.settle;
       yield* play.expect(editor).toHaveValue("Lift with two people.\n");
+
+      yield* discard(play);
+      yield* play.expect(editor).toHaveCount(0);
+      yield* play.expect(button("Continue editing")).toHaveCount(0);
+      assert.equal(kept.size, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "saving one editor's text keeps the text left in another tab",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, kept, visit } = yield* openReport("Lift by hand.\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "Lift with two people.\n");
+
+      const place = { owner: "tester", item, path: "report.md" };
+      const form = { marked: false, newline: "\n" };
+      keepDraft(newDraftKey(place), { text: "Lift with a hoist.\n", form, sha256: "0" });
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveCount(0);
+      assert.equal(kept.size, 1);
+
+      yield* visit("/library");
+      yield* visit(AppRoute.print(latest));
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue("Lift with a hoist.\n");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -375,10 +420,12 @@ test(
   "the page goes back to an earlier version's tasks when the ticked version is moved to the trash",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, change } = yield* openReport(chores);
+      const { play, hub, change, visit } = yield* openReport(chores);
       yield* play.change(task("Prime the pump"), { checked: true });
+      yield* visit("/library");
       yield* afterAMoment;
       yield* change(yield* Ref.get(hub.items));
+      yield* visit(AppRoute.print(latest));
       assert.equal(hub.saves.length, 1);
       yield* play.expect(task("Prime the pump")).toBeChecked();
 

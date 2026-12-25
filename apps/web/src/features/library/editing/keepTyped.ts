@@ -1,23 +1,15 @@
-import { Effect, Queue, Schema, Stream } from "effect";
+import { Effect, Queue, Stream } from "effect";
 import { Mount } from "effect/ui";
 
 import { dropDraft, keepDraft } from "./drafts.ts";
-import { TextPlace } from "./SaveText.ts";
-import { TextForm } from "./textForm.ts";
+import { Base } from "./editText.ts";
 
 const pause = 400;
 
 export const keepTyped = Mount.makeStream(
   "KeepTyped",
-  {
-    args: {
-      place: TextPlace,
-      saved: Schema.NullOr(Schema.String),
-      form: TextForm,
-      sha256: Schema.String,
-    },
-  },
-  (element: HTMLElement, { place, saved, form, sha256 }) =>
+  { args: { base: Base } },
+  (element: HTMLElement, { base: { text: saved, form, sha256, draftKey } }) =>
     Stream.callback<{ readonly kept: boolean }>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
@@ -38,10 +30,10 @@ export const keepTyped = Mount.makeStream(
             }
 
             if (element.value === saved) {
-              dropDraft(place);
+              dropDraft(draftKey);
               Queue.offerUnsafe(queue, { kept: true });
             } else {
-              const kept = keepDraft(place, { text: element.value, form, sha256 });
+              const kept = keepDraft(draftKey, { text: element.value, form, sha256 });
               Queue.offerUnsafe(queue, { kept });
             }
           };
@@ -61,6 +53,7 @@ export const keepTyped = Mount.makeStream(
             },
             { signal },
           );
+          element.addEventListener("blur", keep, { signal });
           window.addEventListener("pagehide", keep, { signal });
           document.addEventListener("visibilitychange", keep, { signal });
 

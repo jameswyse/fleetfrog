@@ -36,6 +36,7 @@ const Message = UiSchema.TaggedEnum({
   Retried: {},
   Measured: { height: Schema.Finite },
   ReadHeadings: { path: Schema.String, headings: Schema.Array(DocumentHeading) },
+  Shown: { path: Schema.String, version: Schema.Int },
   Changed: { path: Schema.String, marked: Schema.Boolean },
   Ticked: { path: Schema.String, tick: Tick },
 });
@@ -69,6 +70,7 @@ export const FileView = Html.component({
     Retried: ($, retried) => $.emit(retried),
     Measured: ($, measured) => $.emit(measured),
     ReadHeadings: ($, read) => $.emit(read),
+    Shown: ($, shown) => $.emit(shown),
     Changed: ($, changed) => $.emit(changed),
     Ticked: ($, ticked) => $.emit(ticked),
   },
@@ -169,6 +171,7 @@ export const FileView = Html.component({
             props: { file, files, place, ticks },
             onEmit: {
               Read: ({ headings }) => Message.ReadHeadings({ path: file.path, headings }),
+              Shown: ({ version }) => Message.Shown({ path: file.path, version }),
               Changed: ({ marked }) => Message.Changed({ path: file.path, marked }),
               OpenedFile: ({ path }) => Message.ChoseFile({ path }),
               Ticked: ({ tick }) => Message.Ticked({ path: file.path, tick }),

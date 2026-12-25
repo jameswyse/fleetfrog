@@ -22,7 +22,11 @@ test("a task ticked here isn't marked as a change when the saved tick arrives", 
   const source = "- [ ] Test the soil\n- [ ] Order the trees\n  - [ ] Pears";
   const before = read(source);
   const { outline } = tasksIn(before);
-  const ticked = withTicks(before, [{ index: 2, words: "Pears", outline, done: true }]);
+
+  const ticked = withTicks(before, [
+    { index: 2, words: "Pears", unique: true, outline, done: true },
+  ]);
+
   const saved = read(source.replace("- [ ] Pears", "- [x] Pears"), ticked);
 
   assert.deepEqual(keysOf(ticked), keysOf(before));
@@ -39,7 +43,7 @@ test("a task ticked here isn't marked as a change when the saved tick arrives", 
 test("a task ticked again before it's saved shows its last mark", () => {
   const before = read("- [ ] Pears");
   const { outline } = tasksIn(before);
-  const tick = { index: 0, words: "Pears", outline };
+  const tick = { index: 0, words: "Pears", unique: true, outline };
 
   const shown = withTicks(before, [
     { ...tick, done: true },

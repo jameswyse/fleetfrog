@@ -1,6 +1,6 @@
 import { Array as Arr, Option } from "effect";
 
-import { findTask, tasksIn } from "./tasks.ts";
+import { resolveTicks, tasksIn } from "./tasks.ts";
 
 import type { Markdown } from "effect/ui/html";
 
@@ -12,7 +12,7 @@ export function withTicks(
   ticks: ReadonlyArray<Tick>,
 ): FollowedDocument {
   const list = tasksIn(followed);
-  const requested = new Map(ticks.map((tick) => [findTask(list, tick), tick.done]));
+  const requested = resolveTicks(list, ticks).wanted;
 
   const marks = new Map(
     list.tasks.flatMap(({ item, done }, index) => {
@@ -85,8 +85,8 @@ export function withoutTicked(
   const list = tasksIn(followed);
 
   const ticked = new Set(
-    ticks.map((tick) => {
-      const task = list.tasks[findTask(list, tick) ?? -1];
+    Array.from(resolveTicks(list, ticks).wanted.keys(), (index) => {
+      const task = list.tasks[index];
 
       return task && followed.keys.get(task.item);
     }),

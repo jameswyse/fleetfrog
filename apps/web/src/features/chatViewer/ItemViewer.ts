@@ -326,6 +326,7 @@ export const ItemViewer = Html.component({
                 Retried: () => undefined,
                 Measured: ({ height }) => Message.Measured({ height }),
                 ReadHeadings: () => undefined,
+                Shown: () => undefined,
                 Ticked: () => undefined,
                 Changed: () => undefined,
               },

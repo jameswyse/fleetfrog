@@ -20,6 +20,7 @@ import { ReadDocument } from "./ReadDocument.ts";
 const Message = UiSchema.TaggedEnum({
   Read: { saved: SavedDocument },
   Changed: { marked: Schema.Boolean },
+  Shown: { version: Schema.Int },
   Failed: {},
   Retried: {},
   OpenedFile: { path: Schema.String },
@@ -29,6 +30,7 @@ const Message = UiSchema.TaggedEnum({
 
 const Events = UiSchema.TaggedEnum({
   Read: { headings: Schema.Array(DocumentHeading) },
+  Shown: { version: Schema.Int },
   Changed: { marked: Schema.Boolean },
   Failed: {},
   Retried: {},
@@ -66,6 +68,7 @@ export const MarkdownPreview = Html.component({
     update: {
       Read: ($, { saved }) =>
         $.evolve({ last: saved }).emit(Events.Read({ headings: saved.headings })),
+      Shown: ($, shown) => $.emit(shown),
       Changed: ($, changed) => $.emit(changed),
       Failed: ($, failed) => $.emit(failed),
       Retried: ($, retried) => $.emit(retried),
@@ -99,6 +102,7 @@ export const MarkdownPreview = Html.component({
                   props: { saved: shown, path: file.path, place, ticks, isDraft: false },
                   onEmit: {
                     Changed: ({ marked }) => Message.Changed({ marked }),
+                    Shown: ({ version }) => Message.Shown({ version }),
                     OpenedFile: ({ path }) => Message.OpenedFile({ path }),
                     Ticked: ({ tick }) => Message.Ticked({ tick }),
                   },

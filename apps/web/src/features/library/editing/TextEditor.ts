@@ -38,17 +38,16 @@ const Message = UiSchema.TaggedEnum({
   Stayed: {},
   Discarded: {},
   RequestedClose: {},
-  OpenedFile: {},
 });
 
 const Events = UiSchema.TaggedEnum({ Saved: { version: Schema.Int }, Closed: {} });
 
 const ForgetTyped = Command.make(
   "Library/forgetTyped",
-  { args: { place: TextPlace } },
-  ({ place }) =>
+  { args: { draftKey: Schema.String } },
+  ({ draftKey }) =>
     Effect.sync(() => {
-      dropDraft(place);
+      dropDraft(draftKey);
 
       return Component.noop;
     }),
@@ -132,11 +131,12 @@ export const TextEditor = Html.component({
             $.evolve({ base, text, problem: null, opening: false }).run(
               HtmlCommand.focus(writing, () => Component.noop),
             ),
+          Closed: () => $.emit(Events.Closed()),
           Unopened: ({ message }) => $.evolve({ problem: message, opening: false }),
         }),
       RequestedLatest: ($) =>
         $.evolve({ problem: null, opening: true }).run(
-          open($.props, $.model.base === null ? null : $.model.text),
+          open($.props, $.model.base?.draftKey ?? null),
         ),
       Typed: ($, { text }) => $.evolve({ text, problem: null }),
       Kept: ($, { kept }) => $.evolve({ keeps: kept }),
@@ -149,7 +149,13 @@ export const TextEditor = Html.component({
           ? $.model
           : $.evolve({ saving: true, problem: null }).run(
               Command.map(
-                SaveTyped.make({ place, text, form: base.form, known: latest.sha256 }),
+                SaveTyped.make({
+                  place,
+                  text,
+                  form: base.form,
+                  known: latest.sha256,
+                  draftKey: base.draftKey,
+                }),
                 (outcome) => Message.Finished({ outcome }),
               ),
             );
@@ -163,18 +169,18 @@ export const TextEditor = Html.component({
       AskedToDiscard: ($, { before }) => $.evolve({ asking: before }),
       Stayed: ($) => $.evolve({ asking: null }),
       Discarded: ($) => {
-        const { asking } = $.model;
+        const { asking, base } = $.model;
 
-        if (asking === null) {
+        if (asking === null || base === null) {
           return $.model;
         }
 
         if (asking === "editing") {
-          return $.evolve({ asking: null, opening: true }).run(open($.props, $.model.text));
+          return $.evolve({ asking: null, opening: true }).run(open($.props, base.draftKey));
         }
 
         const leaving = $.evolve({ asking: null, keeps: true }).run(
-          ForgetTyped.make({ place: $.props.place }),
+          ForgetTyped.make({ draftKey: base.draftKey }),
         );
 
         return asking === "closing"
@@ -183,7 +189,6 @@ export const TextEditor = Html.component({
       },
       RequestedClose: ($) =>
         $.model.keeps ? $.emit(Events.Closed()) : $.evolve({ asking: "closing" }),
-      OpenedFile: ($) => $.model,
     },
     subscriptions: ({ model: { keeps } }) => [
       !keeps && Router.blocked("editor", (attempt) => Message.AskedToDiscard({ before: attempt })),
@@ -316,7 +321,7 @@ export const TextEditor = Html.component({
                 ? problem === null && paneLoadingMark(h, "size-full")
                 : [
                     h.textarea
-                      .key("write")
+                      .key(base.draftKey)
                       .ref(writing)
                       .attrs({
                         "aria-label": `Text of ${path}`,
@@ -328,12 +333,7 @@ export const TextEditor = Html.component({
                       .value(text)
                       .on("input", ({ value }) => Message.Typed({ text: value }))
                       .onMount(
-                        keepTyped({
-                          place,
-                          saved: base.text,
-                          form: base.form,
-                          sha256: base.sha256,
-                        }).pipe(Mount.map(({ kept }) => Message.Kept({ kept }))),
+                        keepTyped({ base }).pipe(Mount.map(({ kept }) => Message.Kept({ kept }))),
                       )
                       .class(
                         paneClass +
@@ -364,11 +364,6 @@ export const TextEditor = Html.component({
                                 place: "dashboard",
                                 ticks: null,
                                 isDraft: true,
-                              },
-                              onEmit: {
-                                Changed: () => undefined,
-                                OpenedFile: () => undefined,
-                                Ticked: () => undefined,
                               },
                             }),
                         ),

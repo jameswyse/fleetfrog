@@ -4,27 +4,44 @@ import { TextForm } from "./textForm.ts";
 
 import type { TextPlace } from "./SaveText.ts";
 
-const Draft = Schema.Struct({ text: Schema.String, form: TextForm, sha256: Schema.String });
-export type Draft = typeof Draft.Type;
+const Draft = Schema.Struct({
+  text: Schema.String,
+  form: TextForm,
+  sha256: Schema.String,
+  keptAt: Schema.Int,
+});
+type Draft = typeof Draft.Type;
 
 const json = Schema.fromJsonString(Draft);
 const decode = Schema.decodeUnknownOption(json);
 const encode = Schema.encodeSync(json);
 
-const keyOf = ({ owner, item, path }: TextPlace) => `fleetfrog.draft.${owner}.${item}.${path}`;
+const startOf = ({ owner, item, path }: TextPlace) =>
+  `fleetfrog.draft.${JSON.stringify([owner, item, path])}.`;
 
-export function readDraft(place: TextPlace) {
+export const newDraftKey = (place: TextPlace) => startOf(place) + crypto.randomUUID();
+
+export function findDraft(place: TextPlace) {
   try {
-    return Option.getOrNull(decode(localStorage.getItem(keyOf(place))));
+    const start = startOf(place);
+
+    return (
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith(start))
+        .flatMap((key) =>
+          Option.toArray(decode(localStorage.getItem(key))).map((draft) => ({ ...draft, key })),
+        )
+        .toSorted((left, right) => right.keptAt - left.keptAt)[0] ?? null
+    );
     // oxlint-disable-next-line wyse/no-swallowed-errors -- Browsers that block site data throw on any use of storage.
   } catch {
     return null;
   }
 }
 
-export function keepDraft(place: TextPlace, draft: Draft) {
+export function keepDraft(key: string, draft: Omit<Draft, "keptAt">) {
   try {
-    localStorage.setItem(keyOf(place), encode(draft));
+    localStorage.setItem(key, encode({ ...draft, keptAt: Date.now() }));
 
     return true;
     // oxlint-disable-next-line wyse/no-swallowed-errors -- The editor asks before leaving when the browser can't keep the text.
@@ -33,15 +50,9 @@ export function keepDraft(place: TextPlace, draft: Draft) {
   }
 }
 
-export function dropDraft(place: TextPlace) {
+export function dropDraft(key: string) {
   try {
-    localStorage.removeItem(keyOf(place));
+    localStorage.removeItem(key);
     // oxlint-disable-next-line eslint/no-empty -- A browser that blocks site data never kept a draft.
   } catch {}
-}
-
-export function dropDraftOf(place: TextPlace, text: string) {
-  if (readDraft(place)?.text === text) {
-    dropDraft(place);
-  }
 }
