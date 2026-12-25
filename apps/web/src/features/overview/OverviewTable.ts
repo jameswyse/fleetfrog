@@ -19,6 +19,7 @@ import type { OverviewSection } from "./overviewSections.ts";
 export interface OverviewColumn<Column extends string> {
   readonly column: Column;
   readonly label: string;
+  readonly heading?: string;
   readonly icon?: IconNode;
 }
 
@@ -145,7 +146,7 @@ export function sortButton<M, By extends string>(
   },
 ) {
   const { sort, defaultSort, className = "", onSort } = options;
-  const { column, label, icon } = options.column;
+  const { column, label, heading = label, icon } = options.column;
 
   const descending = sort?.by === column ? sort.descending : null;
 
@@ -167,7 +168,7 @@ export function sortButton<M, By extends string>(
     )
     .children(
       icon !== undefined && Icon(h, icon, "size-3.75 opacity-70"),
-      label,
+      heading,
       Icon(
         h,
         arrow,

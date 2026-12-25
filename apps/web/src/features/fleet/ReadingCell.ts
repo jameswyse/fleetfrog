@@ -15,6 +15,18 @@ import type { ReadingMetric } from "./readingSeries.ts";
 
 export const notUpdating = "Not updating";
 
+export const unreadNote = ({ connection }: Machine) =>
+  connection._tag === "Online" ? "not reported" : "unknown while offline";
+
+export function missingReading<M>(h: Html.H<M>, unread: string) {
+  return h.span
+    .class("text-ink-muted")
+    .children(
+      h.span.attr("aria-hidden", "true").children("–"),
+      h.span.class("sr-only").children(unread),
+    );
+}
+
 export function ReadingCell<M>(
   h: Html.H<M>,
   {
@@ -67,12 +79,7 @@ export function ReadingCell<M>(
             .class("text-ink-muted @max-md:sr-only @machines:sr-only")
             .children(readingLabels[reading] + " "),
           share === null
-            ? h.span
-                .class("text-ink-muted")
-                .children(
-                  h.span.attr("aria-hidden", "true").children("–"),
-                  h.span.class("sr-only").children(unread),
-                )
+            ? missingReading(h, unread)
             : h.span
                 .class(
                   "flex items-center gap-1 font-semibold tabular-nums @machines:text-[0.9375rem] " +
@@ -121,7 +128,7 @@ export function MachineReadingCell<M>(
 
   return ReadingCell(h, {
     ...options,
-    unread: machine.connection._tag === "Online" ? "not reported yet" : "unknown while offline",
+    unread: unreadNote(machine),
     amount: share === null ? null : stopped ? notUpdating : describeReadingAmount(machine, reading),
   });
 }

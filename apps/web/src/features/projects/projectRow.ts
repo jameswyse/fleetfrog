@@ -1,9 +1,7 @@
 import { AppRoute } from "#/app/routes.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
-import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { sharedElement } from "#/ui/sharedElement.ts";
 import { projectColumns } from "@fleetfrog/protocol/domain/preferences";
 
 import {
@@ -15,6 +13,7 @@ import {
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
 import { CostCell } from "../usage/CostCell.ts";
 import { icon, mark, serviceMarks } from "./directoryIcons.ts";
+import { projectIdentity } from "./projectIdentity.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -52,44 +51,6 @@ function emptyCell<M>(
     .key(column)
     .class(overviewCell + "@max-machines:hidden")
     .children(label !== null && nothing(h, label));
-}
-
-function identity<M>(h: Html.H<M>, item: OverviewProject, compact: boolean) {
-  const { project, name, repositoryNames } = item;
-  const { projectId } = project;
-
-  return h.span
-    .class(overviewCell + "col-span-4 flex items-center " + (compact ? "gap-3" : "gap-3.5"))
-    .children(
-      h.span
-        .class(
-          "shared-element grid shrink-0 place-items-center " +
-            (compact ? "" : "size-9 rounded-lg bg-fill"),
-        )
-        .onMount(sharedElement({ name: "project-icon-" + projectId }))
-        .children(
-          PickedIcon(h, {
-            key: projectId,
-            icon: item.icon,
-            fallback: "project",
-            className: "size-5",
-          }),
-        ),
-      h.span.class("min-w-0").children(
-        h.span
-          .onMount(sharedElement({ name: "project-name-" + projectId }))
-          .class(
-            "shared-element block w-fit max-w-full truncate leading-snug font-semibold text-ink group-hover:text-accent-text " +
-              (compact ? "text-[0.9375rem]" : "text-base"),
-          )
-          .children(name),
-        repositoryNames.length > 0 &&
-          h.span
-            .attr("aria-hidden", "true")
-            .class(detailNote(compact))
-            .children(repositoryNames.join(", ")),
-      ),
-    );
 }
 
 function repositoriesCell<M>(
@@ -223,7 +184,7 @@ export function projectRow<M>(
     href: AppRoute.Project.href({ params: { projectId } }),
     label: item.name,
     compact,
-    identity: identity(h, item, compact),
+    identity: h.span.class(overviewCell + "col-span-4").children(projectIdentity(h, item, compact)),
     cells: projectColumns
       .filter((column) => !hiddenColumns.includes(column))
       .map((column) => cells[column]()),

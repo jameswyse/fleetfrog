@@ -12,9 +12,8 @@ import { PanelLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
-import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
-import { currentUsage } from "./fleetView.ts";
+import { currentValues } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
 import { liveReadingOf, WatchedReadings, withLiveReading } from "./liveReadings.ts";
 import { ReadMachineHistory, refreshMachineHistory } from "./machineHistory.ts";
@@ -28,7 +27,6 @@ import {
   pointNear,
   readingSeries,
   valuesByLine,
-  valuesOf,
 } from "./readingSeries.ts";
 import { describeReadingAmount, formatLoad, freeMemory } from "./systemFormat.ts";
 
@@ -79,18 +77,6 @@ function networkFigures(h: Html.H<Message>, values: ReadonlyArray<number>) {
         ),
     ),
   );
-}
-
-function currentValues(machine: Machine, metric: ChartedMetric) {
-  const usage = currentUsage(machine);
-
-  if (usage === null) {
-    return [];
-  }
-
-  const { networkSpeed: network = null, cpuCelsius = null } = usage;
-
-  return valuesOf({ ...usageShares(usage, machine.info.system), network, cpuCelsius }, metric);
 }
 
 function currentFigure(h: Html.H<Message>, metric: ChartedMetric, values: ReadonlyArray<number>) {
@@ -345,7 +331,7 @@ export const MachinePerformance = Html.component({
       const stopped = live?.stopped ?? false;
       const machine = withLiveReading(h.props.machine, live);
       const { range = defaultRange } = route.search;
-      const metrics = shownMetrics(machine);
+      const metrics = shownMetrics(h.props.machine);
       const metric = metrics.find((item) => item === route.search.metric) ?? defaultMetric;
       const result = h.queries.history;
       const history = loadedValue(result);
