@@ -4,17 +4,14 @@ import type { Html } from "effect/ui/html";
 type EditedKind = "same" | "removed" | "added" | "skipped";
 
 const lineLooks = {
-  same: "",
-  removed: "bg-deleted/12 before:text-deleted before:content-['−']",
-  added: "bg-inserted/12 before:text-inserted before:content-['+']",
-  skipped: "text-ink-muted before:content-['⋯']",
+  same: "before:text-ink-muted before:content-[attr(data-line)]",
+  removed: "bg-deleted/12 before:text-deleted before:content-[attr(data-line)_'−']",
+  added: "bg-inserted/12 before:text-inserted before:content-[attr(data-line)_'+']",
+  skipped: "text-ink-muted before:content-[attr(data-line)_'⋯']",
 } satisfies Record<EditedKind, string>;
 
 const lineClass =
-  "relative block min-h-[1lh] ps-8 pe-3 no-underline before:absolute before:start-3 before:font-semibold ";
-
-const numberedClass =
-  "relative block min-h-[1lh] ps-[calc(var(--digits)*1ch+2.5rem)] pe-3 no-underline before:absolute before:start-[calc(var(--digits)*1ch+1.25rem)] before:font-semibold after:absolute after:start-3 after:top-0 after:w-[calc(var(--digits)*1ch)] after:text-end after:text-ink-muted after:tabular-nums after:content-[attr(data-line)] ";
+  "relative block min-h-[1lh] ps-[calc(var(--numbers,0)*1ch+2rem)] pe-3 no-underline before:absolute before:start-3 before:whitespace-pre ";
 
 const count = (lines: ReadonlyArray<{ readonly kind: EditedKind }>, kind: EditedKind) =>
   lines.filter((line) => line.kind === kind).length;
@@ -28,15 +25,15 @@ export function editedLines<M>(
   }>,
 ) {
   const highest = lines.reduce((most, { number }) => Math.max(most, number ?? 0), 0);
-  const layout = highest === 0 ? lineClass : numberedClass;
+  const digits = highest === 0 ? 0 : String(highest).length;
   const elements = { same: h.span, removed: h.del, added: h.ins, skipped: h.span };
 
   return lines.map(({ kind, content, number }, index) =>
     elements[kind]
       .key(String(index))
-      .attr("data-line", number ? String(number) : undefined)
-      .class(layout + lineLooks[kind])
-      .style(highest === 0 ? {} : { "--digits": String(String(highest).length) })
+      .attr("data-line", digits === 0 ? undefined : `${number ?? ""}`.padStart(digits) + " ")
+      .class(lineClass + lineLooks[kind])
+      .style(digits === 0 ? {} : { "--numbers": String(digits + 1) })
       .children(content),
   );
 }

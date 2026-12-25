@@ -91,7 +91,7 @@ const numberedLines = (scene: ReturnType<typeof open>) =>
     .flatMap((line) =>
       line.attrs?.["data-line"] === undefined
         ? []
-        : [`${line.attrs["data-line"]} ${Locator.textOf(line)}`],
+        : [`${line.attrs["data-line"]}${Locator.textOf(line)}`.trim()],
     );
 
 test("an edit is numbered from the line it was made at", () => {
@@ -177,6 +177,12 @@ for (const [place, body] of Object.entries(patchCalls)) {
 test("only the new files in a patch have line numbers", () => {
   const twoLines = patch.replace("+open();", "+open();\n+close();");
   assert.deepEqual(numberedLines(open(twoLines)), ["1 open();", "2 close();"]);
+});
+
+test("a new file has no line numbers after text that was removed from it", () => {
+  const withKey = patch.replace("+open();", "+const key = `[redacted]`;\n+open();");
+
+  assert.deepEqual(numberedLines(open(withKey)), ["1 const key = `[redacted]`;", "open();"]);
 });
 
 test("a script around a patch is still shown", () => {

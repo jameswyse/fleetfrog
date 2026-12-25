@@ -95,7 +95,7 @@ function readFields(body: string) {
   return entries.length === 0 || JSON.stringify(fields) !== canonical(body) ? null : entries;
 }
 
-export function readToolInput(body: string, editedLine: number | null = null): ReadInput {
+export function readToolInput(body: string, editedLine: number | null): ReadInput {
   const texts: string[] = [];
   const add = (text: string) => texts.push(text) - 1;
 
@@ -155,17 +155,22 @@ export function readToolInput(body: string, editedLine: number | null = null): R
     });
   };
 
-  const addFile = ({ action, path, movedTo, lines }: PatchedFile): FileEdit => ({
-    kind: "edit",
-    action,
-    path: add(path),
-    movedTo: movedTo === null ? null : add(movedTo),
-    lines: lines.map(({ kind, text }, index) => ({
-      kind,
-      texts: [add(text)],
-      number: action === "created" ? index + 1 : null,
-    })),
-  });
+  const addFile = ({ action, path, movedTo, lines }: PatchedFile): FileEdit => {
+    const shortened = lines.findIndex(({ text }) => text.includes("[redacted]"));
+    const whole = shortened === -1 ? lines.length : shortened + 1;
+
+    return {
+      kind: "edit",
+      action,
+      path: add(path),
+      movedTo: movedTo === null ? null : add(movedTo),
+      lines: lines.map(({ kind, text }, index) => ({
+        kind,
+        texts: [add(text)],
+        number: action === "created" && index < whole ? index + 1 : null,
+      })),
+    };
+  };
 
   const addPart = (part: PatchedText): ReadonlyArray<InputPart> =>
     part.kind === "text" ? [{ kind: part.kind, text: add(part.text) }] : part.files.map(addFile);
