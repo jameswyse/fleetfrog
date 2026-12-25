@@ -1,6 +1,8 @@
 #[expect(dead_code, reason = "history tests use the rest")]
 mod support;
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use support::World;
 
@@ -166,6 +168,69 @@ async fn keeps_checking_a_repository_in_use_while_quiet_ones_cost_too_much() {
 }
 
 #[tokio::test]
+async fn reports_a_repository_in_use_before_it_reads_the_quiet_ones() {
+    let mut world = World::new().await;
+    let [hold, waiting, release] = ["hold", "waiting", "release"].map(|name| world.path(name));
+
+    world.program(
+        "git",
+        &format!(
+            r#"#!/bin/sh
+case "$(pwd) $*" in
+  *orchard*" status "*) touch "scan-$(ls | wc -l).txt" ;;
+  *quiet*" status "*)
+    if [ -e "{}" ]; then
+      touch "{}"
+      while [ ! -e "{}" ]; do sleep 0.05; done
+    fi ;;
+esac
+PATH="${{PATH#*:}}" exec git "$@"
+"#,
+            hold.display(),
+            waiting.display(),
+            release.display()
+        ),
+    );
+    world.repository("Projects/orchard", None);
+    world.repository("Projects/quiet", None);
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+
+    let orchard = world.text_path("Projects/orchard");
+
+    world
+        .until("the repository in use has changed", |state| {
+            state.reports.len() >= 4
+        })
+        .await;
+    std::fs::write(&hold, "").unwrap();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !waiting.exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the quiet repository is read again");
+
+    let scans = std::fs::read_dir(&orchard)
+        .unwrap()
+        .filter(|entry| {
+            let name = entry.as_ref().unwrap().file_name();
+
+            name.to_string_lossy().starts_with("scan-")
+        })
+        .count();
+
+    world
+        .until("its latest change arrives", |state| {
+            latest_status(state, &orchard).is_some_and(|git| git["untracked"]["total"] == scans)
+        })
+        .await;
+    std::fs::write(&release, "").unwrap();
+    world.stop().await;
+}
+
+#[tokio::test]
 async fn follows_a_repository_that_has_been_quiet_and_checkouts_that_arrive() {
     let mut world = World::new().await;
     log_git_and_make_quiet_repositories_costly(&world);
@@ -174,8 +239,13 @@ async fn follows_a_repository_that_has_been_quiet_and_checkouts_that_arrive() {
     world.start();
 
     let orchard = world.text_path("Projects/orchard");
+    let mango = world.text_path("Projects/fruit/mango");
     let counts = || ["status", "for-each-ref"].map(|command| count_git(&world, "orchard", command));
 
+    world
+        .until("the first scan arrives", |state| !state.reports.is_empty())
+        .await;
+    world.repository("Projects/fruit/mango", None);
     world
         .until("the repository has been quiet for a while", |state| {
             state.reports.len() >= 7
@@ -194,6 +264,7 @@ async fn follows_a_repository_that_has_been_quiet_and_checkouts_that_arrive() {
 
     assert!(status_later > status);
     assert_eq!(refs_later, refs);
+    assert!(latest_status(&world.state(), &mango).is_none());
     world.git("Projects/orchard", &["branch", "harvest"]);
     world
         .until("the new branch arrives", |state| {
@@ -208,10 +279,8 @@ async fn follows_a_repository_that_has_been_quiet_and_checkouts_that_arrive() {
         "Projects/orchard",
         &["worktree", "add", "-q", &tree, "harvest"],
     );
-    world.repository("Projects/fruit/mango", None);
-
-    let mango = world.text_path("Projects/fruit/mango");
-
+    world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
+    world.configure();
     world
         .until("the worktree and the new repository arrive", |state| {
             latest_status(state, &tree).is_some_and(|git| git["head"]["name"] == "harvest")

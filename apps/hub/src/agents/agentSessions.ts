@@ -130,6 +130,7 @@ export class AgentSessions extends Context.Service<
             statusSeconds: watching ? settings.watchingStatusSeconds : settings.idleStatusSeconds,
             discoverySeconds: settings.discoverySeconds,
             githubSeconds: settings.githubSeconds,
+            dashboardVisible: watching,
           },
           collectSessions: machine.sessionCollection.flatMap(({ tool, enabled }) =>
             enabled && machine.features.sessions ? [tool] : [],

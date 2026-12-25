@@ -865,6 +865,8 @@ pub struct AgentSchedule {
     pub github_seconds: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_usage_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dashboard_visible: bool,
 }
 
 #[cfg_attr(test, derive(Serialize))]

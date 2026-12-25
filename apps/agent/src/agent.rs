@@ -250,17 +250,14 @@ impl Session {
     }
 
     async fn status(&self, current: &Configuration) -> Duration {
-        let interval = Duration::from_secs(current.schedule.status_seconds);
-        let github_maximum_age = Duration::from_secs(current.schedule.github_seconds);
-
         self.schedule.lock().unwrap().last_status = Some(Instant::now());
 
         self.scanner
-            .status(github_maximum_age, interval)
+            .status(&current.schedule)
             .await
             .unwrap_or_else(|error| {
                 log::warning("Status scan failed", error);
-                interval
+                Duration::from_secs(current.schedule.status_seconds)
             })
     }
 

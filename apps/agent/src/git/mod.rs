@@ -217,14 +217,13 @@ type LocalCommitCounts = HashMap<String, (String, HashMap<String, Count>)>;
 static LOCAL_COMMITS: LazyLock<Mutex<LocalCommitCounts>> = LazyLock::new(Default::default);
 
 async fn count_local_commits(
-    directory: &str,
-    common_directory: &str,
+    location: &CheckoutLocation,
     remotes: &str,
     sha: &str,
 ) -> Result<Count, CommandFailed> {
     {
         let mut cache = LOCAL_COMMITS.lock().unwrap();
-        let entry = cache.entry(common_directory.to_string()).or_default();
+        let entry = cache.entry(location.common_directory.clone()).or_default();
 
         if entry.0 != remotes {
             *entry = (remotes.to_string(), HashMap::new());
@@ -235,8 +234,8 @@ async fn count_local_commits(
         }
     }
 
-    let output = run_git(
-        directory,
+    let output = run_shared_git(
+        location,
         &["rev-list", "--count", sha, "--not", "--remotes", "--"],
     )
     .await?;
@@ -244,7 +243,7 @@ async fn count_local_commits(
     let mut cache = LOCAL_COMMITS.lock().unwrap();
 
     if let Some(entry) = cache
-        .get_mut(common_directory)
+        .get_mut(&location.common_directory)
         .filter(|entry| entry.0 == remotes)
     {
         entry.1.insert(sha.to_string(), count);
@@ -274,6 +273,15 @@ pub async fn count_commits_only_in(
     })
 }
 
+async fn run_shared_git(
+    location: &CheckoutLocation,
+    args: &[&str],
+) -> Result<String, CommandFailed> {
+    let shared = ["--git-dir", location.common_directory.as_str()];
+
+    run_git(&location.path, &[&shared, args].concat()).await
+}
+
 /// Adds to each branch where its tip is: in the default branch, on a remote, or only here. A tip is
 /// on a remote exactly when no commit before it is only here.
 async fn read_branch_tips(
@@ -286,8 +294,8 @@ async fn read_branch_tips(
         Some(default_ref) => {
             let merged_flag = format!("--merged={default_ref}");
 
-            run_git(
-                &location.path,
+            run_shared_git(
+                location,
                 &[
                     "for-each-ref",
                     "refs/heads",
@@ -314,7 +322,7 @@ async fn read_branch_tips(
             let remotes = &remotes;
 
             async move {
-                count_local_commits(&location.path, &location.common_directory, remotes, &sha)
+                count_local_commits(location, remotes, &sha)
                     .await
                     .map(|count| (sha, count))
             }
@@ -474,7 +482,7 @@ async fn read_repository_refs(
 
     args.extend(REF_PATTERNS);
 
-    let mut refs = parse::parse_refs(&run_git(&location.path, &args).await?);
+    let mut refs = parse::parse_refs(&run_shared_git(location, &args).await?);
     let mut branches = std::mem::take(&mut refs.branches);
     let tips = branches.iter().map(|branch| branch.tip.clone()).collect();
 

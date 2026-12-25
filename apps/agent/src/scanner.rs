@@ -19,12 +19,10 @@ use crate::github::{self, GithubReader};
 use crate::hub::rpc::HubClient;
 use crate::process::look_behind_apple_git_launcher;
 use crate::protocol::{
-    AgentRequest, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot,
+    AgentRequest, AgentSchedule, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot,
     RepositoryIdentity, ScanReport,
 };
-use crate::scan_pace::{
-    Finished, LONGEST_STRETCH, child_processor_time, pause_after_reading, pause_after_search,
-};
+use crate::scan_pace::{Finished, child_processor_time, pause_before_next_pass};
 use crate::store;
 use crate::time::Utc;
 
@@ -485,7 +483,7 @@ impl Scanner {
 
             if state
                 .searched
-                .is_some_and(|searched| !searched.has_rested(pause_after_search))
+                .is_some_and(|searched| !searched.until_next_search().is_zero())
             {
                 return Vec::new();
             }
@@ -547,15 +545,13 @@ impl Scanner {
 
     /// Rereads known checkouts and reports only those that changed or disappeared. Archived
     /// checkouts are only checked for, since nothing works on them.
-    pub async fn status(
-        &self,
-        github_maximum_age: Duration,
-        interval: Duration,
-    ) -> Result<TimeUntilNextPass, String> {
+    pub async fn status(&self, schedule: &AgentSchedule) -> Result<TimeUntilNextPass, String> {
+        let interval = Duration::from_secs(schedule.status_seconds);
+        let github_maximum_age = Duration::from_secs(schedule.github_seconds);
         let Some(_pass) = self.begin(PassKind::Status).await else {
             return Ok(interval);
         };
-        let arrived: HashSet<String> = if interval <= LONGEST_STRETCH {
+        let arrived: HashSet<String> = if schedule.dashboard_visible {
             self.find_arrived_repositories()
                 .await
                 .into_iter()
@@ -586,30 +582,40 @@ impl Scanner {
         };
         let before = child_processor_time();
         let cost = || child_processor_time().saturating_sub(before);
-        let mut checkouts = self
+        let checkouts = self
             .read_all(&recent, github_maximum_age, Refs::ReuseUnchanged)
             .await;
-        let pause = pause_after_reading(cost(), interval);
-        let quiet_ones_are_due = self
+        let cost_of_recent = cost();
+
+        self.report_changed(checkouts, removed_paths).await?;
+
+        let resting = self
             .state
             .lock()
             .unwrap()
             .read_everything
-            .is_none_or(|finished| finished.has_rested(|cost| pause_after_reading(cost, interval)));
+            .filter(|finished| !finished.until_next_reading(interval).is_zero());
+        let read_everything = match resting {
+            Some(finished) => finished,
+            None => {
+                let checkouts = self
+                    .read_all(&quiet, github_maximum_age, Refs::ReuseUnchanged)
+                    .await;
+                let finished = Finished::now(cost());
 
-        if quiet_ones_are_due {
-            checkouts.extend(
-                self.read_all(&quiet, github_maximum_age, Refs::ReuseUnchanged)
-                    .await,
-            );
-            self.state.lock().unwrap().read_everything = Some(Finished::now(cost()));
-            self.report_status(self.changed_since_sent(checkouts), removed_paths)
-                .await?;
-        } else {
-            self.report_changed(checkouts, removed_paths).await?;
-        }
+                self.state.lock().unwrap().read_everything = Some(finished);
+                self.report_status(self.changed_since_sent(checkouts), Vec::new())
+                    .await?;
 
-        Ok(pause)
+                finished
+            }
+        };
+
+        Ok(pause_before_next_pass(
+            cost_of_recent,
+            interval,
+            &read_everything,
+        ))
     }
 
     /// Waits until the first discovery walk has found the checkouts.

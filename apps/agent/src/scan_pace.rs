@@ -1,20 +1,28 @@
 use std::time::{Duration, Instant};
 
-pub const LONGEST_STRETCH: Duration = Duration::from_secs(30);
+const LONGEST_STRETCH: Duration = Duration::from_secs(30);
 
 const GIT_SHARE_OF_A_CORE: f64 = 0.05;
 const SEARCH_SHARE_OF_TIME: f64 = 0.02;
 const SHORTEST_SEARCH_PAUSE: Duration = Duration::from_secs(15);
 const LONGEST_SEARCH_PAUSE: Duration = Duration::from_secs(30 * 60);
 
-pub fn pause_after_reading(cost: Duration, interval: Duration) -> Duration {
+fn pause_after_reading(cost: Duration, interval: Duration) -> Duration {
     cost.div_f64(GIT_SHARE_OF_A_CORE)
         .clamp(interval, interval.max(LONGEST_STRETCH))
 }
 
-pub fn pause_after_search(cost: Duration) -> Duration {
+fn pause_after_search(cost: Duration) -> Duration {
     cost.div_f64(SEARCH_SHARE_OF_TIME)
         .clamp(SHORTEST_SEARCH_PAUSE, LONGEST_SEARCH_PAUSE)
+}
+
+pub fn pause_before_next_pass(
+    cost: Duration,
+    interval: Duration,
+    read_everything: &Finished,
+) -> Duration {
+    pause_after_reading(cost, interval).min(read_everything.until_next_reading(interval))
 }
 
 #[derive(Clone, Copy)]
@@ -31,8 +39,12 @@ impl Finished {
         }
     }
 
-    pub fn has_rested(&self, pause: impl FnOnce(Duration) -> Duration) -> bool {
-        self.at.elapsed() >= pause(self.cost)
+    pub fn until_next_reading(&self, interval: Duration) -> Duration {
+        pause_after_reading(self.cost, interval).saturating_sub(self.at.elapsed())
+    }
+
+    pub fn until_next_search(&self) -> Duration {
+        pause_after_search(self.cost).saturating_sub(self.at.elapsed())
     }
 }
 
@@ -72,5 +84,17 @@ mod tests {
         ] {
             assert_eq!(pause_after_reading(cost, interval), pause);
         }
+    }
+
+    #[test]
+    fn a_costly_pass_of_repositories_in_use_does_not_hold_up_the_quiet_ones() {
+        let seconds = Duration::from_secs;
+        let read_everything = Finished {
+            at: Instant::now().checked_sub(seconds(20)).unwrap(),
+            cost: seconds(60),
+        };
+        let pause = |cost| pause_before_next_pass(cost, seconds(10), &read_everything);
+
+        assert!((seconds(9)..=seconds(10)).contains(&pause(seconds(1))));
     }
 }

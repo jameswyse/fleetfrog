@@ -2463,3 +2463,61 @@ async fn a_first_commit_shows_when_the_git_directory_is_elsewhere() {
     assert_eq!([before.len(), after.len()], [1, 1]);
     assert_ne!(before, after);
 }
+
+async fn check_a_worktrees_own_settings_stay_its_own(format: &str) {
+    let home = Sandbox::new();
+    let main = home.path("main");
+    let linked = home.path("linked");
+
+    git(
+        &home.path(""),
+        &["init", "-q", "-b", "main", "--ref-format", format, &main],
+    )
+    .await;
+
+    for arguments in [
+        &["config", "user.name", "Fixture"][..],
+        &["config", "user.email", "fixture@example.com"],
+        &["commit", "--allow-empty", "-m", "initial"],
+        &["remote", "add", "origin", "https://example.com/shop.git"],
+        &["update-ref", "refs/remotes/origin/main", "main"],
+        &["config", "branch.main.remote", "origin"],
+        &["config", "extensions.worktreeConfig", "true"],
+        &["worktree", "add", "-b", "topic", &linked],
+    ] {
+        git(&main, arguments).await;
+    }
+
+    git(
+        &linked,
+        &[
+            "config",
+            "--worktree",
+            "branch.main.merge",
+            "refs/heads/main",
+        ],
+    )
+    .await;
+
+    let refs = OnceCell::new();
+    let linked = locate_checkout(&linked).await.unwrap();
+    let main = locate_checkout(&main).await.unwrap();
+
+    read_worktree_status(&linked, &refs).await.unwrap();
+
+    let status = read_worktree_status(&main, &refs).await.unwrap();
+    let branch = status
+        .branches
+        .items
+        .iter()
+        .find(|branch| branch.name == "main")
+        .unwrap();
+
+    assert_eq!(branch.upstream, None);
+}
+
+#[tokio::test]
+async fn a_worktrees_own_settings_stay_out_of_the_repositorys_branches() {
+    check_a_worktrees_own_settings_stay_its_own("files").await;
+    check_a_worktrees_own_settings_stay_its_own("reftable").await;
+}
