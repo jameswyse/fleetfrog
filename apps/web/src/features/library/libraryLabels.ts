@@ -1,5 +1,6 @@
 import { Archive, Check, Split, TriangleAlert } from "lucide";
 
+import { agentNames } from "#/ui/agentNames.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 
@@ -8,7 +9,7 @@ import { addedByHand, madeOn } from "./libraryView.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
+import type { LibraryItem, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { SessionPlaces } from "../sessions/sessionsView.ts";
 
@@ -34,6 +35,14 @@ export function makerName(
   { source, savedBy }: Pick<LibraryListing, "source" | "savedBy">,
 ) {
   return savedBy === null ? addedByHand : madeOn(places, source?.machine ?? null);
+}
+
+export function saverName({ savedBy, savedByLabel, source }: LibraryItem["versions"][number]) {
+  if (savedBy === null) {
+    return "you";
+  }
+
+  return source === null ? (savedByLabel ?? "an agent") : agentNames[source.tool];
 }
 
 type Result = LibraryListing["results"][number];
