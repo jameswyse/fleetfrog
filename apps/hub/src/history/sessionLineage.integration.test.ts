@@ -162,6 +162,89 @@ test(
 );
 
 test(
+  "a prompt sent from a thread names the session that ran there at the time",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const { client } = reader;
+
+      const [earlier, later] = yield* record([
+        inThread("orchard", 0, 10),
+        inThread("orchard", 20, 40),
+      ]);
+
+      const [told] = yield* record([
+        {
+          at: time(5),
+          events: [15, 30].map((minute) => ({
+            ...prompt(sentFromThread("orchard", "Drain the pond")),
+            at: time(minute),
+          })),
+        },
+      ]);
+
+      const { prompts } = yield* client("Outline", { session: told });
+
+      assert(earlier && later);
+
+      assert.match(
+        prompts,
+        [earlier, later].map((session) => ({
+          sender: {
+            kind: "agent" as const,
+            app: "T3 Code",
+            session: { session, title: "Plan the orchard", tool: "codex" as const },
+          },
+        })),
+      );
+    }),
+  ),
+);
+
+test(
+  "a prompt names no session when its time is missing, two could have sent it, or a grant can't read the sender",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, limitReader, project, otherProject } = yield* sessionLibrary;
+      const { client } = reader;
+
+      const [, sender] = yield* record([
+        inThread("orchard", 0, 5),
+        { ...inThread("orchard", 6, 30), project: otherProject },
+        inThread("pond", 0, 30),
+        inThread("pond", 1, 29),
+      ]);
+
+      assert(sender);
+
+      const [told] = yield* record([
+        {
+          at: time(5),
+          events: [
+            { ...prompt(sentFromThread("orchard", "Prune the pears")), at: time(10) },
+            { ...prompt(sentFromThread("pond", "Drain the pond")), at: time(11) },
+            prompt(sentFromThread("orchard", "Pick the plums")),
+          ],
+        },
+      ]);
+
+      const sessions = client("Outline", { session: told }).pipe(
+        Effect.map(({ prompts }) =>
+          prompts.map((sent) =>
+            sent.sender?.kind === "agent" ? (sent.sender.session?.session ?? null) : "nobody",
+          ),
+        ),
+      );
+
+      assert.deepEqual(yield* sessions, [sender, null, null]);
+
+      yield* limitReader([project]);
+      assert.deepEqual(yield* sessions, [null, null, null]);
+    }),
+  ),
+);
+
+test(
   "an outline places each session beneath the prompt that started it, and says which prompts agents sent",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -197,10 +280,23 @@ test(
 
       assert.match(outline.prompts, [
         { ordinal: 1, at: time(0), fromAgent: false, text: "Plan the orchard" },
-        { ordinal: 5, at: time(15), fromAgent: true, text: "The pond is drained" },
-        { ordinal: 6, at: time(16), fromAgent: true },
-        { ordinal: 7, at: time(30), fromAgent: false, text: "Check the gate" },
+        {
+          ordinal: 5,
+          at: time(15),
+          fromAgent: true,
+          sender: { kind: "agent", app: "T3 Code", session: null },
+          text: "The pond is drained",
+        },
+        { ordinal: 6, at: time(16), fromAgent: true, sender: { kind: "app", app: "T3 Code" } },
+        {
+          ordinal: 7,
+          at: time(30),
+          fromAgent: false,
+          sender: { kind: "app", app: "T3 Code" },
+          text: "Check the gate",
+        },
       ]);
+      assert.equal(outline.prompts[0]?.sender, undefined);
 
       assert.match(outline.started, [
         { session: first, title: "Drain the pond", prompt: 1 },

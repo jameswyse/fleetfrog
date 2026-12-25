@@ -1,4 +1,5 @@
 import { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
+import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 
 import { withBuiltInGroup } from "../groups/builtInGroup.ts";
 import { ungrouped, type GroupChoice } from "../overview/overviewSections.ts";
@@ -130,6 +131,12 @@ export function listSandboxes({ connected }: CloudSandboxesStatus, search = "") 
 
 export const isActive = (status: CloudSandboxesStatus) =>
   status.connected.some(({ failure }) => failure !== null) || listSandboxes(status).total > 0;
+
+export const describeFailures = (status: CloudSandboxesStatus | null) =>
+  (status?.connected ?? [])
+    .filter(({ failure }) => failure !== null)
+    .map(({ provider }) => `The hub can't read ${sandboxProviderNames[provider]}.`)
+    .join(" ");
 
 export const describeAwake = (awake: number) => (awake === 0 ? "None awake" : `${awake} awake`);
 

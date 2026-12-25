@@ -29,9 +29,9 @@ async fn discovers_main_and_linked_checkouts_and_reads_their_git_state() {
     )
     .unwrap();
 
-    let discovery = crate::discovery::discover_checkouts(&[root], Some(&archive)).await;
-    discovery.complete.unwrap();
-    let found = discovery.locations;
+    let found = crate::discovery::discover_checkouts(&[root], Some(&archive))
+        .await
+        .locations;
     let prefix = home.path("");
     let mut paths: Vec<_> = found
         .iter()
@@ -1556,11 +1556,7 @@ async fn purge_and_restore_refuse_a_replacement_in_a_trashed_worktree_folder() {
         ));
     }
     assert!(std::path::Path::new(path).is_dir());
-    assert!(
-        crate::store::read_trash_item(&trash, &item.id)
-            .unwrap()
-            .is_some()
-    );
+    assert!(crate::store::read_trash_item(&trash, &item.id).is_some());
 }
 
 #[cfg(target_os = "linux")]
@@ -2464,7 +2460,7 @@ async fn a_worktree_linked_by_a_relative_path_is_already_known() {
         main.clone(),
         locate_checkout(&home.path("linked")).await.unwrap(),
     ];
-    let unknown = find_unknown_checkouts(&folders, &known);
+    let unknown = find_unknown_checkouts(&folders, &known).await;
 
     assert_eq!(
         unknown
@@ -2476,7 +2472,7 @@ async fn a_worktree_linked_by_a_relative_path_is_already_known() {
 
     let known = [&known[..], &[locate_checkout(&relative).await.unwrap()]].concat();
 
-    assert_eq!(find_unknown_checkouts(&folders, &known), []);
+    assert_eq!(find_unknown_checkouts(&folders, &known).await, []);
 }
 
 #[tokio::test]
@@ -2502,11 +2498,11 @@ async fn a_first_commit_shows_when_the_git_directory_is_elsewhere() {
     git(&main, &["config", "user.name", "Fixture"]).await;
     git(&main, &["config", "user.email", "fixture@example.com"]).await;
 
-    let before = find_unknown_checkouts(&folders, &[]);
+    let before = find_unknown_checkouts(&folders, &[]).await;
 
     git(&main, &["commit", "--allow-empty", "-m", "one"]).await;
 
-    let after = find_unknown_checkouts(&folders, &[]);
+    let after = find_unknown_checkouts(&folders, &[]).await;
 
     assert_eq!([before.len(), after.len()], [1, 1]);
     assert_ne!(before, after);

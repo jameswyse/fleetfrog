@@ -1,13 +1,19 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::SystemTime;
 
 use futures_util::StreamExt;
+use futures_util::future::join_all;
 use futures_util::stream;
 
+use crate::git::fingerprint::fingerprint_repository;
 use crate::git::{self, CheckoutLocation};
 use crate::paths;
+use crate::process::CommandFailed;
 use crate::protocol::{Placement, Worktree};
+use crate::silent_drives::{
+    NOT_ANSWERING, PLACES_ASKED_AT_ONCE, Silent, Steps, answered, ask, ask_in_steps,
+};
 use crate::store;
 
 const MAXIMUM_DEPTH: usize = 5;
@@ -19,17 +25,26 @@ pub fn root_path(root: &str) -> String {
     paths::expand_home(root, &paths::home())
 }
 
+#[derive(Default)]
+struct Walked {
+    repositories: Vec<String>,
+    failed: Vec<String>,
+}
+
 /// Directories under `root` that contain a `.git` entry, without descending into repositories or
 /// into `skipped`, such as an Archive folder inside a repository folder.
 fn find_repository_directories(
     root: &str,
     skipped: Option<&str>,
     candidates: Option<&[String]>,
-) -> Vec<String> {
-    let mut found = Vec::new();
+    steps: &Steps,
+) -> Walked {
+    let mut walked = Walked::default();
     let mut pending = vec![(root.to_string(), 0)];
 
     while let Some((directory, depth)) = pending.pop() {
+        steps.advance();
+
         if let Some(candidates) = candidates
             && !candidates
                 .iter()
@@ -38,13 +53,24 @@ fn find_repository_directories(
             continue;
         }
         // Missing roots and unreadable directories contribute nothing.
-        let Ok(entries) = std::fs::read_dir(&directory) else {
+        let listed: Result<Vec<_>, Silent> =
+            answered(std::fs::read_dir(&directory)).and_then(|entries| {
+                entries
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| {
+                        steps.advance();
+                        answered(entry).transpose()
+                    })
+                    .collect()
+            });
+        let Ok(entries) = listed else {
+            walked.failed.push(directory);
             continue;
         };
-        let entries: Vec<_> = entries.flatten().collect();
 
         if entries.iter().any(|entry| entry.file_name() == ".git") {
-            found.push(directory);
+            walked.repositories.push(directory);
             continue;
         }
 
@@ -55,10 +81,15 @@ fn find_repository_directories(
         for entry in entries {
             let name = entry.file_name().to_string_lossy().into_owned();
             let child = paths::join(&directory, &name);
-            // Symbolic links are skipped so a link back up the tree cannot loop.
-            let is_directory = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            let Ok(kind) = answered(entry.file_type()) else {
+                walked.failed.push(child);
+                continue;
+            };
 
-            if is_directory
+            steps.advance();
+
+            // Symbolic links are skipped so a link back up the tree cannot loop.
+            if kind.is_some_and(|kind| kind.is_dir())
                 && !name.starts_with('.')
                 && !SKIPPED_DIRECTORIES.contains(&name.as_str())
                 && Some(child.as_str()) != skipped
@@ -68,15 +99,21 @@ fn find_repository_directories(
         }
     }
 
-    found
+    walked
 }
 
-async fn find_in_background(root: String, skipped: Option<String>) -> Vec<String> {
-    tokio::task::spawn_blocking(move || {
-        find_repository_directories(&root, skipped.as_deref(), None)
+async fn walk(root: &str, skipped: Option<&str>) -> Walked {
+    let folder = root.to_string();
+    let skipped = skipped.map(String::from);
+
+    ask_in_steps(root, move |steps| {
+        find_repository_directories(&folder, skipped.as_deref(), None, steps)
     })
     .await
-    .unwrap_or_default()
+    .unwrap_or_else(|Silent| Walked {
+        repositories: Vec::new(),
+        failed: vec![root.to_string()],
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -85,63 +122,124 @@ pub struct UnknownCheckout {
     git_changed_at: SystemTime,
 }
 
-pub fn find_unknown_checkouts(
-    folders: &LocalFolders,
-    known: &[CheckoutLocation],
-) -> Vec<UnknownCheckout> {
-    let known_paths: HashSet<&str> = known
-        .iter()
-        .filter(|known| Path::new(&known.common_directory).is_dir())
-        .map(|known| known.path.as_str())
-        .collect();
-    let repositories: BTreeSet<&str> = known
-        .iter()
-        .filter(|known| known.placement == Placement::Repositories)
-        .map(|known| known.common_directory.as_str())
-        .collect();
-    let linked = repositories.into_iter().flat_map(|common_directory| {
-        git::git_directories(common_directory)
+pub fn by_repository(locations: &[CheckoutLocation]) -> BTreeMap<String, Vec<CheckoutLocation>> {
+    let mut repositories: BTreeMap<String, Vec<CheckoutLocation>> = BTreeMap::new();
+
+    for location in locations {
+        repositories
+            .entry(location.common_directory.clone())
+            .or_default()
+            .push(location.clone());
+    }
+
+    repositories
+}
+
+struct KnownRepository {
+    exists: bool,
+    linked_worktrees: Vec<String>,
+}
+
+fn read_known_repository(common_directory: &str) -> KnownRepository {
+    KnownRepository {
+        exists: Path::new(common_directory).is_dir(),
+        linked_worktrees: git::git_directories(common_directory)
             .into_iter()
             .skip(1)
             .filter_map(|directory| git::linked_git_file(Path::new(&directory)).ok())
             .filter_map(|link| std::fs::canonicalize(link.parent()?).ok())
             .filter_map(|directory| directory.into_os_string().into_string().ok())
-    });
+            .collect(),
+    }
+}
 
-    folders
-        .roots
-        .iter()
-        .flat_map(|root| find_repository_directories(root, folders.archive.as_deref(), None))
-        .chain(linked)
-        .filter(|directory| !known_paths.contains(directory.as_str()))
-        .filter_map(|directory| {
-            let git_directory = git::git_file_target(&directory)
-                .unwrap_or_else(|| Path::new(&directory).join(".git"));
-            let git_changed_at = std::fs::metadata(git_directory)
-                .and_then(|found| found.modified())
-                .ok()?;
+fn read_unknown_checkout(directory: String) -> Option<UnknownCheckout> {
+    let git_directory =
+        git::git_file_target(&directory).unwrap_or_else(|| Path::new(&directory).join(".git"));
+    let git_changed_at = std::fs::metadata(git_directory)
+        .and_then(|found| found.modified())
+        .ok()?;
 
-            Some(UnknownCheckout {
-                directory,
-                git_changed_at,
-            })
+    Some(UnknownCheckout {
+        directory,
+        git_changed_at,
+    })
+}
+
+pub async fn find_unknown_checkouts(
+    folders: &LocalFolders,
+    known: &[CheckoutLocation],
+) -> Vec<UnknownCheckout> {
+    let repositories: Vec<_> = stream::iter(by_repository(known))
+        .map(|(common_directory, checkouts)| async move {
+            let place = common_directory.clone();
+            let read = ask(&place, move || read_known_repository(&common_directory)).await;
+
+            (checkouts, read)
         })
+        .buffered(PLACES_ASKED_AT_ONCE)
         .collect()
+        .await;
+    let mut known_paths = HashSet::new();
+    let mut directories = Vec::new();
+
+    for root in &folders.roots {
+        directories.extend(walk(root, folders.archive.as_deref()).await.repositories);
+    }
+
+    for (checkouts, read) in repositories {
+        let linked_worktrees = match read {
+            Ok(repository) if !repository.exists => continue,
+            Ok(repository) => repository.linked_worktrees,
+            Err(Silent) => Vec::new(),
+        };
+
+        if checkouts
+            .iter()
+            .any(|known| known.placement == Placement::Repositories)
+        {
+            directories.extend(linked_worktrees);
+        }
+
+        known_paths.extend(checkouts.into_iter().map(|known| known.path));
+    }
+
+    directories.retain(|directory| !known_paths.contains(directory));
+
+    stream::iter(directories)
+        .map(|directory| async move {
+            let place = directory.clone();
+
+            ask(&place, move || read_unknown_checkout(directory))
+                .await
+                .ok()
+                .flatten()
+        })
+        .buffered(PLACES_ASKED_AT_ONCE)
+        .filter_map(std::future::ready)
+        .collect()
+        .await
 }
 
 /// Linked worktrees of the repository at `directory`, wherever they live.
-async fn linked_worktree_paths(directory: &str) -> Vec<String> {
+async fn linked_worktree_paths(directory: &str) -> Result<Vec<String>, Silent> {
+    let Ok(records) = git::list_worktrees(directory).await else {
+        return ask_checkout(directory).await.map(|()| Vec::new());
+    };
+
     // Bare and prunable entries have no usable working tree.
-    git::list_worktrees(directory)
-        .await
-        .map(|records| {
-            records
-                .into_iter()
-                .filter(|record| !record.bare && !record.prunable)
-                .map(|record| record.path)
-                .collect()
-        })
-        .unwrap_or_default()
+    Ok(records
+        .into_iter()
+        .filter(|record| !record.bare && !record.prunable)
+        .map(|record| record.path)
+        .collect())
+}
+
+async fn locate(candidate: String) -> Result<Option<CheckoutLocation>, Silent> {
+    match git::locate_checkout(&candidate).await {
+        Some(location) => Ok(Some(location)),
+        None => ask_checkout(&candidate).await.map(|()| None),
+    }
 }
 
 /// The Archive folder as a path on this machine, or None when none is set or it can't be one here
@@ -161,11 +259,20 @@ pub struct LocalFolders {
 }
 
 impl LocalFolders {
-    pub fn resolve(roots: &[String], archive_folder: Option<&str>) -> LocalFolders {
-        let resolved =
-            |path: String| paths::resolve_existing(&path).unwrap_or(paths::resolve("/", &path));
-        let archive = archive_path(archive_folder, roots).map(resolved);
-        let roots: Vec<String> = roots.iter().map(|root| resolved(root_path(root))).collect();
+    pub async fn resolve(roots: &[String], archive_folder: Option<&str>) -> LocalFolders {
+        let resolved = async |path: String| {
+            let unresolved = paths::resolve("/", &path);
+
+            match ask(&unresolved, move || paths::resolve_existing(&path)).await {
+                Ok(Ok(resolved)) => resolved,
+                Ok(Err(_)) | Err(Silent) => unresolved,
+            }
+        };
+        let archive = match archive_path(archive_folder, roots) {
+            Some(archive) => Some(resolved(archive).await),
+            None => None,
+        };
+        let roots = join_all(roots.iter().map(|root| resolved(root_path(root)))).await;
 
         LocalFolders {
             archive: archive
@@ -176,22 +283,26 @@ impl LocalFolders {
 }
 
 /// The location with its placement: archived when it's inside the Archive folder.
-fn place_location(
+async fn place_location(
     mut location: CheckoutLocation,
     archive: Option<&str>,
-) -> Result<CheckoutLocation, String> {
-    if archive.is_some_and(|archive| paths::is_within(&location.path, archive)) {
-        location.placement = store::archived_placement(&location)?;
-    } else {
+) -> Result<CheckoutLocation, Silent> {
+    if !archive.is_some_and(|archive| paths::is_within(&location.path, archive)) {
         location.placement = Placement::Repositories;
+
+        return Ok(location);
     }
 
-    Ok(location)
+    ask(&location.common_directory.clone(), move || {
+        location.placement = store::archived_placement(&location);
+        location
+    })
+    .await
 }
 
 pub struct Discovery {
     pub locations: Vec<CheckoutLocation>,
-    pub complete: Result<(), String>,
+    pub silent: Vec<String>,
 }
 
 pub fn name_main_checkouts(locations: &mut [CheckoutLocation]) {
@@ -219,19 +330,28 @@ async fn locate_all(
         .into_iter()
         .filter(|candidate| seen.insert(candidate.clone()))
         .collect();
-    let located: Vec<Option<CheckoutLocation>> = stream::iter(candidates)
-        .map(|candidate| async move { git::locate_checkout(&candidate).await })
+    let located: Vec<Result<Option<CheckoutLocation>, String>> = stream::iter(candidates)
+        .map(|candidate| async move { locate(candidate.clone()).await.map_err(|Silent| candidate) })
         .buffered(GIT_CONCURRENCY)
         .collect()
         .await;
     let mut locations: Vec<CheckoutLocation> = Vec::new();
-    let mut complete = Ok(());
+    let mut silent = Vec::new();
 
-    for location in located.into_iter().flatten() {
-        let location = match place_location(location, archive) {
+    for located in located {
+        let location = match located {
+            Ok(Some(location)) => location,
+            Ok(None) => continue,
+            Err(candidate) => {
+                silent.push(candidate);
+                continue;
+            }
+        };
+        let common_directory = location.common_directory.clone();
+        let location = match place_location(location, archive).await {
             Ok(location) => location,
-            Err(error) => {
-                complete = Err(error);
+            Err(Silent) => {
+                silent.push(common_directory);
                 continue;
             }
         };
@@ -246,10 +366,7 @@ async fn locate_all(
 
     name_main_checkouts(&mut locations);
 
-    Discovery {
-        locations,
-        complete,
-    }
+    Discovery { locations, silent }
 }
 
 /// The main checkout at `main` and its linked worktrees, wherever they live, as a discovery walk
@@ -258,39 +375,79 @@ pub async fn repository_checkouts(
     main: &str,
     archive: Option<&str>,
 ) -> Result<Vec<CheckoutLocation>, String> {
-    let worktrees = linked_worktree_paths(main).await;
-
+    let worktrees = linked_worktree_paths(main)
+        .await
+        .map_err(|Silent| NOT_ANSWERING)?;
     let found = locate_all(std::iter::once(main.to_string()).chain(worktrees), archive).await;
-    found.complete?;
-    Ok(found.locations)
+
+    if found.silent.is_empty() {
+        Ok(found.locations)
+    } else {
+        Err(NOT_ANSWERING.into())
+    }
+}
+
+pub async fn ask_checkout(directory: &str) -> Result<(), Silent> {
+    let checkout = directory.to_string();
+    let dot_git = paths::join(directory, ".git");
+
+    ask_in_steps(&dot_git.clone(), move |steps| {
+        answered(std::fs::read_to_string(&dot_git))?;
+
+        let git_directory = git::git_file_target(&checkout)
+            .and_then(|target| target.into_os_string().into_string().ok())
+            .unwrap_or(dot_git);
+
+        answered(fingerprint_repository(&git_directory, steps)).map(|_| ())
+    })
+    .await?
 }
 
 pub async fn discover_checkouts(roots: &[String], archive_folder: Option<&str>) -> Discovery {
-    let LocalFolders { roots, archive } = LocalFolders::resolve(roots, archive_folder);
+    let LocalFolders { roots, archive } = LocalFolders::resolve(roots, archive_folder).await;
+    let archive = archive.as_deref();
+    let folders = roots
+        .iter()
+        .map(|root| (root.as_str(), archive))
+        .chain(archive.map(|archive| (archive, None)));
     let mut directories = Vec::new();
+    let mut silent = Vec::new();
 
-    for root in roots {
-        directories.extend(find_in_background(root, archive.clone()).await);
+    for (folder, skipped) in folders {
+        let walked = walk(folder, skipped).await;
+
+        directories.extend(walked.repositories);
+        silent.extend(walked.failed);
     }
 
-    let archived = match &archive {
-        None => Vec::new(),
-        Some(archive) => find_in_background(archive.clone(), None).await,
-    };
-    let directories: Vec<String> = directories.into_iter().chain(archived).collect();
-    let worktrees: Vec<Vec<String>> = stream::iter(directories.clone())
-        .map(|directory| async move { linked_worktree_paths(&directory).await })
+    let answered: Vec<Result<Vec<String>, String>> = stream::iter(directories.clone())
+        .map(|directory| async move {
+            let worktrees = async {
+                ask_checkout(&directory).await?;
+                linked_worktree_paths(&directory).await
+            }
+            .await;
+
+            worktrees.map_err(|Silent| directory)
+        })
         .buffered(GIT_CONCURRENCY)
         .collect()
         .await;
 
-    locate_all(
-        directories
-            .into_iter()
-            .chain(worktrees.into_iter().flatten()),
-        archive.as_deref(),
-    )
-    .await
+    for repository in answered {
+        match repository {
+            Ok(worktrees) => directories.extend(worktrees),
+            Err(directory) => {
+                directories.retain(|known| *known != directory);
+                silent.push(directory);
+            }
+        }
+    }
+
+    let mut discovery = locate_all(directories, archive).await;
+
+    discovery.silent.extend(silent);
+    discovery
 }
 
 fn surviving_path(root: &Path, removed: impl Fn(&Path) -> bool) -> Option<std::path::PathBuf> {
@@ -357,36 +514,59 @@ pub async fn recovery_checkout(
     let mut roots: Vec<_> = roots.iter().map(|root| root_path(root)).collect();
     roots.extend(archive);
     let common_directory = &repository.common_directory;
-    let mut candidates = linked_worktree_paths(common_directory).await;
+    let mut candidates = linked_worktree_paths(common_directory)
+        .await
+        .unwrap_or_default();
     candidates.push(repository.path.clone());
     candidates.retain(|path| !paths::is_within(path, removing));
-    let removing = std::fs::canonicalize(removing).unwrap_or_else(|_| removing.into());
-    if surviving_path(Path::new(common_directory), |path| {
-        path.starts_with(&removing)
-    })
-    .is_none()
-    {
+    let (removing, metadata_survives) = {
+        let removing = removing.to_string();
+        let shared = common_directory.clone();
+
+        ask(common_directory, move || {
+            let removing = std::fs::canonicalize(&removing).unwrap_or_else(|_| removing.into());
+            let survives =
+                surviving_path(Path::new(&shared), |path| path.starts_with(&removing)).is_some();
+
+            (removing, survives)
+        })
+        .await
+        .map_err(CommandFailed::from)?
+    };
+
+    if !metadata_survives {
         return Err(crate::process::GitError::Failed("The shared Git directory would be lost. Move it outside the worktree before removing it.".into()));
     }
-    let directories = tokio::task::spawn_blocking(move || {
-        roots
-            .into_iter()
-            .filter_map(|root| surviving_path(Path::new(&root), |path| path.starts_with(&removing)))
-            .filter_map(|root| root.into_os_string().into_string().ok())
-            .flat_map(|root| find_repository_directories(&root, None, Some(&candidates)))
-            .filter(|directory| {
+
+    for root in roots {
+        let removing = removing.clone();
+        let candidates = candidates.clone();
+        let directories = ask_in_steps(&root.clone(), move |steps| {
+            let root = surviving_path(Path::new(&root), |path| path.starts_with(&removing))?
+                .into_os_string()
+                .into_string()
+                .ok()?;
+            let mut found =
+                find_repository_directories(&root, None, Some(&candidates), steps).repositories;
+
+            found.retain(|directory| {
                 candidates.contains(directory) && git_metadata_survives(directory, &removing)
-            })
-            .collect::<Vec<_>>()
-    })
-    .await
-    .unwrap_or_default();
-    for directory in directories {
-        if let Some(location) = git::locate_checkout(&directory).await
-            && &location.common_directory == common_directory
-        {
-            return Ok(location);
+            });
+            Some(found)
+        })
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+
+        for directory in directories {
+            if let Some(location) = git::locate_checkout(&directory).await
+                && &location.common_directory == common_directory
+            {
+                return Ok(location);
+            }
         }
     }
+
     Err(crate::process::GitError::Failed("Removing this worktree would leave no checkout where FleetFrog can restore branches or stashes. Add another checkout of this clone to a scanned folder first.".into()))
 }

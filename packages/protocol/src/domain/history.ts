@@ -110,18 +110,32 @@ export const ProjectId = uuid;
 
 const fromPreviousPage = { expected: "the before value from the previous page" };
 
-const sessionCursor = Schema.String.check(
-  Schema.isPattern(
-    /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
-    fromPreviousPage,
-  ),
+function startsWithRealTime(value: string) {
+  const [time = ""] = value.split("/");
+  const at = Date.parse(time);
+
+  return (
+    time === "" ||
+    (!time.startsWith("0000") && !Number.isNaN(at) && new Date(at).toISOString() === time)
+  );
+}
+
+const cursor = (pattern: RegExp) =>
+  Schema.String.check(
+    Schema.isPattern(pattern, fromPreviousPage),
+    Schema.makeFilter(startsWithRealTime, fromPreviousPage),
+  );
+
+const sessionCursor = cursor(
+  /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
 );
 
-export const matchCursor = Schema.String.check(
-  Schema.isPattern(
-    /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/\d{1,10}$/,
-    fromPreviousPage,
-  ),
+export const matchCursor = cursor(
+  /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/\d{1,10}$/,
+);
+
+export const datedMatchCursor = matchCursor.check(
+  Schema.makeFilter((value) => !value.startsWith("/"), fromPreviousPage),
 );
 
 export const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
@@ -207,6 +221,7 @@ const pageSize = Schema.optionalKey(
 );
 
 export const windowSize = 8192;
+export const largestWindow = 262_144;
 export const eventsPerWindow = 20;
 
 export const BodyWindow = Schema.Struct({
@@ -236,7 +251,14 @@ export const HistoryRead = {
   RecentSessions: Schema.Struct({ project: ProjectId }),
   Outline: Schema.Struct({ session: SessionId }),
   Conversation: Schema.Struct({ session: SessionId, from: ordinal }),
-  Event: Schema.Struct({ session: SessionId, ordinal, offset }),
+  Event: Schema.Struct({
+    session: SessionId,
+    ordinal,
+    offset,
+    size: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: largestWindow })),
+    ),
+  }),
   PromptTotals: Schema.Struct({ session: SessionId }),
   StartedTotals: Schema.Struct({ session: SessionId }),
   PromptSteps: Schema.Struct({ session: SessionId, at: ordinal }),
@@ -433,6 +455,16 @@ export const EventMoves = Schema.Array(
 );
 export type EventMoves = typeof EventMoves.Type;
 
+export const PromptSender = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("agent"),
+    app: Schema.String,
+    session: Schema.NullOr(Schema.Struct({ session: SessionId, title, tool: HistoryTool })),
+  }),
+  Schema.Struct({ kind: Schema.Literal("app"), app: Schema.String }),
+]);
+export type PromptSender = typeof PromptSender.Type;
+
 export const SessionOutline = Schema.Struct({
   session: Schema.Struct({
     ...SessionPage.fields.session.fields,
@@ -444,7 +476,13 @@ export const SessionOutline = Schema.Struct({
   tokens: Schema.NullOr(Schema.Struct({ known: Count, complete: Schema.Boolean })),
   cost: Schema.NullOr(SessionCost),
   prompts: Schema.Array(
-    Schema.Struct({ ordinal, at: common.at, fromAgent: Schema.Boolean, text: Schema.String }),
+    Schema.Struct({
+      ordinal,
+      at: common.at,
+      fromAgent: Schema.Boolean,
+      sender: Schema.optionalKey(PromptSender),
+      text: Schema.String,
+    }),
   ),
   started: Schema.Array(
     Schema.Struct({
