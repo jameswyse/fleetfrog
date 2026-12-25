@@ -240,7 +240,7 @@ async fn dates_a_copy_by_its_newest_file_deletion_or_last_commit() {
         let changed_at = measured.checkout(&plum).changed_at.unwrap().millis() / 1000;
         let changed_at = SystemTime::UNIX_EPOCH + Duration::from_secs(changed_at as u64);
 
-        (now.duration_since(changed_at).unwrap().as_secs_f64() / DAY.as_secs_f64()).round()
+        (changed_at.elapsed().unwrap().as_secs_f64() / DAY.as_secs_f64()).round()
     };
 
     set_modified(".gitignore", now - DAY * 40);
