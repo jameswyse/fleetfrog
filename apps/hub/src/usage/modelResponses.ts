@@ -29,7 +29,7 @@ function messageResponses(reports: readonly Usage[]) {
     {
       report: Pick<ModelResponse, "at" | "model" | "speed">;
       counts: ResponseCounts;
-      reports: readonly number[];
+      reports: number[];
     }
   >();
 
@@ -48,6 +48,8 @@ function messageResponses(reports: readonly Usage[]) {
     );
 
     const prior = merged.get(key);
+    const merges = prior?.reports ?? [];
+    merges.push(index);
 
     merged.set(key, {
       report: prior
@@ -71,7 +73,7 @@ function messageResponses(reports: readonly Usage[]) {
             reasoning: highest(counts.reasoning, prior.counts.reasoning),
           }
         : counts,
-      reports: [...(prior?.reports ?? []), index],
+      reports: merges,
     });
   }
 
