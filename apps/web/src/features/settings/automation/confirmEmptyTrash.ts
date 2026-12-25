@@ -16,15 +16,12 @@ function describeOldTrash(machines: ReadonlyArray<Machine>, days: TrashDays, now
       (machine) =>
         machine.connection._tag === "Offline" || machineBlocker(machine, "Purge") === null,
     )
-    .flatMap(({ connection, trash }) =>
-      trash
-        .filter((trashed) => {
-          const keptUntil = trashKeptUntil(trashed, { emptyTrashDays: days });
+    .flatMap(({ trash }) => trash)
+    .filter((trashed) => {
+      const keptUntil = trashKeptUntil(trashed, { emptyTrashDays: days });
 
-          return keptUntil !== null && keptUntil.epochMilliseconds <= now;
-        })
-        .map(({ sizeBytes }) => ({ sizeBytes, offline: connection._tag === "Offline" })),
-    );
+      return keptUntil !== null && keptUntil.epochMilliseconds <= now;
+    });
 
   if (old.length === 0) {
     return "There's nothing to delete yet.";
@@ -32,11 +29,7 @@ function describeOldTrash(machines: ReadonlyArray<Machine>, days: TrashDays, now
 
   const size = formatBytes(old.reduce((total, { sizeBytes }) => total + sizeBytes, 0));
 
-  const when = old.some(({ offline }) => offline)
-    ? "straight away, or once an offline machine is back"
-    : "straight away";
-
-  return `${plural(old.length, "checkout is", "checkouts are")} already that old, taking up ${size}. FleetFrog starts deleting ${old.length === 1 ? "it" : "them"} ${when}.`;
+  return `${plural(old.length, "checkout is", "checkouts are")} already that old, taking up ${size}.`;
 }
 
 export function confirmEmptyTrash<M>(

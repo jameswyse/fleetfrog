@@ -7,6 +7,7 @@ import { trashKeptUntil, type TrashDays } from "@fleetfrog/protocol/domain/autom
 import { ActivityStore } from "../activity/activityStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
+import { isStorageError, logStorageFailure } from "../persistence/storageFailure.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
 import { ActionDispatcher } from "./actionDispatcher.ts";
 
@@ -71,7 +72,10 @@ const stopEmptying = Effect.gen(function* () {
 });
 
 const emptyTrashAfter = (days: TrashDays | null) =>
-  outliveFailures(stopEmptying, "Stopping the emptying of the trash").pipe(
+  stopEmptying.pipe(
+    Effect.tapError(logStorageFailure),
+    Effect.retry({ schedule: Schedule.spaced("5 seconds"), while: isStorageError }),
+    Effect.orDie,
     Effect.andThen(
       days === null
         ? Effect.void

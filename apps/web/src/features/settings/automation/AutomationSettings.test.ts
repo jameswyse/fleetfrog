@@ -55,7 +55,7 @@ test(
 );
 
 test(
-  "emptying the trash asks first, says what goes straight away, and is saved only once confirmed",
+  "emptying the trash asks first, says what is already old enough, and is saved only once confirmed",
   testEffect(() =>
     Effect.gen(function* () {
       const { hub, state, sent } = yield* controlledHub;
@@ -97,7 +97,7 @@ test(
       yield* play.change(choice, "30");
       yield* play
         .expect(HtmlLocator.role("dialog", { name: "Empty the repos trash after 30 days?" }))
-        .toHaveText(/exist nowhere else.*1 checkout is already that old.*2 GB.*offline/su);
+        .toHaveText(/exist nowhere else.*1 checkout is already that old.*2 GB/su);
       const warning = play.root.get(HtmlLocator.role("dialog")).attrs?.["aria-describedby"];
       assert.match(
         Locator.textOf(play.root.get(Locator.attr("id", String(warning)))),

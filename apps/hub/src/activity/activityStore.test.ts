@@ -15,7 +15,7 @@ import { AuditLog } from "./auditLog.ts";
 
 import type { NonEmptyReadonlyArray } from "effect/Array";
 
-import type { ActionOutcome } from "@fleetfrog/protocol/domain/action";
+import type { ActionOutcome, ActionRequest } from "@fleetfrog/protocol/domain/action";
 import type { ActivityFilter, ActivityPage, Actor } from "@fleetfrog/protocol/domain/activity";
 
 import type { NewRun } from "./activityStore.ts";
@@ -196,17 +196,24 @@ describe("ActivityStore", () => {
       Effect.gen(function* () {
         const store = yield* ActivityStore;
 
-        const purge = (trashed: string, outcome: ActionOutcome): NewRun => ({
+        const failed: ActionOutcome = { _tag: "Failed", message: "A worktree still uses it." };
+        const purged: ActionOutcome = { _tag: "Succeeded", result: { _tag: "Purged" } };
+        const target = { _tag: "Checkout" as const, id: TrashId.make(id()) };
+        const other = { _tag: "Checkout" as const, id: TrashId.make(id()) };
+
+        const run = (request: ActionRequest, outcome: ActionOutcome): NewRun => ({
           ...newRun({ machineId: studio, path: "/shop", outcome }),
-          request: { _tag: "Purge", target: { _tag: "Checkout", id: TrashId.make(trashed) } },
+          request,
         });
 
-        const stuck = purge(id(), { _tag: "Failed", message: "A worktree still uses it." });
-        const deleted = purge(id(), { _tag: "Succeeded", result: { _tag: "Purged" } });
+        const stuck = run({ _tag: "Purge", target }, failed);
+        const deleted = run({ _tag: "Purge", target: other }, purged);
+        const restore = run({ _tag: "Restore", target }, failed);
         const newClone = newRun({ machineId: studio, path: "/shop", outcome: fetched });
         yield* recordBatch(0, [stuck]);
         yield* recordBatch(1, [deleted]);
-        yield* recordBatch(2, [newClone]);
+        yield* recordBatch(2, [restore]);
+        yield* recordBatch(3, [newClone]);
 
         assert.deepEqual(
           new Set((yield* store.latestRuns).map(({ id: latest }) => latest)),

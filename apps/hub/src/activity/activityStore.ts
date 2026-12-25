@@ -213,6 +213,9 @@ export class ActivityStore extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const runColumns = sql.csv(Struct.keys(RunRow.fields));
 
+      const purgedId = sql`case when request_json::json ->> '_tag' = 'Purge'
+        then request_json::json -> 'target' ->> 'id' end`;
+
       const summarise = Effect.fnUntraced(function* (rows: ReadonlyArray<BatchRow>) {
         const ids = rows.map(({ id }) => id);
 
@@ -357,10 +360,9 @@ export class ActivityStore extends Context.Service<
           Effect.flatMap(
             (
               since,
-            ) => sql`select distinct on (machine_id, path, request_json::json -> 'target' ->> 'id')
-                ${runColumns} from action_runs
+            ) => sql`select distinct on (machine_id, path, ${purgedId}) ${runColumns} from action_runs
               where finished_at >= ${DateTime.formatIso(since)} and status != 'MachineOffline'
-              order by machine_id, path, request_json::json -> 'target' ->> 'id', finished_at desc, sequence desc`,
+              order by machine_id, path, ${purgedId}, finished_at desc, sequence desc`,
           ),
           Effect.flatMap(decodeRuns),
           Effect.map((rows) => rows.map(toRun)),
