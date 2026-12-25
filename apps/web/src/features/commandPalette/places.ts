@@ -82,7 +82,9 @@ const mainPages = [
   { route: AppRoute.Pair(), mark: icon(Plus), words: "pair connect install agent" },
   { route: AppRoute.Archive(), mark: icon(Archive), words: "archived repositories" },
   { route: AppRoute.Trash(), mark: icon(Trash2), words: "deleted restore" },
-].map(({ route, ...page }) => pageAt(route, { name: titles[route._tag], within: "Page", ...page }));
+].map(({ route, mark, words = "" }) =>
+  pageAt(route, { name: titles[route._tag], within: "", words: `page ${words}`, mark }),
+);
 
 const settingsPlaces = (access: Known["access"]) =>
   visibleSettings(access).flatMap(({ pages }) =>
