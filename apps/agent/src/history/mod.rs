@@ -22,6 +22,8 @@ pub mod sources;
 mod sqlite;
 mod transcript;
 mod upload;
+mod zcode;
+mod zcode_database;
 
 use std::collections::{HashMap, HashSet};
 use std::io;

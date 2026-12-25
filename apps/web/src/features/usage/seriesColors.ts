@@ -23,6 +23,7 @@ export const SeriesColor = Schema.Literals([
   "kimi-2",
   "google-1",
   "google-2",
+  "zai-1",
   "chart-1",
   "chart-2",
   "chart-3",
@@ -43,6 +44,7 @@ const brandShades = {
   opencode: ["opencode-1"],
   kimi: ["kimi-1", "kimi-2"],
   google: ["google-1", "google-2"],
+  zai: ["zai-1"],
 } as const satisfies Record<Brand, ReadonlyArray<SeriesColor>>;
 
 const unbranded: ReadonlyArray<SeriesColor> = [
@@ -72,6 +74,7 @@ const paints = {
   "kimi-2": { fill: "fill-kimi-2", swatch: "bg-kimi-2" },
   "google-1": { fill: "fill-google-1", swatch: "bg-google-1" },
   "google-2": { fill: "fill-google-2", swatch: "bg-google-2" },
+  "zai-1": { fill: "fill-zai-1", swatch: "bg-zai-1" },
   "chart-1": { fill: "fill-chart-1", swatch: "bg-chart-1" },
   "chart-2": { fill: "fill-chart-2", swatch: "bg-chart-2" },
   "chart-3": { fill: "fill-chart-3", swatch: "bg-chart-3" },

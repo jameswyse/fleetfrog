@@ -27,7 +27,24 @@ const longGpt5 = { ...longGpt, standardOnly: true } as const;
 
 export const fireworksFlash = "accounts/fireworks/models/deepseek-v4p1-flash-1214";
 
+const glm5 = { input: 1.4, cacheRead: 0.26, output: 4.4, cacheWriteFactor: 1 };
+const glm4 = { input: 0.6, cacheRead: 0.11, output: 2.2, cacheWriteFactor: 1 };
+
 export const listedPrices = {
+  "zai/glm-5.4": glm5,
+  "zai/glm-5.3": glm5,
+  "zai/glm-5.3-flash": { input: 0.15, cacheRead: 0.03, output: 0.5, cacheWriteFactor: 1 },
+  "zai/glm-5.3-flashx": { input: 0.37, cacheRead: 0.075, output: 1.25, cacheWriteFactor: 1 },
+  "zai/glm-5.2": glm5,
+  "zai/glm-5.1": glm5,
+  "zai/glm-5": { input: 1, cacheRead: 0.2, output: 3.2, cacheWriteFactor: 1 },
+  "zai/glm-4.7": glm4,
+  "zai/glm-4.7-flashx": { input: 0.07, cacheRead: 0.01, output: 0.4, cacheWriteFactor: 1 },
+  "zai/glm-4.7-flash": { input: 0, cacheRead: 0, output: 0, cacheWriteFactor: 1 },
+  "zai/glm-4.6": glm4,
+  "zai/glm-4.5": glm4,
+  "zai/glm-4.5-air": { input: 0.2, cacheRead: 0.03, output: 1.1, cacheWriteFactor: 1 },
+  "zai/glm-4.5-flash": { input: 0, cacheRead: 0, output: 0, cacheWriteFactor: 1 },
   "grok-4.7": { input: 2, cacheRead: 0.5, output: 6, unpricedCacheWrites: true },
   [fireworksFlash]: { input: 0.15, cacheRead: 0.003, output: 0.6, unpricedCacheWrites: true },
   "kimi-code/k3": { input: 3, cacheRead: 0.3, output: 15, cacheWriteFactor: 1 },

@@ -294,7 +294,7 @@ impl Record {
                     && (scan.continued
                         || matches!(
                             file.key.tool,
-                            HistoryTool::Opencode | HistoryTool::Antigravity
+                            HistoryTool::Opencode | HistoryTool::Antigravity | HistoryTool::Zcode
                         )),
             },
         );

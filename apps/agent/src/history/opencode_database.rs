@@ -3,20 +3,15 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
-use rusqlite::{Connection, ErrorCode, Row, Statement, params};
+use rusqlite::{Connection, Row, Statement, params};
 use serde_json::{Value, json};
 
-use super::long_rows::LongRow;
 use super::sources::{ACTIVE_FOR, SessionFile, SessionKey, Source, hashed_key};
-use super::sqlite::{self, Readings};
+use super::sqlite::{self, PAGE_BYTES, PAGE_MESSAGES, Readings, decode, failure};
 use crate::paths;
 use crate::protocol::{HistoryTool, Recording};
 use crate::sha256_hex;
 use crate::time::Utc;
-
-const PAGE_MESSAGES: usize = 256;
-const PAGE_BYTES: usize = 4 * 1024 * 1024;
-const LONG_DATA: usize = 8 * 1024 * 1024;
 
 const SESSIONS: &str = "
     select s.id, s.parent_id, s.fork_session_id, s.directory, s.title, s.version,
@@ -190,27 +185,6 @@ pub(super) struct Messages<'a> {
     waits_for_last_step: bool,
     page: VecDeque<Message>,
     is_finished: bool,
-}
-
-fn failure(error: rusqlite::Error) -> io::Error {
-    match error.sqlite_error_code() {
-        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => io::ErrorKind::ResourceBusy,
-        _ => io::ErrorKind::InvalidData,
-    }
-    .into()
-}
-
-fn decode(data: &[u8]) -> Value {
-    if data.len() <= LONG_DATA {
-        return serde_json::from_slice(data).unwrap_or_default();
-    }
-
-    let mut long = LongRow::default();
-
-    long.push(data);
-    long.finish()
-        .and_then(|data| serde_json::from_slice(&data).ok())
-        .unwrap_or_default()
 }
 
 fn is_unfinished(message: &Value) -> bool {
