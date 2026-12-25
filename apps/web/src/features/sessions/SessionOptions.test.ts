@@ -133,7 +133,7 @@ test(
 
       const cases = [
         ["claude-code", uuid, uuid],
-        ["antigravity", uuid, uuid],
+        ["antigravity", hash, hash],
         ["grok-build", uuid, `agent-${uuid}`],
         ["deepseek", uuid, uuid],
         ["deepseek", hash, null],
