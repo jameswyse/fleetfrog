@@ -24,11 +24,13 @@ import { awakeRow, endedRow, isSandboxColumn, notAwakeRow } from "./sandboxRow.t
 const dashboards = {
   boat: "https://boat.dev/dashboard?tab=sandboxes",
   exeDev: "https://exe.dev/vms",
+  fly: "https://fly.io/dashboard",
 } satisfies Record<SandboxProvider, string>;
 
 const settings = {
   boat: AppRoute.BoatSettings.href(),
   exeDev: AppRoute.ExeDevSettings.href(),
+  fly: AppRoute.FlySettings.href(),
 } satisfies Record<SandboxProvider, string>;
 
 const month = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });

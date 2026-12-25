@@ -75,6 +75,13 @@ test("clearing search or filters replaces just that search parameter, closing dr
     history: "replace",
     scroll: false,
   });
+  const showedAll = start().send({ _tag: "ShowedAll" });
+  assert.deepEqual(showedAll.pending[0]?.command.args, {
+    route,
+    patch: { q: undefined, filter: undefined },
+    history: "replace",
+    scroll: false,
+  });
   const closed = start().send({ _tag: "Closed" });
   assert.deepEqual(closed.pending[0]?.command.args, {
     closed: AppRoute.Repositories({ search: { q: "shop", filter: "changes" } }),
