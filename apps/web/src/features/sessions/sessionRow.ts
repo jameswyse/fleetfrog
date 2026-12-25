@@ -203,8 +203,8 @@ function identity<M>(
   const size = nested
     ? "truncate font-medium"
     : compact
-      ? "line-clamp-1 text-[0.9375rem] font-semibold max-xs:line-clamp-4"
-      : "line-clamp-2 text-base font-semibold max-xs:line-clamp-4 @machines:line-clamp-1";
+      ? "truncate text-[0.9375rem] font-semibold max-xs:line-clamp-4"
+      : "line-clamp-2 text-base font-semibold max-xs:line-clamp-4 @machines:block @machines:truncate";
 
   const oneLine = nested || (compact && match === undefined);
 

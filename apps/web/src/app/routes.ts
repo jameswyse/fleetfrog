@@ -230,7 +230,7 @@ export const AppRoute = Route.union({
       order: Schema.optionalKey(Schema.Literal("ascending")),
     },
   }),
-  Account: Route.make("/account"),
+  Account: Route.make("/account", { search: { failure } }),
   RetiredActivity: Route.make("/activity", { search: auditLog }),
   RetiredRunning: Route.make("/activity/running", { search: auditLog }),
   Trash: Route.make("/trash"),
