@@ -6,7 +6,7 @@ Usage shows what your coding agents have used, from the [sessions](sessions.md) 
 
 The cost is an estimate of what the same work would cost through each provider's API, in US dollars. If you pay for a subscription, it isn't what you're charged.
 
-You can see it by provider, model, project, repository, machine or day. A session belongs to the repository it started in. Below the chart, a table lists the totals, and another lists the sessions that cost the most.
+You can see it by provider, model, project, repository, machine or day. A session belongs to the repository it started in. Below the chart, a table lists the totals, and another lists the sessions that cost the most. To open the totals in a spreadsheet, choose **View › Download as CSV**.
 
 A cost with a `+` is at least that much. Some models have no known price, so FleetFrog counts their tokens and leaves them out of the cost.
 

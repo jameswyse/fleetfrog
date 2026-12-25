@@ -445,6 +445,25 @@ test(
 );
 
 test(
+  "the table on the page can be downloaded as a CSV file",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(({ by }) => Effect.succeed(report(by)));
+
+      yield* play.click(button("Provider"));
+      yield* play.click(button("View options"));
+
+      const link = play.root.get(HtmlLocator.role("link", { name: "Download as CSV" }));
+      assert.equal(link.attrs?.["download"], "usage-by-provider-2026-03-30-to-2026-04-01.csv");
+
+      const [, csv = ""] = (link.attrs?.["href"] ?? "").split(",", 2);
+
+      assert.match(decodeURIComponent(csv), /^"Codex",2,5,90,0,5,,100,0,12\.5,40\r$/mu);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "choosing a row while another grouping loads filters by what the row showed",
   testEffect(() =>
     Effect.gen(function* () {
@@ -487,7 +506,7 @@ test(
 );
 
 test(
-  "figures dim while another period's load, but not while the same ones refresh",
+  "figures dim and can't be downloaded while another period's load, but not while the same ones refresh",
   testEffect(() =>
     Effect.gen(function* () {
       let reads = 0;
@@ -498,16 +517,21 @@ test(
 
       const figures = HtmlLocator.role("table");
       const outdated = Locator.attr("aria-busy", "true");
+      const download = HtmlLocator.role("link", { name: "Download as CSV" });
 
       yield* play.expect(figures).toExist();
       yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
       assert.equal(reads, 2);
       assert.equal(play.root.query(outdated), undefined);
+      yield* play.click(button("View options"));
+      yield* play.expect(download).toExist();
 
       yield* play.click(button(/^Time range/));
       yield* play.click(button("Last 7 days"));
       yield* play.expect(figures.pipe(Locator.inside(outdated))).toExist();
+      yield* play.click(button("View options"));
+      yield* play.expect(download).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

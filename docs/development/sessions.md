@@ -63,7 +63,7 @@ Keep private data out of the fleet feed, which everyone on the hub can see.
 
 Search matches literal text with a PostgreSQL trigram index. Wildcards in the phrase count as ordinary characters. Words split across two uploaded parts of a result must still match, so the hub joins the parts before it indexes them.
 
-The index covers each event's session as well as its text. The [hub](../../apps/hub/src/history/newestMatches.ts) searches sessions in the order they're listed, a group at a time, and stops once it has a page. A search that runs long returns what it has found so far, with `searchedTo` saying how far back it got and `before` to carry on from there.
+The index covers each event's session as well as its text. The [hub](../../apps/hub/src/history/newestMatches.ts) searches sessions in the order they're listed, a group at a time, and stops once it has a page. If the first group has no matches, the hub can try the text index across the whole history. If that takes too long, it resumes with the next group. A search that runs long returns what it has found so far, with `searchedTo` saying how far back it got and `before` to carry on from there.
 
 Adding text to the index is the slowest part of storing it, and adding a lot at once costs little more than adding a little. PostgreSQL keeps new text in a list beside the index and reads that list on every search, so an event can be found as soon as it's stored. The [search indexer](../../apps/hub/src/history/searchIndexer.ts) moves the list into the index after every 3 MB of uploads, and once an upload pauses. The upload that reaches 3 MB waits for that to finish. Otherwise the list would keep growing, and each search would take longer to read it.
 
