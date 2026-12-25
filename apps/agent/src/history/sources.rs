@@ -202,6 +202,11 @@ pub fn folders_with_sessions(tool: HistoryTool) -> HashSet<PathBuf> {
         HistoryTool::Opencode => opencode_database::data_folders()
             .filter_map(|folder| folder.canonicalize().ok())
             .collect(),
+        HistoryTool::Zcode => Path::new(&paths::home())
+            .join(".zcode/cli/db")
+            .canonicalize()
+            .into_iter()
+            .collect(),
         _ => session_folders(tool),
     }
 }
