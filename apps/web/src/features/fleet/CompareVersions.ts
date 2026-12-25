@@ -154,7 +154,7 @@ export const CompareVersions = Html.component({
             : h.p
                 .class("text-ink-muted")
                 .children(
-                  "No versions yet. They appear after someone uses Claude Code, Codex or OpenCode on a machine that sends its sessions.",
+                  "No versions yet. They appear after someone uses Claude Code, Codex, OpenCode or ZCode on a machine that sends its sessions.",
                 ),
         );
       }

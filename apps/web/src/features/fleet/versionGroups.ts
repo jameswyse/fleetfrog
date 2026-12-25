@@ -18,13 +18,7 @@ export const comparedToolNames = {
 } satisfies Record<ComparedTool, string>;
 
 const toolOrder: ReadonlyArray<ComparedTool> = [
-  "claude-code",
-  "codex",
-  "opencode",
-  "pi",
-  "grok-build",
-  "deepseek",
-  "t3-code",
+  ...new Set<ComparedTool>(["claude-code", "codex", "opencode", ...ComparedTool.literals]),
 ];
 
 export interface ToolVersion {

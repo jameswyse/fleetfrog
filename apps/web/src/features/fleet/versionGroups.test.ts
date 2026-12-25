@@ -41,6 +41,7 @@ test("machines group by version, with the newest first and those without one las
       ran(dam, "0.150.0"),
       ran(barn, "0.99.0"),
       ran(creek, "2.4.0", "pi"),
+      ran(creek, "3.1.0", "zcode"),
       ran(mill, "0.150.0"),
     ],
   );
@@ -50,7 +51,7 @@ test("machines group by version, with the newest first and those without one las
     ...machines.map(({ name }) => name),
   ]);
 
-  assert.deepEqual(tools, ["codex", "pi", "t3-code"]);
+  assert.deepEqual(tools, ["codex", "pi", "zcode", "t3-code"]);
   assert.deepEqual(listed, [
     ["0.150.0", "Dam"],
     ["0.99.0", "Barn", "Hill"],

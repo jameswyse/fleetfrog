@@ -104,28 +104,18 @@ test(
 
       assert.deepEqual(yield* read, new Set());
 
-      yield* report({ versions: [[1, "2.4.0"], [3, "2.3.8"], [4]] });
+      const original = yield* report({ versions: [[1, "2.4.0"], [3, "2.3.8"], [4]] });
       yield* report({ versions: [[2, "2.5.0"]] });
       yield* report({ tool: "grok-build", versions: [[6]] });
-      const original = yield* report({ tool: "opencode", versions: [[5, "1.2.0"]] });
 
-      yield* report({ machine: laptop, tool: "opencode", versions: [[4, "1.1.0"]] });
-      yield* report({
-        machine: laptop,
-        tool: "opencode",
-        forkedFrom: original,
-        versions: [[5, "1.2.0"]],
-      });
+      yield* report({ machine: laptop, versions: [[2, "2.2.0"]] });
+      yield* report({ machine: laptop, forkedFrom: original, versions: [[3, "2.3.8"]] });
 
-      const onLaptop = `${laptop} opencode 1.1.0 ${hour(4)}`;
+      const onLaptop = `${laptop} claude-code 2.2.0 ${hour(2)}`;
 
       assert.deepEqual(
         yield* read,
-        new Set([
-          `${machineId} claude-code 2.3.8 ${hour(3)}`,
-          `${machineId} opencode 1.2.0 ${hour(5)}`,
-          onLaptop,
-        ]),
+        new Set([`${machineId} claude-code 2.3.8 ${hour(3)}`, onLaptop]),
       );
 
       yield* machines.setFeature({ machineId, feature: "sessions", enabled: false });
@@ -135,24 +125,29 @@ test(
 );
 
 test(
-  "a Codex thread resumed or forked after an upgrade doesn't bring its old version back",
+  "a session resumed or forked after an upgrade doesn't bring back the version that created it",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { admin, report } = yield* versionedHub;
-      const tool = "codex";
+      const { admin, machineId, report } = yield* versionedHub;
+      const tools = ["codex", "opencode", "zcode"] as const;
 
-      const resumed = yield* report({
-        tool,
-        versions: [
-          [1, "0.149.0"],
-          [6, "0.149.0"],
-        ],
-      });
+      for (const tool of tools) {
+        const resumed = yield* report({
+          tool,
+          versions: [
+            [1, "0.149.0"],
+            [6, "0.149.0"],
+          ],
+        });
 
-      yield* report({ tool, versions: [[5, "0.150.0"]] });
-      yield* report({ tool, forkedFrom: resumed, versions: [[7, "0.149.0"]] });
+        yield* report({ tool, versions: [[5, "0.150.0"]] });
+        yield* report({ tool, forkedFrom: resumed, versions: [[7, "0.149.0"]] });
+      }
 
-      assert.match(yield* admin("SessionVersions", {}), [{ version: "0.150.0", seenAt: seen(5) }]);
+      assert.deepEqual(
+        new Set((yield* admin("SessionVersions", {})).map(listed)),
+        new Set(tools.map((tool) => `${machineId} ${tool} 0.150.0 ${hour(5)}`)),
+      );
     }),
   ),
 );
@@ -175,20 +170,8 @@ test(
       } = yield* versionedHub;
 
       yield* report({ versions: [[1, "2.3.8"]] });
-      yield* report({ repository: elsewhere, versions: [[2, "2.4.0"]] });
-
-      const hidden = yield* report({
-        repository: elsewhere,
-        tool: "opencode",
-        versions: [[4, "1.2.0"]],
-      });
-
-      yield* report({
-        machine: laptop,
-        tool: "opencode",
-        forkedFrom: hidden,
-        versions: [[4, "1.2.0"]],
-      });
+      const hidden = yield* report({ repository: elsewhere, versions: [[2, "2.4.0"]] });
+      yield* report({ machine: laptop, forkedFrom: hidden, versions: [[2, "2.4.0"]] });
 
       const { client, id } = yield* grant(owner, "read", [project]);
 
@@ -206,7 +189,7 @@ test(
         new Set((yield* client("SessionVersions", {})).map(listed)),
         new Set([
           `${machineId} claude-code 2.3.8 ${hour(1)}`,
-          `${laptop} opencode 1.2.0 ${hour(4)}`,
+          `${laptop} claude-code 2.4.0 ${hour(2)}`,
         ]),
       );
 
@@ -214,10 +197,7 @@ test(
 
       assert.deepEqual(
         new Set((yield* admin("SessionVersions", {})).map(listed)),
-        new Set([
-          `${machineId} claude-code 2.4.0 ${hour(2)}`,
-          `${machineId} opencode 1.2.0 ${hour(4)}`,
-        ]),
+        new Set([`${machineId} claude-code 2.4.0 ${hour(2)}`]),
       );
 
       const colleague = yield* makeClient({ url, headers: { cookie: yield* signIn("colleague") } });
