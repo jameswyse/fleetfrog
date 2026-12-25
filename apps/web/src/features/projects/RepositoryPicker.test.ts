@@ -6,13 +6,15 @@ import { RepositoryPicker } from "./RepositoryPicker.ts";
 import { snapshot, other } from "./testProjects.ts";
 
 test("linking an existing project checks keys and sends only the selected repositories", () => {
-  const repositories = ["api", "app", "legacy"].map((label) => ({
-    label,
-    key:
-      label === "legacy"
-        ? "remote:example.test/" + "x".repeat(2048)
-        : "remote:example.test/" + label,
-  }));
+  const repositories = ["api", "app", "legacy", "lamp", "pond", "pump", "seed", "shed", "vine"].map(
+    (label) => ({
+      label,
+      key:
+        label === "legacy"
+          ? "remote:example.test/" + "x".repeat(2048)
+          : "remote:example.test/" + label,
+    }),
+  );
 
   const scene = HtmlScene.start(RepositoryPicker, {
     snapshot: { ...snapshot, repositories },
