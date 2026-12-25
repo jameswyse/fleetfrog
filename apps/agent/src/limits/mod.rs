@@ -229,7 +229,12 @@ pub async fn report(
     loop {
         let tools = permitted_tools(&configured);
         let since = Utc::from_millis(Utc::now().millis() - HOME_USED_WITHIN_MILLIS);
-        let homes = in_background(move || homes_to_read(tools, since)).await;
+        let Some(homes) = stop
+            .unless_cancelled(in_background(move || homes_to_read(tools, since)))
+            .await
+        else {
+            return;
+        };
 
         let entries = homes
             .iter()
@@ -268,6 +273,7 @@ pub async fn report(
         };
 
         tokio::select! {
+            biased;
             () = stop.cancelled() => return,
             () = tokio::time::sleep(wait) => {}
             () = refresh.notified() => {}
