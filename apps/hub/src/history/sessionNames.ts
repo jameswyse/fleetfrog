@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { mostNamesRead, NamedSession } from "@fleetfrog/protocol/dashboard/foundNames";
 
-import { readableBy } from "./visibleHistory.ts";
+import { isMainSession, readableBy } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -29,9 +29,6 @@ const selectSessions = Effect.fnUntraced(function* (
     order by ${order} limit ${mostNamesRead}`.pipe(Effect.flatMap(decodeSessions));
 });
 
-const isShownAlone = (sql: SqlClient.SqlClient, session: string) =>
-  sql`${sql(session)}.parent is null and ${sql(session)}.copy_of is null`;
-
 export const findSessions = Effect.fnUntraced(function* (
   owner: UserId,
   { nearly, matches, closestFirst }: TitleMatch,
@@ -40,7 +37,9 @@ export const findSessions = Effect.fnUntraced(function* (
 
   const titled = sql`
     select h.session,h.title,h.active_at from history_sessions h
-    where h.owner=${owner} and not h.purged and ${isShownAlone(sql, "h")}
+    where h.owner=${owner} and not h.purged and h.copy_of is null
+      and not exists(select 1 from history_sessions p
+        where p.owner=h.owner and p.session=h.parent and not p.purged)
       and not exists(select 1 from history_threads t
         where t.owner=h.owner and t.session=h.session and t.current and t.title is not null)
     union all
@@ -53,7 +52,7 @@ export const findSessions = Effect.fnUntraced(function* (
     : titled;
 
   return yield* selectSessions(owner, {
-    chosen: sql`${isShownAlone(sql, "s")} and ${matches(sql`s.title`)} and s.session=any(array(
+    chosen: sql`s.copy_of is null and ${isMainSession(sql, { owner, projects: "all" })} and ${matches(sql`s.title`)} and s.session=any(array(
       select t.session from (${compared}) t where ${matches(sql`t.title`)}
       order by ${closestFirst(sql`t.title`)},t.active_at desc nulls last limit ${mostChecked}))`,
     order: sql`${closestFirst(sql`s.title`)},s.active_at desc nulls last`,

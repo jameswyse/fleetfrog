@@ -172,3 +172,17 @@ test(
     }),
   ),
 );
+
+test(
+  "a subagent's session is found by name when the session that started it was never collected",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, session } = yield* namesSetup;
+      const alone = yield* session("Mend the lantern", { parent: randomUUID() });
+
+      assert.match(yield* dashboard("FindNames", { text: "mend the lantern" }), {
+        sessions: [{ session: alone }],
+      });
+    }),
+  ),
+);
