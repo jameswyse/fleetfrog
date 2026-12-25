@@ -176,22 +176,14 @@ impl LocalFolders {
 }
 
 /// The location with its placement: archived when it's inside the Archive folder.
-fn place_location(
-    mut location: CheckoutLocation,
-    archive: Option<&str>,
-) -> Result<CheckoutLocation, String> {
+fn place_location(mut location: CheckoutLocation, archive: Option<&str>) -> CheckoutLocation {
     if archive.is_some_and(|archive| paths::is_within(&location.path, archive)) {
-        location.placement = store::archived_placement(&location)?;
+        location.placement = store::archived_placement(&location);
     } else {
         location.placement = Placement::Repositories;
     }
 
-    Ok(location)
-}
-
-pub struct Discovery {
-    pub locations: Vec<CheckoutLocation>,
-    pub complete: Result<(), String>,
+    location
 }
 
 pub fn name_main_checkouts(locations: &mut [CheckoutLocation]) {
@@ -213,7 +205,7 @@ pub fn name_main_checkouts(locations: &mut [CheckoutLocation]) {
 async fn locate_all(
     candidates: impl IntoIterator<Item = String>,
     archive: Option<&str>,
-) -> Discovery {
+) -> Vec<CheckoutLocation> {
     let mut seen = HashSet::new();
     let candidates: Vec<String> = candidates
         .into_iter()
@@ -225,16 +217,9 @@ async fn locate_all(
         .collect()
         .await;
     let mut locations: Vec<CheckoutLocation> = Vec::new();
-    let mut complete = Ok(());
 
     for location in located.into_iter().flatten() {
-        let location = match place_location(location, archive) {
-            Ok(location) => location,
-            Err(error) => {
-                complete = Err(error);
-                continue;
-            }
-        };
+        let location = place_location(location, archive);
         match locations
             .iter_mut()
             .find(|known| known.path == location.path)
@@ -246,26 +231,21 @@ async fn locate_all(
 
     name_main_checkouts(&mut locations);
 
-    Discovery {
-        locations,
-        complete,
-    }
+    locations
 }
 
 /// The main checkout at `main` and its linked worktrees, wherever they live, as a discovery walk
 /// would find them.
-pub async fn repository_checkouts(
-    main: &str,
-    archive: Option<&str>,
-) -> Result<Vec<CheckoutLocation>, String> {
+pub async fn repository_checkouts(main: &str, archive: Option<&str>) -> Vec<CheckoutLocation> {
     let worktrees = linked_worktree_paths(main).await;
 
-    let found = locate_all(std::iter::once(main.to_string()).chain(worktrees), archive).await;
-    found.complete?;
-    Ok(found.locations)
+    locate_all(std::iter::once(main.to_string()).chain(worktrees), archive).await
 }
 
-pub async fn discover_checkouts(roots: &[String], archive_folder: Option<&str>) -> Discovery {
+pub async fn discover_checkouts(
+    roots: &[String],
+    archive_folder: Option<&str>,
+) -> Vec<CheckoutLocation> {
     let LocalFolders { roots, archive } = LocalFolders::resolve(roots, archive_folder);
     let mut directories = Vec::new();
 

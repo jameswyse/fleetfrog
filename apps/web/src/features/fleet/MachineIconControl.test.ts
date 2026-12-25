@@ -1,34 +1,46 @@
-import { Effect, Exit, Queue } from "effect";
+import { Effect, Exit, Queue, Schema, SubscriptionRef } from "effect";
+import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachineIconControl } from "./MachineIconControl.ts";
-import { controlledHub, machine, unconfirmed, unconfirmedHub } from "./testFleet.ts";
+import { controlledHub, fleet, live, machine, unconfirmed, unconfirmedHub } from "./testFleet.ts";
 
 import type { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
 
 const radio = (name: string) => HtmlLocator.role("radio", { name });
 const button = (name: string) => HtmlLocator.role("button", { name });
 
+const FirstMachineIcon = Html.component({
+  name: "FirstMachineIcon",
+  model: Schema.Null,
+  message: Schema.Never,
+  queries: { fleet: fleetQuery },
+}).make({
+  init: () => null,
+  update: () => null,
+  view: (h) =>
+    h.div.children(
+      currentFleet(h.queries.fleet)?.machines.map((shown) =>
+        MachineIconControl(h, { key: shown.id, props: { machine: shown, trigger: "button" } }),
+      ),
+    ),
+});
+
 const openPicker = Effect.gen(function* () {
   yield* Effect.promise(() => import("./MachineIconPicker.ts"));
 
-  const play = yield* HtmlPlay.make(MachineIconControl, { machine, trigger: "button" });
+  const play = yield* HtmlPlay.make(FirstMachineIcon, {});
   const checked = (name: string) => play.root.query(radio(name))?.props?.checked;
-
-  const receive = (customIcon: MachineIcon) => {
-    play.root.setProps({ machine: { ...machine, customIcon }, trigger: "button" });
-
-    return TestHost.settle;
-  };
 
   yield* play.click(button("Change icon"));
   yield* TestHost.settle;
 
-  return { play, checked, receive };
+  return { play, checked };
 });
 
 test(
@@ -88,9 +100,15 @@ test(
   "an open picker keeps a choice while it saves, then follows changes made elsewhere",
   testEffect(() =>
     Effect.gen(function* () {
-      const { sent, write, hub } = yield* controlledHub;
+      const { sent, write, hub, state } = yield* controlledHub;
+
+      const receive = (customIcon: MachineIcon) =>
+        SubscriptionRef.set(state, live({ ...fleet, machines: [{ ...machine, customIcon }] })).pipe(
+          Effect.andThen(TestHost.settle),
+        );
+
       yield* Effect.gen(function* () {
-        const { play, checked, receive } = yield* openPicker;
+        const { play, checked } = yield* openPicker;
 
         yield* play.click(radio("NAS, four bays"));
         const choice = yield* Queue.take(sent);
