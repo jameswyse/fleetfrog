@@ -17,11 +17,14 @@ import { assert, describe, test } from "ubqtest";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
+import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
 import { TestAgentSessions } from "./testAgentSessions.ts";
+
+import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
 
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 
@@ -85,6 +88,42 @@ describe("AgentSessions", () => {
           sent.map((command) => (command._tag === "Configure" ? command.discoveryRoots : command)),
           [[], ["~/Projects"]],
         );
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
+  );
+
+  test(
+    "asks an agent for live usage only while a page shows it, and only when it can report it",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const sessions = yield* AgentSessions;
+        const live = yield* LiveUsage;
+        yield* pairStudio;
+
+        const askedOf = Effect.fnUntraced(function* (capabilities: Partial<AgentCapabilities>) {
+          const commands = yield* sessions.connect({
+            machineId: studio,
+            capabilities: {
+              allowedTiers: [],
+              policyReadable: true,
+              updatesItself: false,
+              ...capabilities,
+            },
+          });
+
+          const page = yield* Effect.forkChild(Stream.runDrain(live.watch));
+          yield* TestClock.adjust("1 second");
+          yield* Fiber.interrupt(page);
+          yield* TestClock.adjust("1 minute");
+          yield* sessions.disconnect(studio);
+
+          return (yield* Stream.runCollect(commands)).map((command) =>
+            command._tag === "Configure" ? command.schedule.liveUsageSeconds : command,
+          );
+        });
+
+        assert.deepEqual(yield* askedOf({ reportsLiveUsage: true }), [undefined, 2, undefined]);
+        assert.deepEqual(yield* askedOf({}), [undefined]);
       }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
     ),
   );

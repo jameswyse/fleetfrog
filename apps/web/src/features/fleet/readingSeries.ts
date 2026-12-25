@@ -6,8 +6,7 @@ import type { MachineReading } from "@fleetfrog/protocol/domain/machineReading";
 
 import type { MachineHistory } from "./machineHistory.ts";
 
-export const readingMetrics = ["cpu", "memory", "disk"] as const;
-export type ReadingMetric = (typeof readingMetrics)[number];
+export type ReadingMetric = "cpu" | "memory" | "disk";
 
 export const chartedMetrics = ["cpu", "memory", "network", "temperature"] as const;
 export const ChartedMetric = Schema.Literals(chartedMetrics);
