@@ -77,8 +77,8 @@ export const droppedFiles = Mount.makeStream("DroppedFiles", {}, (target: HTMLEl
     ).pipe(Effect.andThen(Effect.never)),
   ).pipe(
     Stream.mapEffect((entries) =>
-      Effect.tryPromise({ try: () => filesIn(entries), catch: () => "Unreadable" as const }).pipe(
-        Effect.orElseSucceed(() => null),
+      Effect.option(
+        Effect.tryPromise({ try: () => filesIn(entries), catch: () => "Unreadable" as const }),
       ),
     ),
   ),

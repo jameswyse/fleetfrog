@@ -1,4 +1,4 @@
-import { Redacted, Schema } from "effect";
+import { Option, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -216,7 +216,11 @@ export const AddItem = Html.component({
         .on("dragenter", Message.Hovered({ over: true }))
         .on("dragleave", Message.Hovered({ over: false }))
         .on("drop", Message.Hovered({ over: false }))
-        .onMount(droppedFiles().pipe(Mount.map((choice) => Message.Chose({ choice }))))
+        .onMount(
+          droppedFiles().pipe(
+            Mount.map((choice) => Message.Chose({ choice: Option.getOrNull(choice) })),
+          ),
+        )
         .class(
           "flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-5 text-center " +
             (over ? "border-accent bg-accent-soft" : "border-ink-muted/50 bg-canvas"),
