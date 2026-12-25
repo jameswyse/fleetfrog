@@ -552,6 +552,9 @@ testOwner(
 
     await saveVersion(browser, item, { file, text, after: 1 });
     await expect(screen.getByRole("button", { name: /^Updated by you/ })).toBeVisible();
+    await expect(
+      screen.getByText("After the last reading", { exact: false }).first(),
+    ).toBeVisible();
     assert(Math.abs((await placeOfLine()) - before) <= 2);
   },
 );
