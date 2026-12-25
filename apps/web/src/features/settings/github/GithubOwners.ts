@@ -10,11 +10,13 @@ import { githubSummary } from "../../repositories/githubSummary.ts";
 import { ShortList } from "../../repositories/panel/ShortList.ts";
 import { FailureNotice } from "../connections/FailureNotice.ts";
 
+import type { SaveState } from "#/ui/SaveState.ts";
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type {
   GithubOwner,
   GithubOwnerStatus,
   GithubStatus,
+  IgnoredGithubOwnerChange,
 } from "@fleetfrog/protocol/domain/github";
 
 export const tokenButton = Html.ref("GithubToken", "button");
@@ -44,7 +46,8 @@ function describeOwner<M>(h: Html.H<M>, { token, read, unreadable }: GithubOwner
 function ownerRow<M>(
   h: Html.H<M>,
   status: GithubOwnerStatus,
-  on: { readonly token: M; readonly disconnect: M },
+  saving: boolean,
+  on: { readonly token: M; readonly disconnect: M; readonly ignore: M },
 ) {
   const { owner, token, unreadable } = status;
   const about = h.span.class("sr-only").children(` for ${owner}`);
@@ -57,10 +60,15 @@ function ownerRow<M>(
         Button(h, { onPress: on.token })
           .ref(tokenButton.at(owner))
           .children(token === null ? "Connect" : "Replace token", about),
-        token !== null &&
-          Button(h, { onPress: on.disconnect })
-            .ref(disconnectButton.at(owner))
-            .children("Disconnect", about),
+        token === null
+          ? Button(h, {
+              onPress: on.ignore,
+              disabled: saving,
+              focusableWhenDisabled: true,
+            }).children("Ignore", h.span.class("sr-only").children(` ${owner}`))
+          : Button(h, { onPress: on.disconnect })
+              .ref(disconnectButton.at(owner))
+              .children("Disconnect", about),
       ),
       ...(unreadable.length > 0 && {
         children: [
@@ -89,6 +97,36 @@ function ownerRow<M>(
   );
 }
 
+function ignoredOwners<M>(
+  h: Html.H<M>,
+  owners: ReadonlyArray<GithubOwner>,
+  saving: boolean,
+  onRestore: (owner: GithubOwner) => M,
+) {
+  return h.details.key("ignored").children(
+    h.summary
+      .class("cursor-pointer px-5 py-4 text-sm font-medium")
+      .children(`Ignored (${owners.length})`),
+    h.p
+      .class("px-5 text-sm text-ink-muted")
+      .children("The hub doesn't read pull requests for these."),
+    h.ul.children(
+      owners.map((owner) =>
+        h.li.key(owner).children(
+          SettingsRow(h, {
+            title: h.span.class("wrap-anywhere").children(owner),
+            control: Button(h, {
+              onPress: onRestore(owner),
+              disabled: saving,
+              focusableWhenDisabled: true,
+            }).children("Stop ignoring", h.span.class("sr-only").children(` ${owner}`)),
+          }),
+        ),
+      ),
+    ),
+  );
+}
+
 function openPullRequests<M>(h: Html.H<M>, repositories: ReadonlyArray<Repository>) {
   const counts = repositories.flatMap((repository) => {
     const { length } = githubSummary(repository).pullRequests;
@@ -111,17 +149,23 @@ function openPullRequests<M>(h: Html.H<M>, repositories: ReadonlyArray<Repositor
 export function GithubOwners<M>(
   h: Html.H<M>,
   {
-    status: { owners, checkedAt, failure },
+    status: { owners, checkedAt, failure, ignored },
     repositories,
+    change,
     onToken,
     onDisconnect,
+    onChangeIgnored,
   }: {
     readonly status: GithubStatus;
     readonly repositories: ReadonlyArray<Repository> | null;
     readonly onToken: (owner: GithubOwner) => M;
+    readonly change: SaveState;
     readonly onDisconnect: (owner: GithubOwner) => M;
+    readonly onChangeIgnored: (change: IgnoredGithubOwnerChange) => M;
   },
 ) {
+  const saving = change._tag === "Saving";
+
   return SettingsSection(h, {
     title: "Repository owners",
     status: h.p
@@ -135,15 +179,19 @@ export function GithubOwners<M>(
       ),
     children: [
       FailureNotice(h, failure),
+      FailureNotice(h, change._tag === "Failed" ? change.message : null),
       h.ul.class("divide-y divide-line").children(
         owners.map((status) =>
-          ownerRow(h, status, {
+          ownerRow(h, status, saving, {
+            ignore: onChangeIgnored({ owner: status.owner, ignored: true }),
             token: onToken(status.owner),
             disconnect: onDisconnect(status.owner),
           }),
         ),
       ),
       checkedAt !== null && repositories !== null && openPullRequests(h, repositories),
+      ignored.length > 0 &&
+        ignoredOwners(h, ignored, saving, (owner) => onChangeIgnored({ owner, ignored: false })),
     ],
   });
 }

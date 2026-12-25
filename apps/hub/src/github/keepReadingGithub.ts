@@ -17,7 +17,7 @@ import type {
 
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 import type { RepositoryReading } from "./githubReadings.ts";
-import type { GithubConnection, GithubConnections } from "./githubStore.ts";
+import type { GithubConnection, GithubSettings } from "./githubStore.ts";
 
 const shortestInterval = Duration.minutes(1);
 
@@ -83,20 +83,32 @@ function ownerRevealed(owner: GithubOwner, privateOwners: ReadonlyArray<GithubOw
 
 const withOwner =
   ({ token, owner }: Pick<GithubConnection, "token" | "owner">) =>
-  (connections: GithubConnections | null) =>
-    connections === null || connections.some((connection) => connection.owner === owner)
-      ? connections
-      : Array.map(connections, (connection) =>
-          sameSecret(connection.token, token) ? { ...connection, owner } : connection,
-        );
+  (settings: GithubSettings | null) =>
+    settings === null || settings.connections.some((connection) => connection.owner === owner)
+      ? settings
+      : {
+          ...settings,
+          connections: settings.connections.map((connection) =>
+            sameSecret(connection.token, token) ? { ...connection, owner } : connection,
+          ),
+        };
 
-const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* (
-  connections: GithubConnections,
-) {
+const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
+  connections,
+  ignored,
+}: GithubSettings) {
+  if (connections.length === 0) {
+    return;
+  }
+
   const store = yield* GithubStore;
   const readings = yield* GithubReadings;
   const fleet = yield* FleetFeed.use(({ current }) => current("admin"));
-  const known = fleet.repositories.flatMap(onGithub);
+
+  const known = fleet.repositories
+    .flatMap(onGithub)
+    .filter(({ owner }) => !ignored.includes(owner));
+
   const earlier = yield* SubscriptionRef.get(readings);
 
   const repositories = new Map<RepositoryKey, RepositoryReading>(

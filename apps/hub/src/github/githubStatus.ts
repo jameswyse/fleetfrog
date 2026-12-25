@@ -3,10 +3,10 @@ import { sameSecret } from "../auth/sameSecret.ts";
 import type { GithubOwnerStatus, GithubStatus } from "@fleetfrog/protocol/domain/github";
 
 import type { Readings } from "./githubReadings.ts";
-import type { GithubConnections } from "./githubStore.ts";
+import type { GithubSettings } from "./githubStore.ts";
 
 export function githubStatus(
-  connections: GithubConnections,
+  { connections, ignored }: GithubSettings,
   { repositories, rejected, checkedAt, failure }: Readings,
 ): GithubStatus {
   const readings = [...repositories.values()];
@@ -37,5 +37,6 @@ export function githubStatus(
     }),
     checkedAt,
     failure: failure?.message ?? null,
+    ignored: ignored.toSorted(),
   };
 }

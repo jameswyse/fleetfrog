@@ -143,6 +143,50 @@ test(
 );
 
 test(
+  "an ignored owner stays ignored without a token, until someone connects it",
+  liveEffect(() => {
+    const { fetch } = github();
+
+    return Effect.gen(function* () {
+      const { admin, dashboard, sql } = yield* setUp;
+      const headers = { headers: admin };
+      const orchard = GithubOwner.make("orchard");
+      const meadow = GithubOwner.make("meadow");
+
+      const status = dashboard
+        .WatchGithub(undefined, headers)
+        .pipe(Stream.runHead, Effect.map(Option.getOrNull));
+
+      const connect = (owner: GithubOwner, secret: string) =>
+        dashboard.ConnectGithub({ owner, token: secret }, headers);
+
+      const ignore = (owner: GithubOwner) =>
+        dashboard.ChangeIgnoredGithubOwners({ owner, ignored: true }, headers);
+
+      yield* connect(orchard, token);
+      yield* ignore(orchard);
+      yield* ignore(meadow);
+      yield* ignore(meadow);
+      assert.deepEqual((yield* status)?.ignored, [meadow]);
+
+      yield* dashboard.DisconnectGithub({ owner: orchard }, headers);
+      assert.equal(yield* status, null);
+      yield* connect(orchard, token);
+      assert.deepEqual((yield* status)?.ignored, [meadow]);
+
+      yield* connect(meadow, "github_pat_bee");
+      assert.deepEqual((yield* status)?.ignored, []);
+
+      const entries = yield* recordedEntries(sql, ["Settings"]);
+      assert.deepEqual<unknown>(
+        entries.map(({ event }) => event).filter(({ _tag }) => _tag.startsWith("Ignored")),
+        [{ _tag: "IgnoredGithubOwnersChanged", owner: "meadow", ignored: true }],
+      );
+    }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+  }),
+);
+
+test(
   "a token GitHub refuses isn't saved, and only an admin can see or change the connection",
   liveEffect(() => {
     const { fetch } = github();
@@ -166,6 +210,10 @@ test(
       for (const attempt of [
         dashboard.ConnectGithub({ owner: null, token }, { headers: user }),
         dashboard.DisconnectGithub({ owner: GithubOwner.make("gardener") }, { headers: user }),
+        dashboard.ChangeIgnoredGithubOwners(
+          { owner: GithubOwner.make("gardener"), ignored: true },
+          { headers: user },
+        ),
         Stream.runHead(dashboard.WatchGithub(undefined, { headers: user })),
       ]) {
         assert.equal((yield* Effect.flip(attempt))._tag, "Forbidden");

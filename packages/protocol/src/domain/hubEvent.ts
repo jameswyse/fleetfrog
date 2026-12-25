@@ -2,7 +2,7 @@ import { Schema, Struct } from "effect";
 
 import { BackupField } from "./backup.ts";
 import { CleanupChange, CleanupSettings } from "./cleanup.ts";
-import { GithubOwner } from "./github.ts";
+import { GithubOwner, IgnoredGithubOwnerChange } from "./github.ts";
 import { HistoryTool } from "./history.ts";
 import { MachineId } from "./machine.ts";
 import { MachineFeature, MachinePurpose } from "./machineFeature.ts";
@@ -107,6 +107,7 @@ export const HubEvent = Schema.TaggedUnion({
   BackupFailed: { reason: Schema.String },
   GithubConnected: { login: Schema.String, owner: Schema.optionalKey(GithubOwner) },
   GithubDisconnected: { owner: Schema.optionalKey(GithubOwner) },
+  IgnoredGithubOwnersChanged: IgnoredGithubOwnerChange.fields,
   BoatConnected: {},
   BoatDisconnected: {},
   AccountCreated: { ...account, ...accountRole },
@@ -187,6 +188,7 @@ const eventRules = {
   BackupFailed: { kind: "Settings", audience: "Admins" },
   GithubConnected: { kind: "Settings", audience: "Admins" },
   GithubDisconnected: { kind: "Settings", audience: "Admins" },
+  IgnoredGithubOwnersChanged: { kind: "Settings", audience: "Admins" },
   BoatConnected: { kind: "Settings", audience: "Admins" },
   BoatDisconnected: { kind: "Settings", audience: "Admins" },
   AccountCreated: { kind: "Accounts", audience: "Admins" },

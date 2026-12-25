@@ -138,7 +138,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         synonyms: "pull requests prs owners organisations organizations",
         settings: [
           { name: "Token", synonyms: "personal access connect" },
-          { name: "Repository owners" },
+          { name: "Repository owners", synonyms: "ignored" },
         ],
       },
       {

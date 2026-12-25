@@ -19,6 +19,8 @@ Where the GitHub CLI is signed in, a machine finds the pull requests for the bra
 
 It needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=FleetFrog&expires_in=366&pull_requests=read) that can only read pull requests. Start with one for your own account. GitHub tokens cover one owner each, so every organisation with private repos needs its own. **Settings › GitHub** then lists the owners it can't read yet, with a link that creates the right token for each. An organisation may have to approve its token before it works.
 
+If you don't want to connect an owner, ignore it there and the hub stops checking its repos.
+
 You can't create a token for an organisation that you aren't a member of, or one that doesn't allow them. Machines signed in to the GitHub CLI still find the pull requests for their branches there.
 
 Everyone who can see a repo in FleetFrog then sees its open pull requests, even if they can't open it on GitHub.
