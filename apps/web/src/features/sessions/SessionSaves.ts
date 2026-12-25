@@ -78,7 +78,7 @@ export function sessionSaves<M>(
             const { kind, title, at, source } = save;
             const { key, href, facts } = savedThing(save);
 
-            const step = source.session === session ? "Show in conversation" : "Show in subagent";
+            const step = source.session === session ? "Show in conversation" : "Show saving step";
 
             return h.li
               .key(key)

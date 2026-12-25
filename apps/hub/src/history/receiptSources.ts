@@ -58,44 +58,39 @@ interface Receipt {
 const firstPlace = (sql: SqlClient.SqlClient, { key }: Pick<Receipt, "key">) =>
   sql`coalesce(min(e.ordinal) filter (where e.record_receipts @> array[${key}]),max(e.ordinal))`;
 
-const holdsReceipt = (
+export function readableSource(
   sql: SqlClient.SqlClient,
-  { key, written }: Pick<Receipt, "key" | "written">,
-) => sql`e.record_receipts is not null and e.record_receipts && array[${key},${written}]`;
-
-export const receiptPlace = (
-  sql: SqlClient.SqlClient,
+  reader: HistoryReader,
   receipt: Receipt,
-  session: typeof SessionId.Type,
-) => sql`(select ${firstPlace(sql, receipt)} from history_events e
-  join history_sessions h using(owner,session)
-  where e.owner=${receipt.owner} and e.session=${session} and e.ordinal<h.events
-    and ${holdsReceipt(sql, receipt)})`;
-
-export function readableSource(sql: SqlClient.SqlClient, reader: HistoryReader, receipt: Receipt) {
-  const { owner, key, at } = receipt;
+  opened: typeof SessionId.Type | null = null,
+) {
+  const { owner, key, written, at } = receipt;
   const visible = readableBy(sql, reader, "s");
 
-  const earliest = sql`fork_seen_at nulls first,active_at nulls first,session`;
+  const preferred = sql`session is not distinct from ${opened}::uuid desc,held_before desc,
+    fork_seen_at nulls first,active_at nulls first,session`;
 
   return sql`(select json_build_object('session',s.session,'title',s.title,'tool',s.tool,'machine',s.machine,'from',saved.ordinal,
       'numbering',s.numbering)
     from (
-      select (array_agg(session order by ${earliest}))[1] as session,
-        (array_agg(ordinal order by ${earliest}))[1] as ordinal
+      select (array_agg(session order by ${preferred}))[1] as session,
+        (array_agg(ordinal order by ${preferred}))[1] as ordinal
       from (
-        select h.session,h.copy_of,h.fork_seen_at,h.active_at,
+        select *,bool_or(held_before) over (partition by conversation) as made_save
+        from (
+        select h.session,coalesce(h.copy_of,h.session) as conversation,h.fork_seen_at,h.active_at,
           h.fork_seen_at is null or ${at}>h.fork_seen_at as held_before,
           bool_or(e.record_receipts @> array[${key}]) as shown,
           ${firstPlace(sql, receipt)} as ordinal,
           bool_or(bool_or(e.record_receipts @> array[${key}])) over () as any_shown
         from history_events e join history_sessions h using(owner,session)
         where e.owner=${owner} and e.ordinal<h.events
-          and ${holdsReceipt(sql, receipt)}
+          and e.record_receipts is not null and e.record_receipts && array[${key},${written}]
         group by h.owner,h.session
-      ) found
-      where held_before and (shown or not any_shown)
-      having count(distinct coalesce(copy_of,session))=1
+        ) found where shown or not any_shown
+      ) holders
+      where made_save
+      having count(distinct conversation)=1
     ) saved join retained_history_sessions s using(session)
     where ${visible})`;
 }
