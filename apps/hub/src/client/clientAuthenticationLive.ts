@@ -177,15 +177,27 @@ export const authenticate = (headers: Headers.Headers, signedInResource: string 
     ? authenticateBrowser(headers)
     : authenticateClient(headers.authorization, signedInResource);
 
-const clientAuthentication = (
+const requestCaller = Effect.fnUntraced(function* (
   signedInResource: (request: HttpServerRequest.HttpServerRequest) => string | null,
+) {
+  const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
+
+  if (Option.isNone(request)) {
+    return yield* denied;
+  }
+
+  return yield* authenticate(request.value.headers, signedInResource(request.value));
+});
+
+const clientAuthentication = (
+  identify: (headers: Headers.Headers) => ReturnType<typeof authenticate | typeof requestCaller>,
 ) =>
   Layer.effect(ClientAuthentication)(
     Effect.gen(function* () {
       const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
       const notices = yield* ChangeNotices;
 
-      return (effect, { rpc, remoteParentSpan }) => {
+      return (effect, { headers, rpc, remoteParentSpan }) => {
         const history = Context.get(rpc.annotations, RequestTrace) === "history";
 
         return Effect.gen(function* () {
@@ -193,18 +205,7 @@ const clientAuthentication = (
             yield* Effect.annotateCurrentSpan("history.read", rpc._tag);
           }
 
-          const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
-
-          if (Option.isNone(request)) {
-            return yield* denied;
-          }
-
-          const { headers } = request.value;
-
-          const caller = yield* authenticate(headers, signedInResource(request.value)).pipe(
-            Effect.provideContext(context),
-            rpcStorage,
-          );
+          const caller = yield* identify(headers).pipe(Effect.provideContext(context), rpcStorage);
 
           return yield* Effect.provideService(effect, CurrentCaller, caller).pipe(
             Effect.tap(() => notices.publish(caller.owner, Context.get(rpc.annotations, Changes))),
@@ -227,5 +228,6 @@ const clientAuthentication = (
     }),
   );
 
-export const ClientAuthenticationLive = clientAuthentication(() => null);
-export const McpAuthenticationLive = clientAuthentication(mcpResource);
+export const ClientAuthenticationLive = clientAuthentication(() => requestCaller(() => null));
+export const McpAuthenticationLive = clientAuthentication(() => requestCaller(mcpResource));
+export const SocketAuthenticationLive = clientAuthentication(authenticateBrowser);
