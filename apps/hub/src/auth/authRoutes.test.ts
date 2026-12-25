@@ -52,6 +52,7 @@ import type { IncomingMessage } from "node:http";
 import type { MethodChange } from "@fleetfrog/protocol/dashboard/auth";
 
 import type { EmailVerification, UserInfo } from "../../../../tools/e2e/oidc.ts";
+import type { UserRecord } from "./userStore.ts";
 
 const decodeSession = Schema.decodeUnknownSync(Schema.toCodecJson(Session));
 
@@ -1221,6 +1222,83 @@ test(
       });
       assert.match(yield* link("other@tailnet.example", owner.cookie), {
         location: "/account?failure=LinkedToAnotherTailscaleLogin",
+      });
+    }).pipe(
+      Effect.provide(Layer.merge(services, NodeFileSystem.layer)),
+      Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 }),
+    ),
+  ),
+);
+
+test(
+  "a Tailscale link isn't saved when the session or what confirmed the person changes first",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const visit = yield* serveTailnet;
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+      const sessions = yield* DashboardSessions;
+      const password = randomUUID();
+      const login = "ada@example.com";
+      yield* auth.update((current) => ({ ...current, passwords: true, tailscale: true }));
+
+      const linkDuring = Effect.fnUntraced(function* <E>(
+        { id }: UserRecord,
+        change: Effect.Effect<unknown, E>,
+        endsSessions: boolean,
+      ) {
+        const token = yield* sessions.start(id);
+
+        const [, { location }] = yield* overlapWrites(
+          change.pipe(Effect.andThen(endsSessions ? sessions.endForUser(id) : Effect.void)),
+          visit(login, {
+            cookie: `${sessions.cookie}=${token}`,
+            route: "tailscale/link",
+            password,
+          }),
+        );
+
+        return { location, tailscaleLogin: (yield* users.find(id)).tailscaleLogin };
+      });
+
+      const refused = { location: "/account?failure=Expired", tailscaleLogin: null };
+
+      const visitor = users.signInFromTailscale({
+        login,
+        email: Email.make(login),
+        name: "Ada",
+      });
+
+      for (const endsSessions of [true, false]) {
+        const linked = yield* visitor;
+        assert.deepEqual(
+          yield* linkDuring(linked, users.unlinkTailscale(linked.id), endsSessions),
+          refused,
+        );
+      }
+
+      const owner = yield* users.create({
+        email: Email.make("owner@example.com"),
+        displayName: "Owner",
+        role: "user",
+        passwordHash: yield* hashPassword(password),
+      });
+
+      const renamed = users.setDisplayName({ userId: owner.id, displayName: "Ada" });
+      assert.deepEqual(yield* linkDuring(owner, renamed, true), refused);
+
+      const passwordHash = yield* hashPassword(randomUUID());
+      const reset = users.setPasswordHash({ userId: owner.id, passwordHash });
+      assert.deepEqual(yield* linkDuring(owner, reset, false), refused);
+
+      yield* users.setPasswordHash({
+        userId: owner.id,
+        passwordHash: yield* hashPassword(password),
+      });
+      const alsoLinks = users.linkTailscale({ userId: owner.id, login });
+      assert.deepEqual(yield* linkDuring(owner, alsoLinks, false), {
+        location: "/account",
+        tailscaleLogin: login,
       });
     }).pipe(
       Effect.provide(Layer.merge(services, NodeFileSystem.layer)),

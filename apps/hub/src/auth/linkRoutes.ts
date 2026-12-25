@@ -12,6 +12,8 @@ import { failed, toProvider } from "./oidcRoutes.ts";
 import { tailnetIdentity, TailscaleRejected } from "./tailnetIdentity.ts";
 import { UserStore } from "./userStore.ts";
 
+import type { UserRecord } from "./userStore.ts";
+
 const LinkRequest = Schema.Struct({ password: Schema.optionalKey(PasswordAttempt) });
 
 const profile = "/account";
@@ -35,6 +37,34 @@ const linkRequest = Effect.gen(function* () {
   );
 
   return { account, sessionHash, password };
+});
+
+const saveTailscaleLink = Effect.fnUntraced(function* (confirmed: UserRecord, login: string) {
+  const { headers } = yield* HttpServerRequest.HttpServerRequest;
+  const auth = yield* AuthSettingsStore;
+  const sessions = yield* DashboardSessions;
+  const users = yield* UserStore;
+
+  return yield* auth.modifyEffect((latest) =>
+    Effect.gen(function* () {
+      const viewer = yield* sessions.optionalViewer(headers);
+      const { tailscaleLogin } = yield* users.find(confirmed.id);
+
+      const passwordChanged =
+        confirmed.passwordHash !== null && !(yield* users.passwordIsCurrent(confirmed));
+
+      const unlinked =
+        confirmed.tailscaleLogin !== null && tailscaleLogin !== confirmed.tailscaleLogin;
+
+      if (Option.isNone(viewer) || passwordChanged || unlinked) {
+        return [yield* failed({ intent: "LinkTailscale", kind: "Expired" }), latest] as const;
+      }
+
+      yield* users.linkTailscale({ userId: confirmed.id, login });
+
+      return [HttpServerResponse.redirect(profile), latest] as const;
+    }),
+  );
 });
 
 const linkProvider = HttpRouter.add(
@@ -83,10 +113,7 @@ const linkTailscale = HttpRouter.add(
       }
 
       return yield* confirmOwner(account, password).pipe(
-        Effect.andThen(
-          UserStore.use((users) => users.linkTailscale({ userId: account.id, login })),
-        ),
-        Effect.as(HttpServerResponse.redirect(profile)),
+        Effect.andThen(saveTailscaleLink(account, login)),
         Effect.catchTag(
           "OwnerUnconfirmed",
           Effect.fnUntraced(function* (unconfirmed) {
