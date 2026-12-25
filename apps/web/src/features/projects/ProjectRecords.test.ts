@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -6,24 +6,22 @@ import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { listing, savedFile, savedItem } from "../library/testLibrary.ts";
-import { orchard, pumpSession, sessionHubWithLibrary, snapshot } from "../sessions/testSessions.ts";
+import { savedFile, savedItem, testLibraryHub, withVersion } from "../library/testLibrary.ts";
+import { orchard, pumpSession, snapshot } from "../sessions/testSessions.ts";
 import { ProjectRecords } from "./ProjectRecords.ts";
 import { testRecord } from "./testProjects.ts";
 import { openProjectTab } from "./testProjectTab.ts";
 
-import type { LibraryItem, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 import type { ProjectRecord } from "@fleetfrog/protocol/projects";
 
 import type { ProjectRoute } from "./projectSelection.ts";
 
 const open = Effect.fnUntraced(function* (
   records: ReadonlyArray<ProjectRecord>,
-  items: ReadonlyArray<LibraryListing> = [],
+  items: Parameters<typeof testLibraryHub>[0] = [],
   search: ProjectRoute["search"] = {},
-  opened: ReadonlyArray<LibraryItem> = [],
 ) {
-  const hub = yield* sessionHubWithLibrary(items, [], opened);
+  const hub = yield* testLibraryHub(items);
   hub.records.push(...records);
 
   const { play } = yield* openProjectTab(hub.layer, { tab: "records", ...search }, (h, route) =>
@@ -33,28 +31,6 @@ const open = Effect.fnUntraced(function* (
   );
 
   return { hub, play };
-});
-
-const openedItem = ({
-  item,
-  title,
-  project,
-  folder,
-  pinned,
-  versions,
-  files,
-}: ReturnType<typeof savedItem>): LibraryItem => ({
-  item,
-  title,
-  project,
-  folder,
-  pinned,
-  versions,
-  createdAt: versions[0].savedAt,
-  size: versions[0].size,
-  trashedAt: null,
-  decisions: [],
-  shown: { version: versions[0].version, lead: files[0], files, preview: false },
 });
 
 const changes = (requests: ReadonlyArray<{ readonly tag: string; readonly payload: unknown }>) =>
@@ -106,9 +82,8 @@ test(
   "a result is added with the Library version it's about, and a decision without one",
   testEffect(() =>
     Effect.gen(function* () {
-      const lid = listing(
-        savedItem(1, { title: "Lid", kind: "model", files: [savedFile("lid.stl")], versions: 3 }),
-      );
+      const files = [savedFile("lid.stl")] as const;
+      const lid = savedItem(1, { title: "Lid", kind: "model", files, versions: 3 });
 
       const { hub, play } = yield* open([], [lid]);
       const add = button("Add record");
@@ -157,14 +132,22 @@ test(
       const lid = savedItem(1, { title: "Lid", kind: "model", files, versions: 3 });
       const plug = savedItem(2, { title: "Plug", kind: "model", files });
       const { item } = lid;
-      const items = [listing(lid), listing(plug)];
-      const { hub, play } = yield* open([], items, {}, [openedItem(lid)]);
+      const { hub, play } = yield* open([], [lid, plug]);
 
       yield* play.click(button("Add record"));
       yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
       yield* play.type(field("Title"), "The lid fits");
-      yield* play.change(itemChooser, plug.item);
       yield* play.expect(versionChooser).toBeAbsent();
+      yield* play.change(itemChooser, item);
+      yield* TestHost.settle;
+      yield* play.expect(versionChooser).toHaveText(/v3 · .*v2 · .*v1 · /su);
+      yield* hub.answering.close;
+      yield* play.change(itemChooser, plug.item);
+      yield* TestHost.settle;
+      yield* play.expect(versionChooser).toHaveText("v1");
+      yield* hub.answering.open;
+      yield* TestHost.settle;
+      yield* play.expect(versionChooser).toHaveText(/^v1 · /u);
       yield* play.change(itemChooser, item);
       yield* TestHost.settle;
       yield* play.expect(versionChooser).toHaveValue("3");
@@ -369,18 +352,14 @@ test(
   "the version chosen for a result stays chosen after a newer one is saved",
   testEffect(() =>
     Effect.gen(function* () {
-      const lid = (versions: number) =>
-        savedItem(1, { title: "Lid", kind: "model", files: [savedFile("a.stl")], versions });
-
-      const items = [listing(lid(3))];
-      const opened = [openedItem(lid(3))];
-      const { play } = yield* open([], items, {}, opened);
+      const files = [savedFile("lid.stl")] as const;
+      const lid = savedItem(1, { title: "Lid", kind: "model", files, versions: 3 });
+      const { hub, play } = yield* open([], [lid]);
       yield* play.click(button("Add record"));
       yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
-      yield* play.change(itemChooser, lid(3).item);
+      yield* play.change(itemChooser, lid.item);
       yield* TestHost.settle;
-      items.splice(0, 1, listing(lid(4)));
-      opened.splice(0, 1, openedItem(lid(4)));
+      yield* Ref.set(hub.items, [withVersion(lid, files)]);
       yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
       assert(play.root.query(Locator.text("v4 ·")));

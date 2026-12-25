@@ -138,6 +138,7 @@ export const RecordForm = Html.component({
     },
     linked: {
       query: ReadItem,
+      dropPrevious: true,
       args: ({ props: { owner }, model: { library } }) =>
         library === null ? undefined : { owner, item: library.item },
     },
@@ -238,8 +239,6 @@ export const RecordForm = Html.component({
       );
 
       const saved = loadedValue(h.queries.linked)?.versions ?? [];
-      const latestVersion = offered.find(({ item }) => item === model.library?.item)?.version ?? 1;
-      const hasEarlier = latestVersion > 1 || saved.length > 1;
 
       const relinked =
         optionValue(latest?.library ?? null) !== optionValue(editing?.library ?? null);
@@ -354,7 +353,7 @@ export const RecordForm = Html.component({
       const picker = h.div
         .key("library")
         .class("grid gap-4 sm:grid-cols-2")
-        .children(itemPicker, model.library !== null && hasEarlier && versionPicker(model.library));
+        .children(itemPicker, model.library !== null && versionPicker(model.library));
 
       return Dialog(h, {
         key: "record",
