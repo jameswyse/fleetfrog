@@ -9,7 +9,7 @@ import { Button } from "#/ui/Button.ts";
 import { sectionBody, unclippedBody } from "#/ui/sectionBand.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { defaultLibraryView } from "@fleetfrog/protocol/domain/preferences";
-import { LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
+import { itemsPerPage, LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
 
 import { showMore } from "../../overview/overviewFeedback.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
@@ -97,7 +97,7 @@ export const LibraryGroup = Html.component({
       );
     }
 
-    const remaining = count - list.items.length;
+    const next = Math.min(count - list.items.length, itemsPerPage);
 
     return body.children(
       itemSections(
@@ -114,7 +114,7 @@ export const LibraryGroup = Html.component({
       ),
       showMore(h, {
         more: list.more,
-        label: remaining > 0 ? `Show ${remaining.toLocaleString()} more` : "Show more",
+        label: next > 0 ? `Show ${next.toLocaleString()} more` : "Show more",
         className: grid ? "" : "border-t border-line px-4 py-2",
         describe: (error) => describeFailure(error, "load more items"),
         onPress: Message.RequestedMore(),
