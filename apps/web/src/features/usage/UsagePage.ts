@@ -209,11 +209,6 @@ export const UsageView = Html.component({
       args: ({ props: { owner, route }, model: { menu } }) =>
         menu === "filter" ? { owner, ...periodOf(route), by: "repository" as const } : undefined,
     },
-    branches: {
-      query: ReadUsage,
-      args: ({ props: { owner, route }, model: { menu } }) =>
-        menu === "filter" ? { owner, ...periodOf(route), by: "branch" as const } : undefined,
-    },
     models: {
       query: ReadUsage,
       args: ({ props: { owner, route }, model: { menu } }) =>
@@ -320,7 +315,7 @@ export const UsageView = Html.component({
   view: (h, { menu, colored, colors: held, refined, rows }) => {
     const { route } = h.props;
     const { by = defaultGrouping, range = defaultRange } = route.search;
-    const { projects, repositories, branches, models, machines, preferences } = h.queries;
+    const { projects, repositories, models, machines, preferences } = h.queries;
     const usage = keepLoaded(h.queries.usage);
     const filters = filtersOf(route);
     const filtering = Object.keys(filters).length > 0;
@@ -365,7 +360,6 @@ export const UsageView = Html.component({
           choices: {
             project: [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null],
             repository: usedIds(repositories, filters.repository),
-            branch: usedIds(branches, filters.branch),
             machine: [
               ...new Set([
                 ...machinesWith(snapshot?.machines ?? [], "sessions").map(

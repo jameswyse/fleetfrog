@@ -20,14 +20,18 @@ export type UsageRange = typeof UsageRange.Type;
 export const defaultRange = "month";
 export const defaultGrouping = "project";
 
-export const filterNames = [
+export const menuFilterNames = [
   "agent",
   "model",
   "project",
   "repository",
-  "branch",
   "machine",
 ] as const satisfies ReadonlyArray<keyof UsageFilters>;
+export type MenuFilterName = (typeof menuFilterNames)[number];
+
+export const filterNames = [...menuFilterNames, "branch"] as const satisfies ReadonlyArray<
+  keyof UsageFilters
+>;
 export type FilterName = (typeof filterNames)[number];
 
 const rangeDays = {

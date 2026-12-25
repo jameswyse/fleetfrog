@@ -849,14 +849,7 @@ test(
       yield* play.expect(HtmlLocator.role("option", { name: "All providers" })).toExist();
       assert.deepEqual(
         play.root.all(HtmlLocator.role("option", { name: /^All / })).map(Locator.textOf),
-        [
-          "All providers",
-          "All models",
-          "All projects",
-          "All repositories",
-          "All branches",
-          "All machines",
-        ],
+        ["All providers", "All models", "All projects", "All repositories", "All machines"],
       );
     }).pipe(Effect.provide(TestHost.layer())),
   ),

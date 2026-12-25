@@ -10,7 +10,7 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { askForLimits, readLimits, readPlanLimits } from "../limits/machineLimits.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
-import { selectedProjectsExist } from "../projects/projectAccess.ts";
+import { listProjects, selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { withPullRequests } from "../usage/branchPullRequests.ts";
 import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
@@ -73,6 +73,29 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
           rpcStorage,
         );
 
+    const readableRepositories = Effect.gen(function* () {
+      const caller = yield* CurrentCaller;
+      const { repositories, archive } = yield* feed.current(caller.role);
+      const known = [...repositories, ...archive];
+      const selection = yield* caller.projects;
+
+      if (selection === "all") {
+        return known;
+      }
+
+      const projects = yield* listProjects(caller.owner).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+
+      const linked = new Set(
+        projects
+          .filter(({ projectId }) => selection.includes(projectId))
+          .flatMap(({ links }) => links.map(({ key }) => key)),
+      );
+
+      return known.filter(({ key }) => linked.has(key));
+    }).pipe(rpcStorage);
+
     const manage = <A, E>(
       run: (owner: UserId) => Effect.Effect<A, E, SqlClient.SqlClient | AuditLog>,
       intent: "read" | "write" = "write",
@@ -110,9 +133,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
           return report;
         }
 
-        const { role } = yield* CurrentCaller;
-
-        return withPullRequests(report, yield* feed.current(role).pipe(rpcStorage));
+        return withPullRequests(report, yield* readableRepositories);
       }),
       Activity: (input) =>
         knownTimeZone(input.timeZone).pipe(

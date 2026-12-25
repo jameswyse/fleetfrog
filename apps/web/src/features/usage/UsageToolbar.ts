@@ -10,7 +10,7 @@ import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { dateField } from "../overview/facetFields.ts";
 import { menuDivider, menuLegend } from "../overview/overviewMenus.ts";
 import { describeDates, groupingLabels, groupName, columnLabels } from "./usageLabels.ts";
-import { daysIn, filterNames, groupKey, UsageRange } from "./usageView.ts";
+import { daysIn, filterNames, groupKey, menuFilterNames, UsageRange } from "./usageView.ts";
 
 import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -20,7 +20,7 @@ import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
 import type { usageCsv } from "./usageCsv.ts";
 import type { UsageNames } from "./usageLabels.ts";
-import type { FilterName, UsageDays } from "./usageView.ts";
+import type { FilterName, MenuFilterName, UsageDays } from "./usageView.ts";
 
 const rangeLabels = {
   today: "Today",
@@ -29,16 +29,15 @@ const rangeLabels = {
   quarter: "Last 90 days",
 } satisfies Record<UsageRange, string>;
 
-type FilterChoices = Record<FilterName, ReadonlyArray<string | null>>;
+type FilterChoices = Record<MenuFilterName, ReadonlyArray<string | null>>;
 
 const everyLabel = {
   project: "All projects",
   repository: "All repositories",
-  branch: "All branches",
   machine: "All machines",
   model: "All models",
   agent: "All providers",
-} satisfies Record<FilterName, string>;
+} satisfies Record<MenuFilterName, string>;
 
 const everything = "";
 const compactSelect = "max-md:[&_select]:ps-2 max-md:[&_select]:pe-6 max-md:[&>svg]:end-1 ";
@@ -62,7 +61,7 @@ function filterMenu<M>(
   },
 ) {
   const { triggerRef, filters, choices, names, open, onOpenChange, onFilter } = options;
-  const active = filterNames.filter((name) => filters[name] !== undefined).length;
+  const active = menuFilterNames.filter((name) => filters[name] !== undefined).length;
 
   return Menu(h, {
     key: "filter",
@@ -74,7 +73,7 @@ function filterMenu<M>(
     trigger: [Icon(h, ListFilter), h.span.class("max-md:hidden").children("Filter")],
     content: [
       h.div.class("grid gap-2 p-2").children(
-        filterNames.map((name) => {
+        menuFilterNames.map((name) => {
           const chosen = filters[name];
 
           return h.label

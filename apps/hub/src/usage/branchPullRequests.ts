@@ -3,8 +3,11 @@ import { BranchKey, branchOf } from "@fleetfrog/protocol/domain/branchKey";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { UsageReport } from "@fleetfrog/protocol/domain/usage";
 
-export function withPullRequests(report: UsageReport, fleet: Fleet): UsageReport {
-  const repositories = Map.groupBy([...fleet.repositories, ...fleet.archive], ({ key }) => key);
+export function withPullRequests(
+  report: UsageReport,
+  readable: Fleet["repositories"],
+): UsageReport {
+  const repositories = Map.groupBy(readable, ({ key }) => key);
 
   return {
     ...report,

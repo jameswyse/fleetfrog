@@ -13,12 +13,14 @@ import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
+import { execute } from "../client/testInstallation.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 import { hubSessionId } from "../history/recordingId.ts";
 import {
   claudeResponse as response,
   common,
   correction,
+  folder,
   header,
   line,
   orchard,
@@ -829,6 +831,28 @@ test(
       assert.deepEqual(yield* outputs(), { [`${orchard}:main`]: 1, [gates]: 6, null: 8 });
       assert.deepEqual(yield* outputs({ branch: gates }), { [gates]: 6 });
       assert.deepEqual(yield* outputs({ branch: null }), { null: 8 });
+
+      const again = yield* history.append(machineId, {
+        ...hub.claude,
+        position,
+        target: 5,
+        pieces: [
+          header,
+          ...["five", "six", "seven", "eight"].map((message) =>
+            response(message, "2026-06-03T10:04:00Z", 4),
+          ),
+        ],
+      });
+
+      assert(again._tag === "Position");
+      assert.deepEqual(yield* outputs(), { null: 16 });
+
+      yield* history.activity(machineId, {
+        ...hub.claude,
+        transcript: again.position,
+        rows: [],
+      });
+      assert.deepEqual(yield* outputs(), { null: 16 });
     }),
   ),
 );
@@ -860,13 +884,7 @@ const codexTurn = (command: string, minute: number) => {
 
 for (const { command, moves } of [
   { command: "git switch -c feat/gates", moves: true },
-  { command: "cd /pond\ngit -C ../gates --no-pager checkout main", moves: true },
-  { command: "git worktree add ../gates", moves: true },
-  { command: "git branch -m feat/gates", moves: true },
-  { command: "gh pr checkout 12", moves: true },
-  { command: "git checkout -- pond.ts", moves: false },
-  { command: "git add src/checkout.ts && git commit -m 'Switch the pump'", moves: false },
-  { command: "git worktree list; git branch --show-current", moves: false },
+  { command: "rg 'git switch' docs", moves: false },
 ]) {
   test(
     `Codex usage after "${command}" ${moves ? "has an unknown branch" : "stays on the session's first branch"}`,
@@ -902,11 +920,22 @@ for (const { command, moves } of [
 }
 
 test(
-  "a branch names its newest known pull request, and one from a fork isn't mistaken for it",
+  "a branch names its newest known pull request, unless the reader can't see the repository",
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* setup;
-      const { history, machineId, position, reader } = hub;
+      const { history, machineId, position, reader, owner, rpc } = hub;
+      const folderOnly = ProjectId.make(randomUUID());
+      yield* hub.create(folderOnly, hub.editor.client, "remote:example.test/meadow");
+      yield* execute(hub.editor.client, {
+        _tag: "AddReference",
+        projectId: folderOnly,
+        commandId: randomUUID(),
+        linkId: randomUUID(),
+        target: { _tag: "Folder", machineId, path: folder },
+        label: "Folder",
+        purpose: "Work",
+      });
       const url = (number: number) => `https://example.test/orchard/pull/${number}`;
 
       yield* hub.scan("orchard", "Repositories", {
@@ -939,12 +968,24 @@ test(
         rows: [settings("2026-06-03T10:00:00.000Z", "feat/gates")],
       });
       yield* hub.usageCounter.countStale;
-      const { groups } = yield* reader.client("Usage", { ...usageRead, by: "branch" });
 
-      assert.deepEqual(
-        groups.map(({ pullRequest }) => pullRequest),
-        [{ number: 7, url: url(7) }],
-      );
+      const pullRequests = reader
+        .client("Usage", { ...usageRead, by: "branch" })
+        .pipe(Effect.map(({ groups }) => groups.map(({ pullRequest }) => pullRequest)));
+
+      assert.deepEqual(yield* pullRequests, [{ number: 7, url: url(7) }]);
+
+      const limited = yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 2,
+        projects: [folderOnly],
+        historyRead: true,
+        label: "Planner",
+      });
+
+      assert.equal(limited.outcome, "Success");
+      assert.deepEqual(yield* pullRequests, [undefined]);
     }),
   ),
 );

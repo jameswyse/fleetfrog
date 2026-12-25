@@ -96,16 +96,14 @@ test(
       );
 
       assert.deepEqual(yield* tokensByBranch, { groups: { unknown: 20 }, total: 20, uncounted: 1 });
-      yield* UsageCounter.use(({ countStale }) => countStale);
+      yield* UsageCounter.use(({ countStale }) => countStale).pipe(
+        Effect.provide(UsageCounter.layer.pipe(Layer.provide(ChangeNotices.layer))),
+      );
       assert.deepEqual(yield* tokensByBranch, {
         groups: { ":feat/gates": 10, unknown: 10 },
         total: 20,
         uncounted: 0,
       });
-    }).pipe(
-      Effect.provide(
-        UsageCounter.layer.pipe(Layer.provide(ChangeNotices.layer), Layer.provideMerge(upgrade)),
-      ),
-    ),
+    }).pipe(Effect.provide(upgrade)),
   ),
 );

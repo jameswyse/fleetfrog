@@ -1,6 +1,6 @@
 import { assert, describe, test } from "ubqtest";
 
-import { shellPrograms } from "./shellPrograms.ts";
+import { mayMoveBranch, shellPrograms } from "./shellPrograms.ts";
 
 const bash = (command: string) => shellPrograms("Bash", JSON.stringify({ command }));
 
@@ -125,4 +125,48 @@ test("a long command that never closes what it opens is still read", () => {
   }
 
   assert.deepEqual(shellPrograms("exec", "exec_command({cmd: `".repeat(500)), ["other"]);
+});
+
+describe("a command that can put the session on another branch is told from one that can't", () => {
+  const moves = [
+    "git switch -c feat/gates",
+    "cd /pond\ngit -C '/my pond' --no-pager checkout main",
+    "bash -lc 'git checkout -b feat/gates'",
+    "git worktree add ../gates",
+    "git branch -m feat/gates",
+    "gh -R acme/shop pr checkout 12",
+  ];
+
+  const stays = [
+    "git checkout -- pond.ts",
+    "git checkout HEAD -- pond.ts",
+    "git checkout --ours pond.ts",
+    "git checkout .",
+    "git checkout-index -a",
+    "git switch --help",
+    "git worktree list; git branch --show-current",
+    "gh pr view 12",
+    "rg 'git switch' docs",
+    "git commit -m 'git switch main'",
+    "cat <<EOF > notes.md\ngit switch main\nEOF",
+  ];
+
+  for (const command of moves) {
+    test(`${JSON.stringify(command)} can move`, () => {
+      assert(mayMoveBranch("Bash", JSON.stringify({ command })));
+    });
+  }
+
+  for (const command of stays) {
+    test(`${JSON.stringify(command)} stays`, () => {
+      assert(!mayMoveBranch("Bash", JSON.stringify({ command })));
+    });
+  }
+
+  test("a list of arguments and a script are read, and an unreadable command may have moved", () => {
+    assert(mayMoveBranch("shell", JSON.stringify({ command: ["git", "checkout", "main"] })));
+    assert(mayMoveBranch("exec", 'tools.exec_command({ cmd: "git switch main" })'));
+    assert(!mayMoveBranch("exec", 'tools.exec_command({ cmd: "rg \\"git switch\\" docs" })'));
+    assert(mayMoveBranch("exec", "const cmd = 'git switch main'; tools.exec_command({ cmd })"));
+  });
 });
