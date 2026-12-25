@@ -34,10 +34,9 @@ export function mainArgument(sql: SqlClient.SqlClient) {
 }
 
 function patchedFiles(sql: SqlClient.SqlClient) {
-  return sql`(select case when length(paths[1])+length(others)>${summaryLength}
-        then left(paths[1],${summaryLength}-1-length(others)) || '…' else paths[1] end || others
-    from (select array_agg(path order by place) as paths,
-        case when count(*)>1 then ' and ' || count(*)-1 || ' more' else '' end as others
+  return sql`(select paths[1] || case when cardinality(paths)>1
+        then ' and ' || cardinality(paths)-1 || ' more' else '' end
+    from (select array_agg(path order by place) as paths
       from (select heading[1] as path,min(place) as place
         from ${callInput(sql)} arguments
         cross join lateral regexp_matches(
@@ -47,9 +46,8 @@ function patchedFiles(sql: SqlClient.SqlClient) {
 }
 
 export function callSummary(sql: SqlClient.SqlClient) {
-  const main = sql`left(btrim(regexp_replace(left(${mainArgument(sql)},4096),'[[:space:]]+',' ','g')),
-    ${summaryLength}::integer)`;
-
-  return sql`coalesce(case when e.details::json->>'name' ~* 'apply_?patch$'
-    then ${patchedFiles(sql)} end,${main})`;
+  return sql`left(coalesce(
+    case when e.details::json->>'name' ~* 'apply_?patch$' then ${patchedFiles(sql)} end,
+    btrim(regexp_replace(left(${mainArgument(sql)},4096),'[[:space:]]+',' ','g'))
+  ),${summaryLength}::integer)`;
 }

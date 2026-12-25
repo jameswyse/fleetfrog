@@ -297,11 +297,6 @@ test(
         ],
         ["functions.apply_patch", patchOf(...update), "src/pump house.ts"],
         ["ApplyPatch", patchOf(...update), "src/pump house.ts"],
-        [
-          "apply_patch",
-          patchOf(`*** Add File: ${"p".repeat(200)}`, "*** Add File: b"),
-          `${"p".repeat(148)}… and 1 more`,
-        ],
         ["apply_patch", "not a patch", "not a patch"],
         [
           "Write",

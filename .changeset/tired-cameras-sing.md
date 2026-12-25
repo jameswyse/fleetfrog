@@ -1,5 +1,6 @@
 ---
 "@fleetfrog/hub": patch
+"@fleetfrog/cli": patch
 ---
 
-A patch's row in a session names the first file it changes and how many more, instead of the start of the patch.
+A patch in a session, its timeline and `history-failures` names the first file it changes and how many more, instead of showing the start of the patch.
