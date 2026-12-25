@@ -10,6 +10,7 @@ import { LiveFleet, type HubState } from "#/rpc/Hub.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { repository } from "../actions/testActionTargets.ts";
 import { fleet, live, machine, testPreferences } from "../fleet/testFleet.ts";
 import { lidSession, pumpSession, testSessionHub } from "../sessions/testSessions.ts";
 import { PaletteSearch } from "./PaletteSearch.ts";
@@ -30,12 +31,13 @@ const openPalette = Effect.fnUntraced(function* (visits: ReadonlyArray<string> =
   const visited = yield* hub.hold("ReadNames");
   const preferences = yield* testPreferences;
   const states = yield* Queue.unbounded<HubState>();
+  const details = yield* Queue.unbounded<HubState>();
 
   const context = yield* Layer.build(
     Layer.mergeAll(
       hub.layer,
       preferences.layer,
-      LiveFleet.toLayer(() => Stream.fromQueue(states)),
+      LiveFleet.toLayer(({ repositories }) => Stream.fromQueue(repositories ? details : states)),
       Router.memory(routing),
     ),
   );
@@ -70,11 +72,28 @@ const openPalette = Effect.fnUntraced(function* (visits: ReadonlyArray<string> =
   const answered = (held: typeof names) => Effect.andThen(held.release, TestHost.settle);
 
   const connect = (known: Partial<Fleet> = {}) =>
-    Queue.offer(states, live({ ...fleet, machines: [orchardist], ...known })).pipe(
-      Effect.andThen(TestHost.settle),
-    );
+    Queue.offer(
+      states,
+      live({ ...fleet, repositories: [], machines: [orchardist], ...known }),
+    ).pipe(Effect.andThen(TestHost.settle));
 
-  return { hub, play, texts, active, type, names, visited, answered, connect };
+  const describeRepositories = Queue.offer(
+    details,
+    live({ ...fleet, repositories: [repository] }),
+  ).pipe(Effect.andThen(TestHost.settle));
+
+  return {
+    hub,
+    play,
+    texts,
+    active,
+    type,
+    names,
+    visited,
+    answered,
+    connect,
+    describeRepositories,
+  };
 });
 
 test(
@@ -192,6 +211,29 @@ test(
       yield* palette.connect({ machines: [{ ...machine, customName: "Workshop lid press" }] });
       assert.deepEqual(palette.texts().slice(0, before.length), before);
       assert(palette.texts().some((text) => text.startsWith("Workshop lid press")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a repository is found without opening Repos first, and a recent one keeps its place until it's named",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const visit = placeKey(AppRoute.Repositories({ search: { repo: repository.key } }));
+      const palette = yield* openPalette(["/trash", visit]);
+      yield* palette.connect();
+      const before = palette.texts();
+      yield* palette.describeRepositories;
+      const after = palette.texts();
+      assert.equal(after.length, before.length);
+      assert(after.at(1)?.startsWith(repository.name));
+
+      const fresh = yield* openPalette();
+      yield* fresh.connect();
+      yield* fresh.type(repository.name);
+      assert(!fresh.texts().some((text) => text.startsWith(repository.name)));
+      yield* fresh.describeRepositories;
+      assert(fresh.texts().some((text) => text.startsWith(repository.name)));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
