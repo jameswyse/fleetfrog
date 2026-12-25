@@ -69,7 +69,7 @@ function confirmation({ method, settings, tailscaleLogin }: typeof Props.Type, p
       title: "Turn on Tailscale sign-in?",
       label: pending ? "Turning on…" : "Turn on",
       body:
-        "Anyone on your tailnet can then sign in, and becomes a FleetFrog user the first time." +
+        "Anyone on your tailnet can then sign in. New people become FleetFrog users the first time." +
         (tailscaleLogin === null
           ? ""
           : ` The Tailscale login ${tailscaleLogin} will be linked to your FleetFrog account, so check that it's yours.`),

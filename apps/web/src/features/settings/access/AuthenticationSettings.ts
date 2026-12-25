@@ -213,7 +213,7 @@ export const AuthenticationSettings = Html.component({
               SettingsRow(h, {
                 title: "Gravatar",
                 description:
-                  "For people without a picture. Browsers send Gravatar a hash of their email address.",
+                  "For people without a picture. Each viewer's browser sends Gravatar a hash of that person's email address.",
                 htmlFor: "gravatar",
                 control: Switch(h, {
                   id: "gravatar",

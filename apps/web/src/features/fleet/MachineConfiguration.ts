@@ -129,11 +129,13 @@ export const MachineConfiguration = Html.component({
         children: [
           SettingsRow(h, {
             title: "Display name",
+            description: `Leave blank to use ${computerName}.`,
             htmlFor: nameId,
             control: h.input
               .ref(input)
               .attrs({
                 id: nameId,
+                "aria-describedby": nameId + "-description",
                 placeholder: computerName,
                 autocomplete: "off",
               })

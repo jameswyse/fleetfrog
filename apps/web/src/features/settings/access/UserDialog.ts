@@ -235,7 +235,7 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
           h.p
             .class("font-medium")
             .children(
-              "This signs them out and permanently deletes their projects and imported history.",
+              "This signs them out and permanently deletes their projects, Library items and imported history from the hub.",
             ),
           h.p(
             "Machines that collect sessions for them stay in Fleet, but stop collecting until you remove them and pair them again.",
@@ -262,9 +262,7 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
     return [
       h.p
         .class("text-sm")
-        .children(
-          "This signs them out everywhere. Share the new password with them, and they can change it from their profile.",
-        ),
+        .children("This signs them out everywhere. Share the new password with them."),
       secret("New password", minimum),
     ];
   }

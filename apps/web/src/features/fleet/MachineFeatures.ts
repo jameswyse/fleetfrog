@@ -49,7 +49,7 @@ export const MachineFeatures = Html.component({
         SettingsRow(h, {
           title: featureLabels.repositories,
           description:
-            "Turning this off hides them and what they have in Trash. Nothing is deleted.",
+            "Turning this off hides them, and their deleted branches and stashes in Trash. Nothing is deleted.",
           htmlFor: repositoriesId,
           control: FeatureSwitch(h, {
             key: "repositories",

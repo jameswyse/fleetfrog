@@ -283,7 +283,7 @@ export const BucketForm = Html.component({
                     min: String(backupsKept.fewest),
                     max: String(backupsKept.most),
                   }),
-                  hint: "Each new backup deletes the oldest ones above this number.",
+                  hint: "Each new backup deletes this hub's oldest ones above this number.",
                 }),
               ),
             ],

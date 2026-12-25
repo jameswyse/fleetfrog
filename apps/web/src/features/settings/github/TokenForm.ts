@@ -26,7 +26,10 @@ export const { Connect: ConnectGithub, Form: TokenForm } = connectionForm({
   label: "Token",
   placeholder: "github_pat_…",
   invalid: "Enter a fine-grained token. It starts with github_pat_.",
-  risk: "Everyone who can see a repository in FleetFrog will see its open pull requests, even if they can't open it on GitHub.",
+  risk: ({ account }) =>
+    account === null
+      ? "Everyone who can see a repository in FleetFrog will see its open pull requests, even if they can't open it on GitHub."
+      : null,
   explain: ({ account }) =>
     account === null
       ? [

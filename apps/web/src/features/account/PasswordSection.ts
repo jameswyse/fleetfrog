@@ -163,6 +163,7 @@ export const PasswordSection = Html.component({
                 ),
               ),
               h.div.class("flex flex-wrap items-center justify-between gap-3").children(
+                h.p.class("text-sm text-ink-muted").children("This signs you out everywhere else."),
                 h.p
                   .attrs({ role: "status", id: "password-result" })
                   .class("text-sm empty:hidden")
@@ -172,10 +173,6 @@ export const PasswordSection = Html.component({
                         .class(model.invalid === null ? "text-clean" : "text-danger")
                         .children(model.result),
                   ),
-                model.result === "" &&
-                  h.p
-                    .class("text-sm text-ink-muted")
-                    .children("This signs you out everywhere else."),
                 Button(h, {
                   tone: "primary",
                   type: "submit",

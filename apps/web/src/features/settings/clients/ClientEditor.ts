@@ -323,7 +323,9 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
             ? sessionChoice(h, model)
             : h.p
                 .class("text-ink-muted")
-                .children("It can’t read sessions. You can allow that once the token exists."),
+                .children(
+                  "It can’t read sessions. To allow that, edit it after you create the token.",
+                ),
         ),
       saveButtons(h, model, client ? "Save access" : "Create token", "primary"),
     );

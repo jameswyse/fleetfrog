@@ -25,7 +25,7 @@ export function connectionForm({
   placeholder,
   invalid,
   explain,
-  risk,
+  risk = () => null,
   create,
   connect,
 }: {
@@ -35,7 +35,7 @@ export function connectionForm({
   readonly placeholder: string;
   readonly invalid: string;
   readonly explain: (props: typeof Props.Type) => ReadonlyArray<string>;
-  readonly risk?: string;
+  readonly risk?: (props: typeof Props.Type) => string | null;
   readonly create: (account: string | null) => { readonly text: string; readonly href: string };
   readonly connect: (
     client: DashboardClient,
@@ -113,6 +113,7 @@ export function connectionForm({
       view: (h, { refused, state, saves }) => {
         const { connected, account } = h.props;
         const { text, href } = create(account);
+        const warning = risk(h.props);
         const saving = state._tag === "Saving";
 
         return h.form
@@ -123,7 +124,7 @@ export function connectionForm({
             h.div
               .class("space-y-2 text-sm text-ink-muted")
               .children(explain(h.props).map((paragraph) => h.p(paragraph))),
-            risk !== undefined && account === null && caution(h, risk),
+            warning !== null && caution(h, warning),
             externalLink(h, text, href),
             h.div.key(String(saves)).children(
               TextField(h, {

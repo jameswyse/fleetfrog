@@ -307,7 +307,7 @@ export const ProviderForm = Html.component({
                     ...field("adminGroup"),
                     label: "Admin group (optional)",
                     element: input,
-                    hint: "Only members are admins, checked at each sign-in. Leave blank to set roles under Users.",
+                    hint: "Signing in through the provider makes members admins and everyone else users. Leave blank to set roles under Users.",
                   }),
                   TextField(h, {
                     ...field("requiredGroup"),
