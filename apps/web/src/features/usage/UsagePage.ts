@@ -87,14 +87,18 @@ const pageClass = `${clearsAppHeader} w-full space-y-4 px-4 py-5 text-sm sm:px-8
 
 const nothingFiltered = {
   project: undefined,
+  repository: undefined,
   machine: undefined,
   model: undefined,
   agent: undefined,
 };
 
-function filtersOf({ search: { project, machine, model, agent } }: UsageRoute): UsageFilters {
+function filtersOf({
+  search: { project, repository, machine, model, agent },
+}: UsageRoute): UsageFilters {
   return {
     ...(project !== undefined && { project }),
+    ...(repository !== undefined && { repository }),
     ...(machine !== undefined && { machine }),
     ...(model !== undefined && { model }),
     ...(agent !== undefined && { agent }),
@@ -139,6 +143,18 @@ function filterPatch(name: typeof FilterName.Type, id: string | null | undefined
   return { [name]: decoded._tag === "Some" ? decoded.value[name] : undefined };
 }
 
+function usedIds(
+  usage: AsyncResult.AsyncResult<UsagePeriod, unknown>,
+  chosen: string | null | undefined,
+) {
+  return [
+    ...new Set([
+      ...(AsyncResult.isSuccess(usage) ? usage.value.groups.map(({ id }) => id) : []),
+      ...(chosen === undefined ? [] : [chosen]),
+    ]),
+  ];
+}
+
 export const UsageView = Html.component({
   name: "UsagePage",
   props: Schema.Struct({ route: UsageRoute, owner: Schema.String }),
@@ -166,6 +182,11 @@ export const UsageView = Html.component({
         AsyncResult.isSuccess(result) && !result.waiting
           ? Message.Received({ period: result.value })
           : undefined,
+    },
+    repositories: {
+      query: ReadUsage,
+      args: ({ props: { owner, route }, model: { menu } }) =>
+        menu === "filter" ? { owner, ...periodOf(route), by: "repository" as const } : undefined,
     },
     models: {
       query: ReadUsage,
@@ -271,7 +292,7 @@ export const UsageView = Html.component({
   view: (h, { menu, colored, colors: held, refined }) => {
     const { route } = h.props;
     const { by = defaultGrouping, range = defaultRange } = route.search;
-    const { projects, models, machines, preferences } = h.queries;
+    const { projects, repositories, models, machines, preferences } = h.queries;
     const usage = keepLoaded(h.queries.usage);
     const filters = filtersOf(route);
     const filtering = Object.keys(filters).length > 0;
@@ -308,6 +329,7 @@ export const UsageView = Html.component({
           filters,
           choices: {
             project: [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null],
+            repository: usedIds(repositories, filters.repository),
             machine: [
               ...new Set([
                 ...machinesWith(snapshot?.machines ?? [], "sessions").map(
@@ -319,12 +341,7 @@ export const UsageView = Html.component({
                 ...(filters.machine === undefined ? [] : [filters.machine]),
               ]),
             ],
-            model: [
-              ...new Set([
-                ...(AsyncResult.isSuccess(models) ? models.value.groups.map(({ id }) => id) : []),
-                ...(filters.model === undefined ? [] : [filters.model]),
-              ]),
-            ],
+            model: usedIds(models, filters.model),
             agent: HistoryTool.literals,
           },
           names,
