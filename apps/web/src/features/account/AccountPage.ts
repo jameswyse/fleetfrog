@@ -41,7 +41,7 @@ export const AccountPage = Html.component({
               .class(
                 "rounded-xl border border-danger/30 bg-danger-soft px-5 py-4 max-xs:px-3 text-sm text-danger",
               )
-              .children("Not linked. ", failure),
+              .children("Linking didn't work. ", failure),
           signedIn && ProfileSection(h, { key: signedIn.user.id, props: { user: signedIn.user } }),
           signedIn &&
             signedIn.methods.passwords &&
@@ -57,6 +57,7 @@ export const AccountPage = Html.component({
                 provider: signedIn.methods.provider?.name ?? null,
                 tailscale: signedIn.methods.tailscale && {
                   login: signedIn.tailscaleLogin ?? null,
+                  isOwn: signedIn.ownsTailscaleLogin ?? false,
                 },
               },
             }),

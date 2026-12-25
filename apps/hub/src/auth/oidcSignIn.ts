@@ -275,7 +275,7 @@ export class OidcSignIn extends Context.Service<
             ) {
               return yield* failure(
                 "ReusedProviderSignIn",
-                "The provider reused an earlier sign-in instead of asking again.",
+                `The provider reused an earlier sign-in, from ${Math.round((started.startedAt - fromToken.auth_time * 1000) / 1000)} seconds before this one started by the hub's clock.`,
               );
             }
 

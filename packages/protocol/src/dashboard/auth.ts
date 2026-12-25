@@ -26,6 +26,7 @@ export const Session = Schema.TaggedUnion({
   SignedIn: {
     methods: SignInMethods,
     tailscaleLogin: Schema.optionalKey(Schema.String),
+    ownsTailscaleLogin: Schema.optionalKey(Schema.Boolean),
     user: User,
     preferences: Preferences,
     repositoryLayout: SavedRepositoryLayout,

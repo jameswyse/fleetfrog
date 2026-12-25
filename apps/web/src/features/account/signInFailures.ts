@@ -31,7 +31,7 @@ const copy = {
   ReusedProviderSignIn:
     "Your provider didn't ask you to sign in again. Sign out there, then try again.",
   UndatedProviderSignIn:
-    "Your provider can't confirm that you just signed in. Ask an admin to set you a password, then link Tailscale with that.",
+    "Your provider can't confirm that you just signed in. Ask an admin to turn on password sign-in and set you a password, then link Tailscale with that.",
   WrongPassword: "That isn't your FleetFrog password. Try again.",
   TooManyAttempts: "Too many wrong passwords. Wait a few minutes, then try again.",
   OwnerUnconfirmed:

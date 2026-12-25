@@ -16,7 +16,9 @@ const Props = Schema.Struct({
   user: User,
   passwords: Schema.Boolean,
   provider: Schema.NullOr(Schema.String),
-  tailscale: Schema.NullOr(Schema.Struct({ login: Schema.NullOr(Schema.String) })),
+  tailscale: Schema.NullOr(
+    Schema.Struct({ login: Schema.NullOr(Schema.String), isOwn: Schema.Boolean }),
+  ),
 });
 
 function linkButton<M>(
@@ -36,8 +38,7 @@ function providerRow(h: Html.H<typeof Message.Type>, props: typeof Props.Type) {
   }
 
   const linked = user.linkedToProvider;
-  const onTailscale = tailscale !== null && tailscale.login !== null;
-  const canConfirm = asksPassword(props) || (onTailscale && user.linkedToTailscale);
+  const canConfirm = asksPassword(props) || tailscale?.isOwn === true;
 
   return SettingsRow(h, {
     title: name,
@@ -80,14 +81,16 @@ function tailscaleRow(h: Html.H<typeof Message.Type>, { user, tailscale }: typeo
 }
 
 function describeLink(account: typeof Account.Type, props: typeof Props.Type) {
-  const { provider, tailscale } = props;
+  const { user, provider, tailscale } = props;
   const providerName = provider ?? "your provider";
 
   if (account === "Provider") {
     return {
       title: `Link ${providerName}`,
       action: "/auth/oidc/link",
-      explanation: `Next, sign in to ${providerName}. Your name, email address and picture will then come from there, and it may set your role.`,
+      explanation: user.linkedToProvider
+        ? `Next, sign in to ${providerName}. The account you use there replaces the one you're linked to now, including your name, email address and picture, and it may set your role.`
+        : `Next, sign in to ${providerName}. Your name, email address and picture will then come from there, and it may set your role.`,
       submit: `Continue to ${providerName}`,
     };
   }

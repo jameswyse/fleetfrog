@@ -138,12 +138,15 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
       : Session.cases.NotSetUp.make({});
   }
 
-  const user = yield* users.find(userId).pipe(Effect.flatMap(users.describe));
+  const account = yield* users.find(userId);
 
   return Session.cases.SignedIn.make({
     methods,
-    ...(identity !== null && { tailscaleLogin: identity.login }),
-    user,
+    ...(identity !== null && {
+      tailscaleLogin: identity.login,
+      ownsTailscaleLogin: identity.login === account.tailscaleLogin,
+    }),
+    user: yield* users.describe(account),
     preferences: yield* preferences.get(userId),
     repositoryLayout: yield* repositoryLayouts.get(userId),
   });

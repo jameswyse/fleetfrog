@@ -256,6 +256,7 @@ const serveTailnet = Effect.gen(function* () {
         userId: session._tag === "SignedIn" ? session.user.id : null,
         startedSession: response.headers["set-cookie"] !== undefined,
         tailscaleLogin: session._tag === "SignedIn" ? session.tailscaleLogin : undefined,
+        ownsTailscaleLogin: session._tag === "SignedIn" && session.ownsTailscaleLogin,
       };
     });
 });
@@ -868,6 +869,7 @@ test(
         userId: admin.id,
         startedSession: false,
         tailscaleLogin: "ada@example.com",
+        ownsTailscaleLogin: true,
       });
       assert.match(yield* users.find(providerAccount), { role: "user", tailscaleLogin: null });
       assert.match(yield* asTailnet("ada@example.com"), { status: 200, userId: admin.id });
@@ -909,7 +911,12 @@ test(
 
       assert.match(
         yield* asTailnet("ada@example.com", { change: { _tag: "DisableTailscale" }, cookie }),
-        { status: 200, userId: admin.id, tailscaleLogin: "ada@example.com" },
+        {
+          status: 200,
+          userId: admin.id,
+          tailscaleLogin: "ada@example.com",
+          ownsTailscaleLogin: false,
+        },
       );
       assert.deepEqual(
         yield* asTailnet("ada@example.com", { change: { _tag: "EnableTailscale" }, cookie }),
