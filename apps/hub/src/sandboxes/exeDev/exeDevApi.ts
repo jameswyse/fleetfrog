@@ -1,8 +1,7 @@
 import { Effect, Schema } from "effect";
-import { HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpClientRequest } from "effect/http";
 
-import { callService } from "../../connections/callService.ts";
-import { rateLimitedBy, tokenRejected, unavailable } from "../../connections/connectionFailure.ts";
+import { askProvider } from "../askProvider.ts";
 
 const commands = "https://exe.dev/exec";
 
@@ -28,48 +27,22 @@ const Sample = Schema.Struct({
 
 const Samples = Schema.Struct({ points: Schema.NullOr(Schema.Array(Sample)) });
 
-const refuse = Effect.fnUntraced(function* ({
-  status,
-  headers,
-}: HttpClientResponse.HttpClientResponse) {
-  if (status === 401) {
-    return yield* tokenRejected(
-      "exe.dev doesn't accept this token. It may be incomplete, expired or revoked, so create a new one.",
-    );
-  }
-
-  if (status === 403) {
-    return yield* tokenRejected(
-      "exe.dev refused this token. Check that it can run ls, and that it can be used from the hub's address.",
-    );
-  }
-
-  if (status === 429) {
-    return yield* rateLimitedBy("exe.dev", headers);
-  }
-
-  return yield* unavailable(`exe.dev couldn't answer (status ${status}).`);
-});
-
-const run = Effect.fn("ExeDevApi.run")(function* <Answer extends Schema.Constraint>(
-  token: string,
-  command: string,
-  answer: Answer,
-) {
-  const response = yield* callService(
-    "exe.dev",
-    token,
-    HttpClientRequest.post(commands).pipe(HttpClientRequest.bodyText(command)),
-  );
-
-  if (response.status !== 200) {
-    return yield* refuse(response);
-  }
-
-  return yield* HttpClientResponse.schemaBodyJson(answer)(response).pipe(
-    Effect.mapError(() => unavailable("exe.dev's answer wasn't one the hub understands.")),
-  );
-});
+const run = Effect.fn("ExeDevApi.run")(
+  <Answer extends Schema.Constraint>(token: string, command: string, answer: Answer) =>
+    askProvider({
+      provider: "exeDev",
+      key: token,
+      request: HttpClientRequest.post(commands).pipe(HttpClientRequest.bodyText(command)),
+      answer,
+      refusals: {
+        401: "exe.dev doesn't accept this token. It may be incomplete, expired or revoked, so create a new one.",
+        403: () =>
+          Effect.succeed(
+            "exe.dev refused this token. Check that it can run ls, and that it can be used from the hub's address.",
+          ),
+      },
+    }),
+);
 
 export const listVms = (token: string) => Effect.map(run(token, "ls", Vms), ({ vms }) => vms);
 

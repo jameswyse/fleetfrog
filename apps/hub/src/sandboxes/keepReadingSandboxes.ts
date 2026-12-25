@@ -9,6 +9,7 @@ import {
 import { followConnection } from "../connections/followConnection.ts";
 import { readBoat } from "./boat/readBoat.ts";
 import { exeDevReader } from "./exeDev/readExeDev.ts";
+import { readFly } from "./fly/readFly.ts";
 import { nothingRead, SandboxConnections, type SandboxReadings } from "./sandboxConnections.ts";
 
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
@@ -19,6 +20,8 @@ type Read = (
   key: string,
   earlier: SandboxReading | null,
 ) => Effect.Effect<SandboxReadings, ConnectionFailure>;
+
+const answered = (reading: SandboxReading): SandboxReadings => ({ reading, failure: null });
 
 const keepReading = Effect.fnUntraced(function* (provider: SandboxProvider, read: Read) {
   const { store, readings } = (yield* SandboxConnections)[provider];
@@ -44,9 +47,9 @@ const keepReading = Effect.fnUntraced(function* (provider: SandboxProvider, read
 
 export const keepReadingSandboxes = Effect.gen(function* () {
   const readers: Record<SandboxProvider, Read> = {
-    boat: (key, earlier) =>
-      Effect.map(readBoat(key, earlier), (reading) => ({ reading, failure: null })),
+    boat: (key, earlier) => Effect.map(readBoat(key, earlier), answered),
     exeDev: yield* exeDevReader,
+    fly: (token) => Effect.map(readFly(token), answered),
   };
 
   return yield* Effect.forEach(
