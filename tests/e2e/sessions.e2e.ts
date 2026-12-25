@@ -45,9 +45,11 @@ function recordCodexSession(directory: string, session: Partial<typeof recorded>
 }
 
 async function waitUntilCollected(browser: Browser, session: Locator) {
+  const timeouts = [2_000, 4_000];
+
   await expect(async () => {
     await browser.reload();
-    await expect(session).toBeVisible({ timeout: 10_000 });
+    await expect(session).toBeVisible({ timeout: timeouts.shift() ?? 10_000 });
   }).toPass({ timeout: 60_000 });
 }
 

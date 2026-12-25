@@ -4,7 +4,7 @@
 
 ## Set up
 
-Complete the [development prerequisites](README.md#set-up). The full suite requires Linux and OpenSSL. From the repository root, install Chromium:
+Complete the [development prerequisites](README.md#set-up). Run the full suite on Linux or macOS with OpenSSL installed. From the repository root, install Chromium:
 
 ```sh
 pnpm install
@@ -37,6 +37,13 @@ Open the printed URL, enter the code, and complete sign-in. Credentials are stor
 
 Each command builds the dashboard, hub and agent, starts an isolated fleet, and waits for repository discovery. No separately running app is needed. For `pnpm test:e2e:serve`, open the printed dashboard URL and press Ctrl+C to stop.
 
+To run all three desktop shards in parallel, build once first so they can reuse the same output. Each shard starts its own fleet and PostgreSQL container.
+
+```sh
+pnpm build --filter=@fleetfrog/web --filter=@fleetfrog/hub --filter=@fleetfrog/agent &&
+  printf '%s\n' 1/3 2/3 3/3 | xargs -P 3 -n 1 pnpm test:e2e:deterministic --shard
+```
+
 Tests run with one worker per job. Most share a sandbox with `FLEETFROG_AUTH_MODE=none`, so they don't sign in. Each test that needs an account starts its own fleet and sets up an owner in the browser with a code from `fleetfrog-hub set-up-code` before pairing the agents. Keep retries disabled. Use the wrapper commands above to start each run with fresh fixtures.
 
 Recorded agent actions can replay without model calls. Use `--no-cache` for fresh model decisions or `--strict-cache` to reject cache misses. Stale recordings can fall back to the model and consume subscription usage.
@@ -47,11 +54,11 @@ If a CI job fails, download `deterministic-e2e-<width>-<shard>-<attempt>` from t
 
 Reports and failure traces are in `.e2e/runs/<sandbox-name>/`. Agent recordings are in `.e2e/cache/`. Both are ignored by Git.
 
-Inspect the repositories and agent data in the printed `/tmp/fleetfrog-e2e-*` directory while the fleet runs. Use `pnpm test:e2e:serve` to keep it running until you press Ctrl+C. When the run ends, the runner removes the sandbox and Docker discards the private PostgreSQL 18 database.
+While the fleet runs, inspect the repositories and agent data in the directory printed after `Temporary E2E sandbox`. Use `pnpm test:e2e:serve` to keep it running until you press Ctrl+C. When the run ends, the runner removes the sandbox and Docker discards the private PostgreSQL 18 database.
 
 If the fleet fails to start or a test fails, check the terminal output and `.e2e/last-failure.log`. It collects the available hub and agent logs in separate sections. Each fleet with an account has its own `owner-*` prefix. The next failure in this worktree replaces the file. Passing and interrupted runs leave it alone.
 
-Agents use sandbox configuration, discovery roots, session folders, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. The test hub only fetches URLs on `127.0.0.1`, and the agents use an empty GitHub CLI configuration. The agents deny self-updates. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
+Each agent has its own home directory, configuration, discovery roots, session folders, archives and trash inside the sandbox. Cleanup tests permanently delete only sandbox files. Git remotes and the OIDC provider run locally. The test hub only fetches URLs on `127.0.0.1`, and the agents use an empty GitHub CLI configuration. The agents deny self-updates.
 
 ## Coverage and new tests
 

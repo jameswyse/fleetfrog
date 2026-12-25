@@ -318,6 +318,9 @@ export async function startEnvironment(
       return stdout.split("\n", 1).join("");
     };
 
+    const secondHome = path.join(directory, "second-home");
+    mkdirSync(secondHome);
+
     const dashboard = { directory, url, createSetUpCode };
     const connection = { signal, cookie: signIn ? await signIn(dashboard) : "" };
 
@@ -329,18 +332,21 @@ export async function startEnvironment(
             {
               name: "E2E machine",
               prefix: "agent",
+              home: directory,
               roots: fixtures.projects,
               archive: fixtures.archive,
             },
             {
               name: "E2E clone machine",
               prefix: "second-agent",
+              home: secondHome,
               roots: fixtures.secondProjects,
               archive: path.join(directory, "second-archive"),
             },
           ]) {
             const targetEnvironment = {
               ...environment,
+              HOME: target.home,
               FLEETFROG_CONFIG_DIR: path.join(directory, `${target.prefix}-config`),
               XDG_DATA_HOME: path.join(directory, `${target.prefix}-data`),
               XDG_STATE_HOME: path.join(directory, `${target.prefix}-state`),

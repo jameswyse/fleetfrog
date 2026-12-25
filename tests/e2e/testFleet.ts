@@ -92,12 +92,6 @@ export async function machineSettings(app: App, screen: Screen) {
   await expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue("E2E machine");
 }
 
-export function requireIsolatedTrash() {
-  if (process.platform !== "linux") {
-    throw new Error("Trash tests require Linux: XDG_DATA_HOME isolates the native agent's trash.");
-  }
-}
-
 export function cleanupEntry(screen: Screen, name: string) {
   return screen.getByRole("listitem").filter({ has: screen.getByText(name, { exact: true }) });
 }
