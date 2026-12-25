@@ -166,13 +166,13 @@ FleetFrog keeps prompts, replies, tool calls and results, and compaction summari
 
 ### Matching calls with results
 
-A result doesn't name its call. Results have the step numbers that follow the reply that made the calls, and calls that run together can finish in another order. So the agent matches a result by the kind of tool first, and then by its number. A result can reach the log before its reply. The agent holds it until the reply arrives. If a result's number is past its reply's calls, the agent waits for the next prompt or reply before it matches it.
+A result doesn't name its call. Results have the step numbers that follow the reply that made the calls, and calls that run together can finish in another order. So the agent matches a result by the kind of tool first, and then by its number. A `GENERIC` result belongs to a tool that has no kind of its own. A result can reach the log before its reply. The agent holds it until the reply arrives. If a result's number is past its reply's calls, the agent waits for the next prompt or reply before it matches it.
 
 A command that runs in the background has only its first output. FleetFrog doesn't read the rest, which Antigravity writes to a file of its own.
 
 ### Antigravity's tokens and models
 
-Each row of `gen_metadata` is one response, with the steps it produced. Input, cache reads and cache writes are separate, and reasoning is part of output. Some tokens are only in the metadata of the reply's row in `steps`. A retry has its own usage, marked as `background`, unless the response's usage is already the sum of its retries. The database can be saved after the log, so the agent reads a session once more after both files have been quiet for 10 minutes, to put late tokens in their place.
+Each row of `gen_metadata` is one response, with the steps it produced. Input, cache reads and cache writes are separate, and reasoning is part of output. Some tokens are only in the metadata of the reply's row in `steps`. When both have them, the agent keeps the larger counts. A retry has its own usage, marked as `background`, but the response's own usage can be the sum of its retries. The agent then sends the retries and leaves the sum out, so each prompt keeps the price for its own size. The database can be saved after the log, so the agent reads a session once more after both files have been quiet for 10 minutes, to put late tokens in their place.
 
 A response without an ID gets a key from its reply's time, step and output, which are the same in a fork, so the hub counts it once.
 

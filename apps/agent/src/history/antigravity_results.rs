@@ -39,19 +39,33 @@ impl<T> Default for Results<T> {
     }
 }
 
+const TOOLS_WITH_THEIR_OWN_KIND: [(&str, &str); 15] = [
+    ("ask_question", "ASK_QUESTION"),
+    ("edit_file", "CODE_ACTION"),
+    ("generate_image", "GENERATE_IMAGE"),
+    ("grep_search", "GREP_SEARCH"),
+    ("invoke_subagent", "INVOKE_SUBAGENT"),
+    ("list_dir", "LIST_DIRECTORY"),
+    ("multi_replace_file_content", "CODE_ACTION"),
+    ("read_file", "VIEW_FILE"),
+    ("read_url_content", "READ_URL_CONTENT"),
+    ("replace_file_content", "CODE_ACTION"),
+    ("run_command", "RUN_COMMAND"),
+    ("search_web", "SEARCH_WEB"),
+    ("view_file", "VIEW_FILE"),
+    ("write_file", "CODE_ACTION"),
+    ("write_to_file", "CODE_ACTION"),
+];
+
 fn is_result_of(kind: &str, name: &str) -> bool {
-    match kind {
-        "LIST_DIRECTORY" => name == "list_dir",
-        "CODE_ACTION" => [
-            "write_to_file",
-            "replace_file_content",
-            "multi_replace_file_content",
-            "write_file",
-            "edit_file",
-        ]
-        .contains(&name),
-        _ => kind.eq_ignore_ascii_case(name),
-    }
+    let own = TOOLS_WITH_THEIR_OWN_KIND
+        .iter()
+        .find_map(|(tool, own)| (*tool == name).then_some(*own));
+
+    own.map_or_else(
+        || kind == "GENERIC" || kind.eq_ignore_ascii_case(name),
+        |own| kind == own,
+    )
 }
 
 impl<T> Results<T> {

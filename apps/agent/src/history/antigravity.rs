@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -241,6 +241,14 @@ impl Usage {
         })
     }
 
+    fn is_same_reply(&self, other: &Self) -> bool {
+        let ids = self.id.as_ref().zip(other.id.as_ref());
+        let models = self.model.zip(other.model);
+
+        ids.is_none_or(|(id, other)| id == other)
+            && models.is_none_or(|(model, other)| model == other)
+    }
+
     fn repeats(&self, other: &Self) -> bool {
         match (&self.id, &other.id) {
             (Some(id), Some(other)) => id == other,
@@ -258,7 +266,7 @@ impl Usage {
 
 #[derive(Debug, Default)]
 struct Response {
-    next_generation: i64,
+    generation: Option<i64>,
     model: Option<String>,
     primary: Option<Usage>,
     retries: Vec<Usage>,
@@ -267,7 +275,7 @@ struct Response {
 impl Response {
     fn read(model: Option<String>, usage: Option<Message>, retries: &[Message]) -> Self {
         Self {
-            next_generation: 0,
+            generation: None,
             model,
             primary: usage.as_ref().and_then(Usage::read),
             retries: retries
@@ -277,14 +285,13 @@ impl Response {
         }
     }
 
-    fn merge(&mut self, other: Self) {
+    fn merge_step(&mut self, other: Self) {
         let mut unmatched: Vec<usize> = (0..self.retries.len()).collect();
         let mut retries = other.retries;
 
-        self.next_generation = self.next_generation.max(other.next_generation);
         self.model = self.model.take().or(other.model);
         match (&mut self.primary, other.primary) {
-            (Some(primary), Some(usage)) if usage.repeats(primary) => primary.merge(usage),
+            (Some(primary), Some(usage)) if usage.is_same_reply(primary) => primary.merge(usage),
             (Some(_), Some(usage)) => retries.push(usage),
             (primary, usage) => *primary = primary.take().or(usage),
         }
@@ -300,6 +307,12 @@ impl Response {
         }
     }
 
+    fn has_id_of(&self, other: &Self) -> bool {
+        let id = |response: &Self| response.primary.as_ref()?.id.clone();
+
+        id(other).is_some_and(|other| id(self) == Some(other))
+    }
+
     fn attempts(&self) -> Vec<&Usage> {
         let Some(primary) = &self.primary else {
             return self.retries.iter().collect();
@@ -309,7 +322,10 @@ impl Response {
         });
 
         if self.retries.len() > 1 && sum == primary.counts {
-            return vec![primary];
+            let is_answer = |retry: &&Usage| retry.id.is_some() && retry.id == primary.id;
+            let (answer, failed): (Vec<_>, Vec<_>) = self.retries.iter().partition(is_answer);
+
+            return answer.into_iter().chain(failed).collect();
         }
 
         let mut has_primary = false;
@@ -337,7 +353,9 @@ impl Response {
 #[derive(Debug, Default)]
 pub(super) struct Conversation {
     folder: Option<String>,
-    responses: BTreeMap<u64, Response>,
+    responses: BTreeMap<u64, Vec<Response>>,
+    open_generations: BTreeSet<i64>,
+    generations_end: i64,
 }
 
 impl Conversation {
@@ -354,7 +372,12 @@ impl Conversation {
                 "select idx,metadata from steps where idx>=?1 and metadata is not null",
                 transcript.first_open_step().try_into().unwrap_or(i64::MAX),
             )?;
-            let mut responses: BTreeMap<u64, Response> = BTreeMap::new();
+            let mut responses: BTreeMap<u64, Vec<Response>> = BTreeMap::new();
+            let generations_end = generations
+                .last()
+                .map_or(transcript.next_generation, |(index, _)| index + 1);
+
+            let open_generations = generations.iter().map(|(index, _)| *index).collect();
 
             for (index, stored) in generations {
                 let generation = Message::parse(&stored).unwrap_or_default();
@@ -363,8 +386,8 @@ impl Conversation {
                 let response =
                     Response::read(generation_model(&chat), chat.message(4), &chat.messages(17));
 
-                responses.entry(step).or_default().merge(Response {
-                    next_generation: index + 1,
+                responses.entry(step).or_default().push(Response {
+                    generation: Some(index),
                     ..response
                 });
             }
@@ -378,22 +401,49 @@ impl Conversation {
                     &metadata.messages(28),
                 );
 
-                if !response.attempts().is_empty() {
-                    responses.entry(step).or_default().merge(response);
+                if response.model.is_none() && response.attempts().is_empty() {
+                    continue;
+                }
+
+                let answers = responses.entry(step).or_default();
+                let same = answers
+                    .iter()
+                    .position(|answer| answer.has_id_of(&response))
+                    .or(answers.len().checked_sub(1));
+
+                match same {
+                    Some(same) => answers[same].merge_step(response),
+                    None => answers.push(response),
                 }
             }
 
             Ok(Self {
                 folder: Message::parse(&metadata).as_ref().and_then(metadata_folder),
                 responses,
+                open_generations,
+                generations_end,
             })
         })
     }
 
-    fn take_until(&mut self, step: u64) -> BTreeMap<u64, Response> {
+    fn next_generation(&self) -> i64 {
+        self.open_generations
+            .first()
+            .copied()
+            .unwrap_or(self.generations_end)
+    }
+
+    fn take_until(&mut self, step: u64) -> BTreeMap<u64, Vec<Response>> {
         let later = self.responses.split_off(&(step + 1));
 
-        std::mem::replace(&mut self.responses, later)
+        let taken = std::mem::replace(&mut self.responses, later);
+
+        for response in taken.values().flatten() {
+            if let Some(generation) = response.generation {
+                self.open_generations.remove(&generation);
+            }
+        }
+        taken
     }
 }
 
@@ -514,8 +564,15 @@ impl Transcript {
         if is_reply {
             self.uncounted.insert(step, self.at);
         }
-        for (answered, response) in conversation.take_until(step) {
-            let attempts = response.attempts();
+        for (answered, responses) in conversation.take_until(step) {
+            let attempts: Vec<_> = responses
+                .iter()
+                .flat_map(|response| {
+                    let attempts = response.attempts().into_iter();
+
+                    attempts.map(|usage| (response.model_of(usage), usage))
+                })
+                .collect();
             let is_new = answered >= self.next_step;
             let waited = if attempts.is_empty() {
                 None
@@ -523,9 +580,8 @@ impl Transcript {
                 self.uncounted.remove(&answered)
             };
 
-            self.next_generation = self.next_generation.max(response.next_generation);
             if is_reply && answered == step {
-                self.model.clone_from(&response.model);
+                self.model = responses.iter().find_map(|response| response.model.clone());
             }
             if waited.is_none() && !is_new {
                 continue;
@@ -533,7 +589,7 @@ impl Transcript {
 
             let at = waited.unwrap_or(self.at);
 
-            for (place, usage) in attempts.into_iter().enumerate() {
+            for (place, (model, usage)) in attempts.into_iter().enumerate() {
                 let [uncached, cached, write, output] = usage.counts;
                 let key = usage.id.clone().unwrap_or_else(|| {
                     let at = at.map(Utc::millis).unwrap_or_default();
@@ -541,7 +597,7 @@ impl Transcript {
                     format!("{at}:{answered}:{place}:{output}")
                 });
                 let mut event = json!({
-                    "kind":"usage","at":at,"model":response.model_of(usage),"turn":null,
+                    "kind":"usage","at":at,"model":model,"turn":null,
                     "request":null,"last":null,"total":null,
                     "response":{
                         "message":format!("antigravity:{key}"),
@@ -562,6 +618,7 @@ impl Transcript {
             self.uncounted.pop_first();
         }
         self.next_step = self.next_step.max(step + 1);
+        self.next_generation = self.next_generation.max(conversation.next_generation());
         Ok(reply_usage)
     }
 

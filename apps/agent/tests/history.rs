@@ -1,6 +1,7 @@
 mod support;
 
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -2508,24 +2509,30 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
     };
     let unnamed = |output: u8| vec![2 << 3, 5, 3 << 3, output];
     let too_many = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01];
-    let sum = retried(
-        &antigravity_usage("sum", &[30]),
-        &[
-            &antigravity_usage("sum", &[10]),
-            &antigravity_usage("part", &[20]),
-        ],
+    let attempt = |model: u8, response: &str, output: u8| {
+        [vec![1 << 3, model], antigravity_usage(response, &[output])].concat()
+    };
+    let shown = |name: &str, chat: Vec<u8>| [protobuf_text(21, name.as_bytes()), chat].concat();
+    let sum = shown(
+        "Gemini 3.1 Pro (High)",
+        retried(
+            &attempt(1, "sum", 30),
+            &[&attempt(1, "sum", 10), &attempt(2, "part", 20)],
+        ),
     );
     let counted_in_sum = protobuf_text(28, &antigravity_retry(&antigravity_usage("part", &[20])));
     let fuller = protobuf_text(9, &antigravity_usage("last", &[8]));
-    let other_model = |model: u8, response: &str| {
-        [vec![1 << 3, model], antigravity_usage(response, &[3])].concat()
-    };
-    let switched = retried(&other_model(1, "answer"), &[&other_model(2, "earlier")]);
-    let named = [protobuf_text(21, b"Gemini 3.8 Flash (High)"), switched].concat();
+    let switched = shown(
+        "Gemini 3.8 Flash (High)",
+        retried(&attempt(1, "answer", 3), &[&attempt(2, "earlier", 3)]),
+    );
+    let without_a_step =
+        |model: &str| protobuf_text(1, &shown(model, protobuf_text(4, &unnamed(2))));
     let step_model = protobuf_text(24, &protobuf_text(12, b"gemini-3.1-pro-low"));
     let mirrored = retried(&unnamed(7), &[&unnamed(7), &unnamed(7)]);
+    let fuller_unnamed = [step_model.clone(), protobuf_text(9, &unnamed(8))].concat();
     let step = [
-        step_model,
+        step_model.clone(),
         protobuf_text(9, &antigravity_usage("step", &[9])),
         protobuf_text(28, &antigravity_retry(&antigravity_usage("retry", &[4]))),
     ]
@@ -2545,7 +2552,13 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
         [folder],
     )
     .unwrap();
-    for (index, metadata) in [(1, counted_in_sum), (5, step), (9, fuller)] {
+    for (index, metadata) in [
+        (1, counted_in_sum),
+        (5, step),
+        (9, fuller),
+        (13, fuller_unnamed),
+        (15, step_model),
+    ] {
         db.execute(
             "insert into steps values(?1,?2)",
             rusqlite::params![index, metadata],
@@ -2564,7 +2577,15 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
             ),
         ),
         (6, antigravity_generation(9, "last", 6)),
-        (7, antigravity_generation_of(11, &named)),
+        (7, antigravity_generation_of(11, &switched)),
+        (
+            8,
+            antigravity_generation_of(13, &protobuf_text(4, &unnamed(6))),
+        ),
+        (9, antigravity_generation(15, "counts only", 5)),
+        (10, without_a_step("Claude Opus 4.6")),
+        (11, without_a_step("Gemini 3.1 Pro")),
+        (12, without_a_step("Gemini 3.1 Pro")),
     ] {
         db.execute(
             "insert into gen_metadata values(?1,?2,0)",
@@ -2572,37 +2593,66 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
         )
         .unwrap();
     }
-    let log: String = (0..6)
+    let path = antigravity_log(FIXTURE_ID);
+    let rest: String = (0..8)
         .flat_map(|turn| {
             [
                 antigravity_prompt(turn * 2, "Count."),
                 antigravity_reply(turn * 2 + 1, "Counted."),
             ]
         })
+        .skip(1)
         .collect();
 
-    world.write(&antigravity_log(FIXTURE_ID), log, 30);
+    world.write(&path, antigravity_prompt(0, "Count."), 0);
     world.start();
 
     let id = key("antigravity", FIXTURE_ID, None);
 
     world.until_collected(std::slice::from_ref(&id)).await;
 
-    let session = world.stored(&id);
-    let usage = usage_counted(&session);
-    let counted: Vec<_> = usage.iter().map(|(_, output)| *output).collect();
+    append(&world, &path, &rest);
+    world.check_again();
+    world
+        .until("every reply is stored", |state| {
+            let stored = &state.stored[&id];
 
-    let models: Vec<_> = session
+            stored.is_complete() && bodies(&stored.events()).len() == 17
+        })
+        .await;
+
+    let session = world.stored(&id);
+    let counted: Vec<_> = session
         .events()
         .iter()
         .filter(|event| event["kind"] == "usage")
-        .map(|event| event["model"].clone())
+        .map(|event| json!([event["response"]["output"], event["model"]]))
+        .collect();
+    let keys: HashSet<_> = usage_counted(&session)
+        .into_iter()
+        .map(|(key, _)| key)
         .collect();
 
-    assert_eq!(counted, [30, 7, 7, 4, 9, 8, 3, 3]);
-    assert_eq!(models[4], "gemini-3.1-pro");
-    assert_eq!(models[6..], [Value::Null, json!("gemini-3.8-flash")]);
-    assert_ne!(usage[1].0, usage[2].0);
+    assert_eq!(
+        json!(counted),
+        json!([
+            [2, "claude-opus-4-6"],
+            [2, "gemini-3.1-pro"],
+            [2, "gemini-3.1-pro"],
+            [20, null],
+            [10, "gemini-3.1-pro"],
+            [7, null],
+            [7, null],
+            [4, "gemini-3.1-pro"],
+            [9, "gemini-3.1-pro"],
+            [8, null],
+            [3, null],
+            [3, "gemini-3.8-flash"],
+            [8, "gemini-3.1-pro"],
+            [5, "gemini-3.1-pro"]
+        ])
+    );
+    assert_eq!(keys.len(), counted.len());
     assert_eq!(session.origin["folder"], "/orchard");
 }
 
@@ -2647,6 +2697,17 @@ async fn antigravity_matches_results_that_arrive_early_out_of_order_or_after_a_d
         antigravity_step(10, "MODEL", "SEARCH_WEB", "Lemons"),
         antigravity_step(11, "MODEL", "VIEW_FILE", "1: 7 lemons"),
         antigravity_reply(12, "There are none."),
+        reply(
+            13,
+            json!([
+                {"name":"run_command","args":{"CommandLine":"weigh limes"}},
+                {"name":"list_permissions","args":{}},
+                {"name":"read_file","args":{"AbsolutePath":"/orchard/scales.txt"}}
+            ]),
+        ),
+        antigravity_step(14, "MODEL", "GENERIC", "Weighing is allowed"),
+        antigravity_step(15, "MODEL", "VIEW_FILE", "1: broken"),
+        antigravity_step(16, "MODEL", "RUN_COMMAND", "No scales").replace("DONE", "ERROR"),
     ]
     .concat();
 
@@ -2702,6 +2763,9 @@ async fn antigravity_matches_results_that_arrive_early_out_of_order_or_after_a_d
             (lemons.clone(), "7 lemons"),
             (call_named("search_web"), "Lemons"),
             (viewed.clone(), "1: 7 lemons"),
+            (call_named("list_permissions"), "Weighing is allowed"),
+            (call_named("read_file"), "1: broken"),
+            (call_named("run_command"), "No scales"),
         ]
     );
     assert_eq!(
@@ -2710,6 +2774,7 @@ async fn antigravity_matches_results_that_arrive_early_out_of_order_or_after_a_d
     );
     assert_eq!(last(&searched)["outcome"], "failed");
     assert_eq!(last(&lemons)["outcome"], "failed");
+    assert_eq!(last(&call_named("run_command"))["outcome"], "failed");
     assert!(session.activity.rows.iter().all(|row| row["key"] != viewed));
 }
 
