@@ -31,7 +31,7 @@ function entry(
     explanation,
     about,
     step: {
-      command: `fleetfrog-cli record --project-id ${projectId} --kind ${kind} --title "${title}"${explanation ? ` --explanation "${explanation}"` : ""}${about ? ` --library '${JSON.stringify(about)}'` : ""}`,
+      command: `fleetfrog-cli record --project ${projectId} --kind ${kind} --title "${title}"${explanation ? ` --explanation "${explanation}"` : ""}${about ? ` --library '${JSON.stringify(about)}'` : ""}`,
       output: [
         JSON.stringify({ projectId, commandId }),
         JSON.stringify({ projectId, commandId, recordId, status: "Recorded" }, null, 2),
@@ -117,7 +117,7 @@ const staleSeedReport = {
 
 export const seedProblem = {
   step: {
-    command: `fleetfrog-cli report-problem --project-id ${projectId} --problem ${staleSeedId}`,
+    command: `fleetfrog-cli report-problem --project ${projectId} --problem ${staleSeedId}`,
     output: [
       JSON.stringify(staleSeedReport),
       JSON.stringify(

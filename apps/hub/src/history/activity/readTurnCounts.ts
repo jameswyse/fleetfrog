@@ -15,7 +15,7 @@ import {
   periodOf,
   placeInTime,
   rankedGroups,
-  sessionGroupings,
+  periodGroupings,
 } from "./activityGroups.ts";
 
 import type { Statement } from "effect/sql";
@@ -56,7 +56,12 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
   const conversation = sql`coalesce(${latestCopy(sql, reader, "s")},s.session)`;
 
   const placed = (localTime: Statement.Fragment) => {
-    const groupings = sessionGroupings(sql, localTime);
+    const groupings = {
+      ...periodGroupings(sql, localTime),
+      agent: sql`s.tool`,
+      project: sql`s.project`,
+      machine: sql`s.machine`,
+    };
 
     return sql`${groupings[by]} as first,${split ? groupings[split] : sql`null`} as second`;
   };

@@ -28,7 +28,8 @@ const longestSilence = Duration.seconds(15);
 const longestGap = Duration.seconds(10);
 const lingerTime = Duration.seconds(10);
 
-const threeFigures = (amount: number) => Number(amount.toPrecision(3));
+const threeFigures = (amount: number) =>
+  Number(Math.min(amount, Number.MAX_SAFE_INTEGER).toPrecision(3));
 
 const megabyte = 1024 ** 2;
 const wholeMegabytes = (bytes: number) => Math.round(bytes / megabyte) * megabyte;

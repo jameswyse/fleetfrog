@@ -4,6 +4,7 @@ import { assert, describe, test } from "ubqtest";
 import {
   checkCloneDestination,
   checkFolderPath,
+  cloneSource,
   isWithin,
   suggestCloneDestination,
 } from "./cloneDestination.ts";
@@ -90,6 +91,32 @@ function repositoryAt(...checkouts: ReadonlyArray<Checkout>) {
     checkouts: checkouts.map((entry) => ({ machineId: studio.id, checkout: entry })),
   } satisfies Repository;
 }
+
+describe("cloneSource", () => {
+  const reportedFrom = (...urls: ReadonlyArray<string | null>) =>
+    repositoryAt(
+      ...urls.map((originUrl, index) => ({
+        ...checkout(`/home/james/Code/shop-${index}`),
+        originUrl,
+      })),
+    );
+
+  test("takes the address most copies use, over HTTPS or SSH", () => {
+    const https = "https://github.com/acme/shop.git";
+    const ssh = "git@github.com:acme/shop.git";
+
+    assert.equal(cloneSource(reportedFrom(https, ssh, null, ssh)), ssh);
+    assert.equal(cloneSource(reportedFrom(null)), undefined);
+  });
+
+  test("leaves out an address that leads to another repository", () => {
+    const elsewhere = "https://github.com.example.test/acme/shop.git";
+    const real = "git@github.com:Acme/shop.git";
+
+    assert.equal(cloneSource(reportedFrom(elsewhere, elsewhere, real)), real);
+    assert.equal(cloneSource(reportedFrom(elsewhere)), undefined);
+  });
+});
 
 describe("suggestCloneDestination", () => {
   test("mirrors another machine's path relative to home when a discovery folder holds it", () => {

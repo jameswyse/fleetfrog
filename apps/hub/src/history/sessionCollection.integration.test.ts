@@ -1021,3 +1021,68 @@ test(
     }),
   ),
 );
+
+test(
+  "a machine's session takes its project from its own machine's subagents, never another's",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, claude, position, machineId, machines, project, sql } = hub;
+      const [first] = yield* machines.all;
+      assert(first);
+      const other = MachineId.make(randomUUID());
+
+      yield* machines.create({
+        id: other,
+        tokenHash: "other",
+        info: first.info,
+        discoveryRoots: [],
+        pairedAt: hub.now,
+        owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
+      });
+
+      const record = Effect.fnUntraced(function* (
+        machine: MachineId,
+        links: { readonly parent?: string; readonly forkedFrom?: string } = {},
+        session: string = randomUUID(),
+      ) {
+        yield* history.append(machine, {
+          ...claude,
+          session,
+          position,
+          target: 2,
+          origin: { folder: null, repository: null, parent: null, forkedFrom: null, ...links },
+          pieces: [line({ ...common, kind: "session", body: "/pond" }), prompt("Dredge it")],
+        });
+
+        return session;
+      });
+
+      const assignedTo = (session: string) =>
+        sql`select assigned_project from history_sessions where source_session=${session}`;
+
+      const placed = yield* record(machineId);
+      yield* sql`update history_sessions set assigned_project=${project} where source_session=${placed}`;
+
+      for (const [machine, expected] of [
+        [machineId, project],
+        [other, null],
+      ] as const) {
+        const main = yield* record(machine);
+        const between = randomUUID();
+        yield* record(machineId, { parent: between, forkedFrom: placed });
+        yield* record(machineId, { parent: main }, between);
+
+        assert.deepEqual(yield* assignedTo(main), [{ assigned_project: expected }]);
+
+        const late = randomUUID();
+        yield* record(machineId, { parent: late, forkedFrom: placed });
+        yield* record(machine, {}, late);
+
+        assert.deepEqual(yield* assignedTo(late), [{ assigned_project: expected }]);
+      }
+    }),
+  ),
+);

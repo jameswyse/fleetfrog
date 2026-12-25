@@ -363,7 +363,10 @@ export const ActivityRpcs = RpcGroup.make(
       Forbidden,
     ]),
   }).annotate(Access, "user"),
-  Rpc.make("Cancel", { payload: { target: CancelTarget } }).annotate(Access, "user"),
+  Rpc.make("Cancel", { payload: { target: CancelTarget }, error: Forbidden }).annotate(
+    Access,
+    "user",
+  ),
   Rpc.make("WatchRuns", { success: RunsSnapshot, stream: true }).annotate(Access, "user"),
   Rpc.make("WatchActivity", {
     payload: {

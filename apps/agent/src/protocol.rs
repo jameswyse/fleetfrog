@@ -629,6 +629,7 @@ pub struct TrashedCheckout {
     pub last_commit: Option<Commit>,
     pub trashed_at: Utc,
     pub size_bytes: Count,
+    #[serde(default)]
     pub worktrees: Vec<TrashedWorktree>,
 }
 

@@ -44,6 +44,7 @@ import {
   sandboxGroup,
   sandboxColumns,
   sandboxesIndex,
+  describeFailures,
 } from "./sandboxGroup.ts";
 
 import type { View } from "effect/ui";
@@ -196,15 +197,6 @@ export const FleetOverview = Html.component({
         clearsAppHeader,
       );
 
-      if (snapshot === null || readingSandboxes) {
-        return page.children(
-          h.div.class("flex justify-end").children(addMachineLink(h)),
-          waitingForHub(h, h.queries.fleet, "page"),
-        );
-      }
-
-      const { fleet } = snapshot;
-
       const status =
         AsyncResult.isSuccess(sandboxes) &&
         sandboxes.value._tag === "Ready" &&
@@ -212,12 +204,29 @@ export const FleetOverview = Html.component({
           ? sandboxes.value.value
           : null;
 
+      const announcement = h.p
+        .key("sandbox-failures")
+        .attr("role", "status")
+        .class("sr-only")
+        .children(describeFailures(status));
+
+      if (snapshot === null || readingSandboxes) {
+        return page.children(
+          announcement,
+          h.div.class("flex justify-end").children(addMachineLink(h)),
+          waitingForHub(h, h.queries.fleet, "page"),
+        );
+      }
+
+      const { fleet } = snapshot;
+
       const active = status !== null && isActive(status) ? status : null;
       const view = savedView(h.queries.preferences);
       const awake = status === null ? 0 : listSandboxes(status).awake.length;
 
       if (fleet.machines.length === 0) {
         return page.children(
+          announcement,
           h.div
             .class("mx-auto flex max-w-md flex-col items-center gap-4 py-24 text-center text-sm")
             .children(
@@ -317,6 +326,7 @@ export const FleetOverview = Html.component({
         Message.ToggledMenu({ menu: name, open });
 
       return page.children(
+        announcement,
         OverviewToolbar(h, {
           groups: {
             choices,
