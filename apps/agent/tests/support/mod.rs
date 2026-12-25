@@ -446,6 +446,13 @@ impl World {
         self.agent = Some(command.spawn().unwrap());
     }
 
+    pub async fn with_a_dashboard_open() -> Self {
+        let world = World::new().await;
+
+        world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
+        world
+    }
+
     pub async fn stop(&mut self) {
         let mut agent = self.agent.take().unwrap();
         agent.kill().await.unwrap();
