@@ -1,6 +1,6 @@
 import { Html } from "effect/ui/html";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, type SessionOrigin } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatShortDuration } from "#/ui/formatDuration.ts";
@@ -14,10 +14,10 @@ import { clockTicks } from "./axisTicks.ts";
 import { BriefCost } from "./BriefCost.ts";
 import { lengthOf } from "./sessionGroups.ts";
 import { columns, lane, timeAxis } from "./timelineLanes.ts";
+import { evenScale } from "./timeScale.ts";
 
 import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 
-import type { OpenedFrom } from "../../projects/openedFrom.ts";
 import type { SessionPlaces } from "../sessionsView.ts";
 import type { DatedGroup, GroupedSession, Period, SessionGroup } from "./sessionGroups.ts";
 
@@ -85,7 +85,7 @@ function groupHeading<M>(h: Html.H<M>, group: SessionGroup) {
             length !== null &&
             h.div
               .class("text-xs @max-timeline:hidden")
-              .children(timeAxis(h, clockTicks(group.start, length), length)),
+              .children(timeAxis(h, clockTicks(group.start, length), evenScale(length))),
         ),
     );
 }
@@ -111,7 +111,7 @@ function laneCell<M>(
       lane(
         h,
         periods.map(({ start, end }) => ({ start: start - origin, end: end - origin })),
-        { length, color },
+        { scale: length === null ? null : evenScale(length), color },
       ),
     );
 }
@@ -121,7 +121,7 @@ const unknown = <M>(h: Html.H<M>) => h.span.class("text-ink-muted").children("Un
 interface Shown {
   readonly places: SessionPlaces;
   readonly icons: ReadonlyArray<PicturedMachine>;
-  readonly within: OpenedFrom;
+  readonly within: SessionOrigin;
 }
 
 function pictured<M>(h: Html.H<M>, { places, icons }: Shown, key: string, machine: string) {

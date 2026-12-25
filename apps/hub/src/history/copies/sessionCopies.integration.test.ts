@@ -374,6 +374,17 @@ test(
       assert.match((yield* client("Sessions", { ...search, projects: [otherProject] })).sessions, [
         { session: latest.id },
       ]);
+
+      const starter = yield* hub.record([start, prompt("Fetch the ladder")]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set started_by=${starter.id} where session=${newer.id}`,
+      ).pipe(Effect.provide(database));
+
+      assert.match((yield* client("Sessions", { ...search, startedBy: starter.id })).sessions, [
+        { session: newer.id, match: { ordinal: 9 } },
+      ]);
     }),
   ),
 );

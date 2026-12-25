@@ -306,6 +306,11 @@ testOwner(
     await expect(usage).toContainText("120");
     await usage.getByRole("button", { name: "Show only Orchard" }).click();
     await expect(screen.getByRole("row", { name: /example/ })).toContainText("120");
+    const filteredUsage = await browser.url();
+    await session.click();
+    await link(screen, "Back to Usage").click();
+    await expect.poll(() => browser.url()).toBe(filteredUsage);
+    await expect(screen.getByRole("row", { name: /example/ })).toContainText("120");
 
     await browser.goto(`${fleet.url}/sessions`);
     await session.click();
@@ -434,7 +439,7 @@ testLongReply(
     await expect(rule).toBeInViewport();
 
     await link(screen, "All sessions").click();
-    await screen.getByRole("searchbox", { name: "Search messages and tools" }).fill("caution");
+    await screen.getByRole("searchbox", { name: "Search sessions" }).fill("caution");
     await expect(session).toContainText(/caution/i);
     await session.click();
     await expect
