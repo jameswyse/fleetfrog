@@ -30,6 +30,7 @@ use crate::protocol::{
 };
 use crate::scanner::Scanner;
 use crate::store::default_trash_directory;
+use crate::t3_code;
 use crate::update;
 
 /// Sent every `heartbeatSeconds`. The hub ends a connection that goes quiet.
@@ -143,6 +144,9 @@ struct Session {
     limit_tools: watch::Sender<Vec<HistoryTool>>,
     limits_refresh: Arc<Notify>,
     live_usage_seconds: watch::Sender<Option<u64>>,
+    reads_t3_threads: watch::Sender<bool>,
+    t3_code: Mutex<Option<JoinHandle<()>>>,
+    t3_code_stop: crate::process::Cancel,
     /// Where an update the hub asked for was installed, once it has been. The session then ends.
     installed: watch::Sender<Option<PathBuf>>,
 }
@@ -288,6 +292,7 @@ impl Session {
         match command {
             HubCommand::Configure(next) => {
                 self.client.compress_up_to(next.decompressed_message_limit);
+                self.reads_t3_threads.send_replace(next.reads_t3_threads);
                 self.live_usage_seconds.send_if_modified(|seconds| {
                     std::mem::replace(seconds, next.schedule.live_usage_seconds)
                         != next.schedule.live_usage_seconds
@@ -440,6 +445,14 @@ impl Session {
             task.abort();
         }
 
+        self.t3_code_stop.cancel();
+
+        let t3_code = self.t3_code.lock().unwrap().take();
+
+        if let Some(reading) = t3_code {
+            let _ = reading.await;
+        }
+
         // Stopping the runner stops the actions that can stop, and any fetch an inspection is
         // running, then waits for the rest.
         self.runner.shut_down().await;
@@ -537,6 +550,9 @@ async fn run_session(
         limit_tools: watch::channel(Vec::new()).0,
         limits_refresh: Arc::default(),
         live_usage_seconds: watch::channel(None).0,
+        reads_t3_threads: watch::channel(false).0,
+        t3_code: Mutex::new(None),
+        t3_code_stop: crate::process::Cancel::new(),
         installed: watch::channel(None).0,
     });
     let mut installed = session.installed.subscribe();
@@ -559,6 +575,14 @@ async fn run_session(
     session.track(tokio::spawn(live_usage::report(
         client.clone(),
         session.live_usage_seconds.subscribe(),
+    )));
+
+    *session.t3_code.lock().unwrap() = Some(tokio::spawn(t3_code::report(
+        client.clone(),
+        session.home.clone().into(),
+        session.reads_t3_threads.subscribe(),
+        session.collected_tools.subscribe(),
+        session.t3_code_stop.clone(),
     )));
 
     let usage = {

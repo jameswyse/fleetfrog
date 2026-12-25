@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { ArrowLeft, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
+import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
@@ -150,6 +150,19 @@ const focusPrompt = HtmlCommand.focus(promptHeading, () => Component.noop);
 
 const pageTool =
   "grid size-9 shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised";
+
+const openInT3Code = <M>(h: Html.H<M>, link: string) =>
+  h.a
+    .key("t3-code")
+    .attrs({ href: link, target: "_blank", rel: "noopener noreferrer" })
+    .class(
+      "inline-flex min-h-9 items-center justify-center gap-1.5 justify-self-start rounded-md border border-line bg-surface ps-3 pe-2.5 text-sm font-medium whitespace-nowrap hover:bg-surface-raised max-sm:order-last max-sm:col-span-full max-sm:mt-1.5 sm:row-span-2",
+    )
+    .children(
+      "Open in T3 Code",
+      Icon(h, ArrowUpRight, "size-3.5"),
+      h.span.class("sr-only").children(" (opens in a new tab)"),
+    );
 
 function starterLine<M>(
   h: Html.H<M>,
@@ -899,7 +912,7 @@ export const SessionReader = Html.component({
             .children(
               h.div
                 .class(
-                  "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 max-xs:grid-cols-1",
+                  `grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 max-xs:grid-cols-1 ${session.threadLink === null ? "" : "sm:grid-cols-[minmax(0,1fr)_auto_auto]"}`,
                 )
                 .children(
                   h.div
@@ -913,6 +926,7 @@ export const SessionReader = Html.component({
                         .class("scroll-mt-32 text-lg leading-snug font-semibold")
                         .children(title),
                     ),
+                  session.threadLink !== null && openInT3Code(h, session.threadLink),
                   h.div.class("flex gap-1.5 sm:row-span-2").children(
                     neighbour(-1, "Previous session"),
                     neighbour(1, "Next session"),

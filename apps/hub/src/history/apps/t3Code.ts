@@ -31,7 +31,10 @@ const threadIn = new Map([
   ["t3_thread_list", currentThread],
   ["t3_thread_search", currentThread],
   ["t3_thread_update", /"threadId":\s*"([^"\\]{1,200})",\s*"action"/g],
+  ["t3_thread_configure", /"threadId":\s*"([^"\\]{1,200})",\s*"modelSelection"/g],
 ]);
+
+const takesThread = new Set(["t3_thread_update", "t3_thread_configure"]);
 
 const ownThreadArguments =
   /^\s*\{\s*(?:(["']?)(?!threadId\b)\w+\1\s*:\s*(?:"(?:[^"\\\n]|\\.)*"|'[^'\\\n]*'|`[^`\\$]*`|[\w.]+)\s*(?:,\s*|(?=\})))*\}\s*$/;
@@ -87,7 +90,7 @@ export const t3Code: SessionApp = {
     return typed === prompt ? null : { text: typed, sentBy: "person", thread: null };
   },
   readCall: ({ tool, input, result }) => {
-    if (tool !== "t3_thread_update") {
+    if (!takesThread.has(tool)) {
       return { thread: onlyThread(tool, result), title: null };
     }
 

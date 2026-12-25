@@ -7,6 +7,7 @@ import { toolFailure } from "../history/toolFailure.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { demoPastedSession } from "./demoPastedSession.ts";
 import { demoAgents, demoSessions } from "./demoSessionData.ts";
+import { demoSessionId, demoThreadId } from "./demoT3Code.ts";
 import { demoTranscript } from "./demoTranscript.ts";
 import { digest, uuidFrom } from "./demoWorld.ts";
 
@@ -166,7 +167,7 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
       return [];
     }
 
-    const id = uuidFrom("session", machine, demo.repository, String(hoursAgo));
+    const id = demoSessionId(demo);
     const { tool } = demoAgents[agent];
     const place = placeOf(world, demo);
     const hoursAway = turns.reduce((sum, turn) => sum + (turn.hoursAway ?? 0), 0);
@@ -176,7 +177,7 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
     });
 
     const recording = { machineId, tool, session: NativeSessionId.make(id) };
-    const thread = handovers.length === 0 ? null : uuidFrom("thread", id);
+    const thread = demo.thread === undefined ? null : demoThreadId(demo);
     const copied = NativeSessionId.make(uuidFrom("copy", id));
 
     const events = demoTranscript({
