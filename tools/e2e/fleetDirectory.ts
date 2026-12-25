@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -23,6 +24,7 @@ function pidNamespace() {
   }
 }
 
+const temporaryRoot = realpathSync("/tmp");
 const namespace = pidNamespace();
 const prefix = `fleetfrog-e2e-${namespace ?? "unknown"}-`;
 
@@ -44,14 +46,14 @@ function launcherPid(name: string) {
 }
 
 function removeEndedFleets() {
-  for (const name of readdirSync("/tmp")) {
+  for (const name of readdirSync(temporaryRoot)) {
     const owner = launcherPid(name);
 
     if (owner === undefined || isRunning(owner)) {
       continue;
     }
 
-    const directory = path.join("/tmp", name);
+    const directory = path.join(temporaryRoot, name);
 
     try {
       const stats = lstatSync(directory);
@@ -82,7 +84,7 @@ export function createFleetDirectory() {
     removeEndedFleets();
   }
 
-  const directory = mkdtempSync(path.join("/tmp", `${prefix}${process.pid}-`));
+  const directory = mkdtempSync(path.join(temporaryRoot, `${prefix}${process.pid}-`));
   writeFileSync(path.join(directory, ".fleetfrog-e2e"), marker);
 
   return directory;
@@ -95,7 +97,7 @@ function currentFleet() {
   if (
     !directory ||
     !owner ||
-    path.dirname(directory) !== "/tmp" ||
+    path.dirname(directory) !== temporaryRoot ||
     readFileSync(path.join(directory, ".fleetfrog-e2e"), "utf8") !== marker
   ) {
     throw new Error("Run the e2e suite through pnpm test:e2e to create an isolated environment.");
@@ -106,6 +108,10 @@ function currentFleet() {
 
 export function fleetDirectory() {
   return currentFleet().directory;
+}
+
+export function fleetReportDirectory(directory: string) {
+  return path.join(".e2e", "runs", path.basename(directory));
 }
 
 export function registerFleetRunner() {

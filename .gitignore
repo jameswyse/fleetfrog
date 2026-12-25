@@ -4,6 +4,7 @@
 !**/.env.example
 node_modules/
 .turbo/
+.ubq/
 .pnpm-store/
 .playwright-cli/
 .e2e/

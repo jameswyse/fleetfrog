@@ -23,7 +23,7 @@ import { type Client, makeClient } from "@fleetfrog/protocol/dashboard/clientApi
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { freePort } from "../../../../tools/e2e/environment.ts";
+import { freePort } from "../../../../tools/e2e/freePort.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 
 const connect = (url: string) =>

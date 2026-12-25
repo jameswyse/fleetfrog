@@ -32,6 +32,7 @@
     "test:e2e:agent": "pnpm test:e2e tests/e2e/agent.e2e.ts",
     "test:e2e:deterministic": "pnpm test:e2e --grep deterministic",
     "test:e2e:serve": "pnpm test:e2e --serve",
+    "test:invariants": "node scripts/turbo.mjs run test:invariants",
     "test:unit": "node scripts/turbo.mjs run test:unit",
     "typecheck": "node scripts/turbo.mjs run typecheck '//#typecheck:tooling'",
     "typecheck:tooling": "tsc --noEmit --project tsconfig.tooling.json",
