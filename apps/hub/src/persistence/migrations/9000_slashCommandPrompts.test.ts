@@ -1,23 +1,18 @@
 import { randomUUID } from "node:crypto";
 
-import { Array, DateTime, Effect, Layer, Schema } from "effect";
+import { Array, DateTime, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
-import { MachineId, MachineInfo } from "@fleetfrog/protocol/domain/machine";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { demoMachines } from "../../demo/demoFleetData.ts";
-import { machineInfo } from "../../demo/demoWorld.ts";
 import { readSessions } from "../../history/listSessions.ts";
 import { SessionDescriber } from "../../history/sessionDescriber.ts";
-import { JsonColumn } from "../database.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
-const machine = MachineId.make(randomUUID());
 const recorded = DateTime.makeUnsafe("2026-12-01T00:00:00.000Z");
 
 const stored: ReadonlyArray<{
@@ -30,6 +25,13 @@ const stored: ReadonlyArray<{
     prompts: 0,
     messages: [
       "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the import</command-args>",
+    ],
+  },
+  {
+    title: "Look hardest at the quotes",
+    prompts: 1,
+    messages: [
+      "<command-message>review</command-message>\n<command-name>/review</command-name>\nLook hardest at the quotes",
     ],
   },
   {
@@ -46,23 +48,9 @@ const upgrade = upgradedTestDatabase(
   "9000",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const [spec] = demoMachines;
-    assert(spec);
 
     yield* sql`insert into users(id,email,display_name,role,created_at)
       values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00.000Z')`;
-    yield* sql`insert into machines ${sql.insert({
-      id: machine,
-      owner,
-      token_hash: "fixture",
-      info_json: yield* Schema.encodeEffect(JsonColumn(MachineInfo))(
-        machineInfo(spec, recorded, "1.2.0"),
-      ),
-      discovery_roots_json: "[]",
-      paired_at: DateTime.formatIso(recorded),
-      has_repositories: true,
-      has_sessions: true,
-    })}`;
 
     for (const [index, { title, prompts, messages }] of stored.entries()) {
       const session = SessionId.make(randomUUID());
@@ -72,7 +60,7 @@ const upgrade = upgradedTestDatabase(
       yield* sql`insert into history_sessions ${sql.insert({
         owner,
         session,
-        machine,
+        machine: "shed",
         title,
         prompts,
         events,
@@ -87,7 +75,7 @@ const upgrade = upgradedTestDatabase(
           ordinal,
           kind: ordinal === 0 ? "session" : "user",
           body,
-          prompt: body === "Plan the orchard",
+          prompt: body.endsWith(title ?? "none"),
           details: JSON.stringify({ kind: ordinal === 0 ? "session" : "user" }),
         })),
       )}`;
@@ -109,6 +97,7 @@ test(
         sessions.map(({ title, prompts }) => [title, prompts]),
         [
           ["/review the import", 1],
+          ["/review Look hardest at the quotes", 1],
           ["Plan the orchard", 1],
         ],
       );

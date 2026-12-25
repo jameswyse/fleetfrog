@@ -62,8 +62,11 @@ const opening = (blocks: readonly string[]) =>
 
 const anyOf = (patterns: readonly string[]) => `(?:${patterns.join("|")})`;
 
-export const beforeOwnWords =
-  opening([...setupBlocks, ...wrapperOpenings, ...appNotes]) + `(?:${commandOpening})?`;
+const setupBeforeWords = opening([...setupBlocks, ...wrapperOpenings, ...appNotes]);
+
+export const beforeOwnWords = `${setupBeforeWords}(?:${commandOpening})?`;
+export const openingCommand = setupBeforeWords + commandOpening;
+export const tagsInCommand = ["</command-name>", "<command-args>", "</command-args>"];
 
 export const openingWrapper = opening(setupBlocks) + anyOf(wrapperOpenings);
 export const afterWrappedWords = `\\s*${anyOf(wrapperClosings)}`;

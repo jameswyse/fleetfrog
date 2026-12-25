@@ -1093,7 +1093,10 @@ test(
         { session: surveyed, offset: command.indexOf("culvert") },
       ]);
       assert.match(yield* hits("/survey", "person"), [{ session: surveyed }]);
-      assert.deepEqual(yield* hits("command-message", "person"), []);
+
+      for (const tag of ["command-message", "command-name", "command-args"]) {
+        assert.deepEqual(yield* hits(tag, "person"), []);
+      }
 
       for (const wrap of [wrappedForDeepSeek, wrappedForGrok]) {
         const typed = wrap("Mend the trellis");
