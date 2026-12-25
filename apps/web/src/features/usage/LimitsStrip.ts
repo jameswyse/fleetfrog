@@ -13,6 +13,7 @@ import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
 import { Now } from "#/ui/RelativeTime.ts";
+import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { AccountLimits, creditsAndResetsAt } from "@fleetfrog/protocol/domain/limits";
 
 import { Gauge } from "../fleet/Gauge.ts";
@@ -55,7 +56,7 @@ function FactHeading<M>(
   { problem = false }: { readonly problem?: boolean } = {},
 ) {
   return h.div
-    .class("flex items-baseline justify-between gap-x-2")
+    .class("flex flex-wrap items-baseline justify-between gap-x-2")
     .children(
       h.span.class("min-w-0 font-medium wrap-anywhere").children(label),
       value !== null &&
@@ -284,12 +285,12 @@ export const LimitsStrip = Html.component({
 
       return h.section
         .attr("aria-labelledby", "plan-limits")
-        .class("rounded-xl border border-line bg-surface px-4 sm:px-5")
+        .class("@container")
         .children(
-          h.div.class("flex items-center gap-2 border-b border-line py-1.5").children(
+          h.div.class(`${titleHeading} flex-wrap sm:px-5`).children(
             h.h2
               .attr("id", "plan-limits")
-              .class("me-auto shrink-0 font-semibold")
+              .class("me-auto shrink-0 text-base font-semibold")
               .children("Plan limits"),
             h.p
               .attr("role", "status")
@@ -316,7 +317,7 @@ export const LimitsStrip = Html.component({
               h.span.class("max-[24rem]:sr-only").children("Refresh"),
             ),
           ),
-          h.ul.class("divide-y divide-line").children(
+          h.ul.class(`${unclippedBody} divide-y divide-line px-4 sm:px-5`).children(
             limits.map((account) => {
               const { tool, plan, windows, readAt, homes, payAsYouGo } = account;
               const [{ machine, home }] = homes;
@@ -330,7 +331,7 @@ export const LimitsStrip = Html.component({
               return h.li
                 .key(JSON.stringify([tool, machine, home]))
                 .class(
-                  "grid grid-cols-[minmax(0,1fr)_8rem] gap-x-6 gap-y-2 py-2.5 lg:grid-cols-[12rem_minmax(0,1fr)_8rem]",
+                  "grid grid-cols-[minmax(0,1fr)_8rem] gap-x-6 gap-y-2 py-2.5 lg:grid-cols-[12rem_minmax(0,1fr)_8rem] @max-[16rem]:grid-cols-[minmax(0,1fr)]",
                 )
                 .children(
                   h.div
@@ -348,7 +349,7 @@ export const LimitsStrip = Html.component({
                     ),
                   h.p
                     .class(
-                      "min-h-15 text-end text-[0.8125rem] leading-5 text-ink-muted tabular-nums lg:col-start-3 lg:row-start-1",
+                      "min-h-15 text-end text-[0.8125rem] leading-5 text-ink-muted tabular-nums lg:col-start-3 lg:row-start-1 @max-[16rem]:min-h-0 @max-[16rem]:text-start",
                     )
                     .children(
                       h.span.class("block").children("Checked "),
@@ -361,7 +362,7 @@ export const LimitsStrip = Html.component({
                     ),
                   h.ul
                     .class(
-                      "col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 min-[24rem]:grid-cols-2 sm:gap-x-6 md:grid-cols-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 xl:grid-cols-4",
+                      "col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 min-[24rem]:grid-cols-2 sm:gap-x-6 md:grid-cols-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 xl:grid-cols-4 @max-[16rem]:col-span-1 @max-[16rem]:grid-cols-[minmax(0,1fr)]",
                     )
                     .children(
                       windows.map((window, index) =>

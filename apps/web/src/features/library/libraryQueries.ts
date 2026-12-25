@@ -3,6 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import {
   LibraryCounts,
@@ -18,6 +19,7 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { SearchText } from "../sessions/sessionQueries.ts";
+import { OpenPage } from "./preview/page/OpenPage.ts";
 import { ReadText } from "./preview/ReadText.ts";
 
 import type { RpcClientError } from "effect/rpc";
@@ -31,7 +33,7 @@ const listing = {
   sort: LibrarySort,
 };
 
-const options = { error: ClientError, staleTime: "30 seconds", idleTimeToLive: 0 } as const;
+const options = { error: ClientError, idleTimeToLive: 0 } as const;
 
 const read = <A>(
   owner: string,
@@ -46,20 +48,28 @@ const phrase = (text: typeof SearchText.Type) => {
   return typed === "" ? {} : { text: typed };
 };
 
-const untilSearched = (
-  result: AsyncResult.AsyncResult<unknown, unknown>,
-  { text }: { readonly text: typeof SearchText.Type },
-) => (typedText(text) !== "" && AsyncResult.isSuccess(result) ? undefined : "30 seconds");
+interface Searchable {
+  readonly text: typeof SearchText.Type;
+}
+
+const pushedUntilSearched = {
+  ...pushed,
+  refetchInterval: (result: AsyncResult.AsyncResult<unknown, unknown>, { text }: Searchable) =>
+    typedText(text) !== "" && AsyncResult.isSuccess(result)
+      ? undefined
+      : pushed.refetchInterval(result),
+  reactivityKeys: ({ text }: Searchable) => (typedText(text) === "" ? (["saves"] as const) : []),
+};
 
 export class ListItems extends Query.InfiniteService<ListItems>()("Library/list", {
   ...options,
+  ...pushedUntilSearched,
   args: listing,
   page: LibraryPage,
   items: (page) => page.items,
   key: ({ item }) => item,
   cursor: LibraryCursor,
   next: ({ next }) => Option.fromNullishOr(next),
-  refetchInterval: untilSearched,
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, text, filter, sort }, cursor) =>
@@ -77,6 +87,7 @@ export class ListItems extends Query.InfiniteService<ListItems>()("Library/list"
 
 export class CountItems extends Query.Service<CountItems>()("Library/counts", {
   ...options,
+  ...pushedUntilSearched,
   args: {
     owner: Schema.String,
     text: SearchText,
@@ -84,7 +95,6 @@ export class CountItems extends Query.Service<CountItems>()("Library/counts", {
     to: LibraryRead.Counts.fields.to,
   },
   success: LibraryCounts,
-  refetchInterval: untilSearched,
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, text, ...during }) =>
@@ -97,6 +107,7 @@ export class ReadStatus extends Query.Service<ReadStatus>()("Library/status", {
   ...options,
   args: { owner: Schema.String },
   success: LibraryStatus,
+  staleTime: "30 seconds",
   refetchInterval: "30 seconds",
 }) {
   static readonly layer = this.toLayer(
@@ -108,7 +119,9 @@ export class ReadItem extends Query.Service<ReadItem>()("Library/item", {
   ...options,
   args: { owner: Schema.String, ...LibraryRead.Item.fields },
   success: LibraryItem,
+  ...pushed,
   refetchInterval: "30 seconds",
+  reactivityKeys: () => ["saves"],
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, ...wanted }) => read(owner, (client) => client("LibraryItem", wanted))),
@@ -119,7 +132,7 @@ export class ReadNeighbours extends Query.Service<ReadNeighbours>()("Library/nei
   ...options,
   args: { ...listing, item: LibraryRead.Item.fields.item },
   success: LibraryNeighbours,
-  refetchInterval: "30 seconds",
+  ...pushedUntilSearched,
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, text, filter, sort, item }) =>
@@ -134,7 +147,8 @@ export class ReadTrash extends Query.Service<ReadTrash>()("Library/trash", {
   ...options,
   args: { owner: Schema.String },
   success: LibraryTrash,
-  refetchInterval: "30 seconds",
+  ...pushed,
+  reactivityKeys: () => ["saves"],
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner }) => read(owner, (client) => client("LibraryTrash", {}))),
@@ -153,6 +167,7 @@ export const refreshItem = Command.make("Library/refreshItem", {}, () =>
     ReadNeighbours.invalidate(),
     ReadStatus.invalidate(),
     ReadText.invalidate(),
+    OpenPage.invalidate(),
   ]).pipe(Effect.as(Component.noop)),
 );
 

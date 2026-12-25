@@ -88,7 +88,7 @@ const dashboard = Effect.fnUntraced(function* (
     }),
     Layer.mock(PreferencesService, {}),
     Layer.mock(RepositoryLayoutService, {}),
-    Layer.mock(Hub, hub),
+    Layer.mock(Hub, { ...hub, fleet: SubscriptionRef.changes(hubState) }),
     CurrentSession.toLayer(() => SubscriptionRef.changes(session)),
     CurrentPreferences.toLayer(() => Stream.make(defaultPreferences)),
     CurrentPolling.toLayer(() => Stream.never),

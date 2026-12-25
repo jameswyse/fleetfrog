@@ -70,7 +70,7 @@ for (const { reason, change, message, kept } of [
         const session = HtmlLocator.role("link", { name: /Which pump/u });
         assert(play.root.query(session));
         yield* hub[change];
-        yield* TestClock.adjust("2 minutes");
+        yield* TestClock.adjust("5 minutes");
         yield* TestHost.settle;
         assert(play.root.query(Locator.text(message)));
         assert.equal(play.root.query(session) !== undefined, kept);

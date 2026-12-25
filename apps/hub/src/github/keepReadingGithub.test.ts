@@ -1,6 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 
-import { Effect, Layer, Stream, SubscriptionRef } from "effect";
+import { Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
@@ -118,20 +118,23 @@ const setUp = Effect.fnUntraced(function* (
 });
 
 test(
-  "GitHub hears nothing until a dashboard opens, then once an interval",
+  "GitHub hears nothing until a dashboard opens, then every two minutes while it stays open",
   testEffect(() =>
     Effect.gen(function* () {
       const { open, requests, settled } = yield* setUp(["orchard/pump"]);
       yield* TestClock.adjust("1 day");
       assert.equal(requests.length, 0);
 
-      yield* open;
+      const dashboard = yield* open;
       yield* settled(1);
-      yield* TestClock.adjust("14 minutes");
+      yield* TestClock.adjust("119 seconds");
       assert.equal(requests.length, 1);
 
-      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust("1 second");
       yield* settled(2);
+
+      yield* Fiber.interrupt(dashboard);
+      yield* TestClock.adjust("1 day");
       assert.equal(requests.length, 2);
     }),
   ),
@@ -151,6 +154,63 @@ test(
 
       yield* TestClock.adjust("1 second");
       yield* settled(2);
+      assert.equal(requests.length, 2);
+    }),
+  ),
+);
+
+test(
+  "opening a dashboard reads GitHub again once the last reading is a minute old",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, requests, settled } = yield* setUp(["orchard/pump"]);
+      const first = yield* open;
+      yield* settled(1);
+      yield* Fiber.interrupt(first);
+
+      yield* TestClock.adjust("50 seconds");
+      const early = yield* open;
+      yield* TestClock.adjust("20 seconds");
+      assert.equal(requests.length, 1);
+
+      yield* Fiber.interrupt(early);
+      yield* TestClock.adjust("1 minute");
+      assert.equal(requests.length, 1);
+      yield* open;
+      yield* settled(2);
+
+      yield* TestClock.adjust("1 minute");
+      yield* open;
+      yield* settled(3);
+    }),
+  ),
+);
+
+test(
+  "opening a dashboard waits for the saved interval once a fifth of GitHub's limit is left",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { allowance, answerReadsWith, open, polling, requests, settled } = yield* setUp([
+        "orchard/pump",
+      ]);
+
+      yield* SubscriptionRef.set(polling, { ...defaultPollingSettings, githubSeconds: 600 });
+      allowance.remaining = 999;
+      yield* open;
+      yield* settled(1);
+
+      yield* TestClock.adjust("9 minutes");
+      yield* open;
+      yield* TestClock.adjust("59 seconds");
+      assert.equal(requests.length, 1);
+
+      answerReadsWith(() => new Response("Bad gateway", { status: 502 }));
+      yield* TestClock.adjust("1 second");
+      yield* settled(2);
+
+      yield* TestClock.adjust("9 minutes");
+      yield* open;
+      yield* TestClock.adjust("59 seconds");
       assert.equal(requests.length, 2);
     }),
   ),
@@ -191,7 +251,7 @@ test(
 
       repositories.delete("orchard/gate");
       repositories.set("orchard/pump", { open: [{ number: 3, branch: "seal" }] });
-      yield* TestClock.adjust("15 minutes");
+      yield* TestClock.adjust("2 minutes");
 
       yield* settled(2);
       assert.deepEqual((yield* owners)[0]?.unreadable, ["orchard/gate"]);
@@ -216,12 +276,12 @@ test(
       const read = yield* reading("orchard/pump");
 
       answerReadsWith(() => new Response("Bad gateway", { status: 502 }));
-      yield* TestClock.adjust("15 minutes");
+      yield* TestClock.adjust("2 minutes");
       const outage = yield* settled(2);
       assert.equal(outage.failure?.reason, "Unavailable");
 
       answerReadsWith(() => Response.json({ message: "Bad credentials" }, { status: 401 }));
-      yield* TestClock.adjust("15 minutes");
+      yield* TestClock.adjust("2 minutes");
       const expired = yield* settled(3);
       assert.equal((yield* owners)[0]?.token?.rejected, true);
       assert.deepEqual(yield* reading("orchard/pump"), read);
@@ -245,9 +305,31 @@ test(
       const { failure } = yield* settled(1);
       assert.equal(failure?.reason, "RateLimited");
 
-      yield* TestClock.adjust("59 minutes");
+      yield* TestClock.adjust("30 minutes");
+      yield* open;
+      yield* TestClock.adjust("29 minutes");
       assert.equal(requests.length, 1);
       yield* TestClock.adjust("1 minute");
+      yield* settled(2);
+    }),
+  ),
+);
+
+test(
+  "opening a dashboard waits for the interval while GitHub refuses requests",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { answerReadsWith, open, requests, settled } = yield* setUp(["orchard/pump"]);
+      answerReadsWith(() => Response.json({ errors: [{ message: "Secondary rate limit" }] }));
+      yield* open;
+      yield* settled(1);
+
+      yield* TestClock.adjust("14 minutes");
+      yield* open;
+      yield* TestClock.adjust("59 seconds");
+      assert.equal(requests.length, 1);
+
+      yield* TestClock.adjust("1 second");
       yield* settled(2);
     }),
   ),
@@ -530,7 +612,7 @@ test(
 
       repositories.delete("strangers/plough");
       const before = requests.length;
-      yield* TestClock.adjust("15 minutes");
+      yield* TestClock.adjust("2 minutes");
       yield* settled(before + 2);
       assert.deepEqual(yield* numbers("strangers/plough"), [9]);
     }),

@@ -7,11 +7,13 @@ import { LibraryBig, Plus, Trash2 } from "lucide";
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
+import { sectionBody } from "#/ui/sectionBand.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import {
@@ -215,6 +217,7 @@ export const LibraryOverview = Html.component({
         project === null
           ? "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8"
           : "space-y-4",
+        clearsAppHeader,
       );
 
       const failure = refused ? new Denied() : failureOf(items);
@@ -371,7 +374,7 @@ export const LibraryOverview = Html.component({
                   "aria-labelledby": "library-items",
                   "aria-busy": items.waiting ? "true" : undefined,
                 })
-                .class("@container space-y-1.5")
+                .class("@container")
                 .children(
                   libraryHeader(h, {
                     found: counted.found,
@@ -381,7 +384,7 @@ export const LibraryOverview = Html.component({
                     onSort: (sort) => changeView({ ...view, sort }),
                   }),
                   h.ul
-                    .class("overflow-hidden rounded-xl border border-line bg-surface")
+                    .class(sectionBody)
                     .children(
                       list.items.map((item) =>
                         libraryRow(h, item, { places, view: shownView, available, project }),

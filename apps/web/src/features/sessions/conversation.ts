@@ -1,25 +1,32 @@
 import { Html } from "effect/ui/html";
+import { ChevronRight } from "lucide";
 
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
+import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { CompactionMarker } from "./CompactionMarker.ts";
 import { CopyMessage } from "./CopyMessage.ts";
 import { EventText, type EventProps } from "./EventText.ts";
 import { FormattedReply } from "./FormattedReply.ts";
+import { startedLinks } from "./outline/startedLinks.ts";
 import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
-import { SessionSteps } from "./SessionSteps.ts";
+import { disclosureRow, SessionSteps } from "./SessionSteps.ts";
 import { instant } from "./sessionsView.ts";
 import { ordinalOf } from "./sessionTurns.ts";
 
 import type { View } from "effect/ui";
 
+import type { OpenedFrom } from "../projects/openedFrom.ts";
+import type { ListedPrompt } from "./outline/promptDays.ts";
 import type { Message, Turn } from "./sessionTurns.ts";
 
 export const conversationEvent = Html.ref("Session event", "div");
 export const conversationEvents = "section > [tabindex='-1']";
 
-const anchorClass = "scroll-mt-32 rounded-lg ";
+const anchorClass = "scroll-mt-32 rounded-xl ";
 
 export function timeOf<M>(h: Html.H<M>, at: string | null, format = timeOfDay) {
   const date = instant(at)?.epochMilliseconds;
@@ -67,7 +74,10 @@ function messageHeading<M>(
 
   return h.div
     .key("heading")
-    .class("mb-1 flex min-h-7 items-center gap-2 text-xs text-ink-muted")
+    .class(
+      "text-xs text-ink-muted " +
+        (kind === "user" ? titleHeading : "mb-1 flex min-h-7 items-center gap-2"),
+    )
     .children(
       name,
       h.span.class("tabular-nums").children(timeOf(h, at)),
@@ -101,8 +111,14 @@ export function conversationTurn<M>(
   h: Html.H<M>,
   { start, prompt, blocks }: Turn,
   event: EventProps,
-  agent: string,
+  options: {
+    readonly agent: string;
+    readonly sent: ListedPrompt | undefined;
+    readonly within: OpenedFrom;
+  },
 ) {
+  const { agent, sent, within } = options;
+  const started = sent?.started ?? [];
   const answer = blocks.at(-1);
 
   return h.section
@@ -110,18 +126,35 @@ export function conversationTurn<M>(
     .class("space-y-3")
     .children(
       prompt !== null &&
-        anchor(h, prompt.ordinal)
-          .class("border border-line bg-surface px-4 pt-2 pb-4")
+        anchor(h, prompt.ordinal).children(
+          messageHeading(h, {
+            message: prompt,
+            name: h.h2.class(speaker).children(sent?.fromAgent ? "From an agent" : "You"),
+            event,
+          }),
+          h.div
+            .key("text")
+            .class(unclippedBody + " px-4 py-3 text-[0.9375rem] leading-relaxed")
+            .children(messageText(h, prompt, event)),
+        ),
+      started.length > 0 &&
+        h.details
+          .key("started")
+          .class("group/list")
           .children(
-            messageHeading(h, {
-              message: prompt,
-              name: h.h2.class(speaker).children("You"),
-              event,
-            }),
-            h.div
-              .key("text")
-              .class("text-[0.9375rem] leading-relaxed")
-              .children(messageText(h, prompt, event)),
+            h.summary
+              .class("-ms-2 cursor-pointer list-none text-ink-muted " + disclosureRow)
+              .children(
+                Icon(
+                  h,
+                  ChevronRight,
+                  "size-4 shrink-0 group-open/list:rotate-90 rtl:group-[:not([open])]/list:-scale-x-100",
+                ),
+                `Started ${plural(started.length, "session")}`,
+              ),
+            h.ul
+              .class("mt-1 max-h-80 overflow-y-auto rounded-lg border border-line bg-surface p-1")
+              .children(startedLinks(h, started, { search: within })),
           ),
       blocks.map((item) => {
         const ordinal = ordinalOf(item);

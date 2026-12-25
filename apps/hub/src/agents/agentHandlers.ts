@@ -7,8 +7,10 @@ import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
 import { recordLimits } from "../limits/machineLimits.ts";
+import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { AgentSessions } from "./agentSessions.ts";
@@ -29,6 +31,8 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const folders = yield* FolderRequests;
     const inspections = yield* InspectionRequests;
     const updates = yield* AgentUpdates;
+    const notices = yield* ChangeNotices;
+    const liveUsage = yield* LiveUsage;
 
     return {
       Connect: ({ info, capabilities }) =>
@@ -47,38 +51,52 @@ export const AgentHandlers = AgentRpcs.toLayer(
         Effect.gen(function* () {
           const { id } = yield* CurrentMachine;
 
-          yield* ScanReport.match(report, {
+          const recorded = yield* ScanReport.match(report, {
             Discovery: Effect.fnUntraced(
               function* ({ checkouts: inventory, roots, completedAt }) {
                 const { discoveryRoots, archiveFolder } = yield* machines.find(id);
                 const hasFolders = discoveryRoots.length > 0 || archiveFolder !== null;
 
                 if (roots.length === 0 && hasFolders) {
-                  return;
+                  return true;
                 }
 
                 yield* checkouts.replace({ machineId: id, checkouts: inventory });
                 yield* machines.recordRootStatuses({ machineId: id, roots });
                 yield* machines.recordScan({ machineId: id, kind: "discovery", completedAt });
+
+                return true;
               },
-              Effect.catchTag("MachineNotFound", () => Effect.void),
+              Effect.catchTag("MachineNotFound", () => Effect.succeed(true)),
             ),
-            Trash: ({ items }) => machines.recordTrash({ machineId: id, items }),
+            Trash: ({ items }) =>
+              machines.recordTrash({ machineId: id, items }).pipe(Effect.as(true)),
             Status: ({ changed, removedPaths, completedAt }) =>
-              checkouts
-                .apply({ machineId: id, changed, removedPaths })
-                .pipe(
-                  Effect.andThen(
-                    machines.recordScan({ machineId: id, kind: "status", completedAt }),
-                  ),
-                ),
+              changed.length === 0 && removedPaths.length === 0
+                ? machines.recordQuietScan({ machineId: id, completedAt })
+                : checkouts
+                    .apply({ machineId: id, changed, removedPaths })
+                    .pipe(
+                      Effect.andThen(
+                        machines.recordScan({ machineId: id, kind: "status", completedAt }),
+                      ),
+                      Effect.as(true),
+                    ),
           });
 
-          return yield* feed.invalidate;
+          if (recorded) {
+            yield* feed.invalidate;
+          }
         }).pipe(rpcStorage),
       ReportSessions: ({ counts }) =>
         CurrentMachine.use(({ id }) =>
-          machines.recordCollectionCounts({ machineId: id, counts }),
+          machines
+            .recordCollectionCounts({ machineId: id, counts })
+            .pipe(
+              Effect.flatMap(({ changedFor }) =>
+                changedFor ? notices.publish(changedFor, ["sessions"]) : Effect.void,
+              ),
+            ),
         ).pipe(rpcStorage),
       ReportLimits: ({ homes }) =>
         Effect.gen(function* () {
@@ -86,6 +104,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
 
           return yield* recordLimits({ machine: id, homes, online: yield* sessions.online });
         }).pipe(
+          Effect.provideService(ChangeNotices, notices),
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(AuthSettingsStore, auth),
           rpcStorage,
@@ -101,6 +120,8 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) =>
           machines.recordUsage({ machineId: id, usage }).pipe(Effect.andThen(feed.invalidate)),
         ).pipe(rpcStorage),
+      ReportLiveUsage: ({ usage }) =>
+        CurrentMachine.use(({ id }) => liveUsage.record({ machineId: id, usage })),
       ReportAction: ({ runId, update }) =>
         CurrentMachine.use(({ id }) => dispatcher.receive({ machineId: id, runId, update })).pipe(
           rpcStorage,

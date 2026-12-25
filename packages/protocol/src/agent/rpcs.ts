@@ -8,7 +8,7 @@ import { Count } from "../domain/count.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
 import { HistoryTool, CollectionCounts } from "../domain/history.ts";
 import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
-import { ReportedMachineInfo } from "../domain/machine.ts";
+import { LiveUsage, ReportedMachineInfo } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
@@ -36,6 +36,8 @@ const AgentSchedule = Schema.Struct({
   statusSeconds: Schema.Int,
   discoverySeconds: Schema.Int,
   githubSeconds: Schema.Int,
+  liveUsageSeconds: Schema.optionalKey(Schema.Int),
+  dashboardVisible: Schema.optionalKey(Schema.Boolean),
 });
 
 export const HubCommand = Schema.TaggedUnion({
@@ -90,6 +92,7 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("ReportAction", { payload: { runId: RunId, update: ActionUpdate } }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),
   Rpc.make("ReportUsage", { payload: { usage: ReportedUsage } }),
+  Rpc.make("ReportLiveUsage", { payload: { usage: LiveUsage } }),
   Rpc.make("ReportInspection", {
     payload: { requestId: Schema.String, result: InspectionResult },
   }),

@@ -4,6 +4,8 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { caution } from "#/ui/caution.ts";
+import { Dialog } from "#/ui/Dialog.ts";
 import { externalLink } from "#/ui/guideLink.ts";
 import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { TextField } from "#/ui/TextField.ts";
@@ -13,9 +15,10 @@ import type { DashboardClient, DashboardError } from "#/rpc/dashboardClient.ts";
 const Props = Schema.Struct({
   connected: Schema.Boolean,
   account: Schema.NullOr(Schema.String),
+  dialog: Schema.NullOr(Schema.String),
 });
 
-const Events = UiSchema.TaggedEnum({ Saved: {} });
+const Events = UiSchema.TaggedEnum({ Done: {} });
 
 export function connectionForm({
   service,
@@ -24,6 +27,7 @@ export function connectionForm({
   placeholder,
   invalid,
   explain,
+  risk = () => null,
   create,
   connect,
 }: {
@@ -33,6 +37,7 @@ export function connectionForm({
   readonly placeholder: string;
   readonly invalid: string;
   readonly explain: (props: typeof Props.Type) => ReadonlyArray<string>;
+  readonly risk?: (props: typeof Props.Type) => string | null;
   readonly create: (account: string | null) => { readonly text: string; readonly href: string };
   readonly connect: (
     client: DashboardClient,
@@ -49,6 +54,7 @@ export function connectionForm({
     Submitted: { secret: Secret },
     Finished: { state: SaveState },
     Disconnected: {},
+    Closed: {},
   });
 
   class Connect extends Command.Service<Connect>()(`web/Connect${service}`, {
@@ -88,6 +94,7 @@ export function connectionForm({
       onPropsChange: ({ connected }, previous) =>
         previous.connected && !connected ? Message.Disconnected() : undefined,
       update: {
+        Closed: ($) => $.emit(Events.Done()),
         Disconnected: ($) =>
           ($.model.state._tag === "Saving" ? $ : $.evolve({ state: SaveState.Idle() })).run(
             focusInput($.props.account),
@@ -105,14 +112,15 @@ export function connectionForm({
         Finished: ($, { state }) =>
           state._tag === "Failed"
             ? $.evolve({ state }).run(focusInput($.props.account))
-            : $.evolve({ state, saves: $.model.saves + 1 }).emit(Events.Saved()),
+            : $.evolve({ state, saves: $.model.saves + 1 }).emit(Events.Done()),
       },
       view: (h, { refused, state, saves }) => {
-        const { connected, account } = h.props;
+        const { connected, account, dialog } = h.props;
         const { text, href } = create(account);
+        const warning = risk(h.props);
         const saving = state._tag === "Saving";
 
-        return h.form
+        const form = h.form
           .attrs({ novalidate: "", method: "post" })
           .class("space-y-4")
           .on("submit", submit)
@@ -120,6 +128,7 @@ export function connectionForm({
             h.div
               .class("space-y-2 text-sm text-ink-muted")
               .children(explain(h.props).map((paragraph) => h.p(paragraph))),
+            warning !== null && caution(h, warning),
             externalLink(h, text, href),
             h.div.key(String(saves)).children(
               TextField(h, {
@@ -150,6 +159,17 @@ export function connectionForm({
               ),
             ),
           );
+
+        return dialog === null
+          ? form
+          : Dialog(h, {
+              key: "dialog",
+              title: dialog,
+              open: true,
+              onClose: Message.Closed(),
+              dismissible: !saving,
+              content: [form],
+            });
       },
     })
     .pipe(Component.provide(Connect.layer));

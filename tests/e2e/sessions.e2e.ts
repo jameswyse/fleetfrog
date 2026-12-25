@@ -289,9 +289,12 @@ testOwner(
 
     await link(screen, "All sessions").click();
     await button(screen, "Filter").click();
+    await screen.getByRole("checkbox", { name: /Orchard/ }).click();
+    await expect(button(screen, "Remove filter: Orchard")).toBeVisible();
     await screen.getByRole("checkbox", { name: /Claude Code/ }).check();
     await browser.keyboard.press("Escape");
     await expect(screen.getByText("No sessions match.")).toBeVisible();
+    await expect.poll(() => browser.url()).toContain("agents=");
     await browser.reload();
     await expect(screen.getByText("No sessions match.")).toBeVisible();
     await button(screen, "Show all sessions").click();
@@ -443,5 +446,37 @@ testOwner(
     } finally {
       index.close();
     }
+  },
+);
+
+testOwner(
+  "[deterministic] Sessions and Usage fit a 320 px screen with text at twice its size",
+  async ({ fleet, browser, screen }) => {
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    recordCodexSession(fleet.directory, {
+      startedAt: yesterday.slice(0, "YYYY-MM-DDTHH:MM".length),
+      prompt: "Prune the orchard before spring.",
+      reply: "The orchard is pruned.",
+    });
+
+    await browser.setViewport({ width: 320, height: 640 });
+    await browser.goto(`${fleet.url}/sessions`);
+    await waitUntilCollected(browser, screen.getByRole("link", { name: /Prune the orchard/ }));
+    await expect(screen.getByRole("heading", { name: /Yesterday/ })).toBeVisible();
+    await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
+
+    const width = () => browser.evaluate<number>("document.documentElement.scrollWidth");
+    await expect.poll(width).toBe(320);
+
+    await screen
+      .getByRole("searchbox", { name: "Search messages and tools" })
+      .fill("ERR_MODULE_NOT_FOUND");
+    await expect(screen.getByText(`No sessions match "ERR_MODULE_NOT_FOUND".`)).toBeVisible();
+    await expect.poll(width).toBe(320);
+
+    await browser.goto(`${fleet.url}/usage`);
+    await expect(screen.getByRole("region", { name: "Usage overview" })).toBeVisible();
+    await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
+    await expect.poll(width).toBe(320);
   },
 );

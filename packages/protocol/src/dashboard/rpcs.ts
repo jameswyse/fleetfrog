@@ -19,6 +19,7 @@ import { FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
 import { GithubOwner, GithubStatus, GithubToken } from "../domain/github.ts";
 import { HistoryTool } from "../domain/history.ts";
+import { LiveReadings } from "../domain/liveReadings.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachineFeature, MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
 import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
@@ -45,6 +46,7 @@ import {
   UserId,
 } from "../domain/user.ts";
 import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
+import { ChangeTopic } from "./changeTopic.ts";
 import { ProjectsUnavailable } from "./clientRpcs.ts";
 
 export const Access = Context.Reference<Role | "signedInAdmin">("fleetfrog/Access", {
@@ -245,6 +247,10 @@ export type PairingOffer = typeof PairingOffer.Type;
 export const FleetRpcs = RpcGroup.make(
   Rpc.make("WatchFleet", { success: FleetChange, stream: true }).annotate(Access, "user"),
   Rpc.make("StayPresent", { success: Schema.Void, stream: true }).annotate(Access, "user"),
+  Rpc.make("WatchChanges", { success: Schema.Array(ChangeTopic), stream: true }).annotate(
+    Access,
+    "user",
+  ),
   Rpc.make("Refresh", { payload: { target: RefreshTarget }, error: MachineNotFound }).annotate(
     Access,
     "user",
@@ -285,6 +291,7 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("ArrangeMachineGroups", { payload: { groupIds: Schema.Array(MachineGroupId) } }),
   Rpc.make("DeleteMachineGroup", { payload: { groupId: MachineGroupId } }),
+  Rpc.make("WatchLiveReadings", { success: LiveReadings, stream: true }).annotate(Access, "user"),
   Rpc.make("ReadMachineReadings", {
     payload: { machineId: MachineId, range: ReadingRange },
     success: MachineReadings,
@@ -488,6 +495,7 @@ export const BoatRpcs = RpcGroup.make(
   Rpc.make("WatchBoat", { success: Schema.NullOr(BoatStatus), stream: true }),
   Rpc.make("ConnectBoat", { payload: { key: BoatKey }, error: BoatRejected }),
   Rpc.make("DisconnectBoat"),
+  Rpc.make("PlaceSandboxes", { payload: { before: Schema.NullOr(MachineGroupId) } }),
 )
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);

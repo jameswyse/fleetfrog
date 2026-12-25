@@ -62,100 +62,108 @@ export const UsagePanel = Html.component({
       .attr("aria-label", "Usage overview")
       .class("@container rounded-xl border border-line bg-surface p-4 text-sm sm:p-5")
       .children(
-        h.div.class("grid gap-x-7 gap-y-5 @min-[44rem]:grid-cols-[18rem_minmax(0,1fr)]").children(
-          h.div
-            .class(
-              "flex flex-col gap-4 @min-[44rem]:border-e @min-[44rem]:border-line @min-[44rem]:pe-7",
-            )
-            .children(
-              h.div.class("space-y-2").children(
-                h.div
-                  .attrs({ role: "group", "aria-label": "Show in chart" })
-                  .class("-mx-3 grid gap-1")
-                  .children(
-                    UsageMeasure.literals.map((option) =>
-                      h.button
-                        .key(option)
-                        .attrs({
-                          type: "button",
-                          "aria-pressed": option === measure ? "true" : "false",
-                          title: amountText(option, amountOf(option, total)),
-                        })
-                        .disabled(option === "cost" && total.cost === null)
-                        .on("click", Message.Measured({ measure: option }))
-                        .class(
-                          "flex items-baseline justify-between gap-2 rounded-lg px-3 py-1.5 text-start enabled:hover:bg-fill-hover/60 aria-pressed:bg-fill-hover",
-                        )
-                        .children(
-                          h.span
-                            .class("text-[0.9375rem] font-semibold")
-                            .children(option === "cost" ? "Estimated cost" : "Tokens"),
-                          h.span
-                            .class("text-2xl font-semibold tracking-tight tabular-nums")
-                            .children(
-                              AmountFigure(h, {
-                                measure: option,
-                                amount: amountOf(option, total),
-                              }),
-                            ),
-                        ),
+        h.div
+          .class(
+            "grid grid-cols-[minmax(0,1fr)] gap-x-7 gap-y-5 @min-[44rem]:grid-cols-[18rem_minmax(0,1fr)]",
+          )
+          .children(
+            h.div
+              .class(
+                "flex flex-col gap-4 @min-[44rem]:border-e @min-[44rem]:border-line @min-[44rem]:pe-7",
+              )
+              .children(
+                h.div.class("space-y-2").children(
+                  h.div
+                    .attrs({ role: "group", "aria-label": "Show in chart" })
+                    .class("-mx-3 grid grid-cols-[minmax(0,1fr)] gap-1")
+                    .children(
+                      UsageMeasure.literals.map((option) =>
+                        h.button
+                          .key(option)
+                          .attrs({
+                            type: "button",
+                            "aria-pressed": option === measure ? "true" : "false",
+                            title: amountText(option, amountOf(option, total)),
+                          })
+                          .disabled(option === "cost" && total.cost === null)
+                          .on("click", Message.Measured({ measure: option }))
+                          .class(
+                            "flex items-baseline justify-between gap-2 @max-[14rem]:flex-wrap rounded-lg px-3 py-1.5 text-start enabled:hover:bg-fill-hover/60 aria-pressed:bg-fill-hover",
+                          )
+                          .children(
+                            h.span
+                              .class("text-[0.9375rem] font-semibold")
+                              .children(option === "cost" ? "Estimated cost" : "Tokens"),
+                            h.span
+                              .class(
+                                "text-2xl font-semibold tracking-tight tabular-nums @max-[14rem]:text-lg",
+                              )
+                              .children(
+                                AmountFigure(h, {
+                                  measure: option,
+                                  amount: amountOf(option, total),
+                                }),
+                              ),
+                          ),
+                      ),
                     ),
+                  FigureNotes(h, {
+                    period,
+                    outdated,
+                    open: notesOpen,
+                    onOpenChange: (open) => Message.ToggledNotes({ open }),
+                  }),
+                ),
+                h.ul.class("grid grid-cols-[minmax(0,1fr)] gap-1").children(
+                  agents.map((agent) =>
+                    h.li
+                      .key(agent.id ?? "")
+                      .class(
+                        "grid min-h-7 grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-2 @max-[14rem]:flex @max-[14rem]:flex-wrap @max-[14rem]:justify-between",
+                      )
+                      .children(
+                        h.span
+                          .class("flex items-center gap-2 font-medium @max-[14rem]:w-full")
+                          .children(
+                            UsageAgentIcon(h, agent.id, "size-4 shrink-0"),
+                            h.span
+                              .attr("title", agentName(agent.id))
+                              .class("min-w-0 truncate")
+                              .children(agentName(agent.id)),
+                          ),
+                        h.span
+                          .class("font-semibold tabular-nums")
+                          .children(AmountFigure(h, { measure, amount: amountOf(measure, agent) })),
+                        h.span
+                          .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
+                          .children(shareText(amountOf(measure, agent), all)),
+                      ),
                   ),
-                FigureNotes(h, {
-                  period,
-                  outdated,
-                  open: notesOpen,
-                  onOpenChange: (open) => Message.ToggledNotes({ open }),
-                }),
-              ),
-              h.ul.class("grid gap-1").children(
-                agents.map((agent) =>
-                  h.li
-                    .key(agent.id ?? "")
-                    .class("grid min-h-7 grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-2")
-                    .children(
-                      h.span
-                        .class("flex items-center gap-2 font-medium")
-                        .children(
-                          UsageAgentIcon(h, agent.id, "size-4 shrink-0"),
-                          h.span
-                            .attr("title", agentName(agent.id))
-                            .class("min-w-0 truncate")
-                            .children(agentName(agent.id)),
-                        ),
-                      h.span
-                        .class("font-semibold tabular-nums")
-                        .children(AmountFigure(h, { measure, amount: amountOf(measure, agent) })),
-                      h.span
-                        .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
-                        .children(shareText(amountOf(measure, agent), all)),
-                    ),
                 ),
+                h.p
+                  .class(
+                    "flex justify-between gap-2 border-t border-line pt-3 text-[0.8125rem] text-ink-muted @max-[14rem]:flex-wrap",
+                  )
+                  .children(
+                    measure === "cost" ? "Saved by caching" : "Read from cache",
+                    h.span
+                      .class("font-semibold whitespace-nowrap text-ink tabular-nums")
+                      .children(
+                        measure === "cost"
+                          ? shortMoney(total.cacheSaving ?? 0)
+                          : percent.format(total.cacheRead / totalTokens(total)),
+                      ),
+                  ),
               ),
-              h.p
-                .class(
-                  "flex justify-between gap-2 border-t border-line pt-3 text-[0.8125rem] text-ink-muted",
-                )
-                .children(
-                  measure === "cost" ? "Saved by caching" : "Read from cache",
-                  h.span
-                    .class("font-semibold text-ink tabular-nums")
-                    .children(
-                      measure === "cost"
-                        ? shortMoney(total.cacheSaving ?? 0)
-                        : percent.format(total.cacheRead / totalTokens(total)),
-                    ),
-                ),
-            ),
-          UsageChart(h, {
-            period,
-            measure,
-            names,
-            colors,
-            cursor,
-            onPoint: (position) => Message.Pointed({ position }),
-          }),
-        ),
+            UsageChart(h, {
+              period,
+              measure,
+              names,
+              colors,
+              cursor,
+              onPoint: (position) => Message.Pointed({ position }),
+            }),
+          ),
       );
   },
 });

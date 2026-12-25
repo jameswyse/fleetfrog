@@ -1,7 +1,15 @@
 import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { ChevronLeft, ChevronRight, CloudOff, Maximize, Minimize } from "lucide";
+import {
+  AppWindow,
+  ChevronLeft,
+  ChevronRight,
+  CloudOff,
+  CodeXml,
+  Maximize,
+  Minimize,
+} from "lucide";
 
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -13,6 +21,7 @@ import { ShownFiles, ShownItem } from "@fleetfrog/protocol/library/shownItem";
 import { kinds } from "../library/libraryTypes.ts";
 import { FileView } from "../library/preview/FileView.ts";
 import { tallestReading } from "../library/preview/measureHeight.ts";
+import { previewKind } from "../library/preview/previewKind.ts";
 import { previewLoading, previewNotice } from "../library/preview/previewNotice.ts";
 import { previewAdvice } from "../library/preview/previewPlace.ts";
 import { ChatHost } from "./ChatHost.ts";
@@ -28,6 +37,11 @@ type Trouble = typeof Trouble.Type;
 
 const State = UiSchema.TaggedEnum({ Opening: {}, Showing: {}, Troubled: { trouble: Trouble } });
 
+const untroubled = (state: typeof State.Type) => ({
+  reopened: false,
+  state: state._tag === "Opening" ? state : State.Showing(),
+});
+
 const Message = UiSchema.TaggedEnum({
   OpenedFiles: { files: ShownFiles },
   FailedToOpen: { filesTool: Schema.String, trouble: Trouble },
@@ -35,6 +49,7 @@ const Message = UiSchema.TaggedEnum({
   FailedFile: {},
   ChoseFile: { path: Schema.String },
   Retried: {},
+  ToggledSource: {},
   ChangedScreen: { filled: Schema.Boolean },
   Measured: { height: Schema.Finite },
 });
@@ -125,13 +140,14 @@ export const ItemViewer = Html.component({
     files: Schema.NullOr(ShownFiles),
     path: Schema.NullOr(Schema.String),
     reopened: Schema.Boolean,
+    showsSource: Schema.Boolean,
     state: State,
   }),
   message: Message,
 }).make({
   init: ($) => {
     const { files } = $.props;
-    const model = { files, path: null, reopened: false };
+    const model = { files, path: null, reopened: false, showsSource: false };
 
     return files === null
       ? $.set({ ...model, state: State.Opening() }).run(openFiles($.props))
@@ -154,13 +170,13 @@ export const ItemViewer = Html.component({
         ? $.evolve({ state: State.Troubled({ trouble: Trouble.Unshown() }) })
         : $.evolve({ reopened: true, state: State.Opening() }).run(openFiles($.props)),
     ChoseFile: ($, { path }) =>
-      $.model.state._tag === "Opening"
-        ? $.evolve({ path, reopened: false })
-        : $.evolve({ path, reopened: false, state: State.Showing() }),
+      $.evolve({ ...untroubled($.model.state), path, showsSource: false }),
     Retried: ($) =>
       $.model.files === null
         ? $.evolve({ state: State.Opening() }).run(openFiles($.props))
         : $.evolve({ reopened: false, state: State.Showing() }),
+    ToggledSource: ($) =>
+      $.evolve({ ...untroubled($.model.state), showsSource: !$.model.showsSource }),
     ChangedScreen: ($, { filled }) => $.run(FillScreen.make({ filled })),
     Measured: ($, { height }) =>
       $.run(
@@ -170,7 +186,7 @@ export const ItemViewer = Html.component({
         }),
       ),
   },
-  view: (h, { files, path, state }) => {
+  view: (h, { files, path, showsSource, state }) => {
     const { item, filled, canFill } = h.props;
     const listed = files?.files ?? [];
     const file = listed.find((other) => other.path === path) ?? files?.lead;
@@ -247,6 +263,19 @@ export const ItemViewer = Html.component({
                 ),
             ),
           count !== null && [step(-1), step(1)],
+          file !== undefined &&
+            !file.missing &&
+            previewKind(file) === "page" &&
+            h.button
+              .key("source")
+              .attrs({
+                type: "button",
+                "aria-label": showsSource ? "Show the page" : "Show the source",
+                title: showsSource ? "Show the page" : "Show the source",
+              })
+              .on("click", Message.ToggledSource())
+              .class(barButton)
+              .children(Icon(h, showsSource ? AppWindow : CodeXml)),
           openInFleetFrog(h, item.link),
           canFill &&
             h.button
@@ -275,6 +304,7 @@ export const ItemViewer = Html.component({
                 title: item.title,
                 kind: item.kind,
                 file,
+                showsSource,
                 files: listed,
                 place: "chat",
                 pageScrolls: !filled,

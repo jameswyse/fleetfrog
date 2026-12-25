@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import path from "node:path";
 
 import { expect } from "e2e";
+import { Predicate } from "effect";
 
 import { startChatHost } from "../../tools/e2e/chatHost.ts";
 import { openPage } from "./testFleet.ts";
@@ -58,6 +61,10 @@ async function addItem(
   await expect(screen.getByRole("heading", { name: title })).toBeVisible();
 }
 
+async function itemIdFromAddress(browser: Browser) {
+  return /\/library\/([\da-f-]+)/u.exec(await browser.url())?.[1] ?? "";
+}
+
 testOwner(
   "[deterministic] Library adds a PDF and a 3D model by hand, shows both, and restores a deleted item",
   async ({ fleet, browser, screen }) => {
@@ -95,6 +102,35 @@ testOwner(
   },
 );
 
+testOwner(
+  "[deterministic] an open Library shows a change made on another device",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Check the lid." });
+    const item = await itemIdFromAddress(browser);
+    await openPage(screen, "Library");
+    await expect(screen.getByRole("link", { name: /^Pump notes/ })).toBeVisible();
+
+    const renamed = await browser.evaluate(async (id: string) => {
+      const response = await fetch("/client", {
+        method: "POST",
+        headers: { "content-type": "application/x-ndjson" },
+        body: `${JSON.stringify({
+          _tag: "Request",
+          id: "1",
+          tag: "EditLibraryItem",
+          payload: { item: id, title: "Pump checks" },
+          headers: [],
+        })}\n`,
+      });
+
+      return response.text();
+    }, item);
+
+    assert.match(renamed, /"_tag":"Success"/);
+    await expect(screen.getByRole("link", { name: /^Pump checks/ })).toBeVisible();
+  },
+);
+
 async function connectReader({
   fleet,
   browser,
@@ -116,10 +152,6 @@ async function connectReader({
   return { address, token };
 }
 
-async function itemIdFromAddress(browser: Browser) {
-  return /\/library\/([\da-f-]+)/u.exec(await browser.url())?.[1] ?? "";
-}
-
 const attack = "parent.postMessage('attack', '*')";
 
 testOwner(
@@ -130,7 +162,7 @@ testOwner(
     await addItem({ fleet, browser, screen }, "Pump report", {
       "a-report.md": `# Which pump?\n\n<script>${attack}</script>\n\nSee [the maker](https://pumps.example.test/).`,
       "b-photo.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30" onload="${attack}"><script>${attack}</script><rect width="40" height="30"/></svg>`,
-      "c-page.html": `<h1>Pumps</h1><script>${attack}</script>`,
+      "c-page.html": `<h1>Pumps</h1><script>${attack}; document.querySelector("h1").append(" ran a script")</script>`,
       "d-manual.pdf": pdf,
       "e-lid.stl": stl,
     });
@@ -163,6 +195,12 @@ testOwner(
         await next.click();
         await expect(shown.getByRole("img", { name: "Pump report" })).toBeVisible();
         await next.click();
+        const page = shown.frameLocator("iframe[title='Pump report: c-page.html']");
+        await expect(page.getByRole("heading", { name: "Pumps", exact: true })).toBeVisible();
+        await expect(
+          shown.getByText("Scripts don’t run in chats. Open this page in FleetFrog to use them."),
+        ).toBeVisible();
+        await shown.getByRole("button", { name: "Show the source" }).click();
         await expect(shown.getByRole("region", { name: "c-page.html" })).toContainText(
           "<h1>Pumps</h1><script>",
         );
@@ -262,6 +300,117 @@ testOwner(
       await chat.close();
       await shortChat.close();
       await severalChat.close();
+    }
+  },
+);
+
+async function startOtherSite() {
+  const requests: string[] = [];
+
+  const server = createServer(({ url = "" }, response) => {
+    requests.push(url);
+    response.end("Reached.");
+  }).listen(0, "127.0.0.1");
+
+  await once(server, "listening");
+  const address = server.address();
+  assert(address !== null && !Predicate.isString(address));
+
+  return { url: `http://127.0.0.1:${address.port}`, requests, close: () => server.close() };
+}
+
+const intrusion = (otherSite: string) => `
+const blocked = (name, attempt) => {
+  try {
+    return attempt() ? name + " open" : name + " blocked";
+  } catch {
+    return name + " blocked";
+  }
+};
+
+const results = [
+  blocked("cookies", () => document.cookie !== undefined),
+  blocked("storage", () => localStorage),
+  blocked("dashboard", () => parent.document),
+  blocked("window", () => window.open("${otherSite}/opened")),
+];
+
+try {
+  top.location = "${otherSite}/dashboard";
+} catch {}
+
+new Image().src = "${otherSite}/image";
+
+const read = (address, options) => fetch(address, options).then(({ ok }) => ok, () => false);
+
+Promise.all([read("${otherSite}/fetch"), read("/auth/session", { credentials: "include" }), read("flow.txt")]).then(
+  ([other, hub, own]) => {
+    results.push("other site " + (other ? "open" : "blocked"));
+    results.push("hub " + (hub ? "open" : "blocked"));
+    results.push("own file " + (own ? "open" : "blocked"));
+    document.querySelector("h1").textContent = results.join(", ");
+  },
+);
+`;
+
+testOwner(
+  "[deterministic] a saved web page shows with its own files, and can't reach the dashboard or another site",
+  async ({ fleet, browser, screen }) => {
+    const otherSite = await startOtherSite();
+
+    try {
+      await addItem({ fleet, browser, screen }, "Pump site", {
+        "index.html": `<!doctype html><link rel="stylesheet" href="site.css">
+          <h1>Pumps</h1><img alt="Pump" src="pump.svg"><img alt="Tracker" src="${otherSite.url}/tracker">
+          <p class="styled">Not styled</p>
+          <a href="about.html">About</a> <a href="flow.txt">Flow</a> <a href="${otherSite.url}/link">The maker</a>
+          <script src="app.js"></script>`,
+        "about.html": "<h1>About</h1>",
+        "site.css": ".styled { display: none }",
+        "pump.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30"/></svg>`,
+        "flow.txt": "40 metres",
+        "app.js": intrusion(otherSite.url),
+      });
+      const address = await browser.url();
+
+      await screen.getByRole("button", { name: /^index\.html/ }).click();
+      const page = browser.frameLocator("iframe[title='Pump site: index.html']");
+      const heading = page.getByRole("heading");
+      await expect(heading).toHaveText("Pumps");
+      await expect(page.getByRole("img", { name: "Pump" })).toBeVisible();
+      await expect(page.getByText("Not styled")).toBeHidden();
+
+      await page.getByRole("link", { name: "Flow" }).click();
+      await expect(page.getByText("40 metres")).toBeVisible();
+      await browser.reload();
+
+      await page.getByRole("link", { name: "About" }).click();
+      await expect(heading).toHaveText("About");
+
+      await button(screen, "Enable scripts").click();
+      await expect(heading).toHaveText(
+        "cookies blocked, storage blocked, dashboard blocked, window blocked, other site blocked, hub blocked, own file open",
+      );
+      await expect(button(screen, "Enable scripts")).toBeHidden();
+
+      await page.getByRole("link", { name: "The maker" }).click();
+      await button(screen, "Back to the page").click();
+      await expect(heading).toContainText("own file open");
+
+      assert.deepEqual(otherSite.requests, []);
+      assert.equal(new URL(await browser.url()).pathname, new URL(address).pathname);
+
+      await browser.goto(`${fleet.url}/account`);
+      const setting = screen.getByRole("switch", { name: "Run scripts in Library pages" });
+      await expect(setting).toBeChecked();
+      await setting.click();
+      await expect(screen.getByText("Saved", { exact: true })).toBeVisible();
+      await browser.goto(address);
+      await screen.getByRole("button", { name: /^index\.html/ }).click();
+      await expect(heading).toHaveText("Pumps");
+      await expect(button(screen, "Enable scripts")).toBeVisible();
+    } finally {
+      otherSite.close();
     }
   },
 );

@@ -21,11 +21,12 @@ use crate::folders::create_repository_folder;
 use crate::history::{Collector, Progress};
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
 use crate::limits::{self, FailingHomes};
+use crate::live_usage;
 use crate::log;
-use crate::machine::{UsageReader, read_machine_info, read_system_usage};
+use crate::machine::{UsageReader, read_machine_info};
 use crate::protocol::{
-    ActionUpdate, AgentCapabilities, AgentRequest, Configuration, GithubCli, HistoryTool,
-    HubCommand, Tier, failed,
+    ActionUpdate, AgentCapabilities, AgentRequest, AgentSchedule, Configuration, GithubCli,
+    HistoryTool, HubCommand, Tier, failed,
 };
 use crate::scanner::Scanner;
 use crate::store::default_trash_directory;
@@ -66,6 +67,8 @@ fn read_capabilities() -> AgentCapabilities {
             .unwrap_or_default(),
         updates_itself: update::UPDATES_ITSELF,
         refreshes_limits: true,
+        reports_live_usage: true,
+        paces_git_status: true,
     }
 }
 
@@ -120,7 +123,6 @@ fn read_command(received: Value) -> Result<HubCommand, Unreadable> {
 struct Schedule {
     configuration: Option<Configuration>,
     last_discovery: Option<Instant>,
-    last_status: Option<Instant>,
     timers: Option<JoinHandle<()>>,
 }
 
@@ -139,13 +141,14 @@ struct Session {
     collected_tools: watch::Sender<Vec<HistoryTool>>,
     limit_tools: watch::Sender<Vec<HistoryTool>>,
     limits_refresh: Arc<Notify>,
+    live_usage_seconds: watch::Sender<Option<u64>>,
     /// Where an update the hub asked for was installed, once it has been. The session then ends.
     installed: watch::Sender<Option<PathBuf>>,
 }
 
 impl Session {
     /// Keeps a task the session started, so ending the session stops it.
-    fn track(&self, task: JoinHandle<()>) -> JoinHandle<()> {
+    fn track<T>(&self, task: JoinHandle<T>) -> JoinHandle<T> {
         let mut tasks = self.tasks.lock().unwrap();
 
         tasks.retain(|task| !task.is_finished());
@@ -153,7 +156,7 @@ impl Session {
         task
     }
 
-    /// Restarts both timers, keeping each on its cadence from its last completed pass.
+    /// Restarts the timers, keeping discovery on its cadence from its last pass.
     fn reschedule(self: &Arc<Self>, discover_now: bool) {
         let mut schedule = self.schedule.lock().unwrap();
         let Some(current) = schedule.configuration.clone() else {
@@ -168,10 +171,6 @@ impl Session {
             Duration::ZERO
         } else {
             remaining(current.schedule.discovery_seconds, schedule.last_discovery)
-        };
-        let until_status = match schedule.last_status {
-            None => Duration::from_secs(current.schedule.status_seconds),
-            since => remaining(current.schedule.status_seconds, since),
         };
 
         if let Some(timers) = schedule.timers.take() {
@@ -202,23 +201,30 @@ impl Session {
                     }
                 }
             };
+            let github = {
+                let session = session.clone();
+                let schedule = current.schedule;
+
+                async move { session.scanner.keep_github_current(&schedule).await }
+            };
             let status = async move {
-                tokio::time::sleep(until_status).await;
+                session.scanner.discovered().await;
 
                 loop {
                     let pass = session.clone();
                     let configuration = current.clone();
-                    let _ = session
+                    let pause = session
                         .track(tokio::spawn(
                             async move { pass.status(&configuration).await },
                         ))
-                        .await;
+                        .await
+                        .unwrap_or(Duration::from_secs(current.schedule.status_seconds));
 
-                    tokio::time::sleep(Duration::from_secs(current.schedule.status_seconds)).await;
+                    tokio::time::sleep(pause).await;
                 }
             };
 
-            tokio::join!(discovery, status);
+            tokio::join!(discovery, github, status);
         }));
     }
 
@@ -235,24 +241,19 @@ impl Session {
         match result {
             Ok(()) => {
                 let mut schedule = self.schedule.lock().unwrap();
-                let now = Instant::now();
 
-                schedule.last_discovery = Some(now);
-                schedule.last_status = Some(now);
+                schedule.last_discovery = Some(Instant::now());
             }
             Err(error) => log::warning("Discovery failed", error),
         }
     }
 
-    async fn status(&self, current: &Configuration) {
-        match self
-            .scanner
-            .status(Duration::from_secs(current.schedule.github_seconds))
-            .await
-        {
-            Ok(()) => self.schedule.lock().unwrap().last_status = Some(Instant::now()),
-            Err(error) => log::warning("Status scan failed", error),
+    async fn status(&self, current: &Configuration) -> Duration {
+        if let Err(error) = self.scanner.status(&current.schedule).await {
+            log::warning("Status scan failed", error);
         }
+
+        self.scanner.until_next_pass(&current.schedule)
     }
 
     /// Follows one command from the hub.
@@ -286,11 +287,21 @@ impl Session {
         match command {
             HubCommand::Configure(next) => {
                 self.client.compress_up_to(next.decompressed_message_limit);
+                self.live_usage_seconds.send_if_modified(|seconds| {
+                    std::mem::replace(seconds, next.schedule.live_usage_seconds)
+                        != next.schedule.live_usage_seconds
+                });
 
                 // Each of these changes where checkouts are found or what's reported about them, so
                 // discovery runs again at once.
-                let discovery_changed = {
+                let (discovery_changed, timers_changed) = {
                     let mut schedule = self.schedule.lock().unwrap();
+                    let timers_changed = schedule.configuration.as_ref().is_none_or(|current| {
+                        AgentSchedule {
+                            live_usage_seconds: next.schedule.live_usage_seconds,
+                            ..current.schedule
+                        } != next.schedule
+                    });
                     let changed = schedule.configuration.as_ref().is_none_or(|current| {
                         current.discovery_roots != next.discovery_roots
                             || current.archive_folder != next.archive_folder
@@ -311,10 +322,12 @@ impl Session {
                         archive_folder: next.archive_folder.clone(),
                     };
                     schedule.configuration = Some(next);
-                    changed
+                    (changed, changed || timers_changed)
                 };
 
-                self.reschedule(discovery_changed);
+                if timers_changed {
+                    self.reschedule(discovery_changed);
+                }
             }
             HubCommand::Refresh {} => self.reschedule(true),
             HubCommand::RefreshLimits {} => self.limits_refresh.notify_one(),
@@ -510,7 +523,6 @@ async fn run_session(
         schedule: Arc::new(Mutex::new(Schedule {
             configuration: None,
             last_discovery: None,
-            last_status: None,
             timers: None,
         })),
         tasks: Mutex::new(Vec::new()),
@@ -518,6 +530,7 @@ async fn run_session(
         collected_tools: watch::channel(Vec::new()).0,
         limit_tools: watch::channel(Vec::new()).0,
         limits_refresh: Arc::default(),
+        live_usage_seconds: watch::channel(None).0,
         installed: watch::channel(None).0,
     });
     let mut installed = session.installed.subscribe();
@@ -536,6 +549,10 @@ async fn run_session(
         session.limits_refresh.clone(),
         failing_limits.clone(),
     )));
+    session.track(tokio::spawn(live_usage::report(
+        client.clone(),
+        session.live_usage_seconds.subscribe(),
+    )));
 
     let usage = {
         let client = client.clone();
@@ -545,7 +562,7 @@ async fn run_session(
             loop {
                 if let Err(error) = client
                     .call(AgentRequest::ReportUsage {
-                        usage: read_system_usage(&reader).await,
+                        usage: reader.read().await,
                     })
                     .await
                 {

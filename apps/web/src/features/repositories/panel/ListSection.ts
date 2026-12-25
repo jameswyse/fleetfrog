@@ -1,3 +1,5 @@
+import { sectionHeading, unclippedBody } from "#/ui/sectionBand.ts";
+
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
@@ -36,13 +38,13 @@ export function ListSection<M, R = never>(
     .attr("aria-label", title)
     .children(
       h.div
-        .class("mb-1.5 flex min-h-7 items-center gap-2 px-1.5")
+        .class(`${sectionHeading} flex min-h-9 gap-2 px-3`)
         .children(
-          h.h3.class(sectionTitleClass).children(title),
+          h.h3.class("text-sm font-semibold").children(title),
           count !== undefined && CountPill(h, { count }),
           h.span.class("flex-1"),
           action,
         ),
-      ListCard(h, { children }),
+      h.div.class(`${unclippedBody} p-1`).children(children),
     );
 }

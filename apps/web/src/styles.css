@@ -7,8 +7,9 @@
  *
  * Each hue has one meaning: blue is anything you can act on (buttons, links, focus and selection),
  * violet is commits to push or pull and work in progress, amber is uncommitted changes, red is a
- * problem, and green is clean. Status colours always travel with a symbol or a label. Providers and
- * code are the exceptions: providers keep their own colours, and code borrows any hue but blue.
+ * problem, green is clean, and teal is section headings. Status colours always travel with a symbol
+ * or a label. Providers, charts and the colours people choose for groups are exceptions, and so is
+ * code, which borrows any hue but blue.
  */
 :root {
   color-scheme: light dark;
@@ -29,6 +30,8 @@
   --neutral-23: #1b1c1b;
   --neutral-22: #181b18;
   --neutral-18: #111311;
+  --teal-73: #93b0ab;
+  --teal-45: #2f5f59;
   --blue-95: #e7f1fe;
   --blue-75: #7eb1f3;
   --blue-70: #6ea0e1;
@@ -52,6 +55,7 @@
   --green-78: #6fcf8a;
   --green-61: #2d9c40;
   --green-52: #2f7a45;
+  --green-49: #2a703f;
   /* Atlassian's blues, so Bitbucket's logo reads as Bitbucket's. */
   --atlassian-69: #4c9aff;
   --atlassian-48: #0052cc;
@@ -82,6 +86,8 @@
   --accent-text: light-dark(var(--blue-52), var(--blue-70));
   /* The tint behind a selection. Opaque, so pinned cells still cover what scrolls beneath them. */
   --accent-soft: light-dark(var(--blue-95), var(--blue-28));
+  --section: light-dark(var(--teal-45), var(--teal-73));
+  --section-link: light-dark(var(--blue-47), var(--blue-75));
   --changes: light-dark(var(--amber-53), var(--amber-79));
   --changes-soft: light-dark(var(--amber-96), var(--amber-28));
   --sync: light-dark(var(--violet-50), var(--violet-76));
@@ -511,6 +517,19 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 [data-repository-open="fullscreen"] > aside,
 #root:has([data-repository-open="fullscreen"]) :popover-open:has([aria-modal="true"]) {
   visibility: visible;
+}
+
+.section-heading {
+  --heading-color: var(--group-color, var(--section));
+  --ink-muted: color-mix(in srgb, var(--heading-color) 25%, var(--ink));
+  --accent-text: var(--section-link);
+  --clean: light-dark(var(--green-49), var(--green-78));
+  --line: color-mix(in srgb, var(--heading-color) 30%, var(--surface));
+  background-color: light-dark(
+    color-mix(in srgb, var(--heading-color) 12%, var(--surface)),
+    color-mix(in srgb, var(--heading-color) 16%, var(--surface))
+  );
+  color: var(--ink-muted);
 }
 
 .group-band {

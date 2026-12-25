@@ -17,8 +17,10 @@ import { BackupStore } from "./backups/backupStore.ts";
 import { BucketBackups } from "./backups/bucketBackups.ts";
 import { BoatReadings } from "./boat/boatReadings.ts";
 import { BoatStore } from "./boat/boatStore.ts";
+import { SandboxesPlaceStore } from "./boat/sandboxesPlaceStore.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
+import { ChangeNotices } from "./dashboard/changeNotices.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
 import { GithubReadings } from "./github/githubReadings.ts";
 import { GithubStore } from "./github/githubStore.ts";
@@ -31,6 +33,7 @@ import { SessionDescriber } from "./history/sessionDescriber.ts";
 import { ReleaseCheck } from "./installation/releaseCheck.ts";
 import { folderStorage } from "./library/folderStorage.ts";
 import { LibraryUpkeep } from "./library/libraryUpkeep.ts";
+import { LiveUsage } from "./machines/liveUsage.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
 import { MachineStore } from "./machines/machineStore.ts";
 import { AgentCertificate } from "./pairing/agentCertificate.ts";
@@ -57,6 +60,7 @@ const Stores = Layer.mergeAll(
   BackupStore.layer,
   GithubStore.layer,
   BoatStore.layer,
+  SandboxesPlaceStore.layer,
 );
 
 const Auth = Layer.mergeAll(
@@ -74,7 +78,7 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(GithubReadings.layer),
   Layer.provideMerge(BoatReadings.layer),
   Layer.provideMerge(AgentSessions.layer),
-  Layer.provideMerge(DashboardPresence.layer),
+  Layer.provideMerge(Layer.merge(DashboardPresence.layer, LiveUsage.layer)),
 );
 
 const Requests = Layer.mergeAll(
@@ -96,7 +100,7 @@ export const StoredServices = Requests.pipe(
   Layer.provideMerge(LibraryUpkeep.layer),
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Files),
-  Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing)),
+  Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing, ChangeNotices.layer)),
 );
 
 export const HubServices = StoredServices.pipe(

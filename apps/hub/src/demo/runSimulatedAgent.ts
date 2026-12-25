@@ -2,12 +2,14 @@ import {
   DateTime,
   Duration,
   Effect,
+  Equal,
   FiberMap,
   PubSub,
   Schedule,
   Schema,
   Semaphore,
   Stream,
+  SubscriptionRef,
 } from "effect";
 import { RpcClient } from "effect/rpc";
 
@@ -17,7 +19,13 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { createFolder, inspect, planAction } from "./demoActions.ts";
 import { sampleLimits } from "./demoLimits.ts";
-import { machineInfo, renderCheckouts, renderTrash, sampleUsage } from "./demoWorld.ts";
+import {
+  machineInfo,
+  renderCheckouts,
+  renderTrash,
+  sampleLiveUsage,
+  sampleUsage,
+} from "./demoWorld.ts";
 
 import type { RpcGroup } from "effect/rpc";
 
@@ -37,6 +45,8 @@ const capabilities: AgentCapabilities = {
   policyReadable: true,
   updatesItself: false,
   refreshesLimits: true,
+  reportsLiveUsage: true,
+  pacesGitStatus: true,
 };
 
 const usageInterval = Duration.minutes(1);
@@ -59,8 +69,9 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   const permits = yield* Semaphore.make(concurrentActions);
   const worldChanges = yield* PubSub.subscribe(options.worldChanged);
 
-  let roots: ReadonlyArray<string> = [];
+  let roots: ReadonlyArray<string> | null = null;
   let statusSeconds = 30;
+  const liveUsageSeconds = yield* SubscriptionRef.make<number | null>(null);
 
   const send = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     RpcClient.withHeaders(effect, headers).pipe(
@@ -71,7 +82,11 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
   const publish = Effect.gen(function* () {
     const now = yield* DateTime.now;
-    const folders = [...roots, ...(machine.archiveFolder === null ? [] : [machine.archiveFolder])];
+
+    const folders = [
+      ...(roots ?? []),
+      ...(machine.archiveFolder === null ? [] : [machine.archiveFolder]),
+    ];
 
     yield* report(
       ScanReport.cases.Discovery.make({
@@ -129,11 +144,16 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   const handle = (command: HubCommand) =>
     HubCommand.match(command, {
       Configure: (next) => {
+        const sameFolders =
+          machine.archiveFolder === next.archiveFolder && Equal.equals(roots, next.discoveryRoots);
+
         roots = next.discoveryRoots;
         machine.archiveFolder = next.archiveFolder;
         statusSeconds = next.schedule.statusSeconds;
 
-        return publish;
+        return SubscriptionRef.set(liveUsageSeconds, next.schedule.liveUsageSeconds ?? null).pipe(
+          Effect.andThen(sameFolders ? Effect.void : publish),
+        );
       },
       Refresh: () => publish,
       RefreshLimits: () =>
@@ -160,6 +180,23 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
   const reportUsage = DateTime.now.pipe(
     Effect.flatMap((now) => send(client.ReportUsage({ usage: sampleUsage(machine.spec, now) }))),
+  );
+
+  const reportLiveUsage = DateTime.now.pipe(
+    Effect.flatMap((now) =>
+      send(client.ReportLiveUsage({ usage: sampleLiveUsage(machine.spec, now) })),
+    ),
+  );
+
+  yield* SubscriptionRef.changes(liveUsageSeconds).pipe(
+    Stream.changes,
+    Stream.switchMap((seconds) =>
+      seconds === null
+        ? Stream.empty
+        : Stream.fromEffectSchedule(reportLiveUsage, Schedule.spaced(Duration.seconds(seconds))),
+    ),
+    Stream.runDrain,
+    Effect.forkScoped,
   );
 
   yield* sendHeartbeat.pipe(

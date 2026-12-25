@@ -116,7 +116,12 @@ export const App = Html.component({
       Message.ChangedRoute({ route, hash }),
     ),
   ],
-  head: ({ model }) => [Head.title(titles[model.route._tag] + " · FleetFrog")],
+  head: ({ model: { route }, queries: { session } }) => {
+    const signInOff = AsyncResult.isSuccess(session) && session.value._tag === "Open";
+    const title = route._tag === "Account" && signInOff ? "Appearance" : titles[route._tag];
+
+    return [Head.title(`${title} · FleetFrog`)];
+  },
   view: (h, { route, hash }) => {
     const current = h.queries.session;
 

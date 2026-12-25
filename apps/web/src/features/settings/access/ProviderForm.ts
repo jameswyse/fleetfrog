@@ -4,6 +4,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { caution } from "#/ui/caution.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { AuthSettingsView, OidcSummary } from "@fleetfrog/protocol/domain/user";
@@ -175,7 +176,7 @@ export const ProviderForm = Html.component({
         $.evolve({
           pending: false,
           result: turnedOff
-            ? "Saved. OpenID Connect is off and all other sessions ended. Turn it back on under Authentication."
+            ? "Saved. OpenID Connect is off and all other sessions ended. Turn it back on under Sign-in."
             : "Saved. Connected to the provider.",
           ok: true,
           ...savedFields($.model.revision),
@@ -223,11 +224,10 @@ export const ProviderForm = Html.component({
                   "To turn on OpenID Connect, sign in through your provider with this admin account after saving.",
                 ),
             settings.provider &&
-              h.p
-                .class("text-sm")
-                .children(
-                  "Check that you can sign in another way first. Changing the issuer URL, client ID, client secret or either group turns off OpenID Connect and signs out all other sessions.",
-                ),
+              caution(
+                h,
+                "Check that you can sign in another way first. Changing anything here except the name and icon turns off OpenID Connect and ends all other sessions.",
+              ),
             SettingsSection(h, {
               title: "Provider",
               children: [
@@ -277,7 +277,7 @@ export const ProviderForm = Html.component({
                       hint:
                         saved === null
                           ? undefined
-                          : "Leave blank to keep the saved secret unless you change the issuer URL or client ID.",
+                          : "Leave blank to keep the saved one, unless you change the issuer URL or client ID.",
                     }),
                   ),
                   h.div
@@ -292,7 +292,7 @@ export const ProviderForm = Html.component({
                       h.p
                         .class("text-ink-muted")
                         .children(
-                          "Register this URI with your provider. If you also open the dashboard at another address, register that address with the same path.",
+                          "Register this with your provider, and the same path at any other address you use for the dashboard.",
                         ),
                     ),
                 ),
@@ -307,13 +307,13 @@ export const ProviderForm = Html.component({
                     ...field("adminGroup"),
                     label: "Admin group (optional)",
                     element: input,
-                    hint: "At each sign-in, members become admins and everyone else becomes a user. Leave blank to set roles under Users.",
+                    hint: "Signing in through the provider makes members admins and everyone else users. Leave blank to set roles under Users.",
                   }),
                   TextField(h, {
                     ...field("requiredGroup"),
                     label: "Sign-in group (optional)",
                     element: input,
-                    hint: "Only members can sign in. Leave blank to allow everyone your provider authenticates.",
+                    hint: "Only members can sign in. Leave blank to allow everyone from your provider.",
                   }),
                 ),
               ],

@@ -13,6 +13,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries, recordedEvents } from "../activity/testAuditLog.ts";
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { domainStore, ProjectStore } from "./projectStore.ts";
@@ -282,7 +283,7 @@ test(
 );
 
 test(
-  "a delete with a lost reply leaves the watch after erasure even without a client retry",
+  "a delete with a lost reply leaves open pages after erasure even without a client retry",
   liveEffect(() =>
     Effect.gen(function* () {
       const store = yield* ProjectStore;
@@ -298,10 +299,17 @@ test(
         Effect.forkScoped,
       );
 
+      const told = yield* ChangeNotices.use((notices) =>
+        notices.watch(owner).pipe(Stream.take(1), Stream.runCollect),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+
       yield* Deferred.await(gate);
       const remove = { _tag: "Delete", projectId, commandId: randomUUID(), revision: 1 } as const;
       assert.equal((yield* Effect.flip(store.execute(caller, remove)))._tag, "ProjectsUnavailable");
       assert.deepEqual(yield* Fiber.join(watching).pipe(Effect.timeout("4 seconds")), [1, 0]);
+      assert.deepEqual(yield* Fiber.join(told).pipe(Effect.timeout("4 seconds")), [
+        ["saves", "sessions"],
+      ]);
       assert.deepEqual(yield* store.list(owner), []);
       assert.equal((yield* store.execute(caller, remove)).status, "Saved");
       assert.deepEqual(yield* recordedEvents(yield* SqlClient.SqlClient), [
@@ -330,6 +338,7 @@ test(
             };
           }),
           Layer.provide(model),
+          Layer.provideMerge(ChangeNotices.layer),
           Layer.provideMerge(database),
         ),
       ),

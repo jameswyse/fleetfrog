@@ -31,11 +31,26 @@ const standardView = {
   hiddenColumns: [],
 } as const;
 
-const fleetColumns = ["status", "cpu", "memory", "disk", "repositories", "cost"] as const;
-export type FleetColumn = (typeof fleetColumns)[number];
+const fleetColumns = [
+  "status",
+  "cpu",
+  "memory",
+  "disk",
+  "network",
+  "temperature",
+  "repositories",
+  "cost",
+] as const;
+
+export const FleetColumn = Schema.Literals(fleetColumns);
+export type FleetColumn = typeof FleetColumn.Type;
 export const FleetView = overviewView(fleetColumns);
 export type FleetView = typeof FleetView.Type;
-export const defaultFleetView: FleetView = standardView;
+
+export const defaultFleetView: FleetView = {
+  ...standardView,
+  hiddenColumns: ["network", "temperature"],
+};
 
 export const projectColumns = ["repositories", "machines", "services", "activity", "cost"] as const;
 export type ProjectColumn = (typeof projectColumns)[number];
@@ -118,6 +133,7 @@ const preferences = {
   sessions: SessionsView,
   library: LibraryView,
   usage: UsageView,
+  libraryScripts: Schema.Boolean,
 };
 
 export const Preferences = Schema.Struct({
@@ -125,6 +141,7 @@ export const Preferences = Schema.Struct({
   sessions: SessionsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultSessionsView))),
   library: LibraryView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultLibraryView))),
   usage: UsageView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultUsageView))),
+  libraryScripts: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 });
 export type Preferences = typeof Preferences.Type;
 
@@ -141,4 +158,5 @@ export const defaultPreferences: Preferences = {
   sessions: defaultSessionsView,
   library: defaultLibraryView,
   usage: defaultUsageView,
+  libraryScripts: false,
 };

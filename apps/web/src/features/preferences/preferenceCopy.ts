@@ -18,6 +18,7 @@ import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 const colorSchemeKey = "fleetfrog.colorScheme";
 const retiredSlowProjectUpdatesKey = "fleetfrog.slowProjectUpdates";
 const blurPersonalKey = "fleetfrog.blurPersonal";
+const libraryScriptsKey = "fleetfrog.libraryScripts";
 
 function readItem(key: string) {
   try {
@@ -70,11 +71,13 @@ export function loadCopy(): Preferences {
     sessions: sessionsCopy.load(),
     library: libraryCopy.load(),
     usage: usageCopy.load(),
+    libraryScripts: readItem(libraryScriptsKey) === "on",
   } satisfies Preferences;
 }
 
 export function saveCopy(preferences: Preferences) {
-  const { colorScheme, blurPersonal, fleet, projects, sessions, library, usage } = preferences;
+  const { colorScheme, blurPersonal, fleet, projects, sessions, library, usage, libraryScripts } =
+    preferences;
 
   writeItem(colorSchemeKey, colorScheme === "system" ? null : colorScheme);
   writeItem(blurPersonalKey, blurPersonal ? "on" : null);
@@ -83,6 +86,7 @@ export function saveCopy(preferences: Preferences) {
   sessionsCopy.save(sessions);
   libraryCopy.save(library);
   usageCopy.save(usage);
+  writeItem(libraryScriptsKey, libraryScripts ? "on" : null);
 }
 
 export function apply({ colorScheme, blurPersonal }: Preferences) {
@@ -108,6 +112,7 @@ export function preferenceKey(key: string | null) {
       sessionsCopy.key,
       libraryCopy.key,
       usageCopy.key,
+      libraryScriptsKey,
     ].includes(key)
   );
 }

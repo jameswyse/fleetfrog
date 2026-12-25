@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
-import { Locator, TestHost } from "effect/ui/testing";
+import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -11,6 +11,7 @@ import { lidSession, pumpSession, stockSession, valveSession } from "../testSess
 
 const link = (name: RegExp | string) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+const heading = (name: string) => HtmlLocator.role("heading", { name, level: 2 });
 const row = (name: RegExp) => HtmlLocator.role("row", { name });
 
 const sessionsOf = (session: typeof pumpSession) =>
@@ -25,10 +26,12 @@ test(
       );
 
       const before = hub.requests.length;
-      yield* follow(link("Sessions 1"));
+      yield* follow(link("1 session started"));
       assert.equal(address(), `/sessions/${pumpSession}?at=500&view=sessions`);
       yield* play.expect(row(/^This session Codex on Studio/)).toExist();
-      yield* play.expect(row(/^Compare the valves .*Codex on Studio/)).toExist();
+      yield* play
+        .expect(row(/^Compare the valves .*Codex\s+Also used Claude Code on Studio/))
+        .toExist();
 
       const asked = hub.requests.slice(before).map(({ tag }) => tag);
       assert(!asked.includes("Conversation"));
@@ -40,7 +43,7 @@ test(
 
       yield* follow(link("+1 session started by Compare the valves"));
       assert.equal(address(), `/sessions/${valveSession}?view=sessions`);
-      yield* play.expect(row(/^Check the stock .*Codex subagent on Studio/)).toExist();
+      yield* play.expect(row(/^Check the stock .*Claude Code subagent on Studio/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -54,7 +57,7 @@ test(
       );
 
       const prompt = HtmlLocator.role("heading", { name: "Order the spare valves", level: 2 });
-      yield* follow(link("Sessions 1"));
+      yield* follow(link("1 session started"));
       yield* play.click(button(/Order the spare valves/));
       assert.equal(address(), `/sessions/${pumpSession}?at=500&view=timeline`);
       yield* play.expect(prompt).toBeFocused();
@@ -63,17 +66,47 @@ test(
 );
 
 test(
-  "a session that started nothing has no sessions view, and says so when a link leads there",
+  "Timeline opens on the whole session when it started others, and on the chosen prompt otherwise",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, go } = yield* openPage(
+      const { play, go, follow, address } = yield* openPage(
+        AppRoute.Session({ params: { session: pumpSession }, search: {} }),
+      );
+
+      yield* follow(link("Timeline"));
+      assert.equal(address(), `/sessions/${pumpSession}?view=sessions`);
+      yield* play.expect(row(/^Compare the valves /)).toExist();
+
+      yield* go(`/sessions/${pumpSession}?at=500`);
+      yield* follow(link("Timeline"));
+      assert.equal(address(), `/sessions/${pumpSession}?at=500&view=timeline`);
+      yield* follow(link(/^Whole session/));
+      yield* play.expect(row(/^Compare the valves /)).toExist();
+
+      yield* go(`/sessions/${stockSession}`);
+      yield* follow(link("Timeline"));
+      assert.equal(address(), `/sessions/${stockSession}?view=timeline`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session that started nothing shows its own timeline, even from a link to the whole session",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, go, follow } = yield* openPage(
         AppRoute.Session({ params: { session: stockSession }, search: {} }),
       );
 
       yield* play.expect(link("Timeline")).toExist();
-      assert.equal(play.root.query(link("Sessions")), undefined);
+      assert.equal(play.root.query(link(/started$/)), undefined);
       yield* go(AppRoute.print(sessionsOf(stockSession)));
-      assert(play.root.query(Locator.text("This session didn’t start any others.")));
+      assert(play.root.query(heading("Order the spare valves")));
+      assert.equal(play.root.query(link(/^Whole session/)), undefined);
+
+      yield* go(AppRoute.print(sessionsOf(pumpSession)));
+      yield* follow(link("Next session: Print a lid"));
+      assert(play.root.query(heading("Order the spare valves")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -99,7 +132,7 @@ test(
   "started sessions that can't be read offer another try, and a new one appears by itself",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, go, pass } = yield* openPage(AppRoute.Sessions());
+      const { play, hub, go, told } = yield* openPage(AppRoute.Sessions());
       yield* hub.addLidHelpers(1);
       yield* hub.interruptOnly("StartedTotals");
       yield* go(AppRoute.print(sessionsOf(lidSession)));
@@ -109,7 +142,7 @@ test(
       yield* TestHost.settle;
       yield* play.expect(link("Lid helper 1")).toExist();
       yield* hub.addLidHelpers(2);
-      yield* pass("30 seconds");
+      yield* told("sessions");
       assert(play.root.query(link("Lid helper 2")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),

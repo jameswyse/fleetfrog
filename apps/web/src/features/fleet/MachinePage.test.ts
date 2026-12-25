@@ -18,6 +18,7 @@ import {
   controlledHub,
   unconfirmedHub,
   unconfirmed,
+  takeRequest,
 } from "./testFleet.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -62,8 +63,7 @@ test(
         yield* play.focus(folder);
         yield* play.type(folder, "~/Archive");
         yield* play.blur(folder);
-        const save = yield* Queue.take(sent);
-        assert.equal(save.tag, "SetArchiveFolder");
+        const save = yield* takeRequest(sent, "SetArchiveFolder");
         play.root.setProps({ route: settings(offline.id), owner: null });
         yield* TestHost.settle;
         yield* write({ _tag: "Exit", clientId: 0, requestId: save.id, exit: Exit.void });

@@ -10,7 +10,7 @@ import {
   dateFacet,
   dateFacets,
   listOrNothing,
-  projectFacet,
+  searchFacet,
 } from "../overview/facetFields.ts";
 import { FilterMenu, toggled } from "../overview/overviewMenus.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
@@ -71,7 +71,9 @@ export function sessionFilterMenu<M>(
     onOpenChange,
     onClear: onChange(noFacets),
     content: [
-      projectFacet(h, {
+      searchFacet(h, {
+        noun: "project",
+        legend: "Projects",
         options: counts.projects,
         active: search.projects,
         find,

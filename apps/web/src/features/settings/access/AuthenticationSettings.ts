@@ -38,14 +38,12 @@ class SaveGravatar extends Command.Service<SaveGravatar>()("web/SaveGravatar", {
   );
 }
 
-function describeProvider({ oidc, provider }: AuthSettingsView) {
+function describeProvider({ oidc }: AuthSettingsView) {
   if (oidc === null) {
     return "Set up a sign-in provider such as Authentik.";
   }
 
-  return provider
-    ? `People sign in through ${oidc.providerName}.`
-    : `Turn on to let people sign in through ${oidc.providerName}.`;
+  return oidc.providerName;
 }
 
 export const AuthenticationSettings = Html.component({
@@ -83,7 +81,7 @@ export const AuthenticationSettings = Html.component({
       GravatarFinished: ($, { state }) => $.evolve({ gravatar: state }),
     },
     view: (h, model) => {
-      const title = "Authentication";
+      const title = "Sign-in";
       const { auth, session } = h.queries;
 
       if (!AsyncResult.isSuccess(auth)) {
@@ -113,7 +111,7 @@ export const AuthenticationSettings = Html.component({
 
       const failure = signInFailureMessage(h.props.route.search.failure);
       const only = [passwords, provider, tailscale].filter(Boolean).length === 1;
-      const keptOn = "The only way to sign in, so it stays on until you turn on another.";
+      const keptOn = "The only way to sign in. To turn it off, turn on another first.";
       const ask = (method: typeof Method.Type) => Message.RequestedChange({ method });
       const wanted = model.wanted && oidc === null;
 
@@ -140,12 +138,12 @@ export const AuthenticationSettings = Html.component({
             children: [
               SettingsRow(h, {
                 title: "Email and password",
-                description: only && passwords ? keptOn : "Manage accounts under Users.",
+                ...(only && passwords && { description: keptOn }),
                 htmlFor: "passwords",
                 control: Switch(h, {
                   id: "passwords",
                   label: "Email and password",
-                  descriptionId: "passwords-description",
+                  ...(only && passwords && { descriptionId: "passwords-description" }),
                   checked: passwords,
                   disabled: only && passwords,
                   onToggle: (on) => (on ? Message.RequestedSetup() : ask("DisablePasswords")),
@@ -160,7 +158,7 @@ export const AuthenticationSettings = Html.component({
                     h.a
                       .attr("href", AppRoute.Oidc.href())
                       .class("text-sm text-accent-text underline-offset-2 hover:underline")
-                      .children("Settings"),
+                      .children("Edit", h.span.class("sr-only").children(" OpenID Connect")),
                   Switch(h, {
                     id: "provider",
                     label: "OpenID Connect",
@@ -170,8 +168,8 @@ export const AuthenticationSettings = Html.component({
                     onToggle: toggleProvider,
                   }),
                 ),
-                children: [
-                  wanted &&
+                ...(wanted && {
+                  children: [
                     h.div
                       .class(
                         "flex flex-wrap items-center justify-between gap-3 rounded-lg border border-changes/30 bg-changes-soft px-4 py-3 text-sm text-changes",
@@ -185,7 +183,8 @@ export const AuthenticationSettings = Html.component({
                           )
                           .children("Set up"),
                       ),
-                ],
+                  ],
+                }),
               }),
               (settings.tailscaleAvailable || tailscale) &&
                 SettingsRow(h, {
@@ -194,7 +193,7 @@ export const AuthenticationSettings = Html.component({
                     ? "Tailscale sign-in is unavailable. Check FLEETFROG_DASHBOARD_SOCKET on the hub."
                     : only && tailscale
                       ? keptOn
-                      : "Open the dashboard at its Tailscale address to sign in with Tailscale.",
+                      : "Works at the dashboard's Tailscale address.",
                   htmlFor: "tailscale",
                   control: Switch(h, {
                     id: "tailscale",
@@ -214,7 +213,7 @@ export const AuthenticationSettings = Html.component({
               SettingsRow(h, {
                 title: "Gravatar",
                 description:
-                  "For users without a picture, each viewer's browser sends Gravatar a hash of the user's email address.",
+                  "For people without a picture. Each viewer's browser sends Gravatar a hash of that person's email address.",
                 htmlFor: "gravatar",
                 control: Switch(h, {
                   id: "gravatar",

@@ -1,0 +1,58 @@
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+
+import { startDemoHub } from "../../tools/demo/demoHub.ts";
+
+test("[deterministic] Usage fits a small screen with large text", async ({ browser, screen }) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  const enlargeText = (size: string) =>
+    browser.evaluate(`document.documentElement.style.fontSize = "${size}"`);
+
+  const sidewaysScroll = () =>
+    browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
+
+  const overlappingDates = () =>
+    browser.evaluate<number>(`(() => {
+      const dates = [...document.querySelectorAll("[aria-label='Usage overview'] svg text")]
+        .map((date) => date.getBoundingClientRect())
+        .filter(({ width }) => width > 0);
+
+      return dates.filter(({ left }, index) => index > 0 && left < dates[index - 1].right).length;
+    })()`);
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/usage`);
+    await expect(screen.getByRole("heading", { name: "Plan limits" })).toBeVisible();
+    await expect(screen.getByRole("region", { name: "Usage overview" })).toBeVisible();
+    await enlargeText("125%");
+    await expect.poll(sidewaysScroll).toBe(0);
+    await expect.poll(overlappingDates).toBe(0);
+
+    await browser.setViewport({ width: 320, height: 844 });
+    await enlargeText("200%");
+    await expect.poll(sidewaysScroll).toBe(0);
+    await expect.poll(overlappingDates).toBe(0);
+
+    for (const name of [/^Time range/, /^Filter/, "View options", /How cost is estimated/]) {
+      await screen.getByRole("button", { name }).click();
+      await expect(screen.getByRole("dialog")).toBeVisible();
+      await expect.poll(sidewaysScroll).toBe(0);
+      await browser.keyboard.press("Escape");
+      await expect(screen.getByRole("dialog")).toBeHidden();
+    }
+
+    await screen.getByRole("combobox", { name: "Group by" }).selectOption("Model");
+    await screen.getByRole("button", { name: /^Show only accounts\/fireworks/ }).click();
+    await expect(screen.getByRole("button", { name: /^Remove model filter/ })).toBeVisible();
+    await expect.poll(sidewaysScroll).toBe(0);
+
+    await browser.goto(`${hub.url}/usage?from=2026-11-20&to=2026-12-20`);
+    await expect(screen.getByRole("button", { name: /^Time range, / })).toBeVisible();
+    await enlargeText("200%");
+    await expect.poll(sidewaysScroll).toBe(0);
+  } finally {
+    await hub.close();
+  }
+});

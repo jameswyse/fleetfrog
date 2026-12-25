@@ -2,6 +2,7 @@ import { CalendarDays } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { sectionBody, sectionHeading } from "#/ui/sectionBand.ts";
 
 import { overviewCell, overviewGrids } from "../overview/OverviewTable.ts";
 import { dayName } from "./sessionDates.ts";
@@ -32,7 +33,7 @@ export function sessionDaySection<M>(
 
   const title = h[heading]
     .attr("id", id)
-    .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
+    .class("flex min-w-0 flex-wrap items-baseline gap-x-2 text-base font-semibold")
     .children(
       date === null ? "Time unknown" : dayName(date, day.today),
       complete &&
@@ -44,13 +45,16 @@ export function sessionDaySection<M>(
   return h.section
     .key(id)
     .attr("aria-labelledby", id)
-    .class("space-y-1.5")
     .children(
-      h.div.class(overviewGrids.wideName + " items-center border-x border-transparent").children(
+      h.div.class(`${overviewGrids.wideName} ${sectionHeading}`).children(
         h.div
-          .class(overviewCell + sessionNameWidth + "col-span-6 flex min-h-9 items-center gap-2.5")
+          .class(
+            overviewCell +
+              sessionNameWidth +
+              "col-span-6 flex min-h-9 flex-wrap items-center gap-2.5",
+          )
           .children(
-            Icon(h, CalendarDays, "size-4.5 text-ink-muted"),
+            Icon(h, CalendarDays, "size-4.5 text-ink-muted @max-[13rem]:hidden"),
             headingRef === undefined ? title : title.ref(headingRef).attr("tabindex", "-1"),
             onShowLatest !== undefined &&
               Button(h, { size: "compact", onPress: onShowLatest }).children("Show latest"),
@@ -69,7 +73,7 @@ export function sessionDaySection<M>(
           ),
       ),
       h.ul
-        .class("overflow-hidden rounded-xl border border-line bg-surface")
+        .class(sectionBody)
         .children(
           items.map((item) =>
             sessionBranch(h, item, { ...branch, depth: 0, date, zone: day.zone }),

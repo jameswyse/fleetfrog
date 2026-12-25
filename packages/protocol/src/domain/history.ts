@@ -279,6 +279,7 @@ const Session = Schema.Struct({
   ...lineage,
   latest,
   started: Count,
+  startedTools: Schema.Array(HistoryTool),
 });
 
 const about = {
@@ -409,7 +410,19 @@ export const SessionOutline = Schema.Struct({
   moves: EventMoves,
   tokens: Schema.NullOr(Schema.Struct({ known: Count, complete: Schema.Boolean })),
   cost: Schema.NullOr(SessionCost),
-  prompts: Schema.Array(Schema.Struct({ ordinal, text: Schema.String })),
+  prompts: Schema.Array(
+    Schema.Struct({ ordinal, at: common.at, fromAgent: Schema.Boolean, text: Schema.String }),
+  ),
+  started: Schema.Array(
+    Schema.Struct({
+      session: SessionId,
+      title,
+      tool: HistoryTool,
+      started: Count,
+      prompt: Schema.NullOr(ordinal),
+    }),
+  ),
+  startingPrompt: Schema.NullOr(Schema.Struct({ ordinal, numbering })),
   subagents: Count,
   otherCopies: Count,
   earlierCopies: Schema.Array(
@@ -489,6 +502,7 @@ export const StartedTotals = Schema.Array(
     startedAt: common.at,
     activeAt: common.at,
     started: Count,
+    startedTools: Schema.Array(HistoryTool),
     cost: Schema.NullOr(SessionCost),
   }),
 );

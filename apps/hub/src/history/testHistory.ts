@@ -8,6 +8,7 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { execute, installationWithMachine } from "../client/testInstallation.ts";
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { recordLimits } from "../limits/machineLimits.ts";
 
 import type { Schema } from "effect";
@@ -146,6 +147,7 @@ export const setup = Effect.gen(function* () {
       recordLimits({ machine: hub.machineId, homes, online: new Set([hub.machineId]) }).pipe(
         Effect.provide(hub.database),
         Effect.provideService(AuthSettingsStore, hub.auth),
+        Effect.provide(ChangeNotices.layer),
       ),
     owner,
     editor,

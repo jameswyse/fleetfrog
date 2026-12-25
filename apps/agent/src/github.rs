@@ -4,13 +4,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::git::CheckoutLocation;
+use crate::git::{CheckoutLocation, RepositoryRefs};
 use crate::paths;
-use crate::process::{run_git, run_tool};
+use crate::process::run_tool;
 use crate::protocol::{
     Count, GitStatus, GithubState, Head, MergedPullRequest, PullRequest, RepositoryIdentity,
 };
@@ -26,6 +27,7 @@ const QUERY: &str = "query($owner: String!, $name: String!) {
       nodes { number url headRefName headRefOid isCrossRepository headRepositoryOwner { login } }
     }
   }
+  rateLimit { limit remaining }
 }";
 
 #[derive(Deserialize)]
@@ -82,8 +84,22 @@ struct Repository {
 }
 
 #[derive(Deserialize)]
+struct RateLimit {
+    limit: Count,
+    remaining: Count,
+}
+
+impl RateLimit {
+    fn is_near(&self) -> bool {
+        self.remaining < self.limit / 5
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Data {
     repository: Repository,
+    rate_limit: Option<RateLimit>,
 }
 
 #[derive(Deserialize)]
@@ -111,9 +127,27 @@ fn retry_delay(failures: u32, maximum_age: Duration) -> Duration {
         .min(maximum_age)
 }
 
+const SHORTEST_IN_USE_PAUSE: Duration = Duration::from_secs(120);
+const IN_USE_PAUSE_PER_REPOSITORY: Duration = Duration::from_secs(10);
+
+pub fn pause_while_in_use(repositories: usize) -> Duration {
+    let repositories = u32::try_from(repositories).unwrap_or(u32::MAX);
+
+    IN_USE_PAUSE_PER_REPOSITORY
+        .saturating_mul(repositories)
+        .max(SHORTEST_IN_USE_PAUSE)
+}
+
+fn is_within(since: Utc, now: Utc, lifetime: Duration) -> bool {
+    ((now.millis() - since.millis()).max(0) as u128) < lifetime.as_millis()
+}
+
 #[derive(Clone)]
 enum Reading {
-    Read(RemoteState),
+    Read {
+        state: RemoteState,
+        asked_at: Utc,
+    },
     Unavailable {
         error: String,
         failures: u32,
@@ -124,7 +158,7 @@ enum Reading {
 impl Reading {
     fn is_fresh(&self, now: Utc, maximum_age: Duration) -> bool {
         let (checked_at, lifetime) = match self {
-            Reading::Read(state) => (state.checked_at, maximum_age),
+            Reading::Read { state, .. } => (state.checked_at, maximum_age),
             Reading::Unavailable {
                 failures,
                 checked_at,
@@ -132,8 +166,26 @@ impl Reading {
             } => (*checked_at, retry_delay(*failures, maximum_age)),
         };
 
-        ((now.millis() - checked_at.millis()).max(0) as u128) < lifetime.as_millis()
+        is_within(checked_at, now, lifetime)
     }
+}
+
+impl From<RemoteState> for Reading {
+    fn from(state: RemoteState) -> Reading {
+        let asked_at = state.checked_at;
+
+        Reading::Read { state, asked_at }
+    }
+}
+
+pub fn github_repository(identity: &RepositoryIdentity) -> Option<(&str, &str)> {
+    let RepositoryIdentity::Remote { host, path } = identity else {
+        return None;
+    };
+    let (owner, name) = path.split_once('/')?;
+
+    (host == "github.com" && !owner.is_empty() && !name.is_empty() && !name.contains('/'))
+        .then_some((owner, name))
 }
 
 pub fn local_branch_names(status: &GitStatus) -> Vec<String> {
@@ -157,6 +209,7 @@ pub struct GithubReader {
     /// The signed-in GitHub user, whose fork's pull requests also count as this repository's.
     login: String,
     cache: Mutex<HashMap<String, Reading>>,
+    near_limit: AtomicBool,
 }
 
 impl GithubReader {
@@ -164,6 +217,7 @@ impl GithubReader {
         GithubReader {
             login,
             cache: Mutex::new(HashMap::new()),
+            near_limit: AtomicBool::new(false),
         }
     }
 
@@ -178,15 +232,31 @@ impl GithubReader {
             &["api", "graphql", "-f", &query, "-f", &owner, "-f", &name],
         )
         .await
-        .map_err(|error| error.message)?;
+        .map_err(|error| self.note_failure(error.message))?;
         self.parse_response(&output)
     }
 
+    fn note_failure(&self, error: String) -> String {
+        if error.contains("rate limit") {
+            self.near_limit.store(true, Ordering::Relaxed);
+        }
+
+        error
+    }
+
     fn parse_response(&self, output: &str) -> Result<RemoteState, String> {
-        let repository = serde_json::from_str::<Response>(output)
+        let Data {
+            repository,
+            rate_limit,
+        } = serde_json::from_str::<Response>(output)
             .map_err(|error| error.to_string())?
-            .data
-            .repository;
+            .data;
+
+        self.near_limit.store(
+            rate_limit.is_some_and(|limit| limit.is_near()),
+            Ordering::Relaxed,
+        );
+
         // A fork's `main` is not the local `main`, so only branches pushed here or to our fork match.
         let ours = |cross: bool, owner: &Option<Login>| {
             !cross
@@ -227,36 +297,79 @@ impl GithubReader {
         })
     }
 
+    fn begin_refresh(
+        &self,
+        key: &str,
+        now: Utc,
+        pause: Duration,
+        maximum_age: Duration,
+    ) -> Option<Utc> {
+        if self.near_limit.load(Ordering::Relaxed) {
+            return None;
+        }
+
+        match self.cache.lock().unwrap().get_mut(key) {
+            Some(Reading::Read { state, asked_at })
+                if !is_within(*asked_at, now, pause)
+                    && is_within(state.checked_at, now, maximum_age) =>
+            {
+                *asked_at = now;
+
+                Some(state.checked_at)
+            }
+            _ => None,
+        }
+    }
+
+    fn finish_refresh(&self, key: &str, replaces: Utc, refreshed: RemoteState) {
+        if let Some(reading) = self.cache.lock().unwrap().get_mut(key)
+            && matches!(reading, Reading::Read { state, .. } if state.checked_at == replaces)
+        {
+            *reading = refreshed.into();
+        }
+    }
+
+    pub async fn refresh(
+        &self,
+        identity: &RepositoryIdentity,
+        pause: Duration,
+        maximum_age: Duration,
+    ) {
+        let Some((owner, name)) = github_repository(identity) else {
+            return;
+        };
+        let key = identity.key();
+
+        if let Some(replaces) = self.begin_refresh(&key, Utc::now(), pause, maximum_age)
+            && let Ok(refreshed) = self.fetch(owner, name).await
+        {
+            self.finish_refresh(&key, replaces, refreshed);
+        }
+    }
+
     /// Returns None for repositories not hosted on GitHub or when GitHub cannot be reached.
     pub async fn read(
         &self,
         location: &CheckoutLocation,
         local_branches: &[String],
+        refs: &RepositoryRefs,
         maximum_age: Duration,
     ) -> Option<GithubState> {
-        let RepositoryIdentity::Remote { host, path } = &location.identity else {
-            return None;
-        };
-        let parts: Vec<&str> = path.split('/').collect();
-
-        if host != "github.com" || parts.len() != 2 || parts.iter().any(|part| part.is_empty()) {
-            return None;
-        }
-
+        let (owner, name) = github_repository(&location.identity)?;
         let key = location.identity.key();
         let previous = self.cache.lock().unwrap().get(&key).cloned();
         let reading = match previous {
             Some(reading) if reading.is_fresh(Utc::now(), maximum_age) => reading,
             _ => {
-                let reading = match self.fetch(parts[0], parts[1]).await {
+                let reading = match self.fetch(owner, name).await {
                     Ok(state) => {
                         if let Some(Reading::Unavailable { .. }) = previous {
                             crate::log::info(&format!(
-                                "GitHub state for {path} is available again"
+                                "GitHub state for {owner}/{name} is available again"
                             ));
                         }
 
-                        Reading::Read(state)
+                        Reading::from(state)
                     }
                     Err(error) => {
                         let (failures, repeated) = match &previous {
@@ -270,7 +383,7 @@ impl GithubReader {
 
                         if !repeated {
                             crate::log::warning(
-                                &format!("GitHub state unavailable for {path}"),
+                                &format!("GitHub state unavailable for {owner}/{name}"),
                                 &error,
                             );
                         }
@@ -287,17 +400,11 @@ impl GithubReader {
                 reading
             }
         };
-        let Reading::Read(remote) = reading else {
+        let Reading::Read { state: remote, .. } = reading else {
             return None;
         };
-        let tracking = format!("refs/remotes/origin/{}", remote.default_branch);
-        let tracking_sha = run_git(
-            &location.path,
-            &["rev-parse", "--verify", "--quiet", &tracking],
-        )
-        .await
-        .ok()
-        .map(|sha| sha.trim().to_string());
+        let tracking_sha = refs.remote_commit(&remote.default_branch);
+
         Some(remote.for_checkout(tracking_sha, local_branches))
     }
 }
@@ -329,16 +436,118 @@ impl RemoteState {
 mod tests {
     use super::*;
 
+    const INTERVAL: Duration = Duration::from_secs(900);
+
     #[test]
     fn retries_less_often_after_each_failure_up_to_the_interval() {
-        let interval = Duration::from_secs(900);
         let delays: Vec<u64> = (1..=6)
-            .map(|failures| retry_delay(failures, interval).as_secs())
+            .map(|failures| retry_delay(failures, INTERVAL).as_secs())
             .collect();
 
         assert_eq!(delays, [60, 120, 240, 480, 900, 900]);
-        assert_eq!(retry_delay(40, interval), interval);
+        assert_eq!(retry_delay(40, INTERVAL), INTERVAL);
         assert_eq!(retry_delay(1, Duration::ZERO), Duration::ZERO);
+    }
+
+    #[test]
+    fn asks_less_often_about_repositories_in_use_when_there_are_many() {
+        let pauses = [0, 1, 12, 30, 300].map(|count| pause_while_in_use(count).as_secs());
+
+        assert_eq!(pauses, [120, 120, 120, 300, 3_000]);
+    }
+
+    #[test]
+    fn a_refresh_waits_after_each_attempt_and_leaves_overdue_and_newer_answers_alone() {
+        const KEY: &str = "remote:github.com/acme/orchard";
+        let pause = Duration::from_secs(120);
+        let at = |seconds: i64| Utc::from_millis(seconds * 1_000);
+        let answer = |sha: &str, checked_at| RemoteState {
+            default_branch: "main".into(),
+            remote_sha: sha.into(),
+            pull_requests: Vec::new(),
+            merged_pull_requests: Vec::new(),
+            checked_at,
+        };
+        let reader = GithubReader::new("dev".into());
+        let held = || match &reader.cache.lock().unwrap()[KEY] {
+            Reading::Read { state, .. } => state.remote_sha.clone(),
+            Reading::Unavailable { error, .. } => error.clone(),
+        };
+        let begin = |seconds| reader.begin_refresh(KEY, at(seconds), pause, INTERVAL);
+        let hold = |reading| {
+            reader.cache.lock().unwrap().insert(KEY.into(), reading);
+        };
+
+        assert_eq!(begin(0), None);
+        hold(answer("first", at(0)).into());
+        assert_eq!(begin(119), None);
+        assert_eq!(begin(120), Some(at(0)));
+        assert_eq!(begin(239), None);
+        assert_eq!(begin(240), Some(at(0)));
+        assert_eq!(held(), "first");
+
+        reader.finish_refresh(KEY, at(0), answer("second", at(241)));
+        assert_eq!(held(), "second");
+        assert_eq!(begin(360), None);
+        assert_eq!(begin(361), Some(at(241)));
+        assert_eq!(begin(1_140), Some(at(241)));
+        assert_eq!(begin(1_270), None);
+
+        hold(answer("rescanned", at(362)).into());
+        reader.finish_refresh(KEY, at(241), answer("older", at(363)));
+        assert_eq!(held(), "rescanned");
+
+        hold(Reading::Unavailable {
+            error: "offline".into(),
+            failures: 1,
+            checked_at: at(364),
+        });
+        assert_eq!(begin(9_000), None);
+    }
+
+    #[test]
+    fn leaves_a_fifth_of_the_accounts_limit_for_other_tools() {
+        const KEY: &str = "remote:github.com/acme/orchard";
+        let reader = GithubReader::new("dev".into());
+        let refreshes_with = |remaining: Count| {
+            let response = format!(
+                r#"{{"data":{{
+                    "repository":{{
+                        "defaultBranchRef":{{"name":"main","target":{{"oid":"tip"}}}},
+                        "pullRequests":{{"nodes":[]}},
+                        "merged":{{"nodes":[]}}
+                    }},
+                    "rateLimit":{{"limit":5000,"remaining":{remaining}}}
+                }}}}"#
+            );
+            let state = reader.parse_response(&response).unwrap();
+            let checked_at = state.checked_at;
+
+            reader
+                .cache
+                .lock()
+                .unwrap()
+                .insert(KEY.into(), state.into());
+            reader
+                .begin_refresh(KEY, checked_at, Duration::ZERO, INTERVAL)
+                .is_some()
+        };
+
+        assert!(!refreshes_with(999));
+        assert!(refreshes_with(1_000));
+
+        let refreshes_after = |error: &str| {
+            reader.note_failure(error.into());
+            reader
+                .begin_refresh(KEY, Utc::now(), Duration::ZERO, INTERVAL)
+                .is_some()
+        };
+
+        assert!(refreshes_after("error connecting to api.github.com"));
+        assert!(!refreshes_after(
+            "gh: API rate limit already exceeded for user ID 1."
+        ));
+        assert!(refreshes_with(5_000));
     }
 
     #[test]

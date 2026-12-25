@@ -7,6 +7,7 @@ import { Layers, Plus } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
@@ -24,6 +25,7 @@ import { OverviewTable } from "../overview/OverviewTable.ts";
 import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
+import { AnsweredBoat } from "../settings/boat/liveBoat.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
@@ -31,6 +33,19 @@ import { CloudSandboxes } from "./CloudSandboxes.ts";
 import { countPassing, describeFleet, fleetSections, MachineFilter } from "./fleetView.ts";
 import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts";
 import { hasColumn, machineColumns, machineRow } from "./machineTable.ts";
+import {
+  choicesWithSandboxes,
+  describeAwake,
+  isActive,
+  sandboxGroup,
+  sandboxColumns,
+  sandboxesIndex,
+  searchedSandboxes,
+} from "./sandboxGroup.ts";
+
+import type { View } from "effect/ui";
+
+import type { Hub } from "#/rpc/Hub.ts";
 
 export const OverviewRoute = AppRoute.subset(["Fleet"]);
 export type OverviewRoute = typeof OverviewRoute.Type;
@@ -70,6 +85,18 @@ function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
   return AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
 }
 
+const usualColumns = 6;
+
+const measuredWidths = [
+  { container: "", table: "" },
+  { container: "w-[calc(100%-144px)]", table: "w-[calc(100%+144px)]" },
+  { container: "w-[calc(100%-288px)]", table: "w-[calc(100%+288px)]" },
+] as const;
+
+function measuredWidth(columns: number) {
+  return measuredWidths[Math.max(0, columns - usualColumns)] ?? measuredWidths[2];
+}
+
 function addMachineLink(h: Html.H<Message>, labelClass = "") {
   return h.a
     .attr("href", AppRoute.Pair.href())
@@ -93,6 +120,10 @@ export const FleetOverview = Html.component({
   message: Message,
   queries: {
     fleet: fleetQuery,
+    boat: {
+      query: AnsweredBoat,
+      args: ({ props: { owner } }) => (owner === null ? undefined : {}),
+    },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     usage: {
       query: ReadUsage,
@@ -151,21 +182,28 @@ export const FleetOverview = Html.component({
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
     view: (h, { menu, folded, saved, dialog }) => {
+      const { boat } = h.queries;
       const fleet = currentFleet(h.queries.fleet);
+      const readingBoat = h.props.owner !== null && AsyncResult.isInitial(boat);
 
       const page = h.div.class(
         "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
+        clearsAppHeader,
       );
 
-      if (fleet === null) {
+      if (fleet === null || readingBoat) {
         return page.children(
           h.div.class("flex justify-end").children(addMachineLink(h)),
           waitingForHub(h, h.queries.fleet, "page"),
         );
       }
 
-      const sandboxes =
-        h.props.owner !== null && CloudSandboxes(h, { key: "sandboxes", props: {} });
+      const status =
+        AsyncResult.isSuccess(boat) && boat.value._tag === "Ready" ? boat.value.value : null;
+
+      const active = status !== null && isActive(status) ? status : null;
+      const view = savedView(h.queries.preferences);
+      const { awake, ended } = status?.reading ?? { awake: [], ended: [] };
 
       if (fleet.machines.length === 0) {
         return page.children(
@@ -181,16 +219,28 @@ export const FleetOverview = Html.component({
                 .children("Add a machine to see its status and repositories."),
               addMachineLink(h),
             ),
-          sandboxes,
+          active !== null &&
+            h.div.class("@container").children(
+              CloudSandboxes(h, {
+                key: "sandboxes",
+                props: {
+                  status: active,
+                  awake,
+                  ended,
+                  narrowed: false,
+                  columns: sandboxColumns(view.hiddenColumns, machineColumns),
+                  compact: view.compact,
+                },
+              }),
+            ),
         );
       }
 
       const { route } = h.props;
-      const view = savedView(h.queries.preferences);
       const machines = describeFleet(fleet);
-      const several = machines.length > 1;
-      const search = (several && route.search.q) || "";
-      const filters = (several && route.search.filters) || [];
+      const searchable = machines.length > 1 || active !== null;
+      const search = (searchable && route.search.q) || "";
+      const filters = (searchable && route.search.filters) || [];
       const costs = recentCosts(h.queries.usage);
 
       const offeredColumns = machineColumns.filter(
@@ -201,10 +251,24 @@ export const FleetOverview = Html.component({
 
       const columns = offeredColumns.filter(({ column }) => !view.hiddenColumns.includes(column));
 
-      const choices = groupChoices(fleet.groups, machines, {
+      const width = measuredWidth(columns.length);
+
+      const hasGroups = fleet.groups.length > 0;
+
+      const machineChoices = groupChoices(fleet.groups, machines, {
         hideEmptyGroups: view.hideEmptyGroups,
         others: "Other machines",
       });
+
+      const choices =
+        active === null
+          ? machineChoices
+          : choicesWithSandboxes(machineChoices, {
+              groups: fleet.groups,
+              before: active.before,
+              machines: machines.length,
+              awake: awake.length,
+            });
 
       const chosenGroup = choices.find(
         ({ selection }) => selection !== null && selection === route.search.group,
@@ -215,6 +279,33 @@ export const FleetOverview = Html.component({
       const count = countPassing(fleet, machines, { selection, search });
       const found = sections.reduce((sum, { items }) => sum + items.length, 0);
       const narrowed = search.trim() !== "" || filters.length > 0;
+
+      const onlySandboxes = selection === sandboxGroup.id;
+
+      const matching = {
+        awake: searchedSandboxes(awake, search),
+        ended: searchedSandboxes(ended, search),
+      };
+
+      const foundSandboxes = matching.awake.length + matching.ended.length;
+
+      const shownSandboxes =
+        active !== null &&
+        (onlySandboxes || (selection === null && filters.length === 0)) &&
+        (search.trim() === "" || foundSandboxes > 0)
+          ? {
+              ...matching,
+              status: active,
+              narrowed: narrowed || onlySandboxes,
+              columns: sandboxColumns(view.hiddenColumns, offeredColumns),
+              compact: view.compact,
+            }
+          : null;
+
+      const sectionsBefore = view.grouped
+        ? sandboxesIndex(sections, fleet.groups, active?.before ?? null)
+        : sections.length;
+
       const changeView = (next: FleetView) => Message.ChangedView({ view: next });
 
       const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
@@ -224,18 +315,18 @@ export const FleetOverview = Html.component({
         OverviewToolbar(h, {
           groups: {
             choices,
-            saved: fleet.groups.length > 0,
+            saved: hasGroups,
             shown: view.grouped,
             selection,
             folded,
             onFold: (value) => Message.Folded({ folded: value }),
             onChoose: (chosen) => Message.ChoseGroup({ selection: chosen }),
             onManage: Message.OpenedDialog({
-              dialog: managingGroups({ hasGroups: fleet.groups.length > 0 }),
+              dialog: managingGroups({ hasGroups }),
             }),
           },
           lead: UpdateAllAgents(h, { key: "updates", props: { fleet } }),
-          find: several
+          find: searchable
             ? {
                 inputRef: searchRef,
                 label: "Search machines",
@@ -258,7 +349,7 @@ export const FleetOverview = Html.component({
             : null,
           viewMenu: overviewViewMenu(h, {
             view,
-            hasGroups: fleet.groups.length > 0,
+            hasGroups,
             defaultView: defaultFleetView,
             columns: offeredColumns,
             open: menu === "view",
@@ -270,48 +361,74 @@ export const FleetOverview = Html.component({
         h.p
           .attr("role", "status")
           .class("sr-only")
-          .children(narrowed && `${plural(found, "machine")} found`),
+          .children(
+            narrowed &&
+              (shownSandboxes !== null
+                ? `${plural(found, "machine")} and ${plural(foundSandboxes, "sandbox", "sandboxes")} found`
+                : `${plural(found, "machine")} found`),
+          ),
         saved._tag === "Failed" &&
           h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
-        h.div.class("@container space-y-5").children(
-          sections.map((section) =>
-            OverviewTable(h, {
-              kind: "machine",
-              section,
-              title:
-                section.group?.name ??
-                chosenGroup?.label ??
-                (view.grouped && choices.length > 0 ? "Other machines" : "Machines"),
-              columns,
-              hasColumn: ({ machine }, column) => hasColumn(machine, column),
-              sort: view.sort,
-              defaultSort: defaultFleetView.sort,
-              row: (machine) =>
-                machineRow(h, machine, {
-                  hubVersion: fleet.hubVersion,
-                  compact: view.compact,
+        h.div.class("@container " + width.container).children(
+          h.div.class("space-y-5 " + width.table).children(
+            sections
+              .map<View.Content<Message, Hub>>((section) =>
+                OverviewTable(h, {
+                  kind: "machine",
+                  section,
+                  title:
+                    section.group?.name ??
+                    chosenGroup?.label ??
+                    (view.grouped && machineChoices.length > 0 ? "Other machines" : "Machines"),
                   columns,
-                  costs,
+                  hasColumn: ({ machine }, column) => hasColumn(machine, column),
+                  sort: view.sort,
+                  defaultSort: defaultFleetView.sort,
+                  row: (machine) =>
+                    machineRow(h, machine, {
+                      hubVersion: fleet.hubVersion,
+                      compact: view.compact,
+                      live: h.props.shown,
+                      columns,
+                      costs,
+                    }),
+                  onSort: (sort) => changeView({ ...view, sort }),
+                  onChooseMembers: (group) =>
+                    Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
                 }),
-              onSort: (sort) => changeView({ ...view, sort }),
-              onChooseMembers: (group) => Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
-            }),
-          ),
-          sections.length === 0 &&
-            h.div
-              .class(
-                "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
               )
-              .children(
-                "No machines match.",
-                Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
+              .toSpliced(
+                sectionsBefore,
+                0,
+                ...(shownSandboxes === null
+                  ? []
+                  : [CloudSandboxes(h, { key: "sandboxes", props: shownSandboxes })]),
               ),
+            sections.length === 0 &&
+              shownSandboxes === null &&
+              h.div
+                .class(
+                  "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
+                )
+                .children(
+                  "No machines match.",
+                  Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
+                ),
+          ),
         ),
-        sandboxes,
         GroupDialogs(h, {
           dialog,
           kind: "machine",
           groups: fleet.groups,
+          builtIn:
+            status !== null
+              ? {
+                  group: sandboxGroup,
+                  before: status.before,
+                  count: describeAwake(awake.length),
+                  source: "From Boat",
+                }
+              : undefined,
           members: groupedMachines(fleet),
           finished: Message.ReturnedToToolbar(),
           closedEditor: Message.ClosedDialog(),
@@ -319,4 +436,11 @@ export const FleetOverview = Html.component({
       );
     },
   })
-  .pipe(Component.provide([SavePreference.layer, ReadUsage.layer, machineGroupCommands]));
+  .pipe(
+    Component.provide([
+      SavePreference.layer,
+      ReadUsage.layer,
+      AnsweredBoat.layer,
+      machineGroupCommands,
+    ]),
+  );

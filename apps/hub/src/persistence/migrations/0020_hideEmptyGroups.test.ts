@@ -37,6 +37,10 @@ const shared = {
   fleet: { sort: null, compact: true, grouped: true, hiddenColumns: ["disk"] },
 };
 
+const withNewColumnsHidden = <View extends { readonly hiddenColumns: readonly string[] }>(
+  view: View,
+) => ({ ...view, hiddenColumns: [...view.hiddenColumns, "network", "temperature"] });
+
 const upgrade = upgradedTestDatabase(
   "0020_hideEmptyGroups",
   Effect.gen(function* () {
@@ -57,19 +61,21 @@ test(
 
       assert.deepEqual<unknown>(yield* get(owner), {
         ...personal,
-        fleet: { ...personal.fleet, hideEmptyGroups: false },
+        fleet: { ...withNewColumnsHidden(personal.fleet), hideEmptyGroups: false },
         projects: defaultProjectsView,
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         usage: defaultUsageView,
+        libraryScripts: false,
       });
       assert.deepEqual<unknown>(yield* get(null), {
         ...shared,
-        fleet: { ...shared.fleet, hideEmptyGroups: false },
+        fleet: { ...withNewColumnsHidden(shared.fleet), hideEmptyGroups: false },
         projects: defaultProjectsView,
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         usage: defaultUsageView,
+        libraryScripts: false,
       });
       assert.deepEqual(yield* get(newcomer), defaultPreferences);
     }).pipe(Effect.provide(PreferencesStore.layer.pipe(Layer.provide(upgrade)))),

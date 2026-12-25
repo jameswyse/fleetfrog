@@ -3,7 +3,8 @@ use std::process::Command;
 
 use tokio::sync::OnceCell;
 
-use crate::git::{CheckoutLocation, read_git_status, read_worktree_status};
+use crate::discovery::{LocalFolders, find_unknown_checkouts};
+use crate::git::{CheckoutLocation, locate_checkout, read_git_status, read_worktree_status};
 use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
 use crate::process::{Cancel, GitError};
 use crate::protocol::{Head, Operation, Placement, Upstream, Worktree, WorktreeState};
@@ -2385,4 +2386,146 @@ async fn reports_commits_only_a_detached_head_holds() {
     assert_eq!(unpushed().await, 2);
     git(&main.path, &["branch", "kept", &three]).await;
     assert_eq!(unpushed().await, 1);
+}
+
+#[tokio::test]
+async fn a_worktree_linked_by_a_relative_path_is_already_known() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let relative = home.path("relative");
+
+    git(
+        &main.path,
+        &[
+            "-c",
+            "worktree.useRelativePaths=true",
+            "worktree",
+            "add",
+            "-b",
+            "relative",
+            &relative,
+        ],
+    )
+    .await;
+
+    let folders = LocalFolders {
+        roots: Vec::new(),
+        archive: None,
+    };
+    let known = [
+        main.clone(),
+        locate_checkout(&home.path("linked")).await.unwrap(),
+    ];
+    let unknown = find_unknown_checkouts(&folders, &known);
+
+    assert_eq!(
+        unknown
+            .iter()
+            .map(|checkout| &checkout.directory)
+            .collect::<Vec<_>>(),
+        [&relative]
+    );
+
+    let known = [&known[..], &[locate_checkout(&relative).await.unwrap()]].concat();
+
+    assert_eq!(find_unknown_checkouts(&folders, &known), []);
+}
+
+#[tokio::test]
+async fn a_first_commit_shows_when_the_git_directory_is_elsewhere() {
+    let home = Sandbox::new();
+    let main = home.path("projects/main");
+    let folders = LocalFolders {
+        roots: vec![home.path("projects")],
+        archive: None,
+    };
+
+    git(
+        &home.path(""),
+        &[
+            "init",
+            "-q",
+            "--separate-git-dir",
+            &home.path("storage"),
+            &main,
+        ],
+    )
+    .await;
+    git(&main, &["config", "user.name", "Fixture"]).await;
+    git(&main, &["config", "user.email", "fixture@example.com"]).await;
+
+    let before = find_unknown_checkouts(&folders, &[]);
+
+    git(&main, &["commit", "--allow-empty", "-m", "one"]).await;
+
+    let after = find_unknown_checkouts(&folders, &[]);
+
+    assert_eq!([before.len(), after.len()], [1, 1]);
+    assert_ne!(before, after);
+}
+
+async fn check_a_worktrees_own_settings_stay_its_own(format: &str) {
+    let home = Sandbox::new();
+    let main = home.path("main");
+    let linked = home.path("linked");
+
+    git(
+        &home.path(""),
+        &[
+            "-c",
+            &format!("init.defaultRefFormat={format}"),
+            "init",
+            "-q",
+            "-b",
+            "main",
+            &main,
+        ],
+    )
+    .await;
+
+    for arguments in [
+        &["config", "user.name", "Fixture"][..],
+        &["config", "user.email", "fixture@example.com"],
+        &["commit", "--allow-empty", "-m", "initial"],
+        &["remote", "add", "origin", "https://example.com/shop.git"],
+        &["update-ref", "refs/remotes/origin/main", "main"],
+        &["config", "branch.main.remote", "origin"],
+        &["config", "extensions.worktreeConfig", "true"],
+        &["worktree", "add", "-b", "topic", &linked],
+    ] {
+        git(&main, arguments).await;
+    }
+
+    git(
+        &linked,
+        &[
+            "config",
+            "--worktree",
+            "branch.main.merge",
+            "refs/heads/main",
+        ],
+    )
+    .await;
+
+    let refs = OnceCell::new();
+    let linked = locate_checkout(&linked).await.unwrap();
+    let main = locate_checkout(&main).await.unwrap();
+
+    read_worktree_status(&linked, &refs).await.unwrap();
+
+    let status = read_worktree_status(&main, &refs).await.unwrap();
+    let branch = status
+        .branches
+        .items
+        .iter()
+        .find(|branch| branch.name == "main")
+        .unwrap();
+
+    assert_eq!(branch.upstream, None);
+}
+
+#[tokio::test]
+async fn a_worktrees_own_settings_stay_out_of_the_repositorys_branches() {
+    check_a_worktrees_own_settings_stay_its_own("files").await;
+    check_a_worktrees_own_settings_stay_its_own("reftable").await;
 }

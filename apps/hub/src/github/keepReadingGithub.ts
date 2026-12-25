@@ -20,6 +20,7 @@ import type { RepositoryReading } from "./githubReadings.ts";
 import type { GithubConnection, GithubConnections } from "./githubStore.ts";
 
 const shortestInterval = Duration.minutes(1);
+const longestWhileOpen = Duration.minutes(2);
 
 interface KnownRepository {
   readonly key: RepositoryKey;
@@ -53,13 +54,15 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
 ) {
   const answers = [];
   let failure: ConnectionFailure | null = null;
+  let nearLimit = false;
 
   for (const batch of Array.chunksOf(repositories, repositoriesPerRequest)) {
     const outcome = yield* Effect.result(readPullRequests(token, batch));
 
     if (Result.isSuccess(outcome)) {
       const readAt = yield* DateTime.now;
-      answers.push(...outcome.success.map((answered) => ({ ...answered, readAt })));
+      answers.push(...outcome.success.answers.map((answered) => ({ ...answered, readAt })));
+      ({ nearLimit } = outcome.success);
       continue;
     }
 
@@ -70,7 +73,7 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
     }
   }
 
-  return { answers, failure };
+  return { answers, failure, nearLimit };
 });
 
 const longestWait = Order.mapInput(Duration.Order, ({ wait }: ConnectionFailure) => wait);
@@ -109,6 +112,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* (
   let revealed: Pick<GithubConnection, "token" | "owner"> | null = null;
   let { checkedAt } = earlier;
   const failures: Array<ConnectionFailure> = [];
+  let nearLimit = false;
 
   let withoutToken = known.filter(
     ({ owner }) => !connections.some((connection) => connection.owner === owner),
@@ -118,6 +122,8 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* (
     const { token } = connection;
     const own = known.filter(({ owner }) => owner === connection.owner);
     const result = yield* readWith(token, [...own, ...withoutToken]);
+
+    nearLimit ||= result.nearLimit;
 
     const read = new Set<RepositoryKey>();
 
@@ -175,6 +181,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* (
     rejected,
     checkedAt: failure === null && rejected.length === 0 ? yield* DateTime.now : checkedAt,
     failure,
+    nearLimit: nearLimit || (failure !== null && earlier.nearLimit),
   });
 
   if (revealed !== null) {
@@ -187,15 +194,23 @@ export const keepReadingGithub = Effect.gen(function* () {
   const readings = yield* GithubReadings;
   const { settings } = yield* PollingStore;
 
+  const requestsToSpare = SubscriptionRef.get(readings).pipe(
+    Effect.map(({ failure, nearLimit }) => !nearLimit && failure?.reason !== "RateLimited"),
+  );
+
   return yield* followConnection({
     connection,
     readings,
     readingsFrom,
     read: readEveryRepository,
-    interval: SubscriptionRef.get(settings).pipe(
-      Effect.map(({ githubSeconds }) =>
-        Duration.max(Duration.seconds(githubSeconds), shortestInterval),
-      ),
+    interval: Effect.gen(function* () {
+      const { githubSeconds } = yield* SubscriptionRef.get(settings);
+      const saved = Duration.max(Duration.seconds(githubSeconds), shortestInterval);
+
+      return (yield* requestsToSpare) ? Duration.min(saved, longestWhileOpen) : saved;
+    }),
+    freshFor: requestsToSpare.pipe(
+      Effect.map((toSpare) => (toSpare ? shortestInterval : Duration.infinity)),
     ),
     task: "Reading pull requests from GitHub",
   });

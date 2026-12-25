@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { PageTabs } from "#/ui/PageTabs.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -119,7 +120,7 @@ export const MachinePage = Html.component({
             SettingsRow(h, {
               title: "Pair again",
               description:
-                "Reconnect this machine when the hub has a new address, or after you reinstall its system. It keeps its name, settings and history.",
+                "For when the hub has a new address, or after you reinstall its system. The machine keeps its name, settings and history.",
               control: h.a
                 .attr("href", AppRoute.Pair.href({ search: { machine: machineId } }))
                 .class(
@@ -140,7 +141,7 @@ export const MachinePage = Html.component({
 
     return h.div
       .key(machineId)
-      .class("details-page @container mx-auto max-w-7xl space-y-5")
+      .class("details-page @container mx-auto max-w-7xl space-y-5", clearsAppHeader)
       .children(
         MachineHeader(h, {
           key: "header",

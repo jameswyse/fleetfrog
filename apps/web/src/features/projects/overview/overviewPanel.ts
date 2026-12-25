@@ -2,13 +2,11 @@ import { ChevronRight } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 
 import type { DateTime } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-
-const panelCard =
-  "flex flex-1 flex-col divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface";
 
 export const rowLink =
   "after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent";
@@ -26,7 +24,9 @@ export function panelRows<M, T, R = never>(
   const rowClass =
     "relative wrap-anywhere hover:bg-surface-raised " + (items.length < most ? "" : "grow ");
 
-  return h.ul.class(panelCard).children(items.slice(0, most).map((item) => draw(item, rowClass)));
+  return h.ul
+    .class(`${sectionBody} flex flex-1 flex-col divide-y divide-line`)
+    .children(items.slice(0, most).map((item) => draw(item, rowClass)));
 }
 
 export function rowDetails<M, R = never>(
@@ -65,9 +65,9 @@ export function overviewPanel<M, R = never>(
   return h.section
     .key(id)
     .attr("aria-labelledby", `overview-${id}`)
-    .class("flex min-w-0 flex-col gap-1.5")
+    .class("flex min-w-0 flex-col")
     .children(
-      h.div.class("flex min-h-9 items-center justify-between gap-2").children(
+      h.div.class(`${titleHeading} justify-between pe-1.5`).children(
         h.h3
           .attr("id", `overview-${id}`)
           .class("text-base font-semibold")
@@ -87,7 +87,5 @@ export function overviewPanel<M, R = never>(
 }
 
 export function emptyRow<M>(h: Html.H<M>, text: string) {
-  return h.p
-    .class("rounded-xl border border-dashed border-line px-4 py-3.5 text-ink-muted")
-    .children(text);
+  return h.p.class(`${sectionBody} px-4 py-3.5 text-ink-muted`).children(text);
 }

@@ -182,11 +182,8 @@ export const AppShell = Html.component({
                         key: "settings",
                         props: {
                           route,
-                          fleet,
-                          account: user?.role ?? "Open",
-                          batches: AsyncResult.isSuccess(runs)
-                            ? runs.value.activeBatches.length
-                            : 0,
+                          access: user?.role ?? "Open",
+                          backupFailed: (fleet?.failedBackup ?? null) !== null,
                         },
                       }),
                       body,

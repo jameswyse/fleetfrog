@@ -4,7 +4,7 @@ import { Effect, Layer, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
-import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { defaultPreferences, type Preferences } from "@fleetfrog/protocol/domain/preferences";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -20,6 +20,12 @@ const dark = { ...defaultPreferences, colorScheme: "dark" } as const;
 const unchosen = { ...dark, usage: { columns: [] } };
 const chosen = { ...dark, usage: { columns: ["reasoning"] } } as const;
 
+const stored = (saved: Partial<Preferences>) =>
+  JSON.stringify({
+    ...Struct.omit(saved, ["sessions"]),
+    fleet: { ...saved.fleet, hiddenColumns: [] },
+  });
+
 const users = [
   { id: darkOnly, saved: unchosen },
   { id: chooser, saved: chosen },
@@ -31,7 +37,7 @@ const users = [
   display_name: "Owner",
   role: "admin",
   created_at: "2026-01-01T00:00:00.000Z",
-  preferences_json: saved && JSON.stringify(Struct.omit(saved, ["sessions"])),
+  preferences_json: saved && stored(saved),
 }));
 
 const upgrade = upgradedTestDatabase(
@@ -39,7 +45,7 @@ const upgrade = upgradedTestDatabase(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* Effect.forEach(users, (user) => sql`insert into users ${sql.insert(user)}`);
-    yield* sql`insert into settings (id, open_preferences_json) values (1, ${JSON.stringify(Struct.omit(unchosen, ["sessions"]))})`;
+    yield* sql`insert into settings (id, open_preferences_json) values (1, ${stored(unchosen)})`;
   }),
 );
 

@@ -5,6 +5,7 @@ import { Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { pushed } from "#/rpc/pushed.ts";
 import { PanelLoading, settingsLoadingMark } from "#/ui/Loading.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
@@ -38,9 +39,10 @@ class ClientProjects extends Query.Service<ClientProjects>()("Clients/projects",
 
 class ClientGrants extends Query.Service<ClientGrants>()("Clients/grants", {
   ...options,
-  staleTime: 0,
+  ...pushed,
   args,
   success: Schema.Array(ClientGrant),
+  reactivityKeys: () => ["clients"],
 }) {
   static readonly layer = this.toLayer(({ owner }) =>
     OwnerClient.use((api) => api.request(owner, (client) => client("ListGrants", {}))),

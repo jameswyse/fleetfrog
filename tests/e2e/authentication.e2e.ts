@@ -32,7 +32,7 @@ testOwner(
     await expect(screen.getByRole("alert")).toContainText(/email|password|match|incorrect/i);
     await screen.getByLabel("Password", { exact: true }).fill(owner.password);
     await screen.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(screen.getByRole("heading", { name: "Running", exact: true })).toBeVisible();
+    await expect(screen.getByText("Nothing is running", { exact: true })).toBeVisible();
     expect(await browser.url()).toContain("/settings/audit-log/running");
     await screen.getByRole("button", { name: "Account menu for E2E owner", exact: true }).click();
     await screen.getByRole("button", { name: "Sign out", exact: true }).click();

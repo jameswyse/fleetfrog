@@ -54,11 +54,23 @@ A link in a project never grants access to anything.
 
 Work that runs more often while someone uses FleetFrog follows [`DashboardPresence`](../../apps/hub/src/dashboard/dashboardPresence.ts), which counts the dashboards that are on screen. A dashboard in a background tab doesn't count, and one that stops answering stops counting within a minute.
 
+## Telling open pages what changed
+
+A page on screen listens for [`ChangeNotices`](../../apps/hub/src/dashboard/changeNotices.ts), which name the topics that changed and nothing else. It then loads the queries on screen that list a topic in their `reactivityKeys`. A notice goes only to pages of the account that owns the data, so nobody learns that someone else is busy. Queries also reload every five minutes in case a notice is missed, or after 30 seconds when a read failed.
+
+When a request changes something that a page shows, annotate its RPC with `Changes`. For a change that doesn't come from an RPC, call `publish` through `sql.afterCommit`, so that no page loads the old data.
+
 ## The hub and the agent
 
 The agent opens the connection, so machines don't need an open port. The hub asks for named actions, never commands. The agent checks each one against the machine's own policy and records it in a log that the hub can't change.
 
 An agent stops when the hub answers a request with `Unauthorised`, which means its machine was removed. If the connection itself is refused, it only tries again. So the hub gives an agent it doesn't know that answer, on a short-lived connection that accepts only small messages. When PostgreSQL is down, the hub must say it's unavailable, not that the agent isn't allowed.
+
+An agent reports its machine's readings once a minute, and the hub stores them. While a page that shows them is open and visible, the hub asks every agent for live readings every two seconds, through the same `Configure` command that sets its other timers. [`liveUsage.ts`](../../apps/hub/src/machines/liveUsage.ts) keeps those in memory only and sends each page the ones that changed, at most once a second. They aren't stored and never reach the fleet feed.
+
+While a dashboard is on screen, the hub asks for Git status at the pace set for that in **Settings › Scanning**, which is every 10 seconds unless someone changed it. The agent checks the copies that changed in the last hour and the quiet ones on separate timers, so a slow read of the quiet ones doesn't hold up the rest. Each timer aims to keep Git near 5% of one core, and stretches a shorter pace to as much as 30 seconds when a check costs more. It always runs `git status`, but reuses a repository's branches and worktrees while [the files that hold them](../../apps/agent/src/git/fingerprint.rs) are unchanged. `Configure` also says whether a dashboard is on screen, and only then does the agent look for new clones and worktrees between its scheduled searches, on a third timer. Agents from before 1.2 don't limit their own cost, so the hub never asks them more often than every 30 seconds.
+
+An agent whose machine is signed in to the GitHub CLI asks GitHub about each repository at the pace in **Settings › Scanning**. While a dashboard is on screen, it also asks about the repositories that changed in the last hour, [every two minutes or less often](../../apps/agent/src/github.rs) when there are many. Every machine and tool signed in to the same GitHub account shares one limit of 5,000 requests an hour, so the agent aims to add no more than about 360, and adds none once less than a fifth of the limit is left. These requests run outside the Git checks, so a slow answer doesn't hold them up.
 
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
@@ -71,6 +83,8 @@ An agent often doesn't know its own session ID. When it saves a record, a proble
 PostgreSQL holds titles, versions and checksums. The files go in a folder, one for each version, under their own names. A file with the installation's ID sits in that folder, and the hub checks it before every write. If a NAS goes offline, the hub refuses to save instead of writing to the empty mount point.
 
 Saved files can contain code from anyone. The hub serves them with headers that sandbox them, so they can't act as the person signed in.
+
+A web page opens in a sandboxed frame. The browser sends no cookies from there, so the page and its files load from a signed address that covers one version. It lasts an hour in the dashboard, and in a chat as long as the address of the item's files. The page's policy lets it load only from that address, and the dashboard's policy stops the frame moving anywhere else. In a chat, scripts never run, because FleetFrog doesn't control the page around the frame.
 
 In a chat, the MCP App is a small script that loads the viewer from the hub. The address of the item's files travels in `_meta`, which the client gives to the page and not to the agent.
 

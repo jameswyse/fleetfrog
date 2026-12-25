@@ -12,6 +12,7 @@ import { usageFormats } from "../usageFormats.ts";
 import { eventTime, formatTime } from "./eventTime.ts";
 import { measurePrompts } from "./measurePrompts.ts";
 import { timeTaken } from "./promptActivity.ts";
+import { promptDuring } from "./promptDuring.ts";
 import { readStartedSessions } from "./readStartedTotals.ts";
 import { addCosts } from "./runTotals.ts";
 
@@ -94,12 +95,6 @@ function describeSubagents(runs: readonly Run[], totals: Totals) {
   }));
 }
 
-function promptDuring(prompts: readonly Run[], time: number | null) {
-  return time === null
-    ? undefined
-    : (prompts.findLast(({ at }) => at !== null && at <= time) ?? prompts[0]);
-}
-
 export const readTimeline = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { session, order, after, limit = historyPageSize }: HistoryRead["Timeline"],
@@ -115,7 +110,11 @@ export const readTimeline = Effect.fnUntraced(function* (
     (yield* readStartedSessions(reader, sql`${recordings}::uuid[]`)).filter(
       ({ kind }) => kind === "app",
     ),
-    ({ startedAt }) => promptDuring(prompts, eventTime(startedAt)),
+    ({ startedAt }) => {
+      const time = eventTime(startedAt);
+
+      return time === null ? undefined : (promptDuring(prompts, time) ?? prompts[0]);
+    },
   );
 
   const subagents = subagentRuns(runs, totals);

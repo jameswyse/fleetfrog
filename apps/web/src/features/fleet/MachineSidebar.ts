@@ -7,8 +7,6 @@ import { TriangleAlert } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
-import { sharedElement } from "#/ui/sharedElement.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 
@@ -17,12 +15,9 @@ import { OverviewSidebar, SidebarGroup } from "../overview/OverviewSidebar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
-import { describeFleet, fleetSections, isNearlyFull } from "./fleetView.ts";
-import { Gauge } from "./Gauge.ts";
+import { describeFleet, fleetSections } from "./fleetView.ts";
+import { machineIdentity } from "./machineIdentity.ts";
 import { shownTab } from "./machineTabs.ts";
-import { readingIcons, readingLabels } from "./readingLabels.ts";
-import { readingMetrics } from "./readingSeries.ts";
-import { percent } from "./systemFormat.ts";
 
 import type { FleetMachine, FleetSection } from "./fleetView.ts";
 
@@ -42,36 +37,19 @@ type MachineRoute = typeof MachineRoute.Type;
 
 const searchRef = Html.ref("Sidebar search", "input");
 
-function gauges(h: Html.H<Message>, machine: FleetMachine) {
-  return h.span.class("mt-2 grid grid-cols-3 gap-3").children(
-    readingMetrics.map((metric) => {
-      const share = machine[metric];
-      const problem = metric === "disk" && isNearlyFull(share);
-      const diskName = metric === "disk" ? machine.diskName : null;
-
-      return h.span
-        .key(metric)
-        .class("grid gap-1")
-        .attr("title", diskName ?? undefined)
-        .children(
-          h.span
-            .class(
-              "flex items-center gap-1.5 text-xs font-medium tabular-nums " +
-                (problem ? "text-danger" : ""),
-            )
-            .children(
-              Icon(h, readingIcons[metric], "size-3.25 " + (problem ? "" : "text-ink-muted")),
-              h.span.class("sr-only").children(readingLabels[metric] + " "),
-              share === null ? "–" : percent.format(share),
-              h.span.class("sr-only").children(diskName === null ? "," : ` on ${diskName},`),
-            ),
-          Gauge(h, { share: share ?? 0, problem, ticks: false }),
-        );
-    }),
-  );
-}
-
-function machineLink(h: Html.H<Message>, described: FleetMachine, open: MachineRoute | null) {
+function machineLink(
+  h: Html.H<Message>,
+  described: FleetMachine,
+  {
+    open,
+    hubVersion,
+    compact,
+  }: {
+    readonly open: MachineRoute | null;
+    readonly hubVersion: string;
+    readonly compact: boolean;
+  },
+) {
   const { machine, name, online } = described;
   const diskNearlyFull = described.nearlyFullDisks.length > 0;
   const current = open?.params.machineId === machine.id;
@@ -87,44 +65,29 @@ function machineLink(h: Html.H<Message>, described: FleetMachine, open: MachineR
         }),
         "aria-current": current ? "page" : undefined,
         "aria-label": name,
-        "aria-describedby": "sidebar-" + machine.id,
+        "aria-describedby": `machine-note-${machine.id} sidebar-${machine.id}`,
       })
       .on("click", Message.ChoseMachine())
-      .class("block py-2.5 " + sidebarList.row(current))
+      .class(
+        `group flex items-center gap-2.5 ${compact ? "min-h-10 py-1" : "min-h-14 py-1.5"} ` +
+          sidebarList.row(current),
+      )
       .children(
-        h.span.class("flex items-center gap-2.5").children(
-          h.span
-            .class("shared-element")
-            .onMount(sharedElement({ name: "machine-art-" + machine.id }))
-            .children(
-              MachineArt(h, {
-                key: machine.id,
-                machine,
-                className: "w-8.5 " + (online ? "" : "grayscale"),
-              }),
-            ),
-          h.span
-            .class(
-              "shared-element min-w-0 truncate font-semibold " + (online ? "" : "text-ink-muted"),
-            )
-            .onMount(sharedElement({ name: "machine-name-" + machine.id }))
-            .children(name),
-          h.span
-            .class("ms-auto shrink-0")
-            .children(
-              diskNearlyFull
-                ? Icon(h, TriangleAlert, "size-3.75 text-danger")
-                : online
-                  ? h.span.attr("aria-hidden", "true").class("block size-2 rounded-full bg-clean")
-                  : h.span.class("text-xs text-ink-muted").children("Offline"),
-            ),
-        ),
+        machineIdentity(h, described, { hubVersion, compact }),
         h.span
           .attr("id", "sidebar-" + machine.id)
+          .class("ms-auto shrink-0")
           .children(
-            h.span.class("sr-only").children(online ? "Online, " : "Offline"),
-            diskNearlyFull && h.span.class("sr-only").children("disk nearly full, "),
-            online && gauges(h, described),
+            h.span
+              .class(online ? "sr-only" : "text-xs text-ink-muted")
+              .children(online ? "Online" : "Offline"),
+            diskNearlyFull
+              ? [
+                  h.span.class("sr-only").children(", disk nearly full"),
+                  Icon(h, TriangleAlert, "size-3.75 text-danger"),
+                ]
+              : online &&
+                  h.span.attr("aria-hidden", "true").class("block size-2 rounded-full bg-clean"),
           ),
       ),
   );
@@ -210,7 +173,13 @@ export const MachineSidebar = Html.component({
             });
 
       const rows = (machines: FleetSection["items"]) =>
-        machines.map((described) => machineLink(h, described, open));
+        machines.map((described) =>
+          machineLink(h, described, {
+            open,
+            hubVersion: fleet?.hubVersion ?? "",
+            compact: view.compact,
+          }),
+        );
 
       const grouped = view.grouped && (fleet?.groups.length ?? 0) > 0;
 

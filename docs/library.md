@@ -14,7 +14,9 @@ An item can have one file or several. FleetFrog doesn't collect files by itself,
 
 Filter by type, project or machine, or search by title, file name and the text inside common text files.
 
-Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs and 3D models (STL and 3MF) open in the dashboard. A website shows its files, but its code doesn't run. You can download anything else.
+Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else.
+
+A web page can use styles, images and other files saved with it, but nothing from other sites. Its scripts don't run until you choose **Enable scripts** under a page that has them, which turns them on for every page you open. A page that runs scripts can't reach FleetFrog, but it can send its own files to other sites. You can turn scripts off again in **Settings › Profile**.
 
 ## Versions
 

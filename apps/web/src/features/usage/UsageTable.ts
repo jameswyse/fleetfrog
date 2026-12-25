@@ -175,10 +175,10 @@ export function UsageTable<M>(
 
   const table = h.div
     .attrs({ tabindex: "0", role: "region", "aria-label": `Usage by ${label.toLowerCase()}` })
-    .class("overflow-x-auto rounded-xl border border-line bg-surface")
+    .class("relative overflow-x-auto rounded-xl border border-line bg-surface")
     .children(
       h.table.class("w-full text-sm").children(
-        h.thead(
+        h.thead.class("section-heading").children(
           h.tr.key("amounts").children(
             heading("name", label),
             UsageMeasure.literals.map((column) =>

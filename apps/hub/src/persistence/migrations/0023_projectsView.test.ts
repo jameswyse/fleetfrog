@@ -51,6 +51,10 @@ const projects = {
   hiddenColumns: [],
 };
 
+const withNewColumnsHidden = <View extends { readonly hiddenColumns: readonly string[] }>(
+  view: View,
+) => ({ ...view, hiddenColumns: [...view.hiddenColumns, "network", "temperature"] });
+
 const upgrade = upgradedTestDatabase(
   "0023_projectsView",
   Effect.gen(function* () {
@@ -71,17 +75,21 @@ test(
 
       assert.deepEqual<unknown>(yield* get(owner), {
         ...personal,
+        fleet: withNewColumnsHidden(personal.fleet),
         projects,
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         usage: defaultUsageView,
+        libraryScripts: false,
       });
       assert.deepEqual<unknown>(yield* get(null), {
         ...shared,
+        fleet: withNewColumnsHidden(shared.fleet),
         projects,
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         usage: defaultUsageView,
+        libraryScripts: false,
       });
       assert.deepEqual(yield* get(newcomer), defaultPreferences);
     }).pipe(Effect.provide(PreferencesStore.layer.pipe(Layer.provide(upgrade)))),

@@ -15,7 +15,7 @@ Choose a cell to see its branches, worktrees, stashes and pull requests. You can
 
 ## Show pull requests from GitHub
 
-Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. To also see open pull requests for branches no machine has, and while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
+Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. While FleetFrog is on screen, it checks repos that changed in the last hour more often than the rest. To also see open pull requests for branches no machine has, and while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
 
 It needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=FleetFrog&expires_in=366&pull_requests=read) that can only read pull requests. Start with one for your own account. GitHub tokens cover one owner each, so every organisation with private repos needs its own. **Settings › GitHub** then lists the owners it can't read yet, with a link that creates the right token for each. An organisation may have to approve its token before it works.
 
@@ -50,6 +50,8 @@ To protect a branch from **Tidy branches**, add its name in **Settings › Clean
 
 ## Change how often it checks
 
-Admins can change how often machines check for changes in **Settings › Scanning**. To check now, choose **Rescan** on a machine's page.
+While the dashboard is on screen, a saved file, commit or new branch shows within about 10 seconds, and a new clone within about 30. A machine with many copies can take longer to show changes in the ones that have been quiet.
+
+Admins can change how often machines check for changes in **Settings › Scanning**. While someone is looking at the dashboard, the hub usually checks a connected GitHub every two minutes. To check now, choose **Rescan** on a machine's page.
 
 If a repo is missing, make sure it's inside one of the machine's repository folders.

@@ -7,6 +7,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroup, MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
 import { ArrangeGroups, DeleteGroup, SaveGroup } from "../groups/groupCommands.ts";
+import { splitArrangement } from "./sandboxGroup.ts";
 
 import type { GroupMember } from "../groups/groupMembers.ts";
 
@@ -51,14 +52,26 @@ export const machineGroupCommands = Layer.mergeAll(
       const hub = yield* Hub;
       const lock = yield* Semaphore.make(1);
 
-      return ({ groupIds }) =>
-        save(
+      return ({ groupIds }) => {
+        const { machineGroupIds, sandboxes } = splitArrangement(groupIds);
+
+        return save(
           hub.write((client) =>
-            client
-              .ArrangeMachineGroups({ groupIds: groupIds.map((id) => MachineGroupId.make(id)) })
-              .pipe(lock.withPermits(1)),
+            Effect.gen(function* () {
+              yield* client.ArrangeMachineGroups({
+                groupIds: machineGroupIds.map((id) => MachineGroupId.make(id)),
+              });
+
+              if (sandboxes !== null) {
+                const { before } = sandboxes;
+                yield* client.PlaceSandboxes({
+                  before: before === null ? null : MachineGroupId.make(before),
+                });
+              }
+            }).pipe(lock.withPermits(1)),
           ),
         );
+      };
     }),
   ),
 );

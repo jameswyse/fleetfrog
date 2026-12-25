@@ -104,7 +104,6 @@ export const UsersSettings = Html.component({
 
       return SidebarPage(h, {
         title: "Users",
-        parents: [{ label: "Authentication", href: AppRoute.Authentication.href() }],
         action: Button(h, {
           tone: "primary",
           onPress: request(addUser),

@@ -4,7 +4,7 @@ import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
@@ -16,7 +16,6 @@ import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { activityLimit, activityPageSize } from "@fleetfrog/protocol/dashboard/rpcs";
 import {
   ActivityFilter,
-  activityRetentionDays,
   BatchId,
   type ActionBatch,
   type ActivityEntry,
@@ -25,10 +24,14 @@ import {
 import { describeBatch } from "../../actions/actionCopy.ts";
 import { showsResult } from "../../actions/shownResult.ts";
 import { chosenFilters, isFiltered, noFilters } from "./auditLogFilter.ts";
+import { AuditLogFilters } from "./AuditLogFilters.ts";
+import { AuditLogTabs } from "./AuditLogTabs.ts";
 import { BatchDetailPanel, showBatch } from "./BatchDetailPanel.ts";
 import { describeActor, describeEvent, eventMachine } from "./eventCopy.ts";
 import { LiveActivity } from "./liveActivity.ts";
 import { RunCountChips } from "./RunCountChips.ts";
+
+import type { Hub, LiveRuns } from "#/rpc/Hub.ts";
 
 const cellClass = "px-4 py-3 align-top @max-4xl:px-3";
 const actionClass = `${cellClass} text-start wrap-anywhere`;
@@ -185,7 +188,7 @@ function olderHref(route: Extract<AppRoute, { _tag: "AuditLog" }>, oldest: Activ
 
 export const AuditLogPage = Html.component({
   name: "AuditLogPage",
-  props: Schema.Struct({ route: AppRoute.subset(["AuditLog"]) }),
+  props: Schema.Struct({ route: AppRoute.subset(["AuditLog"]), admin: Schema.Boolean }),
   model: Schema.Struct({ limit: Schema.Int, olderThan: Schema.NullOr(Schema.Finite) }),
   message: Message,
   queries: {
@@ -232,7 +235,7 @@ export const AuditLogPage = Html.component({
         $.run(Router.patchSearch(AppRoute, $.props.route, noFilters).pipe(Command.asNoop)),
     },
     view: (h, { limit, olderThan }) => {
-      const { route } = h.props;
+      const { route, admin } = h.props;
       const { before, ...newest } = route.search;
       const filtered = isFiltered(route.search) || before !== undefined;
       const { page } = h.queries;
@@ -256,14 +259,16 @@ export const AuditLogPage = Html.component({
           .class(`px-4 py-2.5 font-medium @max-4xl:px-3 ${className}`)
           .children(text);
 
-      return SidebarPage(h, {
+      return SidebarPage<Message, Hub | Router.Router | Router.PatchSearch, LiveRuns>(h, {
         title: "Audit log",
-        action: h.p
-          .class("text-sm text-ink-muted")
-          .children(`Kept for ${activityRetentionDays} days, newest first`),
+        tabs: AuditLogTabs(h, { key: "views", props: { route } }),
         content: [
+          AuditLogFilters(h, {
+            key: "filters",
+            props: { route, admin, fleet: currentFleet(h.queries.fleet) },
+          }),
           before !== undefined &&
-            h.p.class("mb-3 text-sm text-ink-muted").children(
+            h.p.class("text-sm text-ink-muted").children(
               `Entries up to ${dateAndTime.format(DateTime.toEpochMillis(before))}. `,
               h.a
                 .attr("href", AppRoute.AuditLog.href({ search: newest }))
@@ -320,7 +325,7 @@ export const AuditLogPage = Html.component({
                             "Audit log, newest first. Open a Git action to see each of its runs.",
                           ),
                         h.thead
-                          .class("border-b border-line text-xs text-ink-muted")
+                          .class("section-heading border-b border-line text-xs")
                           .children(
                             h.tr.children(
                               heading("When", "text-start @4xl:w-40"),
