@@ -3,6 +3,7 @@ import {
   Duration,
   Effect,
   Equal,
+  FiberHandle,
   FiberMap,
   PubSub,
   Schedule,
@@ -15,9 +16,11 @@ import { RpcClient } from "effect/rpc";
 
 import { HubCommand, heartbeatSeconds, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
 import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
+import { DiskUseResult } from "@fleetfrog/protocol/domain/diskUse";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { createFolder, inspect, planAction } from "./demoActions.ts";
+import { sampleDiskUse } from "./demoDiskUse.ts";
 import { sampleLimits } from "./demoLimits.ts";
 import {
   machineInfo,
@@ -47,12 +50,14 @@ const capabilities: AgentCapabilities = {
   refreshesLimits: true,
   reportsLiveUsage: true,
   pacesGitStatus: true,
+  measuresDiskUse: true,
 };
 
 const usageInterval = Duration.minutes(1);
 const limitsInterval = Duration.minutes(10);
 const limitsReadTime = Duration.seconds(2);
 const inspectionTime = Duration.millis(700);
+const diskMeasuringTime = Duration.seconds(4);
 const concurrentActions = 3;
 
 export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (options: {
@@ -66,6 +71,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   const { client, world, machine } = options;
   const headers = { authorization: `Bearer ${options.token}` };
   const runs = yield* FiberMap.make<RunId>();
+  const diskMeasuring = yield* FiberHandle.make();
   const permits = yield* Semaphore.make(concurrentActions);
   const worldChanges = yield* PubSub.subscribe(options.worldChanged);
 
@@ -167,6 +173,26 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
         send(
           client.ReportInspection({ requestId, result: inspect(machine, { path, worktree }) }),
         ).pipe(Effect.delay(inspectionTime), Effect.forkScoped, Effect.asVoid),
+      MeasureDiskUse: ({ requestId }) =>
+        DateTime.now.pipe(
+          Effect.flatMap((now) => {
+            const use = sampleDiskUse(machine, now);
+
+            return send(
+              client.ReportDiskUse({
+                requestId,
+                result:
+                  use === null
+                    ? DiskUseResult.cases.Failed.make({ message: "This machine has no disk." })
+                    : DiskUseResult.cases.Measured.make({ use }),
+              }),
+            );
+          }),
+          Effect.delay(diskMeasuringTime),
+          FiberHandle.run(diskMeasuring),
+          Effect.asVoid,
+        ),
+      StopMeasuringDiskUse: () => FiberHandle.clear(diskMeasuring),
       Update: ({ version }) =>
         send(
           client.ReportUpdateFailure({

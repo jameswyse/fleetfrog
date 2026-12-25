@@ -484,9 +484,8 @@ pub fn ignored_by_git(repository: &Path, paths: &[&Path]) -> HashSet<PathBuf> {
         .filter_map(|paths| {
             tool_command("git", &repository.to_string_lossy())
                 .into_std()
-                .env("GIT_LITERAL_PATHSPECS", "1")
                 .args(["-c", "core.quotePath=false", "check-ignore", "--"])
-                .args(paths)
+                .args(paths.iter().map(|path| Path::new(".").join(path)))
                 .stderr(Stdio::null())
                 .output()
                 .ok()
@@ -495,7 +494,8 @@ pub fn ignored_by_git(repository: &Path, paths: &[&Path]) -> HashSet<PathBuf> {
             output
                 .stdout
                 .split(|byte| *byte == b'\n')
-                .map(|path| PathBuf::from(OsStr::from_bytes(path)))
+                .filter_map(|path| Path::new(OsStr::from_bytes(path)).strip_prefix(".").ok())
+                .map(Path::to_path_buf)
                 .collect::<Vec<_>>()
         })
         .collect()

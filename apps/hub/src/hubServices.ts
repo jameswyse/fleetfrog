@@ -33,6 +33,7 @@ import { SessionDescriber } from "./history/sessionDescriber.ts";
 import { ReleaseCheck } from "./installation/releaseCheck.ts";
 import { folderStorage } from "./library/folderStorage.ts";
 import { LibraryUpkeep } from "./library/libraryUpkeep.ts";
+import { DiskUseMeasurements } from "./machines/diskUseMeasurements.ts";
 import { LiveUsage } from "./machines/liveUsage.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
 import { MachineStore } from "./machines/machineStore.ts";
@@ -92,6 +93,7 @@ const Requests = Layer.mergeAll(
   ActionDispatcher.layer,
   FolderRequests.layer,
   InspectionRequests.layer,
+  DiskUseMeasurements.layer,
 );
 
 const Files = BucketBackups.layer.pipe(Layer.provideMerge(folderStorage));

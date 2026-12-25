@@ -5,6 +5,7 @@ import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action
 import { RunId } from "../domain/activity.ts";
 import { Checkout } from "../domain/checkout.ts";
 import { Count } from "../domain/count.ts";
+import { DiskUseResult } from "../domain/diskUse.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
 import { HistoryTool, CollectionCounts } from "../domain/history.ts";
 import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
@@ -59,6 +60,8 @@ export const HubCommand = Schema.TaggedUnion({
     path: Schema.String,
     worktree: Schema.NullOr(Schema.String),
   },
+  MeasureDiskUse: { requestId: Schema.String },
+  StopMeasuringDiskUse: {},
   Update: { version: Schema.String },
 });
 export type HubCommand = typeof HubCommand.Type;
@@ -95,6 +98,9 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("ReportLiveUsage", { payload: { usage: LiveUsage } }),
   Rpc.make("ReportInspection", {
     payload: { requestId: Schema.String, result: InspectionResult },
+  }),
+  Rpc.make("ReportDiskUse", {
+    payload: { requestId: Schema.String, result: DiskUseResult },
   }),
   Rpc.make("ReportSessions", { payload: { counts: Schema.Array(CollectionCounts) } }),
   Rpc.make("ReportLimits", {

@@ -226,6 +226,9 @@ fn rust_variants_have_examples() {
     let inspections = &MESSAGES["ReportInspection"].payload;
     covered::<InspectionResult>(inspections, "result._tag");
     covered::<RemoteCheck>(inspections, "result.inspection.remote._tag");
+    let disk_use = &MESSAGES["ReportDiskUse"].payload;
+    covered::<DiskUseResult>(disk_use, "result._tag");
+    covered::<DiskUseKind>(disk_use, "result.use.groups.kind");
     covered::<HistoryTool>(commands, "collectSessions");
     covered::<HomeLimits>(&MESSAGES["ReportLimits"].payload, "homes._tag");
     covered::<LimitsTurn>(&MESSAGES["ReportLimits"].success, "_tag");

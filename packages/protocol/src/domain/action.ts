@@ -134,6 +134,7 @@ export const AgentCapabilities = Schema.Struct({
   refreshesLimits: Schema.optionalKey(Schema.Boolean),
   reportsLiveUsage: Schema.optionalKey(Schema.Boolean),
   pacesGitStatus: Schema.optionalKey(Schema.Boolean),
+  measuresDiskUse: Schema.optionalKey(Schema.Boolean),
 });
 export type AgentCapabilities = typeof AgentCapabilities.Type;
 

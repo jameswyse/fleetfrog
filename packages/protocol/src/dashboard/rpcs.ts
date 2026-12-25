@@ -15,6 +15,7 @@ import { BoatKey, BoatStatus } from "../domain/boat.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
+import { DiskUseState } from "../domain/diskUse.ts";
 import { FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
 import {
@@ -305,6 +306,13 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machineId: MachineId },
     success: Schema.Array(DiskReadings),
   }).annotate(Access, "user"),
+  Rpc.make("WatchDiskUse", {
+    payload: { machineId: MachineId },
+    success: DiskUseState,
+    stream: true,
+  }),
+  Rpc.make("MeasureDiskUse", { payload: { machineId: MachineId } }),
+  Rpc.make("StopMeasuringDiskUse", { payload: { machineId: MachineId } }),
   Rpc.make("SetDiscoveryRoots", {
     payload: { machineId: MachineId, roots: Schema.Array(Schema.NonEmptyString) },
     error: MachineNotFound,
