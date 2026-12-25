@@ -2,18 +2,10 @@ import { Effect, Schema, Stream } from "effect";
 import { Component, Mount } from "effect/ui";
 
 import { nextFrame } from "#/ui/nextFrame.ts";
+import { openAround } from "#/ui/openAround.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { SearchText } from "./sessionQueries.ts";
-
-function openAround(found: Element) {
-  let closed = found.closest("details:not([open])");
-
-  while (closed !== null) {
-    closed.setAttribute("open", "");
-    closed = closed.closest("details:not([open])");
-  }
-}
 
 export const revealMatch = Mount.make(
   "RevealMatch",
