@@ -30,19 +30,16 @@ export const VersionAddress = Schema.Struct({
   version: VersionNumber,
 });
 
-const decodeFile = Schema.decodeUnknownEffect(
-  Schema.Array(
-    Schema.Struct({
-      item: Schema.String,
-      folder: Schema.String,
-      path: Schema.String,
-      size: Schema.Finite,
-      sha256: Schema.String,
-    }),
-  ),
-);
+export const VersionFile = Schema.Struct({
+  item: Schema.String,
+  folder: Schema.String,
+  path: Schema.String,
+  size: Schema.Finite,
+  sha256: Schema.String,
+});
+export type VersionFile = typeof VersionFile.Type;
 
-export type VersionFile = Effect.Success<ReturnType<typeof decodeFile>>[number];
+const decodeFile = Schema.decodeUnknownEffect(Schema.Array(VersionFile));
 
 export const openVersion = (
   sql: SqlClient.SqlClient,

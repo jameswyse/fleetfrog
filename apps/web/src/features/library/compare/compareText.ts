@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { compareWords, wordsIn } from "../../diff/compareWords.ts";
 import { diffLines } from "../../diff/diffLines.ts";
 import { linesIn } from "../preview/changedText.ts";
 
@@ -20,18 +21,8 @@ type Lines = ReadonlyArray<string>;
 type Marks = ReadonlyArray<Mark>;
 
 const linesAround = 3;
-const mostWordPairs = 1_000_000;
-const leastShared = 0.4;
 
 const plainLines = (text: string) => linesIn(text).map((line) => line.replace(/\r?\n$/u, ""));
-
-const wordsIn = (text: string): Lines =>
-  text.match(/\s+|[\p{L}\p{M}\p{N}_]+|[^\s\p{L}\p{M}\p{N}_]/gu) ?? [];
-
-const evenlySpaced = (word: string) => (word.trim() === "" ? " " : word);
-
-const lettersIn = (words: Lines) =>
-  words.reduce((sum, word) => sum + (word.trim() === "" ? 0 : word.length), 0);
 
 function markPlaces(words: Lines, changed: ReadonlySet<number>) {
   const marks: Array<{ from: number; to: number }> = [];
@@ -91,17 +82,9 @@ function markWords(removed: Lines, added: Lines) {
   const after = wordsIn(added.join("\n"));
   const none = { removed: removed.map(() => []), added: added.map(() => []) };
 
-  if (before.length * after.length > mostWordPairs) {
-    return none;
-  }
+  const changes = compareWords(before, after);
 
-  const changes = diffLines(before.map(evenlySpaced), after.map(evenlySpaced));
-
-  const shared = lettersIn(
-    changes.flatMap((change) => (change.kind === "same" ? [before[change.before] ?? ""] : [])),
-  );
-
-  if (shared < leastShared * Math.max(lettersIn(before), lettersIn(after))) {
+  if (changes === null) {
     return none;
   }
 

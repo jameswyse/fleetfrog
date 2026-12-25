@@ -71,9 +71,21 @@ function matchLines(before: Lines, after: Lines): ReadonlyArray<Match> {
   return matches;
 }
 
-export function diffLines(before: Lines, after: Lines): ReadonlyArray<LineChange> {
+function changedSpan(before: Lines, after: Lines) {
   const start = sharedStart(before, after);
   const end = sharedStart(before.slice(start).toReversed(), after.slice(start).toReversed());
+
+  return { start, end };
+}
+
+export function pairsToCompare(before: Lines, after: Lines) {
+  const { start, end } = changedSpan(before, after);
+
+  return (before.length - start - end) * (after.length - start - end);
+}
+
+export function diffLines(before: Lines, after: Lines): ReadonlyArray<LineChange> {
+  const { start, end } = changedSpan(before, after);
   const oldLines = before.slice(start, before.length - end);
   const newLines = after.slice(start, after.length - end);
   const changes: LineChange[] = [];

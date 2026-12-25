@@ -41,6 +41,11 @@ const third = withVersion(second, second.files);
 const compare = (from: number, to: number) =>
   AppRoute.LibraryCompare({ params: { item: itemId(1) }, search: { from, to } });
 
+const formatted = AppRoute.LibraryCompare({
+  params: { item: itemId(1) },
+  search: { from: 1, to: 2, view: "formatted" },
+});
+
 const reports = (address: string) =>
   address.includes("/1/")
     ? "# Pump\n\nFill it with clean water."
@@ -92,6 +97,105 @@ test(
         "tank.md40 bytesAdded",
         "order.txt40 bytesRemoved",
       ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a document can be compared as it looks, with its changed words and pictures from both versions",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const pumped = (version: string, words: string) =>
+        `# Pump\n\nFill it with **${words}** water.\n\n![The flow ${version}](flow.png)`;
+
+      const { play, follow, address, back } = yield* openPage(compare(1, 2), {
+        items: [third],
+        text: (from) =>
+          from.includes("/1/") ? pumped("before", "clean") : pumped("after today", "cold"),
+      });
+
+      yield* follow(link("Formatted"));
+      assert.equal(address(), `/library/${itemId(1)}/compare?from=1&to=2&view=formatted`);
+
+      const shown = (tag: string) => play.root.all(Locator.tag(tag)).map(Locator.textOf);
+      assert.deepEqual(shown("del").filter(Boolean), ["clean"]);
+      assert.deepEqual(shown("ins").filter(Boolean), ["cold"]);
+      assert.deepEqual(shown("strong"), ["clean", "cold"]);
+
+      assert.deepEqual(
+        play.root.all(Locator.tag("img")).map(({ attrs }) => attrs?.src),
+        ["1", "2"].map(
+          (version) => `/library-files/c1f9f1a2-51a5-4f0e-8f0c-000000000001/${version}/flow.png`,
+        ),
+      );
+
+      yield* follow(link("Text"));
+      assert.deepEqual(shown("mark"), ["clean", "cold", "before", "after today"]);
+      yield* back;
+      assert.deepEqual(shown("strong"), ["clean", "cold"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "footnote links reach a note that's shown, whichever version they and the note come from",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const notesLinked = Effect.fnUntraced(function* (before: string, after: string) {
+        const { play } = yield* openPage(formatted, {
+          items: [third],
+          text: (from) => (from.includes("/1/") ? before : after),
+        });
+
+        return play.root
+          .all(HtmlLocator.role("link", { name: /ootnote/u }))
+          .map(({ attrs }) =>
+            play.root.all(Locator.attr("id", String(attrs?.href).slice(1))).map(Locator.textOf),
+          );
+      });
+
+      assert.deepEqual(
+        yield* notesLinked(
+          "Prime it.[^prime]\n\nRun it.[^run]\n\n[^prime]: Slowly.\n\n[^run]: Ten minutes.",
+          "Prime it.\n\nRun it.[^run]\n\n[^run]: Ten minutes.",
+        ),
+        [["1.Slowly."], ["1.Ten minutes."], ["1"], ["1"]],
+      );
+
+      assert.deepEqual(
+        yield* notesLinked(
+          "Prime the pump slowly.[^1]\n\n[^1]: Ten minutes.",
+          "Never run it dry.[^1]\n\n[^1]: Ten minutes.",
+        ),
+        [["1.Ten minutes."], ["1.Ten minutes."], ["1"]],
+      );
+
+      assert.deepEqual(
+        yield* notesLinked("Run it.[^1]\n\n[^1]: Ten minutes.", "Run it.[^1]\n\n[^1]: Until noon."),
+        [["1.Until noon."], ["1"]],
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a formatted comparison shows markup in a document as text, never as a page",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(formatted, {
+        items: [third],
+        text: (from) =>
+          from.includes("/1/")
+            ? "Plain."
+            : "<script>alert(1)</script>\n\n[open](javascript:alert(1)) ![](https://x.example/a.png)",
+      });
+
+      assert.deepEqual(play.root.all(Locator.tag("script")), []);
+      assert.deepEqual(play.root.all(Locator.tag("img")), []);
+      assert.equal(play.root.all(Locator.attr("href", "javascript:alert(1)")).length, 0);
+
+      const added = play.root.all(Locator.tag("ins")).map(Locator.textOf).join(" ");
+      assert.match(added, /<script>alert\(1\)<\/script>/u);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
