@@ -192,13 +192,12 @@ test("a failed backup shows its reason beside the last good one, and another can
 
   assert(running.query(Locator.text("300 MB saved to the bucket")));
 
-  const checked = (keyLost: boolean) =>
-    HtmlScene.start(RecentBackups, {
-      status: { ...status, checked: { at, encrypted: true, keyLost } },
-    });
+  const checked = HtmlScene.start(RecentBackups, {
+    status: { ...status, checked: { at, encrypted: true } },
+  });
 
-  assert(checked(false).query(Locator.text(" · Downloaded a backup and read all of it")));
-  assert(!checked(true).query(Locator.text(" · Downloaded a backup and read all of it")));
+  assert(checked.query(Locator.text(" · Downloaded a backup and read all of it")));
+
   running.click(button("Back up now")).expectNone();
 });
 

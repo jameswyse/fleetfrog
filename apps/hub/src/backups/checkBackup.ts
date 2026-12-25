@@ -19,7 +19,6 @@ export const isCheckDue = (
   { encrypted, at }: Pick<BackupCheck, "encrypted" | "at">,
 ) =>
   last === null ||
-  last.keyLost ||
   last.encrypted !== encrypted ||
   DateTime.isLessThanOrEqualTo(DateTime.add(last.at, { days: daysBetweenChecks }), at);
 
@@ -37,10 +36,15 @@ const readEachFile = `if [ "$TAR_FILENAME" = ${dumpFile} ]; then
 fi
 cat > /dev/null`;
 
-const unreadable = () =>
+export const keyLost = () =>
   new InstallationFailure({
     message:
-      "The hub couldn't read the backup back from the bucket, so it deleted that backup and kept the older ones.",
+      "The hub saved this backup but lost the key to it, so it kept the older ones. You can open it with the key you saved. To give the hub a new key, turn encryption off, then on again.",
+  });
+
+const unreadable = () =>
+  new InstallationFailure({
+    message: "The hub couldn't read the backup back from the bucket, so it kept the older ones.",
   });
 
 const reasonOf = ({ cause }: AgeFailure) => (cause instanceof BucketFailure ? cause : unreadable());

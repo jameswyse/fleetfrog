@@ -97,7 +97,7 @@ export function startStorage(hub: Installation, { cookie }: Orchard) {
 
       const brokenTool = "/usr/local/bin/pg_restore";
       asRoot(`printf '#!/bin/sh\\nexit 1\\n' > ${brokenTool} && chmod 755 ${brokenTool}`);
-      await withDashboard(hub.url, (client) => client.SetBackupEncryption({ encrypted: false }), {
+      await withDashboard(hub.url, (client) => client.SetBackupEncryption({ recipient: null }), {
         cookie,
       });
       await backUpNow();

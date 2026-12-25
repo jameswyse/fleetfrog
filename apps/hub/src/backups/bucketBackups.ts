@@ -42,7 +42,7 @@ import { backupNames, installationId } from "./backupNames.ts";
 import { BackupStore, type BackupRun, type StoredBackups } from "./backupStore.ts";
 import { findBucket, openBucket, type Bucket, type BucketLocation } from "./bucket.ts";
 import { BucketFailure } from "./bucketFailure.ts";
-import { fingerprinted, isCheckDue, readWholeBackup } from "./checkBackup.ts";
+import { fingerprinted, isCheckDue, keyLost, readWholeBackup } from "./checkBackup.ts";
 import { nextBackup } from "./nextBackup.ts";
 
 import type { PlatformError } from "effect/PlatformError";
@@ -277,25 +277,19 @@ export class BucketBackups extends Context.Service<
           running: current.running && { ...current.running, checking: true },
         }));
 
-        const opensWith = encrypted ? yield* Effect.option(backupKey) : Option.none();
-        const keyLost = encrypted && Option.isNone(opensWith);
+        const opensWith = encrypted
+          ? yield* backupKey.pipe(Effect.mapError(() => keyLost()))
+          : null;
 
-        if (!keyLost) {
-          yield* readWholeBackup({
-            download: bucket.download(key),
-            uploaded,
-            key: Option.getOrNull(opensWith),
-          }).pipe(
-            Effect.retry({
-              schedule: Schedule.exponential("5 seconds"),
-              times: 3,
-              while: (error) => error._tag === "BucketFailure" && error.passing,
-            }),
-            Effect.tapError(() => Effect.ignore(bucket.remove(key))),
-          );
-        }
+        yield* readWholeBackup({ download: bucket.download(key), uploaded, key: opensWith }).pipe(
+          Effect.retry({
+            schedule: Schedule.exponential("5 seconds"),
+            times: 3,
+            while: (error) => error._tag === "BucketFailure" && error.passing,
+          }),
+        );
 
-        yield* store.recordCheck({ at, encrypted, keyLost });
+        yield* store.recordCheck({ at, encrypted });
       });
 
       const backUp = Effect.fn("BucketBackups.backUp")(function* (

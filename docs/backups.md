@@ -18,7 +18,7 @@ An admin can choose a bucket on any S3-compatible storage in **Settings › Back
 
 After each backup, the hub deletes the older ones it made, except those that a number under **Backups to keep** covers. **Latest** counts the newest backups, whenever they were made. **Daily**, **Weekly**, **Monthly** and **Yearly** keep the last backup from each of that many days, weeks, months or years. One backup can count towards several.
 
-About once a week, the hub also downloads the backup it just made, decrypts it if it's encrypted, and reads all of it, including every row of the database. If it can't, it deletes that backup, keeps the older ones and tells you. Your storage provider may charge for the download. The check doesn't load the data into a database, so also try [a restore](#restore) on another machine now and then.
+About once a week, the hub also downloads the backup it just made, decrypts it if it's encrypted, and reads all of it, including every row of the database. If it can't, it tells you and stops deleting older backups until one passes. Your storage provider may charge for the download. The check doesn't load the data into a database, so also try [a restore](#restore) on another machine now and then.
 
 Use an access key that can read, write, list and delete objects in that bucket, and nothing in any other. On AWS, it also needs `s3:ListBucketMultipartUploads` and `s3:AbortMultipartUpload`. If several installations share a bucket, give each its own folder. If the bucket keeps old versions of files, as Backblaze B2 does by default, set it to delete them, or old backups go on taking up space.
 

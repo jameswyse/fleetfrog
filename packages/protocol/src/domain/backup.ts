@@ -113,7 +113,6 @@ export const BackupFailure = Schema.Struct({ at: Schema.DateTimeUtc, reason: Sch
 export const BackupCheck = Schema.Struct({
   at: Schema.DateTimeUtc,
   encrypted: Schema.Boolean,
-  keyLost: Schema.Boolean,
 });
 export type BackupCheck = typeof BackupCheck.Type;
 

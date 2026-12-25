@@ -119,12 +119,10 @@ export const RecentBackups = Html.component({
             checked !== null &&
               SettingsRow(h, {
                 title: "Last check",
-                description: checked.keyLost
-                  ? "The hub lost its backup key, so it can't open new backups to check them. Make sure you still have the key."
-                  : h.span.children(
-                      RelativeTime(h, { key: "checked", props: { at: checked.at } }),
-                      " · Downloaded a backup and read all of it",
-                    ),
+                description: h.span.children(
+                  RelativeTime(h, { key: "checked", props: { at: checked.at } }),
+                  " · Downloaded a backup and read all of it",
+                ),
               }),
             running === null
               ? SettingsRow(h, {
