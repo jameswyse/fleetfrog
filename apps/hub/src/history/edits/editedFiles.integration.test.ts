@@ -30,6 +30,7 @@ const secondClone = `${home}/spare`;
 const goneWorktree = `${home}/.t3/worktrees/orchard/ripe`;
 const linkedWorktree = `${clone}/.worktrees/plum`;
 const pond = `${home}/pond`;
+const hiddenWorktree = `${pond}/.worktrees/reed`;
 const secondPond = `${home}/pond-copy`;
 const orchardRepository = origin.repository;
 const pondRepository = { _tag: "Remote", host: "example.test", path: "pond" } as const;
@@ -80,6 +81,7 @@ const orchard = Effect.gen(function* () {
       checkout(secondClone),
       checkout(pond, pondRepository),
       checkout(secondPond, pondRepository),
+      checkout(hiddenWorktree, pondRepository, { _tag: "Linked", mainPath: pond }),
       checkout(linkedWorktree, orchardRepository, { _tag: "Linked", mainPath: clone }),
     ],
   });
@@ -371,6 +373,29 @@ test(
       assert.equal(yield* counted(client, { folder: clone }), 1);
       assert.deepEqual(yield* listed(client, { folder: home }), [inClone.session]);
       assert.deepEqual(yield* listed(client, { folder: linkedWorktree }), [linked.session]);
+    }),
+  ),
+);
+
+test(
+  "a folder doesn't show a limited client that a hidden repository has a worktree in it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, record, rpc, owner, reader, project } = yield* orchard;
+      const { session } = yield* record({ folder: `${hiddenWorktree}/src` });
+      assert.deepEqual(yield* listed(client, { folder: pond }), []);
+
+      yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 2,
+        projects: [project],
+        historyRead: true,
+        label: "Planner",
+      });
+
+      assert.deepEqual(yield* listed(client, { folder: pond }), [session]);
+      assert.equal(yield* counted(client, { folder: pond }), 1);
     }),
   ),
 );

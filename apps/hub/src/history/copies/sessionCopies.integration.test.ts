@@ -456,6 +456,43 @@ test(
 );
 
 test(
+  "a folder's sessions sit once beneath the copies of their starter that ran there",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, upload, copyFinder, markStartedBy } = yield* recordings;
+      const { client } = reader;
+      const here = { startedIn: "/srv/orchard" };
+      const away = { startedIn: "/srv/pond" };
+      const first = yield* record(turns(2), here);
+      const second = yield* record(turns(3), { ...here, from: first });
+      yield* record(turns(4), { ...away, from: second });
+
+      const task = (count: number) => [
+        start,
+        prompt("Prune the pear tree"),
+        ...Array.range(1, count).map((step) => reply(step, `Pruned ${step}`)),
+      ];
+
+      const child = yield* upload(task(2), here);
+      yield* markStartedBy(first, [child]);
+      const moved = yield* upload(task(3), { ...away, from: child });
+      yield* markStartedBy(first, [moved]);
+      yield* copyFinder.findCopies;
+
+      const asked = { folder: "/srv/orchard" };
+
+      assert.match((yield* client("Sessions", { ...asked, startedBy: null })).sessions, [
+        { session: second.id, started: 1 },
+      ]);
+      assert.match((yield* client("Sessions", { ...asked, startedBy: second.id })).sessions, [
+        { session: child.id },
+      ]);
+      assert.match(yield* client("SessionCounts", asked), [{ sessions: 2 }]);
+    }),
+  ),
+);
+
+test(
   "what only an earlier copy holds is still named when events are added in front of it",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -797,6 +834,7 @@ test(
         [older.id, newer.id].toSorted(),
       );
       assert(rows.every((row) => row.latest === null && row.conversation === row.session));
+      assert.equal((yield* client("Sessions", { folder })).sessions.length, 2);
 
       for (const copy of [older, newer]) {
         assert.match(yield* client("Outline", { session: copy.id }), {

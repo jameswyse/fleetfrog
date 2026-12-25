@@ -38,16 +38,15 @@ export function hasLaterCopy(
   session: string,
   fits: (copy: string) => Statement.Fragment,
 ) {
-  const copyOf = sql`${sql(session)}.copy_of`;
-
   const position = (copy: string) =>
     sql`(coalesce(${sql(copy)}.active_at,'-infinity'),${sql(copy)}.session)`;
 
-  return sql`(${copyOf} is not null and exists(
-    select 1 from retained_history_sessions later
-    where (later.session=${copyOf} or later.copy_of=${copyOf}
+  return sql`(${sql(session)}.copy_of is not null and exists(
+    select 1 from (select ${latestCopy(sql, reader, session)} as session) latest
+    join retained_history_sessions later
+      on (later.session=latest.session or later.copy_of=latest.session
         and ${position("later")}>${position(session)})
-      and ${readableBy(sql, reader, "later")} and ${fits("later")}
+    where ${readableBy(sql, reader, "later")} and ${fits("later")}
   ))`;
 }
 

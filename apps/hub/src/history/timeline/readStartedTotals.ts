@@ -61,7 +61,7 @@ export const readStartedSessions = Effect.fnUntraced(function* (
     from (${familyTotals(sql, reader, conversations(sql, reader, wasStartedBy(sql, reader, starters)))}) t
     join retained_history_sessions s on s.owner=${reader.owner} and s.session=t.session
     join ${startedBeneath(sql, reader, starters)} beneath on beneath.session=s.session
-    cross join ${startedSessions(sql, reader, readableBy(sql, reader, "c"))}
+    cross join ${startedSessions(sql, reader)}
     order by beneath.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));
 });
 

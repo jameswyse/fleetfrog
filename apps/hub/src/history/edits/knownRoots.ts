@@ -25,7 +25,7 @@ const decodeRepositories = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ repository: Schema.String })),
 );
 
-const readableRepositories = Effect.fnUntraced(function* (
+export const readableRepositories = Effect.fnUntraced(function* (
   reader: HistoryReader,
   repositories: readonly string[],
 ) {
