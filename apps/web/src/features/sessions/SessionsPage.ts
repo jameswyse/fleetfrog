@@ -5,7 +5,13 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 
-import { listedIn, OpenProjectList, projectSessions } from "../projects/OpenProjectList.ts";
+import { OpenLibraryList } from "../library/OpenLibraryList.ts";
+import {
+  listedIn,
+  OpenProjectList,
+  projectLibrary,
+  projectSessions,
+} from "../projects/OpenProjectList.ts";
 import { AskedSearch } from "./askedSearch.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { SessionsPatch } from "./sessionFilterMenu.ts";
@@ -51,7 +57,7 @@ export const SessionsPage = Html.component({
   }),
   model: Model,
   message: Message,
-  reads: { open: OpenProjectList },
+  reads: { open: OpenProjectList, openLibrary: OpenLibraryList },
   queries: { purges: { query: Purges, args: ({ props: { owner } }) => ({ owner }) } },
   children: ({ model, props: { route, owner }, queries }) => ({
     overview: Component.child(SessionsOverview, {
@@ -134,6 +140,11 @@ export const SessionsPage = Html.component({
           ? { overview, text, held }
           : { overview: projectSessions(opened.route), text: opened.text, held: null };
 
+      const library =
+        project === undefined
+          ? h.reads.openLibrary.overview
+          : projectLibrary(listedIn(project, "library", h.reads.open).route);
+
       return page.children(
         SessionReader(h, {
           key: route.params.session,
@@ -142,6 +153,7 @@ export const SessionsPage = Html.component({
             purges: count,
             route,
             ...listed,
+            library,
             text: isSearchable(listed.text) ? listed.text : noText,
           },
         }),
