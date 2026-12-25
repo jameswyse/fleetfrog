@@ -109,7 +109,7 @@ function branchGroup(h: Html.H<typeof Message.Type>, group: Group, chosen: Reado
                 )
                 .class("mt-0.5 size-4 shrink-0 accent-accent"),
               h.span.class("min-w-0 flex-1").children(
-                h.span.class("block font-mono text-[13px] break-all").children(candidate.name),
+                h.span.class("block font-mono text-[0.8125rem] break-all").children(candidate.name),
                 h.span.class("block truncate text-xs text-ink-muted").children(
                   extra !== null &&
                     h.span.class(caution === null ? "" : "text-changes").children(extra, " · "),
@@ -268,7 +268,9 @@ export const TidyBranchesDialog = Html.component({
                           .key(name)
                           .class("px-3 py-2")
                           .children(
-                            h.span.class("block font-mono text-[13px] break-all").children(name),
+                            h.span
+                              .class("block font-mono text-[0.8125rem] break-all")
+                              .children(name),
                             h.span.class("block text-xs text-ink-muted").children(reason),
                           ),
                       ),

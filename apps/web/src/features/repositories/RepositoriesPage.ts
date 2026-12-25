@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html, HtmlSubscription } from "effect/ui/html";
+import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
@@ -12,6 +12,7 @@ import { pageLoadingMark } from "#/ui/Loading.ts";
 import { nextFrame } from "#/ui/nextFrame.ts";
 import { pageEscape } from "#/ui/pageEscape.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { watchShown } from "#/ui/watchShown.ts";
 
 import { archivedCheckouts } from "../archive/archiveAvailability.ts";
 import { findGridCell, findSummaryRow } from "./gridMessages.ts";
@@ -139,14 +140,6 @@ export const RepositoriesPage = Html.component({
         ? Message.LeftPanel({ selection: selectedCell(previous.route) })
         : undefined;
     },
-    subscriptions: () => [
-      HtmlSubscription.onMediaQuery("(width < 64rem)", (narrow) =>
-        Message.ChangedViewport({ narrow }),
-      ),
-      HtmlSubscription.onMediaQuery("(width < 46rem) or (64rem <= width < 76rem)", (compact) =>
-        Message.ChangedToolbarWidth({ compact }),
-      ),
-    ],
     update: {
       ChangedViewport: ($, { narrow }) => {
         const next = $.evolve({ narrow });
@@ -317,6 +310,24 @@ export const RepositoriesPage = Html.component({
         .attr("data-fills-viewport", "")
         .class("flex min-h-0 flex-1 flex-col lg:flex-row")
         .children(
+          h.span
+            .class("absolute size-px lg:hidden")
+            .attr("aria-hidden", "true")
+            .onMount(
+              watchShown({ mark: "narrow" }).pipe(
+                Mount.map((shown) => Message.ChangedViewport({ narrow: shown })),
+              ),
+            ),
+          h.span
+            .class(
+              "absolute hidden size-px @max-[45rem]/page:block @min-[63rem]/page:@max-[75rem]/page:block",
+            )
+            .attr("aria-hidden", "true")
+            .onMount(
+              watchShown({ mark: "compact" }).pipe(
+                Mount.map((shown) => Message.ChangedToolbarWidth({ compact: shown })),
+              ),
+            ),
           h.div.class("flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
             heading,
             RepositoryToolbar(h, {

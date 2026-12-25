@@ -59,7 +59,7 @@ function entryDetails<M>(h: Html.H<M>, entry: TrashEntry) {
 
   if (item._tag === "Branch") {
     return [
-      h.p.class("font-mono text-[13px] font-medium break-all").children(item.branch.name),
+      h.p.class("font-mono text-[0.8125rem] font-medium break-all").children(item.branch.name),
       where,
       h.p
         .class("truncate text-xs text-ink-muted")

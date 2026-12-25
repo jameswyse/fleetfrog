@@ -24,14 +24,14 @@ export function Select<M, R>(
     .children(
       options.element
         .class(
-          "block min-h-9 w-full appearance-none truncate rounded-md border ps-2.5 pe-9 disabled:cursor-not-allowed disabled:opacity-60 " +
+          "block min-h-9 w-full appearance-none truncate rounded-md border ps-2.5 pe-9 max-xs:ps-2 max-xs:pe-6 disabled:cursor-not-allowed disabled:opacity-60 " +
             tones[options.tone ?? "regular"],
         )
         .children(options.children),
       Icon(
         h,
         ChevronDown,
-        "pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-ink-muted",
+        "pointer-events-none absolute end-2.5 max-xs:end-1.5 top-1/2 -translate-y-1/2 text-ink-muted",
       ),
     );
 }

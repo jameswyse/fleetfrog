@@ -81,7 +81,7 @@ export const ButtonSection = Html.component({
         title: "Sign-in button",
         status: SaveStatus(h, { state }),
         children: [
-          h.div.class("flex flex-wrap items-center gap-x-6 gap-y-4 px-5 py-4").children(
+          h.div.class("flex flex-wrap items-center gap-x-6 gap-y-4 px-5 py-4 max-xs:px-3").children(
             h.div
               .attr("aria-hidden", "true")
               .class(providerClass + " pointer-events-none max-w-72")

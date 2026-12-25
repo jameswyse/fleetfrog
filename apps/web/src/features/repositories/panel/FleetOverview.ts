@@ -78,9 +78,13 @@ function CellRow<M>(
         "flex w-full flex-wrap items-center gap-x-3 rounded-lg px-1.5 py-1 text-start text-sm hover:bg-fill",
       )
       .children(
-        h.span.class("min-w-0 flex-1 truncate font-medium").children(item.repository.label),
         h.span
-          .class("flex max-w-[35%] shrink-0 items-center gap-1.5 text-xs text-ink-muted")
+          .class("min-w-0 flex-1 truncate font-medium max-xs:basis-full")
+          .children(item.repository.label),
+        h.span
+          .class(
+            "flex max-w-[35%] shrink-0 max-xs:max-w-full items-center gap-1.5 text-xs text-ink-muted",
+          )
           .children(
             MachineGlyph(h, {
               key: JSON.stringify([section, item.repository.key, item.machine.id]),
@@ -357,10 +361,12 @@ export function FleetOverview<M>(
                     .attr("href", pull.url)
                     .attr("target", "_blank")
                     .attr("rel", "noreferrer")
-                    .class("flex items-baseline gap-2 rounded-lg px-1.5 py-1 text-sm hover:bg-fill")
+                    .class(
+                      "flex items-baseline gap-2 rounded-lg px-1.5 py-1 text-sm max-xs:flex-wrap hover:bg-fill",
+                    )
                     .children(
                       h.span
-                        .class("min-w-0 flex-1 truncate")
+                        .class("min-w-0 flex-1 truncate max-xs:basis-full")
                         .children(
                           h.span.class("text-accent-text").children("#", String(pull.number)),
                           " ",
@@ -368,7 +374,9 @@ export function FleetOverview<M>(
                           pull.draft && h.span.class("text-ink-muted").children(" · draft"),
                         ),
                       h.span
-                        .class("max-w-[40%] shrink-0 truncate text-xs text-ink-muted")
+                        .class(
+                          "max-w-[40%] shrink-0 truncate max-xs:max-w-full text-xs text-ink-muted",
+                        )
                         .children(repository.label),
                       h.span.class("sr-only").children(" (opens in a new tab)"),
                     ),

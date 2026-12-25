@@ -9,6 +9,7 @@ import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { admin } from "#/rpc/testDashboard.ts";
 import { ClosePanel } from "#/ui/closePanel.ts";
+import { watchShown } from "#/ui/watchShown.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import {
   RepositoryGroupId,
@@ -48,6 +49,9 @@ const live = {
   snapshot: { fleet, receivedAt: machine.pairedAt },
 };
 
+const narrowMark = watchShown({ mark: "narrow" });
+const compactMark = watchShown({ mark: "compact" });
+
 const session = { preferences: defaultPreferences, repositoryLayout: unsavedRepositoryLayout };
 
 test("clearing search or filters replaces just that search parameter, closing drops all detail parameters", () => {
@@ -85,7 +89,8 @@ test("on a narrow screen the summary opens over the grid, and a repository opene
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
-    .mediaQuery("(width < 64rem)", true);
+    .mounted(narrowMark, true)
+    .mounted(compactMark, false);
 
   const covered = () => scene.query(Locator.attr("data-repository-open", "fullscreen"));
 
@@ -122,7 +127,8 @@ test("returning from a full-screen checkout restores the previous cell on histor
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
-    .mediaQuery("(width < 64rem)", true)
+    .mounted(narrowMark, true)
+    .mounted(compactMark, false)
     .props({ route: AppRoute.Repositories({ search: { repo: repository.key } }) })
     .props({ route })
     .expectMount(EscapeSelection({}));
@@ -148,6 +154,8 @@ test("closing a repository returns to the summary section it was opened from, or
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
+    .mounted(narrowMark, false)
+    .mounted(compactMark, false)
     .childEmit(RepositoryPanel, "panel", {
       _tag: "Selected",
       ...selection,
@@ -164,10 +172,10 @@ test("closing a repository returns to the summary section it was opened from, or
   scene.keepPending(RestoreFocus);
 
   scene.props({ route: opened }).expectMount(EscapeSelection({}));
-  scene.mediaQuery("(width < 64rem)", true);
+  scene.mounted(narrowMark, true);
   scene.keepPending(FocusFullScreenPanel).props({ route: grid });
   assert.match(scene.pending.at(-1)?.command.args, { inSummary: false });
-  scene.keepPending(RestoreFocus).mediaQuery("(width < 64rem)", false);
+  scene.keepPending(RestoreFocus).mounted(narrowMark, false);
 
   scene.childEmit(RepositoryGrid, "grid", { _tag: "Selected", selection });
   scene.keepPending(Router.PatchSearch).keepPending(ScrollToCell);
@@ -186,7 +194,9 @@ test("the toolbar and grid navigate independently, resetting the checkout path o
     HtmlScene.start(RepositoriesPage, { route: emptyRoute })
       .loaded("hub", live)
       .loaded("layout", defaultRepositoryLayout)
-      .loaded("session", { ...session, _tag: "Open" });
+      .loaded("session", { ...session, _tag: "Open" })
+      .mounted(narrowMark, false)
+      .mounted(compactMark, false);
 
   const searched = start().childEmit(RepositoryToolbar, "toolbar", {
     _tag: "Searched",
@@ -336,6 +346,8 @@ test("panel selection pushes a new target while tabs and working trees replace t
       .loaded("hub", live)
       .loaded("layout", defaultRepositoryLayout)
       .loaded("session", { _tag: "Open", ...session })
+      .mounted(narrowMark, false)
+      .mounted(compactMark, false)
       .expectMount(EscapeSelection({}));
 
   const selected = open().childEmit(RepositoryPanel, "panel", {

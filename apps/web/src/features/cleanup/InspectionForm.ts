@@ -32,7 +32,7 @@ export function InspectionForm<M>(
     onClose: options.onClose,
     content: [
       h.div.class("space-y-4 text-sm").children(
-        h.p.class("font-mono text-[13px] break-all text-ink-muted").children(options.path),
+        h.p.class("font-mono text-[0.8125rem] break-all text-ink-muted").children(options.path),
         h.p
           .attr("role", "status")
           .class("break-words")

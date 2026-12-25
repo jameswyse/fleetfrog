@@ -234,7 +234,7 @@ export const RepositoryGrid = Html.component({
                 .children("No repositories match.")
           : h.div
               .class(
-                `relative min-h-0 w-full max-w-repositories scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
+                `relative min-h-0 w-full max-w-repositories max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
               )
               .children(
                 h.table
@@ -252,7 +252,7 @@ export const RepositoryGrid = Html.component({
                         h.th
                           .attr("scope", "col")
                           .class(
-                            `sticky start-0 top-0 z-[4] w-sm border-e border-b border-line px-4 py-0 max-sm:px-1.5 text-start align-middle font-semibold ${arrangement.headed ? "bg-surface" : "section-heading"}`,
+                            `sticky start-0 top-0 z-[4] w-sm max-xs:start-auto border-e border-b border-line px-4 py-0 max-sm:px-1.5 text-start align-middle font-semibold ${arrangement.headed ? "bg-surface" : "section-heading"}`,
                           )
                           .children("Repository"),
                         machines.map((machine) =>

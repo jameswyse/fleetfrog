@@ -63,7 +63,7 @@ function reviewList(
               .class("flex flex-wrap items-baseline gap-x-2")
               .children(
                 h.span
-                  .class("min-w-0 wrap-anywhere font-mono text-[13px] font-medium")
+                  .class("min-w-0 wrap-anywhere font-mono text-[0.8125rem] font-medium")
                   .children(worktree.branch),
                 h.span
                   .class("min-w-0 wrap-anywhere text-xs text-ink-muted")

@@ -122,7 +122,7 @@ export const BoatPage = Html.component({
               SettingsSection(h, {
                 title: "Connect Boat",
                 children: [
-                  h.div.class("px-5 py-4").children(
+                  h.div.class("px-5 py-4 max-xs:px-3").children(
                     KeyForm(h, {
                       key: "first",
                       props: { connected: read.value !== null, account: null, dialog: null },

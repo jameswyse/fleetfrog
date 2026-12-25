@@ -54,7 +54,7 @@ function runItem<M>(h: Html.H<M>, { run, output }: RunDetail, subject: string) {
                   h.span.class("font-normal text-ink-muted").children(" on "),
                   run.machineName,
                 ),
-              h.p.class("font-mono text-[13px] break-all text-ink-muted").children(run.path),
+              h.p.class("font-mono text-[0.8125rem] break-all text-ink-muted").children(run.path),
             ),
           RunCancellation(h, run, subject),
         ),

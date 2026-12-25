@@ -59,7 +59,7 @@ export function AboutTab<M>(
                     ...Fact(h, {
                       term: "Default branch",
                       children: [
-                        h.span.class("font-mono text-[13px]").children(github.defaultBranch),
+                        h.span.class("font-mono text-[0.8125rem]").children(github.defaultBranch),
                       ],
                     }),
                     ...Fact(h, {
@@ -97,7 +97,7 @@ export function AboutTab<M>(
                   term: "Clone",
                   children: [
                     h.span
-                      .class("font-mono text-[13px] [overflow-wrap:anywhere]")
+                      .class("font-mono text-[0.8125rem] [overflow-wrap:anywhere]")
                       .children(PathText(h, clone.path)),
                   ],
                 }),
@@ -111,7 +111,7 @@ export function AboutTab<M>(
                             clone.linked.map((tree) =>
                               h.li
                                 .key(tree.path)
-                                .class("font-mono text-[13px] [overflow-wrap:anywhere]")
+                                .class("font-mono text-[0.8125rem] [overflow-wrap:anywhere]")
                                 .children(PathText(h, tree.path)),
                             ),
                           ),

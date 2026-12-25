@@ -26,10 +26,10 @@ function pictureUrl(avatar: AvatarSource, size: number) {
 }
 
 const sizes = {
-  28: "size-7 text-[11.2px]",
-  36: "size-9 text-[14.4px]",
+  28: "size-7 text-[0.7rem]",
+  36: "size-9 text-[0.9rem]",
   40: "size-10 text-base",
-  48: "size-12 text-[19.2px]",
+  48: "size-12 text-[1.2rem]",
 };
 
 export const Avatar = Html.component({

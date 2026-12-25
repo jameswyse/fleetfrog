@@ -14,7 +14,7 @@ export function ListPanelLayout<M, const Panel extends View.Children<M>, L = nev
 
   return h.div
     .class(
-      "flex-1 text-sm wrap-anywhere " +
+      "flex-1 text-sm wrap-anywhere max-xs:wrap-break-word " +
         (list ? "md:grid md:grid-cols-[18rem_minmax(0,1fr)]" : "flex flex-col"),
     )
     .children(

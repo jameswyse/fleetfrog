@@ -122,7 +122,7 @@ const StartedSessions = Html.component({
         : Array.from({ length: Math.min(expected, mostPerPage + 1) }, (_, index) =>
             h.li
               .key(`loading-${index}`)
-              .class(indent + "h-(--nested-row)")
+              .class(indent + "min-h-(--nested-row)")
               .children(
                 index === 0 &&
                   h.div
@@ -221,7 +221,7 @@ export function sessionBranch<M>(
             })
             .on("click", onToggle(conversation))
             .class(
-              "absolute inset-y-0 z-[1] flex w-11 items-center ps-4 text-ink-muted hover:text-ink focus-visible:-outline-offset-2 @min-[68rem]:w-13 @min-[68rem]:ps-6 " +
+              "absolute inset-y-0 z-[1] flex w-11 items-center ps-4 text-ink-muted max-xs:relative max-xs:h-7 max-xs:ps-3 hover:text-ink focus-visible:-outline-offset-2 @min-[68rem]:w-13 @min-[68rem]:ps-6 " +
                 nestingAt(depth).toggle,
             )
             .children(

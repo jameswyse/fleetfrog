@@ -51,7 +51,7 @@ export function Facts<M, R = never>(
   { children }: { readonly children: View.Children<M, R> },
 ) {
   return h.dl
-    .class("grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm")
+    .class("grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm max-xs:grid-cols-1")
     .children(children);
 }
 

@@ -191,7 +191,7 @@ export const ClientSettings = Html.component({
         heading,
         content: [
           h.div
-            .class("space-y-8 text-sm wrap-anywhere")
+            .class("space-y-8 text-sm wrap-anywhere max-xs:wrap-break-word")
             .children(
               !denied &&
                 !client &&

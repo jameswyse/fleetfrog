@@ -23,7 +23,7 @@ export function Dialog<M, R>(
   const position =
     options.placement === "side"
       ? "ms-auto me-0 h-dvh max-h-dvh w-full max-w-2xl rounded-none border-s"
-      : "m-auto max-h-[calc(100dvh-2rem)] w-[min(36rem,calc(100vw-2rem))] rounded-xl border";
+      : "m-auto max-h-[calc(100dvh-2rem)] w-[min(36rem,calc(100vw-2rem))] max-xs:w-[calc(100vw-1rem)] rounded-xl border";
 
   const part = h.div.forward((node) => node.attr("style", undefined));
 
@@ -83,13 +83,13 @@ export function Dialog<M, R>(
                     .children(
                       h.div
                         .class(
-                          "sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-line bg-surface px-5 py-4",
+                          "sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-line bg-surface px-5 py-4 max-xs:gap-1 max-xs:px-3",
                         )
                         .children(
                           p
                             .title(
                               h.h2.class(
-                                "max-h-[40dvh] min-w-0 overflow-y-auto text-base font-semibold wrap-anywhere",
+                                "max-h-[40dvh] min-w-0 overflow-y-auto text-base font-semibold wrap-anywhere max-xs:wrap-break-word",
                               ),
                             )
                             .children(options.title),
@@ -104,7 +104,7 @@ export function Dialog<M, R>(
                               )
                               .children(Icon(h, X)),
                         ),
-                      h.div.class("px-5 py-4").children(options.content),
+                      h.div.class("px-5 py-4 max-xs:px-3").children(options.content),
                     ),
                 ),
             ),

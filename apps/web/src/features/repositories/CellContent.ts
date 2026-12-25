@@ -101,11 +101,13 @@ export function CellContent<M>(
 
   return [
     h.span
-      .class(`flex min-w-0 items-baseline gap-2 ${align === "Center" ? "justify-center" : ""}`)
+      .class(
+        `flex min-w-0 items-baseline gap-2 max-xs:flex-wrap ${align === "Center" ? "justify-center" : ""}`,
+      )
       .children(
         h.span
           .class(
-            `min-w-0 truncate font-mono text-[13px] ${cell.offDefault ? "font-medium text-ink" : "text-ink-muted"}`,
+            `min-w-0 truncate font-mono text-[0.8125rem] ${cell.offDefault ? "font-medium text-ink" : "text-ink-muted"}`,
           )
           .attr("title", cell.offDefault ? `${branch}, not the default branch` : branch)
           .children(branch),

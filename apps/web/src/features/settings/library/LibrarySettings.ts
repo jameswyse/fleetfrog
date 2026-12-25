@@ -178,32 +178,34 @@ export const LibrarySettings = Html.component({
                     SettingsRow(h, {
                       title: "Maximum upload size",
                       htmlFor: "maximum-upload-size",
-                      control: h.span.class("flex items-center gap-2 text-sm").children(
-                        h.input
-                          .ref(limitInput)
-                          .attrs({
-                            id: "maximum-upload-size",
-                            type: "number",
-                            inputmode: "decimal",
-                            min: String(lowest / gigabyte),
-                            max: String(highest / gigabyte),
-                            step: "any",
-                            required: "",
-                            "aria-describedby": invalid ? "maximum-upload-size-error" : undefined,
-                            "aria-invalid": invalid ? "true" : undefined,
-                          })
-                          .disabled(saving)
-                          .value(draft ?? String(usage.maximumFileBytes / gigabyte))
-                          .on("input", ({ value }) => Message.Typed({ value }))
-                          .on("keydown", ({ key, composing }) =>
-                            key === "Enter" && !composing ? Message.PressedEnter() : undefined,
-                          )
-                          .on("blur", Message.Left())
-                          .class(
-                            "min-h-9 w-24 rounded-md border border-line bg-canvas px-2.5 text-end tabular-nums aria-invalid:border-danger disabled:opacity-60",
-                          ),
-                        h.span.class("text-ink-muted").children("GB"),
-                      ),
+                      control: h.span
+                        .class("flex items-center gap-2 text-sm max-xs:flex-wrap")
+                        .children(
+                          h.input
+                            .ref(limitInput)
+                            .attrs({
+                              id: "maximum-upload-size",
+                              type: "number",
+                              inputmode: "decimal",
+                              min: String(lowest / gigabyte),
+                              max: String(highest / gigabyte),
+                              step: "any",
+                              required: "",
+                              "aria-describedby": invalid ? "maximum-upload-size-error" : undefined,
+                              "aria-invalid": invalid ? "true" : undefined,
+                            })
+                            .disabled(saving)
+                            .value(draft ?? String(usage.maximumFileBytes / gigabyte))
+                            .on("input", ({ value }) => Message.Typed({ value }))
+                            .on("keydown", ({ key, composing }) =>
+                              key === "Enter" && !composing ? Message.PressedEnter() : undefined,
+                            )
+                            .on("blur", Message.Left())
+                            .class(
+                              "min-h-9 w-24 rounded-md border border-line bg-canvas px-2.5 text-end tabular-nums aria-invalid:border-danger disabled:opacity-60",
+                            ),
+                          h.span.class("text-ink-muted").children("GB"),
+                        ),
                       ...(invalid && {
                         children: [
                           h.p
@@ -243,13 +245,13 @@ export const LibrarySettings = Html.component({
                       title: "Missing files",
                       children: [
                         h.p
-                          .class("px-5 py-4 text-sm text-ink-muted")
+                          .class("px-5 py-4 max-xs:px-3 text-sm text-ink-muted")
                           .children("Copy these back into the Library’s folder from a backup."),
                         h.ul.class("divide-y divide-line text-sm").children(
                           without.map(({ item, title, version, paths }) =>
                             h.li
                               .key(`${item}-${version}`)
-                              .class("px-5 py-3 wrap-anywhere")
+                              .class("px-5 py-3 max-xs:px-3 wrap-anywhere max-xs:wrap-break-word")
                               .children(
                                 h.a
                                   .attrs({

@@ -58,10 +58,10 @@ function Suggestion<M>(
 ) {
   return h.li
     .key(key)
-    .class(`flex items-center gap-2.5 px-3 py-2 text-sm ${suggestionTones[tone]}`)
+    .class(`flex items-center gap-2.5 px-3 py-2 text-sm max-xs:flex-wrap ${suggestionTones[tone]}`)
     .children(
       h.span.attr("aria-hidden", "true").class("flex shrink-0").children(icon),
-      h.span.class("min-w-0 flex-1").children(children),
+      h.span.class("min-w-0 flex-1 max-xs:basis-2/3 max-xs:wrap-break-word").children(children),
       action,
     );
 }
@@ -69,7 +69,7 @@ function Suggestion<M>(
 function treeName<M>(h: Html.H<M>, tree: WorkingTree) {
   return tree.branch === null
     ? folderName(tree.path)
-    : h.span.class("font-mono text-[13px] font-medium").children(tree.branch);
+    : h.span.class("font-mono text-[0.8125rem] font-medium").children(tree.branch);
 }
 
 export function SuggestedActions<M>(

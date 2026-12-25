@@ -14,11 +14,13 @@ export const focusPanel = Mount.make(
   (node: HTMLElement, { target }) =>
     Effect.sync(() => {
       const doc = node.ownerDocument;
+      const panel = node.closest("aside");
+      const coversPage = panel !== null && getComputedStyle(panel).position === "fixed";
 
       if (
         doc.activeElement === null ||
         doc.activeElement === doc.body ||
-        (target === "Heading" && !doc.defaultView?.matchMedia("(min-width: 64rem)").matches)
+        (target === "Heading" && coversPage)
       ) {
         node.focus();
       }
@@ -47,18 +49,20 @@ export function PanelHeader<M, R = never>(
 ) {
   const heading = h.h2
     .attrs({ id: headingId, tabindex: "-1" })
-    .class("flex min-w-0 items-center gap-1.5 text-base font-semibold outline-none");
+    .class(
+      "flex min-w-0 items-center gap-1.5 text-base font-semibold outline-none max-xs:flex-wrap",
+    );
 
   return h.div
     .class(
-      `sticky top-0 z-10 mb-4 border-b border-line bg-surface px-5 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
+      `sticky top-0 z-10 mb-4 max-xs:static border-b border-line bg-surface px-5 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
     )
     .children(
       h.div
-        .class("flex items-center gap-2")
+        .class("flex items-center gap-2 max-xs:flex-wrap")
         .children(
           h.div
-            .class("min-w-0 flex-1")
+            .class("min-w-0 flex-1 max-xs:basis-full")
             .children(
               (focusKey === undefined
                 ? heading

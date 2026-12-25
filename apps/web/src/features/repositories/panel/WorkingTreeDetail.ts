@@ -66,7 +66,7 @@ function ChangeCode<M>(h: Html.H<M>, { file }: { readonly file: ChangedFile | nu
   return h.span
     .attr("aria-hidden", "true")
     .class(
-      `inline-grid h-5 w-6 shrink-0 place-items-center rounded font-mono text-[11px] font-semibold ${letterTones.get(letter) ?? "bg-changes-soft text-changes"}`,
+      `inline-grid h-5 w-6 shrink-0 place-items-center rounded font-mono text-[0.6875rem] font-semibold ${letterTones.get(letter) ?? "bg-changes-soft text-changes"}`,
     )
     .children(letter);
 }
@@ -104,7 +104,7 @@ function UpstreamValue<M>(
     return [h.span.class("text-ink-muted").children("None")];
   }
 
-  const name = h.span.class("font-mono text-[13px] break-all").children(upstream.name);
+  const name = h.span.class("font-mono text-[0.8125rem] break-all").children(upstream.name);
 
   if (upstream.gone) {
     return merge !== null
@@ -269,7 +269,7 @@ export function WorkingTreeDetail<M>(
               term: "Folder",
               children: [
                 h.span
-                  .class("font-mono text-[13px] text-ink-muted [overflow-wrap:anywhere]")
+                  .class("font-mono text-[0.8125rem] text-ink-muted [overflow-wrap:anywhere]")
                   .children(PathText(h, checkout.path)),
               ],
             }),
@@ -294,7 +294,7 @@ export function WorkingTreeDetail<M>(
               render: ({ path, file }) =>
                 h.li
                   .key(file === null ? "untracked:" + path : "tracked:" + file.path)
-                  .class("flex items-start gap-2 text-[13px]")
+                  .class("flex items-start gap-2 text-[0.8125rem]")
                   .attr("title", file === null ? "untracked" : describeChange(file))
                   .children(
                     ChangeCode(h, { file }),

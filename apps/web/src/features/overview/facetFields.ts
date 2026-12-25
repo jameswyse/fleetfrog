@@ -195,7 +195,7 @@ export function dateFacet<M>(
         h.label.attr("for", id).children("Period"),
         Select(h, {
           tone: "soft",
-          className: "w-40",
+          className: "w-40 max-xs:w-full",
           element: h.select
             .attr("id", id)
             .value(period ?? "")

@@ -41,7 +41,7 @@ function runningBatch(
     .attr("aria-labelledby", titleId)
     .class("overflow-hidden rounded-xl border border-line bg-surface")
     .children(
-      h.div.class("flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4").children(
+      h.div.class("flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4 max-xs:px-3").children(
         h.div.class("min-w-0 flex-1").children(
           h.h2
             .attr("id", titleId)
@@ -90,7 +90,7 @@ function runningBatch(
           return h.li
             .key(run.id)
             .class(
-              "flex min-h-11 items-center gap-x-3 gap-y-1 px-5 py-1.5 text-sm max-sm:flex-wrap",
+              "flex min-h-11 items-center gap-x-3 gap-y-1 px-5 py-1.5 max-xs:px-3 text-sm max-sm:flex-wrap",
             )
             .children(
               run.state._tag === "Running"

@@ -20,9 +20,13 @@ export const toolClass = (active: boolean) =>
     ? "border-accent/50 bg-accent-soft text-accent-text"
     : "border-line bg-surface hover:bg-surface-raised");
 
-export const menuRow = "flex min-h-11 items-center justify-between gap-3 px-3";
+export const menuRow =
+  "flex min-h-11 items-center justify-between gap-3 px-3 max-xs:flex-wrap max-xs:gap-y-1 max-xs:px-0";
+
 export const menuDivider = "border-t border-line pt-1 mt-1";
-export const menuLegend = "px-3 pt-2 pb-1 text-xs text-ink-muted";
+
+export const menuLegend =
+  "px-3 pt-2 pb-1 text-xs text-ink-muted max-xs:px-0 max-xs:[&+*]:clear-both";
 
 interface OpenState<M> {
   readonly open: boolean;
@@ -44,7 +48,7 @@ export function menuCheck<M>(
   return h.label
     .key(id)
     .class(
-      "flex min-h-9 cursor-pointer items-center gap-2.5 rounded px-3 text-sm hover:bg-surface-raised",
+      "flex min-h-9 cursor-pointer items-center gap-2.5 rounded px-3 text-sm max-xs:gap-1.5 max-xs:px-0 hover:bg-surface-raised",
     )
     .children(
       h.input
@@ -162,23 +166,27 @@ export function menuChoice<M, Value extends string>(
     .class(menuRow)
     .children(
       h.span.attr("id", name).children(legend),
-      h.span.class("ms-auto flex rounded-md border border-line bg-canvas p-0.5").children(
-        choices.map(({ value, label }) =>
-          h.label
-            .key(value)
-            .class(
-              "cursor-pointer rounded px-2.5 py-1 text-[0.8125rem] pointer-coarse:py-1.5 font-medium text-ink-muted hover:text-ink has-checked:bg-chip has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent",
-            )
-            .children(
-              h.input
-                .attrs({ type: "radio", name })
-                .checked(current === value)
-                .on("change", () => onChange(value))
-                .class("sr-only"),
-              label,
-            ),
+      h.span
+        .class(
+          "ms-auto flex rounded-md border border-line bg-canvas p-0.5 max-xs:ms-0 max-xs:flex-wrap",
+        )
+        .children(
+          choices.map(({ value, label }) =>
+            h.label
+              .key(value)
+              .class(
+                "cursor-pointer rounded px-2.5 py-1 text-[0.8125rem] pointer-coarse:py-1.5 font-medium text-ink-muted hover:text-ink has-checked:bg-chip has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent",
+              )
+              .children(
+                h.input
+                  .attrs({ type: "radio", name })
+                  .checked(current === value)
+                  .on("change", () => onChange(value))
+                  .class("sr-only"),
+                label,
+              ),
+          ),
         ),
-      ),
     );
 }
 
@@ -201,10 +209,10 @@ export function sortControl<M, By extends string>(
 
   return h.div.class(menuRow).children(
     h.label.attr("for", "overview-sort").children("Sort by"),
-    h.span.class("flex min-w-0 gap-1").children(
+    h.span.class("flex min-w-0 gap-1 max-xs:w-full max-xs:flex-wrap").children(
       Select(h, {
         tone: "soft",
-        className: "w-40 sm:w-36",
+        className: "w-40 max-xs:w-full sm:w-36",
         element: h.select
           .attr("id", "overview-sort")
           .value(sort?.by ?? "")
@@ -272,7 +280,7 @@ export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>,
       rows !== null &&
         h.fieldset.class(menuDivider).children(
           h.legend.class("float-start w-full " + menuLegend).children("Columns"),
-          h.div.class("clear-both grid grid-cols-2").children(
+          h.div.class("clear-both grid grid-cols-2 max-xs:grid-cols-1").children(
             rows.map(({ column, label }) =>
               menuCheck(h, {
                 id: column,

@@ -49,10 +49,10 @@ function FactTable<M>(h: Html.H<M>, title: string, facts: ReadonlyArray<Fact<M>>
               value &&
               h.div
                 .key(term)
-                .class("flex min-h-11 items-center justify-between gap-5 px-4 py-2")
+                .class("flex min-h-11 items-center justify-between gap-5 px-4 py-2 max-xs:block")
                 .children(
                   h.dt.class("shrink-0 text-ink-muted").children(term),
-                  h.dd.class("min-w-0 text-end").children(value),
+                  h.dd.class("min-w-0 text-end max-xs:text-start").children(value),
                 ),
           ),
         ),
@@ -84,10 +84,13 @@ function repositoryFacts<M>(
                 rel: "noreferrer",
               })
               .class(
-                "inline-flex items-center gap-0.5 text-accent-text underline-offset-2 hover:underline",
+                "inline-flex max-w-full items-center gap-0.5 text-accent-text underline-offset-2 hover:underline",
               )
               .children(
-                h.span.attr("data-personal", "").children(githubCli.login),
+                h.span
+                  .attr("data-personal", "")
+                  .class("min-w-0 max-xs:wrap-break-word")
+                  .children(githubCli.login),
                 Icon(h, ArrowUpRight, "size-3.5"),
                 h.span.class("sr-only").children(" (opens in a new tab)"),
               ),

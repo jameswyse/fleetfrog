@@ -100,7 +100,7 @@ export const UsageSummary = Html.component({
       const measure = period && shownMeasure(period, chosen);
 
       return h.section.class("space-y-2 text-sm").children(
-        h.div.class("flex min-h-9 items-center gap-x-2.5").children(
+        h.div.class("flex min-h-9 items-center gap-x-2.5 max-xs:flex-wrap").children(
           h.h3.class(titleClass).children("Usage"),
           period &&
             h.span

@@ -28,7 +28,7 @@ export function ThemePicker<M>(
 ) {
   return h.div
     .attrs({ role: "group", "aria-labelledby": labelledBy })
-    .class("grid grid-cols-3 gap-0.5 rounded-md bg-canvas p-0.5 " + className)
+    .class("grid grid-cols-3 gap-0.5 max-xs:grid-cols-1 rounded-md bg-canvas p-0.5 " + className)
     .children(
       schemes.map(([value, label, icon]) =>
         h.button

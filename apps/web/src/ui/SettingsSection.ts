@@ -17,7 +17,9 @@ export function SettingsSection<M, R = never>(
 ) {
   return h.section(
     h.div
-      .class(`flex justify-between gap-4 px-5 ${sectionHeading}`)
+      .class(
+        `flex justify-between gap-4 px-5 max-xs:px-3 max-xs:flex-wrap max-xs:gap-y-1 ${sectionHeading}`,
+      )
       .children(
         h.h2.class("flex min-h-9 items-center text-base font-semibold").children(title),
         status,
@@ -43,7 +45,7 @@ export function SettingsRow<M, R = never>(
   },
 ) {
   return h.div
-    .class("flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4")
+    .class("flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4 max-xs:px-3")
     .children(
       h.div.class("min-w-0 flex-1 basis-40").children(
         (htmlFor === undefined ? h.p : h.label.attr("for", htmlFor))
