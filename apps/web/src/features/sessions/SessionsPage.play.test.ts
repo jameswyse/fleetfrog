@@ -1484,6 +1484,15 @@ test(
       yield* TestHost.settle;
       const added = hub.requests.findLast(({ tag }) => tag === "Record");
       assert.match(added, { payload: { message: { ordinal: 503 } } });
+
+      const reply = Locator.and(
+        Locator.attr("tabindex", "-1"),
+        Locator.make("the reply", (root) =>
+          Locator.elements(root).filter((node) => Locator.textOf(node).endsWith("Ordered.")),
+        ),
+      );
+
+      yield* play.expect(reply).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

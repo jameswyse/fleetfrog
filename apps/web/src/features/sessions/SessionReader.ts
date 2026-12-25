@@ -148,6 +148,19 @@ function show(ordinal: number, { keepFocus }: { readonly keepFocus: boolean }) {
     : [scroll, HtmlCommand.focus(event, () => Component.noop, { preventScroll: true })];
 }
 
+function returnToMessage(recording: typeof DecisionSource.Type | null) {
+  if (recording === null) {
+    return [];
+  }
+
+  const { ordinal } = recording.message;
+
+  return [
+    HtmlCommand.focus(conversationEvent.at(ordinal), () => Component.noop, { preventScroll: true }),
+    HtmlCommand.focus(recordDecision.at(ordinal), () => Component.noop),
+  ];
+}
+
 const searchRef = Html.ref("Search this session", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop, { preventScroll: true });
 
@@ -644,22 +657,12 @@ export const SessionReader = Html.component({
       RequestedMore: ($) => $.loadMore("conversation"),
       StartedRecording: ($, { project, message }) =>
         $.evolve({ recording: { project, message } }).send(ToastProvider, recorded.cleared),
-      StoppedRecording: ($) => $.evolve({ recording: null }),
-      Recorded: ($, { announcement }) => {
-        const { recording } = $.model;
-        const next = $.evolve({ recording: null });
-
-        return (
-          recording === null
-            ? next
-            : next.run(
-                HtmlCommand.focus(
-                  recordDecision.at(recording.message.ordinal),
-                  () => Component.noop,
-                ),
-              )
-        ).send(ToastProvider, recorded.confirmed(announcement));
-      },
+      StoppedRecording: ($) =>
+        $.evolve({ recording: null }).run(...returnToMessage($.model.recording)),
+      Recorded: ($, { announcement }) =>
+        $.evolve({ recording: null })
+          .run(...returnToMessage($.model.recording))
+          .send(ToastProvider, recorded.confirmed(announcement)),
       Retried: ($) => $.run(refreshReader.make({})),
       Moved: ($) =>
         $.send(ToastProvider, sessionMove.confirmed("Session moved with its token counts")).run(
