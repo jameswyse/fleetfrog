@@ -71,7 +71,7 @@ const locate = (clue: typeof ProjectClue.Encoded, projects = snapshot) =>
   locateProjects(projects, Schema.decodeSync(ProjectClue)(clue)).matches;
 
 test("a shared checkout keeps both projects and only the matching folder and worktree", () => {
-  const matches = locate({ machineId, path: "/work/backend/CAD/parts" });
+  const matches = locate({ machine: machineId, path: "/work/backend/CAD/parts" });
   const links = [{ ...link, copies: [copy] }];
   assert.deepEqual(matches, [
     { projectId: orchard, name: "Sensors", links, references: [folder] },
@@ -88,14 +88,14 @@ test("a path without a machine matches every machine that has it", () => {
 });
 
 test("matching a path is exact about machine, case, spaces and path segments", () => {
-  const at = (path: string) => locate({ machineId, path });
+  const at = (path: string) => locate({ machine: machineId, path });
   assert.equal(at("/work/backend").length, 2);
   assert.deepEqual(at("/work/backend/CAD")[0]?.references, [folder]);
   assert.deepEqual(at("/work/backend/CAD ")[0]?.references, []);
   assert.deepEqual(at("/work"), []);
   assert.deepEqual(at("/work/Backend"), []);
   assert.deepEqual(at("/work/backend-old"), []);
-  const other = locate({ machineId: otherMachine, path: "/work/backend/CAD" });
+  const other = locate({ machine: otherMachine, path: "/work/backend/CAD" });
   assert.equal(other.length, 2);
   assert.deepEqual(other[0]?.references, []);
 });
@@ -121,10 +121,10 @@ test("a saved folder survives a removed machine and an empty inventory path matc
     ],
   };
 
-  assert.deepEqual(locate({ machineId, path: "/work/backend/CAD" }, saved), [
+  assert.deepEqual(locate({ machine: machineId, path: "/work/backend/CAD" }, saved), [
     { projectId: orchard, name: "Sensors", links: [], references: [folder] },
   ]);
-  assert.deepEqual(locate({ machineId: otherMachine, path: "/elsewhere" }, saved), []);
+  assert.deepEqual(locate({ machine: otherMachine, path: "/elsewhere" }, saved), []);
 });
 
 test("a remote finds every project that links its repository, with all copies", () => {
@@ -175,9 +175,9 @@ test("a search takes exactly one clue", () => {
 
   assert(accepts({ path: "/work" }));
   assert(!accepts({}));
-  assert(!accepts({ machineId }));
+  assert(!accepts({ machine: machineId }));
   assert(!accepts({ path: "/work", jira: "SHOP-1" }));
-  assert(!accepts({ machineId, remote: "https://example.test/backend" }));
+  assert(!accepts({ machine: machineId, remote: "https://example.test/backend" }));
   assert(!accepts({ remote: "/srv/git/backend.git" }));
   assert(!accepts({ remote: "../example.test/backend" }));
   assert(!accepts({ remote: "acme/backend" }));

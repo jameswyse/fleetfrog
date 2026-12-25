@@ -5,6 +5,7 @@ import { Icon } from "#/ui/Icon.ts";
 
 import { codeBlock } from "../code/codeBlock.ts";
 import { hasMatch, matchesOf } from "../sessions/highlighted.ts";
+import { Diagram } from "./diagram/Diagram.ts";
 import { isWebAddress } from "./webAddress.ts";
 
 import type { Html, Markdown } from "effect/ui/html";
@@ -12,6 +13,8 @@ import type { Html, Markdown } from "effect/ui/html";
 import type { Highlighter } from "../sessions/highlighted.ts";
 
 export const inlineCodeClass = "rounded-sm bg-fill-hover px-1 py-0.5 font-mono text-[0.875em]";
+
+const mostDiagramsDrawn = 40;
 
 const alignments = {
   None: "text-start",
@@ -27,8 +30,12 @@ function address<M>(h: Html.H<M>, url: string, { highlight }: Highlighter) {
     .children("(", highlight(h, url), ")");
 }
 
-export function markdownViews<M>(highlighter: Highlighter) {
+export function markdownViews<M>(
+  highlighter: Highlighter,
+  { drawsDiagrams }: { readonly drawsDiagrams: boolean },
+) {
   const { phrase, highlight } = highlighter;
+  let diagramsDrawn = 0;
 
   return {
     Text: (h, { value }) => (phrase === "" ? value : h.span.children(highlight(h, value))),
@@ -73,23 +80,38 @@ export function markdownViews<M>(highlighter: Highlighter) {
         .class("pt-2 font-semibold text-balance first:pt-0 " + (level === 1 ? "text-lg" : ""))
         .children(content),
     Paragraph: (h, _paragraph, content) => h.p.class("whitespace-pre-line").children(content),
-    CodeBlock: (h, { value, language, meta }, occurrence) =>
-      codeBlock(
+    CodeBlock: (h, { value, language, meta }, occurrence) => {
+      const info = [...Option.toArray(language), ...Option.toArray(meta)].join(" ");
+      const matches = matchesOf(value, phrase);
+      const key = `code-${occurrence}`;
+
+      const isDiagram =
+        drawsDiagrams && Option.contains(language, "mermaid") && value.trim() !== "";
+
+      if (
+        isDiagram &&
+        diagramsDrawn < mostDiagramsDrawn &&
+        matches.length === 0 &&
+        !hasMatch(info, phrase)
+      ) {
+        diagramsDrawn += 1;
+
+        return Diagram(h, { key, props: { source: value } });
+      }
+
+      return codeBlock(
         h,
         {
           code: value,
           language: Option.getOrNull(language),
-          info: Option.match(language, {
-            onNone: () => null,
-            onSome: (name) =>
-              h.span.children(highlight(h, [name, ...Option.toArray(meta)].join(" "))),
-          }),
-          key: `code-${occurrence}`,
-          matches: matchesOf(value, phrase),
+          info: Option.isNone(language) ? null : h.span.children(highlight(h, info)),
+          key,
+          matches,
           background: "surface",
         },
         highlight(h, value),
-      ),
+      );
+    },
     List: (h, { isOrdered, startNumber }, items) =>
       isOrdered
         ? h.ol

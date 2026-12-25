@@ -30,15 +30,7 @@ test(
         spawner.string(ChildProcess.make(process.execPath, [cliPath, ...args], { env }));
 
       const receipt = yield* Schema.decodeEffect(Schema.fromJsonString(RecordReceipt))(
-        yield* cli(
-          "record",
-          "--project-id",
-          projectId,
-          "--kind",
-          "result",
-          "--title",
-          "The lid fits",
-        ),
+        yield* cli("record", "--project", projectId, "--kind", "result", "--title", "The lid fits"),
       );
 
       const mcp = yield* connect(env);
@@ -73,7 +65,7 @@ test(
       assert.match((yield* matches).structuredContent, {
         matches: [{ records: [{ title: input.title }] }],
       });
-      assert.match(JSON.parse(yield* cli("read", "--project-id", projectId)), {
+      assert.match(JSON.parse(yield* cli("read", "--project", projectId)), {
         projectId,
         records: [{ title: input.title }],
         problems: [],

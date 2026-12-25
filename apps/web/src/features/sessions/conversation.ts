@@ -19,7 +19,8 @@ import { ordinalOf } from "./sessionTurns.ts";
 
 import type { View } from "effect/ui";
 
-import type { OpenedFrom } from "../projects/openedFrom.ts";
+import type { SessionOrigin } from "#/app/routes.ts";
+
 import type { ListedPrompt } from "./outline/promptDays.ts";
 import type { Message, Turn } from "./sessionTurns.ts";
 
@@ -114,7 +115,7 @@ export function conversationTurn<M>(
   options: {
     readonly agent: string;
     readonly sent: ListedPrompt | undefined;
-    readonly within: OpenedFrom;
+    readonly within: SessionOrigin;
   },
 ) {
   const { agent, sent, within } = options;

@@ -8,7 +8,8 @@ import { windowSize } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { EventText } from "./EventText.ts";
-import { longReply, pumpSession, testSessionHub, wrappedPrompt } from "./testSessions.ts";
+import { FoundText } from "./sessionQueries.ts";
+import { longCall, longReply, pumpSession, testSessionHub, wrappedPrompt } from "./testSessions.ts";
 
 const Reply = Html.component({
   name: "TestLongReply",
@@ -49,6 +50,27 @@ const Prompt = Html.component({
       ordinal: wrappedPrompt.ordinal,
       label: "Prompt",
       kind: "user",
+    }),
+});
+
+const Call = Html.component({
+  name: "TestLongCall",
+  props: Schema.Struct({ match: Schema.NullOr(FoundText) }),
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: () => null,
+  view: (h) =>
+    EventText(h, {
+      owner: "tester",
+      purges: 0,
+      session: pumpSession,
+      text: Redacted.make(""),
+      target: { ordinal: longCall.ordinal, match: h.props.match },
+      ordinal: longCall.ordinal,
+      label: "Input",
+      kind: "input",
     }),
 });
 
@@ -111,3 +133,23 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+for (const [name, match] of [
+  ["from its start", null],
+  ["at a match near its end", { offset: longCall.text.length - 6, length: 4 }],
+] as const) {
+  test(
+    `a tool call longer than one window shows its fields when opened ${name}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const hub = yield* testSessionHub;
+        const context = yield* Layer.build(hub.layer);
+        const play = yield* HtmlPlay.make(Call, { match }).pipe(Effect.provide(context));
+        yield* TestHost.settle;
+
+        yield* play.expect(Locator.text("0644")).toExist();
+        assert.deepEqual(play.root.all(Locator.tag("dt")).map(Locator.textOf), ["content", "mode"]);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}

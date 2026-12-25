@@ -1,6 +1,6 @@
 import { Html } from "effect/ui/html";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, type SessionOrigin } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatShortDuration } from "#/ui/formatDuration.ts";
@@ -20,7 +20,6 @@ import { covered } from "./timeSplit.ts";
 
 import type { ListedSession, SessionId } from "@fleetfrog/protocol/domain/history";
 
-import type { OpenedFrom } from "../../projects/openedFrom.ts";
 import type { SessionPlaces } from "../sessionsView.ts";
 import type { DatedGroup, Period, SessionGroup, SessionRow } from "./sessionGroups.ts";
 
@@ -145,7 +144,7 @@ const unknown = <M>(h: Html.H<M>) => h.span.class("text-ink-muted").children("Un
 interface Shown {
   readonly places: SessionPlaces;
   readonly icons: ReadonlyArray<PicturedMachine>;
-  readonly within: OpenedFrom;
+  readonly within: SessionOrigin;
 }
 
 interface Opening<M> {

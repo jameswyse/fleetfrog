@@ -3,11 +3,16 @@ import { Context, Effect, Layer, Schema, SubscriptionRef } from "effect";
 import {
   BoatKey,
   ExeDevToken,
+  FlyToken,
   type SandboxProvider,
   type SandboxReading,
 } from "@fleetfrog/protocol/domain/sandbox";
 
-import { makeConnectionStore, type ConnectionStore } from "../connections/connectionStore.ts";
+import {
+  makeConnectionStore,
+  type ConnectionColumn,
+  type ConnectionStore,
+} from "../connections/connectionStore.ts";
 
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 
@@ -23,7 +28,7 @@ export interface SandboxConnection {
   readonly readings: SubscriptionRef.SubscriptionRef<SandboxReadings>;
 }
 
-const connect = (column: "boat_json" | "exe_dev_json", key: typeof BoatKey) =>
+const connect = (column: ConnectionColumn, key: Schema.Codec<string>) =>
   Effect.all({
     store: makeConnectionStore(column, Schema.Struct({ key })),
     readings: SubscriptionRef.make(nothingRead),
@@ -37,6 +42,7 @@ export class SandboxConnections extends Context.Service<
     Effect.all({
       boat: connect("boat_json", BoatKey),
       exeDev: connect("exe_dev_json", ExeDevToken),
+      fly: connect("fly_json", FlyToken),
     }),
   );
 }

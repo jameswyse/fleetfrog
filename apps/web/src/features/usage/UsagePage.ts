@@ -28,6 +28,7 @@ import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
 import { TopSessions } from "./TopSessions.ts";
+import { usageCsv } from "./usageCsv.ts";
 import { countingText, describeCoverage, describeDays } from "./usageLabels.ts";
 import { UsagePanel } from "./UsagePanel.ts";
 import { UsageTable } from "./UsageTable.ts";
@@ -307,6 +308,9 @@ export const UsageView = Html.component({
     const toggle = (name: typeof OpenMenu.Type) => (open: boolean) =>
       Message.ToggledMenu({ menu: name, open });
 
+    const isCurrent =
+      period !== null && period.by === by && isSameScope(period.scope, scopeOf(route));
+
     const page = h.div.class(pageClass).children(
       h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Usage"),
       LimitsStrip(h, {
@@ -354,6 +358,13 @@ export const UsageView = Html.component({
           open: menu === "view",
           onOpenChange: toggle("view"),
           onChange: (next) => Message.ChoseColumns({ columns: next }),
+          csv:
+            menu === "view" && period !== null && isCurrent && period.groups.length > 0
+              ? usageCsv(period, {
+                  names,
+                  ...sortOf(route, shownMeasure(period, route.search.measure)),
+                })
+              : null,
         },
         onGroup: (next) => Message.Grouped({ by: next }),
       }),
@@ -381,9 +392,6 @@ export const UsageView = Html.component({
       return page.children(refined ? PanelLoading(h, "Loading usage…") : pageLoadingMark(h));
     }
 
-    const replacing =
-      usage.waiting && (period.by !== by || !isSameScope(period.scope, scopeOf(route)));
-
     const { total, uncounted, claudeUsageMayBeIncompleteBefore } = period;
     const measure = shownMeasure(period, route.search.measure);
     const colors = chartedColors(period.by === colored ? held : {}, period, measure);
@@ -398,7 +406,7 @@ export const UsageView = Html.component({
     const counting = uncounted > 0 ? countingText(uncounted) : null;
 
     const report = h.div
-      .attr("aria-busy", replacing ? "true" : undefined)
+      .attr("aria-busy", usage.waiting && !isCurrent ? "true" : undefined)
       .class("space-y-4 transition-opacity aria-busy:opacity-50");
 
     if (totalTokens(total) === 0) {

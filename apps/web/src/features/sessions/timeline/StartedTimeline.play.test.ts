@@ -135,9 +135,7 @@ test(
   "a long list of started sessions continues from the first new one",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, go } = yield* openPage(AppRoute.Sessions());
-      yield* hub.addLidHelpers(230);
-      yield* go(AppRoute.print(sessionsOf(lidSession)));
+      const { play } = yield* openPage(sessionsOf(lidSession), (hub) => hub.addLidHelpers(230));
       yield* play.expect(link("Lid helper 200")).toExist();
       yield* play.expect(link("Lid helper 201")).toBeAbsent();
       yield* play.click(button("Show more, 30 sessions left"));
