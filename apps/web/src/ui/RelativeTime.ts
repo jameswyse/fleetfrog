@@ -33,11 +33,7 @@ export const RelativeTime = Html.component({
       const date = DateTime.toDate(at);
       const time = h.time.attrs({ datetime: date.toISOString(), title: dateAndTime.format(date) });
 
-      if (!AsyncResult.isSuccess(h.queries.now)) {
-        return time;
-      }
-
-      const now = h.queries.now.value;
+      const now = AsyncResult.getOrElse(h.queries.now, () => Date.now());
 
       return format === "age"
         ? time.children(

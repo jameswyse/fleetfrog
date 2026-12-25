@@ -33,6 +33,7 @@ const failureMessages = {
     "That folder can't be this machine's Archive folder. It may hold one of its repository folders.",
   AgentNotUpdatable:
     "The agent can't update now. It may be offline, not allowed to update, already updating or already on the hub's version.",
+  Denied: "You don't have access to this. Sign in again.",
   NotSignedIn: "You've been signed out. Sign in again to continue.",
   Forbidden: "Only admins can do that.",
   UserNotFound: "That user no longer exists.",
@@ -49,6 +50,7 @@ const failureMessages = {
   ProviderRejected: "The sign-in provider didn't accept those settings.",
   BucketRejected: "The hub couldn't use that bucket.",
   GithubRejected: "GitHub didn't accept that token.",
+  TailscaleRejected: "Tailscale didn't accept that client secret.",
   SandboxKeyRejected: "The provider didn't accept that key.",
   InvalidIcon: "Choose a PNG, JPEG, WebP, SVG or ICO image under 256 KB.",
   TooManyAttempts: "Too many wrong passwords. Wait a few minutes, then try again.",
@@ -67,6 +69,7 @@ export function describeCause(cause: Cause.Cause<DashboardError>): string {
     error.success._tag === "BucketRejected" ||
     error.success._tag === "GithubRejected" ||
     error.success._tag === "SandboxKeyRejected" ||
+    error.success._tag === "TailscaleRejected" ||
     error.success._tag === "TailscaleServeUnavailable"
     ? error.success.message
     : failureMessages[error.success._tag];
