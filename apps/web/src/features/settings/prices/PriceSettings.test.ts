@@ -63,6 +63,7 @@ const openSettings = Effect.gen(function* () {
   return { play, saveWith };
 });
 
+const list = new Intl.ListFormat(undefined, { type: "conjunction" });
 const button = (name: string) => HtmlLocator.role("button", { name });
 const amount = (name: string) => HtmlLocator.role("spinbutton", { name });
 
@@ -92,12 +93,21 @@ test(
       yield* play.click(button("Edit price of acme/large"));
       yield* play.type(amount("Cache read"), "0.25");
       yield* play.submit(Locator.tag("form"));
+      yield* play.type(HtmlLocator.role("textbox", { name: "Model" }), "acme/small");
 
       const edited = { ...price, cacheRead: 0.25 };
       assert.deepEqual(yield* saveWith([{ model: "acme/large", ...edited }]), {
         change: { model: "acme/large", price: edited },
       });
+      yield* play.expect(HtmlLocator.role("textbox", { name: "Model" })).toHaveValue("acme/small");
 
+      yield* play
+        .expect(
+          Locator.text(
+            list.format(["$1.50 for input", "$6.00 for output", "$0.25 for cache reads"]),
+          ),
+        )
+        .toExist();
       yield* play.click(button("Remove price of acme/large"));
       assert.deepEqual(yield* saveWith([]), { change: { model: "acme/large", price: null } });
       yield* play.expect(button("Edit price of acme/large")).toBeAbsent();
@@ -106,7 +116,7 @@ test(
 );
 
 test(
-  "a price needs a model FleetFrog has no price for, and amounts of 0 or more",
+  "a price needs a model FleetFrog has no price for, and amounts in range",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openSettings;
@@ -118,7 +128,7 @@ test(
       yield* play
         .expect(Locator.text("FleetFrog already has a price for claude-opus-4-8."))
         .toExist();
-      assert.equal(play.root.all(Locator.text("Enter a price of 0 or more.")).length, 2);
+      assert.equal(play.root.all(Locator.text("Enter a price from 0 to 1,000,000.")).length, 2);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

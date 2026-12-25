@@ -78,7 +78,7 @@ export function FigureNotes<M>(
 
   const notes = [
     outdated ? refreshFailureText : null,
-    "Cost is in US dollars at API list prices.",
+    "Cost is in US dollars at API list prices, or prices an admin set.",
     set.length > 0 ? `An admin set the price of ${list.format(set)}.` : null,
     alsoListed.length > 0
       ? `FleetFrog has its own price for ${list.format(alsoListed)}, which isn’t used.`

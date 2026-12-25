@@ -12,8 +12,10 @@ import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import {
+  highestPrice,
   listedPrice,
   PriceChange,
+  TokenPrices,
   undatedModel,
   type SetPrice,
   type SetPrices,
@@ -21,7 +23,7 @@ import {
 
 import { unpricedModels } from "../../usage/modelPricing.ts";
 import { ReadUsage } from "../../usage/readUsage.ts";
-import { compactNumber } from "../../usage/usageLabels.ts";
+import { compactNumber, wholeNumber } from "../../usage/usageLabels.ts";
 import { priceText } from "./priceText.ts";
 
 const amountNames = ["input", "output", "cacheRead", "cacheWrite"] as const;
@@ -57,6 +59,15 @@ const draftOf = (price: SetPrice): Draft => ({
 
 const { model: Model, price: Price } = PriceChange.fields;
 const isModel = Schema.is(Model);
+
+const isAmount = {
+  input: Schema.is(TokenPrices.fields.input),
+  output: Schema.is(TokenPrices.fields.output),
+  cacheRead: Schema.is(TokenPrices.fields.cacheRead),
+  cacheWrite: Schema.is(TokenPrices.fields.cacheWrite),
+};
+
+const amountProblem = `Enter a price from 0 to ${wholeNumber.format(highestPrice)}.`;
 const decodePrice = Schema.decodeUnknownOption(Price);
 
 function modelProblem(model: string, prices: SetPrices) {
@@ -82,17 +93,6 @@ function readDraft(draft: Draft, prices: SetPrices) {
     cacheWrite: amount("cacheWrite"),
   };
 
-  const isValid = (name: (typeof amountNames)[number]) =>
-    Option.isSome(
-      decodePrice({
-        input: 0,
-        output: 0,
-        cacheRead: null,
-        cacheWrite: null,
-        [name]: amounts[name],
-      }),
-    );
-
   const problem = modelProblem(model, prices);
   const price = decodePrice(amounts);
 
@@ -104,7 +104,7 @@ function readDraft(draft: Draft, prices: SetPrices) {
           ...(problem !== undefined && { model: problem }),
           ...Object.fromEntries(
             amountNames.flatMap((name) =>
-              isValid(name) ? [] : [[name, "Enter a price of 0 or more."]],
+              isAmount[name](amounts[name]) ? [] : [[name, amountProblem]],
             ),
           ),
         },
@@ -184,7 +184,12 @@ export const PriceSettingsView = Html.component({
       Finished: ($, { change, state }) =>
         $.evolve({
           state,
-          draft: state._tag === "Saved" && change.price !== null ? blank : $.model.draft,
+          draft:
+            state._tag === "Saved" &&
+            change.price !== null &&
+            undatedModel($.model.draft.model.trim()) === change.model
+              ? blank
+              : $.model.draft,
         }),
     },
     view: (h, { draft, problems, state }) => {

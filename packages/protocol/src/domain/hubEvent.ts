@@ -185,7 +185,7 @@ const eventRules = {
   PollingChanged: { kind: "Settings", audience: "Everyone" },
   IntegrationsChanged: { kind: "Settings", audience: "Everyone" },
   CleanupChanged: { kind: "Settings", audience: "Everyone" },
-  PriceChanged: { kind: "Settings", audience: "Everyone" },
+  PriceChanged: { kind: "Settings", audience: "Admins" },
   AgentUpdateStarted: { kind: "Machines", audience: "Admins" },
   SessionCollectionChanged: { kind: "Sessions", audience: "Admins" },
   LibrarySettingsChanged: { kind: "Settings", audience: "Admins" },

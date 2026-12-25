@@ -8,16 +8,14 @@ export function unpricedModels(models: ReadonlyArray<ModelUsage>) {
   const found = new Map<string | null, { tokens: number; partly: boolean }>();
 
   for (const { id, cost, unpriced } of models) {
-    if (unpriced > 0) {
-      const model = id === null ? null : undatedModel(id);
-      const { tokens = 0, partly = false } = found.get(model) ?? {};
+    const model = id === null ? null : undatedModel(id);
+    const { tokens = 0, partly = false } = found.get(model) ?? {};
 
-      found.set(model, { tokens: tokens + unpriced, partly: partly || cost !== null });
-    }
+    found.set(model, { tokens: tokens + unpriced, partly: partly || cost !== null });
   }
 
   return [...found]
-    .map(([model, usage]) => ({ model, ...usage }))
+    .flatMap(([model, usage]) => (usage.tokens > 0 ? [{ model, ...usage }] : []))
     .toSorted((left, right) => right.tokens - left.tokens);
 }
 

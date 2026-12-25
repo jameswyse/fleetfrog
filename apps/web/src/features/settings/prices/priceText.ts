@@ -8,5 +8,17 @@ const dollars = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 6,
 });
 
-export const priceText = ({ input, output }: Pick<SetPrice, "input" | "output">) =>
-  `${dollars.format(input)} for input and ${dollars.format(output)} for output`;
+const list = new Intl.ListFormat(undefined, { type: "conjunction" });
+
+export const priceText = ({
+  input,
+  output,
+  cacheRead,
+  cacheWrite = null,
+}: Omit<SetPrice, "model" | "cacheWrite"> & Partial<Pick<SetPrice, "cacheWrite">>) =>
+  list.format([
+    `${dollars.format(input)} for input`,
+    `${dollars.format(output)} for output`,
+    ...(cacheRead === null ? [] : [`${dollars.format(cacheRead)} for cache reads`]),
+    ...(cacheWrite === null ? [] : [`${dollars.format(cacheWrite)} for cache writes`]),
+  ]);

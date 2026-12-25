@@ -790,7 +790,14 @@ test(
       yield* save({ repository: { _tag: "Remote", host: "example.test", path: "meadow" } }, [
         priced("three", "claude-opus-5-6", third),
         priced("four", "heron", third),
+        priced("five", "swift", third),
       ]);
+      yield* PriceStore.use(({ update }) =>
+        update({
+          model: "swift",
+          price: { input: 3700, output: 19_000, cacheRead: null, cacheWrite: null },
+        }),
+      ).pipe(Effect.provide(PriceStore.layer.pipe(Layer.provide(hub.database))));
       const codexCounts = { input: 4444, cached: 3333, output: 333, reasoning: 0 };
       yield* save(
         { folder: "/elsewhere", repository: null },
@@ -836,6 +843,9 @@ test(
           );
         }
       }
+
+      const byModel = reports[UsageGrouping.literals.indexOf("model")]?.groups;
+      assert.equal(byModel?.find(({ id }) => id === "swift")?.cost, 25.6447);
 
       const byRepository = { by: "repository" } as const;
 

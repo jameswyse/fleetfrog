@@ -99,7 +99,7 @@ export const DollarsPerMillion = Schema.Finite.check(
   Schema.isBetween({ minimum: 0, maximum: highestPrice }),
 );
 
-const TokenPrices = Schema.Struct({
+export const TokenPrices = Schema.Struct({
   input: DollarsPerMillion,
   output: DollarsPerMillion,
   cacheRead: Schema.NullOr(DollarsPerMillion),

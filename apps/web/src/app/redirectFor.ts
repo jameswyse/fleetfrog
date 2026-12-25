@@ -14,6 +14,7 @@ const signedInAdminPages: ReadonlyArray<AppRoute["_tag"]> = [
   "BoatSettings",
   "ExeDevSettings",
   "SessionSettings",
+  "PriceSettings",
 ];
 
 const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
