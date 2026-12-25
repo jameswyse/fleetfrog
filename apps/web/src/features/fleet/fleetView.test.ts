@@ -102,6 +102,20 @@ test("a machine without a reading sorts last in both directions", () => {
   assert.deepEqual(order(false), [[null, ["laptop", "busy", "quiet"]]]);
 });
 
+test("sorting by network counts what a machine receives and sends", () => {
+  const speed = (receivedBytesPerSecond: number, sentBytesPerSecond: number) => ({
+    usage: { ...usage, networkSpeed: { receivedBytesPerSecond, sentBytesPerSecond } },
+  });
+
+  const reader = named(3, "reader", speed(500, 0));
+  const backup = named(4, "backup", speed(100, 900));
+
+  assert.deepEqual(
+    shown([laptop, reader, backup], { grouped: false, sort: { by: "network", descending: true } }),
+    [[null, ["backup", "reader", "laptop"]]],
+  );
+});
+
 test("a reading from before a machine disconnected doesn't count as current", () => {
   const stopped = named(3, "stopped", { connection: offline.connection });
 

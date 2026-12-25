@@ -170,7 +170,7 @@ test(
         yield* play.click(button("View options"));
         yield* play.click(groups);
         assert.deepEqual(yield* Queue.take(saves), {
-          fleet: { ...defaultFleetView, grouped: false },
+          fleet: { ...defaultFleetView, hiddenColumns: [], grouped: false },
         });
         yield* play.expect(heading).toBeAbsent();
 
@@ -274,6 +274,56 @@ test(
           assert(play.root.query(Locator.text("plums is 95% full")));
         }
       }),
+    ),
+  ),
+);
+
+test(
+  "network speed and temperature show once someone chooses them, with a dash where a machine reports neither",
+  testEffect(() =>
+    withFleet(
+      ({ play }) =>
+        Effect.gen(function* () {
+          const speeds = Locator.text("2.4 MB/s received, 48 KB/s sent");
+
+          yield* play.expect(link("nas")).toExist();
+          yield* play.expect(speeds).toBeAbsent();
+
+          yield* play.click(button("View options"));
+          yield* play.click(HtmlLocator.role("checkbox", { name: "Network" }));
+          yield* play.click(HtmlLocator.role("checkbox", { name: "Temperature" }));
+
+          yield* play.expect(Locator.inside(link("nas"), speeds)).toExist();
+          assert.match(Locator.textOf(play.root.get(link("nas"))), /CPU temperature 61°C/);
+
+          for (const reading of ["Network", "CPU temperature"]) {
+            yield* play
+              .expect(Locator.inside(link("laptop"), Locator.text(`${reading} –not reported`)))
+              .toExist();
+          }
+        }),
+      {
+        hiddenColumns: defaultFleetView.hiddenColumns,
+        shown: {
+          ...grouped,
+          machines: grouped.machines.map((each) =>
+            each.id === machine.id
+              ? {
+                  ...each,
+                  usage: {
+                    cpuUsedShare: 0.5,
+                    memoryUsedBytes: null,
+                    disks: [],
+                    loadAverage: [0, 0, 0],
+                    networkSpeed: { receivedBytesPerSecond: 2_400_000, sentBytesPerSecond: 48_000 },
+                    cpuCelsius: 61,
+                    sampledAt: DateTime.makeUnsafe("2026-09-01T00:00:00Z"),
+                  },
+                }
+              : each,
+          ),
+        },
+      },
     ),
   ),
 );
@@ -777,8 +827,24 @@ test(
       sampledAt: machine.pairedAt,
     });
 
-    const busy = { ...machine, customName: "busy", usage: stored(0.9) };
-    const idle = { ...machine, id: laptopId, customName: "idle", usage: stored(0.1) };
+    const measured = (celsius: number, received: number) => ({
+      cpuCelsius: celsius,
+      networkSpeed: { receivedBytesPerSecond: received, sentBytesPerSecond: 48_000 },
+    });
+
+    const busy = {
+      ...machine,
+      customName: "busy",
+      usage: { ...stored(0.9), ...measured(61, 2_400_000) },
+    };
+
+    const idle = {
+      ...machine,
+      id: laptopId,
+      customName: "idle",
+      usage: { ...stored(0.1), cpuCelsius: 44 },
+    };
+
     const started = { ...machine, id: startedId, customName: "started", usage: stored(null) };
 
     return withFleet(
@@ -798,7 +864,11 @@ test(
               {
                 at: machine.pairedAt,
                 changed: [
-                  { machineId: busy.id, usage: using(0.05), stopped: false },
+                  {
+                    machineId: busy.id,
+                    usage: { ...using(0.05), ...measured(72, 9_600_000) },
+                    stopped: false,
+                  },
                   { machineId: idle.id, usage: using(0.95), stopped: false },
                   { machineId: started.id, usage: using(0.4), stopped: false },
                 ],
@@ -813,6 +883,18 @@ test(
             rows.map((row) => /CPU (\S+%(?:no reading)?)/.exec(Locator.textOf(row))?.[1]),
             ["5%90%", "95%10%", "40%no reading"],
           );
+
+          const shown = Locator.textOf(play.root.get(link("busy")));
+          assert.match(shown, /2\.4 MB\/s received, 48 KB\/s sent9\.6 MB\/s/);
+          assert.match(shown, /61°C72°C/);
+
+          const unspoken = play.root
+            .all(Locator.attr("aria-hidden", "true"))
+            .map((node) => Locator.textOf(node));
+
+          assert.contains(unspoken, "9.6 MB/s48 KB/s");
+          assert.contains(unspoken, "72°C");
+          assert.notContains(Locator.textOf(play.root.get(link("idle"))), "44°C");
         }),
       { shown: { ...fleet, machines: [started, idle, busy] } },
     );

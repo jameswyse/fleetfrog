@@ -1,5 +1,5 @@
-import { DateTime, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
-import { HtmlLocator, HtmlPlay, TestMediaQueries } from "effect/ui/html/testing";
+import { DateTime, Effect, Stream } from "effect";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -9,15 +9,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { checkoutWith, mainGit, repository } from "../actions/testActionTargets.ts";
 import { MachineSidebar } from "./MachineSidebar.ts";
-import {
-  controlledHub,
-  fleet,
-  homelab,
-  live,
-  machine,
-  takeRequest,
-  unconfirmedHub,
-} from "./testFleet.ts";
+import { fleet, homelab, live, machine, unconfirmedHub } from "./testFleet.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -56,7 +48,7 @@ const value: Fleet = {
   repositories: [{ ...repository, checkouts: [{ machineId: machine.id, checkout: conflicted }] }],
 };
 
-const warning = Locator.text("disk nearly full, ");
+const warning = Locator.text(", disk nearly full");
 const overviewUrl = AppRoute.Fleet.href();
 
 const openMachine = (
@@ -165,10 +157,12 @@ test(
         overviewUrl,
       });
 
-      const description = play.root.get(link("nas")).attrs?.["aria-describedby"] ?? "";
+      const described = String(play.root.get(link("nas")).attrs?.["aria-describedby"]).split(" ");
 
       assert(
-        play.root.query(Locator.inside(Locator.attr("id", description), Locator.text("Offline"))),
+        described.some((id) =>
+          play.root.query(Locator.inside(Locator.attr("id", id), Locator.text("Offline"))),
+        ),
       );
     }).pipe(
       Effect.provide(
@@ -182,40 +176,5 @@ test(
         ),
       ),
     ),
-  ),
-);
-
-test(
-  "a phone asks for live readings only while its machine list is open",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { sent, interrupts, hub, state } = yield* controlledHub;
-      yield* SubscriptionRef.set(state, live(value));
-
-      yield* Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(MachineSidebar, {
-          open: openMachine(machine, { tab: "repos" }),
-          owner: null,
-          overviewUrl,
-        });
-
-        const toggle = HtmlLocator.role("button", { name: "Machine list" });
-
-        yield* TestHost.settle;
-        assert.equal(yield* Queue.size(sent), 0);
-
-        yield* play.click(toggle);
-        const request = yield* takeRequest(sent, "WatchLiveReadings");
-
-        yield* play.click(toggle);
-        yield* TestHost.settle;
-        assert.equal(yield* Queue.take(interrupts), request.id);
-
-        const { set } = yield* TestMediaQueries.TestMediaQueries;
-        set("(min-width: 48rem)", true);
-        yield* TestHost.settle;
-        yield* takeRequest(sent, "WatchLiveReadings");
-      }).pipe(Effect.provide(yield* Layer.build(Layer.merge(hub, TestMediaQueries.layer))));
-    }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

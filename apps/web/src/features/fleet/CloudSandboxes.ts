@@ -14,7 +14,7 @@ import { columnHeading, emptyOverviewCell, overviewGroup } from "../overview/Ove
 import { money } from "../usage/usageLabels.ts";
 import { machineColumns } from "./machineTable.ts";
 import { describeAwake, sandboxGroup } from "./sandboxGroup.ts";
-import { awakeRow, endedRow } from "./sandboxRow.ts";
+import { awakeRow, endedRow, isSandboxColumn } from "./sandboxRow.ts";
 
 const sandboxesOnBoat = "https://boat.dev/dashboard?tab=sandboxes";
 const month = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
@@ -81,9 +81,9 @@ export const CloudSandboxes = Html.component({
             : machineColumns.flatMap((column) =>
                 columns.includes(column.column)
                   ? [
-                      column.column === "repositories"
-                        ? emptyOverviewCell(h, column.column)
-                        : columnHeading(h, column),
+                      isSandboxColumn(column.column)
+                        ? columnHeading(h, column)
+                        : emptyOverviewCell(h, column.column),
                     ]
                   : [],
               ),
