@@ -9,15 +9,19 @@ import { windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { CompactionMarker } from "./CompactionMarker.ts";
 import { CopyMessage } from "./CopyMessage.ts";
+import { numbered } from "./eventPlace.ts";
 import { EventText, type EventProps } from "./EventText.ts";
 import { FormattedReply } from "./FormattedReply.ts";
 import { startedLinks } from "./outline/startedLinks.ts";
 import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
+import { RecordDecision } from "./RecordDecision.ts";
 import { disclosureRow, SessionSteps } from "./SessionSteps.ts";
 import { instant } from "./sessionsView.ts";
 import { ordinalOf } from "./sessionTurns.ts";
 
 import type { View } from "effect/ui";
+
+import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import type { OpenedFrom } from "../projects/openedFrom.ts";
 import type { ListedPrompt } from "./outline/promptDays.ts";
@@ -67,7 +71,17 @@ function messageText<M>(h: Html.H<M>, message: Message, event: EventProps) {
 
 function messageHeading<M>(
   h: Html.H<M>,
-  { message, name, event }: { message: Message; name: View.Content<M>; event: EventProps },
+  {
+    message,
+    name,
+    event,
+    place,
+  }: {
+    readonly message: Message;
+    readonly name: View.Content<M>;
+    readonly event: EventProps;
+    readonly place: RecordPlace;
+  },
 ) {
   const { ordinal, text, length, at, kind } = message;
   const { owner, session } = event;
@@ -81,7 +95,17 @@ function messageHeading<M>(
     .children(
       name,
       h.span.class("tabular-nums").children(timeOf(h, at)),
-      h.span.class("-me-1.5 ms-auto").children(
+      h.span.class("-me-1.5 ms-auto inline-flex gap-1").children(
+        place.project !== null &&
+          RecordDecision(h, {
+            key: `decision-${ordinal}`,
+            props: {
+              owner,
+              project: place.project,
+              message: { session, ordinal, ...numbered(place.numbering) },
+              label: `Record a decision from this ${kind === "user" ? "prompt" : "reply"}`,
+            },
+          }),
         CopyMessage(h, {
           key: String(ordinal),
           props: {
@@ -95,6 +119,11 @@ function messageHeading<M>(
         }),
       ),
     );
+}
+
+interface RecordPlace {
+  readonly project: typeof ProjectId.Type | null;
+  readonly numbering: number | undefined;
 }
 
 const speaker = "text-[0.8125rem] font-semibold text-ink";
@@ -115,9 +144,10 @@ export function conversationTurn<M>(
     readonly agent: string;
     readonly sent: ListedPrompt | undefined;
     readonly within: OpenedFrom;
+    readonly place: RecordPlace;
   },
 ) {
-  const { agent, sent, within } = options;
+  const { agent, sent, within, place } = options;
   const started = sent?.started ?? [];
   const answer = blocks.at(-1);
 
@@ -131,6 +161,7 @@ export function conversationTurn<M>(
             message: prompt,
             name: h.h2.class(speaker).children(sent?.fromAgent ? "From an agent" : "You"),
             event,
+            place,
           }),
           h.div
             .key("text")
@@ -182,7 +213,12 @@ export function conversationTurn<M>(
           .class("text-[0.9375rem] leading-relaxed")
           .children(
             item === answer
-              ? messageHeading(h, { message, name: h.h3.class(speaker).children(agent), event })
+              ? messageHeading(h, {
+                  message,
+                  name: h.h3.class(speaker).children(agent),
+                  event,
+                  place,
+                })
               : h.h3.key("heading").class("sr-only").children(agent),
             h.div.key("text").children(messageText(h, message, event)),
           );

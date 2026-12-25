@@ -29,11 +29,11 @@ const agentOnMachine = (
 ) => `${agentNames[tool]} on ${machineName({ machines }, machine)}`;
 
 export function describeRecorder({ source, client }: Recorder, names: RecorderNames) {
-  return source !== null
-    ? agentOnMachine(source, names)
-    : client === null
-      ? "You"
-      : recorderName(client, names.clients);
+  if (client === null) {
+    return "You";
+  }
+
+  return source === null ? recorderName(client, names.clients) : agentOnMachine(source, names);
 }
 
 export function recordOrigin<M>(
@@ -60,7 +60,7 @@ export function recordOrigin<M>(
             "block max-w-full truncate leading-6 text-accent-text hover:underline sm:max-w-[32ch]",
           )
           .children(sessionTitle(source)),
-        h.span.children(agentOnMachine(source, { machines })),
+        h.span.children(client === null ? "You" : agentOnMachine(source, { machines })),
       ]
     : client === null
       ? [h.span.children("You")]

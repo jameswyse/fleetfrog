@@ -18,6 +18,8 @@ The list starts with the sessions that were active most recently. **View** chang
 - **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them ran.
 - **Saved** lists the Library versions, decisions, results and problems the agent saved, with a link to each one and to the step that saved it. It appears once the session has saved something.
 
+When a message settles something, choose **Record a decision** beside its **Copy** button. The [record](projects.md#records) links back to that message, and only people who can open the session can follow the link.
+
 The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.
 
 If you use [T3 Code](https://t3.codes), sessions from its threads take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. A new title can take a while to appear, longer for older threads.

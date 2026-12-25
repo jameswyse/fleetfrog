@@ -1410,3 +1410,33 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a decision added from a reply names that reply and no other text, and returns to its button",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(reader());
+      const record = button("Record a decision from this reply");
+      yield* play.click(record);
+      yield* play.expect(HtmlLocator.role("dialog")).toHaveText(/will link to this message/u);
+      const title = HtmlLocator.role("textbox", { name: "Title" });
+      yield* play.expect(title).toHaveValue("");
+      yield* play.type(title, "Use the diaphragm pump");
+      yield* play.click(button("Add decision"));
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
+      yield* play.expect(record).toBeFocused();
+
+      assert.match(
+        hub.requests.findLast(({ tag }) => tag === "Record"),
+        {
+          payload: {
+            projectId: orchard,
+            title: "Use the diaphragm pump",
+            message: { session: pumpSession, ordinal: 3 },
+          },
+        },
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

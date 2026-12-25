@@ -1124,6 +1124,13 @@ export const SessionReader = Html.component({
                             agent,
                             sent: promptAt.get(turn.start),
                             within,
+                            place: {
+                              project:
+                                session.project !== null && places.projects.has(session.project)
+                                  ? session.project
+                                  : null,
+                              numbering: session.numbering,
+                            },
                           }),
                         ),
                       ),

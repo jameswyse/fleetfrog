@@ -7,10 +7,10 @@ import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Select } from "#/ui/Select.ts";
-import { ProjectId } from "@fleetfrog/protocol/domain/history";
+import { MessagePlace, ProjectId } from "@fleetfrog/protocol/domain/history";
 import {
   ProjectRecord,
-  RecordInput,
+  DashboardRecordInput,
   recordLimits,
   RecordTarget,
 } from "@fleetfrog/protocol/projects";
@@ -47,7 +47,7 @@ const Events = UiSchema.TaggedEnum({
 });
 
 class SaveRecord extends Command.Service<SaveRecord>()("Projects/saveRecord", {
-  args: { owner: Schema.String, record: RecordInput },
+  args: { owner: Schema.String, record: DashboardRecordInput },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
@@ -111,6 +111,7 @@ export const RecordForm = Html.component({
     ...recordsOf,
     editing: Schema.NullOr(ProjectRecord),
     latest: Schema.NullOr(ProjectRecord),
+    message: Schema.optionalKey(MessagePlace),
   }),
   model: Schema.Struct({
     kind: Kind,
@@ -118,7 +119,7 @@ export const RecordForm = Html.component({
     explanation: Schema.String,
     library: Library,
     untitled: Schema.Boolean,
-    attempt: Schema.NullOr(RecordInput),
+    attempt: Schema.NullOr(DashboardRecordInput),
     saving: Schema.Boolean,
     failure: Schema.NullOr(SaveFailure),
   }),
@@ -154,7 +155,7 @@ export const RecordForm = Html.component({
       TypedExplanation: ($, { explanation }) => $.evolve({ explanation, attempt: null }),
       ChoseItem: ($, { library }) => $.evolve({ library, attempt: null, failure: null }),
       Submitted: ($) => {
-        const { owner, projectId, editing, latest } = $.props;
+        const { owner, projectId, editing, latest, message } = $.props;
         const { kind, attempt, saving } = $.model;
         const title = $.model.title.trim();
         const explanation = $.model.explanation.trim();
@@ -186,6 +187,7 @@ export const RecordForm = Html.component({
           ...(explanation !== "" && { explanation }),
           ...(library && { library: { item: library.item, version: library.version } }),
           ...(latest !== null && { replaces: latest.recordId }),
+          ...(message && { message }),
         };
 
         return $.evolve({ attempt: record, saving: true, failure: null }).run(
@@ -361,6 +363,13 @@ export const RecordForm = Html.component({
                 submitted: Message.Submitted(),
                 enterSubmits: false,
               }),
+              h.props.message !== undefined &&
+                h.p
+                  .key("message")
+                  .class("text-[0.8125rem] text-ink-muted")
+                  .children(
+                    `The ${noun} will link to this message. Only people who can open the session can follow the link.`,
+                  ),
               (kind === "result" || linked.length > 0) && offered.length > 0 && picker,
             ],
             changed,

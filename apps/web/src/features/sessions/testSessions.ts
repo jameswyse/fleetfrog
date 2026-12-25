@@ -44,7 +44,7 @@ import type {
   ProblemReport,
   ProjectProblem,
   ProjectRecord,
-  RecordInput,
+  DashboardRecordInput,
   RecordTarget,
 } from "@fleetfrog/protocol/projects";
 
@@ -425,8 +425,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ReadRecords: () => Effect.succeed([...records]),
       Record: answer(
         "Record",
-        Effect.fnUntraced(function* (input: RecordInput) {
-          const { projectId, commandId, kind, title, explanation, replaces } = input;
+        Effect.fnUntraced(function* (input: DashboardRecordInput) {
+          const { projectId, commandId, kind, title, explanation, replaces, message } = input;
           const recordId = crypto.randomUUID();
           const index = records.findIndex((record) => record.recordId === replaces);
           const found = records[index];
@@ -450,7 +450,15 @@ export const makeTestHub = Effect.fnUntraced(function* (
             confirmedAt: kind === "result" ? "2026-09-02T00:00:00.000Z" : null,
             replacedBy: null,
             library: input.library ? { ...input.library, title: "Lid" } : null,
-            source: null,
+            source: message
+              ? {
+                  session: message.session,
+                  from: message.ordinal,
+                  title: "Pump",
+                  tool: "claude-code",
+                  machine: studio,
+                }
+              : null,
           });
 
           return { projectId, commandId, recordId, status: "Recorded" as const };

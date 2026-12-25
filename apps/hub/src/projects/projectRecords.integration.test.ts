@@ -5,11 +5,13 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
 import { common, header, line, origin, setup } from "../history/testHistory.ts";
+import { recording } from "../history/testSaves.ts";
 import { librarySetup } from "../library/testLibrary.ts";
 
 const result = (projectId: string) =>
@@ -484,6 +486,81 @@ test(
       const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
       yield* sql`update projects set pending='{}',attempt=gen_random_uuid() where project_id=${project}`;
       assert.match(yield* reader.client("ReadRecords", { projectId: project }), [{ recordId }]);
+    }),
+  ),
+);
+
+test(
+  "a decision recorded from a message links to it for whoever can open the session, through edits, until it's deleted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* recording;
+
+      const {
+        dashboard,
+        reader,
+        project,
+        start,
+        called,
+        upload,
+        settle,
+        create,
+        editor,
+        database,
+      } = hub;
+
+      const session = yield* upload([start, called(-2, "ls"), called(-1, "pwd")]);
+      yield* settle;
+
+      const decide = (ordinal: number, from = session) => ({
+        projectId: project,
+        commandId: randomUUID(),
+        kind: "decision" as const,
+        title: "Print the lid in PETG",
+        message: { session: from, ordinal },
+      });
+
+      const missing = [decide(3), decide(1, SessionId.make(randomUUID()))];
+
+      for (const input of missing) {
+        assert.equal((yield* Effect.flip(dashboard("Record", input)))._tag, "Denied");
+      }
+
+      const { recordId } = yield* dashboard("Record", decide(1));
+      const read = (client: typeof dashboard) => client("ReadRecords", { projectId: project });
+      const source = { session, from: 1 };
+      assert.match(yield* read(reader.client), [{ recordId, recordedBy: null, source }]);
+
+      const { message: _, ...edited } = decide(1);
+      const input = { ...edited, title: "Print every lid in PETG", replaces: recordId };
+      const next = yield* dashboard("Record", input);
+      assert.equal((yield* dashboard("Record", input)).status, "Unchanged");
+      assert.match(yield* read(dashboard), [{ recordId: next.recordId, source }]);
+
+      const { recordId: agents } = yield* editor.client("Record", {
+        ...input,
+        commandId: randomUUID(),
+        replaces: next.recordId,
+      });
+
+      assert.match(yield* read(dashboard), [{ recordId: agents, source: null }]);
+
+      const hidden = randomUUID();
+      yield* create(hidden, editor.client, "remote:example.test/pond");
+      const elsewhere = yield* upload([start], { repository: "pond" });
+      yield* settle;
+      const limited = yield* hub.grant(hub.owner, "read", [project]);
+      yield* hub.setSessionAccess(hub.owner, limited.id, true);
+      const secluded = yield* dashboard("Record", decide(0, elsewhere));
+
+      const linked = { recordId: secluded.recordId, source: { session: elsewhere, from: 0 } };
+      assert.match(yield* read(dashboard), [linked, {}]);
+      assert.match(yield* read(limited.client), [{ ...linked, source: null }, {}]);
+
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
+      yield* dashboard("DeleteRecord", { projectId: project, recordId: secluded.recordId });
+      const kept = yield* sql`select 1 from project_records where source_session=${elsewhere}`;
+      assert.equal(kept.length, 0);
     }),
   ),
 );

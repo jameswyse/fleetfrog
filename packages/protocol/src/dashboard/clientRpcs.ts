@@ -68,7 +68,7 @@ import {
 } from "../projects/projectProblem.ts";
 import {
   ProjectRecord,
-  RecordInput,
+  DashboardRecordInput,
   RecordReceipt,
   RecordTarget,
 } from "../projects/projectRecord.ts";
@@ -168,7 +168,7 @@ const grantError = Schema.Union([Conflict, InvalidSelection, ProjectsUnavailable
 export const ProjectRpcs = RpcGroup.make(
   Rpc.make("Guide", { payload: {}, success: Schema.String }),
   Rpc.make("Record", {
-    payload: RecordInput.fields,
+    payload: DashboardRecordInput.fields,
     success: RecordReceipt,
     error: Schema.Union([Conflict, LibraryVersionMissing, ProjectsUnavailable]),
   }).annotate(Changes, ["saves"]),
