@@ -6,7 +6,6 @@ import { TriangleAlert } from "lucide";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
-import { Dialog } from "#/ui/Dialog.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { guideLink } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -143,18 +142,10 @@ export const RecentBackups = Html.component({
           .class("mt-3 px-1")
           .children(guideLink(h, "Restore guide", "backups.md#restore-from-a-bucket")),
         dialog === "Bucket" &&
-          Dialog(h, {
+          BucketForm(h, {
             key: "bucket",
-            title: "Change the bucket",
-            open: true,
-            onClose: Message.ClosedDialog(),
-            content: [
-              BucketForm(h, {
-                key: "bucket",
-                props: { saved: settings, part: "Bucket" },
-                onEmit: { Saved: () => Message.ClosedDialog() },
-              }),
-            ],
+            props: { saved: settings, part: "Bucket" },
+            onEmit: { Done: () => Message.ClosedDialog() },
           }),
         dialog === "TurnOff" &&
           TurnOffBackups(h, {

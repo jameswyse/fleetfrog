@@ -5,7 +5,6 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
-import { Dialog } from "#/ui/Dialog.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -126,26 +125,18 @@ export const BoatPage = Html.component({
                   h.div.class("px-5 py-4").children(
                     KeyForm(h, {
                       key: "first",
-                      props: { connected: read.value !== null, account: null },
-                      onEmit: { Saved: () => Message.Connected() },
+                      props: { connected: read.value !== null, account: null, dialog: null },
+                      onEmit: { Done: () => Message.Connected() },
                     }),
                   ),
                 ],
               }),
             ),
           dialog === "Key" &&
-            Dialog(h, {
-              key: "key",
-              title: "Replace the Boat key",
-              open: true,
-              onClose: Message.ClosedKey(),
-              content: [
-                KeyForm(h, {
-                  key: "replacement",
-                  props: { connected: true, account: null },
-                  onEmit: { Saved: () => Message.ClosedKey() },
-                }),
-              ],
+            KeyForm(h, {
+              key: "replacement",
+              props: { connected: true, account: null, dialog: "Replace the Boat key" },
+              onEmit: { Done: () => Message.ClosedKey() },
             }),
           dialog === "Disconnect" &&
             DisconnectBoat(h, {
