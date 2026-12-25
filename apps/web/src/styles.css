@@ -647,10 +647,6 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 }
 
-body > div[aria-live="polite"][aria-atomic="true"] {
-  @apply sr-only;
-}
-
 @media (width >= 48rem) {
   :root:active-view-transition-type(open-details, close-details) {
     & .shared-element {
