@@ -5,6 +5,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { addedWorkingTime } from "./addedWorkingTime.ts";
@@ -144,6 +145,10 @@ const placeSessions = Effect.fnUntraced(function* (
       and h.started_by is distinct from placed.starter`;
 });
 
+const decodeUpdated = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ linked: Schema.Boolean })),
+);
+
 const describeSome = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
   yield* lockHistory(owner);
@@ -151,21 +156,24 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
   const calls = Map.groupBy(yield* readCalls(owner, unread), ({ session }) => session);
   const worked = yield* addedWorkingTime(owner, unread);
 
-  const described = unread.map(({ session, events, subagent, title, prompts, respondedAt }) => {
-    const facts = (calls.get(session) ?? []).flatMap(readAppCalls);
-    const opening = readOpening(prompts);
-    const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
+  const described = unread.map(
+    ({ session, read, events, subagent, title, prompts, respondedAt }) => {
+      const facts = (calls.get(session) ?? []).flatMap(readAppCalls);
+      const opening = readOpening(prompts);
+      const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
 
-    return {
-      session,
-      events,
-      title: given ?? givenTitle(withoutPlaceholder(title)) ?? opening.title,
-      sender: subagent ? null : opening.sender,
-      responded: readTime(respondedAt),
-      worked: worked.get(session) ?? 0,
-      threads: facts.flatMap(({ thread }) => thread ?? []),
-    };
-  });
+      return {
+        session,
+        read,
+        events,
+        title: given ?? givenTitle(withoutPlaceholder(title)) ?? opening.title,
+        sender: subagent ? null : opening.sender,
+        responded: readTime(respondedAt),
+        worked: worked.get(session) ?? 0,
+        threads: facts.flatMap(({ thread }) => thread ?? []),
+      };
+    },
+  );
 
   const sessions = unread.map(({ session }) => session);
   const reread = unread.flatMap(({ session, read }) => (read === 0 ? [session] : []));
@@ -184,14 +192,17 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
     from jsonb_to_recordset(${JSON.stringify(held)}::jsonb) as t(thread text,session uuid)
     on conflict do nothing`;
 
-  yield* sql`update history_sessions h set title=d.title,read_events=d.events,
+  yield* markWritersIn(owner, unread);
+
+  const updated = yield* sql`update history_sessions h set title=d.title,read_events=d.events,
       responded_at=d.responded,sender=d.sender,
       worked=case when h.read_events=0 then 0 else h.worked end+d.worked
     from jsonb_to_recordset(${JSON.stringify(described)}::jsonb)
-      as d(session uuid,title text,events integer,responded timestamptz,sender text,worked bigint)
-    where h.owner=${owner} and h.session=d.session`;
-
-  yield* markWritersIn(owner, unread);
+      as d(session uuid,title text,read integer,events integer,responded timestamptz,sender text,worked bigint)
+    where h.owner=${owner} and h.session=d.session
+    returning exists(select 1 from history_events e
+      where e.owner=h.owner and e.session=h.session and e.ordinal>=d.read
+        and e.record_receipts is not null) as linked`.pipe(Effect.flatMap(decodeUpdated));
 
   const current = yield* sql`select distinct thread from history_threads
     where owner=${owner} and session=any(${sessions}::uuid[])`.pipe(Effect.flatMap(decodeThreads));
@@ -201,6 +212,10 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
     sessions,
     [...replaced, ...current].map(({ thread }) => thread),
   );
+
+  return updated.some(({ linked }) => linked)
+    ? (["sessions", "saves"] as const)
+    : (["sessions"] as const);
 });
 
 export class SessionDescriber extends Context.Service<
@@ -211,6 +226,7 @@ export class SessionDescriber extends Context.Service<
     SessionDescriber,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const notices = yield* ChangeNotices;
       const oneAtATime = yield* Semaphore.make(1);
 
       const describeNext = Effect.gen(function* () {
@@ -218,7 +234,8 @@ export class SessionDescriber extends Context.Service<
           where read_events<events limit 1`.pipe(Effect.flatMap(decodeOwners));
 
         if (next) {
-          yield* sql.withTransaction(describeSome(next.owner));
+          const changes = yield* sql.withTransaction(describeSome(next.owner));
+          yield* notices.publish(next.owner, changes);
         }
 
         return next === undefined;

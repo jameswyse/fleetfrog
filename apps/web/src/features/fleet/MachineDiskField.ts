@@ -82,7 +82,7 @@ export const MachineDiskField = Html.component({
       return Select(h, {
         className: "w-64 max-w-full",
         element: h.select
-          .attrs({ id, "aria-describedby": id + "-description" })
+          .attrs({ id })
           .value(current?.value ?? "all")
           .disabled(h.isRunning(SetMachineDiskFigure))
           .on("change", ({ value }) =>

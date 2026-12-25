@@ -119,10 +119,7 @@ export const PasswordSection = Html.component({
         $.evolve({ invalid: "current", pending: false, problem: message }).run(focus("current")),
       Changed: ($) =>
         $.evolve({ pending: false })
-          .send(
-            ToastProvider,
-            passwordChange.confirmed("Password changed. You've been signed out everywhere else."),
-          )
+          .send(ToastProvider, passwordChange.confirmed("Password changed."))
           .run(Command.asNoop(ResetPasswords.make({}))),
     },
     view: (h, model) =>
@@ -170,6 +167,7 @@ export const PasswordSection = Html.component({
                 ),
               ),
               h.div.class("flex flex-wrap items-center justify-between gap-3").children(
+                h.p.class("text-sm text-ink-muted").children("This signs you out everywhere else."),
                 h.p
                   .attrs({ role: "status", id: "password-result" })
                   .class("text-sm text-danger empty:hidden")

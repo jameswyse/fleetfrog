@@ -37,6 +37,5 @@ export function githubStatus(
     }),
     checkedAt,
     failure: failure?.message ?? null,
-    onlyOwn: readings.filter(({ pullRequests }) => pullRequests?.onlyOwn).length,
   };
 }

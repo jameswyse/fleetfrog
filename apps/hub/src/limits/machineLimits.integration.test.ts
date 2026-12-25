@@ -12,6 +12,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { installationWithMachine } from "../client/testInstallation.ts";
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { setup } from "../history/testHistory.ts";
@@ -72,7 +73,7 @@ const twoMachines = Effect.gen(function* () {
     recordLimits({ machine, homes, online: new Set(online) }).pipe(
       Effect.provideService(Clock.Clock, clock),
       Effect.provideService(AuthSettingsStore, auth),
-      Effect.provide(database),
+      Effect.provide([database, ChangeNotices.layer]),
     );
 
   return { ...hub, first, second, clock, report, at };
@@ -337,7 +338,10 @@ test(
         machine: machineId,
         homes: [read("shared", 10)],
         online: new Set([machineId]),
-      }).pipe(Effect.provideService(AuthSettingsStore, auth), Effect.provide(database));
+      }).pipe(
+        Effect.provideService(AuthSettingsStore, auth),
+        Effect.provide([database, ChangeNotices.layer]),
+      );
 
       const openHub = Layer.build(
         Layer.fresh(AuthSettingsStore.layer).pipe(

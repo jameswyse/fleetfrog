@@ -5,7 +5,6 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub, watchResult } from "#/rpc/Hub.ts";
-import { Dialog } from "#/ui/Dialog.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -27,7 +26,7 @@ class LiveGithub extends Query.StreamService<LiveGithub>()("web/LiveGithub", {
 const DisconnectOwner = disconnectDialog({
   service: "GitHub",
   consequence:
-    "The hub forgets this token and the pull requests it read. Machines can still find pull requests for their branches. To stop the token working everywhere, delete it on GitHub too.",
+    "The hub forgets this token and the pull requests it read. Machines signed in to the GitHub CLI still find pull requests for their branches. To stop the token working everywhere, delete it on GitHub too.",
   disconnect: (client, owner) => client.DisconnectGithub({ owner: GithubOwner.make(owner) }),
 });
 
@@ -100,38 +99,31 @@ export const GithubPage = Html.component({
               onDisconnect: (owner) => Message.RequestedDisconnect({ owner }),
             }),
           read?._tag === "Ready" &&
-            h.div.class(status === null ? "" : "hidden").children(
+            h.div.attr("hidden", status === null ? undefined : "").children(
               SettingsSection(h, {
                 title: "Connect GitHub",
                 children: [
                   h.div.class("px-5 py-4").children(
                     TokenForm(h, {
                       key: "first",
-                      props: { connected: status !== null, account: null },
-                      onEmit: { Saved: () => Message.Connected() },
+                      props: { connected: status !== null, account: null, dialog: null },
+                      onEmit: { Done: () => Message.Connected() },
                     }),
                   ),
                 ],
               }),
             ),
           dialog?._tag === "Token" &&
-            Dialog(h, {
-              key: "token",
-              title: replacing
-                ? `Replace the token for ${dialog.owner}`
-                : `Connect ${dialog.owner}`,
-              open: true,
-              onClose: Message.ClosedToken({ owner: dialog.owner }),
-              content: [
-                TokenForm(h, {
-                  key: dialog.owner,
-                  props: {
-                    connected: replacing,
-                    account: dialog.owner,
-                  },
-                  onEmit: { Saved: () => Message.ClosedToken({ owner: dialog.owner }) },
-                }),
-              ],
+            TokenForm(h, {
+              key: `token ${dialog.owner}`,
+              props: {
+                connected: replacing,
+                account: dialog.owner,
+                dialog: replacing
+                  ? `Replace the token for ${dialog.owner}`
+                  : `Connect ${dialog.owner}`,
+              },
+              onEmit: { Done: () => Message.ClosedToken({ owner: dialog.owner }) },
             }),
           dialog?._tag === "Disconnect" &&
             DisconnectOwner(h, {

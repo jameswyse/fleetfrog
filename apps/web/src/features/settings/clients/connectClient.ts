@@ -15,15 +15,14 @@ export function connectClient<M>(
 ) {
   return SettingsSection(h, {
     title: "Connect a client",
-    status: guideLink(h, "Setup guide on GitHub", "mcp.md"),
+    status: guideLink(h, "Setup guide", "mcp.md"),
     children: [
       SettingsRow(h, {
         title: "MCP address",
         description: h.span.children(
-          "Add it to your client, then sign in when asked.",
           h.code
             .attrs({ dir: "ltr", translate: "no" })
-            .class("mt-1 block font-mono text-xs text-ink select-all")
+            .class("block font-mono text-xs text-ink select-all")
             .children(address),
         ),
         control: CopyButton(h, {
@@ -40,7 +39,7 @@ export function connectClient<M>(
       SettingsRow(h, {
         title: "Token",
         description:
-          "For fleetfrog-cli, a client that can’t sign in, or one that should see only some projects.",
+          "For fleetfrog-cli, a client that can’t sign in, or access to only some projects.",
         control: Button(h).on("click", onCreateToken).children("Create token"),
       }),
       agentInstructions(h),

@@ -45,6 +45,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { ProjectCommand, type ProjectReceipt } from "@fleetfrog/protocol/projects";
 
 import { AuditLog, Requester, requesterOf } from "../activity/auditLog.ts";
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 import { matchSessions, undoMovesInto } from "../history/matchSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
@@ -207,6 +208,7 @@ export const domainStore = Layer.effect(ProjectStore)(
     const sql = yield* SqlClient.SqlClient;
     const config = yield* HubConfig;
     const audit = yield* AuditLog;
+    const notices = yield* ChangeNotices;
 
     const updates = yield* PubSub.unbounded<{ owner: UserId; uncertain: boolean }>();
 
@@ -442,6 +444,7 @@ export const domainStore = Layer.effect(ProjectStore)(
 
         yield* finishProject(row, next, entry).pipe(
           sql.withTransaction,
+          Effect.tap(notices.publish(owner, ["saves", "sessions"])),
           Effect.onExit((exit) =>
             PubSub.publish(updates, {
               owner,
@@ -618,7 +621,7 @@ export const domainStore = Layer.effect(ProjectStore)(
       }),
     });
   }),
-).pipe(Layer.provideMerge(AuditLog.layer));
+).pipe(Layer.provide(ChangeNotices.layer), Layer.provideMerge(AuditLog.layer));
 
 export const configuredStore = Layer.unwrap(
   Effect.gen(function* () {

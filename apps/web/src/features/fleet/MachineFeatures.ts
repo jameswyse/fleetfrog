@@ -49,7 +49,7 @@ export const MachineFeatures = Html.component({
         SettingsRow(h, {
           title: featureLabels.repositories,
           description:
-            "Turning this off hides the machine's repositories, and their deleted branches and stashes in Trash. Nothing is deleted.",
+            "Turning this off hides them, and their deleted branches and stashes in Trash. Nothing is deleted.",
           htmlFor: repositoriesId,
           control: FeatureSwitch(h, {
             key: "repositories",
@@ -65,7 +65,7 @@ export const MachineFeatures = Html.component({
         features.repositories &&
           SettingsRow(h, {
             title: "Repository folders",
-            description: "The agent searches up to 5 levels deep.",
+            description: "Searched up to 5 levels deep.",
             children: [
               RepositoryFolders(h, {
                 key: "roots",

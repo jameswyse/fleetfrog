@@ -1,4 +1,5 @@
 import { DateTime, Effect, Layer, Queue, Schema, Stream } from "effect";
+import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -96,6 +97,7 @@ const openRoute = Effect.fnUntraced(function* (
       RefreshLimits.toLayer(() => Effect.succeed({ asked: true })),
       LiveProjects.toLayer(() => Stream.make(live).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(() => Stream.never),
+      Reactivity.layer,
       Today.toLayer(() =>
         Stream.make({ today: "2026-04-01", zone: DateTime.zoneMakeOffset(0) }).pipe(
           Stream.concat(Stream.never),
@@ -317,7 +319,7 @@ for (const { reason, error, tables, notices } of [
 
         yield* play.expect(HtmlLocator.role("table")).toExist();
 
-        yield* TestClock.adjust("1 minute");
+        yield* TestClock.adjust("5 minutes");
         yield* TestHost.settle;
         assert.equal(play.root.all(HtmlLocator.role("table")).length, tables);
         assert.equal(play.root.all(Locator.text("Couldn’t refresh usage.")).length, notices);
@@ -414,7 +416,7 @@ test(
       const outdated = Locator.attr("aria-busy", "true");
 
       yield* play.expect(figures).toExist();
-      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
       assert.equal(reads, 2);
       assert.equal(play.root.query(outdated), undefined);

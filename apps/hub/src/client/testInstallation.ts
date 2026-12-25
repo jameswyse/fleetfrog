@@ -19,6 +19,7 @@ import { RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
 import { assert } from "ubqtest";
 
+import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import { makeClient, clientPath, type Client } from "@fleetfrog/protocol/dashboard/clientApi";
 import { activityPageSize, DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { everyActivity } from "@fleetfrog/protocol/domain/activity";
@@ -26,6 +27,8 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 
+import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
+import { AgentHandlers } from "../agents/agentHandlers.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AuthRoutes } from "../auth/authRoutes.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
@@ -49,6 +52,7 @@ import { SessionDescriber } from "../history/sessionDescriber.ts";
 import { StoredServices } from "../hubServices.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { issueAgentToken } from "../pairing/agentTokens.ts";
 import { PairingHandlers } from "../pairing/pairingHandlers.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
@@ -129,11 +133,18 @@ function* serveInstallation(
   });
 
   const handlers = yield* Layer.build(
-    Layer.mergeAll(DashboardHandlers, DashboardAuthenticationLive, PairingHandlers),
+    Layer.mergeAll(
+      DashboardHandlers,
+      DashboardAuthenticationLive,
+      PairingHandlers,
+      AgentHandlers,
+      AgentAuthenticationLive,
+    ),
   ).pipe(Effect.provideContext(context));
 
   const dashboard = yield* RpcTest.makeClient(DashboardRpcs).pipe(Effect.provideContext(handlers));
   const pairing = yield* RpcTest.makeClient(PairingRpcs).pipe(Effect.provideContext(handlers));
+  const agent = yield* RpcTest.makeClient(AgentRpcs).pipe(Effect.provideContext(handlers));
 
   const readActivity = (
     cookie: string,
@@ -290,6 +301,7 @@ function* serveInstallation(
     dashboard,
     openPage,
     pairing,
+    agent,
     readActivity,
     auth: Context.get(context, AuthSettingsStore),
     feed: Context.get(context, FleetFeed),
@@ -326,6 +338,7 @@ export const machineInstallation = Effect.fnUntraced(function* (store: typeof co
   const hub = yield* installationWithStore(store);
   const { machines, checkouts } = hub;
   const machineId = MachineId.make(randomUUID());
+  const { token, tokenHash } = issueAgentToken();
   const now = yield* DateTime.now;
   const [machine] = demoMachines;
   assert(machine);
@@ -334,7 +347,7 @@ export const machineInstallation = Effect.fnUntraced(function* (store: typeof co
     purpose: null,
     features: { repositories: true, sessions: true },
     id: machineId,
-    tokenHash: randomUUID(),
+    tokenHash,
     info: machineInfo(machine, now, "1.0.0"),
     pairedAt: now,
     discoveryRoots: [],
@@ -363,7 +376,13 @@ export const machineInstallation = Effect.fnUntraced(function* (store: typeof co
       })
       .pipe(Effect.andThen(hub.feed.invalidate));
 
-  return { ...hub, scan, now, machineId };
+  return {
+    ...hub,
+    scan,
+    now,
+    machineId,
+    asMachine: { headers: { authorization: `Bearer ${token}` } },
+  };
 });
 
 export const installationWithMachine = machineInstallation(configuredStore);

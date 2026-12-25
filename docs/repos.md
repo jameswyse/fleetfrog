@@ -50,6 +50,6 @@ When an action finishes, its result appears in the corner. **See details** shows
 
 ## Change how often it checks
 
-Admins can change how often machines check for changes in **Settings › Scanning**. To check now, choose **Rescan** on a machine's page.
+Admins can change how often machines check for changes in **Settings › Scanning**. While someone is looking at the dashboard, the hub usually checks a connected GitHub every two minutes. To check now, choose **Rescan** on a machine's page.
 
 If a repo is missing, make sure it's inside one of the machine's repository folders.

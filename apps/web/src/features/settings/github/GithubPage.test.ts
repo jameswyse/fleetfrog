@@ -29,7 +29,6 @@ const status: GithubStatus = {
   ],
   checkedAt: null,
   failure: null,
-  onlyOwn: 0,
 };
 
 test(

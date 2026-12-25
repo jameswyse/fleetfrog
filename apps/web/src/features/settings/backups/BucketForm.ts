@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { timeOfDay } from "#/ui/dateFormats.ts";
+import { Dialog } from "#/ui/Dialog.ts";
 import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { Select } from "#/ui/Select.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
@@ -35,16 +36,22 @@ const refs = {
   keep: Html.ref("Keep", "input"),
 };
 
+const saveButton = Html.ref("SaveBackups", "button");
+
 const Settings = Schema.Struct({
   ...BackupInput.fields,
   secretAccessKey: Schema.NullOr(Schema.Redacted(BackupInput.fields.secretAccessKey.members[0])),
 });
+
+const Events = UiSchema.TaggedEnum({ Done: {} });
 
 const Message = UiSchema.TaggedEnum({
   Typed: { field: Typed, value: Schema.String },
   Refused: { fields: Schema.NonEmptyArray(Typed) },
   Submitted: { settings: Settings },
   Finished: { state: SaveState },
+  SetUp: {},
+  Closed: {},
 });
 
 const hours = Array.makeBy(24, (hour) => ({
@@ -52,7 +59,15 @@ const hours = Array.makeBy(24, (hour) => ({
   label: timeOfDay.format(new Date(2026, 0, 1, hour)),
 }));
 
-const initial = { region: "us-east-1", hour: 3, keep: 7 };
+const initial = {
+  endpoint: "",
+  region: "us-east-1",
+  bucket: "",
+  folder: null,
+  accessKeyId: "",
+  hour: 3,
+  keep: 7,
+};
 
 const accepts = (field: Typed, value: unknown) =>
   Option.isSome(Schema.decodeUnknownOption(BackupInput.fields[field])(value));
@@ -63,17 +78,18 @@ function scheduleZone(saved: BackupSummary | null) {
 
 function submit({ fields }: Html.SubmitPayload, saved: BackupSummary | null) {
   const secret = fields.secretAccessKey ?? "";
+  const current = saved ?? initial;
 
   const input = {
-    endpoint: fields.endpoint ?? "",
-    region: fields.region ?? "",
-    bucket: fields.bucket ?? "",
-    accessKeyId: fields.accessKeyId ?? "",
-    folder: fields.folder?.trim() || null,
+    endpoint: fields.endpoint ?? current.endpoint,
+    region: fields.region ?? current.region,
+    bucket: fields.bucket ?? current.bucket,
+    accessKeyId: fields.accessKeyId ?? current.accessKeyId,
+    folder: (fields.folder ?? current.folder)?.trim() || null,
     secretAccessKey: secret === "" && saved !== null ? null : secret,
-    hour: Number(fields.hour),
+    hour: Number(fields.hour ?? current.hour),
     timeZone: scheduleZone(saved),
-    keep: Number(fields.keep),
+    keep: Number(fields.keep ?? current.keep),
   };
 
   const decoded = Schema.decodeOption(BackupInput)(input);
@@ -131,7 +147,10 @@ export const ClearSecret = Mount.make(
 
 export const BucketForm = Html.component({
   name: "BucketForm",
-  props: Schema.Struct({ saved: Schema.NullOr(BackupSummary) }),
+  props: Schema.Struct({
+    saved: Schema.NullOr(BackupSummary),
+    part: Schema.Literals(["All", "Bucket", "Schedule"]),
+  }),
   model: Schema.Struct({
     draft: Schema.Record(Typed, Schema.optionalKey(Schema.String)),
     refused: Schema.Array(Typed),
@@ -139,10 +158,15 @@ export const BucketForm = Html.component({
     saves: Schema.Int,
   }),
   message: Message,
+  events: Events,
 })
   .make({
     init: () => ({ draft: {}, refused: [], state: SaveState.Idle(), saves: 0 }),
+    onPropsChange: ({ saved }, previous) =>
+      previous.saved === null && saved !== null ? Message.SetUp() : undefined,
     update: {
+      Closed: ($) => $.emit(Events.Done()),
+      SetUp: ($) => $.run(HtmlCommand.focus(saveButton, () => Component.noop)),
       Typed: ($, { field, value }) => $.evolve({ draft: { ...$.model.draft, [field]: value } }),
       Refused: ($, { fields }) =>
         $.evolve({ refused: fields, state: SaveState.Idle() }).run(
@@ -158,13 +182,13 @@ export const BucketForm = Html.component({
             ),
       Finished: ($, { state }) =>
         state._tag === "Saved"
-          ? $.evolve({ state, draft: {}, saves: $.model.saves + 1 })
+          ? $.evolve({ state, draft: {}, saves: $.model.saves + 1 }).emit(Events.Done())
           : $.evolve({ state }),
     },
     view: (h, { draft, refused, state, saves }) => {
-      const { saved } = h.props;
+      const { saved, part } = h.props;
       const saving = state._tag === "Saving";
-      const current = { ...initial, ...saved };
+      const current = saved ?? initial;
 
       const input = (field: Typed) =>
         h.input.ref(refs[field]).attrs({
@@ -183,127 +207,139 @@ export const BucketForm = Html.component({
         error: error(field),
       });
 
-      return h.form
+      const bucketFields = h.div.class("space-y-4").children(
+        h.p
+          .class("text-sm text-ink-muted")
+          .children(
+            "Any S3-compatible storage works. Backups contain sensitive data, so it's up to you to keep the bucket secure.",
+          ),
+        h.div.class("grid gap-4 sm:grid-cols-2").children(
+          TextField(h, {
+            ...text("endpoint"),
+            label: "Endpoint",
+            element: input("endpoint").attrs({
+              type: "url",
+              placeholder: "https://s3.example.com",
+            }),
+          }),
+          TextField(h, {
+            ...text("region"),
+            label: "Region",
+            element: input("region"),
+          }),
+          TextField(h, {
+            ...text("bucket"),
+            label: "Bucket",
+            element: input("bucket"),
+          }),
+          TextField(h, {
+            ...text("folder"),
+            label: "Folder (optional)",
+            element: input("folder"),
+          }),
+          TextField(h, {
+            ...text("accessKeyId"),
+            label: "Access key ID",
+            element: input("accessKeyId"),
+          }),
+          TextField(h, {
+            name: "secretAccessKey",
+            label: "Secret access key",
+            error: error("secretAccessKey"),
+            element: input("secretAccessKey")
+              .onMount(ClearSecret({ saves }))
+              .attrs({ type: "password", placeholder: saved === null ? "" : "Saved" }),
+            hint:
+              saved === null
+                ? undefined
+                : "Leave blank to keep the saved one, unless you change the endpoint or access key ID.",
+          }),
+        ),
+      );
+
+      const form = h.form
         .attrs({ novalidate: "", method: "post" })
         .class("space-y-8")
         .on("submit", (payload) => submit(payload, saved))
         .children(
-          SettingsSection(h, {
-            title: "Bucket",
-            children: [
-              h.div.class("space-y-4 px-5 py-4").children(
-                h.div
-                  .class("space-y-2 text-sm text-ink-muted")
-                  .children(
-                    h.p(
-                      "The hub saves a full backup to this bucket every day. Any S3-compatible storage works.",
-                    ),
-                    h.p(
-                      "Whoever can read the bucket can read everything in FleetFrog, including everyone's sign-ins, sessions and files.",
-                    ),
+          part === "Bucket" && bucketFields,
+          part === "All" &&
+            SettingsSection(h, {
+              title: "Bucket",
+              children: [h.div.class("px-5 py-4").children(bucketFields)],
+            }),
+          part !== "Bucket" &&
+            SettingsSection(h, {
+              title: "Schedule",
+              children: [
+                h.div.class("grid gap-4 px-5 py-4 sm:grid-cols-2").children(
+                  h.div.class("space-y-1.5").children(
+                    h.label
+                      .attr("for", "backup-hour")
+                      .class("block text-sm font-medium")
+                      .children("Every day at"),
+                    Select(h, {
+                      tone: "soft",
+                      element: h.select.key(String(current.hour)).attrs({
+                        id: "backup-hour",
+                        name: "hour",
+                        "aria-describedby": "backup-hour-zone",
+                      }),
+                      children: hours.map(({ hour, label }) =>
+                        h.option
+                          .key(String(hour))
+                          .attrs({
+                            value: String(hour),
+                            selected: hour === current.hour ? "" : undefined,
+                          })
+                          .children(label),
+                      ),
+                    }),
+                    h.p
+                      .attr("id", "backup-hour-zone")
+                      .class("text-sm text-ink-muted")
+                      .children(`${scheduleZone(saved).replaceAll("_", " ")} time`),
                   ),
-                h.div.class("grid gap-4 sm:grid-cols-2").children(
                   TextField(h, {
-                    ...text("endpoint"),
-                    label: "Endpoint",
-                    element: input("endpoint").attrs({
-                      type: "url",
-                      placeholder: "https://s3.example.com",
+                    ...text("keep"),
+                    label: "Backups to keep",
+                    element: input("keep").attrs({
+                      type: "number",
+                      inputmode: "numeric",
+                      min: String(backupsKept.fewest),
+                      max: String(backupsKept.most),
                     }),
-                  }),
-                  TextField(h, {
-                    ...text("region"),
-                    label: "Region",
-                    element: input("region"),
-                  }),
-                  TextField(h, {
-                    ...text("bucket"),
-                    label: "Bucket",
-                    element: input("bucket"),
-                  }),
-                  TextField(h, {
-                    ...text("folder"),
-                    label: "Folder (optional)",
-                    element: input("folder"),
-                  }),
-                  TextField(h, {
-                    ...text("accessKeyId"),
-                    label: "Access key ID",
-                    element: input("accessKeyId"),
-                  }),
-                  TextField(h, {
-                    name: "secretAccessKey",
-                    label: "Secret access key",
-                    error: error("secretAccessKey"),
-                    element: input("secretAccessKey")
-                      .onMount(ClearSecret({ saves }))
-                      .attrs({ type: "password", placeholder: saved === null ? "" : "Saved" }),
-                    hint:
-                      saved === null
-                        ? undefined
-                        : "Leave blank to keep the saved one, unless you change the endpoint or access key ID.",
+                    hint: "Each new backup deletes this hub's oldest ones above this number.",
                   }),
                 ),
-              ),
-            ],
-          }),
-          SettingsSection(h, {
-            title: "Schedule",
-            children: [
-              h.div.class("grid gap-4 px-5 py-4 sm:grid-cols-2").children(
-                h.div.class("space-y-1.5").children(
-                  h.label
-                    .attr("for", "backup-hour")
-                    .class("block text-sm font-medium")
-                    .children("Every day at"),
-                  Select(h, {
-                    tone: "soft",
-                    element: h.select.key(String(current.hour)).attrs({
-                      id: "backup-hour",
-                      name: "hour",
-                      "aria-describedby": "backup-hour-zone",
-                    }),
-                    children: hours.map(({ hour, label }) =>
-                      h.option
-                        .key(String(hour))
-                        .attrs({
-                          value: String(hour),
-                          selected: hour === current.hour ? "" : undefined,
-                        })
-                        .children(label),
-                    ),
-                  }),
-                  h.p
-                    .attr("id", "backup-hour-zone")
-                    .class("text-sm text-ink-muted")
-                    .children(`${scheduleZone(saved).replaceAll("_", " ")} time`),
-                ),
-                TextField(h, {
-                  ...text("keep"),
-                  label: "Backups to keep",
-                  element: input("keep").attrs({
-                    type: "number",
-                    inputmode: "numeric",
-                    min: String(backupsKept.fewest),
-                    max: String(backupsKept.most),
-                  }),
-                  hint: "After each new backup, the hub deletes its oldest ones above this number.",
-                }),
-              ),
-            ],
-          }),
+              ],
+            }),
           h.div.class("flex flex-wrap items-center justify-between gap-3").children(
             SaveStatus(h, { state: saving ? SaveState.Idle() : state }),
             Button(h, {
               tone: "primary",
               type: "submit",
               disabled: saving,
+              focusableWhenDisabled: true,
               className: "ms-auto",
-            }).children(
-              saving ? "Checking the bucket…" : saved === null ? "Save and back up now" : "Save",
-            ),
+            })
+              .ref(saveButton)
+              .children(
+                saving ? "Checking the bucket…" : saved === null ? "Save and back up now" : "Save",
+              ),
           ),
         );
+
+      return part === "Bucket"
+        ? Dialog(h, {
+            key: "dialog",
+            title: "Change the bucket",
+            open: true,
+            onClose: Message.Closed(),
+            dismissible: !saving,
+            content: [form],
+          })
+        : form;
     },
   })
   .pipe(Component.provide(SaveBucket.layer));
