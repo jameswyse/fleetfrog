@@ -374,6 +374,16 @@ const publish = Effect.fnUntraced(function* (
     Effect.flatMap(decodePublished),
   );
 
+  yield* sql`insert into library_previews(save_id,media_type,data)
+    select v.save_id,p.media_type,p.data
+    from library_versions v
+      join library_versions old on old.item_id=v.item_id and old.number=v.expected
+      join library_files f on f.save_id=v.save_id and f.position=v.lead
+      join library_files was on was.save_id=old.save_id and was.position=old.lead
+        and was.path=f.path and was.sha256=f.sha256
+      join library_previews p on p.save_id=old.save_id
+    where v.save_id=${save} on conflict do nothing`;
+
   yield* AuditLog.use((audit) =>
     audit.recordForOwner({
       owner,

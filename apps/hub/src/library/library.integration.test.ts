@@ -438,6 +438,28 @@ test(
 );
 
 test(
+  "an item keeps its picture in a new version until the file it shows changes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save } = yield* librarySetup;
+      const manual = { "manual.pdf": "%PDF-1.4 one", "notes.txt": "Check the lid." };
+      const { item } = yield* save(manual);
+      const image = { mediaType: "image/png", data: png } as const;
+      yield* dashboard("SaveLibraryPreview", { item, version: 1, image });
+
+      const savedWith = (contents: Contents, expectedVersion: number) =>
+        save(contents, { to: { _tag: "Version", item, expectedVersion } }).pipe(
+          Effect.andThen(dashboard("LibraryItem", { item })),
+          Effect.map(({ shown }) => shown.preview),
+        );
+
+      assert.equal(yield* savedWith({ ...manual, "notes.txt": "Lid checked." }, 1), true);
+      assert.equal(yield* savedWith({ ...manual, "manual.pdf": "%PDF-1.4 two" }, 2), false);
+    }),
+  ),
+);
+
+test(
   "a save asks for an unchanged file it can't read, and stops asking once it can",
   liveEffect(() =>
     Effect.gen(function* () {
