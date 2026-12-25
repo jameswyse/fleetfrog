@@ -1496,6 +1496,8 @@ test(
       yield* play.expect(HtmlLocator.role("dialog")).toHaveText(/will link to this message/u);
       const title = HtmlLocator.role("textbox", { name: "Title" });
       yield* play.expect(title).toHaveValue("");
+      const explanation = HtmlLocator.role("textbox", { name: "Explanation (optional)" });
+      yield* play.expect(explanation).toHaveValue("");
       yield* play.type(title, "Use the diaphragm pump");
       yield* play.click(button("Add decision"));
       yield* TestHost.settle;

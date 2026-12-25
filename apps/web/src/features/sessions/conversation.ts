@@ -86,7 +86,7 @@ function recordButton<M>(
     .attrs({ type: "button", "aria-label": label, title: label })
     .on("click", () => onPress)
     .class(
-      "relative grid size-7 place-items-center rounded-md text-ink-muted after:absolute after:-inset-y-1 hover:bg-fill-hover hover:text-ink",
+      "relative grid size-7 place-items-center rounded-md text-ink-muted after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-fill-hover hover:text-ink",
     )
     .children(Icon(h, Split, "size-3.5"));
 }
