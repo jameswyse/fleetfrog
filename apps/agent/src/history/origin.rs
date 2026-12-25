@@ -145,12 +145,13 @@ pub(super) fn managed_worktree(folder: &str) -> Option<ManagedWorktree> {
     None
 }
 
-fn is_in_repository(folder: &Path) -> bool {
-    folder.canonicalize().is_ok_and(|folder| {
-        folder
-            .ancestors()
-            .any(|parent| parent.join(".git").exists())
-    })
+fn repository_around(folder: &Path) -> Option<String> {
+    let folder = folder.canonicalize().ok()?;
+    let checkout = folder
+        .ancestors()
+        .find(|parent| parent.join(".git").exists())?;
+
+    Some(checkout.to_str()?.to_string())
 }
 
 #[derive(Clone)]
@@ -230,19 +231,18 @@ impl Repositories {
 
     async fn find(&mut self, folder: &str) -> Option<RepositoryIdentity> {
         let wanted = folder.to_string();
-        let (existing, in_repository) = ask(folder, move || {
+        let (existing, checkout) = ask(folder, move || {
             let existing = Path::new(&wanted).ancestors().find(|path| path.is_dir())?;
 
-            Some((existing.to_str()?.to_string(), is_in_repository(existing)))
+            Some((existing.to_str()?.to_string(), repository_around(existing)))
         })
         .await
         .ok()??;
-        let inside = if in_repository {
-            git::locate_checkout(&existing)
+        let inside = match checkout {
+            Some(checkout) => git::locate_checkout(&checkout)
                 .await
-                .map(|checkout| checkout.identity)
-        } else {
-            None
+                .map(|checkout| checkout.identity),
+            None => None,
         };
 
         if inside.is_some() || existing == folder {

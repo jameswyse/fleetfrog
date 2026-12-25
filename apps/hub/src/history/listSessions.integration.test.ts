@@ -343,6 +343,50 @@ test(
   ),
 );
 
+test(
+  "a search finds every match, newest first, whatever the size of the sessions it reads",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, reader, database } = yield* sessionLibrary;
+      const start = Date.parse("2026-09-30T00:00:00Z");
+
+      const recorded = yield* record(
+        Array.makeBy(150, (hours) => ({
+          at: new Date(start - hours * 3_600_000).toISOString(),
+          events: [say(hours % 5 === 1 ? "Prune" : "Valve")],
+        })),
+      );
+
+      const eventsHeld = recorded.map((_, index) => [2, 60_000, 24_000, 700, 49_999, 1][index % 6]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions s set events=held.events,target=held.events
+          from unnest(${recorded}::uuid[],${eventsHeld}::integer[]) held(session,events)
+          where s.session=held.session`,
+      ).pipe(Effect.provide(database));
+
+      const expected = recorded.filter((_, index) => index % 5 !== 1);
+      const listed = yield* allPages(reader.client, "valve");
+      const searched: string[] = [];
+      let hitsBefore: string | null | undefined;
+
+      do {
+        const page = yield* reader.client("Search", {
+          text: "valve",
+          limit: 40,
+          ...(hitsBefore && { before: hitsBefore }),
+        });
+
+        searched.push(...page.hits.map(({ session }) => session));
+        hitsBefore = page.before;
+      } while (hitsBefore);
+
+      assert.deepEqual(listed.flat(), expected);
+      assert.deepEqual(searched, expected);
+    }),
+  ),
+);
+
 const secondsEachRead = (seconds: number) =>
   Effect.clockWith((clock) => {
     let now = 0n;

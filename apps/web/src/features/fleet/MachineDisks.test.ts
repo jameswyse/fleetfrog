@@ -136,3 +136,27 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a nearly full disk leads to Trash only when Trash is on it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub } = yield* controlledHub;
+      const trash = HtmlLocator.role("link", { name: "Open Trash" });
+
+      const showing = (holdsHome: boolean, freeBytes: number) =>
+        HtmlPlay.make(MachineDisks, {
+          machine: {
+            ...measured,
+            usage: { ...measured.usage, disks: [{ ...disk, holdsHome, freeBytes }] },
+          },
+        });
+
+      yield* Effect.gen(function* () {
+        assert((yield* showing(true, 40 * gigabyte)).root.query(trash));
+        assert.equal((yield* showing(false, 40 * gigabyte)).root.query(trash), undefined);
+        assert.equal((yield* showing(true, 500 * gigabyte)).root.query(trash), undefined);
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

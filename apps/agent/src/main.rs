@@ -224,10 +224,22 @@ fn pair(arguments: &[String]) -> ExitCode {
 
 const LONGEST_WAIT_FOR_LAST_READS: Duration = Duration::from_secs(1);
 
+#[cfg(target_env = "gnu")]
+fn share_memory_between_threads() {
+    const MEMORY_POOLS: libc::c_int = 2;
+
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, MEMORY_POOLS);
+    }
+}
+
 /// Being unpaired or removed are finished states rather than crashes, so `run` stops with a zero
 /// exit code and the installed service does not restart it every few seconds. Stopping by signal
 /// exits with 130 once running actions have finished.
 fn run() -> ExitCode {
+    #[cfg(target_env = "gnu")]
+    share_memory_between_threads();
+
     let runtime = runtime();
     let stopped = runtime.block_on(async {
         let stopping = process::Cancel::new();
