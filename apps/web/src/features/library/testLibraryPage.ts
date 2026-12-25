@@ -55,7 +55,7 @@ export const openPage = Effect.fnUntraced(function* (
   options: {
     readonly items?: Parameters<typeof testLibraryHub>[0];
     readonly pageSize?: number;
-    readonly text?: string | ((address: string) => string);
+    readonly text?: string | ((address: string) => string | null);
     readonly page?: (preferences: Preferences) => SavedPage;
     readonly held?: string;
     readonly unreadable?: boolean;
@@ -90,11 +90,11 @@ export const openPage = Effect.fnUntraced(function* (
     }
 
     const lead = /\/(report\.md|index\.html)$/u.test(url.pathname);
-    const written = lead ? options.text : undefined;
+    const written = lead || Predicate.isFunction(options.text) ? options.text : undefined;
     const text = Predicate.isFunction(written) ? written(url.pathname) : written;
 
     const answer = new Response(text ?? `Saved at ${url.pathname}`, {
-      status: options.unreadable ? 404 : 200,
+      status: options.unreadable || text === null ? 404 : 200,
     });
 
     return Effect.succeed(HttpClientResponse.fromWeb(request, answer));

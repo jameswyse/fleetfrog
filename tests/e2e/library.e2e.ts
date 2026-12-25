@@ -550,6 +550,47 @@ testOwner(
   },
 );
 
+testOwner(
+  "[deterministic] an open text file keeps the reader's line when lines change around it",
+  async ({ fleet, browser, screen }) => {
+    const lines = Array.from({ length: 200 }, (_, index) => `Reading ${index + 1}`);
+    const file = "readings.txt";
+    await addItem({ fleet, browser, screen }, "Pump readings", { [file]: lines.join("\n") });
+    const item = await itemIdFromAddress(browser);
+    await expect(screen.getByText("Reading 100", { exact: false }).first()).toBeVisible();
+
+    const placeOfLine = () =>
+      browser.evaluate<number>(`(() => {
+        const walker = document.createTreeWalker(document.querySelector("[data-text-revision]"), NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const place = walker.currentNode.data.indexOf("Reading 100\\n");
+          if (place !== -1) {
+            const range = document.createRange();
+            range.setStart(walker.currentNode, place);
+            range.setEnd(walker.currentNode, place + 1);
+            return Math.round(range.getBoundingClientRect().top);
+          }
+        }
+      })()`);
+
+    await browser.evaluate(
+      `document.querySelector("[data-text-revision]").closest("[data-link-scroller]").scrollTop = 1900`,
+    );
+    const before = await placeOfLine();
+
+    const text = [
+      ...Array.from({ length: 30 }, () => "Before the first reading"),
+      ...lines.slice(0, 150),
+      ...lines.slice(180),
+      "After the last reading",
+    ].join("\n");
+
+    await saveVersion(browser, item, { file, text, after: 1 });
+    await expect(screen.getByRole("button", { name: /^Updated by you/ })).toBeVisible();
+    assert(Math.abs((await placeOfLine()) - before) <= 2);
+  },
+);
+
 async function startOtherSite() {
   const requests: string[] = [];
 

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { Duration, Effect, Result, Schema, Stream, SubscriptionRef } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, type Statement } from "effect/sql";
 
 import { Conflict, type CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -76,7 +76,6 @@ const decodeUnchanged = Schema.decodeUnknownEffect(
       previous: Schema.String,
       path: Schema.String,
       size: Schema.Finite,
-      body: Schema.NullOr(Schema.String),
     }),
   ),
 );
@@ -402,7 +401,7 @@ type FinishedFile = Result.Result<
 
 const finishFile = Effect.fnUntraced(function* (
   upload: OpenSave,
-  { path, body, address }: { path: string; body: string | null; address: string },
+  { path, body, address }: { path: string; body: Statement.Fragment; address: string },
 ): Effect.fn.Return<FinishedFile, StorageError, SqlClient.SqlClient | AuditLog | ChangeNotices> {
   const sql = yield* SqlClient.SqlClient;
   const { save, item, folder } = upload;
@@ -445,7 +444,7 @@ const finishFile = Effect.fnUntraced(function* (
 const findUnchanged = Effect.fnUntraced(function* (save: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select v.folder,old.folder as previous,f.path,f.size::float8 as size,was.body
+  return yield* sql`select v.folder,old.folder as previous,f.path,f.size::float8 as size
     from library_versions v
       join library_versions old on old.item_id=v.item_id and old.number=v.expected
       join library_files f on f.save_id=v.save_id and not f.received
@@ -466,14 +465,19 @@ const reuseUnchanged = Effect.fnUntraced(function* (
   }
 
   yield* requireLibrary;
+  const sql = yield* SqlClient.SqlClient;
   const storage = yield* LibraryStorage;
   const { item, address } = started;
   let progress: LibrarySaveProgress = started;
 
-  for (const { folder, previous, path, size, body } of yield* findUnchanged(save)) {
+  for (const { folder, previous, path, size } of yield* findUnchanged(save)) {
     const copied = yield* storage.copy({ item, folder: previous, path, size }, { item, folder });
 
     if (copied) {
+      const body = sql`(select was.body from library_files was
+        join library_versions old on old.save_id=was.save_id
+        where old.folder=${previous} and was.path=${path})`;
+
       const finished = yield* finishFile({ save, item, folder, owner }, { path, body, address });
 
       progress = yield* Effect.fromResult(finished).pipe(
@@ -566,10 +570,11 @@ export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
 
   yield* agreeOnContents(upload, path, received.sha256);
   yield* received.place({ item, folder });
+  const sql = yield* SqlClient.SqlClient;
 
   return yield* finishFile(upload, {
     path,
     address: uploadAddress(token),
-    body: keep ? readableText(kept) : null,
+    body: sql`${keep ? readableText(kept) : null}`,
   }).pipe(Effect.flatMap(Effect.fromResult));
 }, Effect.scoped);

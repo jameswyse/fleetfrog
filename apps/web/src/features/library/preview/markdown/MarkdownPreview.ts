@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { loadedValue, withPrevious } from "#/rpc/keepLoaded.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 
 import { DocumentHeading } from "../../../markdown/documentHeadings.ts";
@@ -14,9 +14,20 @@ import { PreviewFile } from "../previewFile.ts";
 import { previewEmpty, previewFailure, previewLoading } from "../previewNotice.ts";
 import { PreviewPlace } from "../previewPlace.ts";
 import { MarkdownDocument, ShownTicks } from "./MarkdownDocument.ts";
+import { SavedDocument } from "./prepareDocument.ts";
 import { ReadDocument } from "./ReadDocument.ts";
 
 const Message = UiSchema.TaggedEnum({
+  Read: { saved: SavedDocument },
+  Changed: { marked: Schema.Boolean },
+  Failed: {},
+  Retried: {},
+  OpenedFile: { path: Schema.String },
+  Ticked: { tick: Tick },
+  Measured: { height: Schema.Finite },
+});
+
+const Events = UiSchema.TaggedEnum({
   Read: { headings: Schema.Array(DocumentHeading) },
   Changed: { marked: Schema.Boolean },
   Failed: {},
@@ -34,9 +45,9 @@ export const MarkdownPreview = Html.component({
     place: PreviewPlace,
     ticks: Schema.NullOr(ShownTicks),
   }),
-  model: Schema.Null,
+  model: Schema.Struct({ last: Schema.NullOr(SavedDocument) }),
   message: Message,
-  events: Message,
+  events: Events,
   queries: {
     saved: {
       query: ReadDocument,
@@ -45,15 +56,16 @@ export const MarkdownPreview = Html.component({
         AsyncResult.isFailure(saved)
           ? Message.Failed()
           : AsyncResult.isSuccess(saved) && !saved.waiting
-            ? Message.Read({ headings: saved.value.headings })
+            ? Message.Read({ saved: saved.value })
             : undefined,
     },
   },
 })
   .make({
-    init: () => null,
+    init: () => ({ last: null }),
     update: {
-      Read: ($, read) => $.emit(read),
+      Read: ($, { saved }) =>
+        $.evolve({ last: saved }).emit(Events.Read({ headings: saved.headings })),
       Changed: ($, changed) => $.emit(changed),
       Failed: ($, failed) => $.emit(failed),
       Retried: ($, retried) => $.emit(retried),
@@ -61,9 +73,9 @@ export const MarkdownPreview = Html.component({
       Ticked: ($, ticked) => $.emit(ticked),
       Measured: ($, measured) => $.emit(measured),
     },
-    view: (h) => {
+    view: (h, { last }) => {
       const { file, place, ticks } = h.props;
-      const { saved } = h.queries;
+      const saved = withPrevious(h.queries.saved, last);
       const shown = loadedValue(saved);
 
       if (shown === null) {

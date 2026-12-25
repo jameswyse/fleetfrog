@@ -3,12 +3,13 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { withPrevious } from "#/rpc/keepLoaded.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 
 import { changedMark, changedOn } from "../../markdown/followedViews.ts";
 import { changedText } from "./changedText.ts";
 import { cutNotice } from "./cutNotice.ts";
-import { holdTextPlace } from "./holdTextPlace.ts";
+import { holdTextPlace, textRevision } from "./holdTextPlace.ts";
 import { measureHeight } from "./measureHeight.ts";
 import { PreviewFile } from "./previewFile.ts";
 import { previewEmpty, previewFailure, previewLoading } from "./previewNotice.ts";
@@ -31,8 +32,7 @@ const Events = UiSchema.TaggedEnum({
 
 const Shown = Schema.Struct({
   text: Schema.String,
-  from: Schema.Int,
-  to: Schema.Int,
+  changes: Schema.Array(Schema.Struct({ from: Schema.Int, to: Schema.Int })),
   revision: Schema.Int,
 });
 
@@ -62,17 +62,17 @@ export const TextPreview = Html.component({
         const { shown } = $.model;
 
         if (shown === null) {
-          return $.evolve({ shown: { text, from: 0, to: 0, revision: 0 } });
+          return $.evolve({ shown: { text, changes: [], revision: 0 } });
         }
 
         if (shown.text === text) {
           return $.model;
         }
 
-        const { from, to } = changedText(shown.text, text);
+        const changes = changedText(shown.text, text);
 
-        return $.evolve({ shown: { text, from, to, revision: shown.revision + 1 } }).emit(
-          Events.Changed({ marked: to > from }),
+        return $.evolve({ shown: { text, changes, revision: shown.revision + 1 } }).emit(
+          Events.Changed({ marked: changes.length > 0 }),
         );
       },
       Failed: ($, failed) => $.emit(failed),
@@ -81,7 +81,7 @@ export const TextPreview = Html.component({
     },
     view: (h, { shown }) => {
       const { file, place } = h.props;
-      const { text } = h.queries;
+      const text = withPrevious(h.queries.text, shown?.text ?? null);
 
       if (shown === null) {
         return AsyncResult.isFailure(text)
@@ -89,7 +89,15 @@ export const TextPreview = Html.component({
           : previewLoading(h);
       }
 
-      const { from, to, revision } = shown;
+      const { changes, revision } = shown;
+
+      const pieces = changes.flatMap(({ from, to }, index) => [
+        shown.text.slice(changes[index - 1]?.to ?? 0, from),
+        h.span
+          .key(String(index))
+          .attr(changedMark, changedOn(revision))
+          .children(shown.text.slice(from, to)),
+      ]);
 
       return h.div.class("min-h-full bg-surface").children(
         h.div
@@ -101,20 +109,12 @@ export const TextPreview = Html.component({
               ? previewEmpty(h)
               : h.pre
                   .key("text")
-                  .attr("dir", "auto")
+                  .attrs({ dir: "auto", [textRevision]: String(revision) })
                   .onMount(holdTextPlace())
                   .class(
                     "font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap",
                   )
-                  .children(
-                    shown.text.slice(0, from),
-                    revision > 0 &&
-                      h.span
-                        .key("changed")
-                        .attr(changedMark, changedOn(revision))
-                        .children(shown.text.slice(from, to)),
-                    shown.text.slice(to),
-                  ),
+                  .children(...pieces, shown.text.slice(changes.at(-1)?.to ?? 0)),
             cutNotice(h, file.size, place),
           ),
       );

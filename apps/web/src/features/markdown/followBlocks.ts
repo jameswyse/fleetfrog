@@ -1,3 +1,5 @@
+import { pairSame } from "./pairSame.ts";
+
 import type { Markdown } from "effect/ui/html";
 
 import type { RichDocument } from "./readMarkdown.ts";
@@ -38,54 +40,6 @@ function describer() {
 
     return description;
   };
-}
-
-function pairSame(
-  before: ReadonlyArray<Block>,
-  after: ReadonlyArray<Block>,
-  describe: (block: Block) => string,
-) {
-  const same = (left: Block | undefined, right: Block | undefined) =>
-    left !== undefined && right !== undefined && describe(left) === describe(right);
-
-  const pairs = new Map<number, number>();
-  let start = 0;
-  let end = 0;
-
-  while (same(before[start], after[start])) {
-    pairs.set(start, start);
-    start += 1;
-  }
-
-  while (
-    end < Math.min(before.length, after.length) - start &&
-    same(before[before.length - 1 - end], after[after.length - 1 - end])
-  ) {
-    end += 1;
-    pairs.set(after.length - end, before.length - end);
-  }
-
-  const places = new Map<string, Array<number>>();
-
-  for (let index = before.length - end - 1; index >= start; index -= 1) {
-    const block = before[index];
-
-    if (block !== undefined) {
-      const description = describe(block);
-      places.set(description, [...(places.get(description) ?? []), index]);
-    }
-  }
-
-  for (let index = start; index < after.length - end; index += 1) {
-    const block = after[index];
-    const place = block && places.get(describe(block))?.pop();
-
-    if (place !== undefined) {
-      pairs.set(index, place);
-    }
-  }
-
-  return pairs;
 }
 
 function pairAltered(

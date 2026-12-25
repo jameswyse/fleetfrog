@@ -244,7 +244,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
 
           return true;
         },
-        Effect.catchTag("FileMissing", () => Effect.succeed(false)),
+        Effect.catchTag(["FileMissing", "FileCallStalled"], () => Effect.succeed(false)),
         unwritable,
         Effect.scoped,
       ),

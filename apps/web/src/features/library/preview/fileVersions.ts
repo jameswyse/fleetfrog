@@ -29,13 +29,17 @@ export function followFiles(
   },
 ): FileVersions {
   return new Map(
-    files.map((file) => {
+    files.flatMap((file) => {
+      if (file.missing) {
+        return [];
+      }
+
       const known = previous.get(file.path);
 
       const unchanged =
         known?.sha256 === file.sha256 && versions.includes(known.version) && !loadsOtherFiles(file);
 
-      return [file.path, unchanged ? known : { sha256: file.sha256, version }];
+      return [[file.path, unchanged ? known : { sha256: file.sha256, version }] as const];
     }),
   );
 }
