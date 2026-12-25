@@ -2471,7 +2471,15 @@ async fn check_a_worktrees_own_settings_stay_its_own(format: &str) {
 
     git(
         &home.path(""),
-        &["init", "-q", "-b", "main", "--ref-format", format, &main],
+        &[
+            "-c",
+            &format!("init.defaultRefFormat={format}"),
+            "init",
+            "-q",
+            "-b",
+            "main",
+            &main,
+        ],
     )
     .await;
 
