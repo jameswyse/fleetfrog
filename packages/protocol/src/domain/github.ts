@@ -26,9 +26,21 @@ export const IgnoredGithubOwnerChange = Schema.Struct({
 });
 export type IgnoredGithubOwnerChange = typeof IgnoredGithubOwnerChange.Type;
 
+export const GithubTokenExpiry = Schema.Struct({
+  owner: GithubOwner,
+  expiresAt: Schema.DateTimeUtc,
+});
+export type GithubTokenExpiry = typeof GithubTokenExpiry.Type;
+
 export const GithubOwnerStatus = Schema.Struct({
   owner: GithubOwner,
-  token: Schema.NullOr(Schema.Struct({ login: Schema.String, rejected: Schema.Boolean })),
+  token: Schema.NullOr(
+    Schema.Struct({
+      login: Schema.String,
+      rejected: Schema.Boolean,
+      expiresAt: Schema.NullOr(Schema.DateTimeUtc),
+    }),
+  ),
   read: Count,
   unreadable: Schema.Array(Schema.String),
 });

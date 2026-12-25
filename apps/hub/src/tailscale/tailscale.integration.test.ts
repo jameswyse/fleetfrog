@@ -137,7 +137,7 @@ test(
         entries.map(({ event }) => event),
         [
           { _tag: "TailscaleConnected" },
-          { _tag: "TailscaleConnected" },
+          { _tag: "TailscaleConnected", replaced: true },
           { _tag: "TailscaleDisconnected" },
         ],
       );

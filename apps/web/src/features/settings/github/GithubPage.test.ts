@@ -23,7 +23,7 @@ const status: GithubStatus = {
   owners: [
     {
       owner: GithubOwner.make("gardener"),
-      token: { login: "Gardener", rejected: false },
+      token: { login: "Gardener", rejected: false, expiresAt: DateTime.makeUnsafe("2027-01-15") },
       read: 3,
       unreadable: [],
     },
@@ -48,6 +48,7 @@ test(
       yield* write({ _tag: "Chunk", clientId: 0, requestId, values: [status] });
 
       yield* play.expect(Locator.text("orchard/pump")).toExist();
+      yield* play.expect(Locator.text("Token expires")).toExist();
       yield* play.click(button("Connect for orchard"));
       yield* play.expect(HtmlLocator.role("dialog", { name: "Connect orchard" })).toExist();
 
@@ -127,7 +128,7 @@ test(
 
       const refused = {
         owner,
-        token: { login: "Gardener", rejected: true },
+        token: { login: "Gardener", rejected: true, expiresAt: null },
         read: 0,
         unreadable: [],
       };

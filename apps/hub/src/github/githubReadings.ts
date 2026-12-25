@@ -18,9 +18,14 @@ export interface RepositoryReading {
   readonly pullRequests: PullRequestReading | null;
 }
 
+interface TokenExpiry extends Pick<GithubConnection, "owner" | "token"> {
+  readonly expiresAt: DateTime.Utc | null;
+}
+
 export interface Readings {
   readonly repositories: ReadonlyMap<RepositoryKey, RepositoryReading>;
   readonly rejected: ReadonlyArray<GithubConnection>;
+  readonly tokenExpiries: ReadonlyArray<TokenExpiry>;
   readonly checkedAt: DateTime.Utc | null;
   readonly failure: ConnectionFailure | null;
   readonly nearLimit: boolean;
@@ -29,6 +34,7 @@ export interface Readings {
 const nothingRead: Readings = {
   repositories: new Map(),
   rejected: [],
+  tokenExpiries: [],
   checkedAt: null,
   failure: null,
   nearLimit: false,
@@ -36,7 +42,7 @@ const nothingRead: Readings = {
 
 export function readingsFrom(
   settings: GithubSettings | null,
-  { repositories, rejected, checkedAt }: Readings,
+  { repositories, rejected, tokenExpiries, checkedAt }: Readings,
 ): Readings {
   if (settings === null || settings.connections.length === 0) {
     return nothingRead;
@@ -60,6 +66,11 @@ export function readingsFrom(
   return {
     repositories: new Map([...repositories].filter(([, reading]) => isCurrent(reading))),
     rejected: rejected.filter(stored),
+    tokenExpiries: connections.flatMap(({ owner, token }) => {
+      const known = tokenExpiries.find((expiry) => sameSecret(expiry.token, token));
+
+      return known === undefined ? [] : [{ owner, token, expiresAt: known.expiresAt }];
+    }),
     checkedAt,
     failure: null,
     nearLimit: false,

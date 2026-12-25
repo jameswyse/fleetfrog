@@ -90,6 +90,7 @@ const fleet: Fleet = {
   newerVersion: null,
   failedBackup: null,
   rejectedGithubOwners: [],
+  githubTokenExpiries: [],
   tailscaleFailure: null,
   groups: [],
   machines: [machine],
