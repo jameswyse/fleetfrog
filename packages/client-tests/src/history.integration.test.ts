@@ -487,13 +487,17 @@ test(
       const query = yield* readOnlyTools(reader.env);
       const resetsAt = "2026-06-03T10:00:00.000Z";
       const window = { minutes: 300, name: null, usedPercent: 25, resetsAt };
+      const resetsLater = DateTime.add(yield* DateTime.now, { hours: 3 });
       yield* reportLimits([
         HomeLimits.cases.Read.make({
           tool: "claude-code",
           home: "/private-folder",
           account: "private-account",
           plan: "Claude Ultra",
-          windows: [{ ...window, resetsAt: DateTime.makeUnsafe(resetsAt) }],
+          windows: [
+            { ...window, resetsAt: DateTime.makeUnsafe(resetsAt) },
+            { ...window, usedPercent: 80, resetsAt: resetsLater },
+          ],
         }),
       ]);
 
@@ -507,7 +511,16 @@ test(
             accountNumber: 1,
             ageSeconds: Schema.is(Count),
             readAt: /^\d{4}-\d{2}-\d{2}T/,
-            windows: [window],
+            windows: [
+              { ...window, runsOutAt: null },
+              {
+                ...window,
+                usedPercent: 80,
+                resetsAt: DateTime.formatIso(resetsLater),
+                runsOutAt: (at: unknown) =>
+                  typeof at === "string" && at < DateTime.formatIso(resetsLater),
+              },
+            ],
           },
         ],
       });

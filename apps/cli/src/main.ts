@@ -93,14 +93,16 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
 
   return Command.make(name, flags, (args) =>
     Effect.gen(function* () {
-      if (newIds.length > 0) {
-        const { project, commandId, linkId } = args;
-        yield* Console.error(JSON.stringify({ project, commandId, linkId }));
-      }
+      const { project: projectId, commandId, linkId } = args;
+
+      const showRetryIds =
+        newIds.length > 0
+          ? Console.error(JSON.stringify({ projectId, commandId, linkId }))
+          : Effect.void;
 
       const { value: result } = yield* run(
         Record.filter(args, (value) => value !== undefined),
-        hubConnection,
+        showRetryIds.pipe(Effect.andThen(hubConnection)),
       );
 
       yield* Console.log(Predicate.isString(result) ? result : JSON.stringify(result, null, 2));

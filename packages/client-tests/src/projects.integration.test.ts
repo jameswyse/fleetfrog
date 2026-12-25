@@ -289,8 +289,12 @@ test(
           .pipe(Effect.map(({ structuredContent }) => structuredContent));
 
       assert.deepEqual(yield* read({ machineId: crypto.randomUUID() }), { machines: [] });
-      assert.match(yield* read({ machineId }), { machines: [{ machineId }] });
-      assert.match(yield* read({}), {
+      assert.match(yield* read({ machineId }), {
+        machines: [{ machineId, hostname: /./, usage: { disks, loadAverage: [1, 1, 1] } }],
+      });
+
+      const compared = yield* read({});
+      assert.match(compared, {
         machines: [
           {
             machineId,
@@ -299,6 +303,7 @@ test(
           },
         ],
       });
+      assert.notContains(JSON.stringify(compared), "hostname");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -542,6 +547,37 @@ test(
         linkId: crypto.randomUUID(),
         key: "remote:example.test/orchard",
         purpose: "",
+      });
+
+      const tools = yield* (yield* connect(env)).listTools();
+
+      const linksFrom = Effect.fnUntraced(function* (name: string, args: Schema.JsonObject) {
+        const tool = tools.find((item) => item.name === name);
+        assert(tool);
+
+        const { structuredContent } = yield* (yield* connect(env)).callTool({
+          tool,
+          arguments: args,
+        });
+
+        return structuredContent;
+      });
+
+      const mainClones = {
+        copies: [{ path: "/work/orchard" }, { path: "/work/old-orchard" }],
+        worktrees: 1,
+      };
+
+      const remote = "https://example.test/orchard.git";
+      assert.match(yield* linksFrom("read", { project: projectId }), { links: [mainClones] });
+      assert.match(yield* linksFrom("locate", { remote }), { matches: [{ links: [mainClones] }] });
+
+      const everyCopy = { copies: [{}, { path: "/work/orchard-tree" }, {}] };
+      assert.match(yield* linksFrom("read", { project: projectId, worktrees: true }), {
+        links: [everyCopy],
+      });
+      assert.match(yield* linksFrom("locate", { path: "/work/orchard-tree/src" }), {
+        matches: [{ links: [{ copies: [{ path: "/work/orchard-tree" }] }] }],
       });
 
       const limited = yield* askWith((yield* grant(owner, "read", [projectId])).env);
