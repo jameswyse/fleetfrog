@@ -94,9 +94,9 @@ test("an unproven backup never takes a good one's place, and goes once it's olde
 
   assert(good !== undefined && unproven !== undefined && newest !== undefined);
 
-  const expired = (keep: number) =>
+  const expired = (keep: number, listed = [good, unproven, newest]) =>
     names.expired(
-      [good, unproven, newest],
+      listed,
       newest,
       { keep, keepDaily: 0, keepWeekly: 0, keepMonthly: 0, keepYearly: 0, timeZone: "UTC" },
       new Set([unproven]),
@@ -104,4 +104,5 @@ test("an unproven backup never takes a good one's place, and goes once it's olde
 
   assert.deepEqual(expired(2), []);
   assert.deepEqual(expired(1), [unproven, good]);
+  assert.deepEqual(expired(1, [good, newest]), [unproven, good]);
 });

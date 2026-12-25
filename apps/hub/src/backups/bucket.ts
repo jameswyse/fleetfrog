@@ -78,6 +78,11 @@ export function partSizeFor(expectedBytes: number) {
   return Math.max(smallestPart, Math.ceil(expectedBytes / partsPlanned));
 }
 
+interface Answered {
+  readonly status: number;
+  readonly answer: string;
+}
+
 export function openBucket(location: BucketLocation) {
   const endpoint = new URL(location.endpoint);
   const address: BucketAddress = { host: endpoint.host, bucket: location.bucket };
@@ -157,15 +162,15 @@ export function openBucket(location: BucketLocation) {
       }),
   );
 
-  const call = Effect.fnUntraced(function* (request: Call) {
-    const reply = yield* send(request);
-
+  const accept = Effect.fnUntraced(function* <Reply extends Answered>(reply: Reply) {
     if (reply.status < 200 || reply.status > 299) {
       return yield* refused({ status: reply.status, code: errorCode(reply.answer) }, address);
     }
 
     return reply;
   });
+
+  const call = (request: Call) => send(request).pipe(Effect.flatMap(accept));
 
   const read = Effect.fnUntraced(function* (element: string, request: Call) {
     const { status, answer } = yield* call(request);
@@ -213,9 +218,19 @@ export function openBucket(location: BucketLocation) {
       );
     },
     Effect.catchTag("HttpClientError", (error) => Effect.fail(unreachable(error, address))),
+    Effect.timeoutOrElse({
+      duration: "1 minute",
+      orElse: () => Effect.fail(tooSlow(address)),
+    }),
   );
 
-  const remove = (key: string) => call({ method: "DELETE", key }).pipe(Effect.asVoid);
+  const remove = Effect.fnUntraced(function* (key: string) {
+    const reply = yield* send({ method: "DELETE", key });
+
+    if (reply.status !== 404) {
+      yield* accept(reply);
+    }
+  });
 
   const abandonUploads = Effect.fn("Bucket.abandonUploads")(function* (key: string) {
     const answer = yield* read("ListMultipartUploadsResult", {
@@ -355,7 +370,7 @@ export function openBucket(location: BucketLocation) {
     });
   });
 
-  return { name: location.bucket, list, download, remove, abandonUploads, check, upload };
+  return { list, download, remove, abandonUploads, check, upload };
 }
 
 export type Bucket = ReturnType<typeof openBucket>;

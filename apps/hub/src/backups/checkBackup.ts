@@ -11,7 +11,7 @@ import { BucketFailure } from "./bucketFailure.ts";
 import type { Scope } from "effect";
 import type { HttpClient } from "effect/http";
 
-import type { BackupCheck, BackupRun } from "./backupStore.ts";
+import type { BackupCheck } from "./backupStore.ts";
 
 const daysBetweenChecks = 6;
 
@@ -20,18 +20,11 @@ type Destination = Pick<BackupCheck, "endpoint" | "bucket" | "prefix">;
 export const isCheckOf = (check: BackupCheck, { endpoint, bucket, prefix }: Destination) =>
   check.endpoint === endpoint && check.bucket === bucket && check.prefix === prefix;
 
-export const isCheckDue = (
-  last: BackupCheck | null,
-  now: BackupCheck,
-  earlierRuns: ReadonlyArray<BackupRun>,
-) =>
+export const isCheckDue = (last: BackupCheck | null, now: BackupCheck) =>
   last === null ||
   !isCheckOf(last, now) ||
   last.recipient !== now.recipient ||
-  DateTime.isLessThanOrEqualTo(DateTime.add(last.at, { days: daysBetweenChecks }), now.at) ||
-  earlierRuns.some(
-    ({ bytes, startedAt }) => bytes === null && DateTime.isGreaterThan(startedAt, last.at),
-  );
+  DateTime.isLessThanOrEqualTo(DateTime.add(last.at, { days: daysBetweenChecks }), now.at);
 
 export function fingerprinted<E, R>(content: Stream.Stream<Uint8Array, E, R>) {
   const hash = createHash("sha256");

@@ -94,6 +94,10 @@ const beforeIndexes = String.raw`\warn Rebuilding the indexes. For a large datab
 
 const forgetTheBackupInProgress = `do $$
 begin
+  if to_regclass('hub.unproven_backups') is not null then
+    delete from hub.unproven_backups
+      where key in (select key from hub.backup_runs where ended_at is null);
+  end if;
   if to_regclass('hub.backup_runs') is not null then
     delete from hub.backup_runs where ended_at is null;
   end if;

@@ -277,21 +277,25 @@ export class BucketBackups extends Context.Service<
         bucket,
         key,
         uploaded,
-        ...about
-      }: Omit<BackupCheck, "at" | "bucket"> & {
+        subject,
+      }: {
         readonly bucket: Bucket;
         readonly key: string;
         readonly uploaded: { readonly bytes: number; readonly fingerprint: string };
+        readonly subject: Omit<BackupCheck, "at">;
       }) {
         const opensWith =
-          about.recipient === null ? null : yield* backupKey.pipe(Effect.mapError(() => keyLost()));
+          subject.recipient === null
+            ? null
+            : yield* backupKey.pipe(Effect.mapError(() => keyLost()));
 
-        const now = { ...about, bucket: bucket.name, at: yield* DateTime.now };
-        const earlierRuns = (yield* store.runs).filter((run) => run.key !== key);
+        const now = { ...subject, at: yield* DateTime.now };
 
-        if (!isCheckDue(yield* store.lastCheck, now, earlierRuns)) {
+        if (!isCheckDue(yield* store.lastCheck, now)) {
           return;
         }
+
+        yield* store.recordCheck(null);
 
         yield* SubscriptionRef.update(progress, (current) => ({
           ...current,
@@ -340,9 +344,12 @@ export class BucketBackups extends Context.Service<
               bucket,
               key,
               uploaded,
-              recipient,
-              endpoint: settings.endpoint,
-              prefix: names.prefix,
+              subject: {
+                endpoint: settings.endpoint,
+                bucket: settings.bucket,
+                prefix: names.prefix,
+                recipient,
+              },
             }),
           ),
           Effect.exit,
@@ -365,16 +372,16 @@ export class BucketBackups extends Context.Service<
 
         yield* clearUploads(bucket);
 
-        const unproven = new Set(
-          (yield* store.runs).filter((run) => run.bytes === null).map((run) => run.key),
-        );
+        const unproven = yield* store.unproven;
 
         return yield* bucket.list(names.prefix).pipe(
-          Effect.tap((keys) => store.forgetDeleted(keys)),
           Effect.flatMap((keys) =>
-            Effect.forEach(names.expired(keys, key, settings, unproven), bucket.remove, {
-              discard: true,
-            }),
+            Effect.forEach(
+              names.expired(keys, key, settings, unproven),
+              (expired) =>
+                bucket.remove(expired).pipe(Effect.andThen(store.forgetUnproven(expired))),
+              { discard: true },
+            ),
           ),
           Effect.catchTag("BucketFailure", ({ message }) =>
             Effect.logWarning("Couldn't delete older backups from the bucket.").pipe(

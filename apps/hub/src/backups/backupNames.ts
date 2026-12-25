@@ -75,11 +75,11 @@ export function backupNames(folder: string | null, installation: string) {
       { timeZone, ...retention }: BackupRetention & Pick<BackupSchedule, "timeZone">,
       unproven: ReadonlySet<string> = new Set(),
     ) => {
-      const earlier = keys.filter((key) => key !== newest);
+      const earlier = new Set([...keys, ...unproven].filter((key) => key !== newest));
 
       const backups = [
         ...backupsAmong([newest], timeZone),
-        ...Array.sort(backupsAmong(earlier, timeZone), newestFirst),
+        ...Array.sort(backupsAmong([...earlier], timeZone), newestFirst),
       ];
 
       const kept = keptBackups(
