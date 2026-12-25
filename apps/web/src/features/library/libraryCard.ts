@@ -5,7 +5,13 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
-import { showsFileCount, missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
+import {
+  latestResults,
+  showsFileCount,
+  missingNote,
+  resultNote,
+  versionLabel,
+} from "./libraryLabels.ts";
 import { libraryPicture } from "./libraryPicture.ts";
 import { kinds } from "./libraryTypes.ts";
 
@@ -31,7 +37,7 @@ export function libraryCard<M>(
     readonly project: typeof ProjectId.Type | null;
   },
 ) {
-  const [newestResult] = item.results;
+  const [newestResult] = latestResults(item);
   const saved = instant(item.savedAt);
   const detailsId = "card-" + item.item;
 
@@ -91,7 +97,7 @@ export function libraryCard<M>(
                       .children(RelativeTime(h, { key: item.item, props: { at: saved } })),
                 ),
               item.filesMissing && missingNote(h),
-              newestResult && resultNote(h, newestResult, item.version),
+              newestResult && resultNote(h, newestResult),
             ),
         ),
       ),

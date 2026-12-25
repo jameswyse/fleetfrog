@@ -322,28 +322,20 @@ test(
 );
 
 test(
-  "a compact list says which items have a confirmed result, and for which version",
+  "a compact list ticks an item whose latest version has a confirmed result",
   testEffect(() =>
     Effect.gen(function* () {
-      const about = (index: number, title: string, confirmed: boolean) =>
+      const about = (index: number, title: string, version: number, confirmed: boolean) =>
         savedItem(index, {
           title,
           kind: "document",
           files: [savedFile("report.md")],
           versions: 2,
-          result: { record: `result-${index}`, title: `${title} works`, version: 1, confirmed },
+          result: { record: `result-${index}`, title: `${title} works`, version, confirmed },
         });
 
-      const valve = about(3, "Valve", true);
-      const [newest, ...earlier] = valve.versions;
-      const claim = { record: "claim", title: "Valve leaks", version: 2, confirmed: false };
-
       const { play, preferences } = yield* openPage(AppRoute.Library(), {
-        items: [
-          about(1, "Pump", true),
-          about(2, "Seed", false),
-          { ...valve, versions: [{ ...newest, results: [claim] }, ...earlier] },
-        ],
+        items: [about(1, "Pump", 2, true), about(2, "Seed", 2, false), about(3, "Valve", 1, true)],
       });
 
       yield* SubscriptionRef.update(preferences.state, (current) => ({
@@ -352,14 +344,8 @@ test(
       }));
 
       yield* TestHost.settle;
-      assert.contains(
-        Locator.textOf(play.root.get(link("Pump"))),
-        "Confirmed result: Pump works for v1",
-      );
-      assert.contains(
-        Locator.textOf(play.root.get(link("Valve"))),
-        "Confirmed result: Valve works for v1",
-      );
+      assert.contains(Locator.textOf(play.root.get(link("Pump"))), "Confirmed result: Pump works");
+      assert(!/result/i.test(Locator.textOf(play.root.get(link("Valve")))));
       assert(!/result/i.test(Locator.textOf(play.root.get(link("Seed")))));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -473,11 +459,24 @@ test(
 );
 
 test(
-  "a result about an older version names it in the list",
+  "the list leaves out a result about an older version",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play } = yield* openPage(AppRoute.Library());
-      assert.equal(play.root.all(Locator.text("for v6")).length, 1);
+      const about = (index: number, title: string, version: number) =>
+        savedItem(index, {
+          title,
+          kind: "document",
+          files: [savedFile("report.md")],
+          versions: 2,
+          result: { record: `result-${index}`, title: `${title} works`, version, confirmed: true },
+        });
+
+      const { play } = yield* openPage(AppRoute.Library(), {
+        items: [about(1, "Pump", 2), about(2, "Valve", 1)],
+      });
+
+      assert.contains(Locator.textOf(play.root.get(link("Pump"))), "Confirmed result: Pump works");
+      assert(!/result/i.test(Locator.textOf(play.root.get(link("Valve")))));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

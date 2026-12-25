@@ -17,6 +17,7 @@ import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
 import {
   confirmedTick,
+  latestResults,
   kindLabel,
   makerName,
   missingNote,
@@ -130,7 +131,7 @@ export function libraryRow<M>(
   item: LibraryListing,
   { places, view: { compact, hiddenColumns }, available, project }: ItemRowOptions,
 ) {
-  const result = compact ? item.results.find(({ confirmed }) => confirmed) : item.results[0];
+  const result = latestResults(item).find(({ confirmed }) => confirmed || !compact);
   const saved = instant(item.savedAt);
 
   const cell = (column: LibraryColumn, className: string) =>
@@ -142,7 +143,7 @@ export function libraryRow<M>(
     version: () =>
       cell("version", "tabular-nums" + (compact ? " flex items-center gap-1.5" : "")).children(
         versionLabel(item.version),
-        result && (compact ? confirmedTick : resultNote)(h, result, item.version),
+        result && (compact ? confirmedTick : resultNote)(h, result),
       ),
     machine: () =>
       cell("machine", "text-ink-muted").children(
