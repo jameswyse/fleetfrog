@@ -169,7 +169,10 @@ export function machineConnects({ url }: Installation, { cookie }: Orchard) {
     (client) =>
       client.WatchFleet().pipe(
         fleetsFrom,
-        Stream.filter(({ machines }) => machines[0]?.connection._tag === "Online"),
+        Stream.filter(
+          ({ machines }) =>
+            machines.length > 0 && machines.every(({ connection }) => connection._tag === "Online"),
+        ),
         Stream.take(1),
         Stream.runDrain,
       ),

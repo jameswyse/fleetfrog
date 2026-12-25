@@ -48,7 +48,14 @@ const counts = {
   unpriced: 0,
 };
 
-const groupIds = { project: projectId, model: "swift", machine: null, agent: "codex", day: null };
+const groupIds = {
+  project: projectId,
+  repository: null,
+  model: "swift",
+  machine: null,
+  agent: "codex",
+  day: null,
+};
 
 function report(by: UsageGrouping): Omit<UsagePeriod, "scope"> {
   return {
@@ -181,6 +188,21 @@ test(
 );
 
 test(
+  "work outside a repository can be shown on its own, with a link that keeps it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, history } = yield* openPage(({ by }) => Effect.succeed(report(by)));
+
+      yield* play.click(button("Repository"));
+      yield* play.click(button("Show only No repository"));
+      yield* play.expect(button("Remove repository filter, No repository")).toExist();
+      yield* play.expect(button("Show only swift")).toExist();
+      assert.equal(history.entries().at(-1), "/usage?by=model&repository=none");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "the sessions behind the usage are ranked by what the chart shows, and open their conversation",
   testEffect(() =>
     Effect.gen(function* () {
@@ -227,14 +249,18 @@ test(
 
       const links = HtmlLocator.role("link", { name: /Orchard · Codex on/ });
       const ranked = () => play.root.all(links).map(({ attrs }) => attrs?.href);
-      const paths = [pricey, lengthy].map((item) => `/sessions/${item.session}`);
+
+      const opens = ({ session: id }: Pick<typeof pricey, "session">) =>
+        `/sessions/${id}?from=usage`;
+
+      const paths = [opens(pricey), opens(lengthy)];
 
       const largestShare = Locator.text(percent.format(0.8));
       const byCost = HtmlLocator.role("link", { name: /Prune the orchard/ });
       const byTokens = HtmlLocator.role("link", { name: /No opening prompt/ });
 
       yield* play.expect(Locator.text(money(10)).pipe(Locator.inside(byCost))).toExist();
-      assert.deepEqual(ranked(), [...paths, `/sessions/${partlyPriced.session}`]);
+      assert.deepEqual(ranked(), [...paths, opens(partlyPriced)]);
       yield* play.expect(largestShare.pipe(Locator.inside(byCost))).toExist();
       yield* play
         .expect(Locator.text(`${money(12.4)} in all`).pipe(Locator.inside(byCost)))
@@ -598,6 +624,7 @@ test(
         "Provider",
         "Model",
         "Project",
+        "Repository",
         "Machine",
         "Day",
       ]);
@@ -606,7 +633,7 @@ test(
       yield* play.expect(HtmlLocator.role("option", { name: "All providers" })).toExist();
       assert.deepEqual(
         play.root.all(HtmlLocator.role("option", { name: /^All / })).map(Locator.textOf),
-        ["All providers", "All models", "All projects", "All machines"],
+        ["All providers", "All models", "All projects", "All repositories", "All machines"],
       );
     }).pipe(Effect.provide(TestHost.layer())),
   ),

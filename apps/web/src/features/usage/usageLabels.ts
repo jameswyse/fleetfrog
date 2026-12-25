@@ -1,5 +1,14 @@
 import { Schema } from "effect";
-import { Bot, Box, CalendarDays, FolderKanban, Monitor, type IconNode, CircleDashed } from "lucide";
+import {
+  Bot,
+  Box,
+  CalendarDays,
+  CircleDashed,
+  FolderGit2,
+  FolderKanban,
+  Monitor,
+  type IconNode,
+} from "lucide";
 
 import { agentNames } from "#/ui/agentNames.ts";
 import { AgentIcon, BrandIcon } from "#/ui/BrandIcon.ts";
@@ -25,6 +34,7 @@ import type { Amount, UsageDays, UsageMeasure } from "./usageView.ts";
 
 export const groupingLabels = {
   project: { label: "Project", others: "Other projects", icon: FolderKanban },
+  repository: { label: "Repository", others: "Other repositories", icon: FolderGit2 },
   machine: { label: "Machine", others: "Other machines", icon: Monitor },
   model: { label: "Model", others: "Other models", icon: Box },
   agent: { label: "Provider", others: "Other providers", icon: Bot },
@@ -246,10 +256,28 @@ export function UsageAgentIcon<M>(h: Html.H<M>, agent: string | null, size: stri
   return isAgent(agent) ? AgentIcon(h, agent, size) : Icon(h, Bot, size);
 }
 
+const remotePrefix = "remote:";
+
+function repositoryName(key: string, fleet: Fleet | null) {
+  const known = [...(fleet?.repositories ?? []), ...(fleet?.archive ?? [])].find(
+    (repository) => repository.key === key,
+  );
+
+  if (known) {
+    return known.label;
+  }
+
+  return key.startsWith(remotePrefix)
+    ? key.slice(remotePrefix.length)
+    : `Local repository (${key.replace(/^root:/u, "").slice(0, 7)})`;
+}
+
 export function groupName(by: UsageGrouping, id: string | null, { snapshot, fleet }: UsageNames) {
   switch (by) {
     case "project":
       return id === null ? "No project" : projectTitleById(snapshot, id);
+    case "repository":
+      return id === null ? "No repository" : repositoryName(id, fleet);
 
     case "machine": {
       const machine = fleet?.machines.find((other) => other.id === id);
@@ -294,6 +322,9 @@ export function GroupPicture<M>(
         className: "size-5",
       });
     }
+
+    case "repository":
+      return Icon(h, id === null ? CircleDashed : FolderGit2, "size-5");
 
     case "machine": {
       const machine = names.fleet?.machines.find((other) => other.id === id);

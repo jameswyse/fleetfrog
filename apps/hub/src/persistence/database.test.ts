@@ -15,6 +15,9 @@ test(
 
       yield* Effect.scoped(Layer.build(Migrations));
       yield* sql`delete from effect_sql_migrations where name='taggedTitles'`;
+      const missing = yield* Effect.scoped(Layer.build(Migrations)).pipe(Effect.flip);
+      assert.match(String(missing), /40_taggedTitles/);
+
       yield* sql`update effect_sql_migrations set name='anotherBranch' where name='sessionCopies'`;
 
       const refusal = yield* Effect.scoped(Layer.build(Migrations)).pipe(Effect.flip);

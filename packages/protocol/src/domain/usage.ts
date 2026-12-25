@@ -4,8 +4,16 @@ import { CalendarDay } from "./calendarDay.ts";
 import { Amount, Count } from "./count.ts";
 import { HistoryTool, ProjectId, SessionCost, SessionId, TokenCounts, Usage } from "./history.ts";
 import { MachineId } from "./machine.ts";
+import { RepositoryKey } from "./repositoryIdentity.ts";
 
-export const UsageGrouping = Schema.Literals(["agent", "model", "project", "machine", "day"]);
+export const UsageGrouping = Schema.Literals([
+  "agent",
+  "model",
+  "project",
+  "repository",
+  "machine",
+  "day",
+]);
 export type UsageGrouping = typeof UsageGrouping.Type;
 
 export const UsageDay = CalendarDay.check(
@@ -29,6 +37,7 @@ export const TimeZoneName = Schema.String.check(
 
 export const UsageFilters = Schema.Struct({
   project: Schema.optionalKey(Schema.NullOr(ProjectId)),
+  repository: Schema.optionalKey(Schema.NullOr(RepositoryKey)),
   machine: Schema.optionalKey(MachineId),
   model: Schema.optionalKey(Usage.fields.model),
   agent: Schema.optionalKey(HistoryTool),
