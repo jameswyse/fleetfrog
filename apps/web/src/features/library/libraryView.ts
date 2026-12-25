@@ -171,7 +171,7 @@ export function describeCounts(
             rows && byFolder,
             [null, ...used, ...folders],
             (folder) => folder ?? outsideFolders,
-          ),
+          ).toSorted((left, right) => Number(left.value === null) - Number(right.value === null)),
     machines: facetOptions(
       rows && byMachine,
       [...(rows ?? []).map(({ machine }) => machine), ...machines].filter(isMaker),

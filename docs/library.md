@@ -12,7 +12,11 @@ An item can have one file or several. FleetFrog doesn't collect files by itself,
 
 ## Find and open items
 
-Filter by type, project or machine, or search by title, file name and the text inside common text files. The best matches come first.
+Items are grouped by project, with the latest activity first. Open a project to see its items, and FleetFrog remembers which ones you left open. Projects with nothing saved in the last 30 days are folded into one line at the bottom.
+
+**View** changes the layout, the order, and whether a project's items are split by folder, by date or not at all. On a wide screen it can also show a **Project panel** beside the list, for moving between projects and folders quickly.
+
+Filter by type, project or machine, or search by title, file name and the text inside common text files. A search looks through every project at once, with the best matches first.
 
 Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else.
 
