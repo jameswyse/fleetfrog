@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { Ellipsis, KeyRound, Pencil, Plus, Trash2 } from "lucide";
+import { Ellipsis, KeyRound, Pencil, Plus, Trash2, Unlink } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
@@ -185,6 +185,12 @@ export const UsersSettings = Html.component({
                                 Icon(h, KeyRound, "text-ink-muted"),
                                 user.hasPassword ? "Set a new password…" : "Set a password…",
                               ),
+                            user.linkedToTailscale &&
+                              h.button
+                                .attr("type", "button")
+                                .class(menuItemClass)
+                                .on("click", request({ _tag: "UnlinkTailscale", user, isMe }))
+                                .children(Icon(h, Unlink, "text-ink-muted"), "Unlink Tailscale…"),
                             !isMe &&
                               h.button
                                 .attr("type", "button")

@@ -66,6 +66,10 @@ export const SignInFailure = Schema.Literals([
   "WrongPassword",
   "TooManyAttempts",
   "OwnerUnconfirmed",
+  "TailscaleUnavailable",
+  "TailscaleLoginTaken",
+  "LinkedToAnotherTailscaleLogin",
+  "OtherProviderAccount",
 ]);
 export type SignInFailure = typeof SignInFailure.Type;
 

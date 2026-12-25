@@ -231,6 +231,7 @@ export class UserStore extends Context.Service<
     readonly signInFromTailscale: (
       identity: TailnetUser,
     ) => Effect.Effect<UserRecord, StorageError | EmailTaken>;
+    readonly unlinkTailscale: (userId: UserId) => Effect.Effect<void, StorageError | UserNotFound>;
     readonly linkTailscale: (link: {
       readonly userId: UserId;
       readonly login: string;
@@ -711,6 +712,14 @@ export class UserStore extends Context.Service<
               return id;
             }),
           ).pipe(Effect.flatMap(find), Effect.catchTag("UserNotFound", Effect.die)),
+        ),
+        unlinkTailscale: Effect.fn("UserStore.unlinkTailscale")((userId) =>
+          write(
+            find(userId).pipe(
+              Effect.andThen(sql`update users set tailscale_login = null where id = ${userId}`),
+              Effect.asVoid,
+            ),
+          ),
         ),
         linkTailscale: Effect.fn("UserStore.linkTailscale")(({ userId, login }) =>
           write(

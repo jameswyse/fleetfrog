@@ -17,7 +17,7 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 
 const sameProvider = Schema.toEquivalence(OidcSettings);
 
-const OidcIntent = Schema.Literals(["SignIn", "Activate", "Link"]);
+const OidcIntent = Schema.Literals(["SignIn", "Activate", "Link", "LinkTailscale"]);
 type OidcIntent = typeof OidcIntent.Type;
 
 export class OidcFailure extends Schema.TaggedError<
@@ -35,6 +35,11 @@ const maximumPending = 1000;
 export type OidcStart = { readonly redirect: string } & (
   | { readonly intent: "SignIn" }
   | { readonly intent: "Activate" | "Link"; readonly sessionHash: string }
+  | {
+      readonly intent: "LinkTailscale";
+      readonly sessionHash: string;
+      readonly tailscaleLogin: string;
+    }
 );
 
 type Pending = OidcStart & {
@@ -191,6 +196,7 @@ export class OidcSignIn extends Context.Service<
                 code_challenge_method: "S256",
                 state,
                 nonce,
+                ...(request.intent === "LinkTailscale" && { max_age: "0" }),
               }),
               state,
             };
@@ -331,6 +337,46 @@ export class OidcSignIn extends Context.Service<
                   picture: picture !== undefined && isHttpUrl(picture) ? picture : null,
                   groupRole,
                 };
+
+                if (own !== null && started.intent === "LinkTailscale") {
+                  const { oidc: linked } = yield* users
+                    .find(own)
+                    .pipe(
+                      Effect.catchTag("UserNotFound", () =>
+                        Effect.fail(failure("Expired", "The account was deleted.")),
+                      ),
+                    );
+
+                  if (linked?.issuer !== identity.issuer || linked.subject !== identity.subject) {
+                    return yield* failure(
+                      "OtherProviderAccount",
+                      "That isn't the provider account the FleetFrog user is linked to.",
+                    );
+                  }
+
+                  yield* users.linkTailscale({ userId: own, login: started.tailscaleLogin }).pipe(
+                    Effect.catchTags({
+                      UserNotFound: () =>
+                        Effect.fail(failure("Expired", "The account was deleted.")),
+                      TailscaleLoginTaken: () =>
+                        Effect.fail(
+                          failure(
+                            "TailscaleLoginTaken",
+                            "That Tailscale login belongs to another FleetFrog user.",
+                          ),
+                        ),
+                      LinkedToAnotherTailscaleLogin: () =>
+                        Effect.fail(
+                          failure(
+                            "LinkedToAnotherTailscaleLogin",
+                            "The FleetFrog user already has a different Tailscale login.",
+                          ),
+                        ),
+                    }),
+                  );
+
+                  return [{ token: null, redirect: started.redirect }, latest] as const;
+                }
 
                 const { user, roleChanged } =
                   own !== null && started.intent === "Link"

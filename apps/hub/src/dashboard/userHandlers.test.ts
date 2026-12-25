@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Fiber, Layer, Result } from "effect";
+import { Effect, Fiber, Layer, Option, Result } from "effect";
 import { Headers } from "effect/http";
 import { RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
@@ -337,6 +337,49 @@ test(
 
       assert.equal((yield* users.find(ada.id)).role, "admin");
       assert.equal((yield* Effect.flip(users.find(bo.id)))._tag, "UserNotFound");
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "an admin unlinks someone's Tailscale login, and their own only while they can still sign in",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(UserRpcs);
+      const users = yield* UserStore;
+      const auth = yield* AuthSettingsStore;
+      const sessions = yield* DashboardSessions;
+      const ada = yield* createUser("ada@example.com", "admin");
+      const bo = yield* createUser("bo@example.com", "user");
+      const asAda = yield* signIn(ada.id);
+      const asBo = yield* signIn(bo.id);
+
+      const isSignedIn = ({ headers }: typeof asBo) =>
+        sessions.optionalViewer(Headers.fromInput(headers)).pipe(Effect.map(Option.isSome));
+
+      yield* auth.update((settings) => ({ ...settings, passwords: true, tailscale: true }));
+      yield* users.linkTailscale({ userId: ada.id, login: "ada@tailnet.example" });
+      yield* users.linkTailscale({ userId: bo.id, login: "bo@tailnet.example" });
+
+      yield* client.UnlinkTailscale({ userId: bo.id }, asAda);
+      assert.equal((yield* users.find(bo.id)).tailscaleLogin, null);
+      assert.equal(yield* isSignedIn(asBo), false);
+      yield* users.linkTailscale({ userId: bo.id, login: "bo@other.example" });
+
+      const entries = yield* recordedEntries(yield* SqlClient.SqlClient);
+      assert.match(entries[2], {
+        event: { _tag: "AccountChanged", userId: bo.id, fields: ["Tailscale"] },
+        by: { name: "ada@example.com" },
+      });
+
+      const own = client.UnlinkTailscale({ userId: ada.id }, asAda);
+      assert.equal((yield* Effect.flip(own))._tag, "OnlyWayToSignIn");
+      assert.equal((yield* users.find(ada.id)).tailscaleLogin, "ada@tailnet.example");
+
+      yield* users.setPasswordHash({ userId: ada.id, passwordHash: "hash" });
+      yield* own;
+      assert.equal((yield* users.find(ada.id)).tailscaleLogin, null);
+      assert.equal(yield* isSignedIn(asAda), true);
     }).pipe(Effect.provide(services)),
   ),
 );

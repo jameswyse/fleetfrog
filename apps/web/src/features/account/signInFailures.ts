@@ -34,6 +34,14 @@ const copy = {
   TooManyAttempts: "Too many attempts. Try again in a few minutes.",
   OwnerUnconfirmed:
     "FleetFrog couldn't check that it's you. Open the dashboard at its Tailscale address, or ask an admin to set you a password.",
+  TailscaleUnavailable:
+    "FleetFrog can't see your Tailscale login. Open the dashboard at its Tailscale address, then try again.",
+  TailscaleLoginTaken:
+    "That Tailscale login already signs in to another FleetFrog user. Ask an admin to unlink it from them.",
+  LinkedToAnotherTailscaleLogin:
+    "You're already linked to a different Tailscale login. Ask an admin to unlink it first.",
+  OtherProviderAccount:
+    "You signed in to a different provider account. Use the one linked to your FleetFrog account.",
 } satisfies Record<SignInFailure, string>;
 
 const isSignInFailure = Schema.is(SignInFailure);
