@@ -40,6 +40,7 @@ mod scanner;
 mod service;
 mod store;
 mod t3_code;
+mod tailscale;
 #[cfg(test)]
 mod test_support;
 mod time;

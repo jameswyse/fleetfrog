@@ -19,6 +19,7 @@ import { BoatPage } from "#/features/settings/sandboxes/BoatPage.ts";
 import { ExeDevPage } from "#/features/settings/sandboxes/ExeDevPage.ts";
 import { ScanningSettings } from "#/features/settings/scanning/ScanningSettings.ts";
 import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts";
+import { TailscalePage } from "#/features/settings/tailscale/TailscalePage.ts";
 import { TrashPage } from "#/features/trash/TrashPage.ts";
 import { UsagePage } from "#/features/usage/UsagePage.ts";
 
@@ -72,6 +73,7 @@ export function page<M>(
     GithubSettings: () => GithubPage(h, { key, props: {} }),
     BoatSettings: () => BoatPage(h, { key, props: {} }),
     ExeDevSettings: () => ExeDevPage(h, { key, props: {} }),
+    TailscaleSettings: () => TailscalePage(h, { key, props: {} }),
     ClientSettings: () => owner && h.div(ClientSettings(h, { key, props: { owner } })),
     Authentication: (route) => AuthenticationSettings(h, { key, props: { route } }),
     Users: (route) => UsersSettings(h, { key, props: { route } }),

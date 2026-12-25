@@ -88,6 +88,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
                   ...change,
                   failedBackup: null,
                   rejectedGithubOwners: [],
+                  tailscaleFailure: null,
                 }));
           }),
         ).pipe(streamStorage),

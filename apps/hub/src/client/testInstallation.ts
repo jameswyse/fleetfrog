@@ -57,6 +57,7 @@ import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { keepReadingSandboxes } from "../sandboxes/keepReadingSandboxes.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
+import { keepReadingTailscale } from "../tailscale/keepReadingTailscale.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { UsageCounter } from "../usage/usageCounter.ts";
 import { ClientServer } from "./clientServer.ts";
@@ -293,6 +294,7 @@ function* serveInstallation(
     database,
     sql: Context.get(context, SqlClient.SqlClient),
     keepReadingGithub: keepReadingGithub.pipe(Effect.provideContext(context)),
+    keepReadingTailscale: keepReadingTailscale.pipe(Effect.provideContext(context)),
     keepReadingSandboxes: keepReadingSandboxes.pipe(Effect.provideContext(context)),
     grant,
     setSessionAccess,

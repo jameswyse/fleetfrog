@@ -83,7 +83,7 @@ export const MachinePage = Html.component({
     const { features } = machine;
     const tabs = machineTabs.filter(({ tab }) => shownTab(machine, tab) === tab);
     const tab = shownTab(machine, requested);
-    const described = describeMachine(fleet, machine);
+    const described = describeMachine(snapshot, machine);
     const actions = ActionsText(h, { machine });
     const requestRemoval = Message.RequestedRemoval({ machine });
 

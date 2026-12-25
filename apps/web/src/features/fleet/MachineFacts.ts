@@ -1,5 +1,6 @@
 import { ArrowUpRight } from "lucide";
 
+import { CopyIconButton } from "#/ui/CopyIconButton.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
@@ -18,6 +19,7 @@ import type { Html } from "effect/ui/html";
 import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { SystemInfo } from "@fleetfrog/protocol/domain/machine";
+import type { TailscaleDevice } from "@fleetfrog/protocol/domain/tailscale";
 
 export const sectionTitle = "text-lg font-semibold tracking-tight";
 
@@ -99,6 +101,45 @@ function repositoryFacts<M>(
   ];
 }
 
+function tailscaleFacts<M>(
+  h: Html.H<M>,
+  { name, addresses, connection, version, updateAvailable, keyExpiresAt }: TailscaleDevice,
+): ReadonlyArray<Fact<M>> {
+  const copied = (label: string, text: string) =>
+    h.span
+      .class("inline-flex max-w-full items-center gap-1")
+      .children(
+        h.span.class("min-w-0 wrap-anywhere").children(text),
+        CopyIconButton(h, { key: label, props: { label: `Copy ${label}`, text } }),
+      );
+
+  const [address] = addresses;
+
+  return [
+    [
+      "Status",
+      connection._tag === "Online"
+        ? "Connected"
+        : connection.lastSeenAt === null
+          ? "Not connected"
+          : h.span.children(
+              "Last seen ",
+              RelativeTime(h, { key: "seen", props: { at: connection.lastSeenAt } }),
+            ),
+    ],
+    ["Address", address !== undefined && copied("Tailscale address", address)],
+    ["Name", copied("Tailscale name", name)],
+    [
+      "Version",
+      updateAvailable ? [version, "update available"].filter(Boolean).join(", ") : version,
+    ],
+    [
+      "Key expires",
+      keyExpiresAt !== null && RelativeTime(h, { key: "key", props: { at: keyExpiresAt } }),
+    ],
+  ];
+}
+
 export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: Machine }) {
   const { info, usage } = machine;
   const { system } = info;
@@ -124,5 +165,6 @@ export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: M
       ["Version", info.agentVersion],
       ...(machine.features.repositories ? repositoryFacts(h, machine) : []),
     ]),
+    machine.tailscale !== null && FactTable(h, "Tailscale", tailscaleFacts(h, machine.tailscale)),
   );
 }
