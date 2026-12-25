@@ -1,12 +1,12 @@
 //! Running Git and the other tools the agent reads from.
 
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
 use crate::output::{ActionOutput, redact_credentials};
@@ -178,6 +178,79 @@ fn spawn_error(tool: &str, error: &std::io::Error) -> String {
 }
 
 const TOOL_TIMEOUT: Duration = Duration::from_secs(60);
+const LARGEST_OUTPUT: u64 = 128 * 1024 * 1024;
+const LARGEST_ERROR_OUTPUT: u64 = 64 * 1024;
+
+struct ToolProcesses {
+    child: Child,
+    group: Option<i32>,
+}
+
+impl ToolProcesses {
+    fn start(command: &mut Command) -> std::io::Result<ToolProcesses> {
+        let child = command
+            .process_group(0)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let group = child.id().and_then(|id| i32::try_from(id).ok());
+
+        Ok(ToolProcesses { child, group })
+    }
+
+    async fn finish(mut self) -> std::io::Result<Output> {
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        let output = self.child.stdout.take();
+        let errors = self.child.stderr.take();
+
+        tokio::try_join!(
+            async {
+                if let Some(pipe) = output {
+                    pipe.take(LARGEST_OUTPUT + 1)
+                        .read_to_end(&mut stdout)
+                        .await?;
+                }
+
+                if stdout.len() as u64 > LARGEST_OUTPUT {
+                    return Err(std::io::Error::from(std::io::ErrorKind::FileTooLarge));
+                }
+
+                Ok(())
+            },
+            async {
+                if let Some(mut pipe) = errors {
+                    (&mut pipe)
+                        .take(LARGEST_ERROR_OUTPUT)
+                        .read_to_end(&mut stderr)
+                        .await?;
+                    tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
+                }
+
+                Ok(())
+            },
+        )?;
+
+        let status = self.child.wait().await?;
+
+        self.group = None;
+
+        Ok(Output {
+            status,
+            stdout,
+            stderr,
+        })
+    }
+}
+
+impl Drop for ToolProcesses {
+    fn drop(&mut self) {
+        if let Some(group) = self.group {
+            unsafe {
+                libc::kill(-group, libc::SIGKILL);
+            }
+        }
+    }
+}
 
 /// Runs a tool and returns its standard output, failing with its standard error.
 pub async fn run_tool(tool: &str, cwd: &str, args: &[&str]) -> Result<String, CommandFailed> {
@@ -200,15 +273,13 @@ pub async fn run_tool_bytes(
 
     command.args(args);
 
-    let output = match tokio::time::timeout(TOOL_TIMEOUT, command.output()).await {
-        Err(_) => {
+    let processes = ToolProcesses::start(&mut command).map_err(|error| CommandFailed {
+        message: spawn_error(tool, &error),
+    })?;
+    let output = match tokio::time::timeout(TOOL_TIMEOUT, processes.finish()).await {
+        Err(_) | Ok(Err(_)) => {
             return Err(CommandFailed {
                 message: format!("Command failed: {}", command_line()),
-            });
-        }
-        Ok(Err(error)) => {
-            return Err(CommandFailed {
-                message: spawn_error(tool, &error),
             });
         }
         Ok(Ok(output)) => output,
@@ -502,4 +573,34 @@ pub async fn disk_usage(cwd: &str, paths: &[String]) -> Vec<u64> {
         .iter()
         .map(|path| sizes.get(path).copied().unwrap_or(0))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Sandbox;
+
+    #[tokio::test]
+    async fn stopping_a_tool_stops_what_it_started() {
+        let home = Sandbox::new();
+        let started = home.path("started");
+        let survived = home.path("survived");
+        let script = format!("(touch {started}; sleep 1; touch {survived}) & wait");
+        let folder = home.path("");
+        let running = tokio::spawn(async move { run_tool("sh", &folder, &["-c", &script]).await });
+
+        while !Path::new(&started).exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        running.abort();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+
+        assert!(!Path::new(&survived).exists());
+    }
+
+    #[tokio::test]
+    async fn a_tool_that_never_stops_printing_fails_instead_of_filling_memory() {
+        assert!(run_tool_bytes("yes", "/", &["mango"]).await.is_err());
+    }
 }
