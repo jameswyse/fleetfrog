@@ -77,6 +77,7 @@ export function page<M>(
     Fleet: fleet,
     Machine: fleet,
     Pair: fleet,
+    Versions: fleet,
 
     Projects: projects,
     Project: projects,

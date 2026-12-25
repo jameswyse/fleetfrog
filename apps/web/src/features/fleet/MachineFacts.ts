@@ -2,8 +2,8 @@ import { ArrowUpRight } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 
+import { FactTable } from "./FactTable.ts";
 import {
   describeProcessorCount,
   formatDiskSize,
@@ -19,6 +19,8 @@ import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { SystemInfo } from "@fleetfrog/protocol/domain/machine";
 
+import type { Fact } from "./FactTable.ts";
+
 export const sectionTitle = "text-lg font-semibold tracking-tight";
 
 function describeModel({ model, hypervisor }: SystemInfo) {
@@ -27,36 +29,10 @@ function describeModel({ model, hypervisor }: SystemInfo) {
     : [model.name, model.detail].filter(Boolean).join(", ");
 }
 
-type Fact<M> = readonly [string, View.Children<M, never>[number]];
-
 function describeDisks(disks: ReadonlyArray<Disk>) {
   const size = formatDiskSize(disks.reduce((total, { totalBytes }) => total + totalBytes, 0));
 
   return disks.length === 1 ? size : `${disks.length} disks, ${size}`;
-}
-
-function FactTable<M>(h: Html.H<M>, title: string, facts: ReadonlyArray<Fact<M>>) {
-  return h.section
-    .key(title)
-    .class("min-w-0")
-    .children(
-      h.div.class(titleHeading).children(h.h3.class("text-base font-semibold").children(title)),
-      h.dl
-        .class(`${unclippedBody} divide-y divide-line`)
-        .children(
-          facts.map(
-            ([term, value]) =>
-              value &&
-              h.div
-                .key(term)
-                .class("flex min-h-11 items-center justify-between gap-5 px-4 py-2 max-xs:block")
-                .children(
-                  h.dt.class("shrink-0 text-ink-muted").children(term),
-                  h.dd.class("min-w-0 text-end max-xs:text-start").children(value),
-                ),
-          ),
-        ),
-    );
 }
 
 function when<M>(h: Html.H<M>, key: string, at: DateTime.Utc | null) {
@@ -99,7 +75,13 @@ function repositoryFacts<M>(
   ];
 }
 
-export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: Machine }) {
+export function MachineFacts<M, R>(
+  h: Html.H<M>,
+  {
+    machine,
+    codingAgents,
+  }: { readonly machine: Machine; readonly codingAgents: View.Content<M, R> | false },
+) {
   const { info, usage } = machine;
   const { system } = info;
   const disks = usage?.disks ?? [];
@@ -118,11 +100,15 @@ export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: M
       ["Memory", system && formatMemory(system.memoryBytes)],
       [disks.length > 1 ? "Disks" : "Disk", disks.length > 0 && describeDisks(disks)],
       ["Operating system", system && `${system.os}, ${system.architecture}`],
-      ["T3 Code", machine.t3CodeVersion],
     ]),
-    FactTable(h, "FleetFrog agent", [
-      ["Version", info.agentVersion],
-      ...(machine.features.repositories ? repositoryFacts(h, machine) : []),
-    ]),
+    h.div
+      .class("min-w-0 space-y-6")
+      .children(
+        FactTable(h, "FleetFrog agent", [
+          ["Version", info.agentVersion],
+          ...(machine.features.repositories ? repositoryFacts(h, machine) : []),
+        ]),
+        codingAgents,
+      ),
   );
 }

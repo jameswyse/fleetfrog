@@ -9,10 +9,12 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
+import { forwardLink } from "#/ui/forwardLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 import {
   defaultFleetView,
   FleetView,
@@ -416,6 +418,10 @@ export const FleetOverview = Html.component({
                 ),
           ),
         ),
+        machinesWith(fleet.machines, "sessions").length > 1 &&
+          h.div
+            .class("flex text-sm")
+            .children(forwardLink(h, AppRoute.Versions.href({}), "Compare coding agent versions")),
         GroupDialogs(h, {
           dialog,
           kind: "machine",

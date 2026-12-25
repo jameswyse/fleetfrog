@@ -16,6 +16,19 @@ export const demoAgents = {
   sol: { tool: "codex", model: "gpt-6.2-sol" },
 } as const satisfies Record<string, { readonly tool: HistoryTool; readonly model: string }>;
 
+const latestVersions: Partial<Record<HistoryTool, string>> = {
+  "claude-code": "2.4.0",
+  codex: "0.150.0",
+};
+
+const olderVersions: Partial<Record<DemoMachineKey, Partial<Record<HistoryTool, string>>>> = {
+  workstation: { "claude-code": "2.3.8" },
+  devbox: { "claude-code": "2.3.8", codex: "0.149.0" },
+};
+
+export const demoToolVersion = (machine: DemoMachineKey, tool: HistoryTool) =>
+  olderVersions[machine]?.[tool] ?? latestVersions[tool];
+
 interface DemoStepResult {
   readonly output: string;
   readonly note?: string;

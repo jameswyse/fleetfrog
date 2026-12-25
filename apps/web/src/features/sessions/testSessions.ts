@@ -540,6 +540,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ),
       Guide: unexpected,
       ReadMachines: unexpected,
+      SessionVersions: unexpected,
       ReadRepositories: unexpected,
       WatchProjects: () =>
         Stream.fromEffect(answer("WatchProjects", () => Effect.succeed(snapshot))({})).pipe(

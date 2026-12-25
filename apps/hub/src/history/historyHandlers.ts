@@ -14,6 +14,7 @@ import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { readUsage } from "../usage/readUsage.ts";
 import { readActivity } from "./activity/readActivity.ts";
 import { readFailedCalls } from "./activity/readFailedCalls.ts";
+import { readSessionVersions } from "./activity/readSessionVersions.ts";
 import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { moveSession, purgeCount, purgeSession, collectionCounts } from "./manageHistory.ts";
@@ -97,6 +98,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
             read((reader) => readFailedCalls(reader, { ...input, timeZone })),
           ),
         ),
+      SessionVersions: () => read(readSessionVersions),
       Search: (input) => read((reader) => searchHistory(reader, input)),
       SessionMatches: (input) => read((reader) => findMatches(reader, input)),
       Session: (input) => read((reader) => readSession(reader, input)),

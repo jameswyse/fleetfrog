@@ -10,9 +10,11 @@ import { PageTabs } from "#/ui/PageTabs.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 
 import { UsageSummary } from "../usage/UsageSummary.ts";
 import { AgentUpdate } from "./AgentUpdate.ts";
+import { CodingAgents } from "./CodingAgents.ts";
 import { OverviewRoute } from "./FleetOverview.ts";
 import { describeMachine } from "./fleetView.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
@@ -95,14 +97,26 @@ export const MachinePage = Html.component({
         owner !== null &&
           (features.repositories || features.sessions) &&
           MachineProjects(h, { key: "projects", props: { owner, machineId } }),
-        h.div
-          .class("space-y-6 peer-aria-busy/projects:invisible")
-          .children(
-            owner !== null &&
-              features.sessions &&
-              UsageSummary(h, { key: "usage", props: { owner, route, titleClass: sectionTitle } }),
-            h.div.class("peer-aria-busy/usage:invisible").children(MachineFacts(h, { machine })),
+        h.div.class("space-y-6 peer-aria-busy/projects:invisible").children(
+          owner !== null &&
+            features.sessions &&
+            UsageSummary(h, { key: "usage", props: { owner, route, titleClass: sectionTitle } }),
+          h.div.class("peer-aria-busy/usage:invisible").children(
+            MachineFacts(h, {
+              machine,
+              codingAgents:
+                features.sessions &&
+                CodingAgents(h, {
+                  key: "coding-agents",
+                  props: {
+                    owner,
+                    machine,
+                    comparable: machinesWith(fleet.machines, "sessions").length > 1,
+                  },
+                }),
+            }),
           ),
+        ),
       ],
       repos: () => [MachineRepositories(h, { fleet, machine })],
       settings: () => [

@@ -1,5 +1,6 @@
 import { Effect, Option, PubSub, Schema, Stream } from "effect";
 import { HttpServerRequest } from "effect/http";
+import { SqlClient } from "effect/sql";
 
 import {
   ProjectRpcs,
@@ -11,6 +12,7 @@ import {
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { readSessionVersions } from "../history/activity/readSessionVersions.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
@@ -79,6 +81,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* ProjectStore;
     const feed = yield* FleetFeed;
+    const sql = yield* SqlClient.SqlClient;
     const changes = yield* PubSub.unbounded<UserId>();
     const notify = (owner: UserId) => PubSub.publish(changes, owner);
 
@@ -90,6 +93,16 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
 
       return { fleet, selection, snapshot: projectSnapshot(saved, fleet, selection) };
     }).pipe(rpcStorage);
+
+    const sessionVersions = Effect.gen(function* () {
+      const { owner, history } = yield* CurrentCaller;
+
+      return yield* readSessionVersions({ owner, projects: yield* history });
+    }).pipe(
+      sql.withTransaction,
+      Effect.catchTag("Denied", () => Effect.succeed(null)),
+      rpcStorage,
+    );
 
     const edit = Effect.fnUntraced(function* (command: ProjectCommand) {
       const caller = yield* CurrentCaller;
@@ -132,7 +145,11 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
           ),
         ),
       ReadMachines: () =>
-        read.pipe(Effect.map(({ fleet, snapshot }) => visibleMachines(fleet, snapshot))),
+        Effect.gen(function* () {
+          const { fleet, snapshot } = yield* read;
+
+          return visibleMachines(fleet, snapshot, yield* sessionVersions);
+        }),
       WatchProjects: () =>
         Stream.unwrap(
           Effect.gen(function* () {

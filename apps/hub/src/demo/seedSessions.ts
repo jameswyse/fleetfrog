@@ -6,7 +6,7 @@ import { HistoryIngest } from "../history/historyIngest.ts";
 import { toolFailure } from "../history/toolFailure.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { demoPastedSession } from "./demoPastedSession.ts";
-import { demoAgents, demoSessions } from "./demoSessionData.ts";
+import { demoAgents, demoSessions, demoToolVersion } from "./demoSessionData.ts";
 import { demoSessionId, demoThreadId } from "./demoT3Code.ts";
 import { demoTranscript } from "./demoTranscript.ts";
 import { digest, uuidFrom } from "./demoWorld.ts";
@@ -29,6 +29,7 @@ interface Upload {
   readonly subagent: typeof SubagentId.Type | null;
   readonly origin: HistoryOrigin;
   readonly events: ReadonlyArray<Event>;
+  readonly version: string | undefined;
 }
 
 function activityOf(events: ReadonlyArray<Event>): ReadonlyArray<SessionActivity> {
@@ -73,7 +74,22 @@ function activityOf(events: ReadonlyArray<Event>): ReadonlyArray<SessionActivity
   });
 }
 
-const upload = Effect.fnUntraced(function* ({ machineId, events, origin, ...recording }: Upload) {
+function settingsOf(
+  events: ReadonlyArray<Event>,
+  version: string | undefined,
+): ReadonlyArray<SessionActivity> {
+  const at = events.find((event) => event.at !== null)?.at ?? null;
+
+  return at === null || version === undefined ? [] : [{ kind: "settings", key: at, at, version }];
+}
+
+const upload = Effect.fnUntraced(function* ({
+  machineId,
+  events,
+  origin,
+  version,
+  ...recording
+}: Upload) {
   const history = yield* HistoryIngest;
   const target = events.length;
   let position = { pieces: 0, chain: "" };
@@ -96,7 +112,7 @@ const upload = Effect.fnUntraced(function* ({ machineId, events, origin, ...reco
     ({ position } = reply);
   }
 
-  const rows = activityOf(events);
+  const rows = [...settingsOf(events, version), ...activityOf(events)];
   const read = { reader: 1, events: 0, rows: 0, chain: "" };
 
   const activity = yield* history.saveActivity(machineId, {
@@ -176,7 +192,13 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
       minutes: Math.round((hoursAgo + hoursAway) * 60) + minutes,
     });
 
-    const recording = { machineId, tool, session: NativeSessionId.make(id) };
+    const recording = {
+      machineId,
+      tool,
+      version: demoToolVersion(machine, tool),
+      session: NativeSessionId.make(id),
+    };
+
     const thread = demo.thread === undefined ? null : demoThreadId(demo);
     const copied = NativeSessionId.make(uuidFrom("copy", id));
 
@@ -235,6 +257,7 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
         return {
           machineId,
           tool: demoAgents[handover.agent].tool,
+          version: demoToolVersion(machine, demoAgents[handover.agent].tool),
           session: NativeSessionId.make(handedOver),
           subagent: null,
           origin: { ...place, parent: null, forkedFrom: null },
