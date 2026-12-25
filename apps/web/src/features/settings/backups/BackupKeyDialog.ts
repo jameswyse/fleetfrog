@@ -13,7 +13,7 @@ import { choice, control } from "../clients/accessStyles.ts";
 
 const Key = UiSchema.TaggedEnum({
   Loading: {},
-  Shown: { secret: Schema.Redacted(Schema.String) },
+  Shown: { secret: Schema.Redacted(Schema.String), recipient: Schema.String },
   Missing: { message: Schema.String },
 });
 
@@ -29,7 +29,8 @@ export class ReadBackupKey extends Command.Service<ReadBackupKey>()("web/ReadBac
           .write((client) => client.ShowBackupKey())
           .pipe(
             Effect.match({
-              onSuccess: ({ secret }) => Key.Shown({ secret: Redacted.make(secret) }),
+              onSuccess: ({ secret, recipient }) =>
+                Key.Shown({ secret: Redacted.make(secret), recipient }),
               onFailure: (error) => Key.Missing({ message: saveFailure(error).message }),
             }),
           ),
@@ -38,13 +39,15 @@ export class ReadBackupKey extends Command.Service<ReadBackupKey>()("web/ReadBac
 }
 
 export class StartEncrypting extends Command.Service<StartEncrypting>()("web/StartEncrypting", {
-  args: {},
+  args: { recipient: Schema.String },
   success: SaveState,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
-      (hub) => () => save(hub.write((client) => client.SetBackupEncryption({ encrypted: true }))),
+      (hub) =>
+        ({ recipient }) =>
+          save(hub.write((client) => client.SetBackupEncryption({ recipient }))),
     ),
   );
 }
@@ -89,13 +92,17 @@ export const BackupKeyDialog = Html.component({
       Read: ($, { key }) => $.evolve({ key }),
       Ticked: ($, { checked }) => $.evolve({ ticked: checked, needsTick: false }),
       Submitted: ($) => {
-        if ($.model.state._tag === "Saving") {
+        const { key, state } = $.model;
+
+        if (state._tag === "Saving" || key._tag !== "Shown") {
           return $.model;
         }
 
         return $.model.ticked
           ? $.evolve({ state: SaveState.Saving() }).run(
-              StartEncrypting.make({}).pipe(Command.map((state) => Message.Finished({ state }))),
+              StartEncrypting.make({ recipient: key.recipient }).pipe(
+                Command.map((outcome) => Message.Finished({ state: outcome })),
+              ),
             )
           : $.evolve({ needsTick: true }).run(focusTick);
       },

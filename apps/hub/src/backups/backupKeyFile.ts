@@ -20,5 +20,10 @@ export const readBackupKey = Effect.gen(function* () {
 
 export const saveBackupKey = Effect.fnUntraced(function* ({ secret }: AgeKey) {
   const fs = yield* FileSystem.FileSystem;
-  yield* fs.writeFileString(yield* keyFile, `${secret}\n`, { mode: 0o600 });
+  const file = yield* keyFile;
+  const unfinished = `${file}.new`;
+
+  yield* fs.remove(unfinished, { force: true });
+  yield* fs.writeFileString(unfinished, `${secret}\n`, { mode: 0o600 });
+  yield* fs.rename(unfinished, file);
 });

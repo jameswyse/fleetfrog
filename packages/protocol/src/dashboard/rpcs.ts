@@ -477,11 +477,11 @@ export const BackupRpcs = RpcGroup.make(
   Rpc.make("TurnOffBackups"),
   Rpc.make("BackUpNow"),
   Rpc.make("ShowBackupKey", {
-    success: Schema.Struct({ secret: Schema.String }),
+    success: Schema.Struct({ secret: Schema.String, recipient: Schema.String }),
     error: BackupKeyLost,
   }),
   Rpc.make("SetBackupEncryption", {
-    payload: { encrypted: Schema.Boolean },
+    payload: { recipient: Schema.NullOr(Schema.String) },
     error: BackupKeyLost,
   }),
 )
