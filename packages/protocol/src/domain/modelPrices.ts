@@ -26,7 +26,7 @@ const longGpt5 = { ...longGpt, standardOnly: true } as const;
 
 export const fireworksFlash = "accounts/fireworks/models/deepseek-v4p1-flash-1214";
 
-export const listedPrices: Readonly<Record<string, ListedPrice>> = {
+export const listedPrices = {
   "grok-4.7": { input: 2, cacheRead: 0.5, output: 6, unpricedCacheWrites: true },
   [fireworksFlash]: { input: 0.15, cacheRead: 0.003, output: 0.6, unpricedCacheWrites: true },
   "claude-fable-5-2": { input: 8, cacheRead: 0.2, output: 40, fast: 2 },
@@ -82,18 +82,16 @@ export const listedPrices: Readonly<Record<string, ListedPrice>> = {
   "gpt-5.1": { input: 1.25, cacheRead: 0.125, output: 10, fast: 2 },
   "gpt-5-codex": { input: 1.25, cacheRead: 0.125, output: 10 },
   "gpt-5": { input: 1.25, cacheRead: 0.125, output: 10 },
-};
+} satisfies Record<string, ListedPrice>;
+
+const pricesByModel = new Map<string, ListedPrice>(Object.entries(listedPrices));
 
 export const dateSuffix = String.raw`-\d{4}-?\d{2}-?\d{2}$`;
 const datePattern = new RegExp(dateSuffix, "u");
 
 export const undatedModel = (model: string) => model.replace(datePattern, "");
 
-export function listedPrice(model: string) {
-  const name = undatedModel(model);
-
-  return Object.hasOwn(listedPrices, name) ? listedPrices[name] : undefined;
-}
+export const listedPrice = (model: string) => pricesByModel.get(undatedModel(model));
 
 export const highestPrice = 1_000_000;
 

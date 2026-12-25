@@ -3,6 +3,7 @@ import type { SetPrice } from "@fleetfrog/protocol/domain/modelPrices";
 const dollars = new Intl.NumberFormat(undefined, {
   style: "currency",
   currency: "USD",
+  currencyDisplay: "narrowSymbol",
   minimumFractionDigits: 2,
   maximumFractionDigits: 6,
 });

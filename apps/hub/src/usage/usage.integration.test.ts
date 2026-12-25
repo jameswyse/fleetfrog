@@ -510,6 +510,7 @@ test(
         values (${owner},${session},${randomUUID()},1,1,'one','one')`;
 
       const million = 1_000_000;
+
       const spend = (model: string, speed: string | null, promptOver: number, start: string) =>
         sql`insert into history_usage
           (owner,session,start,model,speed,prompt_over,input,cache_read,cache_write,cache_write_hour,output)
@@ -527,6 +528,7 @@ test(
       );
 
       const listed = 1 + 0.1 + (1.25 + 2) / 2 + 5;
+
       const unset = new Map([
         ["orchard-large", [null, 4 * million]],
         ["orchard-large-20260101", [null, 4 * million]],

@@ -48,7 +48,7 @@ The Sessions view of a session's page has a row for each session it started dire
 
 ## Estimating cost
 
-Cost is an estimate of what the tokens would cost through each provider's API at its list prices, in US dollars. It isn't a charge, and it says nothing about what a subscription costs. The prices are in [`prices.ts`](../../apps/hub/src/usage/prices.ts), copied from the [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) and [OpenAI](https://developers.openai.com/api/docs/pricing) price lists. The hub applies them when it reads usage and saves no cost, so adding or correcting a price also changes past days. It keeps one price for each model, so after a provider changes a price, earlier days show the new one.
+Cost is an estimate of what the tokens would cost through each provider's API at its list prices, in US dollars. It isn't a charge, and it says nothing about what a subscription costs. The prices are in [`modelPrices.ts`](../../packages/protocol/src/domain/modelPrices.ts), copied from the [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) and [OpenAI](https://developers.openai.com/api/docs/pricing) price lists. The hub applies them when it reads usage and saves no cost, so adding or correcting a price also changes past days. It keeps one price for each model, so after a provider changes a price, earlier days show the new one.
 
 A price depends on the model, its speed, the size of the prompt and how long a cache write lasts:
 
@@ -62,7 +62,9 @@ Tokens have no price when the model isn't in the list, when its speed has no lis
 
 Fleet and Projects show each machine's and project's cost for the last 30 days, and a machine's or project's own page charts it by model. They read the same report as the Usage page, so the figures agree. Fleet and Projects stop reading it when the Cost column is hidden and the list isn't sorted by cost.
 
-To price a new model, add it to `prices.ts`. The hub doesn't need to count sessions again unless the model charges by a prompt size other than those two steps, which needs a new step and a migration that sets `counted_chain` to null.
+An admin can set a price for a model that isn't in the list. The hub keeps it in its settings under the model's name without a date, and [`pricedUsage`](../../apps/hub/src/usage/pricedUsage.ts) uses it at every speed and prompt size, in place of any price in `modelPrices.ts`. A blank cache price is the input price. So a price added to the list later doesn't change a cost that uses the admin's, and **Settings › Prices** and the note on Usage say that both exist.
+
+To price a new model, add it to `modelPrices.ts`. The hub doesn't need to count sessions again unless the model charges by a prompt size other than those two steps, which needs a new step and a migration that sets `counted_chain` to null.
 
 ## Reading subscription limits
 

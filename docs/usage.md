@@ -8,7 +8,9 @@ The cost is an estimate of what the same work would cost through each provider's
 
 You can see it by provider, model, project, machine or day. Below the chart, a table lists the totals, and another lists the sessions that cost the most.
 
-A cost with a `+` is at least that much. Some models have no known price, so FleetFrog counts their tokens and leaves them out of the cost.
+A cost with a `+` is at least that much. Some models have no known price, so FleetFrog counts their tokens and leaves them out of the cost. Choose **Some tokens have no price** to see which.
+
+An admin can set a price for a model FleetFrog doesn't know, such as one you host yourself, in **Settings › Prices**. It changes the cost of past sessions too. If FleetFrog adds its own price for that model later, yours stays in use until you remove it.
 
 Claude Code deletes its own sessions after 30 days by default. FleetFrog keeps what it has collected, but it can't count sessions that were deleted before you added the machine.
 

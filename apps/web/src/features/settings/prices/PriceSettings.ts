@@ -3,7 +3,6 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
-import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
@@ -72,6 +71,7 @@ function modelProblem(model: string, prices: SetPrices) {
 
 function readDraft(draft: Draft, prices: SetPrices) {
   const model = undatedModel(draft.model.trim());
+
   const amount = (name: (typeof amountNames)[number]) =>
     draft[name].trim() === "" ? null : Number(draft[name]);
 
@@ -137,7 +137,7 @@ const saving = (change: PriceChange) =>
 const modelInput = Html.ref("Model", "input");
 const inputPrice = Html.ref("Input price", "input");
 
-export const PriceSettings = Html.component({
+export const PriceSettingsView = Html.component({
   name: "PriceSettings",
   props: Schema.Struct({ owner: Schema.String }),
   model: Schema.Struct({
@@ -304,9 +304,11 @@ export const PriceSettings = Html.component({
                 title: "Models without a price",
                 children:
                   unpriced.length === 0
-                    ? h.p
-                        .class("px-5 py-4 text-sm text-ink-muted max-xs:px-3")
-                        .children("None in your sessions from the last 90 days.")
+                    ? [
+                        h.p
+                          .class("px-5 py-4 text-sm text-ink-muted max-xs:px-3")
+                          .children("None in your sessions from the last 90 days."),
+                      ]
                     : unpriced.map(({ model, tokens }) =>
                         h.div.key(model).children(
                           SettingsRow(h, {
@@ -327,4 +329,6 @@ export const PriceSettings = Html.component({
       });
     },
   })
-  .pipe(Component.provide([SavePrice.layer, ReadUsage.layer]));
+  .pipe(Component.provide(SavePrice.layer));
+
+export const PriceSettings = PriceSettingsView.pipe(Component.provide(ReadUsage.layer));
