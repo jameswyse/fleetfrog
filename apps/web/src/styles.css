@@ -272,10 +272,17 @@
   [aria-pressed="true"],
   [role="tab"][aria-selected="true"],
   label:has(> .sr-only:checked),
+  button[aria-current="true"],
   nav a[aria-current] {
     forced-color-adjust: none;
     background-color: Highlight;
     color: HighlightText;
+
+    &:focus-visible,
+    &:has(:focus-visible) {
+      outline: 2px solid HighlightText;
+      outline-offset: -4px;
+    }
 
     & * {
       background-color: transparent;
