@@ -319,12 +319,12 @@ async fn checkout_in_trash(trash: &str, id: &str) -> Result<Option<CheckoutInTra
         return Ok(None);
     };
     let checkout = store::item_checkout_path(&root, id);
-    let mut worktrees = if store::deletion_began(&root, id) || store::only_record_remains(&root, id)
-    {
-        None
-    } else {
-        Some(git::read_linked_worktrees(&checkout, &paths::join(&checkout, ".git")).await?)
-    };
+    let mut worktrees =
+        if store::deletion_began(&root, id) || store::only_trash_metadata_remains(&root, id) {
+            None
+        } else {
+            Some(git::read_linked_worktrees(&checkout, &paths::join(&checkout, ".git")).await?)
+        };
     if root != trash {
         let alias = format!("{}/", store::item_directory(trash, id));
         let directory = store::item_directory(&root, id);
