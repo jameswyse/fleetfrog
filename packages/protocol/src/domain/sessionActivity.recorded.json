@@ -6,7 +6,7 @@
       "key": "antigravity:5:1:634255aac945",
       "kind": "tool",
       "outcome": "failed",
-      "turn": "0",
+      "turn": "0:6e18ab670362",
       "until": "2026-12-18T09:00:10.000Z"
     },
     {
@@ -22,7 +22,7 @@
       "key": "antigravity:8:0:318ecdd9f95d",
       "kind": "tool",
       "outcome": "ok",
-      "turn": "0",
+      "turn": "0:6e18ab670362",
       "until": "2026-12-18T09:00:15.000Z"
     },
     {
@@ -38,7 +38,7 @@
       "key": "antigravity:10:0:e9ef8520d077",
       "kind": "tool",
       "outcome": "ok",
-      "turn": "0",
+      "turn": "0:6e18ab670362",
       "until": "2026-12-18T09:00:20.000Z"
     },
     {
@@ -48,7 +48,7 @@
       "key": "antigravity:12:0:2e843cf0290f",
       "kind": "tool",
       "outcome": "failed",
-      "turn": "0",
+      "turn": "0:6e18ab670362",
       "until": "2026-12-18T09:00:25.000Z"
     },
     {
@@ -57,7 +57,7 @@
       "event": 22,
       "key": "antigravity:14:0:90fc1f6f0b97",
       "kind": "tool",
-      "turn": "0"
+      "turn": "0:6e18ab670362"
     },
     {
       "at": "2026-12-18T09:00:35.000Z",
@@ -65,12 +65,12 @@
       "event": 25,
       "key": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
       "kind": "subagent",
-      "turn": "0"
+      "turn": "0:6e18ab670362"
     },
     {
       "at": "2026-12-18T09:00:00.000Z",
       "event": 1,
-      "key": "0",
+      "key": "0:6e18ab670362",
       "kind": "turn",
       "outcome": "finished",
       "until": "2026-12-18T09:00:40.000Z"
@@ -80,12 +80,12 @@
       "event": 31,
       "key": "20",
       "kind": "compaction",
-      "turn": "19"
+      "turn": "19:46257956f1bf"
     },
     {
       "at": "2026-12-18T09:01:00.000Z",
       "event": 29,
-      "key": "19",
+      "key": "19:46257956f1bf",
       "kind": "turn",
       "outcome": "finished",
       "until": "2026-12-18T09:01:10.000Z"
@@ -94,7 +94,7 @@
       "at": "2026-12-18T09:01:30.000Z",
       "error": "The model is overloaded.",
       "event": 39,
-      "key": "25",
+      "key": "25:bab0cbc1e8d1",
       "kind": "turn",
       "outcome": "failed",
       "until": "2026-12-18T09:01:31.000Z"

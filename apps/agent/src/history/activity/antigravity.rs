@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::super::antigravity::{
-    CHECKPOINT, ERROR, REPLY, USER_INPUT, is_result, recorded_at, step_of,
+    CHECKPOINT, ERROR, REPLY, USER_INPUT, digest, is_result, prompt, recorded_at, step_of,
 };
 use super::super::antigravity_results::{Made, Results};
 use super::{Emitted, Fact, Files, Outcome, Turn, Unread, changed_lines, line_count, shortened};
@@ -131,8 +131,11 @@ impl Reader {
                 {
                     facts.push(unfinished.fact().into_value());
                 }
+
+                let asked = prompt(row["content"].as_str().unwrap_or_default());
+
                 self.turn = Some(Turn {
-                    id: step.to_string(),
+                    id: format!("{step}:{}", digest(asked)),
                     event: emitted.user,
                     at,
                 });

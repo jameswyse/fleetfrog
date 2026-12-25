@@ -2400,7 +2400,7 @@ async fn antigravity_sends_a_session_its_subagent_and_its_fork_and_nothing_else_
     world.write(&antigravity_log(FIXTURE_ID), ANTIGRAVITY, 30);
     world.write(
         &antigravity_log(ONE),
-        antigravity_prompt(0, "Count the limes."),
+        antigravity_prompt(0, "Count the limes.") + &antigravity_reply(1, "7."),
         30,
     );
     world.write(&antigravity_log(TWO), forked, 20);
@@ -2422,10 +2422,11 @@ async fn antigravity_sends_a_session_its_subagent_and_its_fork_and_nothing_else_
     world
         .until("every session is described", |state| {
             state.counts == json!([{"tool":"antigravity","found":3,"collected":3}])
-                && state
-                    .stored
-                    .get(&keys[2])
-                    .is_some_and(|stored| !stored.activity.rows.is_empty())
+                && keys.iter().all(|key| {
+                    let stored = state.stored.get(key);
+
+                    stored.is_some_and(|stored| !stored.activity.rows.is_empty())
+                })
         })
         .await;
     let [session, subagent, fork] = keys.map(|key| world.stored(&key));
@@ -2434,7 +2435,14 @@ async fn antigravity_sends_a_session_its_subagent_and_its_fork_and_nothing_else_
     ))
     .unwrap();
     let copied = session.events().len();
+    let first_turn = |stored: &Stored| {
+        let mut rows = stored.activity.rows.iter();
 
+        rows.find(|row| row["kind"] == "turn").unwrap()["key"].clone()
+    };
+
+    assert_eq!(first_turn(&fork), first_turn(&session));
+    assert_ne!(first_turn(&subagent), first_turn(&session));
     assert_eq!(
         bodies(&session.events()),
         bodies(examples["antigravity"].as_array().unwrap())
@@ -2541,6 +2549,20 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
         ],
     );
     let counted_in_unnamed_sum = protobuf_text(28, &antigravity_retry(&unnamed_attempt(20)));
+    let corrected_sum = shown(
+        "Gemini 3.1 Pro (High)",
+        retried(
+            &antigravity_usage("kept", &[30]),
+            &[
+                &antigravity_usage("kept", &[10]),
+                &antigravity_usage("corrected", &[20]),
+            ],
+        ),
+    );
+    let correction = protobuf_text(
+        28,
+        &antigravity_retry(&antigravity_usage("corrected", &[21])),
+    );
     let step = [
         step_model.clone(),
         protobuf_text(9, &antigravity_usage("step", &[9])),
@@ -2569,6 +2591,7 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
         (13, fuller_unnamed),
         (15, step_model),
         (17, counted_in_unnamed_sum),
+        (19, correction),
     ] {
         db.execute(
             "insert into steps values(?1,?2)",
@@ -2595,6 +2618,7 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
         ),
         (9, antigravity_generation(15, "counts only", 5)),
         (13, antigravity_generation_of(17, &unnamed_sum)),
+        (14, antigravity_generation_of(19, &corrected_sum)),
         (10, without_a_step("Claude Opus 4.6")),
         (11, without_a_step("Gemini 3.1 Pro")),
         (12, without_a_step("Gemini 3.1 Pro")),
@@ -2606,7 +2630,7 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
         .unwrap();
     }
     let path = antigravity_log(FIXTURE_ID);
-    let rest: String = (0..9)
+    let rest: String = (0..11)
         .flat_map(|turn| {
             [
                 antigravity_prompt(turn * 2, "Count."),
@@ -2629,7 +2653,7 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
         .until("every reply is stored", |state| {
             let stored = &state.stored[&id];
 
-            stored.is_complete() && bodies(&stored.events()).len() == 19
+            stored.is_complete() && bodies(&stored.events()).len() == 23
         })
         .await;
 
@@ -2663,10 +2687,13 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
             [8, "gemini-3.1-pro"],
             [5, "gemini-3.1-pro"],
             [20, null],
-            [10, null]
+            [10, null],
+            [21, "gemini-3.1-pro"],
+            [10, "gemini-3.1-pro"]
         ])
     );
     assert_eq!(keys.len(), counted.len());
+    assert_eq!(session.events().last().unwrap()["model"], Value::Null);
     assert_eq!(session.origin["folder"], "/orchard");
 }
 

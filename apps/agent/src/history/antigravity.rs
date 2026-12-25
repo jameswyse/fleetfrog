@@ -274,11 +274,12 @@ struct Response {
     model: Option<String>,
     primary: Option<Usage>,
     retries: Vec<Usage>,
+    primary_is_sum: bool,
 }
 
 impl Response {
     fn read(model: Option<String>, usage: Option<Message>, retries: &[Message]) -> Self {
-        Self {
+        let mut response = Self {
             generation: None,
             model,
             primary: usage.as_ref().and_then(Usage::read),
@@ -286,7 +287,23 @@ impl Response {
                 .iter()
                 .filter_map(|retry| Usage::read(&retry.message(2)?))
                 .collect(),
-        }
+            primary_is_sum: false,
+        };
+
+        response.primary_is_sum = response.retries_make_primary();
+        response
+    }
+
+    fn retries_make_primary(&self) -> bool {
+        let sum = self.retries.iter().fold([0; 4], |sum: [u64; 4], retry| {
+            std::array::from_fn(|kind| sum[kind] + retry.counts[kind])
+        });
+
+        self.retries.len() > 1
+            && self
+                .primary
+                .as_ref()
+                .is_some_and(|primary| primary.counts == sum)
     }
 
     fn merge_step(&mut self, other: Self) {
@@ -309,6 +326,7 @@ impl Response {
                 None => self.retries.push(retry),
             }
         }
+        self.primary_is_sum |= other.primary_is_sum || self.retries_make_primary();
     }
 
     fn has_id_of(&self, other: &Self) -> bool {
@@ -321,11 +339,8 @@ impl Response {
         let Some(primary) = &self.primary else {
             return self.retries.iter().collect();
         };
-        let sum = self.retries.iter().fold([0; 4], |sum: [u64; 4], retry| {
-            std::array::from_fn(|kind| sum[kind] + retry.counts[kind])
-        });
 
-        if self.retries.len() > 1 && sum == primary.counts {
+        if self.primary_is_sum {
             let is_answer = |retry: &&Usage| retry.id.is_some() && retry.id == primary.id;
             let (answer, failed): (Vec<_>, Vec<_>) = self.retries.iter().partition(is_answer);
 
@@ -474,7 +489,11 @@ pub(super) fn is_result(row: &Value) -> bool {
         })
 }
 
-fn prompt(content: &str) -> &str {
+pub(super) fn digest(text: &str) -> String {
+    sha256_hex(clean(text).as_bytes())[..DIGEST_LENGTH].to_owned()
+}
+
+pub(super) fn prompt(content: &str) -> &str {
     content
         .split_once("<USER_REQUEST>")
         .and_then(|(_, rest)| rest.rsplit_once("</USER_REQUEST>"))
@@ -567,6 +586,7 @@ impl Transcript {
 
         if is_reply {
             self.uncounted.insert(step, self.at);
+            self.model = None;
         }
         for (answered, responses) in conversation.take_until(step) {
             let attempts: Vec<_> = responses
@@ -682,7 +702,7 @@ impl Transcript {
                 continue;
             };
             let arguments = clean(&call["args"].to_string());
-            let digest = &sha256_hex(arguments.as_bytes())[..DIGEST_LENGTH];
+            let digest = digest(&arguments);
             let id = format!("antigravity:{step}:{place}:{digest}");
 
             events.push(json!({"kind":"call","call":id,"name":name,"body":arguments}));
