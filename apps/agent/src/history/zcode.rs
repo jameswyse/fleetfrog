@@ -79,27 +79,30 @@ fn text(part: &Value) -> Option<&str> {
         .flatten()
 }
 
-fn prompt(row: &Value) -> Option<Value> {
-    let workflow = row["source"] == "workflow_launch";
-    let synthetic = !workflow
-        && (row["synthetic"] == true
-            || !row["source"].is_null()
-            || !matches!(
+pub(super) fn user_prompt(row: &Value) -> bool {
+    row["source"] == "workflow_launch"
+        || (row["synthetic"] != true
+            && row["source"].is_null()
+            && matches!(
                 row["kind"].as_str(),
                 None | Some("user_prompt" | "slash_command")
-            ));
+            ))
+}
+
+fn prompt(row: &Value) -> Option<Value> {
     if parts(row).any(|part| part["type"] == "compaction") {
         return None;
     }
+    let user = user_prompt(row);
     let body = parts(row)
-        .filter(|part| workflow || synthetic || part["synthetic"] != true)
+        .filter(|part| row["source"] == "workflow_launch" || !user || part["synthetic"] != true)
         .filter_map(text)
         .collect::<Vec<_>>()
         .join("\n");
     if body.is_empty() {
-        return (!synthetic).then(|| json!({"kind":"gap"}));
+        return user.then(|| json!({"kind":"gap"}));
     }
-    let kind = if synthetic { "developer" } else { "user" };
+    let kind = if user { "user" } else { "developer" };
     Some(json!({"kind":kind, "body":clean(&body)}))
 }
 

@@ -40,7 +40,7 @@ const MESSAGE: &str = "
         'source', data -> 'source', 'delivery', data -> '$.metadata.turnSteerDelivery',
         'kind', data -> '$.semantics.kind', 'summary', data ->> 'summary' is 1,
         'modelId', data -> 'modelId', 'providerId', data -> 'providerId',
-        'mode', data -> 'mode',
+        'mode', data -> 'mode', 'reasoningLevel', data -> 'reasoningLevel',
         'tokens', data -> 'tokens', 'finish', data -> 'finish', 'error', data -> 'error')
         end end from message where id = ?1 and session_id = ?2";
 
