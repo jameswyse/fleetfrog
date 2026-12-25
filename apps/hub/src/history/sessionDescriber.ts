@@ -102,15 +102,29 @@ const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly U
     ),
   );
 
-  return yield* sql`with matched as materialized (
-      select s.session,e.ordinal,e.kind='result' and e.ordinal>=s.read as added,
-        e.details::json->>'call' as call,max(e.ordinal) filter (where e.kind='call')
-          over (partition by s.session,e.details::json->>'call' order by e.ordinal) as called
+  return yield* sql`with results as materialized (
+      select s.session,r.call,r.ordinal
       from jsonb_to_recordset(${ranges}::jsonb) as s(session uuid,read integer,events integer)
-      join history_events e on e.owner=${owner} and e.session=s.session
-        and e.kind in ('call','result') and e.ordinal<s.events
-      where exists(select 1 from history_events n where n.owner=${owner} and n.session=s.session
-        and n.kind='result' and n.ordinal>=s.read and n.ordinal<s.events)
+      cross join lateral (
+        select ordinal,details::json->>'call' as call from history_events
+        where owner=${owner} and session=s.session and kind='result'
+          and ordinal>=s.read and ordinal<s.events offset 0
+      ) r
+    ), calls as materialized (
+      select named.session,named.call,c.ordinal
+      from (select distinct session,call from results) named
+      cross join lateral (
+        select ordinal from history_events
+        where owner=${owner} and session=named.session and kind='call'
+          and details::json->>'call'=named.call offset 0
+      ) c
+    ), matched as materialized (
+      select session,call,ordinal,added,max(ordinal) filter (where not added)
+        over (partition by session,call order by ordinal) as called
+      from (
+        select session,call,ordinal,true as added from results
+        union all select session,call,ordinal,false from calls
+      ) both_kinds
     )
     select m.session,m.call,m.ordinal,c.details::json->>'name' as name,
       left(c.body,${maxCallLength}::integer) as input,left(r.body,${maxCallLength}::integer) as result
