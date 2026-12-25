@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Wait for a dropped folder to be read before saving it to the Library.
+Stop a Library save from leaving out a dropped folder that's still being read.
