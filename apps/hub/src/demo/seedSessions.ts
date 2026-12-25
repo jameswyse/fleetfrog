@@ -6,7 +6,7 @@ import { HistoryIngest } from "../history/historyIngest.ts";
 import { toolFailure } from "../history/toolFailure.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { demoPastedSession } from "./demoPastedSession.ts";
-import { demoAgents, demoSessions } from "./demoSessionData.ts";
+import { demoAgents, demoSessions, demoToolVersion } from "./demoSessionData.ts";
 import { demoSessionId, demoThreadId } from "./demoT3Code.ts";
 import { demoTranscript } from "./demoTranscript.ts";
 import { digest, uuidFrom } from "./demoWorld.ts";
@@ -30,6 +30,7 @@ interface Upload {
   readonly origin: HistoryOrigin & { readonly folder: string };
   readonly branch: string;
   readonly events: ReadonlyArray<Event>;
+  readonly version: string | undefined;
 }
 
 const Edit = Schema.fromJsonString(
@@ -113,14 +114,22 @@ function activityOf(events: ReadonlyArray<Event>, folder: string): ReadonlyArray
 
 const branchTools: ReadonlySet<HistoryTool> = new Set(["claude-code", "codex"]);
 
-function settingsOf({ tool, branch, events }: Upload): ReadonlyArray<SessionActivity> {
+function settingsOf({ tool, branch, version, events }: Upload): ReadonlyArray<SessionActivity> {
   const at = events.find((event) => event.at !== null)?.at ?? null;
 
-  return at === null || !branchTools.has(tool) ? [] : [{ kind: "settings", key: at, at, branch }];
+  const settings = {
+    ...(branchTools.has(tool) && { branch }),
+    ...(version !== undefined && { version }),
+  };
+
+  return at === null || Object.keys(settings).length === 0
+    ? []
+    : [{ kind: "settings", key: at, at, ...settings }];
 }
 
 const upload = Effect.fnUntraced(function* (item: Upload) {
-  const { machineId, events, origin, branch: _, ...recording } = item;
+  const { machineId, events, origin, tool, session, subagent } = item;
+  const recording = { tool, session, subagent };
   const history = yield* HistoryIngest;
   const target = events.length;
   let position = { pieces: 0, chain: "" };
@@ -224,7 +233,15 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
     });
 
     const { branch = "main" } = demo;
-    const recording = { machineId, tool, branch, session: NativeSessionId.make(id) };
+
+    const recording = {
+      machineId,
+      tool,
+      branch,
+      version: demoToolVersion(machine, tool),
+      session: NativeSessionId.make(id),
+    };
+
     const thread = demo.thread === undefined ? null : demoThreadId(demo);
     const copied = NativeSessionId.make(uuidFrom("copy", id));
 
@@ -284,6 +301,7 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
           machineId,
           branch,
           tool: demoAgents[handover.agent].tool,
+          version: demoToolVersion(machine, demoAgents[handover.agent].tool),
           session: NativeSessionId.make(handedOver),
           subagent: null,
           origin: { ...place, parent: null, forkedFrom: null },

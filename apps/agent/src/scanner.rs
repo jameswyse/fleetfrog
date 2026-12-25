@@ -820,6 +820,10 @@ impl Scanner {
             .then(|| first.clone())
     }
 
+    pub fn locations(&self) -> Vec<CheckoutLocation> {
+        self.state.lock().unwrap().locations.clone()
+    }
+
     /// The checkout at `path` from the last discovery walk, if any.
     pub fn locate(&self, path: &str) -> Option<CheckoutLocation> {
         self.state

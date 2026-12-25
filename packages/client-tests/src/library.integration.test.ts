@@ -183,6 +183,36 @@ test(
 );
 
 test(
+  "the CLI says which item and version a file on disk is, after a newer version replaced it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, refusal, fs, lid, folder, saved } = yield* lidFolder;
+      const { item } = (yield* saved).receipt;
+      const kept = path.join(folder, "renamed.md");
+      yield* fs.copyFile(path.join(lid, "notes.md"), kept);
+      yield* fs.writeFileString(path.join(lid, "notes.md"), "Print the heron lid quickly.");
+      yield* cli("library-save", lid, "--item", item, "--expected-version", "1");
+
+      const find = (file: string) =>
+        cli("library-search", "--file", file).pipe(Effect.flatMap(decodeMatches));
+
+      const [old, unknown, absent] = yield* Effect.all(
+        [
+          find(kept),
+          find(cliPath),
+          refusal("library-search", "--file", path.join(folder, "gone.md")),
+        ],
+        { concurrency: 3 },
+      );
+
+      assert.deepEqual(old.items, [{ item, match: { version: 1, path: "notes.md", line: null } }]);
+      assert.deepEqual(unknown.items, []);
+      assert.contains(absent, "gone.md");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
   "an agent's search puts the best match first, says which line matched and pages in that order",
   liveEffect(() =>
     Effect.gen(function* () {

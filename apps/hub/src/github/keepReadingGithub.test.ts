@@ -1,6 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 
-import { Deferred, Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
@@ -91,6 +91,14 @@ const setUp = Effect.fnUntraced(function* (
         Effect.andThen(SubscriptionRef.get(readings)),
       );
 
+    const expiryRead = (token: string) =>
+      SubscriptionRef.changes(readings).pipe(
+        Stream.filter(({ tokenExpiries }) =>
+          tokenExpiries.some((expiry) => expiry.token === token),
+        ),
+        Stream.runHead,
+      );
+
     const reading = (path: string) =>
       SubscriptionRef.get(readings).pipe(
         Effect.map(({ repositories }) => repositories.get(keyOf(path))?.pullRequests),
@@ -112,6 +120,7 @@ const setUp = Effect.fnUntraced(function* (
       polling,
       readings,
       settled,
+      expiryRead,
       reading,
       numbers,
       owners,
@@ -503,14 +512,14 @@ test(
       assert.deepEqual<unknown>(yield* owners, [
         {
           owner: "gardener",
-          token: { login: "gardener", rejected: true },
+          token: { login: "gardener", rejected: true, expiresAt: null },
           read: 0,
           unreadable: [],
         },
         { owner: "meadow", token: null, read: 0, unreadable: ["meadow/hive"] },
         {
           owner: "orchard",
-          token: { login: "gardener", rejected: false },
+          token: { login: "gardener", rejected: false, expiresAt: null },
           read: 1,
           unreadable: [],
         },
@@ -691,6 +700,68 @@ test(
       yield* TestClock.adjust("2 minutes");
       yield* settled(before + 2);
       assert.deepEqual(yield* numbers("strangers/plough"), [9]);
+    }),
+  ),
+);
+
+test(
+  "pull requests show while GitHub still hasn't said when the token expires",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { expiryRead, numbers, open, settled, tokenExpiries } = yield* setUp(["orchard/pump"]);
+      const expiry = Promise.withResolvers<string>();
+
+      tokenExpiries.set("github_pat_orchard", expiry.promise);
+      yield* open;
+      yield* settled(1);
+      assert.deepEqual(yield* numbers("orchard/pump"), []);
+
+      expiry.resolve("2027-01-04 09:30:00 +1000");
+      yield* expiryRead("github_pat_orchard");
+    }),
+  ),
+);
+
+test(
+  "GitHub is asked once when each token expires, and says nothing for a token that never does",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { connection, expiryRead, expiryRequests, open, owners, settled, tokenExpiries } =
+        yield* setUp(["orchard/pump", "meadow/gate"], [connected("orchard"), connected("meadow")]);
+
+      tokenExpiries.set("github_pat_orchard", "2027-01-04 09:30:00 +1000");
+      yield* open;
+      yield* expiryRead("github_pat_orchard");
+      yield* expiryRead("github_pat_meadow");
+
+      const expiries = owners.pipe(
+        Effect.map((shown) =>
+          shown.map(({ owner, token }) => [
+            owner,
+            token?.expiresAt ? DateTime.formatIso(token.expiresAt) : null,
+          ]),
+        ),
+      );
+
+      const expected = [
+        ["meadow", null],
+        ["orchard", "2027-01-03T23:30:00.000Z"],
+      ];
+
+      assert.deepEqual<unknown>(yield* expiries, expected);
+
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(4);
+      assert.deepEqual<unknown>(yield* expiries, expected);
+      assert.equal(expiryRequests.length, 2);
+
+      yield* SubscriptionRef.set(connection, {
+        connections: [connected("orchard", "github_pat_gardener"), connected("meadow")],
+        ignored: [],
+      });
+      yield* expiryRead("github_pat_gardener");
+      assert.deepEqual(new Set(expiryRequests), new Set(["gardener", "meadow", "orchard"]));
+      assert.equal(expiryRequests.length, 3);
     }),
   ),
 );

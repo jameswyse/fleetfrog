@@ -627,14 +627,15 @@ test(
 );
 
 test(
-  "the owner's pages hear when a client signs in and when it signs out",
+  "the owner's pages hear when a client signs in, is used and signs out",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { cookie, openPage, connected, form } = yield* setup;
+      const { cookie, openPage, connected, form, useMcp } = yield* setup;
       const { token } = yield* connected();
       const page = yield* openPage(cookie);
 
       yield* page.hears("clients", connected());
+      yield* page.hears("clients", useMcp(token));
       yield* page.hears("clients", form("/oauth/revoke", { token }));
     }),
   ),

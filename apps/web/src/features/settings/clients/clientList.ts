@@ -3,6 +3,7 @@ import { Redacted } from "effect";
 import { Button } from "#/ui/Button.ts";
 import { dateOnly } from "#/ui/dateFormats.ts";
 import { plural } from "#/ui/plural.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 
 import { projectTitleById } from "../../projects/projectLabels.ts";
@@ -48,7 +49,7 @@ export function clientList<M>(
     children: [
       h.ul.class("divide-y divide-line").children(
         grants.map((grant) => {
-          const { id, access, projects, historyRead, signedIn } = grant;
+          const { id, access, projects, historyRead, signedIn, lastUsedAt } = grant;
           const label = grant.label ?? "Unnamed client";
           const sharesName = grants.some((other) => other.id !== id && other.label === grant.label);
           const showsId = sharesName || lastResult.includes(id);
@@ -75,6 +76,10 @@ export function clientList<M>(
                       signedIn
                         ? `Signed in through ${signedIn.through} on ${dateOnly.format(new Date(signedIn.at))}`
                         : "Uses a token",
+                      " · ",
+                      ...(lastUsedAt === null
+                        ? ["No use recorded yet"]
+                        : ["Last used ", RelativeTime(h, { key: id, props: { at: lastUsedAt } })]),
                     ),
                   showsId &&
                     h.code.attr("dir", "ltr").class("block text-xs text-ink-muted").children(id),

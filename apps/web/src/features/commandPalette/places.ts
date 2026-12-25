@@ -58,6 +58,7 @@ export interface Place {
 export interface Known {
   readonly access: Role | "Open";
   readonly fleet: Fleet | null;
+  readonly repositories: Fleet["repositories"];
   readonly projects: Snapshot | null;
   readonly names: FoundNames;
   readonly dark: boolean;
@@ -147,8 +148,8 @@ const projectPlaces = ({ projects }: Known) =>
     }),
   );
 
-const repositoryPlaces = ({ fleet }: Known) =>
-  (fleet?.repositories ?? []).map(({ key, name, label }) =>
+const repositoryPlaces = ({ repositories }: Known) =>
+  repositories.map(({ key, name, label }) =>
     pageAt(AppRoute.Repositories({ search: { repo: key } }), {
       name,
       within: label === name ? "Repo" : label,
@@ -212,13 +213,14 @@ export function knownPlaces(known: Known): ReadonlyArray<Place> {
 
 interface Loading {
   readonly fleet: boolean;
+  readonly repositories: boolean;
   readonly projects: boolean;
   readonly names: boolean;
 }
 
 const namedBy: Partial<Record<AppRoute["_tag"], keyof Loading>> = {
   Machine: "fleet",
-  Repositories: "fleet",
+  Repositories: "repositories",
   Project: "projects",
   Session: "names",
   LibraryItem: "names",

@@ -10,7 +10,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { common, header, line } from "../history/testHistory.ts";
-import { describe, librarySetup, newest } from "./testLibrary.ts";
+import { describe, librarySetup, newest, sha256 } from "./testLibrary.ts";
 
 import type { LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -123,6 +123,51 @@ test(
         { kind: "document", project, folder: null, machine: null, items: 1 },
         { kind: "model", project: null, folder: null, machine: null, items: 1 },
       ]);
+    }),
+  ),
+);
+
+test(
+  "a file's checksum finds every item that has it, with the newest version that isn't in the trash",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save, project, grant, owner } = yield* librarySetup;
+      const plug = "solid plug";
+
+      const lid = yield* save(
+        { "lid.stl": "solid lid", "plug.stl": plug },
+        { to: { _tag: "New", title: "Lid", project } },
+      );
+
+      const next = (expectedVersion: number, contents: Record<string, string>) =>
+        save(contents, { to: { _tag: "Version", item: lid.item, expectedVersion } });
+
+      yield* next(1, { "lid.stl": "solid lid 2", "parts/plug.stl": plug });
+      yield* next(2, { "lid.stl": "solid lid 3" });
+      const spare = yield* save({ "spare.stl": plug });
+
+      const find = (content: string, filter: Omit<Reads, "sort"> = {}, reader = dashboard) =>
+        reader("LibraryItems", { sort: newest, sha256: sha256(content), ...filter }).pipe(
+          Effect.map(({ items }) =>
+            items.map(({ item, version, match }) => [item, version, match?.version, match?.path]),
+          ),
+        );
+
+      const inSpare = [spare.item, 1, 1, "spare.stl"];
+      assert.deepEqual(yield* find(plug), [inSpare, [lid.item, 3, 2, "parts/plug.stl"]]);
+      assert.deepEqual(yield* find("solid lid 3"), [[lid.item, 3, 3, "lid.stl"]]);
+      assert.deepEqual(yield* find("solid heron"), []);
+
+      yield* dashboard("TrashFromLibrary", { item: lid.item, version: 2 });
+      const inLid = [lid.item, 3, 1, "plug.stl"];
+      assert.deepEqual(yield* find(plug, { projects: [project] }), [inLid]);
+
+      const limited = yield* grant(owner, "read", [project]);
+      assert.deepEqual(yield* find(plug, {}, limited.client), [inLid]);
+
+      yield* dashboard("ArchiveLibraryItem", { item: lid.item });
+      assert.deepEqual(yield* find(plug), [inSpare]);
+      assert.deepEqual(yield* find(plug, { archived: true }), [inLid]);
     }),
   ),
 );
@@ -489,6 +534,7 @@ test(
         { text: "mm of clearance" },
         { text: "pond" },
         { kinds: ["model"] },
+        { sha256: sha256("solid") },
       ] as const) {
         assert.deepEqual(yield* find(filter), both);
       }
@@ -500,6 +546,7 @@ test(
       assert.deepEqual(yield* find({ text: "cover.pdf" }), []);
       assert.deepEqual(yield* find({ text: "even better" }), []);
       assert.deepEqual(yield* find({ kinds: ["document"] }), []);
+      assert.deepEqual(yield* find({ sha256: sha256("cover") }), []);
 
       const jams = yield* record("The plug jams", 2);
       yield* confirm(jams.recordId);

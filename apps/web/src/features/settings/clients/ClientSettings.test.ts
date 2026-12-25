@@ -1,4 +1,4 @@
-import { Effect, Layer, SubscriptionRef } from "effect";
+import { DateTime, Effect, Layer, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -26,6 +26,7 @@ const grant = (id: string, label: string) => ({
   projects: "all" as const,
   historyRead: false,
   signedIn: { through: "client.example.test", at: "2026-12-01T00:00:00.000Z" },
+  lastUsedAt: null,
 });
 
 test(
@@ -184,6 +185,33 @@ test(
       assert.equal(play.root.query(HtmlLocator.role("heading", { level: 3 })), undefined);
 
       assert(play.root.query(noticeSaying("Access revoked.")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "each client says when it was last used, or that no use is recorded",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* browserPage;
+      const { grants, layer } = yield* testSessionHub;
+      yield* TestClock.setTime(Date.parse("2026-12-20T12:00:00Z"));
+
+      grants.push(
+        {
+          ...grant("ea5b7090-7f33-4a09-973b-efd68f855c82", "Workshop"),
+          lastUsedAt: DateTime.makeUnsafe("2026-12-20T09:00:00Z"),
+        },
+        grant("fd30f838-f7af-4a57-a558-d567d9bd73bc", "Office"),
+      );
+
+      const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text("Last used 3 hours ago")));
+      assert(play.root.query(Locator.text("No use recorded yet")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
