@@ -51,11 +51,11 @@ const signs: readonly (readonly [FailureReason, RegExp])[] = [
   ],
   [
     "wrong-path",
-    /no such file or directory|ENOENT|ENOTDIR|EISDIR|not a directory|(?:file|directory|folder|path) (?:does not|doesn't) exist|(?:file|path) not found|cannot find (?:path|the (?:file|path))|did not match any files/i,
+    /no such file or directory|ENOENT|ENOTDIR|EISDIR|not a directory|(?:file|directory|folder|path) (?:does not|doesn't) exist|(?:file|path) not found|cannot find (?:path|the (?:file|path))|did not match any file/i,
   ],
   [
     "script-error",
-    /^Traceback \(most recent call last\)|^(?:\w+)?(?:Error|Exception): |\bsyntax error\b|parse error near|unexpected EOF|^\s+at .+:\d+:\d+\)?$/im,
+    /^Traceback \(most recent call last\)|^(?:Uncaught )?\w+(?:Error|Exception): |\b[Ss]yntax error\b|parse error near|[Uu]nexpected EOF|^\s+at .+:\d+:\d+\)?$/m,
   ],
 ];
 
@@ -67,17 +67,26 @@ const checkPrograms =
 const searchPrograms = /^(?:rg|grep|pgrep|which|find|git grep)$/;
 const searchTools = /^(?:grep|glob|search|find|ripgrep)$/i;
 
-function isSearchWithoutMatches({ exitCode, output, tool, programs }: FailedCall) {
-  const printed = output.replace(
-    /^(?:exit code:? \d+|\[exit code: \d+\]|\(?no (?:output|matches found|content)\)?)$/gim,
-    "",
-  );
+const scriptOutput = /^Script completed\n[^]*?"output":"([^"]*)"/;
 
+const outputHeader =
+  /^(?:(?:Chunk ID|Exit code|Wall time|Process exited|Original token count)[^\n]*\n)+Output:\n/;
+
+const emptyNotices =
+  /^(?:exit code:? \d+|\[exit code: \d+\]|\(?no (?:output|matches found|content)\)?)$/gim;
+
+function printedBy(output: string) {
+  return (
+    scriptOutput.exec(output)?.[1] ?? output.replace(outputHeader, "").replace(emptyNotices, "")
+  );
+}
+
+function isSearchWithoutMatches({ exitCode, output, tool, programs }: FailedCall) {
   const [program] = programs;
 
   return (
     exitCode === 1 &&
-    printed.trim() === "" &&
+    printedBy(output).trim() === "" &&
     (searchTools.test(tool) || (program !== undefined && searchPrograms.test(program)))
   );
 }

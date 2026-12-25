@@ -9,14 +9,18 @@ import { hasPhrase, matchedText } from "../searchText.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { chosenCalls } from "./chosenCalls.ts";
 import { failureDetails } from "./failureDetails.ts";
-import { readFailureReasons } from "./readFailureReasons.ts";
 
 import type { FailedCallsRead } from "@fleetfrog/protocol/domain/activityReport";
 
 import type { HistoryReader } from "../visibleHistory.ts";
 
 const decodePage = Schema.decodeUnknownEffect(
-  Schema.Tuple([Schema.Struct(Struct.pick(FailedCalls.fields, ["calls", "uncounted"]))]),
+  Schema.Tuple([
+    Schema.Struct({
+      ...Struct.pick(FailedCalls.fields, ["calls", "uncounted"]),
+      reasons: Schema.NullOr(FailedCalls.fields.reasons.schema),
+    }),
+  ]),
 );
 
 export const readFailedCalls = Effect.fnUntraced(function* (
@@ -50,31 +54,38 @@ export const readFailedCalls = Effect.fnUntraced(function* (
 
   const newestFirst = sql`c.at desc,c.session desc,c.ordinal desc`;
 
-  const readPage = sql`with page as (
-      select s.owner,s.session,s.title,s.tool as agent,s.project,s.machine,s.numbering,
-        c.ordinal,c.at,c.model,c.tool,c.programs,c.outcome,c.reason
-      from ${from} where ${areChosen} and ${older} and ${mentioned}
+  const summarised = [reason, text, before].every((filter) => filter === undefined);
+
+  const reasons = sql`(with newest as (
+      select distinct on (reason) owner,session,ordinal,tool,reason,
+        count(*) over (partition by reason)::int as calls
+      from failures c order by reason,${newestFirst}
+    )
+    select coalesce(json_agg(json_build_object('reason',c.reason,'calls',c.calls,
+      'example',json_build_object('session',c.session,'ordinal',c.ordinal,'tool',c.tool,
+        'input',${callSummary(sql)},'output',result.output)
+      ) order by c.reason is null,c.calls desc,c.reason),'[]')
+    from newest c join history_events e using(owner,session,ordinal)
+      ${failureDetails(sql, { opening: 80, ending: 120 })})`;
+
+  const [page] = yield* sql`with failures as (
+      select c.owner,c.session,c.ordinal,c.at,c.model,c.tool,c.programs,c.outcome,c.reason
+      from ${from} where ${areChosen}
+    ), page as (
+      select * from failures c where ${older} and ${mentioned}
       order by ${newestFirst} limit ${limit + 1}
     ), described as (
-      select c.session,c.title,c.agent,c.project,c.machine,c.numbering,c.ordinal,
+      select c.session,s.title,s.tool as agent,s.project,s.machine,s.numbering,c.ordinal,
         ${isoTime(sql, sql`c.at`)} as at,c.model,c.tool,c.programs,${input} as input,
         c.outcome,recorded."exitCode",recorded.error,result.output,c.reason
-      from page c join history_events e using(owner,session,ordinal)
+      from page c join retained_history_sessions s using(owner,session)
+        join history_events e using(owner,session,ordinal)
         ${failureDetails(sql, { opening: 200, ending: 400 })}
     )
     select (select coalesce(json_agg(c order by ${newestFirst}),'[]') from described c) as calls,
+      ${summarised ? reasons : sql`null`} as reasons,
       (select count(*)::int from retained_history_sessions s where ${uncounted}) as uncounted`.pipe(
     Effect.flatMap(decodePage),
-  );
-
-  const summarised = [reason, text, before].every((filter) => filter === undefined);
-
-  const { page, reasons } = yield* Effect.all(
-    {
-      page: Effect.map(readPage, ([found]) => found),
-      reasons: summarised ? readFailureReasons({ from, areChosen }) : Effect.succeed(null),
-    },
-    { concurrency: 2 },
   );
 
   const calls = page.calls.slice(0, limit);
@@ -82,7 +93,7 @@ export const readFailedCalls = Effect.fnUntraced(function* (
 
   return {
     calls,
-    ...(reasons && { reasons }),
+    ...(page.reasons && { reasons: page.reasons }),
     before: last ? `${last.at}/${last.session}/${last.ordinal}` : null,
     uncounted: page.uncounted,
   };

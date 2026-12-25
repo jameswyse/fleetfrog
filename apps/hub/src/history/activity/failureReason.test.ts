@@ -39,6 +39,8 @@ const printed = [
     "Traceback (most recent call last):\n  File \"pond.py\", line 1\nKeyError: 'depth'",
   ],
   ["timed-out", "command timed out after 10000 milliseconds"],
+  ["wrong-path", "error: pathspec 'pond' did not match any file(s) known to git"],
+  [null, "error: failed to push some refs to 'example.test:pond.git'"],
   [null, "The pump stopped"],
   [null, "Tests: 0 failed, 41 passed\nThe pump stopped"],
 ] as const;
@@ -57,12 +59,24 @@ test("a call that was refused, timed out or was cancelled keeps that reason what
   assert.equal(failureReason({ ...call, outcome: "cancelled", output }), "cancelled");
 });
 
-test("a search that printed nothing found nothing, and any other silent command is unexplained", () => {
-  assert.equal(failureReason({ ...call, programs: ["rg"] }), "nothing-found");
-  assert.equal(
-    failureReason({ ...call, programs: ["rg"], output: "Exit code 1" }),
-    "nothing-found",
-  );
+for (const [agent, output] of [
+  ["Claude Code", "Exit code 1"],
+  [
+    "Codex",
+    "Chunk ID: 1f\nWall time: 0.2 seconds\nProcess exited with code 1\nOriginal token count: 0\nOutput:\n",
+  ],
+  [
+    "a Codex script",
+    'Script completed\nWall time 1.2 seconds\nOutput:\n\n{"chunk_id":"a1","wall_time_seconds":0.5,"exit_code":1,"output":""}',
+  ],
+  ["DeepSeek", "[exit code: 1]"],
+] as const) {
+  test(`a search that ${agent} says printed nothing found nothing`, () => {
+    assert.equal(failureReason({ ...call, programs: ["rg"], output }), "nothing-found");
+  });
+}
+
+test("a silent command is unexplained when it isn't a search or its search went wrong", () => {
   assert.equal(failureReason({ ...call, programs: ["git push"] }), null);
   assert.equal(failureReason({ ...call, programs: ["rg"], exitCode: 2 }), null);
 });
