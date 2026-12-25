@@ -96,6 +96,8 @@ In a chat, the MCP App is a small script that loads the viewer from the hub. The
 
 `fleetfrog-hub backup` writes both schemas, the Library's files and the certificate to one archive. A restore replaces the database in one transaction, then puts the files in place. Scheduled backups upload the same archive to a bucket in parts, and complete the upload only after `tar` has finished, so a failed backup never appears there.
 
+Encrypted backups use the [age](https://age-encryption.org) format. The database holds only the public half of the key, which is all the hub needs to encrypt. The secret half is in `backup-key` in the data folder, and never in the database, because every backup includes the database.
+
 Before new migrations run, the hub saves the same dump in its data folder, and `fleetfrog-hub undo-upgrade` returns to it. The hub refuses to start on a database that a newer version has changed.
 
 ## Conventions

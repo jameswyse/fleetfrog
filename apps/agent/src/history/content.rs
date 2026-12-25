@@ -292,8 +292,12 @@ pub(super) fn content(value: &Value) -> Option<String> {
     found.then(|| clean(&text.join("\n")))
 }
 
+pub(super) fn is_token_count(count: u64) -> bool {
+    count <= 9_007_199_254_740_991
+}
+
 pub(super) fn tokens(row: &Value, key: &str) -> Option<u64> {
-    row[key].as_u64().filter(|n| *n <= 9_007_199_254_740_991)
+    row[key].as_u64().filter(|count| is_token_count(*count))
 }
 
 #[cfg(test)]

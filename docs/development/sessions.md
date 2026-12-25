@@ -1,6 +1,6 @@
 # Sessions
 
-How the agent collects sessions and how the hub stores, matches and titles them. [Usage](usage.md) covers tokens and costs, and [Session formats](session-formats.md) covers what DeepSeek Harness, Grok Build, Pi and OpenCode write to disk.
+How the agent collects sessions and how the hub stores, matches and titles them. [Usage](usage.md) covers tokens and costs, and [Session formats](session-formats.md) covers what DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code and Antigravity write to disk.
 
 ## Collecting
 
@@ -37,7 +37,7 @@ Conversation, Timeline and the `history` tools ask activity whether a call faile
 
 The summary a compaction leaves is a `compaction` event, which never counts as a prompt. Older agents send it as `user`, and it stops counting as a prompt when its activity arrives.
 
-`history-activity` and `history-failures` read calls from `history_tool_calls`, which the hub [prepares in the background](../../apps/hub/src/history/activity/callPreparer.ts) from the transcript and its activity. Changing either makes a session's rows stale, and the answer leaves it out and counts it in `uncounted` until it's prepared again. The rows don't say who can read them or which calls are copies. Each question decides both, so nobody learns that a session they can't open exists. A shell command is stored only as the [programs and subcommands in it](../../apps/hub/src/history/activity/shellPrograms.ts) that are in fixed lists, because anything else could be private. When you change those lists or what a row holds, add a migration that clears `calls_prepared_from`.
+`history-activity` and `history-failures` read calls from `history_tool_calls`, which the hub [prepares in the background](../../apps/hub/src/history/activity/callPreparer.ts) from the transcript and its activity. Changing either makes a session's rows stale, and the answer leaves it out and counts it in `uncounted` until it's prepared again. The rows don't say who can read them or which calls are copies. Each question decides both, so nobody learns that a session they can't open exists. A shell command is stored only as the [programs and subcommands in it](../../apps/hub/src/history/activity/shellPrograms.ts) that are in fixed lists, because anything else could be private. `reason` is [why a call didn't succeed](../../apps/hub/src/history/activity/failureReason.ts), or null when nothing in its exit code, error, result or programs says. When you change those lists, the reasons or what a row holds, add a migration that clears `calls_prepared_from`.
 
 ## Session IDs
 

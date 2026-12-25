@@ -75,10 +75,36 @@ export function startStorage(hub: Installation, { cookie }: Orchard) {
 
       await finishedAfter(outcomeOf({ finished: null, failed: null }));
     },
+    encrypt: () =>
+      withDashboard(
+        hub.url,
+        (client) =>
+          client.ShowBackupKey().pipe(
+            Effect.tap(({ recipient }) => client.SetBackupEncryption({ recipient })),
+            Effect.map(({ secret }) => secret),
+          ),
+        { cookie },
+      ),
     backUpAgain: async () => {
       const before = await until(({ running, next }) => running === null && next !== null);
       await backUpNow();
       await finishedAfter(outcomeOf(before));
+    },
+    lastCheck: async () => (await until(({ checked }) => checked !== null)).checked,
+    refuseUnreadableBackup: async () => {
+      const asRoot = (script: string) =>
+        hub.compose(["exec", "-T", "--user", "root", "hub", "sh", "-c", script]);
+
+      const brokenTool = "/usr/local/bin/pg_restore";
+      asRoot(`printf '#!/bin/sh\\nexit 1\\n' > ${brokenTool} && chmod 755 ${brokenTool}`);
+      await withDashboard(hub.url, (client) => client.SetBackupEncryption({ recipient: null }), {
+        cookie,
+      });
+      await backUpNow();
+      const { failed } = await until((status) => status.failed !== null);
+      asRoot(`rm ${brokenTool}`);
+
+      return failed?.reason;
     },
     growLibrary: () => {
       const inHub = (script: string) => hub.compose(["exec", "-T", "hub", "sh", "-c", script]);

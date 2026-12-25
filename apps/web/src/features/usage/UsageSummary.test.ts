@@ -1,4 +1,4 @@
-import { Effect, Layer, Ref, Schema } from "effect";
+import { Effect, Layer, Ref, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -7,6 +7,8 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
+import { LiveFleet } from "#/rpc/Hub.ts";
+import { CurrentSession } from "#/rpc/SessionService.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -38,7 +40,13 @@ const openSummary = Effect.fnUntraced(function* (
 ) {
   const route = AppRoute.Project({ params: { projectId: project } });
   const history = Router.memoryHistory(AppRoute.print(route));
-  const layer = Layer.merge(hub, Router.memory({ ...routing, history }));
+
+  const layer = Layer.mergeAll(
+    hub,
+    LiveFleet.toLayer(() => Stream.never),
+    CurrentSession.toLayer(() => Stream.never),
+    Router.memory({ ...routing, history }),
+  );
 
   const play = yield* HtmlPlay.make(RoutedSummary, { route }).pipe(
     Effect.provide(yield* Layer.build(layer)),

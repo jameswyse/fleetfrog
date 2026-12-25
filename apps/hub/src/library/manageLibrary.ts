@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
+  LibraryFolderNeedsProject,
   LibraryItemMissing,
   LibraryOnlyVersion,
   LibraryPreviewRefused,
@@ -21,6 +22,7 @@ import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { redirectArchives } from "./archivedItems.ts";
 import { libraryEditor, libraryOwner, projectsReady, requireProject } from "./libraryAccess.ts";
+import { findFolder, folderOf, lockFolders, resolveFolder } from "./libraryFolders.ts";
 
 import type { OwnerEvent } from "@fleetfrog/protocol/domain/hubEvent";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -35,6 +37,8 @@ const decodeItems = Schema.decodeUnknownEffect(
     Schema.Struct({
       title: Schema.String,
       project: Schema.NullOr(Schema.String),
+      folder: Schema.NullOr(Schema.String),
+      pinned: Schema.Boolean,
       trashed: Schema.Boolean,
     }),
   ),
@@ -43,8 +47,9 @@ const decodeItems = Schema.decodeUnknownEffect(
 const lockItem = Effect.fnUntraced(function* (owner: UserId, item: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [found] = yield* sql`select title,project_id as project,trashed_at is not null as trashed
-    from library_items where owner=${owner} and id=${item} and last_version>0 for update`.pipe(
+  const [found] = yield* sql`select title,project_id as project,${folderOf(sql)} as folder,pinned,
+      trashed_at is not null as trashed
+    from library_items i where owner=${owner} and id=${item} and last_version>0 for update`.pipe(
     Effect.flatMap(decodeItems),
   );
 
@@ -59,6 +64,8 @@ export const editItem = Effect.fn("Library.edit")(function* ({
   item,
   title,
   project,
+  folder,
+  pinned,
 }: typeof LibraryEdit.Type) {
   yield* projectsReady(project);
 
@@ -68,25 +75,39 @@ export const editItem = Effect.fn("Library.edit")(function* ({
       const { owner } = caller;
       const sql = yield* SqlClient.SqlClient;
       yield* requireProject(owner, project);
+      yield* lockFolders(owner);
       const before = yield* lockItem(owner, item);
 
       if (before.trashed) {
         return yield* new LibraryItemMissing();
       }
 
+      const destination = project === undefined ? before.project : project;
+      const moved = destination !== before.project;
+
+      if (folder !== undefined && folder !== null && destination === null) {
+        return yield* new LibraryFolderNeedsProject();
+      }
+
       const after = {
         title: title ?? before.title,
-        project: project === undefined ? before.project : project,
+        project: destination,
+        folder: yield* folder === undefined
+          ? findFolder(owner, destination, before.folder)
+          : resolveFolder(owner, destination, folder),
+        pinned: pinned ?? before.pinned,
       };
 
       const renamed = after.title !== before.title;
-      const moved = after.project !== before.project;
+      const filed = after.folder !== before.folder;
+      const pinChanged = after.pinned !== before.pinned;
 
-      if (!renamed && !moved) {
+      if (!renamed && !moved && !filed && !pinChanged) {
         return undefined;
       }
 
-      yield* sql`update library_items set title=${after.title},project_id=${after.project} where id=${item}`;
+      yield* sql`update library_items set title=${after.title},project_id=${after.project},
+        folder=${after.folder},pinned=${after.pinned} where id=${item}`;
 
       return yield* AuditLog.use((audit) =>
         audit.recordForOwner({
@@ -97,6 +118,8 @@ export const editItem = Effect.fn("Library.edit")(function* ({
             name: after.title,
             ...(renamed && { previousName: before.title }),
             ...(moved && { projectsChanged: true }),
+            ...(filed && { folder: after.folder }),
+            ...(pinChanged && { pinned: after.pinned }),
           },
         }),
       );

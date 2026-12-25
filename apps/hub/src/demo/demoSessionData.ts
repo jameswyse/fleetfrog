@@ -1,4 +1,5 @@
-import { fireworksFlash } from "../usage/prices.ts";
+import { fireworksFlash } from "@fleetfrog/protocol/domain/modelPrices";
+
 import { checkoutStepsSaved, nodeUpgradeSaved, webhooksSaved } from "./demoLibrary.ts";
 import { checkout, retries, resend, seedProblem } from "./demoRecords.ts";
 

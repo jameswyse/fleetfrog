@@ -280,6 +280,19 @@ test("the audit log names a client acting for its owner, and hides its name and 
   assert(scene.query(Locator.text("by a client for Ada")));
 });
 
+test("a moved session's entry names the projects that are known", () => {
+  const moved = (detail: OwnerDetail) => describeEvent({ event: { _tag: "SessionMoved" }, detail });
+
+  assert.deepEqual(
+    [moved({ name: "Pond", previousName: "Orchard" }), moved({ name: "Pond" }), moved({})],
+    [
+      "Moved a session from Orchard to Pond",
+      "Moved a session to Pond",
+      "Moved a session to another project",
+    ],
+  );
+});
+
 test("one entry names everything that was changed together", () => {
   const described = (event: HubEvent, detail: OwnerDetail | null) =>
     describeEvent({ event, detail });
@@ -300,6 +313,13 @@ test("one entry names everything that was changed together", () => {
       described(
         { _tag: "LibraryItemChanged" },
         { name: "Lid drawing", previousName: "Lid", projectsChanged: true },
+      ),
+      described({ _tag: "LibraryItemChanged" }, { name: "Lid drawing", folder: "Drawings" }),
+      described({ _tag: "LibraryItemChanged" }, { name: "Lid drawing", folder: null }),
+      described({ _tag: "LibraryItemChanged" }, { name: "Lid drawing", pinned: true }),
+      described(
+        { _tag: "LibraryItemChanged" },
+        { name: "Lid drawing", projectsChanged: true, folder: null, pinned: false },
       ),
       described(
         {
@@ -327,6 +347,10 @@ test("one entry names everything that was changed together", () => {
       "Named the client Study",
       "Changed a client",
       "Renamed “Lid” to “Lid drawing” in the Library and changed its project",
+      "Moved “Lid drawing” to the folder “Drawings” in the Library",
+      "Moved “Lid drawing” out of its folder in the Library",
+      "Pinned “Lid drawing” in the Library",
+      "Changed the project of “Lid drawing”, moved it out of its folder and unpinned it",
       "Made Ada an admin and changed their name and email",
       "Made Ada a user because they’re not in the OpenID Connect admin group",
     ],
