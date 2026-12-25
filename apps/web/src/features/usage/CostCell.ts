@@ -64,7 +64,7 @@ export function CostCell<M>(
   if (costs?._tag === "Unavailable") {
     return h.span
       .key("cost")
-      .class(overviewCell + "col-span-6 text-ink-muted")
+      .class(overviewCell + "col-span-6 max-xs:min-h-11 text-ink-muted")
       .children(
         label,
         h.span
@@ -76,7 +76,7 @@ export function CostCell<M>(
   if (costs === null) {
     return h.span
       .key("cost")
-      .class(overviewCell + "col-span-6 invisible")
+      .class(overviewCell + "col-span-6 invisible max-xs:min-h-11")
       .children(label, "–");
   }
 
@@ -101,7 +101,7 @@ export function CostCell<M>(
     return h.span
       .key("cost")
       .attr("title", doubts)
-      .class(overviewCell + "col-span-6 text-ink-muted")
+      .class(overviewCell + "col-span-6 max-xs:min-h-11 text-ink-muted")
       .children(
         label,
         h.span.attr("aria-hidden", "true").children("–"),

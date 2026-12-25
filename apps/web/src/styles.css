@@ -270,6 +270,8 @@
 
 @media (forced-colors: active) {
   [aria-pressed="true"],
+  [role="tab"][aria-selected="true"],
+  label:has(> .sr-only:checked),
   nav a[aria-current] {
     forced-color-adjust: none;
     background-color: Highlight;

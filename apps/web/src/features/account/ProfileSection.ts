@@ -99,7 +99,10 @@ export const ProfileSection = Html.component({
         }
 
         if (displayName === undefined || displayName === $.props.user.displayName) {
-          return $.evolve({ draft: null });
+          return $.evolve({
+            draft: null,
+            state: displayName === undefined ? $.model.state : SaveState.Idle(),
+          });
         }
 
         return $.evolve({ state: SaveState.Saving(), draft: displayName }).run(

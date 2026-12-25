@@ -18,7 +18,7 @@
             target.matches?.("link[rel=stylesheet], script") &&
             visit?.type !== "reload"
           ) {
-            setTimeout(() => location.reload(), 1000);
+            location.reload();
           }
         },
         { capture: true },

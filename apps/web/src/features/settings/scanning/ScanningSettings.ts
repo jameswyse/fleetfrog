@@ -68,7 +68,10 @@ export const Intervals = Html.component({
   init: () => ({ drafts: {}, invalid: [] }),
   update: {
     ChangedInterval: ($, { name, value }) =>
-      $.evolve({ drafts: { ...$.model.drafts, [name]: value } }),
+      $.evolve({
+        drafts: { ...$.model.drafts, [name]: value },
+        invalid: $.model.invalid.filter((field) => field !== name),
+      }),
     PressedEnter: ($, { name }) => $.run(HtmlCommand.blur(input(name), () => Component.noop)),
     LeftInterval: ($, { name }) => {
       const value = $.model.drafts[name];
@@ -78,15 +81,14 @@ export const Intervals = Html.component({
       }
 
       const seconds = Math.round(Number(value) * secondsPerUnit(name));
-      const invalid = $.model.invalid.filter((field) => field !== name);
 
       if (value.trim() === "" || !Schema.is(PollingSettings.fields[name])(seconds)) {
-        return $.evolve({ invalid: [...invalid, name] });
+        return $.evolve({ invalid: [...$.model.invalid, name] });
       }
 
       const drafts = { ...$.model.drafts };
       delete drafts[name];
-      const change = $.evolve({ invalid, drafts });
+      const change = $.evolve({ drafts });
 
       return $.props.polling[name] === seconds
         ? change

@@ -100,6 +100,8 @@ test("a blank name is refused with a reason and the saved name returns", () => {
   const scene = HtmlScene.start(ProfileSection, { user: admin }).type(name, " ").blur(name);
   assert(scene.query(Locator.text("Not saved. Enter a name.")));
   assert.equal(HtmlLocator.value(scene.get(name)), admin.displayName);
+  scene.type(name, admin.displayName).blur(name);
+  assert(!scene.query(Locator.text("Not saved. Enter a name.")));
 });
 
 test("a pending name save keeps the field focusable but prevents a lost correction", () => {

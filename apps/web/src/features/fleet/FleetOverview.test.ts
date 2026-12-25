@@ -795,6 +795,28 @@ test(
 );
 
 test(
+  "a sandbox provider that stops answering is announced, even when it had no sandboxes",
+  testEffect(() => {
+    const none = { ...boat, reading: { ...boatReading, awake: [], notAwake: [], ended: [] } };
+
+    return withFleet(
+      ({ play, answerSandboxes }) =>
+        Effect.gen(function* () {
+          const statuses = () =>
+            play.root.all(HtmlLocator.role("status")).map((region) => Locator.textOf(region));
+
+          const quiet = statuses();
+          yield* answerSandboxes({ connected: [{ ...none, failure: "Offline." }], before: null });
+          assert.deepEqual(statuses(), quiet.with(0, "The hub can't read Boat."));
+          yield* answerSandboxes({ connected: [none], before: null });
+          assert.deepEqual(statuses(), quiet);
+        }),
+      { sandboxes: { connected: [none], before: null } },
+    );
+  }),
+);
+
+test(
   "Boat's sandboxes don't wait for exe.dev, and both survive a hub that restarts",
   testEffect(() =>
     withFleet(
