@@ -238,7 +238,10 @@ async fn linked_worktree_paths(directory: &str) -> Result<Vec<String>, Silent> {
 async fn locate(candidate: String) -> Result<Option<CheckoutLocation>, Silent> {
     match git::locate_checkout(&candidate).await {
         Some(location) => Ok(Some(location)),
-        None => ask_checkout(&candidate).await.map(|()| None),
+        None => {
+            ask_checkout(&candidate).await?;
+            Ok(git::locate_damaged_repository(&candidate).await)
+        }
     }
 }
 

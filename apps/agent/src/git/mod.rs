@@ -5,6 +5,7 @@ pub mod parse;
 pub mod remote;
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -120,6 +121,82 @@ pub async fn locate_checkout(directory: &str) -> Option<CheckoutLocation> {
         git_directory,
         common_directory,
     })
+}
+
+fn is_commit_or_branch(head: &str) -> bool {
+    let head = head.trim_end();
+
+    head.starts_with("ref: refs/")
+        || matches!(head.len(), 40 | 64) && head.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn unreadable_in_git_directory(git_directory: &Path) -> Option<&'static str> {
+    let has_head = std::fs::read_to_string(git_directory.join("HEAD"))
+        .is_ok_and(|head| is_commit_or_branch(&head));
+
+    if !has_head {
+        return Some("HEAD");
+    }
+
+    ["objects", "refs"]
+        .into_iter()
+        .find(|folder| !git_directory.join(folder).is_dir())
+}
+
+/// Identifies a repository that Git no longer recognises, from the `origin` in its config file.
+pub async fn locate_damaged_repository(directory: &str) -> Option<CheckoutLocation> {
+    let git_directory = paths::join(directory, ".git");
+    let config = paths::join(&git_directory, "config");
+    let is_damaged = {
+        let git_directory = git_directory.clone();
+
+        silent_drives::ask(directory, move || {
+            Path::new(&git_directory).is_dir()
+                && unreadable_in_git_directory(Path::new(&git_directory)).is_some()
+        })
+        .await
+        .ok()?
+    };
+
+    if !is_damaged {
+        return None;
+    }
+
+    let origin = run_git(
+        "/",
+        &["config", "--file", &config, "--get", "remote.origin.url"],
+    )
+    .await
+    .ok()?;
+
+    Some(CheckoutLocation {
+        path: directory.to_string(),
+        identity: remote::remote_identity(&origin)?,
+        origin_url: remote::cloneable_url(&origin),
+        worktree: Worktree::Main,
+        directory_name: paths::basename(directory),
+        placement: Placement::Repositories,
+        git_directory: git_directory.clone(),
+        common_directory: git_directory,
+    })
+}
+
+async fn explain_failure(location: &CheckoutLocation, error: CommandFailed) -> CommandFailed {
+    let common_directory = location.common_directory.clone();
+    let unreadable = silent_drives::ask(&location.common_directory, move || {
+        unreadable_in_git_directory(Path::new(&common_directory))
+    })
+    .await;
+
+    match unreadable {
+        Ok(Some(part)) => CommandFailed {
+            message: format!(
+                "The repository is damaged. {} is missing or can't be read.",
+                paths::join(&location.common_directory, part)
+            ),
+        },
+        _ => error,
+    }
 }
 
 /// The files Git leaves in a worktree's Git directory while each operation waits to continue.
@@ -539,6 +616,16 @@ pub async fn read_worktree_status(
     location: &CheckoutLocation,
     repository: &OnceCell<RepositoryRefs>,
 ) -> Result<GitStatus, CommandFailed> {
+    match read_status_from_git(location, repository).await {
+        Ok(status) => Ok(status),
+        Err(error) => Err(explain_failure(location, error).await),
+    }
+}
+
+async fn read_status_from_git(
+    location: &CheckoutLocation,
+    repository: &OnceCell<RepositoryRefs>,
+) -> Result<GitStatus, CommandFailed> {
     let files = {
         let location = location.clone();
 
@@ -562,6 +649,13 @@ pub async fn read_worktree_status(
         repository.get_or_try_init(|| read_repository_refs(location)),
     )?;
     let status = parse::parse_status(&status_output);
+
+    if status.branch_is_unreadable {
+        return Err(CommandFailed {
+            message: "The repository is damaged. Git can't read the branch it's on.".into(),
+        });
+    }
+
     let worktrees = if location.worktree == Worktree::Main && !files.never_linked {
         let records = shared
             .worktrees

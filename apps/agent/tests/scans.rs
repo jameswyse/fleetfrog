@@ -566,3 +566,77 @@ async fn corrects_a_report_that_was_abandoned_before_the_hub_confirmed_it() {
         .await;
     world.stop().await;
 }
+
+fn reported_failure(state: &support::State, path: &str) -> Option<String> {
+    state
+        .reports
+        .iter()
+        .rev()
+        .filter_map(|report| report.get("changed").or_else(|| report.get("checkouts")))
+        .filter_map(Value::as_array)
+        .flatten()
+        .find(|checkout| checkout["path"] == path)
+        .and_then(|checkout| checkout["status"]["message"].as_str())
+        .map(String::from)
+}
+
+#[tokio::test]
+async fn says_when_a_repository_is_damaged() {
+    let mut world = World::new().await;
+    let damage: [(&str, &[&str]); 4] = [
+        ("emptied-head", &["HEAD"]),
+        ("emptied-branch", &["refs/heads/main"]),
+        ("no-objects", &[]),
+        ("no-origin", &["HEAD"]),
+    ];
+
+    for (name, emptied) in damage {
+        let folder = format!("Projects/{name}");
+        let origin = format!("https://example.test/{name}.git");
+
+        world.repository(&folder, (name != "no-origin").then_some(origin.as_str()));
+
+        for file in emptied {
+            world.write(&format!("{folder}/.git/{file}"), "", 0);
+        }
+    }
+
+    std::fs::remove_dir_all(world.path("Projects/no-objects/.git/objects")).unwrap();
+    std::fs::create_dir_all(world.path("Projects/not-a-repository/.git")).unwrap();
+    world.start();
+    world
+        .until("the first scan arrives", |state| !state.reports.is_empty())
+        .await;
+
+    let failure = |name: &str| {
+        reported_failure(
+            &world.state(),
+            &world.text_path(&format!("Projects/{name}")),
+        )
+    };
+
+    for (name, part) in [("emptied-head", "HEAD"), ("no-objects", "objects")] {
+        let part = world.text_path(&format!("Projects/{name}/.git/{part}"));
+
+        assert_eq!(
+            failure(name),
+            Some(format!(
+                "The repository is damaged. {part} is missing or can't be read."
+            ))
+        );
+    }
+
+    assert_eq!(
+        failure("emptied-branch").as_deref(),
+        Some("The repository is damaged. Git can't read the branch it's on.")
+    );
+    assert_eq!(
+        world.state().reports[0]["checkouts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+
+    world.stop().await;
+}

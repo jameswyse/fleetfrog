@@ -14,6 +14,7 @@ pub struct ParsedStatus {
     pub head: Option<Head>,
     /// The checked-out commit, absent on an unborn branch.
     pub commit: Option<String>,
+    pub branch_is_unreadable: bool,
     pub changed: Capped<ChangedFile>,
     pub untracked: Capped<String>,
     pub stash_count: Count,
@@ -118,6 +119,7 @@ pub fn parse_status(output: &str) -> ParsedStatus {
         index += 1;
     }
 
+    let branch_is_unreadable = commit.is_none() && branch.as_deref() == Some("(unknown)");
     let head = branch.map(|name| {
         if commit.is_none() {
             return Head::Unborn { name };
@@ -138,6 +140,7 @@ pub fn parse_status(output: &str) -> ParsedStatus {
     ParsedStatus {
         head,
         commit,
+        branch_is_unreadable,
         changed: Capped {
             items: changed,
             total: changed_total,
