@@ -12,6 +12,7 @@ import {
 } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
+import { defaultAutomationSettings } from "@fleetfrog/protocol/domain/automation";
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
@@ -86,6 +87,7 @@ export const fleet: RepositoryFleet = {
   archive: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
+  automation: defaultAutomationSettings,
 };
 
 export const homelab: MachineGroup = {

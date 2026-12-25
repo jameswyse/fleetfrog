@@ -10,6 +10,7 @@ import {
   RunId,
   RunsSnapshot,
 } from "../domain/activity.ts";
+import { AutomationPatch } from "../domain/automation.ts";
 import { BackupInput, BackupStatus } from "../domain/backup.ts";
 import { BoatKey, BoatStatus } from "../domain/boat.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
@@ -330,6 +331,7 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("UpdatePolling", { payload: { patch: PollingPatch } }),
   Rpc.make("UpdateCleanup", { payload: { change: CleanupChange } }),
+  Rpc.make("UpdateAutomation", { payload: { patch: AutomationPatch } }),
   Rpc.make("SetArchiveFolder", {
     payload: { machineId: MachineId, folder: Schema.NullOr(Schema.NonEmptyString) },
     error: Schema.Union([MachineNotFound, InvalidArchiveFolder]),

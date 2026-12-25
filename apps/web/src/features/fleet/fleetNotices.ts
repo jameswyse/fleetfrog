@@ -7,7 +7,7 @@ import { plural } from "#/ui/plural.ts";
 import { canUpdateAgent } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 
-import { describeAgentUpdate } from "./AgentUpdate.ts";
+import { describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
 import { currentReadings, type MachineFilter } from "./fleetView.ts";
 import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
 
@@ -23,7 +23,7 @@ interface Notice {
 }
 
 export interface MachinesNotice extends Notice {
-  readonly kind: "disks" | "failedUpdates" | "offline" | "updating";
+  readonly kind: "disks" | "missingAgents" | "failedUpdates" | "offline" | "updating";
   readonly href: string;
 }
 
@@ -71,7 +71,8 @@ function offlineForAWhile(machine: Machine, now: number) {
 }
 
 export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNotice> {
-  const { hubVersion, newerVersion, failedBackup, rejectedGithubOwners, machines } = fleet;
+  const { hubVersion, newerVersion, failedBackup, rejectedGithubOwners, machines, automation } =
+    fleet;
 
   const about = <Kind extends string>(
     concerned: ReadonlyArray<Machine>,
@@ -116,14 +117,21 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
 
   const disks = machines.filter((machine) => currentReadings(machine).nearlyFullDisks.length > 0);
 
-  const withAgentUpdate = (state: "updating" | "failed") =>
-    machines.filter((machine) => describeAgentUpdate(machine, hubVersion)?.state === state);
+  const withAgentUpdate = (state: AgentUpdateNote["state"]) =>
+    machines.filter((machine) => describeAgentUpdate(machine, fleet)?.state === state);
 
+  const missing = withAgentUpdate("missing");
   const failed = withAgentUpdate("failed");
-  const updating = withAgentUpdate("updating");
-  const updatable = machines.filter((machine) => canUpdateAgent(machine, hubVersion));
+  const waiting = withAgentUpdate("waiting");
+  const updating = automation.updateAgents ? [] : withAgentUpdate("updating");
 
-  const offline = machines.filter((machine) => alwaysOn(machine) && offlineForAWhile(machine, now));
+  const updatable = automation.updateAgents
+    ? []
+    : machines.filter((machine) => canUpdateAgent(machine, hubVersion));
+
+  const offline = machines.filter(
+    (machine) => alwaysOn(machine) && offlineForAWhile(machine, now) && !missing.includes(machine),
+  );
 
   return [
     ...about(disks, {
@@ -155,6 +163,18 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
             href: AppRoute.BackupSettings.href(),
           },
         ]),
+    ...about(missing, {
+      kind: "missingAgents",
+      tone: "danger",
+      icon: TriangleAlert,
+      label: "Agent hasn't come back",
+      one: () =>
+        "The agent hasn't come back from its update." +
+        (waiting.length > 0 ? " The others wait for it." : ""),
+      several: `${plural(missing.length, "agent")} haven't come back from an update`,
+      tab: "settings",
+      filter: "attention",
+    }),
     ...about(failed, {
       kind: "failedUpdates",
       tone: "danger",

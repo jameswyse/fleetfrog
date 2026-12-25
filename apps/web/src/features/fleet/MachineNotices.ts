@@ -6,7 +6,6 @@ import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
-import { describeAgentUpdate } from "./AgentUpdate.ts";
 import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
 
 import type { View } from "effect/ui";
@@ -17,13 +16,9 @@ import type { FleetMachine } from "./fleetView.ts";
 
 export function MachineNotices<M>(
   h: Html.H<M>,
-  {
-    described: { machine, nearlyFullDisks, repositories },
-    hubVersion,
-  }: { readonly described: FleetMachine; readonly hubVersion: string },
+  { machine, nearlyFullDisks, repositories, agentUpdate: update }: FleetMachine,
 ) {
   const { connection, usage } = machine;
-  const update = describeAgentUpdate(machine, hubVersion);
 
   const tab = (name: "repos" | "settings") =>
     AppRoute.Machine.href({ params: { machineId: machine.id }, search: { tab: name } });
@@ -89,6 +84,7 @@ export function MachineNotices<M>(
           forwardLink(h, tab("repos"), "Review repositories"),
         ),
       update !== null &&
+        update.state !== "waiting" &&
         notice(
           "update",
           update.tone === "danger" ? TriangleAlert : Download,

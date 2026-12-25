@@ -10,6 +10,7 @@ import { OidcSettings } from "#/features/settings/access/OidcSettings.ts";
 import { UsersSettings } from "#/features/settings/access/UsersSettings.ts";
 import { AuditLogPage } from "#/features/settings/auditLog/AuditLogPage.ts";
 import { RunningPage } from "#/features/settings/auditLog/RunningPage.ts";
+import { AutomationSettings } from "#/features/settings/automation/AutomationSettings.ts";
 import { BackupsPage } from "#/features/settings/backups/BackupsPage.ts";
 import { BoatPage } from "#/features/settings/boat/BoatPage.ts";
 import { CleanupSettings } from "#/features/settings/cleanup/CleanupSettings.ts";
@@ -65,6 +66,7 @@ export function page<M>(
     Trash: () => TrashPage(h, { key, props: { owner, admin: user?.role !== "user" } }),
     Scanning: (route) => ScanningSettings(h, { key, props: { route } }),
     CleanupSettings: (route) => CleanupSettings(h, { key, props: { route } }),
+    AutomationSettings: (route) => AutomationSettings(h, { key, props: { route } }),
     SessionSettings: () => owner && h.div.key(key).children(SessionSettings(h, { owner })),
     LibrarySettings: () => owner && LibrarySettings(h, { key, props: { owner } }),
     BackupSettings: () => BackupsPage(h, { key, props: {} }),

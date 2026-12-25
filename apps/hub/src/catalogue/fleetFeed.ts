@@ -22,6 +22,7 @@ import { GithubReadings } from "../github/githubReadings.ts";
 import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { AutomationStore } from "../settings/automationStore.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { CheckoutStore } from "./checkoutStore.ts";
@@ -56,6 +57,7 @@ export class FleetFeed extends Context.Service<
       const agentUpdates = yield* AgentUpdates;
       const polling = yield* PollingStore;
       const cleanup = yield* CleanupStore;
+      const automation = yield* AutomationStore;
       const release = yield* ReleaseCheck;
       const backups = yield* BucketBackups;
       const github = yield* GithubReadings;
@@ -63,24 +65,23 @@ export class FleetFeed extends Context.Service<
       const hubVersion = agentUpdates.targetVersion;
 
       const read = Effect.gen(function* () {
-        const { records, online, updates, latest, backup, fromGithub, ...settings } =
-          yield* Effect.all({
-            records: machines.all,
-            online: sessions.online,
-            updates: SubscriptionRef.get(agentUpdates.updates),
-            latest: SubscriptionRef.get(release.latest),
-            backup: SubscriptionRef.get(backups.progress),
-            fromGithub: SubscriptionRef.get(github),
-            groups: groups.all,
-            polling: SubscriptionRef.get(polling.settings),
-            cleanup: SubscriptionRef.get(cleanup.settings),
-          });
+        const { records, online, latest, backup, fromGithub, ...settings } = yield* Effect.all({
+          records: machines.all,
+          online: sessions.online,
+          latest: SubscriptionRef.get(release.latest),
+          backup: SubscriptionRef.get(backups.progress),
+          fromGithub: SubscriptionRef.get(github),
+          groups: groups.all,
+          polling: SubscriptionRef.get(polling.settings),
+          cleanup: SubscriptionRef.get(cleanup.settings),
+          automation: SubscriptionRef.get(automation.settings),
+        });
 
         const known = yield* Effect.forEach(
           records,
           Effect.fnUntraced(function* (record) {
             const { id } = record;
-            const machine = fleetMachine(record, online.get(id), updates.get(id) ?? null);
+            const machine = fleetMachine(record, online.get(id));
 
             return [
               id,
@@ -154,7 +155,6 @@ export class FleetFeed extends Context.Service<
       yield* Stream.mergeAll(
         [
           sessions.changes.pipe(Stream.as(undefined)),
-          SubscriptionRef.changes(agentUpdates.updates).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(release.latest).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(backups.progress).pipe(
             Stream.map(({ failed }) => failed),
@@ -164,6 +164,7 @@ export class FleetFeed extends Context.Service<
           SubscriptionRef.changes(github).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(cleanup.settings).pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(automation.settings).pipe(Stream.as(undefined)),
         ],
         { concurrency: "unbounded" },
       ).pipe(

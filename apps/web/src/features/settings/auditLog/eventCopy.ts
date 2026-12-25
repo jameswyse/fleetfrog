@@ -184,6 +184,10 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     PollingChanged: () => "Changed the scan intervals",
     IntegrationsChanged: () => "Changed the integration settings",
     CleanupChanged: () => "Changed the ignored branches",
+    AutomationChanged: ({ patch }) =>
+      patch.updateAgents
+        ? "Turned on automatic agent updates"
+        : "Turned off automatic agent updates",
     ArchiveFolderChanged: ({ machineName, folder }) =>
       folder === null
         ? `Turned off archiving on ${machineName}`
@@ -268,7 +272,7 @@ export function describeActor({ by, detail }: Pick<EventEntry, "by" | "detail">)
     return null;
   }
 
-  return by.viaClient ? `${detail?.viaClient ?? "a client"} for ${by.name}` : by.name;
+  return "viaClient" in by ? `${detail?.viaClient ?? "a client"} for ${by.name}` : by.name;
 }
 
 export function eventMachine(event: HubEvent): string {

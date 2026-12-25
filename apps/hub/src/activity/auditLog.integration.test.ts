@@ -132,7 +132,9 @@ test(
       assert(!/Secret|Executor|orchard/.test(JSON.stringify(forAdmin)));
       assert.deepEqual(
         forAdmin.entries.flatMap((entry) =>
-          entry._tag === "Event" && entry.by?.viaClient ? [entry.event._tag] : [],
+          entry._tag === "Event" && entry.by !== null && "viaClient" in entry.by
+            ? [entry.event._tag]
+            : [],
         ),
         ["ProjectChanged", "ProjectRenamed", "ProjectCreated"],
       );

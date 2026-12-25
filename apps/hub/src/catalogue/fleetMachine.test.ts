@@ -39,10 +39,11 @@ const record: MachineRecord = {
   features: { repositories: true, sessions: true },
   sessionCollection: [],
   t3CodeVersion: null,
+  update: null,
 };
 
 test("pairs each configured discovery folder with what the agent last found there", () => {
-  assert.deepEqual(fleetMachine(record, undefined, null).discoveryRoots, [
+  assert.deepEqual(fleetMachine(record, undefined).discoveryRoots, [
     { path: "~/Projects", status: "Folder" },
     { path: "~/Code", status: null },
   ]);
@@ -55,12 +56,12 @@ test("an offline machine shows when it was last seen and an online one shows its
     updatesItself: false,
   };
 
-  assert.deepEqual(fleetMachine(record, undefined, null).connection, {
+  assert.deepEqual(fleetMachine(record, undefined).connection, {
     _tag: "Offline",
     lastSeenAt: at,
   });
   assert.deepEqual(
-    fleetMachine(record, { since: at, sessionId: "session", capabilities }, null).connection,
+    fleetMachine(record, { since: at, sessionId: "session", capabilities }).connection,
     { _tag: "Online", since: at, capabilities },
   );
 });

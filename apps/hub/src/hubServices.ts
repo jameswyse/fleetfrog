@@ -40,6 +40,7 @@ import { AgentCertificate } from "./pairing/agentCertificate.ts";
 import { PairingOffers } from "./pairing/pairingOffers.ts";
 import { Database } from "./persistence/database.ts";
 import { configuredStore } from "./projects/projectStore.ts";
+import { AutomationStore } from "./settings/automationStore.ts";
 import { CleanupStore } from "./settings/cleanupStore.ts";
 import { LibrarySettingsStore } from "./settings/librarySettingsStore.ts";
 import { PollingStore } from "./settings/pollingStore.ts";
@@ -54,6 +55,7 @@ const Stores = Layer.mergeAll(
   ActivityStore.layer,
   PollingStore.layer,
   CleanupStore.layer,
+  AutomationStore.layer,
   PreferencesStore.layer,
   RepositoryLayoutStore.layer,
   LibrarySettingsStore.layer,

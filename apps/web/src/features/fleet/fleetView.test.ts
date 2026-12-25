@@ -141,7 +141,13 @@ test("a disk at 90% needs attention beside a large empty one, and that filter co
 
   const failed = named(5, "failed", {
     connection: offline.connection,
-    update: { _tag: "Failed", version: "1.1.0", message: "Disk full" },
+    update: {
+      _tag: "Failed",
+      version: "1.1.0",
+      failures: 1,
+      message: "Disk full",
+      at: DateTime.makeUnsafe("2026-09-01T00:00:00Z"),
+    },
   });
 
   const names = (filters: ReadonlyArray<"online" | "offline" | "attention">) =>
