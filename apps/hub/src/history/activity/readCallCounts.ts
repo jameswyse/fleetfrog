@@ -34,13 +34,20 @@ const decodeGroups = Schema.decodeUnknownEffect(
 export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader, read: CallsRead) {
   const sql = yield* SqlClient.SqlClient;
   const { by, split, order } = read;
-  const { from, areChosen, localTime, uncounted } = yield* chosenCalls(reader, read, sql`true`);
+  const onlyFailures = by === "reason" || split === "reason";
+
+  const { from, areChosen, localTime, uncounted } = yield* chosenCalls(
+    reader,
+    read,
+    onlyFailures ? sql`c.outcome<>'ok'` : sql`true`,
+  );
 
   const groupings = {
     ...sessionGroupings(sql, localTime(sql`c.at`)),
     tool: sql`c.tool`,
     program: ranPrograms(sql, read.program),
     model: sql`c.model`,
+    reason: sql`c.reason`,
   };
 
   const outcomes = {
@@ -81,7 +88,9 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
         counts: {
           ...counted,
           failureRate:
-            known === 0 ? null : Number(((counted.failed + counted.timedOut) / known).toFixed(4)),
+            known === 0 || onlyFailures
+              ? null
+              : Number(((counted.failed + counted.timedOut) / known).toFixed(4)),
         },
       };
     }),
