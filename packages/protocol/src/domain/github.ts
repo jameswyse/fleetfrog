@@ -20,6 +20,12 @@ export const PullRequestReading = Schema.Struct({
 });
 export type PullRequestReading = typeof PullRequestReading.Type;
 
+export const IgnoredGithubOwnerChange = Schema.Struct({
+  owner: GithubOwner,
+  ignored: Schema.Boolean,
+});
+export type IgnoredGithubOwnerChange = typeof IgnoredGithubOwnerChange.Type;
+
 export const GithubOwnerStatus = Schema.Struct({
   owner: GithubOwner,
   token: Schema.NullOr(Schema.Struct({ login: Schema.String, rejected: Schema.Boolean })),
@@ -32,5 +38,6 @@ export const GithubStatus = Schema.Struct({
   owners: Schema.Array(GithubOwnerStatus),
   checkedAt: Schema.NullOr(Schema.DateTimeUtc),
   failure: Schema.NullOr(Schema.String),
+  ignored: Schema.Array(GithubOwner),
 });
 export type GithubStatus = typeof GithubStatus.Type;

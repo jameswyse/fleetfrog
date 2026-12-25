@@ -1,14 +1,21 @@
 import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Query, UiSchema } from "effect/ui";
+import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub, watchResult } from "#/rpc/Hub.ts";
+import { notice } from "#/ui/notice.ts";
+import { save, SaveState } from "#/ui/SaveState.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
-import { GithubOwner, GithubStatus } from "@fleetfrog/protocol/domain/github";
+import {
+  GithubOwner,
+  GithubStatus,
+  IgnoredGithubOwnerChange,
+} from "@fleetfrog/protocol/domain/github";
 
 import { disconnectDialog } from "../connections/disconnectDialog.ts";
 import { disconnectButton, GithubOwners, tokenButton } from "./GithubOwners.ts";
@@ -23,6 +30,18 @@ class LiveGithub extends Query.StreamService<LiveGithub>()("web/LiveGithub", {
   );
 }
 
+class ChangeIgnoredOwners extends Command.Service<ChangeIgnoredOwners>()(
+  "web/ChangeIgnoredGithubOwners",
+  { args: IgnoredGithubOwnerChange.fields, success: SaveState },
+) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Hub,
+      (hub) => (change) => save(hub.write((client) => client.ChangeIgnoredGithubOwners(change))),
+    ),
+  );
+}
+
 const DisconnectOwner = disconnectDialog({
   service: "GitHub",
   consequence:
@@ -30,6 +49,7 @@ const DisconnectOwner = disconnectDialog({
   disconnect: (client, owner) => client.DisconnectGithub({ owner: GithubOwner.make(owner) }),
 });
 
+const ignoredChange = notice("ignored-github-owners");
 const heading = Html.ref("GithubHeading", "h1");
 
 const Message = UiSchema.TaggedEnum({
@@ -37,6 +57,8 @@ const Message = UiSchema.TaggedEnum({
   RequestedDisconnect: { owner: GithubOwner },
   ClosedToken: { owner: GithubOwner },
   ClosedDisconnect: { owner: GithubOwner, disconnected: Schema.Boolean },
+  PressedIgnore: IgnoredGithubOwnerChange.fields,
+  FinishedIgnoring: { state: SaveState },
   FoundNoButton: {},
   Connected: {},
 });
@@ -54,25 +76,40 @@ const OwnerDialog = Schema.TaggedUnion({
 export const GithubPage = Html.component({
   name: "GithubPage",
   props: Schema.Struct({}),
-  model: Schema.Struct({ dialog: Schema.NullOr(OwnerDialog) }),
+  model: Schema.Struct({ dialog: Schema.NullOr(OwnerDialog), saving: Schema.Boolean }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: { fleet: fleetQuery, github: { query: LiveGithub, args: () => ({}) } },
 })
   .make({
-    init: () => ({ dialog: null }),
+    init: () => ({ dialog: null, saving: false }),
     update: {
-      RequestedToken: ($, { owner }) => $.set({ dialog: { _tag: "Token", owner } }),
-      RequestedDisconnect: ($, { owner }) => $.set({ dialog: { _tag: "Disconnect", owner } }),
+      RequestedToken: ($, { owner }) => $.evolve({ dialog: { _tag: "Token", owner } }),
+      RequestedDisconnect: ($, { owner }) => $.evolve({ dialog: { _tag: "Disconnect", owner } }),
       ClosedToken: ($, { owner }) =>
-        $.set({ dialog: null }).run(focusButton(tokenButton.at(owner))),
+        $.evolve({ dialog: null }).run(focusButton(tokenButton.at(owner))),
       ClosedDisconnect: ($, { owner, disconnected }) =>
-        $.set({ dialog: null }).run(
+        $.evolve({ dialog: null }).run(
           disconnected ? focusHeading : focusButton(disconnectButton.at(owner)),
         ),
+      PressedIgnore: ($, change) =>
+        $.model.saving
+          ? $.model
+          : $.evolve({ saving: true })
+              .send(ToastProvider, ignoredChange.cleared)
+              .run(
+                ChangeIgnoredOwners.make(change).pipe(
+                  Command.map((state) => Message.FinishedIgnoring({ state })),
+                ),
+              ),
+      FinishedIgnoring: ($, { state }) =>
+        state._tag === "Failed"
+          ? $.evolve({ saving: false }).send(ToastProvider, ignoredChange.failed(state.message))
+          : $.evolve({ saving: false }).run(focusHeading),
       FoundNoButton: ($) => $.run(focusHeading),
       Connected: ($) => $.run(focusHeading),
     },
-    view: (h, { dialog }) => {
+    view: (h, { dialog, saving }) => {
       const github = h.queries.github;
       const read = AsyncResult.isSuccess(github) ? github.value : null;
       const status = read?._tag === "Ready" ? read.value : null;
@@ -95,6 +132,8 @@ export const GithubPage = Html.component({
             GithubOwners(h, {
               status,
               repositories: currentFleet(h.queries.fleet)?.repositories ?? null,
+              saving,
+              onChangeIgnored: (ignored) => Message.PressedIgnore(ignored),
               onToken: (owner) => Message.RequestedToken({ owner }),
               onDisconnect: (owner) => Message.RequestedDisconnect({ owner }),
             }),
@@ -138,4 +177,4 @@ export const GithubPage = Html.component({
       });
     },
   })
-  .pipe(Component.provide(LiveGithub.layer));
+  .pipe(Component.provide([LiveGithub.layer, ChangeIgnoredOwners.layer]));

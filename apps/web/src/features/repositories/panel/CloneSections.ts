@@ -223,7 +223,7 @@ export const CloneForm = Html.component({
                 Icon(h, TriangleAlert, "mt-0.5"),
                 h.span
                   .class("min-w-0 break-words")
-                  .children("The last clone failed: ", lastFailure.reason),
+                  .children("The last clone didn't finish: ", lastFailure.reason),
               ),
         );
     },

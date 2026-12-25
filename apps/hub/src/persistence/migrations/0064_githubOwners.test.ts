@@ -21,7 +21,7 @@ test(
   liveEffect(() =>
     GithubStore.use(({ connection }) =>
       Effect.gen(function* () {
-        assert.deepEqual<unknown>(yield* SubscriptionRef.get(connection), [
+        assert.deepEqual<unknown>((yield* SubscriptionRef.get(connection))?.connections, [
           { owner: "gardener", token: "github_pat_seed", login: "Gardener" },
         ]);
       }),

@@ -8,7 +8,7 @@ import type { GithubOwner, PullRequestReading } from "@fleetfrog/protocol/domain
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
-import type { GithubConnection, GithubConnections } from "./githubStore.ts";
+import type { GithubConnection, GithubSettings } from "./githubStore.ts";
 
 export interface RepositoryReading {
   readonly owner: GithubOwner;
@@ -35,17 +35,23 @@ const nothingRead: Readings = {
 };
 
 export function readingsFrom(
-  connections: GithubConnections | null,
+  settings: GithubSettings | null,
   { repositories, rejected, checkedAt }: Readings,
 ): Readings {
-  if (connections === null) {
+  if (settings === null || settings.connections.length === 0) {
     return nothingRead;
   }
+
+  const { connections, ignored } = settings;
 
   const stored = ({ token }: { readonly token: string }) =>
     connections.some((connection) => sameSecret(connection.token, token));
 
   const isCurrent = (reading: RepositoryReading) => {
+    if (ignored.includes(reading.owner)) {
+      return false;
+    }
+
     const own = connections.find(({ owner }) => owner === reading.owner);
 
     return own === undefined ? stored(reading) : sameSecret(own.token, reading.token);
