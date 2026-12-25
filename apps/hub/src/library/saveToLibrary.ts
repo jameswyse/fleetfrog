@@ -67,6 +67,19 @@ const decodeUpload = Schema.decodeUnknownEffect(
 );
 
 type Upload = Effect.Success<ReturnType<typeof decodeUpload>>[number];
+type OpenSave = Pick<Upload, "save" | "item" | "folder" | "owner">;
+
+const decodeUnchanged = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      folder: Schema.String,
+      previous: Schema.String,
+      path: Schema.String,
+      size: Schema.Finite,
+      body: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
 
 const decodeSave = Schema.decodeUnknownEffect(
   Schema.Array(
@@ -93,13 +106,15 @@ const latestVersion = (sql: SqlClient.SqlClient) => sql`coalesce((
   select max(number) from library_versions
   where item_id=i.id and number is not null and trashed_at is null),0)`;
 
-const saveProgress = Effect.fnUntraced(function* (save: string, token: string) {
+const uploadAddress = (token: string) => `${libraryUploadsPath}/${token}`;
+
+const saveProgress = Effect.fnUntraced(function* (save: string, address: string) {
   const sql = yield* SqlClient.SqlClient;
 
   const [progress] = yield* sql`select
       case when v.number is null then 'Uploading' else 'Saved' end as "_tag",
       v.save_id as save,v.item_id as item,v.number as version,
-      ${`${libraryUploadsPath}/${token}`}::text as address,
+      ${address}::text as address,
       ${isoTime(sql, sql`v.expires_at`)} as "expiresAt",
       array(select path from library_files f where f.save_id=v.save_id and not received
         order by position) as waiting
@@ -137,7 +152,7 @@ const resumeSave = Effect.fnUntraced(function* (
       expires_at=clock_timestamp()+${uploadsClose}::interval where save_id=${save}`;
   }
 
-  return yield* saveProgress(save, token);
+  return yield* saveProgress(save, uploadAddress(token));
 });
 
 const createItem = Effect.fnUntraced(function* (
@@ -199,7 +214,7 @@ const insertSave = Effect.fnUntraced(function* (
     select ${save}::uuid,position-1,file->>'path',(file->>'size')::bigint,file->>'sha256'
     from jsonb_array_elements(${JSON.stringify(files)}::jsonb) with ordinality as f(file,position)`;
 
-  return yield* saveProgress(save, token);
+  return yield* saveProgress(save, uploadAddress(token));
 });
 
 const refuseUnsuitable = Effect.fnUntraced(function* (
@@ -242,50 +257,6 @@ const requireSpace = Effect.fnUntraced(function* ({ files }: LibrarySave) {
   }
 
   return undefined;
-});
-
-export const startSave = Effect.fn("Library.startSave")(function* (input: LibrarySave) {
-  const request = createHash("sha256")
-    .update(yield* encodeSave(input))
-    .digest("hex");
-
-  const project = input.to._tag === "New" ? input.to.project : null;
-  const sql = yield* SqlClient.SqlClient;
-
-  const resume = Effect.gen(function* () {
-    const caller = yield* libraryEditor;
-    yield* sql`select pg_advisory_xact_lock(hashtextextended(${input.save},0))`;
-
-    return { caller, progress: yield* resumeSave(caller, input, request) };
-  });
-
-  const { caller, progress } = yield* transaction(resume);
-
-  if (progress) {
-    return progress;
-  }
-
-  yield* refuseUnsuitable(caller, input);
-  yield* projectsReady(project);
-  yield* claimLibrary;
-
-  const started = yield* transaction(
-    Effect.gen(function* () {
-      const latest = yield* resume;
-
-      if (latest.progress) {
-        return latest.progress;
-      }
-
-      yield* requireSpace(input);
-
-      return yield* insertSave(latest.caller, input, request);
-    }),
-  );
-
-  return caller._tag === "Grant" && input.to._tag === "New" && started._tag === "Uploading"
-    ? { ...started, ...(yield* findSimilar(caller.owner, input.to)) }
-    : started;
 });
 
 const deleteSave = Effect.fnUntraced(function* (save: string) {
@@ -376,7 +347,7 @@ const decodePublished = Schema.decodeUnknownEffect(
 );
 
 const publish = Effect.fnUntraced(function* (
-  { save, item, owner }: Upload,
+  { save, item, owner }: OpenSave,
   chosen: LibraryKind | null,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -420,8 +391,8 @@ type FinishedFile = Result.Result<
 >;
 
 const finishFile = Effect.fnUntraced(function* (
-  upload: Upload,
-  { path, body, token }: { path: string; body: string | null; token: string },
+  upload: OpenSave,
+  { path, body, address }: { path: string; body: string | null; address: string },
 ): Effect.fn.Return<FinishedFile, StorageError, SqlClient.SqlClient | AuditLog | ChangeNotices> {
   const sql = yield* SqlClient.SqlClient;
   const { save, item, folder } = upload;
@@ -458,8 +429,97 @@ const finishFile = Effect.fnUntraced(function* (
     yield* publish(upload, found.kind);
   }
 
-  return Result.succeed(yield* saveProgress(save, token));
+  return Result.succeed(yield* saveProgress(save, address));
 }, transaction);
+
+const findUnchanged = Effect.fnUntraced(function* (save: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`select v.folder,old.folder as previous,f.path,f.size::float8 as size,was.body
+    from library_versions v
+      join library_versions old on old.item_id=v.item_id and old.number=v.expected
+      join library_files f on f.save_id=v.save_id and not f.received
+      join library_files was on was.save_id=old.save_id and was.path=f.path
+        and was.sha256=f.sha256 and was.size=f.size
+    where v.save_id=${save} and v.number is null order by f.position`.pipe(
+    Effect.flatMap(decodeUnchanged),
+  );
+}, transaction);
+
+const reuseUnchanged = Effect.fnUntraced(function* (
+  { owner }: CurrentCaller["Service"],
+  { save, to }: LibrarySave,
+  started: LibrarySaveProgress,
+) {
+  if (to._tag === "New" || started._tag === "Saved") {
+    return started;
+  }
+
+  yield* requireLibrary;
+  const storage = yield* LibraryStorage;
+  const { item, address } = started;
+  let progress: LibrarySaveProgress = started;
+
+  for (const { folder, previous, path, size, body } of yield* findUnchanged(save)) {
+    const copied = yield* storage.copy({ item, folder: previous, path, size }, { item, folder });
+
+    if (copied) {
+      const finished = yield* finishFile({ save, item, folder, owner }, { path, body, address });
+
+      progress = yield* Effect.fromResult(finished).pipe(
+        Effect.catchTag("LibraryUploadClosed", () => Effect.fail(new LibraryItemMissing())),
+      );
+    }
+  }
+
+  return progress;
+});
+
+export const startSave = Effect.fn("Library.startSave")(function* (input: LibrarySave) {
+  const request = createHash("sha256")
+    .update(yield* encodeSave(input))
+    .digest("hex");
+
+  const project = input.to._tag === "New" ? input.to.project : null;
+  const sql = yield* SqlClient.SqlClient;
+
+  const resume = Effect.gen(function* () {
+    const caller = yield* libraryEditor;
+    yield* sql`select pg_advisory_xact_lock(hashtextextended(${input.save},0))`;
+
+    return { caller, progress: yield* resumeSave(caller, input, request) };
+  });
+
+  const { caller, progress } = yield* transaction(resume);
+
+  if (progress) {
+    return yield* reuseUnchanged(caller, input, progress);
+  }
+
+  yield* refuseUnsuitable(caller, input);
+  yield* projectsReady(project);
+  yield* claimLibrary;
+
+  const inserted = yield* transaction(
+    Effect.gen(function* () {
+      const latest = yield* resume;
+
+      if (latest.progress) {
+        return latest.progress;
+      }
+
+      yield* requireSpace(input);
+
+      return yield* insertSave(latest.caller, input, request);
+    }),
+  );
+
+  const started = yield* reuseUnchanged(caller, input, inserted);
+
+  return caller._tag === "Grant" && input.to._tag === "New" && started._tag === "Uploading"
+    ? { ...started, ...(yield* findSimilar(caller.owner, input.to)) }
+    : started;
+});
 
 export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
   { token, path }: { readonly token: string; readonly path: string },
@@ -469,7 +529,7 @@ export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
   const { file, item, folder, save } = upload;
 
   if (file.received) {
-    return yield* transaction(saveProgress(save, token));
+    return yield* transaction(saveProgress(save, uploadAddress(token)));
   }
 
   yield* requireLibrary;
@@ -499,7 +559,7 @@ export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
 
   return yield* finishFile(upload, {
     path,
-    token,
+    address: uploadAddress(token),
     body: keep ? readableText(kept) : null,
   }).pipe(Effect.flatMap(Effect.fromResult));
 }, Effect.scoped);
