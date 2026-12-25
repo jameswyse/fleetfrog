@@ -11,6 +11,7 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { numbered } from "../sessions/eventPlace.ts";
+import { noPlaces } from "../sessions/sessionList.ts";
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
 import { foldVersions } from "./foldVersions.ts";
@@ -30,7 +31,7 @@ export type ItemVersion = LibraryItem["versions"][number];
 interface ItemFacts {
   readonly item: LibraryItem;
   readonly shown: ItemVersion;
-  readonly places: SessionPlaces;
+  readonly places: SessionPlaces | null;
   readonly search: OpenedFrom;
 }
 
@@ -80,13 +81,21 @@ function madeIn<M>(h: Html.H<M>, { shown, places, search }: Omit<ItemFacts, "ite
           .children(source.title ?? "Untitled session"),
         h.p
           .class("text-[0.8125rem] text-ink-muted")
-          .children(`${agentNames[source.tool]} on ${makerName(places, shown)}`),
+          .children(
+            places === null
+              ? agentNames[source.tool]
+              : `${agentNames[source.tool]} on ${makerName(places, shown)}`,
+          ),
       ];
 }
 
 export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
   const { item, shown, places } = options;
-  const project = projectLabel(h, "project", projectOf(places, item.project));
+
+  const project =
+    places === null && item.project !== null
+      ? "\u00A0"
+      : projectLabel(h, "project", projectOf(places ?? noPlaces, item.project));
 
   return h.section
     .key("facts")
@@ -97,7 +106,7 @@ export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
         fact(
           h,
           "Project",
-          item.project !== null && places.projects.has(item.project)
+          item.project !== null && places?.projects.has(item.project)
             ? [
                 h.a
                   .attr("href", AppRoute.Project.href({ params: { projectId: item.project } }))

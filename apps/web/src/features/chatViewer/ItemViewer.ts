@@ -194,6 +194,7 @@ export const ItemViewer = Html.component({
 
     const addressed = (shown: ShownFile) => ({
       ...shown,
+      version: item.version,
       address: addressUnder(files?.address ?? "", shown.path),
     });
 
@@ -316,6 +317,7 @@ export const ItemViewer = Html.component({
                 place: "chat",
                 pageScrolls: !filled,
                 wantsPicture: false,
+                ticks: null,
               },
               onEmit: {
                 ChoseFile: ({ path: chosen }) => Message.ChoseFile({ path: chosen }),
@@ -324,6 +326,8 @@ export const ItemViewer = Html.component({
                 Retried: () => undefined,
                 Measured: ({ height }) => Message.Measured({ height }),
                 ReadHeadings: () => undefined,
+                Shown: () => undefined,
+                Ticked: () => undefined,
                 Changed: () => undefined,
               },
             }),
