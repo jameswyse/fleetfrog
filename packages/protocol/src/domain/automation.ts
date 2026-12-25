@@ -1,7 +1,7 @@
 import { DateTime, Schema, Struct } from "effect";
 
 import type { MachineFeatures } from "./machineFeature.ts";
-import type { TrashItem } from "./trash.ts";
+import type { RecordedTrashedCheckout } from "./trash.ts";
 
 export const trashDays = [7, 30, 90] as const;
 export type TrashDays = (typeof trashDays)[number];
@@ -23,7 +23,7 @@ export const defaultAutomationSettings: AutomationSettings = {
 };
 
 export function trashKeptUntil(
-  { trashedAt, firstSeenAt }: Pick<TrashItem, "trashedAt" | "firstSeenAt">,
+  { trashedAt, firstSeenAt }: Pick<RecordedTrashedCheckout, "trashedAt" | "firstSeenAt">,
   { features }: { readonly features: MachineFeatures },
   { emptyTrashDays }: Pick<AutomationSettings, "emptyTrashDays">,
 ): DateTime.Utc | null {

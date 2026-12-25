@@ -7,7 +7,7 @@ import { assert, test } from "ubqtest";
 import { AppRoute } from "#/app/routes.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
-import { TrashId, type TrashItem } from "@fleetfrog/protocol/domain/trash";
+import { TrashId, type RecordedTrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { controlledHub, fleet, live, machine } from "../../fleet/testFleet.ts";
@@ -61,7 +61,11 @@ test(
     Effect.gen(function* () {
       const { hub, state, sent, write } = yield* controlledHub;
 
-      const trashed = (days: number, id: string, firstSeenDays = days): TrashItem => ({
+      const trashed = (
+        days: number,
+        id: string,
+        firstSeenDays = days,
+      ): RecordedTrashedCheckout => ({
         id: TrashId.make(`aaaaaaaa-0000-4000-8000-0000000000${id}`),
         originalPath: "/work/shop",
         identity: { _tag: "RootCommit", sha: "0123456789abcdef" },

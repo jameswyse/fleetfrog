@@ -17,7 +17,7 @@ import { ActionRun, type RunsSnapshot } from "@fleetfrog/protocol/domain/activit
 import { trashKeptUntil } from "@fleetfrog/protocol/domain/automation";
 import { DeletedBranch, DroppedStash } from "@fleetfrog/protocol/domain/checkout";
 import { Fleet, Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { TrashItem } from "@fleetfrog/protocol/domain/trash";
+import { RecordedTrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
 import { machineBlocker } from "../actions/actionAvailability.ts";
 import { describeActiveRunBriefly } from "../actions/actionCopy.ts";
@@ -144,7 +144,7 @@ const TrashRow = Html.component({
       item: Schema.TaggedUnion({
         Branch: { branch: DeletedBranch },
         Stash: { stash: DroppedStash },
-        Checkout: { checkout: TrashItem },
+        Checkout: { checkout: RecordedTrashedCheckout },
       }),
     }),
     run: Schema.UndefinedOr(ActionRun),

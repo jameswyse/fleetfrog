@@ -16,7 +16,7 @@ import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
 import { MachineLinks } from "@fleetfrog/protocol/domain/machineLink";
 import { MachineReading, readingRanges } from "@fleetfrog/protocol/domain/machineReading";
 import { TailscaleNodeId } from "@fleetfrog/protocol/domain/tailscale";
-import { TrashItem, type TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
+import { RecordedTrashedCheckout, type TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -51,7 +51,7 @@ const MachineRow = Schema.Struct({
   root_statuses_json: JsonColumn(Schema.Array(ReportedRoot)),
   usage_json: Schema.NullOr(JsonColumn(SystemUsage)),
   disk_figure_json: JsonColumn(DiskFigure),
-  trash_json: JsonColumn(Schema.Array(TrashItem)),
+  trash_json: JsonColumn(Schema.Array(RecordedTrashedCheckout)),
   paired_at: Timestamp,
   last_seen_at: Schema.NullOr(Timestamp),
   last_discovery_at: Schema.NullOr(Timestamp),
@@ -80,7 +80,7 @@ export interface MachineRecord {
   readonly rootStatuses: ReadonlyArray<ReportedRoot>;
   readonly usage: SystemUsage | null;
   readonly diskFigure: DiskFigure;
-  readonly trash: ReadonlyArray<TrashItem>;
+  readonly trash: ReadonlyArray<RecordedTrashedCheckout>;
   readonly pairedAt: DateTime.Utc;
   readonly lastSeenAt: DateTime.Utc | null;
   readonly lastDiscoveryAt: DateTime.Utc | null;
@@ -146,7 +146,7 @@ const decodeTrash = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct(Struct.pick(MachineRow.fields, ["trash_json"]))),
 );
 
-const encodeTrash = Schema.encodeSync(JsonColumn(Schema.Array(TrashItem)));
+const encodeTrash = Schema.encodeSync(JsonColumn(Schema.Array(RecordedTrashedCheckout)));
 
 function toSaved(choice: MachineIconChoice) {
   if (choice._tag !== "Upload") {

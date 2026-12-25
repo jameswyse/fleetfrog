@@ -21,11 +21,11 @@ export const TrashedCheckout = Schema.Struct({
 });
 export type TrashedCheckout = typeof TrashedCheckout.Type;
 
-export const TrashItem = Schema.Struct({
+export const RecordedTrashedCheckout = Schema.Struct({
   ...TrashedCheckout.fields,
   firstSeenAt: Schema.DateTimeUtc,
 });
-export type TrashItem = typeof TrashItem.Type;
+export type RecordedTrashedCheckout = typeof RecordedTrashedCheckout.Type;
 
 const SizedPath = Schema.Struct({ path: ReportedText, sizeBytes: Count });
 
