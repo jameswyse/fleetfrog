@@ -146,7 +146,7 @@ test(
     Effect.gen(function* () {
       const { output } = yield* run(["history-usage", "--help"]);
       const option = output.split("\n").find((line) => line.includes("--by"));
-      assert.contains(option ?? "", "Use agent, model, project, machine or day.");
+      assert.contains(option ?? "", "Use agent, model, project, repository, machine or day.");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
