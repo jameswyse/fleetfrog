@@ -5,6 +5,7 @@ import { agentNames } from "#/ui/agentNames.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { numbered } from "../sessions/eventPlace.ts";
@@ -30,10 +31,9 @@ interface ItemFacts {
   readonly search: OpenedFrom;
 }
 
-const card = "overflow-hidden rounded-xl border border-line bg-surface";
-const heading = "flex items-baseline gap-2 px-4 pt-3.5 pb-2 font-semibold";
-const headingCount = "font-normal text-ink-muted tabular-nums";
-const listScroller = "max-h-86 overflow-y-auto overscroll-contain";
+const heading = "flex items-baseline gap-2 text-base font-semibold";
+const headingCount = "text-sm font-normal text-ink-muted tabular-nums";
+const listScroller = "max-h-86 divide-y divide-line overflow-y-auto overscroll-contain";
 const link = "text-accent-text underline-offset-2 hover:underline";
 
 const chosenRow =
@@ -88,7 +88,7 @@ export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
   return h.section
     .key("facts")
     .attr("aria-label", "Details")
-    .class(card)
+    .class("overflow-hidden rounded-xl border border-line bg-surface")
     .children(
       h.dl.class("space-y-3 px-4 py-4").children(
         fact(
@@ -157,52 +157,60 @@ export function itemFiles<M>(
     h.section
       .key("files")
       .attr("aria-labelledby", "library-files")
-      .class(card)
       .children(
-        h.h2
-          .attr("id", "library-files")
-          .class(heading)
-          .children("Files", h.span.class(headingCount).children(files.length.toLocaleString())),
-        h.ul.class(listScroller).children(
-          files.map(({ path, size, missing }) =>
-            h.li
-              .key(path)
-              .class("flex border-t border-line")
+        h.div
+          .class(titleHeading)
+          .children(
+            h.h2
+              .attr("id", "library-files")
+              .class(heading)
               .children(
-                h.button
-                  .attrs({
-                    type: "button",
-                    "aria-current": path === chosen ? "true" : undefined,
-                    title: path,
-                  })
-                  .on("click", onChoose(path))
-                  .class(
-                    "flex min-h-10 min-w-0 flex-1 items-center gap-3 ps-4 pe-3 text-start hover:bg-surface-raised focus-visible:-outline-offset-2 " +
-                      chosenRow,
-                  )
-                  .children(
-                    h.span.attr("dir", "ltr").class("min-w-0 flex-1 truncate").children(path),
-                    h.span
-                      .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
-                      .children(missing ? "Missing" : formatBytes(size)),
-                  ),
-                available && !missing
-                  ? h.a
-                      .attrs({
-                        href: downloadAddress(item.item, version, path),
-                        rel: "external",
-                        download: "",
-                        "aria-label": `Download ${path}`,
-                        title: "Download",
-                      })
-                      .class(
-                        "grid w-11 shrink-0 place-items-center text-ink-muted hover:bg-surface-raised hover:text-ink focus-visible:-outline-offset-2",
-                      )
-                      .children(Icon(h, Download))
-                  : h.span
-                      .class("grid w-11 shrink-0 place-items-center text-ink-muted")
-                      .children(missing && Icon(h, FileX)),
+                "Files",
+                h.span.class(headingCount).children(files.length.toLocaleString()),
               ),
+          ),
+        h.div.class(sectionBody).children(
+          h.ul.class(listScroller).children(
+            files.map(({ path, size, missing }) =>
+              h.li
+                .key(path)
+                .class("flex")
+                .children(
+                  h.button
+                    .attrs({
+                      type: "button",
+                      "aria-current": path === chosen ? "true" : undefined,
+                      title: path,
+                    })
+                    .on("click", onChoose(path))
+                    .class(
+                      "flex min-h-10 min-w-0 flex-1 items-center gap-3 ps-4 pe-3 text-start hover:bg-surface-raised focus-visible:-outline-offset-2 " +
+                        chosenRow,
+                    )
+                    .children(
+                      h.span.attr("dir", "ltr").class("min-w-0 flex-1 truncate").children(path),
+                      h.span
+                        .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
+                        .children(missing ? "Missing" : formatBytes(size)),
+                    ),
+                  available && !missing
+                    ? h.a
+                        .attrs({
+                          href: downloadAddress(item.item, version, path),
+                          rel: "external",
+                          download: "",
+                          "aria-label": `Download ${path}`,
+                          title: "Download",
+                        })
+                        .class(
+                          "grid w-11 shrink-0 place-items-center text-ink-muted hover:bg-surface-raised hover:text-ink focus-visible:-outline-offset-2",
+                        )
+                        .children(Icon(h, Download))
+                    : h.span
+                        .class("grid w-11 shrink-0 place-items-center text-ink-muted")
+                        .children(missing && Icon(h, FileX)),
+                ),
+            ),
           ),
         ),
       )
@@ -226,10 +234,9 @@ export function itemVersions<M, R>(
   return h.section
     .key("versions")
     .attr("aria-labelledby", "library-versions")
-    .class(card)
     .children(
       h.div
-        .class("flex items-center justify-between gap-2 pe-2")
+        .class(`${titleHeading} justify-between pe-2`)
         .children(
           h.h2
             .attr("id", "library-versions")
@@ -240,15 +247,13 @@ export function itemVersions<M, R>(
             ),
           action,
         ),
-      h.ol.class(listScroller).children(
-        versions.map(({ version, savedAt, size, filesMissing, results }, index) => {
-          const saved = instant(savedAt);
-          const params = { item: item.item, version };
+      h.div.class(sectionBody).children(
+        h.ol.class(listScroller).children(
+          versions.map(({ version, savedAt, size, filesMissing, results }, index) => {
+            const saved = instant(savedAt);
+            const params = { item: item.item, version };
 
-          return h.li
-            .key(String(version))
-            .class("border-t border-line")
-            .children(
+            return h.li.key(String(version)).children(
               h.a
                 .attrs({
                   href:
@@ -284,7 +289,8 @@ export function itemVersions<M, R>(
                     .children(filesMissing ? missingNote(h) : formatBytes(size)),
                 ),
             );
-        }),
+          }),
+        ),
       ),
     );
 }
