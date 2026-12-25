@@ -1014,24 +1014,40 @@ test(
       assert.equal((yield* users.find(account.id)).email, "ada@example.com");
       assert.equal(yield* signIn, account.id);
 
-      const linkOutdated = handler.pipe(
-        Effect.provideService(
-          HttpServerRequest.HttpServerRequest,
-          HttpServerRequest.fromWeb(
-            new Request("http://hub/auth/session", { headers: { cookie } }),
+      const linkOutdated = (sessionCookie: string) =>
+        handler.pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(
+              new Request("http://hub/auth/session", { headers: { cookie: sessionCookie } }),
+            ),
           ),
-        ),
-        Effect.map(HttpServerResponse.toWeb),
-        Effect.flatMap((response) => Effect.promise(() => response.json())),
-        Effect.map(decodeSession),
-        Effect.map((session) => session._tag === "SignedIn" && session.providerLinkOutdated),
-      );
+          Effect.map(HttpServerResponse.toWeb),
+          Effect.flatMap((response) => Effect.promise(() => response.json())),
+          Effect.map(decodeSession),
+          Effect.map((session) => session._tag === "SignedIn" && session.providerLinkOutdated),
+        );
 
-      assert.equal(yield* linkOutdated, false);
-      yield* auth.update((current) => ({ ...current, signedInSinceProviderChange: [] }));
-      assert.equal(yield* linkOutdated, true);
-      assert.equal(yield* signIn, account.id);
-      assert.equal(yield* linkOutdated, false);
+      const { oidc: linked } = yield* users.find(account.id);
+      assert(linked);
+
+      for (const [issuer, outdated] of [
+        [linked.issuer, false],
+        ["https://old-issuer.example.test", true],
+      ] as const) {
+        const { user } = yield* users.signInFromProvider({
+          issuer,
+          subject: randomUUID(),
+          email: Email.make(randomUUID() + "@example.com"),
+          name: null,
+          picture: null,
+          groupRole: null,
+          emailVerified: true,
+          activating: false,
+        });
+
+        assert.equal(yield* linkOutdated(yield* sessionOf(user.id)), outdated);
+      }
 
       const other = yield* users.create({
         email: Email.make("other@example.com"),

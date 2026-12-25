@@ -92,7 +92,10 @@ function listedAt(route: AppRoute, open: Listed | null): Listed | null {
   }
 
   if (route._tag === "Session") {
-    return isListed(open, route.search.project, "sessions") ? open : null;
+    return isListed(open, route.search.project, "sessions") ||
+      isListed(open, route.search.project, "library")
+      ? open
+      : null;
   }
 
   if (route._tag !== "Project") {

@@ -214,6 +214,34 @@ test(
 );
 
 test(
+  "a GitHub token is reported from two weeks before it expires, unless GitHub already refuses it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const expiring = (owner: string, days: number) => ({
+        owner: GithubOwner.make(owner),
+        expiresAt: DateTime.add(start, { days }),
+      });
+
+      const play = yield* status({
+        machines: [],
+        rejectedGithubOwners: [GithubOwner.make("cellar")],
+        githubTokenExpiries: [
+          expiring("orchard", 14),
+          expiring("barn", 15),
+          expiring("cellar", 3),
+          expiring("dairy", -1),
+        ],
+      });
+
+      yield* play.click(button("GitHub token not accepted, and 1 more"));
+      const warning = play.root.get(link(/token for orchard expires in 14 days/));
+      assert.equal(warning.attrs?.href, "/settings/github");
+      yield* play.expect(link(/barn|dairy/)).toBeAbsent();
+    }).pipe(Effect.provide(connected)),
+  ),
+);
+
+test(
   "agents FleetFrog updates by itself are reported only once one needs somebody",
   testEffect(() =>
     Effect.gen(function* () {

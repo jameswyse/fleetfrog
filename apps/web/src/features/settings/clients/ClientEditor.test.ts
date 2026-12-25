@@ -31,6 +31,7 @@ const grant = {
   projects: [project, missing],
   historyRead: false,
   signedIn: null,
+  lastUsedAt: null,
 } as const;
 
 const data = {

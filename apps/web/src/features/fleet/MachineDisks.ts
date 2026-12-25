@@ -4,8 +4,10 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HardDrive, TriangleAlert } from "lucide";
 
+import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
+import { forwardLink } from "#/ui/forwardLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { diskShare } from "@fleetfrog/protocol/domain/disk";
@@ -16,6 +18,7 @@ import { describeDiskPlace } from "./diskNames.ts";
 import { diskTrend } from "./diskTrend.ts";
 import { currentReadings } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
+import { shownTab } from "./machineTabs.ts";
 import {
   describeDiskAmount,
   describeDiskChange,
@@ -153,6 +156,15 @@ export const MachineDisks = Html.component({
             h.span
               .class("text-[0.8125rem] text-ink-muted tabular-nums")
               .children(`${describeReadingAmount(machine, "disk")} used`),
+          shownTab(machine, "disk") === "disk" &&
+            forwardLink(
+              h,
+              AppRoute.Machine.href({
+                params: { machineId: machine.id },
+                search: { tab: "disk" },
+              }),
+              "What's using it",
+            ),
         ),
         h.ul.class(`${unclippedBody} divide-y divide-line`).children(
           disks.map((disk) =>
