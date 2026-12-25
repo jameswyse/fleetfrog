@@ -52,7 +52,7 @@ const tailscaleMessages = {
     "Open the dashboard at its Tailscale address, on a device signed in to Tailscale as you.",
   InvalidEmail: "Use a Tailscale account with an email address as its login.",
   EmailTaken:
-    "Another FleetFrog user already has your email address. If that's you, sign in the way you did before, then link Tailscale in your profile.",
+    "Another FleetFrog user already has your email address. If that's you, sign in the way you did before, then link Tailscale in your profile. If it's already linked, ask an admin to unlink it.",
 };
 
 export function authResponse<R>(
@@ -79,13 +79,13 @@ export function authResponse<R>(
       TailscaleLoginTaken: ({ email }) =>
         Effect.succeed(
           refuse(
-            `The FleetFrog user ${email} already signs in with your Tailscale login. Turn on Tailscale sign-in as that user, who needs to be an admin, or delete them under Users if you don't need them.`,
+            `The FleetFrog user ${email} already signs in with your Tailscale login. Unlink it from them under Users, then try again.`,
           ),
         ),
       LinkedToAnotherTailscaleLogin: ({ login }) =>
         Effect.succeed(
           refuse(
-            `Your account is linked to the Tailscale login ${login}. Open the dashboard on a device signed in to Tailscale with it.`,
+            `Your account is linked to the Tailscale login ${login}. Open the dashboard on a device signed in to Tailscale with it, or unlink it under Users.`,
           ),
         ),
       RoleManagedByGroup: () =>

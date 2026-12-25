@@ -825,7 +825,7 @@ test(
       assert.deepEqual(yield* asTailnet("ada@example.com"), {
         status: 409,
         refusal:
-          "Another FleetFrog user already has your email address. If that's you, sign in the way you did before, then link Tailscale in your profile.",
+          "Another FleetFrog user already has your email address. If that's you, sign in the way you did before, then link Tailscale in your profile. If it's already linked, ask an admin to unlink it.",
       });
       assert.equal(yield* signIn, providerAccount);
     }).pipe(Effect.provide(Layer.merge(services, NodeFileSystem.layer))),
@@ -879,7 +879,7 @@ test(
       assert.deepEqual(yield* asTailnet("ada@github", turnOn), {
         status: 409,
         refusal:
-          "Your account is linked to the Tailscale login ada@example.com. Open the dashboard on a device signed in to Tailscale with it.",
+          "Your account is linked to the Tailscale login ada@example.com. Open the dashboard on a device signed in to Tailscale with it, or unlink it under Users.",
       });
       assert.equal((yield* auth.current).tailscale, false);
     }).pipe(Effect.provide(Layer.merge(services, NodeFileSystem.layer))),
@@ -915,7 +915,7 @@ test(
         {
           status: 409,
           refusal:
-            "The FleetFrog user ada@example.com already signs in with your Tailscale login. Turn on Tailscale sign-in as that user, who needs to be an admin, or delete them under Users if you don't need them.",
+            "The FleetFrog user ada@example.com already signs in with your Tailscale login. Unlink it from them under Users, then try again.",
         },
       );
       assert.equal((yield* auth.current).tailscale, false);

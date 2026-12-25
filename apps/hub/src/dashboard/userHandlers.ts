@@ -101,12 +101,13 @@ export const UserHandlers = UserRpcs.toLayer(
           const own = viewer._tag === "SignedIn" && viewer.userId === userId ? viewer : null;
           const settings = yield* auth.current;
 
-          if (
-            own !== null &&
-            settings.tailscale &&
-            lockoutReason(settings, account, "tailscale", { tailscaleAvailable: true }) !== null
-          ) {
-            return yield* new OnlyWayToSignIn();
+          const reason =
+            own !== null && settings.tailscale
+              ? lockoutReason(settings, account, "tailscale", { tailscaleAvailable: true })
+              : null;
+
+          if (reason !== null) {
+            return yield* new OnlyWayToSignIn({ message: reason });
           }
 
           yield* users.unlinkTailscale(userId);

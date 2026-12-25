@@ -25,7 +25,12 @@ export const UserAction = Schema.TaggedUnion({
   Add: { passwordsOn: Schema.Boolean },
   Edit: { user: User, isMe: Schema.Boolean, roleFromGroup: Schema.NullOr(Schema.String) },
   Password: { user: User },
-  UnlinkTailscale: { user: User, isMe: Schema.Boolean },
+  UnlinkTailscale: {
+    user: User,
+    isMe: Schema.Boolean,
+    passwordsOn: Schema.Boolean,
+    providerOn: Schema.Boolean,
+  },
   Delete: { user: User },
 });
 type Action = typeof UserAction.Type;
@@ -75,13 +80,17 @@ export class SaveUser extends Command.Service<SaveUser>()("web/SaveUser", {
               )
               .pipe(Effect.asVoid),
           Update: ({ userId, displayName, email, role }) =>
-            hub.write((client) => client.UpdateUser({ userId, displayName, email, role })),
+            hub
+              .write((client) => client.UpdateUser({ userId, displayName, email, role }))
+              .pipe(Effect.tap(session.refresh)),
           SetPassword: ({ userId, password }) =>
             hub.write((client) =>
               client.SetUserPassword({ userId, password: Redacted.value(password) }),
             ),
           UnlinkTailscale: ({ userId }) =>
-            hub.write((client) => client.UnlinkTailscale({ userId })),
+            hub
+              .write((client) => client.UnlinkTailscale({ userId }))
+              .pipe(Effect.tap(session.refresh)),
           Delete: ({ userId }) => hub.write((client) => client.DeleteUser({ userId })),
         });
 
@@ -263,7 +272,10 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
   }
 
   if (action._tag === "UnlinkTailscale") {
-    const { user, isMe } = action;
+    const { user, isMe, passwordsOn, providerOn } = action;
+
+    const canStillSignIn =
+      (passwordsOn && user.hasPassword) || (providerOn && user.linkedToProvider);
 
     return [
       h.p
@@ -274,11 +286,14 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
             : "This signs them out everywhere. They can then link another Tailscale login in their profile.",
         ),
       !isMe &&
-        !user.hasPassword &&
-        !user.linkedToProvider &&
+        !canStillSignIn &&
         h.p
           .class("text-sm")
-          .children("They'd have no other way to sign in, so set them a password first."),
+          .children(
+            passwordsOn
+              ? "They'd have no other way to sign in, so set them a password first."
+              : "They'd have no other way to sign in, so turn on another sign-in method first.",
+          ),
     ];
   }
 

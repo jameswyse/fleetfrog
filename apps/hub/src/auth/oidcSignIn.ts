@@ -360,24 +360,14 @@ export class OidcSignIn extends Context.Service<
                   }
 
                   yield* users.linkTailscale({ userId: own, login: started.tailscaleLogin }).pipe(
-                    Effect.catchTags({
-                      UserNotFound: () =>
-                        Effect.fail(failure("Expired", "The account was deleted.")),
-                      TailscaleLoginTaken: () =>
-                        Effect.fail(
-                          failure(
-                            "TailscaleLoginTaken",
-                            "That Tailscale login belongs to another FleetFrog user.",
-                          ),
-                        ),
-                      LinkedToAnotherTailscaleLogin: () =>
-                        Effect.fail(
-                          failure(
-                            "LinkedToAnotherTailscaleLogin",
-                            "The FleetFrog user already has a different Tailscale login.",
-                          ),
-                        ),
-                    }),
+                    Effect.catchTag("UserNotFound", () =>
+                      Effect.fail(failure("Expired", "The account was deleted.")),
+                    ),
+                    Effect.catchTag(
+                      ["TailscaleLoginTaken", "LinkedToAnotherTailscaleLogin"],
+                      ({ _tag }) =>
+                        Effect.fail(failure(_tag, "The Tailscale login can't be linked.")),
+                    ),
                   );
 
                   return [{ token: null, redirect: started.redirect }, latest] as const;

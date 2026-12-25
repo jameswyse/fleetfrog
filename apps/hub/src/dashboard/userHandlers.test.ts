@@ -373,10 +373,19 @@ test(
       });
 
       const own = client.UnlinkTailscale({ userId: ada.id }, asAda);
-      assert.equal((yield* Effect.flip(own))._tag, "OnlyWayToSignIn");
+      assert.match(yield* Effect.flip(own), {
+        message:
+          "You couldn't sign in again without Tailscale. First, set yourself a password under Users.",
+      });
       assert.equal((yield* users.find(ada.id)).tailscaleLogin, "ada@tailnet.example");
 
       yield* users.setPasswordHash({ userId: ada.id, passwordHash: "hash" });
+      yield* auth.update((settings) => ({ ...settings, passwords: false }));
+      assert.match(yield* Effect.flip(own), {
+        message: "Turn on another sign-in method first.",
+      });
+
+      yield* auth.update((settings) => ({ ...settings, passwords: true }));
       yield* own;
       assert.equal((yield* users.find(ada.id)).tailscaleLogin, null);
       assert.equal(yield* isSignedIn(asAda), true);

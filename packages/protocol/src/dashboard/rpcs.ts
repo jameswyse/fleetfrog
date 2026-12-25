@@ -141,7 +141,9 @@ export class CannotChangeOwnRole extends Schema.TaggedError<
 export class OnlyWayToSignIn extends Schema.TaggedError<
   OnlyWayToSignIn,
   { readonly brand: unique symbol }
->()("OnlyWayToSignIn", {}) {}
+>()("OnlyWayToSignIn", {
+  message: Schema.String,
+}) {}
 
 export class WrongPassword extends Schema.TaggedError<
   WrongPassword,

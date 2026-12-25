@@ -189,7 +189,16 @@ export const UsersSettings = Html.component({
                               h.button
                                 .attr("type", "button")
                                 .class(menuItemClass)
-                                .on("click", request({ _tag: "UnlinkTailscale", user, isMe }))
+                                .on(
+                                  "click",
+                                  request({
+                                    _tag: "UnlinkTailscale",
+                                    user,
+                                    isMe,
+                                    passwordsOn: settings?.passwords === true,
+                                    providerOn: settings?.provider === true,
+                                  }),
+                                )
                                 .children(Icon(h, Unlink, "text-ink-muted"), "Unlink Tailscale…"),
                             !isMe &&
                               h.button

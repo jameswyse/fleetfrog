@@ -12,8 +12,6 @@ import { failed, toProvider } from "./oidcRoutes.ts";
 import { tailnetIdentity, TailscaleRejected } from "./tailnetIdentity.ts";
 import { UserStore } from "./userStore.ts";
 
-import type { SignInFailure } from "@fleetfrog/protocol/dashboard/auth";
-
 const LinkRequest = Schema.Struct({ password: Schema.optionalKey(PasswordAttempt) });
 
 const profile = "/account";
@@ -39,8 +37,6 @@ const linkRequest = Effect.gen(function* () {
   return { account, sessionHash, password };
 });
 
-const refused = (kind: SignInFailure) => failed({ intent: "Link", kind });
-
 const linkProvider = HttpRouter.add(
   "POST",
   "/auth/oidc/link",
@@ -52,7 +48,7 @@ const linkProvider = HttpRouter.add(
     }
 
     if (!(yield* AuthSettingsStore.use((auth) => auth.methods)).provider) {
-      return yield* refused("ProviderOff");
+      return yield* failed({ intent: "Link", kind: "ProviderOff" });
     }
 
     const { account, sessionHash, password } = linking;
@@ -60,7 +56,7 @@ const linkProvider = HttpRouter.add(
     return yield* confirmOwner(account, password).pipe(
       Effect.andThen(toProvider({ intent: "Link", sessionHash, redirect: profile })),
       Effect.catchTag(["WrongPassword", "TooManyAttempts", "OwnerUnconfirmed"], ({ _tag }) =>
-        refused(_tag),
+        failed({ intent: "Link", kind: _tag }),
       ),
     );
   }).pipe(authResponse),
@@ -78,7 +74,6 @@ const linkTailscale = HttpRouter.add(
 
     const { account, sessionHash, password } = linking;
     const methods = yield* AuthSettingsStore.use((auth) => auth.methods);
-    const hasPassword = methods.passwords && account.passwordHash !== null;
 
     return yield* Effect.gen(function* () {
       const { login } = yield* tailnetIdentity;
@@ -87,21 +82,31 @@ const linkTailscale = HttpRouter.add(
         return yield* new TailscaleRejected({ reason: "Off" });
       }
 
-      if (!hasPassword && methods.provider && account.oidc !== null) {
-        return yield* toProvider({
-          intent: "LinkTailscale",
-          sessionHash,
-          tailscaleLogin: login,
-          redirect: profile,
-        });
-      }
+      return yield* confirmOwner(account, password).pipe(
+        Effect.andThen(
+          UserStore.use((users) => users.linkTailscale({ userId: account.id, login })),
+        ),
+        Effect.as(HttpServerResponse.redirect(profile)),
+        Effect.catchTag(
+          "OwnerUnconfirmed",
+          Effect.fnUntraced(function* (unconfirmed) {
+            if (!methods.provider || account.oidc === null) {
+              return yield* unconfirmed;
+            }
 
-      yield* confirmOwner(account, password);
-      yield* UserStore.use((users) => users.linkTailscale({ userId: account.id, login }));
-
-      return HttpServerResponse.redirect(profile);
+            return yield* toProvider({
+              intent: "LinkTailscale",
+              sessionHash,
+              tailscaleLogin: login,
+              redirect: profile,
+            });
+          }),
+        ),
+      );
     }).pipe(
-      Effect.catchTag("TailscaleRejected", () => refused("TailscaleUnavailable")),
+      Effect.catchTag("TailscaleRejected", () =>
+        failed({ intent: "LinkTailscale", kind: "TailscaleUnavailable" }),
+      ),
       Effect.catchTag(
         [
           "WrongPassword",
@@ -110,7 +115,7 @@ const linkTailscale = HttpRouter.add(
           "TailscaleLoginTaken",
           "LinkedToAnotherTailscaleLogin",
         ],
-        ({ _tag }) => refused(_tag),
+        ({ _tag }) => failed({ intent: "LinkTailscale", kind: _tag }),
       ),
     );
   }).pipe(authResponse),

@@ -30,7 +30,7 @@ export function failed({
 }: Pick<OidcFailure, "intent" | "kind"> & Partial<Pick<OidcFailure, "detail">>) {
   const page = returnsTo[intent];
 
-  return Effect.logWarning("Sign-in through the provider didn't work").pipe(
+  return Effect.logWarning("Signing in or linking an account didn't work").pipe(
     Effect.annotateLogs({ intent, kind, ...(detail !== undefined && { detail }) }),
     Effect.as(
       HttpServerResponse.redirect(`${page}?${new URLSearchParams({ failure: kind }).toString()}`),
