@@ -13,6 +13,7 @@ import { LoginThrottle } from "./auth/loginThrottle.ts";
 import { OidcSignIn } from "./auth/oidcSignIn.ts";
 import { ProviderIconStore } from "./auth/providerIconStore.ts";
 import { UserStore } from "./auth/userStore.ts";
+import { BackupEncryption } from "./backups/backupEncryption.ts";
 import { BackupStore } from "./backups/backupStore.ts";
 import { BucketBackups } from "./backups/bucketBackups.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
@@ -61,6 +62,7 @@ const Stores = Layer.mergeAll(
   RepositoryLayoutStore.layer,
   LibrarySettingsStore.layer,
   BackupStore.layer,
+  BackupEncryption.layer,
   GithubStore.layer,
   SandboxConnections.layer,
   SandboxesPlaceStore.layer,

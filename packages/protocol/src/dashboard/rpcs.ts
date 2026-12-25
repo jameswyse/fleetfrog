@@ -476,11 +476,24 @@ export class BucketRejected extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("BucketRejected", { message: Schema.String }) {}
 
+export class BackupKeyLost extends Schema.TaggedError<
+  BackupKeyLost,
+  { readonly brand: unique symbol }
+>()("BackupKeyLost", {}) {}
+
 export const BackupRpcs = RpcGroup.make(
   Rpc.make("WatchBackups", { success: BackupStatus, stream: true }),
   Rpc.make("SetBackups", { payload: { settings: BackupInput }, error: BucketRejected }),
   Rpc.make("TurnOffBackups"),
   Rpc.make("BackUpNow"),
+  Rpc.make("ShowBackupKey", {
+    success: Schema.Struct({ secret: Schema.String, recipient: Schema.String }),
+    error: BackupKeyLost,
+  }),
+  Rpc.make("SetBackupEncryption", {
+    payload: { recipient: Schema.NullOr(Schema.String) },
+    error: BackupKeyLost,
+  }),
 )
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);

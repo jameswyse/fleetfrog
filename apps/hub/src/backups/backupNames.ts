@@ -36,7 +36,7 @@ export const startNamingAfresh = Effect.gen(function* () {
   yield* fs.remove(path.join(dataDirectory, idFile), { force: true });
 });
 
-const timeInName = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)(\d{3})Z\.tar$/u;
+const timeInName = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)(\d{3})Z\.tar(?:\.age)?$/u;
 
 const newestFirst = Order.mapInput(
   Order.flip(DateTime.Order),
@@ -46,8 +46,8 @@ const newestFirst = Order.mapInput(
 export function backupNames(folder: string | null, installation: string) {
   const prefix = `${folder === null ? "" : `${folder}/`}fleetfrog-${installation}-`;
 
-  const startedAt = (time: DateTime.DateTime) =>
-    `${prefix}${DateTime.formatIso(time).replaceAll(/[:.-]/gu, "")}.tar`;
+  const startedAt = (time: DateTime.DateTime, encrypted = false) =>
+    `${prefix}${DateTime.formatIso(time).replaceAll(/[:.-]/gu, "")}.tar${encrypted ? ".age" : ""}`;
 
   const backupsAmong = (keys: ReadonlyArray<string>, timeZone: string) =>
     keys.flatMap((key) => {
@@ -61,7 +61,7 @@ export function backupNames(folder: string | null, installation: string) {
       const iso = `${year}-${month}-${day}T${hour}:${minute}:${second}.${millis}Z`;
 
       return Option.toArray(DateTime.makeZoned(iso, { timeZone }))
-        .filter((made) => startedAt(made) === key)
+        .filter((made) => [startedAt(made), startedAt(made, true)].includes(key))
         .map((made) => ({ key, startedAt: made }));
     });
 

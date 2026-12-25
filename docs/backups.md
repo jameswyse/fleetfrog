@@ -24,6 +24,14 @@ On AWS, a lifecycle rule that moves files to Glacier Instant Retrieval after 35 
 
 Keep copies of `compose.yaml` and `.env` too, because the backup doesn't include them.
 
+### Encrypt backups in the bucket
+
+Without encryption, anyone who can read the bucket can read everyone's sessions and connect as any of your machines. To encrypt new backups before they leave the hub, choose **Encrypt backups** in **Settings › Backups**.
+
+The hub shows you a key. Save it somewhere other than the hub, such as a password manager, before you turn encryption on. **If you lose both the hub and the key, nobody can open the backups.** While the hub is running, an admin can see the key again with **Show backup key**. The hub keeps its copy in its data folder, so losing that disk loses the copy too.
+
+Encryption covers only the files in the bucket. A file you make with `fleetfrog-hub backup` isn't encrypted, and it includes the key.
+
 ## Restore
 
 These steps restore a backup into a new installation.
@@ -59,6 +67,25 @@ aws s3 cp --endpoint-url https://s3.example.com s3://<bucket>/<file> - | docker 
 ```
 
 The new installation also backs up to that folder. It never deletes the backups that were there before the restore, so delete those yourself when you no longer need them.
+
+### Restore an encrypted backup
+
+A file that ends in `.age` is encrypted. Put its key in `FLEETFROG_BACKUP_KEY`, then follow the same [steps](#restore), with this as step 2. The first line waits for you to paste the key, and doesn't show it:
+
+```sh
+read -rs FLEETFROG_BACKUP_KEY && export FLEETFROG_BACKUP_KEY
+docker compose run --rm -T --env FLEETFROG_BACKUP_KEY hub fleetfrog-hub restore < fleetfrog.tar.age
+```
+
+Give the key even if the installation already has it. The restore then refuses a file that isn't encrypted, in case someone swapped the one in the bucket.
+
+If you've lost `compose.yaml` and `.env` too, run the first three commands in [Start the hub](install.md#1-start-the-hub) to make new ones, but don't start the hub yet.
+
+You can also turn it back into an ordinary backup with [age](https://age-encryption.org) 1.3 or later and the key file you downloaded:
+
+```sh
+(umask 077 && age --decrypt --identity fleetfrog-backup-key.txt fleetfrog.tar.age > fleetfrog.tar)
+```
 
 ### Restore over an existing installation
 
@@ -117,7 +144,7 @@ When everything works, run `docker compose down --volumes` in the old folder to 
 
 If an [update](install.md#update) causes trouble, set the hub's `image` in `compose.yaml` to the version you used before, such as `ghcr.io/jameswyse/fleetfrog-hub:1.2.0`, and run `docker compose up -d --wait`.
 
-If that version can't read the updated database, it won't start, and `docker compose logs hub` says so. Go back to the copy that the hub saved before the update. You lose everything saved since then. PostgreSQL needs about as much free disk space as the database already takes up.
+If that version can't read the updated database, it won't start, and `docker compose logs hub` says so. Go back to the copy that the hub saved before the update. You lose everything saved since then. The hub also goes back to its earlier settings, so if they kept fewer backups in the bucket, first copy any you still need somewhere else. PostgreSQL needs about as much free disk space as the database already takes up.
 
 ```sh
 docker compose stop hub

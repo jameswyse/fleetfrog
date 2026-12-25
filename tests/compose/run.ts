@@ -95,19 +95,26 @@ const { backup, setUpCode } = await step("The running installation was backed up
 
 const bucket = startStorage(hub, orchard);
 
-const fromBucket = await step("Backups in a bucket replaced only older ones", async () => {
-  await bucket.save();
-  const [first] = bucket.files();
-  assert(first !== undefined && first.endsWith(".tar"));
+const encrypted = await step(
+  "An encrypted backup in a bucket replaced only the older one",
+  async () => {
+    await bucket.save();
+    const [first] = bucket.files();
+    assert(first !== undefined && first.endsWith(".tar"));
 
-  bucket.write("garden/notes.txt");
-  await bucket.backUpAgain();
-  const files = bucket.files();
-  assert.equal(files.length, 2);
-  assert(files.includes("garden/notes.txt") && !files.includes(first));
+    bucket.write("garden/notes.txt");
+    const key = await bucket.encrypt();
+    await bucket.backUpAgain();
+    const files = bucket.files();
+    assert.equal(files.length, 2);
+    assert(files.includes("garden/notes.txt") && !files.includes(first));
 
-  return bucket.read(files.find((name) => name.endsWith(".tar")));
-});
+    const file = bucket.read(files.find((name) => name.endsWith(".tar.age")));
+    assert(!file.includes("database.dump"));
+
+    return { key, file };
+  },
+);
 
 await step("A hub killed during an upload removed it, and the next backup worked", async () => {
   const before = bucket.files();
@@ -178,9 +185,13 @@ await step("A restore replaced nothing until it was told to", async () => {
   query(restored, "drop schema hub, runner cascade");
   assert.match(refusal(), /already holds a Library/);
 
-  const replacing = ["run", "--rm", "-T", "hub", ...restore, "--replace"];
+  const replace = [...restore, "--replace"];
+  assert.match(refusalOf(restored, replace.join(" "), encrypted.file), /this backup is encrypted/);
+
+  const withKey = ["--env", `FLEETFROG_BACKUP_KEY=${encrypted.key}`];
+  const replacing = ["run", "--rm", "-T", ...withKey, "hub", ...replace];
   assert.match(
-    restored.compose(replacing, fromBucket).toString(),
+    restored.compose(replacing, encrypted.file).toString(),
     /never deletes the backups that are already there/,
   );
   await restored.start();

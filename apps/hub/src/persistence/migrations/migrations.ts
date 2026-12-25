@@ -82,6 +82,7 @@ import { antigravitySessions } from "./0082_antigravitySessions.ts";
 import { failureReasons } from "./0083_failureReasons.ts";
 import { sessionMoves } from "./0084_sessionMoves.ts";
 import { setPrices } from "./0085_setPrices.ts";
+import { backupRecipient } from "./0086_backupRecipient.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -168,4 +169,5 @@ export const migrations = {
   "0083_failureReasons": failureReasons,
   "0084_sessionMoves": sessionMoves,
   "0085_setPrices": setPrices,
+  "0086_backupRecipient": backupRecipient,
 };

@@ -247,6 +247,9 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     BackupSettingsChanged: ({ fields }) =>
       `Changed the backup ${list.format(fields.map((field) => backupFields[field]))}`,
     BackupsTurnedOff: () => "Turned off backups to a bucket",
+    BackupEncryptionChanged: ({ encrypted }) =>
+      encrypted ? "Turned on backup encryption" : "Turned off backup encryption",
+    BackupKeyShown: () => "Viewed the backup key",
     BackupFinished: ({ bytes }) => `Saved a ${formatBytes(bytes)} backup to the bucket`,
     BackupFailed: ({ reason }) => `Couldn’t save a backup. ${reason}`,
     GithubConnected: ({ login, owner }) =>

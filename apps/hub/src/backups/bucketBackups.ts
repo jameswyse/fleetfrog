@@ -36,11 +36,15 @@ import {
   type StorageError,
 } from "../persistence/storageFailure.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
+import { encryptedTo, type AgeFailure } from "./ageFiles.ts";
+import { BackupEncryption } from "./backupEncryption.ts";
 import { backupNames, installationId } from "./backupNames.ts";
 import { BackupStore, type BackupRun, type StoredBackups } from "./backupStore.ts";
 import { findBucket, openBucket, type Bucket, type BucketLocation } from "./bucket.ts";
 import { BucketFailure } from "./bucketFailure.ts";
 import { nextBackup } from "./nextBackup.ts";
+
+import type { PlatformError } from "effect/PlatformError";
 
 import type { BackupStatus } from "@fleetfrog/protocol/domain/backup";
 
@@ -48,18 +52,21 @@ import type { LibraryStorage } from "../library/libraryStorage.ts";
 
 const longestWait = Duration.minutes(5);
 
-type Progress = Omit<BackupStatus, "settings">;
+type Progress = Omit<BackupStatus, "settings" | "encrypted">;
 
 const decodeLibrarySize = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ bytes: Schema.Finite })]),
 );
 
-const archiveOf = Effect.fnUntraced(function* (directory: string) {
+const archiveOf = Effect.fnUntraced(function* (directory: string, recipient: string | null) {
   const sql = yield* SqlClient.SqlClient;
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-  const { write } = yield* prepareArchive(directory, yield* newestMigration);
+  const { write } = yield* prepareArchive(directory, {
+    migration: yield* newestMigration,
+  });
+
   const dump = yield* fs.stat(path.join(directory, dumpFile));
 
   const [library] =
@@ -79,8 +86,11 @@ const archiveOf = Effect.fnUntraced(function* (directory: string) {
     ),
   );
 
+  const bytes: Stream.Stream<Uint8Array, PlatformError | AgeFailure> =
+    recipient === null ? tar.stdout : yield* encryptedTo(recipient)(tar.stdout);
+
   return {
-    content: Stream.concat(tar.stdout, Stream.fromEffectDrain(requireWhole)),
+    content: Stream.concat(bytes, Stream.fromEffectDrain(requireWhole)),
     expectedBytes: Number(dump.size) + library.bytes,
   };
 });
@@ -140,6 +150,7 @@ export class BucketBackups extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const store = yield* BackupStore;
+      const { recipient: currentRecipient } = yield* BackupEncryption;
       const audit = yield* AuditLog;
       const projects = yield* ProjectStore;
       const fs = yield* FileSystem.FileSystem;
@@ -213,6 +224,7 @@ export class BucketBackups extends Context.Service<
         bucket: Bucket,
         key: string,
         connectionTest: string,
+        recipient: string | null,
       ) {
         yield* bucket.check(connectionTest);
 
@@ -226,7 +238,7 @@ export class BucketBackups extends Context.Service<
 
         return yield* bucket.upload({
           key,
-          ...(yield* archiveOf(directory)),
+          ...(yield* archiveOf(directory, recipient)),
           onSent: (sent) =>
             SubscriptionRef.update(progress, (current) => ({
               ...current,
@@ -241,7 +253,8 @@ export class BucketBackups extends Context.Service<
       ) {
         const names = backupNames(settings.folder, installation);
         const startedAt = yield* DateTime.now;
-        const key = names.startedAt(startedAt);
+        const recipient = yield* SubscriptionRef.get(currentRecipient);
+        const key = names.startedAt(startedAt, recipient !== null);
 
         yield* store.start(key, startedAt);
 
@@ -250,7 +263,7 @@ export class BucketBackups extends Context.Service<
           running: { startedAt, sent: 0 },
         }));
 
-        const transferred = yield* transfer(bucket, key, names.connectionTest).pipe(
+        const transferred = yield* transfer(bucket, key, names.connectionTest, recipient).pipe(
           Effect.onInterrupt(() =>
             bucket
               .abandonUploads(key)
@@ -335,11 +348,17 @@ export class BucketBackups extends Context.Service<
 
       const untilChanged = Effect.gen(function* () {
         const settings = yield* SubscriptionRef.get(store.settings);
+        const recipient = yield* SubscriptionRef.get(currentRecipient);
 
         yield* Effect.raceFirst(
           settings === null ? idle : followWithoutStopping(settings),
-          SubscriptionRef.changes(store.settings).pipe(
-            Stream.filter((latest) => latest !== settings),
+          Stream.zipLatest(
+            SubscriptionRef.changes(store.settings),
+            SubscriptionRef.changes(currentRecipient),
+          ).pipe(
+            Stream.filter(
+              ([latest, encryptsTo]) => latest !== settings || encryptsTo !== recipient,
+            ),
             Stream.runHead,
           ),
         );
@@ -347,12 +366,14 @@ export class BucketBackups extends Context.Service<
 
       return {
         progress,
-        watch: Stream.zipLatest(
+        watch: Stream.zipLatestAll(
           SubscriptionRef.changes(store.settings),
           SubscriptionRef.changes(progress),
+          SubscriptionRef.changes(currentRecipient),
         ).pipe(
-          Stream.map(([settings, latest]) => ({
+          Stream.map(([settings, latest, recipient]) => ({
             ...latest,
+            encrypted: recipient !== null,
             settings: settings && Struct.omit(settings, ["secretAccessKey", "addressing"]),
           })),
         ),
