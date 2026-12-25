@@ -20,6 +20,8 @@ import {
 } from "./operation.ts";
 import { eventLink } from "./sessionLinks.ts";
 
+import type { ActivityExample } from "@fleetfrog/protocol/domain/activityReport";
+
 const callFilters = {
   ...Struct.pick(CallsRead.fields, ["project", "agent", "model", "tool", "program"]),
   machine: machineFilter,
@@ -31,11 +33,17 @@ const decodeRead = Schema.decodeUnknownEffect(ActivityRead, {
   onExcessProperty: "error",
 });
 
+const linkExample = (origin: string, { session, from, numbering }: ActivityExample) => ({
+  session,
+  from,
+  link: eventLink(origin, session, { ordinal: from, numbering, offset: 0 }),
+});
+
 const countActivity = operation(
   "history-activity",
   "read",
   [],
-  "Count how agents work: what fails, times out, is denied or is repeated, and how agents and models compare. Covers permitted sessions from one day to another, both included, or the last 30 days. count calls, the default, groups tool calls by tool, most failed first. split divides each group again, such as by week for a trend. Groups by program hold only shell commands, while total covers every call. git push is git with its subcommand, and other is a program FleetFrog doesn't recognise. Programs come from the command's text. Helpers such as cd and echo are left out when it has anything else, and so is a pipe into tail. A command with several counts once under each, so groups can add up to more than the total, and the one that failed may be another in the same command. program keeps shell commands that include one, such as git, or one of its subcommands, such as git push. A search that finds nothing can count as failed, because its command exits with an error code. failureRate is failed plus timedOut, out of the calls with a known outcome, so give unknown with any rate. One Codex call can run a whole script, so compare agents with care. repeated counts calls with the same input as an earlier one in that session, when the last such run is known not to have succeeded. count turns shows how turns ended, grouped by agent unless you set by. For turns, by and split take only agent, project, machine, week or day, and order, tool, program and model are refused. compactions counts context compactions, and is null for agents that don't record them. Of the conversations there, compacted had one or more, and next is how the turn that carried on after each compaction ended. A copied call, turn or compaction counts once. more is how many groups were left out. uncounted is how many sessions were left out because the hub or their agent hasn't read them yet. Pass an example's session and from to history-session to read it. To list the calls themselves with their errors, use history-failures.",
+  "Count how agents work: what fails, times out, is denied or is repeated, and how agents and models compare. Covers permitted sessions from one day to another, both included, or the last 30 days. count calls, the default, groups tool calls by tool, most failed first. split divides each group again, such as by week for a trend. Groups by program hold only shell commands, while total covers every call. git push is git with its subcommand, and other is a program FleetFrog doesn't recognise. Programs come from the command's text. Helpers such as cd and echo are left out when it has anything else, and so is a pipe into tail. A command with several counts once under each, so groups can add up to more than the total, and the one that failed may be another in the same command. program keeps shell commands that include one, such as git, or one of its subcommands, such as git push. A search that finds nothing can count as failed, because its command exits with an error code. failureRate is failed plus timedOut, out of the calls with a known outcome, so give unknown with any rate. One Codex call can run a whole script, so compare agents with care. repeated counts calls with the same input as an earlier one in that session, when the last such run is known not to have succeeded. count turns shows how turns ended, grouped by agent unless you set by. For turns, by and split take only agent, project, machine, week or day, and order, tool, program and model are refused. compactions counts context compactions, and is null for agents that don't record them. Of the conversations there, compacted had one or more, and next is how the turn that carried on after each compaction ended. A copied call, turn or compaction counts once. more is how many groups were left out. uncounted is how many sessions were left out because the hub or their agent hasn't read them yet. Give an example's link when you mention it, and pass its session and from to history-session to read it. To list the calls themselves with their errors, use history-failures.",
   Schema.Struct({
     count: Schema.optionalKey(Schema.Literals(["calls", "turns"])),
     by: Schema.optionalKey(CallGrouping),
@@ -44,7 +52,7 @@ const countActivity = operation(
     ...callFilters,
     limit: Schema.optionalKey(CallsRead.fields.limit),
   }),
-  Effect.fnUntraced(function* (client, input) {
+  Effect.fnUntraced(function* (client, input, origin) {
     const { count = "calls" } = input;
     const days = yield* chosenDays(input);
 
@@ -72,14 +80,19 @@ const countActivity = operation(
         : {};
     };
 
+    const linked = <Group extends { readonly example: ActivityExample | null }>({
+      example,
+      ...group
+    }: Group) => ({ ...group, example: example && linkExample(origin, example) });
+
     return {
       ...days,
       ...report,
       groups: report.groups.map(({ parts, ...group }) => ({
         ...nameOf(read.by, group.id),
-        ...group,
+        ...linked(group),
         ...(parts && {
-          parts: parts.map((part) => ({ ...nameOf(read.split, part.id), ...part })),
+          parts: parts.map((part) => ({ ...nameOf(read.split, part.id), ...linked(part) })),
         }),
       })),
     };
