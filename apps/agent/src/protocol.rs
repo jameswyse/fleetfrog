@@ -1432,10 +1432,19 @@ pub enum T3ThreadAnswer {
 
 #[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize)]
+pub struct ThreadSession {
+    pub tool: HistoryTool,
+    pub session: String,
+}
+
+#[cfg_attr(test, derive(Serialize))]
+#[derive(Deserialize)]
 #[serde(tag = "_tag")]
 pub enum T3CodeTurn {
     Read {
         thread: String,
+        #[serde(default)]
+        sessions: Vec<ThreadSession>,
     },
     Wait {
         #[serde(deserialize_with = "wait_seconds")]

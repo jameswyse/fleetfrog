@@ -23,6 +23,8 @@ use crate::time::Utc;
 #[derive(Clone, Debug, Default, Serialize)]
 pub(super) struct Session {
     pub folder: Option<String>,
+    #[serde(skip)]
+    pub folders: BTreeSet<String>,
     title: Option<String>,
     created: Option<Utc>,
     updated: Option<Utc>,
@@ -100,6 +102,7 @@ impl Session {
         if self.title.is_none() || other.title.is_some() && other.updated > self.updated {
             self.title = other.title;
         }
+        self.folders.extend(other.folders);
         self.created = self.created.into_iter().chain(other.created).min();
         self.updated = self.updated.max(other.updated);
         self.runs.extend(other.runs);
@@ -204,13 +207,18 @@ fn index(db: &Connection, path: &Path) -> rusqlite::Result<Index> {
         let time = |column| Utc::parse(text(column)?);
         let name = |column| identifier(&Value::from(text(column)?)).map(str::to_owned);
         let Some(id) = text(0) else { continue };
-        let session = sessions.entry(id.to_owned()).or_insert_with(|| Session {
-            folder: folder(&Value::from(text(1))),
-            title: text(2).map(clean),
-            created: time(3),
-            updated: time(4),
-            indexes: vec![path.to_path_buf()],
-            ..Session::default()
+        let session = sessions.entry(id.to_owned()).or_insert_with(|| {
+            let folder = folder(&Value::from(text(1)));
+
+            Session {
+                folders: folder.iter().cloned().collect(),
+                folder,
+                title: text(2).map(clean),
+                created: time(3),
+                updated: time(4),
+                indexes: vec![path.to_path_buf()],
+                ..Session::default()
+            }
         });
         if let Ok(turn) = row.get::<_, u32>(6) {
             session.runs.push(Run {

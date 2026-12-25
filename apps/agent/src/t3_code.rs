@@ -12,6 +12,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::history::permitted_tools;
+use crate::history::private_sessions::are_shared;
 use crate::hub::rpc::HubClient;
 use crate::log;
 use crate::process::{Cancel, ToolProcesses, signal_group};
@@ -253,11 +254,11 @@ async fn follow(
                 continue;
             }
             (Ok(T3CodeTurn::Wait { seconds }), _) => Duration::from_secs(seconds),
-            (Ok(T3CodeTurn::Read { thread }), _) if !is_thread_id(&thread) => {
+            (Ok(T3CodeTurn::Read { thread, .. }), _) if !is_thread_id(&thread) => {
                 answer = Some(T3ThreadAnswer::Failed { thread });
                 FIRST_FAILURE_REST
             }
-            (Ok(T3CodeTurn::Read { thread }), Some((launcher, _))) => {
+            (Ok(T3CodeTurn::Read { thread, sessions }), Some((launcher, _))) => {
                 pause(rested_at, stop).await;
 
                 if permitted_tools(collected_tools).is_empty() {
@@ -266,7 +267,7 @@ async fn follow(
                 }
 
                 let started = Instant::now();
-                let found = read_thread(launcher, thread, PATIENCE, stop).await;
+                let found = read_thread(launcher, thread.clone(), PATIENCE, stop).await;
 
                 if stop.is_cancelled() {
                     return;
@@ -281,8 +282,15 @@ async fn follow(
                     log::warning_only("T3 Code could not read a thread");
                 }
 
+                let withheld =
+                    matches!(found, T3ThreadAnswer::Read { .. }) && !are_shared(sessions).await;
+
                 rested_at = Instant::now() + rest_after(started.elapsed(), failures);
-                answer = Some(found);
+                answer = Some(if withheld {
+                    T3ThreadAnswer::Failed { thread }
+                } else {
+                    found
+                });
                 continue;
             }
             (Err(error), _) => {

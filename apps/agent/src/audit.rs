@@ -45,6 +45,9 @@ pub enum AuditEntry {
         allowed_tiers: Vec<Tier>,
         denied_tiers: Vec<Tier>,
     },
+    PrivateFoldersChanged {
+        folders: Vec<String>,
+    },
     Paired {
         agent_url: String,
         machine_id: String,

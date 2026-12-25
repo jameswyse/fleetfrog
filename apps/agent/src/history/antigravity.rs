@@ -116,13 +116,19 @@ fn folder(uri: &str) -> Option<String> {
     origin::folder(&json!(path.to_str()?))
 }
 
-fn metadata_folder(metadata: &Message) -> Option<String> {
+fn metadata_folders(metadata: &Message) -> Vec<String> {
     let workspaces = metadata.messages(1);
 
     workspaces
         .iter()
-        .find_map(|workspace| workspace.text(1).and_then(folder))
-        .or_else(|| metadata.texts(7).find_map(folder))
+        .filter_map(|workspace| workspace.text(1))
+        .chain(metadata.texts(7))
+        .filter_map(folder)
+        .collect()
+}
+
+fn metadata_folder(metadata: &Message) -> Option<String> {
+    metadata_folders(metadata).into_iter().next()
 }
 
 fn session_id(id: &str) -> Option<String> {
@@ -141,6 +147,16 @@ fn stored_metadata(db: &Connection) -> rusqlite::Result<Vec<u8>> {
         .next()
         .map(|(_, data)| data)
         .unwrap_or_default())
+}
+
+pub(super) fn folders(file: &SessionFile) -> io::Result<Vec<String>> {
+    read_database(&file.path, |db| {
+        let metadata = stored_metadata(db)?;
+
+        Ok(metadata_folders(
+            &Message::parse(&metadata).unwrap_or_default(),
+        ))
+    })
 }
 
 pub(super) fn origin(file: &SessionFile) -> io::Result<HistoryOrigin> {

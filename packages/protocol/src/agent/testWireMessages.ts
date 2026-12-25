@@ -708,7 +708,10 @@ export const wireMessages = {
       { version: "0.1.18", answer: tag("Missing", { thread: "fixture" }) },
       { version: "0.1.18", answer: tag("Failed", { thread: "fixture" }) },
     ],
-    [tag("Read", { thread: "mcp:fixture" }), tag("Wait", { seconds: 60 })],
+    [
+      tag("Read", { thread: "mcp:fixture", sessions: keys.map(({ tool }) => ({ tool, session })) }),
+      tag("Wait", { seconds: 60 }),
+    ],
   ),
   HistoryPositions: rpc(
     [
