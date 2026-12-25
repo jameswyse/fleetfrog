@@ -66,8 +66,9 @@ const usageReport = Effect.fnUntraced(function* (
   const rows = sql`select u.session,coalesce(${latestCopy(sql, reader, "s")},u.session) as conversation,
       s.tool as agent,${groupings[by]} as id,
       to_char(date_trunc(${step},${local}),${format}) as bucket,
-      u.input,u.cache_read,u.cache_write,u.output,u.reasoning,
-      u.cost,u.saving,u.unpriced
+      sum(u.input) as input,sum(u.cache_read) as cache_read,sum(u.cache_write) as cache_write,
+      sum(u.output) as output,sum(u.reasoning) as reasoning,
+      sum(u.cost) as cost,sum(u.saving) as saving,sum(u.unpriced) as unpriced
     from (${pricedUsage(sql)}) u join retained_history_sessions s using(owner,session)
     where ${sql.and([
       visible,
@@ -76,7 +77,7 @@ const usageReport = Effect.fnUntraced(function* (
       sql`${local}::date between ${from}::date and ${to}::date`,
       ...chosen,
       ...chosenModel,
-    ])}`;
+    ])} group by 1,2,3,4,5`;
 
   const firstDay = sql`(c.observed_at at time zone ${timeZone}::text)::date`;
   const defaultRetentionDays = 30;
