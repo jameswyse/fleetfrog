@@ -12,6 +12,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { ActionRun } from "@fleetfrog/protocol/domain/activity";
@@ -115,9 +116,8 @@ const ArchivedRow = Html.component({
               h.p
                 .class("text-xs text-ink-muted")
                 .children(
-                  "Unarchiving moves it to ",
+                  "Unarchives to ",
                   h.span.class("font-mono break-all").children(plan.destination),
-                  ", or with a number added if something is there now",
                 ),
           ),
         run !== undefined &&
@@ -172,47 +172,40 @@ export const ArchivePage = Html.component({
       title: "Archive",
       parents: [{ label: "Repos", href: AppRoute.Repositories.href() }],
       content: [
-        h.div.class("mx-auto w-full max-w-4xl space-y-8").children(
-          fleet &&
-            h.p
-              .class("max-w-prose text-sm text-ink-muted")
-              .children(
-                fleet.machines.some(({ archiveFolder }) => archiveFolder !== null)
-                  ? "Archived checkouts stay on disk and leave the Repos grid."
-                  : h.span.children(
-                      "Archiving is off. ",
-                      h.a
-                        .attr("href", AppRoute.Fleet.href())
-                        .class("text-accent-text underline-offset-2 hover:underline")
-                        .children("Set an Archive folder"),
-                      " on a machine to start archiving.",
-                    ),
-              ),
-          !fleet && waitingForHub(h, h.queries.hub, "page"),
-          fleet &&
-            entries.length === 0 &&
-            h.div
-              .class("rounded-xl border border-dashed border-line px-6 py-10 text-center text-sm")
-              .children(
-                h.p.class("font-medium").children("Nothing is archived"),
-                h.p
-                  .class("mt-1 text-ink-muted")
-                  .children("Open a checkout in Repos and choose Archive."),
-              ),
-          entries.length > 0 &&
-            h.ul.class("divide-y divide-line rounded-xl border border-line bg-surface").children(
-              entries.map(({ repository, machine, checkout }) =>
-                ArchivedRow(h, {
-                  key: `${machine.id}:${checkout.path}`,
-                  props: {
-                    entry: { label: repository.label, machine, checkout },
-                    run: active.find(
-                      (run) => run.machineId === machine.id && run.path === checkout.path,
-                    ),
-                  },
-                }),
-              ),
-            ),
+        h.div.class("mx-auto w-full max-w-4xl").children(
+          fleet
+            ? h.section.attr("aria-labelledby", "archived-checkouts").children(
+                h.div
+                  .class(titleHeading)
+                  .children(
+                    h.h2
+                      .attr("id", "archived-checkouts")
+                      .class("text-base font-semibold")
+                      .children("Checkouts"),
+                  ),
+                entries.length === 0
+                  ? h.p
+                      .key("empty")
+                      .class(`px-4 py-3.5 text-sm text-ink-muted ${sectionBody}`)
+                      .children("Nothing is archived. Open a checkout in Repos and choose Archive.")
+                  : h.ul
+                      .key("entries")
+                      .class(`divide-y divide-line ${sectionBody}`)
+                      .children(
+                        entries.map(({ repository, machine, checkout }) =>
+                          ArchivedRow(h, {
+                            key: `${machine.id}:${checkout.path}`,
+                            props: {
+                              entry: { label: repository.label, machine, checkout },
+                              run: active.find(
+                                (run) => run.machineId === machine.id && run.path === checkout.path,
+                              ),
+                            },
+                          }),
+                        ),
+                      ),
+              )
+            : waitingForHub(h, h.queries.hub, "page"),
         ),
       ],
     });
