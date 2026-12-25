@@ -6,7 +6,7 @@ import type { DateTime } from "effect";
 import type { TrashTarget } from "@fleetfrog/protocol/domain/action";
 import type { DeletedBranch, DroppedStash } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
-import type { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
+import type { TrashItem } from "@fleetfrog/protocol/domain/trash";
 
 export interface TrashEntry {
   readonly key: string;
@@ -17,7 +17,7 @@ export interface TrashEntry {
   readonly item:
     | { readonly _tag: "Branch"; readonly branch: DeletedBranch }
     | { readonly _tag: "Stash"; readonly stash: DroppedStash }
-    | { readonly _tag: "Checkout"; readonly checkout: TrashedCheckout };
+    | { readonly _tag: "Checkout"; readonly checkout: TrashItem };
 }
 
 export function trashEntries(fleet: Fleet): ReadonlyArray<TrashEntry> {

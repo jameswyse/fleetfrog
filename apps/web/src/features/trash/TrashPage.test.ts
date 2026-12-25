@@ -16,7 +16,7 @@ import {
   type ActionRun,
 } from "@fleetfrog/protocol/domain/activity";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
-import { TrashId, type TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
+import { TrashId, type TrashItem } from "@fleetfrog/protocol/domain/trash";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
@@ -45,7 +45,7 @@ import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 const at = DateTime.makeUnsafe(0);
 
-const trashed: TrashedCheckout = {
+const trashed: TrashItem = {
   id: TrashId.make("aaaaaaaa-0000-4000-8000-000000000011"),
   originalPath: checkout.path,
   identity: checkout.identity,
@@ -53,6 +53,7 @@ const trashed: TrashedCheckout = {
   branch: "main",
   lastCommit: null,
   trashedAt: at,
+  firstSeenAt: at,
   sizeBytes: 4096,
   worktrees: [],
 };

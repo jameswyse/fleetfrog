@@ -40,7 +40,7 @@ You can also switch branches and stash changes from a repo's panel.
 
 Admins can also discard changes, delete branches, stashes and worktrees, and remove whole copies.
 
-Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. FleetFrog then permanently deletes each checkout 7, 30 or 90 days after it went to the trash, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
+Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. FleetFrog then permanently deletes each checkout 7, 30 or 90 days after the hub first saw it in the trash, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
 
 To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page.
 

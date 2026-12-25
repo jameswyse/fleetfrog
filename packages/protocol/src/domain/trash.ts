@@ -21,6 +21,12 @@ export const TrashedCheckout = Schema.Struct({
 });
 export type TrashedCheckout = typeof TrashedCheckout.Type;
 
+export const TrashItem = Schema.Struct({
+  ...TrashedCheckout.fields,
+  firstSeenAt: Schema.DateTimeUtc,
+});
+export type TrashItem = typeof TrashItem.Type;
+
 const SizedPath = Schema.Struct({ path: ReportedText, sizeBytes: Count });
 
 export const RemoteCheck = Schema.TaggedUnion({

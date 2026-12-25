@@ -20,7 +20,7 @@ import { ReportedText } from "./reported.ts";
 import { RepositoryIdentity, RepositoryKey } from "./repositoryIdentity.ts";
 import { RepositoryTotals } from "./repositoryTotals.ts";
 import { TailscaleDevice } from "./tailscale.ts";
-import { TrashedCheckout } from "./trash.ts";
+import { TrashItem } from "./trash.ts";
 
 export const Connection = Schema.TaggedUnion({
   Online: { since: Schema.DateTimeUtc, capabilities: AgentCapabilities },
@@ -85,7 +85,7 @@ export const Machine = Schema.Struct({
   pairedAt: Schema.DateTimeUtc,
   usage: Schema.NullOr(SystemUsage),
   diskFigure: DiskFigure,
-  trash: Schema.Array(TrashedCheckout),
+  trash: Schema.Array(TrashItem),
   update: Schema.NullOr(AgentUpdate),
   sessionCollection: Schema.Array(SessionCollection),
   t3CodeVersion: Schema.NullOr(Schema.String),
