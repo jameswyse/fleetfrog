@@ -34,6 +34,7 @@ From the menu on a session, you can move it to another project or delete it. A d
 | Pi               | `~/.pi/agent`, `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR`                 |
 | OpenCode         | `~/.local/share/opencode`, `XDG_DATA_HOME` and `OPENCODE_DB`                           |
 | Kimi Code        | `~/.kimi-code` and `KIMI_CODE_HOME`                                                    |
+| Antigravity      | `~/.gemini/antigravity-cli`, for sessions from the command line                        |
 
 FleetFrog collects prompts, replies, tool calls and their results. It also collects how the agent worked, such as which calls failed, how long they took, which files changed and the settings in use. It leaves out attachments and the agent's private reasoning. For Grok Build, it keeps only the final answers.
 
