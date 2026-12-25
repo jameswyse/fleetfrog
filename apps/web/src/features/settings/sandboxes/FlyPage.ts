@@ -11,7 +11,7 @@ export const FlyPage = sandboxProviderPage("fly", {
     ...(connected
       ? []
       : ["Fleet can then show admins your Fly.io Sprites, and which ones are running."]),
-    "To make a token, run this on a computer where you're signed in to flyctl. The token can only read your Sprites and their logs, and it expires after a year.",
+    "To make a token, run this on a computer where you're signed in to flyctl. The token can only read your Sprites and their logs, and it expires after a year. This works with Sprites 2 only.",
   ],
   command: "fly tokens create sprites --name fleetfrog --sprite '*=read' --expiry 8760h",
   create: () => ({
