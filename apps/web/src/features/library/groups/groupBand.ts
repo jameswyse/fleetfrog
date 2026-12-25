@@ -1,0 +1,86 @@
+import { ChevronDown } from "lucide";
+
+import { Icon } from "#/ui/Icon.ts";
+import { PickedIcon } from "#/ui/PickedIcon.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { titleHeading } from "#/ui/sectionBand.ts";
+
+import { instant } from "../../sessions/sessionsView.ts";
+
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+
+import type { SessionProject } from "../../sessions/sessionsView.ts";
+import type { ProjectGroup } from "./libraryGroups.ts";
+
+const folded =
+  "section-heading flex min-h-10.5 items-center gap-x-2.5 rounded-xl border border-line px-4 py-0.5 max-xs:flex-wrap";
+
+export function groupBand<M, R>(
+  h: Html.H<M>,
+  group: ProjectGroup,
+  options: {
+    readonly place: SessionProject;
+    readonly body: View.Content<M, R> | null;
+    readonly onToggle: M | null;
+  },
+) {
+  const { place, body, onToggle } = options;
+  const { key, items } = group;
+  const id = "library-group-" + key;
+  const open = body !== null;
+  const latest = instant(group.latest);
+
+  const name = [
+    h.span
+      .key("icon")
+      .class("group-mark")
+      .children(
+        PickedIcon(h, { key, icon: place.icon, fallback: "project", className: "size-4.5" }),
+      ),
+    h.span.key("name").attr("dir", "auto").class("truncate").children(place.name),
+    h.span
+      .key("count")
+      .class("text-sm font-normal text-ink-muted tabular-nums")
+      .children(items.toLocaleString()),
+  ];
+
+  const line = "flex min-h-9 w-full min-w-0 items-center gap-2.5 text-start ";
+
+  return h.section
+    .key(key)
+    .attrs({ "aria-labelledby": id, "data-color": place.group?.color ?? "none" })
+    .class("@container")
+    .children(
+      h.div
+        .key("band")
+        .class("relative " + (open ? titleHeading : folded))
+        .children(
+          h.h2
+            .attr("id", id)
+            .class("min-w-0 flex-1 text-base font-semibold max-xs:basis-full")
+            .children(
+              onToggle === null
+                ? h.span.class(line).children(name)
+                : h.button
+                    .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
+                    .on("click", onToggle)
+                    .class(line + "after:absolute after:inset-0 after:rounded-xl")
+                    .children(
+                      Icon(
+                        h,
+                        ChevronDown,
+                        "size-4 shrink-0 " + (open ? "" : "-rotate-90 rtl:rotate-90"),
+                      ),
+                      name,
+                    ),
+            ),
+          latest !== null &&
+            h.span
+              .key("latest")
+              .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
+              .children(RelativeTime(h, { key: "latest-" + key, props: { at: latest } })),
+        ),
+      body,
+    );
+}
