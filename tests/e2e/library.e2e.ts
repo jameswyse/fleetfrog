@@ -388,9 +388,11 @@ testOwner(
     await browser.back();
     await expect(link(screen, "the losses")).toBeInViewport();
 
-    await browser.goto(`${await browser.url()}#doc-losses`);
+    await browser.forward();
+    await expect(losses).toBeInViewport();
+
     await browser.reload();
-    await expect(losses).toBeVisible();
+    await expect(losses).toBeInViewport();
 
     await button(screen, "Contents").click();
     await screen.getByRole("link", { name: "Flow", exact: true }).click();

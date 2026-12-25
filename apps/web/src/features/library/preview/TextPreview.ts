@@ -59,16 +59,18 @@ export const TextPreview = Html.component({
         return previewEmpty(h);
       }
 
-      return h.div
-        .onMount(measureHeight().pipe(Mount.map((height) => Message.Measured({ height }))))
-        .class("min-h-full space-y-4 bg-surface p-4 sm:p-5")
-        .children(
-          h.pre
-            .attr("dir", "auto")
-            .class("font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap")
-            .children(text.value),
-          cutNotice(h, size, place),
-        );
+      return h.div.class("min-h-full bg-surface").children(
+        h.div
+          .onMount(measureHeight().pipe(Mount.map((height) => Message.Measured({ height }))))
+          .class("space-y-4 p-4 sm:p-5")
+          .children(
+            h.pre
+              .attr("dir", "auto")
+              .class("font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap")
+              .children(text.value),
+            cutNotice(h, size, place),
+          ),
+      );
     },
   })
   .pipe(Component.provide(ReadText.layer));

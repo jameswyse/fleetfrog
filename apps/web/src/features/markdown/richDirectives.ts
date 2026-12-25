@@ -41,7 +41,7 @@ const containers = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*/;
 const tagAtAnEnd = /^<\/?(?:details|summary)(?:\s[^<>]*)?>|<\/(?:details|summary)\s*>\s*$/i;
 const codeOrTag = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|<(\/?)(details|summary)(?:\s[^<>]*)?>/gi;
 const opensSection = /\sopen(?:[\s=/>])/i;
-const definitionLine = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]*(.*)$/;
+const definitionLine = /^ {0,3}\[\^([^[\]\s]+)\]:[ \t]*(.*)$/s;
 const startsBlock = /^ {0,3}(?:#{1,6}[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t]|```|~~~|\||:::|<)/;
 
 export const footnoteKey = (id: string) => id.toLowerCase();
