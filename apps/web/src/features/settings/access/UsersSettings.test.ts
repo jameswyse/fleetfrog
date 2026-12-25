@@ -53,6 +53,13 @@ for (const { passwordsOn, providerOn, hasPassword, linkedToProvider, advice } of
   },
   {
     passwordsOn: false,
+    providerOn: true,
+    hasPassword: true,
+    linkedToProvider: false,
+    advice: "have them link the provider in their profile first",
+  },
+  {
+    passwordsOn: false,
     providerOn: false,
     hasPassword: true,
     linkedToProvider: true,

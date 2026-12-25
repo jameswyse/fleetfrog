@@ -185,7 +185,8 @@ export const UsersSettings = Html.component({
                                 Icon(h, KeyRound, "text-ink-muted"),
                                 user.hasPassword ? "Set a new password…" : "Set a password…",
                               ),
-                            user.linkedToTailscale &&
+                            settings !== null &&
+                              user.linkedToTailscale &&
                               h.button
                                 .attr("type", "button")
                                 .class(menuItemClass)
@@ -195,8 +196,8 @@ export const UsersSettings = Html.component({
                                     _tag: "UnlinkTailscale",
                                     user,
                                     isMe,
-                                    passwordsOn: settings?.passwords === true,
-                                    providerOn: settings?.provider === true,
+                                    passwordsOn: settings.passwords,
+                                    providerOn: settings.provider,
                                   }),
                                 )
                                 .children(Icon(h, Unlink, "text-ink-muted"), "Unlink Tailscale…"),

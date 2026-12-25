@@ -292,7 +292,9 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
           .children(
             passwordsOn
               ? "They'd have no other way to sign in, so set them a password first."
-              : "They'd have no other way to sign in, so turn on another sign-in method first.",
+              : providerOn
+                ? "They'd have no other way to sign in, so have them link the provider in their profile first."
+                : "They'd have no other way to sign in, so turn on another sign-in method first.",
           ),
     ];
   }
