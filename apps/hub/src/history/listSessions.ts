@@ -461,7 +461,7 @@ const countMatches = Effect.fnUntraced(function* (
     ? yield* countSessions(
         visible,
         sql`and s.session in (select session from ${matches} m(session,ordinal))`,
-      ).pipe(withoutWorkers)
+      )
     : null;
 }, runSearch);
 

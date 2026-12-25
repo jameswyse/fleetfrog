@@ -366,21 +366,9 @@ test(
       ).pipe(Effect.provide(database));
 
       const expected = recorded.filter((_, index) => index % 3 !== 1);
-      const listed: string[] = [];
+      const listed = yield* allPages(reader.client, "valve");
       const searched: string[] = [];
-      let sessionsBefore: string | null | undefined;
       let hitsBefore: string | null | undefined;
-
-      do {
-        const page = yield* reader.client("Sessions", {
-          text: "valve",
-          limit: 40,
-          ...(sessionsBefore && { before: sessionsBefore }),
-        });
-
-        listed.push(...page.sessions.map(({ session }) => session));
-        sessionsBefore = page.before;
-      } while (sessionsBefore);
 
       do {
         const page = yield* reader.client("Search", {
@@ -393,7 +381,7 @@ test(
         hitsBefore = page.before;
       } while (hitsBefore);
 
-      assert.deepEqual(listed, expected);
+      assert.deepEqual(listed.flat(), expected);
       assert.deepEqual(searched, expected);
     }),
   ),

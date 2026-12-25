@@ -9,6 +9,7 @@ import {
   hasTrigram,
   inSessions,
   limitReads,
+  preferringWorkers,
   withLimitedReads,
 } from "./searchText.ts";
 import { isoTime } from "./sessionHeader.ts";
@@ -253,7 +254,7 @@ export const findNewestMatches = Effect.fnUntraced(function* (search: Search) {
     return { matches, stoppedAfter: null } satisfies Found;
   });
 
-  return yield* withLimitedReads(searchGroups).pipe(
+  return yield* withLimitedReads(preferringWorkers(searchGroups)).pipe(
     Effect.catchReason("SqlError", "StatementTimeoutError", (_, error) =>
       searched > 0 ? Effect.succeed(stopped()) : Effect.fail(error),
     ),

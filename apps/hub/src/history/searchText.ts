@@ -1,3 +1,5 @@
+import { availableParallelism } from "node:os";
+
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -49,29 +51,40 @@ export function matchedText(
 }
 
 function takeWorkers(sql: SqlClient.SqlClient) {
+  if (availableParallelism() === 1) {
+    return sql`'0'`;
+  }
+
   return sql`case
     when pg_try_advisory_xact_lock(hashtextextended('search workers 1',0)) then '4'
     when pg_try_advisory_xact_lock(hashtextextended('search workers 2',0)) then '4'
     else '0' end`;
 }
 
-const readingManyEvents = { startingWorkers: "0", readingRow: "1" };
-const readingFewRows = { startingWorkers: "1e9", readingRow: "0.01" };
-
-function setCosts(
-  sql: SqlClient.SqlClient,
-  { startingWorkers, readingRow }: typeof readingManyEvents,
-) {
-  return sql`set_config('parallel_setup_cost',${startingWorkers},true),
-    set_config('cpu_tuple_cost',${readingRow},true)`;
+function setWorkerCost(sql: SqlClient.SqlClient, cost: "0" | "1e9") {
+  return sql`set_config('parallel_setup_cost',${cost},true)`;
 }
 
 export const withoutWorkers = Effect.fnUntraced(function* <A, E, R>(read: Effect.Effect<A, E, R>) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`select ${setCosts(sql, readingFewRows)}`;
+  yield* sql`select ${setWorkerCost(sql, "1e9")}`;
   const found = yield* read;
-  yield* sql`select ${setCosts(sql, readingManyEvents)}`;
+  yield* sql`select ${setWorkerCost(sql, "0")}`;
+
+  return found;
+});
+
+const rowPrice = { usual: "0.01", preferringWorkers: "0.1" };
+
+export const preferringWorkers = Effect.fnUntraced(function* <A, E, R>(
+  read: Effect.Effect<A, E, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`select set_config('cpu_tuple_cost',${rowPrice.preferringWorkers},true)`;
+  const found = yield* read;
+  yield* sql`select set_config('cpu_tuple_cost',${rowPrice.usual},true)`;
 
   return found;
 });
@@ -115,7 +128,7 @@ export const runSearch = Effect.fnUntraced(function* <A>(
     ${setPlanForValues(sql)},
     set_config('work_mem','2MB',true),
     set_config('min_parallel_table_scan_size','0',true),
-    ${setCosts(sql, readingManyEvents)},
+    ${setWorkerCost(sql, "0")},
     set_config('parallel_tuple_cost','0',true),
     set_config('max_parallel_workers_per_gather',${takeWorkers(sql)},true)`;
 
