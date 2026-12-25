@@ -264,8 +264,8 @@ pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseR
     } = match walked {
         Ok(Some(Ok(measured))) => measured,
         Ok(Some(Err(Stopped))) => return None,
-        Ok(None) => return failed("The agent couldn't finish measuring this disk"),
-        Err(_) => return failed("Measuring took longer than an hour, so the agent stopped"),
+        Ok(None) => return failed("The agent couldn't finish measuring this disk."),
+        Err(_) => return failed("Measuring took longer than an hour, so the agent stopped."),
     };
 
     groups.extend(containers);
@@ -276,7 +276,7 @@ pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseR
         .into_iter()
         .find(|disk| disk.holds_home)
     else {
-        return failed("The agent couldn't read this disk's size");
+        return failed("The agent couldn't read this disk's size.");
     };
 
     Some(DiskUseResult::Measured {

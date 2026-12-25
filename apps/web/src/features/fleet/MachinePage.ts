@@ -17,6 +17,7 @@ import { OverviewRoute } from "./FleetOverview.ts";
 import { describeMachine } from "./fleetView.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
 import { MachineDisks } from "./MachineDisks.ts";
+import { MachineDiskUse } from "./MachineDiskUse.ts";
 import { MachineFacts, sectionTitle } from "./MachineFacts.ts";
 import { MachineFeatures } from "./MachineFeatures.ts";
 import { MachineHeader } from "./MachineHeader.ts";
@@ -105,6 +106,7 @@ export const MachinePage = Html.component({
           ),
       ],
       repos: () => [MachineRepositories(h, { fleet, machine })],
+      disk: () => [MachineDiskUse(h, { key: "disk-use", props: { fleet, machine } })],
       settings: () => [
         MachineConfiguration(h, {
           key: "configuration",
