@@ -16,7 +16,7 @@ const at = "2026-12-01T10:00:00Z";
 const details = { at, turn: null, model: null, kind: "call", call: "one", name: "Bash" };
 
 const upgrade = upgradedTestDatabase(
-  "9000_failureReasons",
+  "0083_failureReasons",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)
