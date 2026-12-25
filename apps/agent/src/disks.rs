@@ -398,7 +398,15 @@ async fn read_startup_disk() -> Vec<Disk> {
         .collect()
 }
 
-pub async fn read_disks(home: &HomeDisk) -> Vec<Disk> {
+pub async fn read_disks() -> Vec<Disk> {
+    if cfg!(target_os = "macos") {
+        read_startup_disk().await
+    } else {
+        read_linux_disks(&HomeDisk::read(&paths::home())).await
+    }
+}
+
+pub async fn read_disks_with(home: &HomeDisk) -> Vec<Disk> {
     if cfg!(target_os = "macos") {
         read_startup_disk().await
     } else {

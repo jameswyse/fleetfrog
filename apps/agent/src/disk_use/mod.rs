@@ -9,7 +9,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use crate::disks::{HomeDisk, read_disks};
+use crate::disks::{HomeDisk, read_disks_with};
 use crate::git::CheckoutLocation;
 use crate::process::Cancel;
 use crate::protocol::{
@@ -260,7 +260,7 @@ pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseR
         })
     };
     let disk = HomeDisk::read(&folders.home);
-    let Some(space) = read_disks(&disk)
+    let Some(space) = read_disks_with(&disk)
         .await
         .into_iter()
         .find(|disk| disk.holds_home)
