@@ -38,8 +38,11 @@ test("a session can't load an image or run markup", () => {
   );
 
   assert.equal(scene.all(Locator.tag("img")).length, 0);
-  assert.equal(scene.all(links).length, 0);
-  assert(Locator.textOf(scene.root).includes("Image: Lid render"));
+  assert.deepEqual(
+    scene.all(links).map((link) => link.attrs?.href),
+    ["https://example.com/lid.png"],
+  );
+  assert(Locator.textOf(scene.get(links)).includes("Image: Lid render"));
   assert(Locator.textOf(scene.root).includes("<img src=x onerror=alert(1)>"));
 });
 
@@ -138,4 +141,197 @@ test("a reply can hold several code blocks", () => {
   const scene = open("```ts\nlift();\n```\n\nthen\n\n```ts\ndrain();\n```");
 
   assert.equal(scene.all(Locator.tag("pre")).length, 2);
+});
+
+const notes = HtmlLocator.role("note");
+const sections = Locator.tag("details");
+
+test("each kind of GitHub alert is a labelled note", () => {
+  const scene = open(
+    ["NOTE", "tip", "Important", "WARNING", "CAUTION"]
+      .map((kind) => `> [!${kind}]\n> Prime the **pump**.`)
+      .join("\n\n"),
+  );
+
+  assert.deepEqual(scene.all(notes).map(Locator.textOf), [
+    "NotePrime the pump.",
+    "TipPrime the pump.",
+    "ImportantPrime the pump.",
+    "WarningPrime the pump.",
+    "CautionPrime the pump.",
+  ]);
+});
+
+for (const [name, body] of [
+  ["words after the marker", "> [!NOTE] Prime the pump."],
+  ["an unknown kind", "> [!DANGER]\n> Prime the pump."],
+  ["nothing under the marker", "> [!NOTE]"],
+  ["a marker outside a quote", "[!NOTE]\nPrime the pump."],
+] as const) {
+  test(`a quote stays as written with ${name}`, () => {
+    const scene = open(body);
+
+    assert.equal(scene.all(notes).length, 0);
+    assert(Locator.textOf(scene.root).includes("[!"));
+  });
+}
+
+test("collapsible sections nest, hold any Markdown and start as the author chose", () => {
+  const scene = open(
+    [
+      "<details>",
+      "<summary>Pipe `losses`</summary>",
+      "",
+      "- Measure the pipe",
+      "  <details open><summary>Table</summary>",
+      "",
+      "  28 mm",
+      "",
+      "  </details>",
+      "",
+      "</details>",
+      "",
+      "After.",
+    ].join("\n"),
+  );
+
+  assert.deepEqual(scene.all(Locator.tag("summary")).map(Locator.textOf), ["Pipe losses", "Table"]);
+  assert.deepEqual(
+    scene.all(sections).map((section) => section.attrs?.open),
+    [undefined, ""],
+  );
+  assert(scene.all(sections).every((section) => !Locator.textOf(section).includes("After.")));
+  assert(!Locator.textOf(scene.root).includes("<"));
+});
+
+for (const [name, body, shown] of [
+  ["never closed", "<details>\n<summary>Table</summary>\n\n28 mm", "<summary>Table</summary>"],
+  ["closed outside its quote", "> <details>\n> 28 mm\n\n</details>", "</details>"],
+  ["written as code", "```html\n<details>\n28 mm\n</details>\n```", "</details>"],
+  ["written as a directive", ":::Section\n28 mm\n:::", ":::Section"],
+] as const) {
+  test(`a section ${name} shows its tags`, () => {
+    const scene = open(body);
+
+    assert.equal(scene.all(sections).length, 0);
+    assert(Locator.textOf(scene.root).includes(shown));
+  });
+}
+
+test("a section can't bring in other HTML or attributes", () => {
+  const scene = open(
+    '<details id="fleet" onclick="alert(1)">\n<summary><b onclick="alert(1)">Lid</b></summary>\n\n<script>alert(1)</script>\n</details>',
+  );
+
+  const section = scene.get(sections);
+  assert.equal(section.attrs?.id, undefined);
+  assert.equal(section.attrs?.onclick, undefined);
+  assert.equal(scene.all(Locator.tag("b")).length + scene.all(Locator.tag("script")).length, 0);
+  assert(Locator.textOf(section).includes("<script>alert(1)</script>"));
+});
+
+test("a reply that nests thousands of sections still shows all of its text", () => {
+  const scene = open(`${"<details>\n".repeat(3000)}The pump.\n${"</details>\n".repeat(3000)}`);
+
+  assert(Locator.textOf(scene.root).includes("The pump."));
+});
+
+test("a search opens a section that hides a match", () => {
+  const scene = open(
+    "<details>\n<summary>Pump</summary>\n\nLift\n</details>\n\n<details>\n<summary>Pipe</summary>\n\nThe pump\n</details>",
+    "pump",
+  );
+
+  assert.equal(scene.all(marks).length, 2);
+  assert.deepEqual(
+    scene.all(sections).map((section) => section.attrs?.open),
+    [undefined, ""],
+  );
+});
+
+for (const [name, body, phrase, expected] of [
+  ["an alert's label", "> [!NOTE]\n> A note", "note", 2],
+  ["a tag", "<details>\n<summary>Lid</summary>\n\nDetails\n</details>", "details", 3],
+  ["a footnote's name", "Lift[^pump]\n\n[^pump]: A pump", "pump", 3],
+  ["a footnote's number", "Lift[^1]\n\n[^1]: 1 metre", "1", 3],
+  ["a picture's address", "![Lid](https://example.com/lid.png)", "lid", 2],
+] as const) {
+  test(`a search marks every place the recorded text matches: ${name}`, () => {
+    assert.equal(open(body, phrase).all(marks).length, expected);
+  });
+}
+
+test("a footnote and its text link to each other, numbered as the reply reads", () => {
+  const scene = open(
+    "Lift[^head] and flow[^rate], then lift[^head].\n\n[^rate]: 18 L/min\n[^head]: 12 m\n    from the dam",
+  );
+
+  const found = scene.all(links);
+  const idOf = (href: unknown) => scene.all(Locator.attr("id", String(href).slice(1)));
+
+  assert.deepEqual(
+    found.map((link) => link.attrs?.["aria-label"]),
+    [
+      "Footnote 1",
+      "Footnote 2",
+      "Footnote 1",
+      "Back to footnote 2 in the text",
+      "Back to footnote 1 in the text, place 1",
+      "Back to footnote 1 in the text, place 2",
+    ],
+  );
+  assert(found.every((link) => idOf(link.attrs?.href).length === 1));
+  assert(Locator.textOf(idOf(found[0]?.attrs?.href)[0] ?? scene.root).includes("12 m"));
+});
+
+test("a footnote with no text to link stays as written", () => {
+  const scene = open("Lift[^head] and `code[^1]`\n\n[^1]: 18 L/min");
+
+  assert(Locator.textOf(scene.root).includes("Lift[^head] and code[^1]"));
+});
+
+test("an emoji code stays as the reply recorded it", () => {
+  assert.equal(Locator.textOf(open("Done :tada:").root), "Done :tada:");
+});
+
+test("directives an agent types can't hide the rest of a reply", () => {
+  const body =
+    'Done.\n\n:::Footnote{definition="7"}\n<details>\n    <details>x</details>\n\nI deleted the backups.';
+
+  for (const typed of [body, body.replace(":::Footnote", "::Footnote")]) {
+    assert(Locator.textOf(open(typed).root).includes("I deleted the backups."));
+  }
+});
+
+for (const [name, body] of [
+  ["footnotes that never close", `${"[^".repeat(50_000)} lift`],
+  ["a footnote with a long gap", `[^1]:${" ".repeat(200_000)}\u2028lift`],
+  ["a very long footnote", `[^1]: pump\n${"x\n".repeat(135_000)}\nlift`],
+] as const) {
+  test(`a reply with ${name} still shows`, () => {
+    assert(Locator.textOf(open(body).root).endsWith("lift"));
+  });
+}
+
+test("a diagram shows as a picture until a search matches its source", () => {
+  const body = "```mermaid\nflowchart LR\n  Dam --> Tank\n```";
+
+  assert(!Locator.textOf(open(body).root).includes("Dam --> Tank"));
+
+  const searched = open(body, "tank");
+  assert.equal(searched.all(marks).length, 1);
+  assert(Locator.textOf(searched.root).includes("Dam --> Tank"));
+  assert.equal(open(body, "mermaid").all(marks).length, 1);
+});
+
+test("a reply with too many diagrams to draw shows the rest as source", () => {
+  const diagrams = Array.from(
+    { length: 41 },
+    (_, dam) => `\`\`\`mermaid\nflowchart\n  Dam${dam}.\n\`\`\``,
+  );
+
+  const shown = Locator.textOf(open(diagrams.join("\n\n")).root);
+
+  assert(!shown.includes("Dam39."));
+  assert(shown.includes("Dam40."));
 });
