@@ -662,6 +662,188 @@ async fn choosing_a_folder_stops_an_upload_under_way() {
     never_received(&world, last);
 }
 
+fn codex_meta(id: &str, folder: &str, related: Value) -> Value {
+    let mut payload = json!({"id":id,"cwd":folder});
+
+    payload
+        .as_object_mut()
+        .unwrap()
+        .extend(related.as_object().unwrap().clone());
+    json!({"timestamp":"2026-12-20T00:00:00Z","type":"session_meta","payload":payload})
+}
+
+fn codex_prompt(text: &str) -> Value {
+    json!({"timestamp":"2026-12-20T00:00:01Z","type":"response_item","payload":{
+        "type":"message","role":"user","content":[{"type":"input_text","text":text}]}})
+}
+
+fn codex_moves_to(folder: &str) -> Value {
+    json!({"timestamp":"2026-12-20T00:00:02Z","type":"turn_context","payload":{"cwd":folder}})
+}
+
+#[tokio::test]
+async fn an_upload_stops_once_a_related_session_works_in_a_private_folder() {
+    let uploading = numbered(1);
+    let related = numbered(2);
+    let subagent = format!(".claude/projects/fruit/{uploading}/subagents/agent-a1.jsonl");
+    let last = "the last thing said";
+
+    for case in [
+        "a Claude Code subagent starts",
+        "a Claude Code subagent moves",
+        "a Codex subagent starts",
+        "a Codex subagent moves",
+        "the original of a fork moves",
+    ] {
+        let mut world = World::with_a_dashboard_open().await;
+        let private = world.text_path("clients/acme");
+        let elsewhere = world.text_path("work");
+        let is_claude = case.contains("Claude");
+        let is_fork = case.contains("fork");
+        let related_path = if is_claude {
+            subagent.clone()
+        } else {
+            codex_path(&related)
+        };
+        let related_starts_in = |folder: &str| {
+            if is_claude {
+                claude_row(&uploading, folder, "Help")
+            } else if is_fork {
+                codex_meta(&related, folder, json!({}))
+            } else {
+                codex_meta(&related, folder, json!({"parent_thread_id":uploading}))
+            }
+        };
+
+        fs::create_dir_all(&private).unwrap();
+        fs::create_dir_all(&elsewhere).unwrap();
+        if case.ends_with("moves") {
+            world.write(
+                &related_path,
+                lines(&[related_starts_in(&elsewhere), codex_prompt("Help")]),
+                20,
+            );
+        }
+
+        let texts = (0..40).map(noise).chain([last.to_owned()]);
+
+        if is_claude {
+            world.write(
+                &claude_path(&uploading),
+                lines(
+                    &texts
+                        .map(|text| claude_row(&uploading, &elsewhere, &text))
+                        .collect::<Vec<_>>(),
+                ),
+                5,
+            );
+        } else {
+            let origin = if is_fork {
+                json!({"forked_from_id":related})
+            } else {
+                json!({})
+            };
+
+            world.write(
+                &codex_path(&uploading),
+                lines(
+                    &std::iter::once(codex_meta(&uploading, &elsewhere, origin))
+                        .chain(texts.map(|text| codex_prompt(&text)))
+                        .collect::<Vec<_>>(),
+                ),
+                5,
+            );
+        }
+        run(&world, &["deny", "sessions", &private]).await;
+        world.state().bytes_per_second = Some(200_000);
+        world.start();
+
+        let tool = if is_claude { "claude-code" } else { "codex" };
+
+        world
+            .until("part of the session arrives", |state| {
+                state.stored.contains_key(&key(tool, &uploading, None))
+            })
+            .await;
+        if case.ends_with("starts") {
+            world.write(&related_path, lines(&[related_starts_in(&private)]), 0);
+        } else if is_claude {
+            append(&world, &related_path, &related_starts_in(&private));
+        } else {
+            append(&world, &related_path, &codex_moves_to(&private));
+        }
+        world.state().bytes_per_second = None;
+        world.write(&codex_path(LATER), codex(LATER, Some(&elsewhere), None), 0);
+        world.until_collected(&[key("codex", LATER, None)]).await;
+
+        assert!(
+            !world
+                .state()
+                .received
+                .iter()
+                .any(|message| message.contains(last)),
+            "the upload continued after {case}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn activity_and_titles_stay_here_once_a_subagent_works_in_a_private_folder() {
+    let mut world = World::with_a_dashboard_open().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("work");
+    let [first, parent] = [1, 2].map(numbered);
+
+    fs::create_dir_all(&private).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    {
+        let mut state = world.state();
+        state.takes_activity = true;
+        state.configuration["savesSessionTitles"] = json!(true);
+        state.bytes_per_second = Some(500);
+    }
+    world.write(
+        &codex_path(&first),
+        codex(&first, Some(&elsewhere), None),
+        1,
+    );
+    world.write(
+        &codex_path(&parent),
+        codex(&parent, Some(&elsewhere), None),
+        2,
+    );
+    world.write(
+        CODEX_NAMES,
+        lines(&[codex_name(&parent, "Named after the client")]),
+        0,
+    );
+    run(&world, &["deny", "sessions", &private]).await;
+    world.start();
+    world.until_collected(&[key("codex", &parent, None)]).await;
+    world.write(
+        &codex_path(&numbered(3)),
+        codex(&numbered(3), Some(&private), Some(&parent)),
+        0,
+    );
+    world.state().bytes_per_second = None;
+    world.write(&codex_path(LATER), codex(LATER, Some(&elsewhere), None), 0);
+    world
+        .until("the later session is described", |state| {
+            state.activity.iter().any(|sent| sent["session"] == LATER)
+        })
+        .await;
+
+    assert!(
+        !world
+            .state()
+            .activity
+            .iter()
+            .any(|sent| sent["session"] == parent.as_str()),
+        "the parent's activity was sent"
+    );
+    never_received(&world, "Named after the client");
+}
+
 #[tokio::test]
 async fn a_folder_inside_a_private_one_stays_private() {
     let world = World::new().await;

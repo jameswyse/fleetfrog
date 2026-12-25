@@ -261,7 +261,9 @@ async fn follow(
             (Ok(T3CodeTurn::Read { thread, sessions }), Some((launcher, _))) => {
                 pause(rested_at, stop).await;
 
-                if permitted_tools(collected_tools).is_empty() {
+                let tools = permitted_tools(collected_tools);
+
+                if tools.is_empty() {
                     pause(Instant::now() + VERSION_INTERVAL, stop).await;
                     continue;
                 }
@@ -282,8 +284,8 @@ async fn follow(
                     log::warning_only("T3 Code could not read a thread");
                 }
 
-                let withheld =
-                    matches!(found, T3ThreadAnswer::Read { .. }) && !are_shared(sessions).await;
+                let withheld = matches!(found, T3ThreadAnswer::Read { .. })
+                    && !are_shared(sessions, tools, stop.clone()).await;
 
                 rested_at = Instant::now() + rest_after(started.elapsed(), failures);
                 answer = Some(if withheld {

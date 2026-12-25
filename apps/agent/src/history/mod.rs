@@ -50,7 +50,7 @@ use crate::scanner::Scanner;
 use activity::upload::ActivityUpload;
 use origin::{Repositories, read_origin};
 use pace::Pace;
-use private_sessions::{PrivateSessions, screen};
+use private_sessions::{PrivateSessions, are_still_shared, screen};
 use record::{Record, Scan};
 use sources::{SessionFile, SessionKey};
 use titles::CodexNames;
@@ -308,12 +308,17 @@ impl Collector {
             .collect()
     }
 
-    fn has_screened_for_current_folders(&self) -> bool {
+    async fn may_send_about_sessions(&mut self) -> bool {
+        let tools = self.collected_tools();
+        let stopping = self.client.stop_retries.clone();
+        let private = &mut self.progress.private;
+
         private_folders::load().is_ok_and(|folders| folders == self.private_folders)
+            && are_still_shared(private, tools, &self.private_folders, stopping).await
     }
 
-    fn may_send(&self, tool: HistoryTool) -> bool {
-        self.collected_tools().contains(&tool) && self.has_screened_for_current_folders()
+    async fn may_send(&mut self, tool: HistoryTool) -> bool {
+        self.collected_tools().contains(&tool) && self.may_send_about_sessions().await
     }
 
     async fn without_private(&mut self, files: Vec<SessionFile>) -> Option<Vec<SessionFile>> {
@@ -677,7 +682,7 @@ impl Collector {
                 break;
             };
 
-            if !self.may_send(file.key.tool) {
+            if !self.may_send(file.key.tool).await {
                 return Err(Interruption::TurnedOff);
             }
             if batch.from != resumed
@@ -757,7 +762,7 @@ impl Collector {
         let started = Instant::now();
 
         while let Some((tool, keys)) = self.next_unknown(sessions) {
-            if started.elapsed() > LOOKING_UP_PER_PASS || !self.has_screened_for_current_folders() {
+            if started.elapsed() > LOOKING_UP_PER_PASS || !self.may_send_about_sessions().await {
                 return Ok(false);
             }
 
@@ -1035,7 +1040,7 @@ impl Collector {
                 break;
             };
 
-            if !self.may_send(file.key.tool) {
+            if !self.may_send(file.key.tool).await {
                 return Err(Interruption::TurnedOff);
             }
 
@@ -1119,8 +1124,7 @@ impl Collector {
 
         self.reported_at = Some(Instant::now());
 
-        if counts.is_empty() || counts == self.reported || !self.has_screened_for_current_folders()
-        {
+        if counts.is_empty() || counts == self.reported || !self.may_send_about_sessions().await {
             return;
         }
 
@@ -1171,7 +1175,7 @@ impl Collector {
                 .collect();
 
             for titles in changed.chunks(TITLES_PER_REQUEST) {
-                if !self.may_send(tool) {
+                if !self.may_send(tool).await {
                     break;
                 }
 

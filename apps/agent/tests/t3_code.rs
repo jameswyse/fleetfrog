@@ -80,11 +80,21 @@ async fn a_thread_is_named_only_when_none_of_its_sessions_is_private() {
     fs::create_dir_all(&elsewhere).unwrap();
     codex(&world, PUBLIC, &elsewhere);
     codex(&world, PRIVATE, &private);
+    world.write(
+        "subagent.jsonl",
+        format!(
+            "{}\n",
+            json!({"timestamp":"2026-12-20T00:00:00Z","type":"session_meta",
+                "payload":{"id":"44444444-4444-4444-8444-444444444444","cwd":private,"parent_thread_id":PUBLIC}})
+        ),
+        20,
+    );
     world.program(
         "t3",
         r#"#!/bin/sh
 [ "$1" = --version ] && exec echo "t3 v0.1.17"
 [ "$3" = deleted ] && echo "Thread $3 is no longer available" >&2 && exit 1
+[ "$3" = joined ] && mv "$HOME/subagent.jsonl" "$HOME/.codex/sessions/rollout-2026-12-20T00-00-00-44444444-4444-4444-8444-444444444444.jsonl"
 echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
 "#,
     );
@@ -107,6 +117,7 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
             read("unnamed", &[]),
             read("deleted", &[PRIVATE]),
             read("shared", &[PUBLIC]),
+            read("joined", &[PUBLIC]),
         ]);
     }
     world.start();
@@ -115,7 +126,7 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
             state
                 .t3_reports
                 .iter()
-                .any(|report| report["answer"]["thread"] == "shared")
+                .any(|report| report["answer"]["thread"] == "joined")
         })
         .await;
 
