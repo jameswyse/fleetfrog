@@ -105,6 +105,37 @@ export const PlanLimits = Schema.Struct({
   accountNumber: Count,
 });
 
+const minuteMillis = 60 * 1000;
+const passedBeforePredicting = 0.1;
+
+export function paceWhenRead(
+  { minutes, usedPercent, resetsAt }: LimitWindow,
+  readAt: DateTime.Utc,
+  now: number,
+) {
+  if (minutes === null || resetsAt === null || Math.round(usedPercent) >= 100) {
+    return null;
+  }
+
+  const endsAt = DateTime.toEpochMillis(resetsAt);
+  const length = minutes * minuteMillis;
+  const startedAt = endsAt - length;
+  const elapsed = DateTime.toEpochMillis(readAt) - startedAt;
+  const passed = elapsed / length;
+
+  if (endsAt <= now || !(passed > 0 && passed < 1)) {
+    return null;
+  }
+
+  const ahead =
+    passed >= passedBeforePredicting && Math.round(usedPercent) > Math.round(passed * 100);
+
+  return {
+    passed,
+    runsOutAt: ahead ? DateTime.makeUnsafe(startedAt + elapsed / (usedPercent / 100)) : null,
+  };
+}
+
 const isPast = (at: DateTime.Utc | null, now: number) =>
   at !== null && DateTime.toEpochMillis(at) <= now;
 

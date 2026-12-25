@@ -1,4 +1,4 @@
-import { Effect, Queue, Exit, SubscriptionRef } from "effect";
+import { Effect, Queue, Exit, Stream, SubscriptionRef } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -27,6 +27,63 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 const settings = (machineId: MachineId) =>
   AppRoute.Machine({ params: { machineId }, search: { tab: "settings" } });
+
+test(
+  "enabling repositories keeps the link draft available while working copies load",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const state = yield* SubscriptionRef.make(
+        live({
+          ...fleet,
+          machines: [{ ...machine, features: { ...machine.features, repositories: false } }],
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachinePage, {
+          route: settings(machine.id),
+          owner: null,
+          overview: AppRoute.Fleet(),
+        });
+
+        const address = HtmlLocator.role("textbox", { name: "Address" });
+        yield* play.type(address, "https://example.org");
+        const toggle = HtmlLocator.role("switch", { name: "Repositories" });
+        yield* play.focus(toggle);
+        yield* SubscriptionRef.set(state, live(fleet));
+        yield* TestHost.settle;
+
+        assert(play.root.query(HtmlLocator.role("textbox", { name: "Archive folder" })));
+        assert.equal(play.root.query(address)?.props?.value, "https://example.org");
+        yield* play.expect(toggle).toBeFocused();
+        assert.equal(
+          play.root.query(HtmlLocator.role("textbox", { name: "New repository folder" })),
+          undefined,
+        );
+      }).pipe(Effect.provide(unconfirmedHub(SubscriptionRef.changes(state), Stream.never)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the machine tabs stay available while working copies load",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(MachinePage, {
+        route: AppRoute.Machine({ params: { machineId: machine.id }, search: { tab: "repos" } }),
+        owner: null,
+        overview: AppRoute.Fleet(),
+      });
+
+      assert(play.root.query(HtmlLocator.role("link", { name: "Overview" })));
+      assert(play.root.query(Locator.attr("data-loading", "pane")));
+      assert.equal(
+        play.root.query(HtmlLocator.role("link", { name: "Choose repository folders" })),
+        undefined,
+      );
+    }).pipe(Effect.provide(unconfirmedHub(Stream.make(live(fleet)), Stream.never))),
+  ),
+);
 
 test(
   "an unconfirmed archive change keeps the draft and warns before retrying",
@@ -145,58 +202,59 @@ test(
   "a server without features shows only what it has, even from an old link to its Repos",
   testEffect(() =>
     Effect.gen(function* () {
-      const { hub, state } = yield* controlledHub;
+      const params = { machineId: machine.id };
+      const overview = AppRoute.Fleet();
 
-      yield* SubscriptionRef.set(
-        state,
-        live({
-          ...fleet,
-          machines: [
-            {
-              ...machine,
-              purpose: "network",
-              links: [{ name: "Runbook", address: "https://wiki.example.test/pump" }],
-              features: { repositories: false, sessions: false },
-            },
-          ],
-        }),
+      const play = yield* HtmlPlay.make(MachinePage, {
+        route: AppRoute.Machine({ params, search: { tab: "repos" } }),
+        owner: "tester",
+        overview,
+      });
+
+      yield* play
+        .expect(HtmlLocator.role("link", { name: "Overview" }))
+        .toHaveAttribute("aria-current", "page");
+      assert(play.root.query(Locator.text("Network")));
+      const runbook = play.expect(HtmlLocator.role("link", { name: /^Runbook/ }));
+      yield* runbook.toHaveAttribute("href", "https://wiki.example.test/pump");
+      yield* runbook.toHaveAttribute("target", "_blank");
+      assert.equal(play.root.query(HtmlLocator.role("link", { name: /^Repos/ })), undefined);
+      assert.equal(play.root.query(HtmlLocator.role("button", { name: "Rescan" })), undefined);
+      assert.deepEqual(play.root.all(HtmlLocator.role("heading")).map(Locator.textOf), [
+        "studio",
+        "CPU",
+        "System",
+        "FleetFrog agent",
+      ]);
+
+      play.root.setProps({ route: settings(machine.id), owner: "tester", overview });
+      yield* TestHost.settle;
+      assert(play.root.query(HtmlLocator.role("switch", { name: "Repositories" })));
+      assert.equal(
+        play.root.query(HtmlLocator.role("textbox", { name: "Archive folder" })),
+        undefined,
       );
-      yield* Effect.gen(function* () {
-        const params = { machineId: machine.id };
-        const overview = AppRoute.Fleet();
-
-        const play = yield* HtmlPlay.make(MachinePage, {
-          route: AppRoute.Machine({ params, search: { tab: "repos" } }),
-          owner: "tester",
-          overview,
-        });
-
-        yield* play
-          .expect(HtmlLocator.role("link", { name: "Overview" }))
-          .toHaveAttribute("aria-current", "page");
-        assert(play.root.query(Locator.text("Network")));
-        const runbook = play.expect(HtmlLocator.role("link", { name: /^Runbook/ }));
-        yield* runbook.toHaveAttribute("href", "https://wiki.example.test/pump");
-        yield* runbook.toHaveAttribute("target", "_blank");
-        assert.equal(play.root.query(HtmlLocator.role("link", { name: /^Repos/ })), undefined);
-        assert.equal(play.root.query(HtmlLocator.role("button", { name: "Rescan" })), undefined);
-        assert.deepEqual(play.root.all(HtmlLocator.role("heading")).map(Locator.textOf), [
-          "studio",
-          "CPU",
-          "System",
-          "FleetFrog agent",
-        ]);
-
-        play.root.setProps({ route: settings(machine.id), owner: "tester", overview });
-        yield* TestHost.settle;
-        assert(play.root.query(HtmlLocator.role("switch", { name: "Repositories" })));
-        assert.equal(
-          play.root.query(HtmlLocator.role("textbox", { name: "Archive folder" })),
-          undefined,
-        );
-        assert(play.root.query(Locator.text("Agent updates allowed", { exact: true })));
-      }).pipe(Effect.provide(hub));
-    }).pipe(Effect.provide(TestHost.layer())),
+      assert(play.root.query(Locator.text("Agent updates allowed", { exact: true })));
+    }).pipe(
+      Effect.provide(
+        unconfirmedHub(
+          Stream.make(
+            live({
+              ...fleet,
+              machines: [
+                {
+                  ...machine,
+                  purpose: "network",
+                  links: [{ name: "Runbook", address: "https://wiki.example.test/pump" }],
+                  features: { repositories: false, sessions: false },
+                },
+              ],
+            }),
+          ),
+          Stream.never,
+        ),
+      ),
+    ),
   ),
 );
 
