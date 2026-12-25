@@ -47,7 +47,7 @@ Fleet can show your sandboxes from [Boat](https://boat.dev), your VMs from [exe.
 
 Boat's sandboxes also show when they stop and what they have cost this month, and stay for 24 hours after they end. exe.dev doesn't report those, and updates its CPU, memory and disk readings about every 10 minutes.
 
-A Sprite sleeps when nothing is using it and wakes when it's needed, so most show as **Asleep**. Reading them never wakes one. Fly.io doesn't let a token that reads Sprites also read their usage or cost, so those stay empty.
+A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. Its read-only token can't see usage or cost, so those stay empty.
 
 Move the group among your own in **Manage groups**.
 

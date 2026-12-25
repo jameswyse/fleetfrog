@@ -37,6 +37,7 @@ const list = (sprites: ReadonlyArray<TestSprite>) =>
 
 export function testFly(token: string, sprites: ReadonlyArray<TestSprite>) {
   const requests: Array<string> = [];
+  const pageStarts = new Map<string | null, number>([[null, 0]]);
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const { method, url, headers } = new Request(input, init);
@@ -52,15 +53,24 @@ export function testFly(token: string, sprites: ReadonlyArray<TestSprite>) {
       return Response.json({ error: "unsupported version" }, { status: 409 });
     }
 
-    const start = Number(searchParams.get("continuation_token") ?? 0);
+    const start = pageStarts.get(searchParams.get("continuation_token"));
+
+    if (start === undefined) {
+      return Response.json({ error: "invalid continuation token" }, { status: 400 });
+    }
+
     const end = start + Number(searchParams.get("max_results") ?? 50);
-    const more = end < sprites.length;
+    const nextPage = end < sprites.length ? `after-${sprites[end - 1]?.name}` : null;
+
+    if (nextPage !== null) {
+      pageStarts.set(nextPage, end);
+    }
 
     return Response.json({
       name: "orchard-secret",
       sprites: list(sprites.slice(start, end)),
-      has_more: more,
-      next_continuation_token: more ? String(end) : null,
+      has_more: nextPage !== null,
+      next_continuation_token: nextPage,
     });
   };
 
