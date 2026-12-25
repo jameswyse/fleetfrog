@@ -190,27 +190,22 @@ fn drop_unfinished_line(text: &mut Vec<u8>) {
     text.truncate(finished);
 }
 
-struct ToolProcesses {
-    child: Child,
-    group: Option<i32>,
-}
+struct ToolProcesses(Child);
 
 impl ToolProcesses {
     fn start(command: &mut Command) -> std::io::Result<ToolProcesses> {
-        let child = command
+        command
             .process_group(0)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()?;
-        let group = child.id().and_then(|id| i32::try_from(id).ok());
-
-        Ok(ToolProcesses { child, group })
+            .spawn()
+            .map(ToolProcesses)
     }
 
     async fn finish(mut self) -> std::io::Result<Output> {
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-        let output = self.child.stdout.take();
-        let errors = self.child.stderr.take();
+        let output = self.0.stdout.take();
+        let errors = self.0.stderr.take();
 
         tokio::try_join!(
             async {
@@ -221,7 +216,7 @@ impl ToolProcesses {
                 }
 
                 if stdout.len() as u64 > LARGEST_OUTPUT {
-                    return Err(std::io::Error::from(std::io::ErrorKind::FileTooLarge));
+                    return Err(std::io::Error::other("It printed more than 128 MB."));
                 }
 
                 Ok(())
@@ -242,12 +237,8 @@ impl ToolProcesses {
             },
         )?;
 
-        let status = self.child.wait().await?;
-
-        self.group = None;
-
         Ok(Output {
-            status,
+            status: self.0.wait().await?,
             stdout,
             stderr,
         })
@@ -256,9 +247,9 @@ impl ToolProcesses {
 
 impl Drop for ToolProcesses {
     fn drop(&mut self) {
-        if let Some(group) = self.group {
+        if let Some(group) = self.0.id() {
             unsafe {
-                libc::kill(-group, libc::SIGKILL);
+                libc::kill(-(group as i32), libc::SIGKILL);
             }
         }
     }
@@ -289,9 +280,14 @@ pub async fn run_tool_bytes(
         message: spawn_error(tool, &error),
     })?;
     let output = match tokio::time::timeout(TOOL_TIMEOUT, processes.finish()).await {
-        Err(_) | Ok(Err(_)) => {
+        Err(_) => {
             return Err(CommandFailed {
                 message: format!("Command failed: {}", command_line()),
+            });
+        }
+        Ok(Err(error)) => {
+            return Err(CommandFailed {
+                message: format!("Command failed: {}. {error}", command_line()),
             });
         }
         Ok(Ok(output)) => output,
@@ -629,6 +625,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_tool_that_never_stops_printing_fails_instead_of_filling_memory() {
-        assert!(run_tool_bytes("yes", "/", &["mango"]).await.is_err());
+        let failed = run_tool_bytes("yes", "/", &["mango"]).await.unwrap_err();
+
+        assert!(failed.message.contains("128 MB"), "{failed}");
     }
 }
