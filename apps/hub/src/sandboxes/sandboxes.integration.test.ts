@@ -1,0 +1,224 @@
+import { Effect, Option, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { assert, test } from "ubqtest";
+
+import { MachineGroup, MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { recordedEntries } from "../activity/testAuditLog.ts";
+import { installationWithMachine } from "../client/testInstallation.ts";
+import { testBoat } from "./boat/testBoat.ts";
+import { testExeDev } from "./exeDev/testExeDev.ts";
+import { fetchFrom } from "./testSandboxReadings.ts";
+
+const key = "boat_seed";
+const connection = { provider: "boat", key } as const;
+const token = "exe1.seed";
+
+const boat = () =>
+  testBoat(key, [{ name: "greenhouse", awakeSince: "2026-12-05T08:00:00Z", dollars: 1.5 }]);
+
+const setUp = Effect.gen(function* () {
+  const hub = yield* installationWithMachine;
+  yield* Effect.forkScoped(hub.keepReadingSandboxes);
+  const admin = { headers: { cookie: yield* hub.signIn("owner") } };
+  const user = { headers: { cookie: yield* hub.signIn("visitor", "user") } };
+
+  return { ...hub, admin, user };
+});
+
+test(
+  "an admin sees the awake sandboxes, and nobody gets the key or Boat's private links",
+  liveEffect(() => {
+    const { fetch } = boat();
+
+    return Effect.gen(function* () {
+      const { admin, dashboard, sql } = yield* setUp;
+      yield* dashboard.ConnectSandboxes(connection, admin);
+      yield* Effect.forkScoped(Stream.runDrain(dashboard.StayPresent(undefined, admin)));
+
+      const status = yield* dashboard.WatchSandboxes(undefined, admin).pipe(
+        Stream.filter((current) => current.connected.some(({ reading }) => reading !== null)),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.deepEqual(
+        status.connected[0]?.reading?.awake.map(({ name }) => name),
+        ["greenhouse"],
+      );
+
+      yield* dashboard.DisconnectSandboxes({ provider: "boat" }, admin);
+      const entries = yield* recordedEntries(sql, ["Settings"]);
+
+      assert.deepEqual(
+        entries.map(({ event }) => event),
+        [{ _tag: "BoatConnected" }, { _tag: "BoatDisconnected" }],
+      );
+
+      const shown = JSON.stringify([status, entries]);
+      assert(!shown.includes(key));
+      assert(!shown.includes("desktop-secret"));
+      assert(!shown.includes("gardener@example.com"));
+      assert(!shown.includes("secret-process"));
+    }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+  }),
+);
+
+test(
+  "a key that can't read both the sandboxes and their cost isn't saved",
+  liveEffect(() => {
+    const { fetch, refuseWith } = boat();
+
+    return Effect.gen(function* () {
+      const { admin, dashboard } = yield* setUp;
+
+      const wrong = yield* Effect.flip(
+        dashboard.ConnectSandboxes({ ...connection, key: "boat_weed" }, admin),
+      );
+
+      assert.equal(wrong._tag, "SandboxKeyRejected");
+      assert(!String(wrong).includes("boat_weed"));
+
+      refuseWith(403, "api_key_expired");
+      const expired = yield* Effect.flip(dashboard.ConnectSandboxes(connection, admin));
+      assert.match(expired.message, /expired/);
+
+      refuseWith(403, "api_key_action_forbidden", "/api/v1/sandboxes/costs");
+      const narrow = yield* Effect.flip(dashboard.ConnectSandboxes(connection, admin));
+      assert.match(narrow.message, /sandbox\.read/);
+
+      const status = yield* dashboard
+        .WatchSandboxes(undefined, admin)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.deepEqual(status.connected, []);
+    }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+  }),
+);
+
+test(
+  "someone who isn't an admin can't see, connect, disconnect or place sandboxes",
+  liveEffect(() => {
+    const { fetch } = boat();
+
+    return Effect.gen(function* () {
+      const { admin, user, dashboard } = yield* setUp;
+      yield* dashboard.ConnectSandboxes(connection, admin);
+
+      for (const attempt of [
+        dashboard.ConnectSandboxes(connection, user),
+        dashboard.DisconnectSandboxes({ provider: "boat" }, user),
+        dashboard.PlaceSandboxes({ before: null }, user),
+        Stream.runHead(dashboard.WatchSandboxes(undefined, user)),
+      ]) {
+        assert.equal((yield* Effect.flip(attempt))._tag, "Forbidden");
+      }
+    }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+  }),
+);
+
+test(
+  "the sandboxes keep their place among the groups when Boat is disconnected and connected again",
+  liveEffect(() => {
+    const { fetch } = boat();
+
+    return Effect.gen(function* () {
+      const { admin, dashboard } = yield* setUp;
+
+      const orchard = MachineGroup.make({
+        id: MachineGroupId.make(crypto.randomUUID()),
+        name: "Orchard",
+        color: null,
+        icon: null,
+      });
+
+      yield* dashboard.SaveMachineGroup({ group: orchard, machines: [] }, admin);
+      yield* dashboard.ConnectSandboxes(connection, admin);
+      yield* dashboard.PlaceSandboxes({ before: orchard.id }, admin);
+      yield* dashboard.DisconnectSandboxes({ provider: "boat" }, admin);
+      yield* dashboard.ConnectSandboxes(connection, admin);
+
+      const status = yield* dashboard
+        .WatchSandboxes(undefined, admin)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.equal(status.before, orchard.id);
+    }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+  }),
+);
+
+test(
+  "exe.dev connects beside Boat and disconnects alone, and nobody gets its token or VMs' private links",
+  liveEffect(() => {
+    const exeDev = testExeDev(token, [
+      { name: "trellis", samples: [{ timestamp: "2026-12-05T09:30:00Z" }] },
+    ]);
+
+    return Effect.gen(function* () {
+      const { admin, user, dashboard, sql } = yield* setUp;
+      yield* dashboard.ConnectSandboxes(connection, admin);
+      yield* dashboard.ConnectSandboxes({ provider: "exeDev", key: token }, admin);
+      yield* Effect.forkScoped(Stream.runDrain(dashboard.StayPresent(undefined, admin)));
+
+      const status = yield* dashboard.WatchSandboxes(undefined, admin).pipe(
+        Stream.filter(
+          ({ connected }) =>
+            connected.length === 2 && connected.every(({ reading }) => reading !== null),
+        ),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.deepEqual(
+        status.connected.map(({ provider, reading }) => [
+          provider,
+          reading?.awake.map(({ name }) => name),
+        ]),
+        [
+          ["boat", ["greenhouse"]],
+          ["exeDev", ["trellis"]],
+        ],
+      );
+
+      const refused = yield* Effect.flip(
+        dashboard.ConnectSandboxes({ provider: "exeDev", key: "exe1.weed" }, admin),
+      );
+
+      assert.equal(refused._tag, "SandboxKeyRejected");
+
+      const forbidden = yield* Effect.flip(
+        dashboard.DisconnectSandboxes({ provider: "exeDev" }, user),
+      );
+
+      assert.equal(forbidden._tag, "Forbidden");
+
+      yield* dashboard.DisconnectSandboxes({ provider: "exeDev" }, admin);
+
+      const left = yield* dashboard
+        .WatchSandboxes(undefined, admin)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.deepEqual(
+        left.connected.map(({ provider }) => provider),
+        ["boat"],
+      );
+
+      const entries = yield* recordedEntries(sql, ["Settings"]);
+      assert.deepEqual(
+        entries.map(({ event }) => event._tag),
+        ["BoatConnected", "ExeDevConnected", "ExeDevDisconnected"],
+      );
+
+      const shown = JSON.stringify([status, String(refused), entries]);
+      assert(!shown.includes("exe1."));
+      assert(!shown.includes("share-secret"));
+      assert(!shown.includes("gardener@example.com"));
+    }).pipe(
+      Effect.provideService(
+        FetchHttpClient.Fetch,
+        fetchFrom({ boat: { key, fetch: boat().fetch }, exeDev }),
+      ),
+    );
+  }),
+);

@@ -1,6 +1,6 @@
 import { DateTime, Duration, Effect, Equal, Order } from "effect";
 
-import { giveUpAfter20Seconds } from "../connections/callService.ts";
+import { giveUpAfter20Seconds } from "../../connections/callService.ts";
 import {
   listSandboxes,
   readMetrics,
@@ -15,7 +15,7 @@ import type {
   EndedSandbox,
   SandboxLifetime,
   SandboxReading,
-} from "@fleetfrog/protocol/domain/boat";
+} from "@fleetfrog/protocol/domain/sandbox";
 
 const defaultSizeDollarsPerHour = 0.036;
 const askedAtOnce = 50;
@@ -56,11 +56,12 @@ const readLoad = Effect.fnUntraced(function* (key: string, id: string, awakeSinc
 
 const lifetimeOf = (
   { seconds, billingMultiplier, peakCpu, peakMemoryBytes }: Usage,
-  memoryBytes: number,
+  memoryBytes: number | null,
 ): SandboxLifetime => ({
   ranSeconds: seconds / billingMultiplier,
   peakCpuShare: peakCpu === null ? null : peakCpu / 100,
-  peakMemoryShare: peakMemoryBytes === null ? null : peakMemoryBytes / memoryBytes,
+  peakMemoryShare:
+    peakMemoryBytes === null || memoryBytes === null ? null : peakMemoryBytes / memoryBytes,
 });
 
 const readEnding = Effect.fnUntraced(function* (key: string, sandbox: EndedSandbox) {
@@ -94,7 +95,10 @@ const readAwake = Effect.fnUntraced(function* (
         return {
           ...described,
           awakeSince,
-          stopsAt: sandbox.archiveAfter,
+          stops:
+            sandbox.archiveAfter === null
+              ? { _tag: "OnlyWhenAsked" }
+              : { _tag: "At", time: sandbox.archiveAfter },
           dollarsPerHour: sandbox.billingMultiplier * defaultSizeDollarsPerHour,
           usage: load?.usage ?? null,
           disk: load?.disk ?? described.disk,
@@ -104,8 +108,8 @@ const readAwake = Effect.fnUntraced(function* (
   );
 
   return [
-    ...awake.filter(({ stopsAt }) => stopsAt === null),
-    ...awake.filter(({ stopsAt }) => stopsAt !== null),
+    ...awake.filter(({ stops }) => stops?._tag === "OnlyWhenAsked"),
+    ...awake.filter(({ stops }) => stops?._tag !== "OnlyWhenAsked"),
   ];
 });
 
@@ -191,7 +195,7 @@ export const checkBoatKey = Effect.fn("Boat.checkKey")(
   giveUpAfter20Seconds("Boat"),
 );
 
-export const readSandboxes = Effect.fn("Boat.readSandboxes")(function* (
+export const readBoat = Effect.fn("Boat.read")(function* (
   key: string,
   earlier: SandboxReading | null,
 ) {
@@ -202,11 +206,10 @@ export const readSandboxes = Effect.fn("Boat.readSandboxes")(function* (
   );
 
   const awake = yield* readAwake(key, notStopped, lastDisks);
-  const monthStart = costs.since;
 
   const ended = yield* readEnded(key, {
     readAt,
-    monthStart,
+    monthStart: costs.since,
     awake,
     stopped,
     earlier,
@@ -216,8 +219,8 @@ export const readSandboxes = Effect.fn("Boat.readSandboxes")(function* (
   return {
     readAt,
     awake,
+    notAwake: [],
     ended,
-    monthStart,
-    dollarsThisMonth: costs.dollars,
+    thisMonth: costs,
   } satisfies SandboxReading;
 }, giveUpAfter20Seconds("Boat"));
