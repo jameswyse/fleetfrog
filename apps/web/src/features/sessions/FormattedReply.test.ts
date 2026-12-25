@@ -306,6 +306,7 @@ test("directives an agent types can't hide the rest of a reply", () => {
 for (const [name, body] of [
   ["footnotes that never close", `${"[^".repeat(50_000)} lift`],
   ["a footnote with a long gap", `[^1]:${" ".repeat(200_000)}\u2028lift`],
+  ["a very long footnote", `[^1]: pump\n${"x\n".repeat(135_000)}\nlift`],
 ] as const) {
   test(`a reply with ${name} still shows`, () => {
     assert(Locator.textOf(open(body).root).endsWith("lift"));
