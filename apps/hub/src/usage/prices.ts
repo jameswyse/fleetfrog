@@ -3,7 +3,7 @@ import { listedPrices, promptSteps } from "@fleetfrog/protocol/domain/modelPrice
 import type { Speed } from "@fleetfrog/protocol/domain/history";
 import type { ListedPrice } from "@fleetfrog/protocol/domain/modelPrices";
 
-const cacheWriteFactor = 1.25;
+const usualCacheWriteFactor = 1.25;
 const hourCacheWriteFactor = 2;
 
 export function promptStep(tokens: number) {
@@ -35,7 +35,9 @@ function ratesFor(model: string, price: ListedPrice) {
             promptOver,
             input,
             cacheRead: price.cacheRead * factor * (long?.input ?? 1),
-            cacheWrite: price.unpricedCacheWrites ? null : input * cacheWriteFactor,
+            cacheWrite: price.unpricedCacheWrites
+              ? null
+              : input * (price.cacheWriteFactor ?? usualCacheWriteFactor),
             cacheWriteHour: price.unpricedCacheWrites ? null : input * hourCacheWriteFactor,
             output: price.output * factor * (long?.output ?? 1),
           };

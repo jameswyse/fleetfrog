@@ -1,6 +1,7 @@
 mod support;
 
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -1956,6 +1957,1197 @@ async fn pi_leaves_out_private_content_and_names_the_provider_a_model_was_reache
     assert!(events[6]["model"].is_null());
     assert_eq!(events[6]["response"]["output"], 1);
     assert_eq!(events[6]["background"], true);
+}
+
+const KIMI: &str = include_str!("fixtures/activity/kimi-code.jsonl");
+const KIMI_LATER: u64 = 1_797_600_000_000;
+
+fn kimi_folder(session: &str) -> String {
+    format!(".kimi-code/sessions/wd_orchard_0123456789ab/{session}")
+}
+
+fn kimi_log(session: &str, agent: &str) -> String {
+    format!("{}/agents/{agent}/wire.jsonl", kimi_folder(session))
+}
+
+fn write_kimi_state(world: &World, session: &str, forked_from: Option<&str>) {
+    let mut state = json!({"id":session,"version":2,"cwd":"/orchard","agents":{}});
+
+    if let Some(original) = forked_from {
+        state["forkedFrom"] = json!(original);
+    }
+    world.write(
+        &format!("{}/state.json", kimi_folder(session)),
+        state.to_string(),
+        30,
+    );
+}
+
+fn kimi_header(oldest_reader: &str) -> String {
+    let header = json!({"type":"metadata","protocol_version":"1.5","created_at":KIMI_LATER,
+        "min_protocol_version":oldest_reader});
+
+    format!("{header}\n")
+}
+
+fn kimi_row(kind: &str, seconds: u64, fields: Value) -> String {
+    let mut row = json!({"type":kind,"agentId":"main","time":KIMI_LATER + seconds * 1000});
+
+    row.as_object_mut()
+        .unwrap()
+        .extend(fields.as_object().unwrap().clone());
+    format!("{row}\n")
+}
+
+fn kimi_prompt(seconds: u64, text: &str, origin: Value) -> String {
+    let content = json!([{"type":"text","text":text}]);
+
+    kimi_row(
+        "context.append_message",
+        seconds,
+        json!({"message":{"role":"user","content":content,"toolCalls":[],"origin":origin}}),
+    )
+}
+
+fn kimi_event(seconds: u64, event: Value) -> String {
+    kimi_row("context.append_loop_event", seconds, json!({"event":event}))
+}
+
+fn kimi_usage(seconds: u64, model: &str, output: u64) -> String {
+    kimi_row(
+        "usage.record",
+        seconds,
+        json!({"model":model,"usageScope":"turn",
+            "usage":{"inputOther":5,"output":output,"inputCacheRead":0,"inputCacheCreation":0}}),
+    )
+}
+
+fn kimi_reply(seconds: u64, step: &str, text: &str, output: u64) -> String {
+    [
+        kimi_event(seconds, json!({"type":"step.begin","uuid":step})),
+        kimi_usage(seconds + 1, "kimi-code/k3", output),
+        kimi_event(
+            seconds + 1,
+            json!({"type":"content.part","part":{"type":"text","text":text}}),
+        ),
+        kimi_event(
+            seconds + 1,
+            json!({"type":"step.end","uuid":step,"finishReason":"end_turn"}),
+        ),
+    ]
+    .concat()
+}
+
+#[tokio::test]
+async fn kimi_code_sends_a_session_its_subagent_and_its_fork_and_nothing_else_in_the_folder() {
+    let mut world = World::new().await;
+    world.collect(&["kimi-code"]);
+    world.state().takes_activity = true;
+    world.state().event_version = Some(2);
+    let original = format!("session_{FIXTURE_ID}");
+    let fork = format!("session_{ONE}");
+    let imported = format!("ses_{TWO}");
+    let unfinished_fork = format!("session_{THREE}");
+    let newer = format!("session_{FOUR}");
+    let user = || json!({"kind":"user"});
+    let short = |text: &str| kimi_header("1.5") + &kimi_prompt(1, text, user());
+    let forked = [
+        KIMI.to_owned(),
+        kimi_row("forked", 0, json!({})),
+        kimi_prompt(1, "Rake the leaves again.", user()),
+        kimi_reply(2, "0000ffff-0a0b-4c0d-8e0f-000000000001", "Raked.", 3),
+    ];
+
+    world.write(&kimi_log(&original, "main"), KIMI, 30);
+    world.write(
+        &kimi_log(&original, "agent-0"),
+        kimi_header("1.5")
+            + &kimi_prompt(
+                1,
+                "Count the figs",
+                json!({"kind":"system_trigger","name":"subagent"}),
+            ),
+        30,
+    );
+    world.write(&kimi_log(&fork, "main"), forked.concat(), 20);
+    world.write(&kimi_log(&imported, "main"), short("From the old CLI"), 20);
+    world.write(&kimi_log("harvest", "main"), short("A named session"), 20);
+    world.write(&kimi_log(&newer, "main"), kimi_header("1.6"), 20);
+    world.write(&kimi_log(&unfinished_fork, "main"), KIMI, 20);
+    for file in [
+        "agents/main/wire.jsonl.bak",
+        "agents/main/tasks/bash-1/wire.jsonl",
+        "agents/main/tasks/bash-1/output.log",
+        "logs/kimi-code.log",
+    ] {
+        world.write(
+            &format!("{}/{file}", kimi_folder(&original)),
+            short("invented-marker-1"),
+            20,
+        );
+    }
+    world.write(
+        ".kimi-code/credentials/kimi-code.json",
+        "invented-marker-1",
+        20,
+    );
+    write_kimi_state(&world, &original, None);
+    write_kimi_state(&world, &fork, Some(&original));
+    write_kimi_state(&world, &imported, None);
+    write_kimi_state(&world, "harvest", Some("orchard-plan"));
+    write_kimi_state(&world, &newer, None);
+    world.start();
+
+    let main = |session: &str| key("kimi-code", session, None);
+    let keys = [
+        main(FIXTURE_ID),
+        key("kimi-code", FIXTURE_ID, Some("agent-0")),
+        main(ONE),
+        main(TWO),
+        main("56abf175-f212-8081-a1a0-bfbbf586e66e"),
+    ];
+    world
+        .until("every readable session is described", |state| {
+            state.counts == json!([{"tool":"kimi-code","found":6,"collected":5}])
+                && state
+                    .stored
+                    .get(&keys[0])
+                    .is_some_and(|stored| !stored.activity.rows.is_empty())
+        })
+        .await;
+    let [session, subagent, fork, imported, named] = keys.map(|key| world.stored(&key));
+
+    assert_eq!(
+        session.origin,
+        json!({"folder":"/orchard","repository":null,"parent":null,"forkedFrom":null})
+    );
+    assert_eq!(subagent.origin["parent"], FIXTURE_ID);
+    assert_eq!(subagent.origin["forkedFrom"], Value::Null);
+    assert_eq!(subagent.events()[1]["kind"], "user");
+    assert_eq!(fork.origin["parent"], Value::Null);
+    assert_eq!(fork.origin["forkedFrom"], FIXTURE_ID);
+    assert_eq!(imported.origin["forkedFrom"], Value::Null);
+    assert_eq!(
+        named.origin["forkedFrom"],
+        "8fdf4495-55f4-8686-a90a-66fac83561c1"
+    );
+
+    let copied = session.events().len();
+
+    assert_eq!(fork.events()[..copied], session.events());
+    assert_eq!(
+        bodies(&fork.events()[copied..]),
+        ["Rake the leaves again.", "Raked."]
+    );
+    assert!(
+        !json!(world.state().batches)
+            .to_string()
+            .contains("invented-marker")
+    );
+}
+
+#[tokio::test]
+async fn kimi_code_reads_past_a_damaged_row_and_waits_for_a_half_written_one() {
+    let mut world = World::new().await;
+    world.collect(&["kimi-code"]);
+    let session = format!("session_{FIXTURE_ID}");
+    let path = kimi_log(&session, "main");
+    let user = || json!({"kind":"user"});
+    let step = "0000ffff-0a0b-4c0d-8e0f-000000000001";
+    let reply = kimi_reply(3, step, "There are 42 mangoes.", 7);
+    let (before_text, text) = reply.split_at(reply.find("42 mangoes").unwrap());
+    let written = [
+        &kimi_header("1.5"),
+        &kimi_prompt(1, "Count the mangoes.", user()),
+        "{\"type\":\"context.append_message\",\"mess\u{0}\n",
+        &kimi_prompt(2, "And the limes.", user()),
+        before_text,
+    ];
+
+    world.write(&path, written.concat(), 0);
+    write_kimi_state(&world, &session, None);
+    world.start();
+
+    let id = key("kimi-code", FIXTURE_ID, None);
+
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    let kinds = |events: &[Value]| -> Vec<String> {
+        events
+            .iter()
+            .map(|event| event["kind"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let first = world.stored(&id).events();
+
+    assert_eq!(kinds(&first), ["session", "user", "gap", "user"]);
+
+    append(&world, &path, text);
+    world.check_again();
+    world
+        .until("the reply is stored", |state| {
+            state.stored[&id].is_complete() && state.stored[&id].events().len() > first.len()
+        })
+        .await;
+
+    let events = world.stored(&id).events();
+
+    assert_eq!(events[..first.len()], first);
+    assert_eq!(kinds(&events[first.len()..]), ["assistant", "usage"]);
+    assert_eq!(bodies(&events[4..]), ["There are 42 mangoes."]);
+    assert_eq!(events[4]["model"], "kimi-code/k3");
+    assert_eq!(events[5]["response"]["output"], 7);
+}
+
+#[tokio::test]
+async fn kimi_code_reads_messages_from_its_older_versions_and_keeps_repeated_call_ids_apart() {
+    let mut world = World::new().await;
+    world.collect(&["kimi-code"]);
+    let session = format!("session_{FIXTURE_ID}");
+    let message = |message: Value| {
+        let row = json!({"type":"context.append_message","message":message});
+
+        format!("{row}\n")
+    };
+    let header = json!({"type":"metadata","protocol_version":"1.0","created_at":KIMI_LATER});
+    let call = |uuid: &str| {
+        kimi_event(
+            4,
+            json!({"type":"tool.call","uuid":uuid,"toolCallId":"Bash:0","name":"Bash",
+                "args":{"command":"ls"}}),
+        )
+    };
+    let result = |output: &str| {
+        kimi_event(
+            5,
+            json!({"type":"tool.result","toolCallId":"Bash:0",
+                "result":{"output":[{"type":"text","text":output},{"type":"image_url"}]}}),
+        )
+    };
+    let rows = [
+        format!("{header}\n"),
+        message(json!({"role":"system","content":[{"type":"text","text":"invented-marker-1"}]})),
+        message(
+            json!({"role":"user","content":[{"type":"text","text":"Weigh this"},
+            {"type":"image_url","imageUrl":{"url":"data:invented-marker-1"}}]}),
+        ),
+        message(json!({"role":"assistant","content":[
+            {"type":"think","think":"invented-marker-1"},{"type":"text","text":"Weighing."}],
+        "toolCalls":[
+            {"type":"function","id":"a","function":{"name":"Bash","arguments":"{\"command\":\"weigh\"}"}},
+            {"type":"function","id":"b","name":"Read","arguments":"{\"path\":\"x\"}"}
+        ]})),
+        message(json!({"role":"tool","toolCallId":"a","toolCalls":[],
+            "content":[{"type":"text","text":"3 kg"}]})),
+        call("11111111-0a0b-4c0d-8e0f-000000000001"),
+        result("first"),
+        call("22222222-0a0b-4c0d-8e0f-000000000001"),
+        result("second"),
+        kimi_usage(6, "anthropic/claude-opus-5-6", 1),
+        kimi_event(7, json!({"type":"step.end"})),
+        kimi_usage(8, "openrouter/swift", 1),
+        kimi_event(9, json!({"type":"step.end"})),
+    ];
+
+    world.write(&kimi_log(&session, "main"), rows.concat(), 20);
+    write_kimi_state(&world, &session, None);
+    world.start();
+
+    let id = key("kimi-code", FIXTURE_ID, None);
+
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    let events = world.stored(&id).events();
+    let calls: Vec<_> = events
+        .iter()
+        .filter_map(|event| event["call"].as_str())
+        .collect();
+    let models: Vec<_> = events
+        .iter()
+        .filter(|event| event["kind"] == "usage")
+        .map(|event| event["model"].as_str().unwrap())
+        .collect();
+
+    assert_eq!(
+        bodies(&events)[1..],
+        [
+            "Weigh this\n[omitted]",
+            "Weighing.",
+            "{\"command\":\"weigh\"}",
+            "{\"path\":\"x\"}",
+            "3 kg",
+            "{\"command\":\"ls\"}",
+            "first\n[omitted]",
+            "{\"command\":\"ls\"}",
+            "second\n[omitted]"
+        ]
+    );
+    assert_eq!(calls[..3], ["a", "b", "a"]);
+    assert_eq!(calls[3], calls[4]);
+    assert_eq!(calls[5], calls[6]);
+    assert_ne!(calls[3], calls[5]);
+    assert_eq!(models, ["claude-opus-5-6", "openrouter/swift"]);
+    assert_eq!(events[1]["at"], "2026-12-18T13:20:00.000Z");
+    assert!(!json!(events).to_string().contains("invented-marker"));
+}
+
+const ANTIGRAVITY: &str = include_str!("fixtures/activity/antigravity.jsonl");
+const ANTIGRAVITY_DATABASE: &str = include_str!("fixtures/activity/antigravity.sql");
+const ANTIGRAVITY_HOME: &str = ".gemini/antigravity-cli";
+
+fn antigravity_log(session: &str) -> String {
+    format!("{ANTIGRAVITY_HOME}/brain/{session}/.system_generated/logs/transcript_full.jsonl")
+}
+
+fn antigravity_database(world: &World, session: &str, contents: &str) -> rusqlite::Connection {
+    let path = world.path(&format!("{ANTIGRAVITY_HOME}/conversations/{session}.db"));
+
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.pragma_update(None, "journal_mode", "wal").unwrap();
+    db.execute_batch(contents).unwrap();
+    db
+}
+
+fn protobuf_text(field: u8, text: &[u8]) -> Vec<u8> {
+    let tag = field << 3 | 2;
+    let tag = if tag < 0x80 {
+        vec![tag]
+    } else {
+        vec![tag, field >> 4]
+    };
+
+    [&tag[..], &[text.len().try_into().unwrap()], text].concat()
+}
+
+fn antigravity_usage(response: &str, output: &[u8]) -> Vec<u8> {
+    [
+        &[2 << 3, output[0], 3 << 3],
+        output,
+        &protobuf_text(11, response.as_bytes()),
+    ]
+    .concat()
+}
+
+fn antigravity_retry(usage: &[u8]) -> Vec<u8> {
+    protobuf_text(2, usage)
+}
+
+fn antigravity_generation_of(step: u8, chat: &[u8]) -> Vec<u8> {
+    [protobuf_text(1, chat), protobuf_text(2, &[step])].concat()
+}
+
+fn antigravity_generation(step: u8, response: &str, output: u8) -> Vec<u8> {
+    antigravity_generation_of(
+        step,
+        &protobuf_text(4, &antigravity_usage(response, &[output])),
+    )
+}
+
+fn usage_counted(stored: &support::Stored) -> Vec<(String, u64)> {
+    stored
+        .events()
+        .iter()
+        .filter(|event| event["kind"] == "usage")
+        .map(|event| {
+            let response = &event["response"];
+
+            (
+                response["message"].as_str().unwrap().to_owned(),
+                response["output"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn antigravity_step(step: u64, source: &str, kind: &str, content: &str) -> String {
+    let row = json!({"step_index":step,"source":source,"type":kind,"status":"DONE",
+        "created_at":format!("2026-12-18T09:00:{step:02}Z"),"content":content});
+
+    format!("{row}\n")
+}
+
+fn antigravity_prompt(step: u64, text: &str) -> String {
+    let content = format!("<USER_REQUEST>\n{text}\n</USER_REQUEST>");
+
+    antigravity_step(step, "USER_EXPLICIT", "USER_INPUT", &content)
+}
+
+fn antigravity_reply(step: u64, text: &str) -> String {
+    antigravity_step(step, "MODEL", "PLANNER_RESPONSE", text)
+}
+
+#[tokio::test]
+async fn antigravity_sends_a_session_its_subagent_and_its_fork_and_nothing_else_in_the_folder() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    world.state().takes_activity = true;
+    world.state().event_version = Some(2);
+    let secret = "invented-marker-1";
+    let forked = ANTIGRAVITY.to_owned() + &antigravity_prompt(27, "Rake the leaves again.");
+    let _session = antigravity_database(&world, FIXTURE_ID, ANTIGRAVITY_DATABASE);
+    let subagent = antigravity_database(&world, ONE, ANTIGRAVITY_DATABASE);
+    let fork = antigravity_database(&world, TWO, ANTIGRAVITY_DATABASE);
+    let started_by = protobuf_text(5, FIXTURE_ID.as_bytes());
+    let copied_from = [vec![5 << 3, 2], protobuf_text(6, FIXTURE_ID.as_bytes())].concat();
+
+    subagent
+        .execute("update trajectory_metadata_blob set data=?1", [&started_by])
+        .unwrap();
+    subagent.execute("delete from gen_metadata", []).unwrap();
+    fork.execute("insert into parent_references values(0,?1)", [&copied_from])
+        .unwrap();
+    world.write(&antigravity_log(FIXTURE_ID), ANTIGRAVITY, 30);
+    world.write(
+        &antigravity_log(ONE),
+        antigravity_prompt(0, "Count the limes.") + &antigravity_reply(1, "7."),
+        30,
+    );
+    world.write(&antigravity_log(TWO), forked, 20);
+    for file in [
+        format!("{ANTIGRAVITY_HOME}/brain/{FIXTURE_ID}/.system_generated/logs/transcript.jsonl"),
+        format!("{ANTIGRAVITY_HOME}/brain/{FIXTURE_ID}/.system_generated/tasks/task-15.log"),
+        format!("{ANTIGRAVITY_HOME}/brain/{FIXTURE_ID}/plan.md"),
+        format!("{ANTIGRAVITY_HOME}/conversations/{THREE}.pb"),
+        format!("{ANTIGRAVITY_HOME}/history.jsonl"),
+        antigravity_log("tempmediaStorage"),
+        ".gemini/oauth_creds.json".to_owned(),
+    ] {
+        world.write(&file, antigravity_prompt(0, secret), 20);
+    }
+    world.start();
+
+    let keys = [FIXTURE_ID, ONE, TWO].map(|session| key("antigravity", session, None));
+
+    world
+        .until("every session is described", |state| {
+            state.counts == json!([{"tool":"antigravity","found":3,"collected":3}])
+                && keys.iter().all(|key| {
+                    let stored = state.stored.get(key);
+
+                    stored.is_some_and(|stored| !stored.activity.rows.is_empty())
+                })
+        })
+        .await;
+    let [session, subagent, fork] = keys.map(|key| world.stored(&key));
+    let examples: Value = serde_json::from_str(include_str!(
+        "../../../packages/protocol/src/domain/history.recorded.json"
+    ))
+    .unwrap();
+    let copied = session.events().len();
+    let first_turn = |stored: &Stored| {
+        let mut rows = stored.activity.rows.iter();
+
+        rows.find(|row| row["kind"] == "turn").unwrap()["key"].clone()
+    };
+
+    assert_eq!(first_turn(&fork), first_turn(&session));
+    assert_ne!(first_turn(&subagent), first_turn(&session));
+    assert_eq!(
+        bodies(&session.events()),
+        bodies(examples["antigravity"].as_array().unwrap())
+    );
+    assert_eq!(
+        session.origin,
+        json!({"folder":"/orchard one","repository":null,"parent":null,"forkedFrom":null})
+    );
+    assert_eq!(subagent.origin["parent"], FIXTURE_ID);
+    assert_eq!(subagent.origin["forkedFrom"], Value::Null);
+    assert_eq!(fork.origin["parent"], Value::Null);
+    assert_eq!(fork.origin["forkedFrom"], FIXTURE_ID);
+    assert_eq!(bodies(&fork.events()[copied..]), ["Rake the leaves again."]);
+    assert_eq!(usage_counted(&fork), usage_counted(&session));
+    assert!(!json!(world.state().batches).to_string().contains(secret));
+}
+
+#[tokio::test]
+async fn antigravity_reads_past_a_damaged_row_and_without_a_readable_database() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    let half_written = antigravity_reply(3, "There are 42 mangoes.");
+    let log = [
+        &antigravity_prompt(0, "Count the mangoes."),
+        "{\"step_index\":1,\"typ\u{0}\n",
+        &antigravity_reply(2, "Counting."),
+        &half_written[..half_written.len() / 2],
+    ]
+    .concat();
+    let sessions = [FIXTURE_ID, ONE, TWO, THREE];
+    let unreadable_generation = "create table trajectory_metadata_blob(id text,data blob);
+        create table gen_metadata(idx integer primary key,data blob,size integer);
+        insert into gen_metadata values(0,x'0aff',2);";
+
+    for session in sessions {
+        world.write(&antigravity_log(session), &log, 30);
+    }
+    world.write(
+        &format!("{ANTIGRAVITY_HOME}/conversations/{ONE}.db"),
+        "not a database",
+        30,
+    );
+    antigravity_database(&world, TWO, "create table later(version integer)");
+    antigravity_database(&world, THREE, unreadable_generation);
+    world.start();
+
+    let keys = sessions.map(|session| key("antigravity", session, None));
+
+    world.until_collected(&keys).await;
+
+    for key in &keys {
+        let events = world.stored(key).events();
+        let kinds: Vec<_> = events.iter().map(|event| &event["kind"]).collect();
+
+        assert_eq!(kinds, ["session", "user", "gap", "assistant"], "{key}");
+        assert_eq!(bodies(&events)[1..], ["Count the mangoes.", "Counting."]);
+    }
+}
+
+#[tokio::test]
+async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_rows() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    let retried = |primary: &[u8], retries: &[&[u8]]| {
+        let retries = retries
+            .iter()
+            .flat_map(|retry| protobuf_text(17, &antigravity_retry(retry)));
+
+        protobuf_text(4, primary)
+            .into_iter()
+            .chain(retries)
+            .collect::<Vec<_>>()
+    };
+    let unnamed = |output: u8| vec![2 << 3, 5, 3 << 3, output];
+    let too_many = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01];
+    let attempt = |model: u8, response: &str, output: u8| {
+        [vec![1 << 3, model], antigravity_usage(response, &[output])].concat()
+    };
+    let shown = |name: &str, chat: Vec<u8>| [protobuf_text(21, name.as_bytes()), chat].concat();
+    let sum = shown(
+        "Gemini 3.1 Pro (High)",
+        retried(
+            &attempt(1, "sum", 30),
+            &[&attempt(1, "sum", 10), &attempt(2, "part", 20)],
+        ),
+    );
+    let counted_in_sum = protobuf_text(28, &antigravity_retry(&antigravity_usage("part", &[20])));
+    let fuller = protobuf_text(9, &antigravity_usage("last", &[8]));
+    let switched = shown(
+        "Gemini 3.8 Flash (High)",
+        retried(&attempt(1, "answer", 3), &[&attempt(2, "earlier", 3)]),
+    );
+    let without_a_step =
+        |model: &str| protobuf_text(1, &shown(model, protobuf_text(4, &unnamed(2))));
+    let step_model = protobuf_text(24, &protobuf_text(12, b"gemini-3.1-pro-low"));
+    let mirrored = retried(&unnamed(7), &[&unnamed(7), &unnamed(7)]);
+    let fuller_unnamed = [step_model.clone(), protobuf_text(9, &unnamed(8))].concat();
+    let unnamed_attempt = |output: u8| vec![2 << 3, output, 3 << 3, output];
+    let unnamed_sum = retried(
+        &unnamed_attempt(30),
+        &[
+            &unnamed_attempt(10),
+            &[vec![1 << 3, 2], unnamed_attempt(20)].concat(),
+        ],
+    );
+    let counted_in_unnamed_sum = protobuf_text(28, &antigravity_retry(&unnamed_attempt(20)));
+    let corrected_sum = shown(
+        "Gemini 3.1 Pro (High)",
+        retried(
+            &antigravity_usage("kept", &[30]),
+            &[
+                &antigravity_usage("kept", &[10]),
+                &antigravity_usage("corrected", &[20]),
+            ],
+        ),
+    );
+    let correction = protobuf_text(
+        28,
+        &antigravity_retry(&antigravity_usage("corrected", &[21])),
+    );
+    let step = [
+        step_model.clone(),
+        protobuf_text(9, &antigravity_usage("step", &[9])),
+        protobuf_text(28, &antigravity_retry(&antigravity_usage("retry", &[4]))),
+    ]
+    .concat();
+    let db = antigravity_database(
+        &world,
+        FIXTURE_ID,
+        "create table trajectory_metadata_blob(id text,data blob);
+         create table steps(idx integer primary key,metadata blob);
+         create table gen_metadata(idx integer primary key,data blob,size integer);
+         insert into gen_metadata values(3,null,0),(4,'text',0);",
+    );
+    let folder = protobuf_text(7, b"file:///orchard");
+
+    db.execute(
+        "insert into trajectory_metadata_blob values('main',?1)",
+        [folder],
+    )
+    .unwrap();
+    for (index, metadata) in [
+        (1, counted_in_sum),
+        (5, step),
+        (9, fuller),
+        (13, fuller_unnamed),
+        (15, step_model),
+        (17, counted_in_unnamed_sum),
+        (19, correction),
+    ] {
+        db.execute(
+            "insert into steps values(?1,?2)",
+            rusqlite::params![index, metadata],
+        )
+        .unwrap();
+    }
+    for (index, generation) in [
+        (0, antigravity_generation_of(1, &sum)),
+        (1, antigravity_generation_of(3, &mirrored)),
+        (2, antigravity_generation_of(5, &[])),
+        (
+            5,
+            antigravity_generation_of(
+                7,
+                &protobuf_text(4, &antigravity_usage("damaged", &too_many)),
+            ),
+        ),
+        (6, antigravity_generation(9, "last", 6)),
+        (7, antigravity_generation_of(11, &switched)),
+        (
+            8,
+            antigravity_generation_of(13, &protobuf_text(4, &unnamed(6))),
+        ),
+        (9, antigravity_generation(15, "counts only", 5)),
+        (13, antigravity_generation_of(17, &unnamed_sum)),
+        (14, antigravity_generation_of(19, &corrected_sum)),
+        (10, without_a_step("Claude Opus 4.6")),
+        (11, without_a_step("Gemini 3.1 Pro")),
+        (12, without_a_step("Gemini 3.1 Pro")),
+    ] {
+        db.execute(
+            "insert into gen_metadata values(?1,?2,0)",
+            rusqlite::params![index, generation],
+        )
+        .unwrap();
+    }
+    let path = antigravity_log(FIXTURE_ID);
+    let rest: String = (0..11)
+        .flat_map(|turn| {
+            [
+                antigravity_prompt(turn * 2, "Count."),
+                antigravity_reply(turn * 2 + 1, "Counted."),
+            ]
+        })
+        .skip(1)
+        .collect();
+
+    world.write(&path, antigravity_prompt(0, "Count."), 0);
+    world.start();
+
+    let id = key("antigravity", FIXTURE_ID, None);
+
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    append(&world, &path, &rest);
+    world.check_again();
+    world
+        .until("every reply is stored", |state| {
+            let stored = &state.stored[&id];
+
+            stored.is_complete() && bodies(&stored.events()).len() == 23
+        })
+        .await;
+
+    let session = world.stored(&id);
+    let counted: Vec<_> = session
+        .events()
+        .iter()
+        .filter(|event| event["kind"] == "usage")
+        .map(|event| json!([event["response"]["output"], event["model"]]))
+        .collect();
+    let keys: HashSet<_> = usage_counted(&session)
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect();
+
+    assert_eq!(
+        json!(counted),
+        json!([
+            [2, "claude-opus-4-6"],
+            [2, "gemini-3.1-pro"],
+            [2, "gemini-3.1-pro"],
+            [20, null],
+            [10, "gemini-3.1-pro"],
+            [7, null],
+            [7, null],
+            [4, "gemini-3.1-pro"],
+            [9, "gemini-3.1-pro"],
+            [8, null],
+            [3, null],
+            [3, "gemini-3.8-flash"],
+            [8, "gemini-3.1-pro"],
+            [5, "gemini-3.1-pro"],
+            [20, null],
+            [10, null],
+            [21, "gemini-3.1-pro"],
+            [10, "gemini-3.1-pro"]
+        ])
+    );
+    assert_eq!(keys.len(), counted.len());
+    assert_eq!(session.events().last().unwrap()["model"], Value::Null);
+    assert_eq!(session.origin["folder"], "/orchard");
+}
+
+#[tokio::test]
+async fn antigravity_matches_results_that_arrive_early_out_of_order_or_after_a_damaged_one() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    world.state().takes_activity = true;
+    let reply = |step: u64, calls: Value| {
+        let row = json!({"step_index":step,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE",
+            "created_at":format!("2026-12-18T09:00:{step:02}Z"),"tool_calls":calls});
+
+        format!("{row}\n")
+    };
+    let failed = antigravity_step(6, "MODEL", "GREP_SEARCH", "No limes").replace("DONE", "ERROR");
+    let log = [
+        antigravity_prompt(0, "Count the limes."),
+        reply(
+            1,
+            json!([
+                {"name":"list_dir","args":{"DirectoryPath":"/orchard"}},
+                {"name":"write_file","args":{"Path":"/orchard/limes.txt","Content":"7\nlimes\n"}}
+            ]),
+        ),
+        "{\"step_index\":2,\"typ\n".to_owned(),
+        antigravity_step(3, "MODEL", "CODE_ACTION", "Created"),
+        failed,
+        antigravity_step(5, "MODEL", "LIST_DIRECTORY", "Unmatched"),
+        reply(
+            4,
+            json!([{"name":5,"args":{}},{"name":"grep_search","args":{"Query":"limes"}}]),
+        ),
+        antigravity_step(9, "MODEL", "GREP_SEARCH", "7 lemons").replace("DONE", "ERROR"),
+        reply(
+            8,
+            json!([
+                {"name":"view_file","args":{"AbsolutePath":"/orchard/lemons.txt"}},
+                {"name":"search_web","args":{"query":"lemons"}},
+                {"name":"grep_search","args":{"Query":"lemons"}}
+            ]),
+        ),
+        antigravity_step(10, "MODEL", "SEARCH_WEB", "Lemons"),
+        antigravity_step(11, "MODEL", "VIEW_FILE", "1: 7 lemons"),
+        antigravity_reply(12, "There are none."),
+        reply(
+            13,
+            json!([
+                {"name":"run_command","args":{"CommandLine":"weigh limes"}},
+                {"name":"list_permissions","args":{}},
+                {"name":"read_file","args":{"AbsolutePath":"/orchard/scales.txt"}}
+            ]),
+        ),
+        antigravity_step(14, "MODEL", "GENERIC", "Weighing is allowed"),
+        antigravity_step(15, "MODEL", "VIEW_FILE", "1: broken"),
+        antigravity_step(16, "MODEL", "RUN_COMMAND", "No scales").replace("DONE", "ERROR"),
+    ]
+    .concat();
+
+    world.write(&antigravity_log(FIXTURE_ID), log, 30);
+    world.start();
+
+    let id = key("antigravity", FIXTURE_ID, None);
+
+    world
+        .until("the session is described", |state| {
+            state.stored.get(&id).is_some_and(|stored| {
+                let rows = &stored.activity.rows;
+
+                stored.is_complete() && rows.iter().any(|row| row["outcome"] == "finished")
+            })
+        })
+        .await;
+
+    let session = world.stored(&id);
+    let events = session.events();
+    let call_named = |name: &str| {
+        let call = events.iter().find(|event| event["name"] == name).unwrap();
+
+        call["call"].clone()
+    };
+    let results: Vec<_> = events
+        .iter()
+        .filter(|event| event["kind"] == "result")
+        .map(|event| (event["call"].clone(), event["body"].as_str().unwrap()))
+        .collect();
+    let (written, searched) = (call_named("write_file"), call_named("grep_search"));
+    let viewed = call_named("view_file");
+    let lemons = events
+        .iter()
+        .rfind(|event| event["name"] == "grep_search")
+        .unwrap()["call"]
+        .clone();
+    let last = |call: &Value| {
+        let rows = &session.activity.rows;
+
+        rows.iter()
+            .rev()
+            .find(|row| row["key"] == *call)
+            .unwrap_or_else(|| panic!("{call} has no activity in {rows:#?}"))
+            .clone()
+    };
+
+    assert_eq!(
+        results,
+        [
+            (written.clone(), "Created"),
+            (searched.clone(), "No limes"),
+            (lemons.clone(), "7 lemons"),
+            (call_named("search_web"), "Lemons"),
+            (viewed.clone(), "1: 7 lemons"),
+            (call_named("list_permissions"), "Weighing is allowed"),
+            (call_named("read_file"), "1: broken"),
+            (call_named("run_command"), "No scales"),
+        ]
+    );
+    assert_eq!(
+        last(&written)["files"],
+        json!([{"path":"/orchard/limes.txt","added":2,"removed":0}])
+    );
+    assert_eq!(last(&searched)["outcome"], "failed");
+    assert_eq!(last(&lemons)["outcome"], "failed");
+    assert_eq!(last(&call_named("run_command"))["outcome"], "failed");
+    assert!(session.activity.rows.iter().all(|row| row["key"] != viewed));
+}
+
+#[tokio::test]
+async fn antigravity_counts_an_unnamed_response_once_when_its_generation_is_saved_later() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    let path = antigravity_log(FIXTURE_ID);
+    let db = antigravity_database(
+        &world,
+        FIXTURE_ID,
+        "create table steps(idx integer primary key,metadata blob);
+         create table gen_metadata(idx integer primary key,data blob,size integer);",
+    );
+    let usage = [2 << 3, 5, 3 << 3, 7];
+
+    db.execute("insert into steps values(1,?1)", [protobuf_text(9, &usage)])
+        .unwrap();
+    world.write(
+        &path,
+        antigravity_prompt(0, "Count.") + &antigravity_reply(1, "One."),
+        0,
+    );
+    world.start();
+
+    let id = key("antigravity", FIXTURE_ID, None);
+
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    let first = usage_counted(&world.stored(&id));
+
+    assert_eq!(first.len(), 1);
+    db.execute(
+        "insert into gen_metadata values(0,?1,0)",
+        [antigravity_generation_of(1, &protobuf_text(4, &usage))],
+    )
+    .unwrap();
+    append(&world, &path, &antigravity_prompt(2, "And again."));
+    world.check_again();
+    world
+        .until("the next prompt is stored", |state| {
+            let stored = &state.stored[&id];
+
+            stored.is_complete() && bodies(&stored.events()).contains(&"And again.")
+        })
+        .await;
+    assert_eq!(usage_counted(&world.stored(&id)), first);
+}
+
+#[tokio::test]
+async fn antigravity_counts_a_reply_whose_tokens_are_saved_after_its_text() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    let path = antigravity_log(FIXTURE_ID);
+    let db = antigravity_database(
+        &world,
+        FIXTURE_ID,
+        "create table trajectory_metadata_blob(id text,data blob);
+         create table gen_metadata(idx integer primary key,data blob,size integer);",
+    );
+    let save = |index: i64, generation: Vec<u8>| {
+        db.execute(
+            "insert into gen_metadata values(?1,?2,0)",
+            rusqlite::params![index, generation],
+        )
+        .unwrap();
+    };
+    let id = key("antigravity", FIXTURE_ID, None);
+    let expected = [
+        ("antigravity:first".to_owned(), 7),
+        ("antigravity:second".to_owned(), 9),
+    ];
+
+    world.write(
+        &path,
+        antigravity_prompt(0, "Count.") + &antigravity_reply(1, "One."),
+        0,
+    );
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+    assert_eq!(usage_counted(&world.stored(&id)), []);
+
+    save(0, antigravity_generation(1, "first", 7));
+    save(1, antigravity_generation(3, "second", 9));
+    append(
+        &world,
+        &path,
+        &(antigravity_prompt(2, "And again.") + &antigravity_reply(3, "Two.")),
+    );
+    world.check_again();
+    world
+        .until("both replies' tokens are stored", |state| {
+            state.stored[&id].is_complete() && usage_counted(&state.stored[&id]) == expected
+        })
+        .await;
+
+    let database = format!("{ANTIGRAVITY_HOME}/conversations/{FIXTURE_ID}.db");
+
+    for file in [path, format!("{database}-wal"), database] {
+        fs::File::options()
+            .write(true)
+            .open(world.path(&file))
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(20 * 60))
+            .unwrap();
+    }
+    world.check_again();
+    world
+        .until("the finished session is read again in order", |state| {
+            let events = state.stored[&id].events();
+            let kinds: Vec<_> = events.iter().map(|event| &event["kind"]).collect();
+
+            state.stored[&id].is_complete()
+                && kinds
+                    == [
+                        "session",
+                        "user",
+                        "assistant",
+                        "usage",
+                        "user",
+                        "assistant",
+                        "usage",
+                    ]
+        })
+        .await;
+    assert_eq!(usage_counted(&world.stored(&id)), expected);
+}
+
+#[tokio::test]
+async fn kimi_code_keeps_late_tokens_with_their_reply_and_skill_text_out_of_the_prompt() {
+    let mut world = World::new().await;
+    world.collect(&["kimi-code"]);
+    world.state().event_version = Some(2);
+    let session = format!("session_{FIXTURE_ID}");
+    let reply = |seconds: u64, step: &str, text: &str, output: u64| {
+        [
+            kimi_event(seconds, json!({"type":"step.begin","uuid":step})),
+            kimi_event(
+                seconds,
+                json!({"type":"content.part","part":{"type":"text","text":text}}),
+            ),
+            kimi_event(seconds, json!({"type":"step.end","uuid":step})),
+            kimi_usage(seconds, "kimi-code/k3", output),
+        ]
+        .concat()
+    };
+    let prompt = |seconds: u64, skill: Value, typed: &str| {
+        let message = json!({"role":"user","content":[skill,{"type":"text","text":typed}],
+            "origin":{"kind":"user","skillActivations":[{"skillName":"prune"}]}});
+
+        kimi_row(
+            "context.append_message",
+            seconds,
+            json!({"message":message}),
+        )
+    };
+    let rows = [
+        kimi_header("1.1"),
+        prompt(
+            1,
+            json!({"type":"text","text":"How to prune"}),
+            "Prune the pears.",
+        ),
+        reply(2, "11111111-0a0b-4c0d-8e0f-000000000001", "Pruning.", 3),
+        prompt(
+            3,
+            json!({"type":"text","text":"How to prune","meta":{"source":"skill activation"}}),
+            "Prune the figs.",
+        ),
+        reply(4, "22222222-0a0b-4c0d-8e0f-000000000001", "Pruned.", 5),
+    ];
+
+    world.write(&kimi_log(&session, "main"), rows.concat(), 20);
+    write_kimi_state(&world, &session, None);
+    world.start();
+
+    let id = key("kimi-code", FIXTURE_ID, None);
+
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    let events = world.stored(&id).events();
+    let shown: Vec<_> = events[1..]
+        .iter()
+        .map(|event| {
+            let shown = event.get("body").unwrap_or(&event["response"]["output"]);
+
+            (event["kind"].as_str().unwrap(), shown.clone())
+        })
+        .collect();
+
+    assert_eq!(
+        shown,
+        [
+            ("user", json!("Prune the pears.")),
+            ("developer", json!("How to prune")),
+            ("assistant", json!("Pruning.")),
+            ("usage", json!(3)),
+            ("user", json!("Prune the figs.")),
+            ("developer", json!("How to prune")),
+            ("assistant", json!("Pruned.")),
+            ("usage", json!(5)),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn kimi_code_tells_apart_background_commands_and_records_a_message_taken_back() {
+    let mut world = World::new().await;
+    world.collect(&["kimi-code"]);
+    world.state().takes_activity = true;
+    let session = format!("session_{FIXTURE_ID}");
+    let background = |seconds: u64, uuid: &str, task: &str| {
+        [
+            kimi_event(
+                seconds,
+                json!({"type":"tool.call","uuid":uuid,"toolCallId":"Bash:0","name":"Bash",
+                    "args":{"command":task}}),
+            ),
+            kimi_row(
+                "task.started",
+                seconds,
+                json!({"info":{"taskId":task,"parentToolCallId":"Bash:0"}}),
+            ),
+            kimi_event(
+                seconds,
+                json!({"type":"tool.result","toolCallId":"Bash:0","result":{"output":"running"}}),
+            ),
+        ]
+        .concat()
+    };
+    let ended = |seconds: u64, task: &str, code: u64| {
+        kimi_row(
+            "task.terminated",
+            seconds,
+            json!({"info":{"taskId":task,"parentToolCallId":"Bash:0",
+                "status":"completed","exitCode":code}}),
+        )
+    };
+    let ended_before_its_result = |seconds: u64, uuid: &str, task: &str, detached: bool| {
+        let info = |status: &str, code: Value| {
+            json!({"info":{"taskId":task,"parentToolCallId":"Bash:0","detached":detached,
+                "status":status,"exitCode":code}})
+        };
+
+        [
+            kimi_event(
+                seconds,
+                json!({"type":"tool.call","uuid":uuid,"toolCallId":"Bash:0","name":"Bash",
+                    "args":{"command":task}}),
+            ),
+            kimi_row("task.started", seconds, info("running", Value::Null)),
+            kimi_row("task.terminated", seconds, info("failed", json!(127))),
+            kimi_event(
+                seconds,
+                json!({"type":"tool.result","toolCallId":"Bash:0","result":{
+                    "output":"Command failed with exit code: 127.","isError":!detached}}),
+            ),
+        ]
+        .concat()
+    };
+    let (hose, gate) = (
+        "44444444-0a0b-4c0d-8e0f-000000000001",
+        "55555555-0a0b-4c0d-8e0f-000000000001",
+    );
+    let (sprinkler, pump, edit) = (
+        "11111111-0a0b-4c0d-8e0f-000000000001",
+        "22222222-0a0b-4c0d-8e0f-000000000001",
+        "33333333-0a0b-4c0d-8e0f-000000000001",
+    );
+    let rows = [
+        kimi_header("1.5"),
+        kimi_row("turn.prompt", 1, json!({"turnId":0})),
+        kimi_prompt(1, "Water the trees.", json!({"kind":"user"})),
+        background(2, sprinkler, "sprinkler"),
+        background(3, pump, "pump"),
+        ended(4, "sprinkler", 4),
+        ended(5, "pump", 0),
+        ended_before_its_result(5, hose, "hose", true),
+        ended_before_its_result(5, gate, "gate", false),
+        kimi_event(
+            6,
+            json!({"type":"tool.call","uuid":edit,"toolCallId":"Edit:1","name":"Edit","args":{},
+                "display":{"operation":"edit","path":"rows.txt","before":"a\n","after":"a\nb\n"}}),
+        ),
+        kimi_event(
+            6,
+            json!({"type":"tool.result","toolCallId":"Edit:1",
+                "result":{"output":"Replaced 3 occurrences in rows.txt"}}),
+        ),
+        kimi_row("prompt.steered", 7, json!({"messageId":"msg_2"})),
+        kimi_row("prompt.aborted", 8, json!({"promptId":"msg_2"})),
+        kimi_row("turn.ended", 9, json!({"turnId":0,"reason":"completed"})),
+    ];
+
+    world.write(&kimi_log(&session, "main"), rows.concat(), 20);
+    write_kimi_state(&world, &session, None);
+    world.start();
+
+    let id = key("kimi-code", FIXTURE_ID, None);
+    let described = |stored: &support::Stored| {
+        let rows = &stored.activity.rows;
+
+        rows.iter().any(|row| row["kind"] == "turn")
+    };
+
+    world
+        .until("the session is described", |state| {
+            state.stored.get(&id).is_some_and(described)
+        })
+        .await;
+
+    let rows = world.stored(&id).activity.rows;
+    let last = |key: &str| {
+        let row = rows.iter().rev().find(|row| row["key"] == key);
+
+        row.unwrap_or_else(|| panic!("{key} has no activity"))
+            .clone()
+    };
+
+    assert_eq!(last(sprinkler)["exitCode"], 4);
+    assert_eq!(last(sprinkler)["outcome"], "failed");
+    assert_eq!(last(pump)["outcome"], "ok");
+    for (command, background) in [(hose, json!(true)), (gate, Value::Null)] {
+        assert_eq!(last(command)["outcome"], "failed", "{command}");
+        assert_eq!(last(command)["exitCode"], 127, "{command}");
+        assert_eq!(last(command)["background"], background, "{command}");
+    }
+    assert_eq!(
+        last(edit)["files"],
+        json!([{"path":"rows.txt","added":3,"removed":0}])
+    );
+    assert_eq!(last("msg_2")["outcome"], "cancelled");
 }
 
 const OPENCODE: &str = include_str!("fixtures/activity/opencode.sql");

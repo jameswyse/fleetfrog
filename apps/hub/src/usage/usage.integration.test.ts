@@ -524,6 +524,8 @@ test(
       yield* spend("orchard-large", null, 0, "2026-06-03T10:00:00Z");
       yield* spend("orchard-large-20260101-20260202", "fast", 272_000, "2026-06-04T10:00:00Z");
       yield* spend("claude-haiku-4-5", null, 0, "2026-06-05T10:00:00Z");
+      yield* spend("gemini-3.1-pro", null, 200_000, "2026-06-06T10:00:00Z");
+      yield* spend("kimi-code/k3", null, 0, "2026-06-07T10:00:00Z");
 
       const modelCosts = readUsage({ owner, projects: "all" }, { ...usageRead, by: "model" }).pipe(
         Effect.map(
@@ -537,6 +539,8 @@ test(
         ["orchard-large", [null, 4 * million]],
         ["orchard-large-20260101-20260202", [null, 4 * million]],
         ["claude-haiku-4-5", [listed, 0]],
+        ["gemini-3.1-pro", [4 + 0.4 + (4 + 8) / 2 + 18, 0]],
+        ["kimi-code/k3", [3 + 0.3 + (3 + 6) / 2 + 15, 0]],
       ]);
 
       assert.deepEqual(yield* modelCosts, unset);
@@ -550,6 +554,9 @@ test(
         model: "claude-haiku-4-5",
         price: { input: 0, output: 3, cacheRead: 0.5, cacheWrite: 4 },
       });
+      yield* Effect.forEach(["gemini-3.1-pro", "kimi-code/k3"], (model) =>
+        update({ model, price: { input: 1, output: 2, ...blank } }),
+      );
 
       assert.deepEqual(
         yield* modelCosts,
@@ -557,14 +564,18 @@ test(
           ["orchard-large", [13, 0]],
           ["orchard-large-20260101-20260202", [13, 0]],
           ["claude-haiku-4-5", [7.5, 0]],
+          ["gemini-3.1-pro", [5, 0]],
+          ["kimi-code/k3", [5, 0]],
         ]),
       );
 
       const { cost } = yield* sessionTotals({ owner, projects: "all" }, [session]);
-      assert.deepEqual(cost, { known: 33.5, complete: true });
+      assert.deepEqual(cost, { known: 43.5, complete: true });
 
-      yield* update({ model: "orchard-large", price: null });
-      yield* update({ model: "claude-haiku-4-5", price: null });
+      yield* Effect.forEach(
+        ["orchard-large", "claude-haiku-4-5", "gemini-3.1-pro", "kimi-code/k3"],
+        (model) => update({ model, price: null }),
+      );
       assert.deepEqual(yield* modelCosts, unset);
     }).pipe(Effect.provide(PriceStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
   ),
@@ -1270,6 +1281,88 @@ test(
         Object.fromEntries(groups.map(({ id, unpriced, cost }) => [id, [unpriced, cents(cost)]])),
         { "claude-opus-5-5": [0, 0.02084], "local/coder": [1239, null] },
       );
+    }),
+  ),
+);
+
+test(
+  "a Kimi Code session and its fork cost Kimi's list prices once, with cache writes at the input price",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const reports = recorded["kimi-code"]
+        .filter(({ kind }) => kind === "usage")
+        .map((report) => line({ ...report, at: report.at.replace("2026-12-18", "2026-06-03") }));
+
+      for (const session of [randomUUID(), randomUUID()]) {
+        yield* hub.history.append(hub.machineId, {
+          ...hub.key,
+          tool: "kimi-code",
+          session: NativeSessionId.make(session),
+          position: hub.position,
+          target: reports.length + 1,
+          pieces: [header, ...reports],
+        });
+      }
+
+      yield* hub.usageCounter.countStale;
+      const { groups, total } = yield* hub.reader.client("Usage", { ...usageRead, by: "model" });
+
+      assert.match(total, { input: 4_992, cacheRead: 14_650, cacheWrite: 300, output: 361 });
+      assert.deepEqual(Object.fromEntries(groups.map(({ id, cost }) => [id, cents(cost)])), {
+        "kimi-code/k3": 0.024096,
+        "kimi-code/k3.2-flash": 0.000157,
+      });
+    }),
+  ),
+);
+
+test(
+  "Antigravity's Gemini replies cost Google's list prices, and Gemini 3.1 Pro costs more past 200,000 tokens",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const report = (model: string, message: string, uncached: number) =>
+        line({
+          kind: "usage",
+          at: "2026-06-03T09:00:00.000Z",
+          model,
+          turn: null,
+          request: null,
+          last: null,
+          total: null,
+          response: {
+            message,
+            uncached,
+            cached: 100_000,
+            cacheWrite: 0,
+            output: 1_000,
+            reasoning: 0,
+          },
+        });
+
+      const reports = [
+        report("gemini-3.8-flash", "flash", 200_000),
+        report("gemini-3.1-pro", "short", 100_000),
+        report("gemini-3.1-pro", "long", 100_001),
+      ];
+
+      yield* hub.history.append(hub.machineId, {
+        ...hub.key,
+        tool: "antigravity",
+        position: hub.position,
+        target: reports.length + 1,
+        pieces: [header, ...reports],
+      });
+      yield* hub.usageCounter.countStale;
+      const { groups } = yield* hub.reader.client("Usage", { ...usageRead, by: "model" });
+
+      assert.deepEqual(Object.fromEntries(groups.map(({ id, cost }) => [id, cents(cost)])), {
+        "gemini-3.1-pro": 0.690004,
+        "gemini-3.8-flash": 0.3225,
+      });
     }),
   ),
 );
