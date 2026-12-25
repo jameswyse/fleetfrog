@@ -18,7 +18,7 @@ import { failureOf } from "../../sessions/sessionFailure.ts";
 import { loadedPlaces, noPlaces, noText } from "../../sessions/sessionList.ts";
 import { Today } from "../../sessions/sessionQueries.ts";
 import { describeFailure } from "../libraryFailure.ts";
-import { listArgs, withinProject } from "../libraryListing.ts";
+import { itemsOfType, listArgs, withinProject } from "../libraryListing.ts";
 import { ListItems, ReadStatus, refreshLibrary } from "../libraryQueries.ts";
 import { itemSections, waitingItems } from "./itemSections.ts";
 import { expectedSections, hasNamedFolder, sectionItems } from "./libraryGroups.ts";
@@ -62,7 +62,12 @@ export const LibraryGroup = Html.component({
   },
   view: (h) => {
     const { overview, project, count, folders } = h.props;
-    const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
+
+    const items = itemsOfType(
+      keepLoadedPages(h.queries.items, ({ next }) => next !== null),
+      overview.search,
+    );
+
     const list = AsyncResult.isSuccess(items) ? items.value : null;
     const day = loadedValue(h.queries.day);
     const view = loadedValue(h.queries.preferences)?.library ?? defaultLibraryView;

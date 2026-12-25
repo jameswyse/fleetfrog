@@ -122,6 +122,37 @@ test(
 );
 
 test(
+  "choosing a type hides loaded items of other types before the answer arrives",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const photo = savedItem(5, {
+        title: "Pump photo",
+        kind: "image",
+        files: [savedFile("pump.png")],
+      });
+
+      const filed = savedItem(6, {
+        title: "Tank photo",
+        kind: "image",
+        files: [savedFile("tank.png")],
+        project: orchard,
+      });
+
+      const { play, hub, visit } = yield* openPage(AppRoute.Library(), {
+        items: [...orchardItems, photo, filed],
+      });
+
+      yield* play.expect(link("Pump report")).toExist();
+      yield* hub.answering.close;
+      yield* visit(AppRoute.Library.href({ search: { type: "images" } }));
+      assert.equal(play.root.all(link(/^Pump report/u)).length, 0);
+      yield* play.expect(link("Pump photo")).toExist();
+      yield* play.expect(link("Tank photo")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a document with several files says how many it has, and a website doesn't",
   testEffect(() =>
     Effect.gen(function* () {

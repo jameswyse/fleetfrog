@@ -3,14 +3,15 @@ import { AsyncResult } from "effect/reactivity";
 import { chosenDays } from "../sessions/sessionDates.ts";
 import { inProject, noText } from "../sessions/sessionList.ts";
 import { typedText } from "./libraryQueries.ts";
-import { libraryFilter, onlyProject } from "./libraryView.ts";
+import { isOfType, libraryFilter, onlyProject } from "./libraryView.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 import type { LibraryView, Preferences } from "@fleetfrog/protocol/domain/preferences";
-import type { LibraryFilter } from "@fleetfrog/protocol/library/libraryItem";
+import type { LibraryFilter, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { Day, SearchText } from "../sessions/sessionQueries.ts";
+import type { LibrarySearch } from "./libraryView.ts";
 
 export const newestFirst = { by: "saved", descending: true } as const;
 
@@ -33,6 +34,21 @@ export const settled = (
   listing: LibraryListingProps,
   typed: AsyncResult.AsyncResult<typeof SearchText.Type, unknown>,
 ) => ({ ...listing, text: AsyncResult.isSuccess(typed) ? typed.value : noText });
+
+export function itemsOfType<
+  List extends { readonly items: ReadonlyArray<LibraryListing> },
+  Failure,
+>(result: AsyncResult.AsyncResult<List, Failure>, search: LibrarySearch) {
+  if (!AsyncResult.isSuccess(result) || result.value.items.length === 0) {
+    return result;
+  }
+
+  const items = result.value.items.filter(isOfType(search));
+
+  return items.length === 0
+    ? AsyncResult.initial<List, Failure>(true)
+    : AsyncResult.map(result, (list) => ({ ...list, items }));
+}
 
 const arrangement = ({ sort, sections }: LibraryView) => ({
   sort,

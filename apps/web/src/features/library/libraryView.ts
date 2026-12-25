@@ -100,12 +100,16 @@ export const onlyProject = (
 
 const isMaker = Schema.is(Schema.NullOr(MachineId));
 
+export const isOfType =
+  ({ type }: LibrarySearch) =>
+  ({ kind }: { readonly kind: LibraryKind }) =>
+    type === undefined || kinds[kind].type === type;
+
 function narrowed(
   all: ReadonlyArray<Row> | null,
   search: LibrarySearch,
   within: typeof ProjectId.Type | null,
 ) {
-  const { type } = search;
   const projects: ReadonlyArray<string | null> = search.projects ?? [];
   const folders = search.folders ?? [];
   const machines: ReadonlyArray<string | null> = search.machines ?? [];
@@ -119,7 +123,7 @@ function narrowed(
       .map((row) => ({ ...row, folder: asChosen(row.folder) })) ?? null;
 
   const passes = {
-    type: ({ kind }: Row) => type === undefined || kinds[kind].type === type,
+    type: isOfType(search),
     projects: ({ project }: Row) => projects.length === 0 || projects.includes(project),
     folders: ({ folder }: Row) => folders.length === 0 || folders.includes(folder),
     machines: ({ machine }: Row) => machines.length === 0 || machines.includes(machine),

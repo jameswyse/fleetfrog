@@ -55,6 +55,7 @@ import { libraryFilterMenu } from "./libraryFilterMenu.ts";
 import {
   countArgs,
   isGrouped,
+  itemsOfType,
   listArgs,
   newestFirst,
   settled,
@@ -295,7 +296,12 @@ export const LibraryOverview = Html.component({
       const { overview, text, project } = h.props;
       const { search } = overview;
       const { preferences, projects, status: checked } = h.queries;
-      const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
+
+      const items = itemsOfType(
+        keepLoadedPages(h.queries.items, ({ next }) => next !== null),
+        search,
+      );
+
       const places = loadedPlaces(projects) ?? noPlaces;
       const view = loadedValue(preferences)?.library ?? defaultLibraryView;
       const heading = project === null ? "h2" : "h3";
