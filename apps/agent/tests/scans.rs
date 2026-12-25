@@ -123,32 +123,23 @@ async fn reports_live_usage_only_while_the_hub_asks_for_it() {
     world.stop().await;
 }
 
-fn latest_status<'a>(state: &'a support::State, path: &str) -> Option<&'a Value> {
-    let lists = state
+fn latest_checkout<'a>(state: &'a support::State, path: &str) -> Option<&'a Value> {
+    state
         .reports
         .iter()
         .rev()
-        .filter_map(|report| report.get("changed").or_else(|| report.get("checkouts")));
-
-    lists
+        .filter_map(|report| report.get("changed").or_else(|| report.get("checkouts")))
         .filter_map(Value::as_array)
         .flatten()
         .find(|checkout| checkout["path"] == path)
-        .map(|checkout| &checkout["status"]["git"])
+}
+
+fn latest_status<'a>(state: &'a support::State, path: &str) -> Option<&'a Value> {
+    latest_checkout(state, path).map(|checkout| &checkout["status"]["git"])
 }
 
 fn latest_main_path<'a>(state: &'a support::State, path: &str) -> Option<&'a str> {
-    let lists = state
-        .reports
-        .iter()
-        .rev()
-        .filter_map(|report| report.get("changed").or_else(|| report.get("checkouts")));
-
-    lists
-        .filter_map(Value::as_array)
-        .flatten()
-        .find(|checkout| checkout["path"] == path)
-        .and_then(|checkout| checkout["worktree"]["mainPath"].as_str())
+    latest_checkout(state, path)?["worktree"]["mainPath"].as_str()
 }
 
 fn names(list: &Value) -> Vec<&str> {
@@ -447,6 +438,77 @@ async fn follows_a_repository_that_has_been_quiet_and_checkouts_that_arrive() {
 }
 
 #[tokio::test]
+async fn rereads_stashes_and_a_detached_commit_only_after_they_change() {
+    let mut world = World::new().await;
+    log_git(&world, "orchard");
+    world.repository("Projects/orchard", None);
+
+    for name in ["older", "newer"] {
+        world.write("Projects/orchard/notes.txt", name, 0);
+        world.git("Projects/orchard", &["stash", "push", "-u", "-m", name]);
+    }
+
+    world.git("Projects/orchard", &["switch", "--detach"]);
+    world.git(
+        "Projects/orchard",
+        &["commit", "--allow-empty", "-m", "detached"],
+    );
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+
+    let orchard = world.text_path("Projects/orchard");
+    let unpushed = |state: &support::State| {
+        latest_status(state, &orchard).map(|git| git["head"]["unpushedCommits"].clone())
+    };
+    let counts = || {
+        ["status", "stash list", "rev-list", "log -1"]
+            .map(|command| count_git(&world, "orchard", command))
+    };
+
+    world
+        .until("the repository has been quiet for a while", |state| {
+            state.reports.len() >= 7
+        })
+        .await;
+    assert_eq!(unpushed(&world.state()), Some(json!(1)));
+
+    let [status, reads @ ..] = counts();
+
+    world
+        .until("the repository is checked twice more", |state| {
+            state.reports.len() >= 9
+        })
+        .await;
+
+    let [status_later, reads_later @ ..] = counts();
+
+    assert!(status_later > status);
+    assert_eq!(reads_later, reads);
+
+    world.git("Projects/orchard", &["stash", "drop", "stash@{1}"]);
+    world
+        .until("only the newer stash is left", |state| {
+            latest_status(state, &orchard).is_some_and(|git| {
+                git["stashes"]["total"] == 1
+                    && git["stashes"]["items"][0]["message"] == "On main: newer"
+            })
+        })
+        .await;
+
+    world.git(
+        "Projects/orchard",
+        &["update-ref", "refs/remotes/origin/main", "HEAD"],
+    );
+    world
+        .until("the detached commit is on a remote", |state| {
+            unpushed(state) == Some(json!(0))
+        })
+        .await;
+
+    world.stop().await;
+}
+
+#[tokio::test]
 async fn keeps_new_worktrees_with_a_main_checkout_whose_git_directory_moved() {
     let mut world = World::new().await;
     world.repository("Projects/orchard", None);
@@ -564,5 +626,74 @@ async fn corrects_a_report_that_was_abandoned_before_the_hub_confirmed_it() {
             untracked(state, 1)
         })
         .await;
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn says_when_a_repository_is_damaged() {
+    let mut world = World::new().await;
+    let damage: [(&str, &[&str]); 4] = [
+        ("emptied-head", &["HEAD"]),
+        ("emptied-branch", &["refs/heads/main"]),
+        ("no-objects", &[]),
+        ("no-origin", &["HEAD"]),
+    ];
+
+    for (name, emptied) in damage {
+        let folder = format!("Projects/{name}");
+        let origin = format!("https://example.test/{name}.git");
+
+        world.repository(&folder, (name != "no-origin").then_some(origin.as_str()));
+
+        for file in emptied {
+            world.write(&format!("{folder}/.git/{file}"), "", 0);
+        }
+    }
+
+    world.git(
+        "Projects/no-objects",
+        &["worktree", "add", "-q", "../no-objects-linked"],
+    );
+    std::fs::remove_dir_all(world.path("Projects/no-objects/.git/objects")).unwrap();
+    std::fs::create_dir_all(world.path("Projects/not-a-repository/.git")).unwrap();
+    world.start();
+    world
+        .until("the first scan arrives", |state| !state.reports.is_empty())
+        .await;
+
+    let failure = |name: &str| {
+        let path = world.text_path(&format!("Projects/{name}"));
+
+        latest_checkout(&world.state(), &path)
+            .and_then(|checkout| checkout["status"]["message"].as_str().map(String::from))
+    };
+
+    for (name, part) in [
+        ("emptied-head", "emptied-head/.git/HEAD"),
+        ("no-objects", "no-objects/.git/objects"),
+        ("no-objects-linked", "no-objects/.git/objects"),
+    ] {
+        let part = world.text_path(&format!("Projects/{part}"));
+
+        assert_eq!(
+            failure(name),
+            Some(format!(
+                "The repository is damaged. {part} is missing or can't be read."
+            ))
+        );
+    }
+
+    assert_eq!(
+        failure("emptied-branch").as_deref(),
+        Some("The repository is damaged. Its current branch can't be read.")
+    );
+    assert_eq!(
+        world.state().reports[0]["checkouts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+
     world.stop().await;
 }
