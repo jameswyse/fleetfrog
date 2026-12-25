@@ -20,6 +20,8 @@ const {
   cleanup,
 } = Fleet.fields;
 
+export const fleetViewHeader = "x-fleetfrog-view";
+
 const MachineChange = Schema.Struct({
   machine: Machine,
   changedCheckouts: Schema.Array(Checkout),

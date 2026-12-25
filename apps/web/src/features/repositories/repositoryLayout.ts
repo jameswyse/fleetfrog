@@ -1,4 +1,4 @@
-import { summariseCheckout } from "./checkoutSummary.ts";
+import { summariseCheckout } from "@fleetfrog/protocol/domain/checkoutSummary";
 
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryIdentity } from "@fleetfrog/protocol/domain/repositoryIdentity";

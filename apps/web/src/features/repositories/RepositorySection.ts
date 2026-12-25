@@ -3,7 +3,6 @@ import { ChevronRight, Folder, Pin } from "lucide";
 import { gitHost } from "#/ui/gitHost.ts";
 import { HostIcon, Icon } from "#/ui/Icon.ts";
 
-import { repositoryMatches } from "./checkoutSummary.ts";
 import {
   choose,
   groupHeading,
@@ -11,6 +10,7 @@ import {
   focusRing,
   GridMessage as Message,
 } from "./gridMessages.ts";
+import { repositoryMatches } from "./repositoryFilter.ts";
 import { sectionTitle } from "./repositoryLayout.ts";
 import { SectionActions } from "./SectionActions.ts";
 
