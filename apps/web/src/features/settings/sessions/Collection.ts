@@ -10,17 +10,15 @@ import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { agentNames } from "#/ui/agentNames.ts";
-import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 
 import { CollectedSessions, collectedText } from "./collectedText.ts";
-import { CollectionSwitch, collectionSwitchId } from "./CollectionSwitch.ts";
+import { CollectionSwitch } from "./CollectionSwitch.ts";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -62,8 +60,8 @@ function refusal<M>(h: Html.H<M>, machine: Machine, hubVersion: string) {
 
     return missing.length === 0
       ? null
-      : h.span
-          .class("mt-0.5 block font-normal text-ink-muted")
+      : h.p
+          .class("mt-0.5 text-ink-muted")
           .children(
             `Update the FleetFrog agent to collect ${new Intl.ListFormat("en-AU").format(missing)} sessions.`,
           );
@@ -73,8 +71,8 @@ function refusal<M>(h: Html.H<M>, machine: Machine, hubVersion: string) {
     ? "Stopped on the machine. To allow it, run "
     : "The policy file on this machine can’t be read. To replace it, run ";
 
-  return h.span
-    .class("mt-0.5 block font-normal text-ink-muted")
+  return h.p
+    .class("mt-0.5 text-ink-muted")
     .children(
       ...(agentBehindHub(machine, hubVersion)
         ? [
@@ -106,9 +104,6 @@ export const Collection = Html.component({
 
       const machines = machinesWith(fleet.machines, "sessions");
       const counts = loadedValue(h.queries.counts);
-
-      const cell =
-        "px-5 py-2 max-xs:px-3 text-start align-top wrap-anywhere max-xs:wrap-break-word @5xl:px-1.5 @5xl:py-3 @5xl:first:ps-5 @5xl:last:pe-3 @7xl:px-3 @7xl:last:pe-5";
 
       return SettingsSection(h, {
         title: "Collection",
@@ -145,79 +140,44 @@ export const Collection = Html.component({
                         " to turn them on in its settings.",
                       ]),
                 )
-            : h.div.class("@container").children(
-                h.table.class("w-full table-fixed text-sm @max-5xl:block").children(
-                  h.caption.class("sr-only").children("Session collection by machine and agent"),
-                  h.thead.class("@max-5xl:sr-only").children(
-                    h.tr.class("text-ink-muted").children(
-                      h.th
-                        .attr("scope", "col")
-                        .class(cell + " font-normal")
-                        .children("Machine"),
-                      HistoryTool.literals.map((tool) =>
-                        h.th
-                          .key(tool)
-                          .attr("scope", "col")
-                          .class(cell + " font-normal")
+            : h.ul
+                .attrs({ role: "list", "aria-label": "Session collection by machine and agent" })
+                .class("divide-y divide-line text-sm")
+                .children(
+                  machines.map((machine) =>
+                    h.li
+                      .key(machine.id)
+                      .class("px-5 py-3 max-xs:px-3")
+                      .children(
+                        h.h3.class("font-semibold wrap-anywhere").children(machineLabel(machine)),
+                        refusal(h, machine, fleet.hubVersion),
+                        h.ul
+                          .attr("role", "list")
+                          .class(
+                            "mt-1 grid grid-cols-[repeat(auto-fill,minmax(min(9rem,100%),1fr))] sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-x-4 gap-y-1",
+                          )
                           .children(
-                            h.span
-                              .class(
-                                "flex flex-col items-start gap-1 @7xl:flex-row @7xl:items-center @7xl:gap-2",
-                              )
-                              .children(AgentIcon(h, tool), agentNames[tool]),
-                          ),
-                      ),
-                    ),
-                  ),
-                  h.tbody
-                    .class("divide-y divide-line border-t border-line @max-5xl:block")
-                    .children(
-                      machines.map((machine) =>
-                        h.tr
-                          .key(machine.id)
-                          .class("@max-5xl:block @max-5xl:py-2")
-                          .children(
-                            h.th
-                              .attr("scope", "row")
-                              .class(cell + " font-semibold @max-5xl:block")
-                              .children(
-                                machineLabel(machine),
-                                refusal(h, machine, fleet.hubVersion),
-                              ),
                             machine.sessionCollection.map(({ tool, enabled }) =>
-                              h.td
-                                .key(tool)
-                                .class(
-                                  cell +
-                                    " @max-5xl:grid @max-5xl:grid-cols-2 @max-5xl:gap-2 max-xs:grid-cols-1",
-                                )
-                                .children(
-                                  h.label
-                                    .class(
-                                      "flex cursor-pointer items-center gap-2 self-start @5xl:hidden",
-                                    )
-                                    .attr("for", collectionSwitchId(machine.id, tool))
-                                    .children(AgentIcon(h, tool), agentNames[tool]),
-                                  CollectionSwitch(h, {
-                                    key: `${machine.id}:${tool}`,
-                                    props: {
-                                      machineId: machine.id,
+                              h.li.key(tool).children(
+                                CollectionSwitch(h, {
+                                  key: `${machine.id}:${tool}`,
+                                  props: {
+                                    machineId: machine.id,
+                                    tool,
+                                    enabled,
+                                    label: `Collect ${agentNames[tool]} sessions on ${machineLabel(machine)}`,
+                                    collected: collectedText(counts, {
+                                      machine: machine.id,
                                       tool,
-                                      enabled,
-                                      label: `Collect ${agentNames[tool]} sessions on ${machineLabel(machine)}`,
-                                      collected: collectedText(counts, {
-                                        machine: machine.id,
-                                        tool,
-                                      }),
-                                    },
-                                  }),
-                                ),
+                                    }),
+                                  },
+                                }),
+                              ),
                             ),
                           ),
                       ),
-                    ),
+                  ),
                 ),
-              ),
         ],
       });
     },
