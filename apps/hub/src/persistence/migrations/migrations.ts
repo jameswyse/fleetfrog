@@ -72,7 +72,7 @@ import { libraryArchives } from "./0072_libraryArchives.ts";
 import { t3CodeThreads } from "./0073_t3CodeThreads.ts";
 import { exeDevConnection } from "./0074_exeDevConnection.ts";
 import { eventPositions } from "./0075_eventPositions.ts";
-import { setPrices } from "./9000_setPrices.ts";
+import { setPrices } from "./0085_setPrices.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -149,5 +149,5 @@ export const migrations = {
   "0073_t3CodeThreads": t3CodeThreads,
   "0074_exeDevConnection": exeDevConnection,
   "0075_eventPositions": eventPositions,
-  "9000_setPrices": setPrices,
+  "0085_setPrices": setPrices,
 };

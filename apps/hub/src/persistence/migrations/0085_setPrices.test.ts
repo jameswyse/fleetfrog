@@ -12,7 +12,7 @@ const cleanup = { ignoredBranches: ["release"] };
 const price = { input: 1.5, output: 6, cacheRead: 0.15, cacheWrite: null };
 
 const upgrade = upgradedTestDatabase(
-  "9000_setPrices",
+  "0085_setPrices",
   SqlClient.SqlClient.use(
     (sql) => sql`insert into settings (id, cleanup_json) values (1, ${JSON.stringify(cleanup)})`,
   ).pipe(Effect.asVoid),
