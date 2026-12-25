@@ -1,5 +1,6 @@
 import { assert, test } from "ubqtest";
 
+import { withoutPlaceholder } from "./apps/sessionApps.ts";
 import { sentFromThread, wrappedForDeepSeek, wrappedForGrok } from "./apps/testT3Prompts.ts";
 import { readOpening } from "./sessionTitle.ts";
 
@@ -131,4 +132,14 @@ test("a long title ends after its last whole word and says it was shortened", ()
   assert.equal(titleOf(`See ${"🍐".repeat(180)}`), "See…");
   assert.equal(titleOf("x".repeat(181)), "x".repeat(179) + "…");
   assert.equal(titleOf("x".repeat(180)), "x".repeat(180));
+});
+
+test("only a placeholder is left out, however long the title is", () => {
+  const long = `T3 Code ${"a".repeat(60_000)} pond`;
+
+  assert.equal(withoutPlaceholder("T3 Code orchard-1a2b3c4d"), null);
+  assert.equal(withoutPlaceholder("T3 Code 1a2b3c4d5e6f-orchard"), null);
+  assert.equal(withoutPlaceholder("T3 Code orchard"), "T3 Code orchard");
+  assert.equal(withoutPlaceholder("T3 Code 1a2b3c4d pond"), "T3 Code 1a2b3c4d pond");
+  assert.equal(withoutPlaceholder(long), long);
 });

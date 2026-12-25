@@ -10,7 +10,7 @@ class TooLarge extends Schema.TaggedError<TooLarge, { readonly brand: unique sym
   {},
 ) {}
 
-const linkTag = /<link\b[^>]*>/giu;
+const linkTag = /<link\b[^<>]*>/giu;
 
 function attribute(tag: string, name: string) {
   const match = new RegExp(
