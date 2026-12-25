@@ -20,6 +20,13 @@ import {
 const directory = fleetDirectory();
 const fixtures = fixturePaths(directory);
 
+const slowDownFetch = (repository: string) => {
+  const slowUpload = path.join(directory, "slow-upload-pack");
+  writeFileSync(slowUpload, '#!/bin/sh\nsleep 15\nexec git-upload-pack "$@"\n');
+  chmodSync(slowUpload, 0o755);
+  git(repository, "config", "remote.origin.uploadpack", slowUpload);
+};
+
 test("[deterministic] fetch updates remote refs without changing checkout files", async ({
   app,
   screen,
@@ -181,10 +188,7 @@ test("[deterministic] a running fetch can be cancelled with the keyboard and fro
   app,
   screen,
 }) => {
-  const slowUpload = path.join(directory, "slow-upload-pack");
-  writeFileSync(slowUpload, '#!/bin/sh\nsleep 15\nexec git-upload-pack "$@"\n');
-  chmodSync(slowUpload, 0o755);
-  git(fixtures.cancel, "config", "remote.origin.uploadpack", slowUpload);
+  slowDownFetch(fixtures.cancel);
   const before = git(fixtures.cancel, "rev-parse", "HEAD");
 
   try {
@@ -211,6 +215,43 @@ test("[deterministic] a running fetch can be cancelled with the keyboard and fro
     await openCheckout(app, screen, "cancel-project");
     await expect(screen.getByRole("button", { name: "Fetch", exact: true })).toBeEnabled();
     expect(git(fixtures.cancel, "rev-parse", "HEAD")).toBe(before);
+  } finally {
+    git(fixtures.cancel, "config", "--unset", "remote.origin.uploadpack");
+  }
+});
+
+test("[deterministic] the page's name stays on one line beside a running action with text at 200%", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  slowDownFetch(fixtures.cancel);
+
+  try {
+    await openCheckout(app, screen, "cancel-project");
+    await screen.getByRole("button", { name: "Fetch", exact: true }).click();
+    await expect(screen.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+    await browser.setViewport({ width: 320, height: 844 });
+    await app.open("/settings/audit-log/running");
+    await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
+    await expect(screen.getByRole("link", { name: "Actions: 1 running" })).toBeInViewport();
+    await expect(screen.getByRole("button", { name: "Settings, menu" })).toBeInViewport();
+
+    await expect
+      .poll(() =>
+        browser.evaluate<number>(`(() => {
+          const name = document.createRange();
+          name.selectNodeContents(document.querySelector("[aria-label='Settings, menu'] span"));
+
+          return name.getClientRects().length;
+        })()`),
+      )
+      .toBe(1);
+
+    await screen
+      .getByRole("button", { name: "Cancel cancel-project on E2E machine", exact: true })
+      .click();
+    await expect(screen.getByText("Nothing is running", { exact: true })).toBeVisible();
   } finally {
     git(fixtures.cancel, "config", "--unset", "remote.origin.uploadpack");
   }

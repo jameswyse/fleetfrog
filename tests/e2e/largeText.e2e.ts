@@ -110,6 +110,18 @@ test("[deterministic] every page and menu grows and fits the screen with text at
     await expect(screen.getByRole("region", { name: "Step contents" })).toBeAttached();
     await expect.poll(endOfStepCanBeRead).toBe(true);
 
+    for (const height of [844, 568]) {
+      await browser.setViewport({ width: 320, height });
+      await browser.goto(`${hub.url}/repos`);
+      await enlargeText();
+      await expect(screen.getByRole("rowheader").last()).toBeAttached();
+      await browser.evaluate(
+        `[...document.querySelectorAll("th[scope='row']")].at(-1).scrollIntoView({ block: "end" })`,
+      );
+      await expect(screen.getByRole("rowheader").last()).toBeInViewport();
+      await expect(screen.getByRole("columnheader", { name: "Repository" })).toBeInViewport();
+    }
+
     await browser.setViewport({ width: 320, height: 844 });
 
     for (const list of ["fleet", "projects", "library"]) {
