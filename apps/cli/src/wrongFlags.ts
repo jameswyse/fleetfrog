@@ -57,21 +57,15 @@ function problemsIn(error: CliError.CliError): readonly Problem[] {
       return [{ argument: error.argument, message: "Required" }];
 
     case "UnrecognizedOption": {
-      const known = flags.has(error.option);
-
       return [
         general(
           [
-            known
+            flags.has(error.option)
               ? `This command doesn't have ${error.option}.`
               : "This command doesn't have one of those flags.",
             ...error.suggestions.slice(0, 1).map((flag) => `Did you mean ${flag}?`),
-            `Run it with --help to list them${known ? "" : "."}`,
-            ...(known
-              ? []
-              : [
-                  "Join a value that starts with a hyphen to its flag with =, such as --text=--draft",
-                ]),
+            "Run it with --help to list them.",
+            "Join a value that starts with a hyphen to its flag with =, such as --text=--draft",
           ].join(" "),
         ),
       ];
