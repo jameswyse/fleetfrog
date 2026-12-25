@@ -249,10 +249,10 @@ test(
         );
       });
 
-      const watch = Effect.fnUntraced(function* (viewer: typeof user) {
+      const watch = Effect.fnUntraced(function* (headers: Readonly<Record<string, string>>) {
         const fleets = yield* Queue.unbounded<Fleet>();
 
-        yield* client.WatchFleet(undefined, viewer).pipe(
+        yield* client.WatchFleet(undefined, { headers }).pipe(
           fleetsFrom,
           Stream.runForEach((fleet) => Queue.offer(fleets, fleet)),
           Effect.forkScoped,
@@ -291,8 +291,13 @@ test(
         assert.equal(overview.machines[0]?.trash.length, viewer === admin ? 1 : 0);
       }
 
-      const userSees = yield* watch(user);
-      const adminSees = yield* watch(admin);
+      const viewers = [
+        { user: yield* watch(user.headers), admin: yield* watch(admin.headers) },
+        {
+          user: yield* watch({ ...user.headers, "x-fleetfrog-view": "batched" }),
+          admin: yield* watch({ ...admin.headers, "x-fleetfrog-view": "batched" }),
+        },
+      ];
 
       const shownTo = (name: string) => ({
         user: {
@@ -311,19 +316,25 @@ test(
         },
       });
 
-      assert.deepEqual(
-        { user: yield* userSees("first"), admin: yield* adminSees("first") },
-        shownTo("first"),
-      );
+      for (const viewer of viewers) {
+        assert.deepEqual(
+          { user: yield* viewer.user("first"), admin: yield* viewer.admin("first") },
+          shownTo("first"),
+        );
+      }
+
       assert.equal(
         yield* DashboardPresence.use(({ watchers }) => SubscriptionRef.get(watchers)),
         0,
       );
       yield* reportAll("second");
-      assert.deepEqual(
-        { user: yield* userSees("second"), admin: yield* adminSees("second") },
-        shownTo("second"),
-      );
+
+      for (const viewer of viewers) {
+        assert.deepEqual(
+          { user: yield* viewer.user("second"), admin: yield* viewer.admin("second") },
+          shownTo("second"),
+        );
+      }
     }).pipe(Effect.provide(dashboard)),
   ),
 );
