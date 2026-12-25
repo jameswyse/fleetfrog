@@ -6,7 +6,7 @@ import { MachineId } from "../domain/machine.ts";
 import { isStorableText } from "../domain/storableText.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
 import { Id } from "../projects/projectFields.ts";
-import { FilePath, FilesToSave, LibraryFile, LibraryKind } from "./libraryFiles.ts";
+import { Checksum, FilePath, FilesToSave, LibraryFile, LibraryKind } from "./libraryFiles.ts";
 
 const text = (limit: number) =>
   Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(limit), isStorableText);
@@ -39,6 +39,7 @@ export const LibraryFilter = Schema.Struct({
   kinds: chosen(LibraryKind, LibraryKind.literals.length),
   folders: chosen(Folder, 200),
   confirmed: Schema.optionalKey(Schema.Boolean),
+  sha256: Schema.optionalKey(Checksum),
 });
 export type LibraryFilter = typeof LibraryFilter.Type;
 
