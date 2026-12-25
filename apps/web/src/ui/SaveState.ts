@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { UiSchema } from "effect/ui";
+import { Command, UiSchema } from "effect/ui";
 
 import { unreachable } from "#/rpc/dashboardClient.ts";
 
@@ -35,6 +35,12 @@ export function saveFailure(error: SaveError) {
 export function save<A, R>(request: Effect.Effect<A, SaveError, R>) {
   return request.pipe(Effect.match({ onSuccess: () => SaveState.Saved(), onFailure: saveFailure }));
 }
+
+export const finishSaving = <M>(finished: (result: { readonly state: SaveState }) => M) =>
+  Command.match({
+    onSuccess: () => finished({ state: SaveState.Saved() }),
+    onFailure: (error: HubRequestError) => finished({ state: saveFailure(error) }),
+  });
 
 export function SaveStatus<M>(h: Html.H<M>, { state }: { state: SaveState }) {
   return h.p
