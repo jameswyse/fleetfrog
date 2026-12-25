@@ -522,7 +522,7 @@ test(
             ${million},${million},${million},${million / 2},${million})`;
 
       yield* spend("orchard-large", null, 0, "2026-06-03T10:00:00Z");
-      yield* spend("orchard-large-20260101", "fast", 272_000, "2026-06-04T10:00:00Z");
+      yield* spend("orchard-large-20260101-20260202", "fast", 272_000, "2026-06-04T10:00:00Z");
       yield* spend("claude-haiku-4-5", null, 0, "2026-06-05T10:00:00Z");
 
       const modelCosts = readUsage({ owner, projects: "all" }, { ...usageRead, by: "model" }).pipe(
@@ -535,14 +535,17 @@ test(
 
       const unset = new Map([
         ["orchard-large", [null, 4 * million]],
-        ["orchard-large-20260101", [null, 4 * million]],
+        ["orchard-large-20260101-20260202", [null, 4 * million]],
         ["claude-haiku-4-5", [listed, 0]],
       ]);
 
       assert.deepEqual(yield* modelCosts, unset);
 
       const blank = { cacheRead: null, cacheWrite: null };
-      yield* update({ model: "orchard-large-20260101", price: { input: 2, output: 7, ...blank } });
+      yield* update({
+        model: "orchard-large-20260101-20260202",
+        price: { input: 2, output: 7, ...blank },
+      });
       yield* update({
         model: "claude-haiku-4-5",
         price: { input: 0, output: 3, cacheRead: 0.5, cacheWrite: 4 },
@@ -552,7 +555,7 @@ test(
         yield* modelCosts,
         new Map([
           ["orchard-large", [13, 0]],
-          ["orchard-large-20260101", [13, 0]],
+          ["orchard-large-20260101-20260202", [13, 0]],
           ["claude-haiku-4-5", [7.5, 0]],
         ]),
       );

@@ -230,10 +230,8 @@ export const PriceSettingsView = Html.component({
                   .ref(modelInput)
                   .attrs({ autocomplete: "off", autocapitalize: "off", spellcheck: "false" })
               : (name === "input" ? h.input.ref(inputPrice) : h.input).attrs({
-                  type: "number",
+                  autocomplete: "off",
                   inputmode: "decimal",
-                  min: "0",
-                  step: "any",
                 }),
           onUpdate: (value) => Message.Typed({ field: name, value }),
         });

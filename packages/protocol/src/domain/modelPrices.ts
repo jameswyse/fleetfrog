@@ -86,7 +86,7 @@ export const listedPrices = {
 
 const pricesByModel = new Map<string, ListedPrice>(Object.entries(listedPrices));
 
-export const dateSuffix = String.raw`-\d{4}-?\d{2}-?\d{2}$`;
+export const dateSuffix = String.raw`(?:-\d{4}-?\d{2}-?\d{2})+$`;
 const datePattern = new RegExp(dateSuffix, "u");
 
 export const undatedModel = (model: string) => model.replace(datePattern, "");

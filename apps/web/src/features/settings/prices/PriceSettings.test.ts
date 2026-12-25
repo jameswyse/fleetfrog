@@ -65,7 +65,7 @@ const openSettings = Effect.gen(function* () {
 
 const list = new Intl.ListFormat(undefined, { type: "conjunction" });
 const button = (name: string) => HtmlLocator.role("button", { name });
-const amount = (name: string) => HtmlLocator.role("spinbutton", { name });
+const amount = (name: string) => HtmlLocator.role("textbox", { name });
 
 test(
   "a model without a price can be given one, under its undated name, and changed or removed later",
@@ -123,12 +123,13 @@ test(
 
       yield* play.type(HtmlLocator.role("textbox", { name: "Model" }), "claude-opus-4-8-20260101");
       yield* play.type(amount("Input"), "-1");
+      yield* play.type(amount("Cache read"), "1e");
       yield* play.submit(Locator.tag("form"));
 
       yield* play
         .expect(Locator.text("FleetFrog already has a price for claude-opus-4-8."))
         .toExist();
-      assert.equal(play.root.all(Locator.text("Enter a price from 0 to 1,000,000.")).length, 2);
+      assert.equal(play.root.all(Locator.text("Enter a price from 0 to 1,000,000.")).length, 3);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
