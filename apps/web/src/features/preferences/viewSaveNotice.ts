@@ -2,7 +2,8 @@ import { notice } from "#/ui/notice.ts";
 
 import type { SaveState } from "#/ui/SaveState.ts";
 
-const viewSave = notice("view-save");
+export function viewSaveNotice(view: string, state: SaveState) {
+  const save = notice(`${view}-view-save`);
 
-export const viewSaveNotice = (state: SaveState) =>
-  state._tag === "Failed" ? viewSave.failed(state.message) : viewSave.cleared;
+  return state._tag === "Failed" ? save.failed(state.message) : save.cleared;
+}

@@ -26,6 +26,7 @@ import { ArchiveDialog } from "../../archive/ArchiveDialog.ts";
 import { RemoveWorktreeDialog } from "../../cleanup/RemoveWorktreeDialog.ts";
 import { TrashCheckoutDialog } from "../../cleanup/TrashCheckoutDialog.ts";
 import { CheckoutActions } from "./CheckoutActions.ts";
+import { keepActionFocus } from "./keepActionFocus.ts";
 
 const props = { repository, machine, checkout, receivedAt: machine.pairedAt };
 const scope = { _tag: "Checkout", machineId: machine.id, path: checkout.path } as const;
@@ -67,9 +68,9 @@ test("an active run blocks fetch, shows its progress and offers cancellation of 
 
   assert.equal(scene.get(button("Fetch")).attrs?.disabled, "");
   assert(scene.query(Locator.text("Receiving objects")));
-  scene.click(button("Cancel"));
+  scene.expectMount(keepActionFocus()).click(button("Cancel"));
   assert.match(scene.pending[0]?.command.args, { runId: active.id });
-  assert.equal(scene.get(button("Cancelling…")).attrs?.disabled, "");
+  assert.equal(scene.get(button("Cancelling…")).attrs?.["aria-disabled"], "true");
 });
 
 test("an offline checkout explains why actions are disabled", () => {

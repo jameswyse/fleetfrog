@@ -1,4 +1,4 @@
-import { CircleCheck, RefreshCw, TriangleAlert, X } from "lucide";
+import { CircleCheck, CircleSlash, RefreshCw, TriangleAlert, X } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
@@ -15,6 +15,8 @@ function toastIcon<M>(h: Html.H<M>, type: string | undefined) {
     case "confirmed":
     case "done":
       return Icon(h, CircleCheck, "mt-0.5 text-clean");
+    case "cancelled":
+      return Icon(h, CircleSlash, "mt-0.5 text-ink-muted");
     case "reload":
       return Icon(h, RefreshCw, "mt-0.5 text-changes");
     case undefined:
@@ -27,6 +29,7 @@ function toastAction<M>(h: Html.H<M>, { id, type }: ToastItem, onReload: M) {
   switch (type) {
     case "reload":
       return Button(h, { size: "compact", onPress: onReload }).children("Reload");
+    case "cancelled":
     case "done":
     case "problem":
       return forwardLink(

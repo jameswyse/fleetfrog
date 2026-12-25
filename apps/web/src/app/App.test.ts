@@ -123,6 +123,7 @@ const dashboard = Effect.fnUntraced(function* (
     runs,
     requests,
     write,
+    hub,
     settle: TestHost.settle.pipe(Effect.provide(context)),
     router: Context.get(context, Router.Router),
   };
@@ -283,15 +284,10 @@ const slowFetch = Effect.fnUntraced(function* (
 
   yield* app.settle;
 
-  const finish = Effect.fnUntraced(function* (counts: Partial<ActionBatch["counts"]>) {
-    yield* SubscriptionRef.update(app.runs, (r) => ({
-      ...r,
-      activeBatches: [],
-      latest: actions,
-    }));
-
-    yield* app.settle;
-
+  const answerReads = Effect.fnUntraced(function* (
+    counts: Partial<ActionBatch["counts"]>,
+    finishedAt: ActionBatch["finishedAt"] = active.requestedAt,
+  ) {
     const reads = (yield* Queue.clear(app.requests)).filter(({ tag }) => tag === "WatchBatch");
 
     for (const [index, { id }] of reads.entries()) {
@@ -304,7 +300,7 @@ const slowFetch = Effect.fnUntraced(function* (
             batch: {
               ...active,
               id: batches[index] ?? batch.id,
-              finishedAt: active.requestedAt,
+              finishedAt,
               counts: { ...active.counts, Running: 0, ...counts },
             },
             runs: actions.map((run) => ({ run, output: [] })),
@@ -316,7 +312,16 @@ const slowFetch = Effect.fnUntraced(function* (
     yield* app.settle;
   });
 
-  return { ...app, finish };
+  const leaveRunning = SubscriptionRef.update(app.runs, (r) => ({
+    ...r,
+    activeBatches: [],
+    latest: actions,
+  })).pipe(Effect.andThen(app.settle));
+
+  const finish = (counts: Partial<ActionBatch["counts"]>) =>
+    leaveRunning.pipe(Effect.andThen(answerReads(counts)));
+
+  return { ...app, answerReads, finish };
 });
 
 test(
@@ -475,17 +480,60 @@ for (const { who, actions, on, reported } of [
   );
 }
 
+const quickFetch = Effect.gen(function* () {
+  const app = yield* slowFetch({}, { batches: [] });
+  yield* Queue.clear(app.requests);
+  yield* app.hub.startBatch({ _tag: "Fetch", scope: { _tag: "All" } }).pipe(Effect.forkChild);
+  const { id } = yield* Queue.take(app.requests);
+
+  yield* app.write({
+    _tag: "Exit",
+    clientId: 0,
+    requestId: id,
+    exit: Exit.succeed({ batchId: batch.id }),
+  });
+
+  yield* app.settle;
+
+  return app;
+});
+
 test(
-  "an action that ends before it's seen running is reported",
+  "an action that ends before it's seen running is reported to the person who started it",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, finish } = yield* slowFetch(
-        {},
-        { batches: [], actions: [pullOf(checkout.path)] },
-      );
-
-      yield* finish({ Failed: 1 });
+      const { play, answerReads } = yield* quickFetch;
+      yield* answerReads({ MachineOffline: 3 });
       assert(play.root.query(result));
+    }),
+  ),
+);
+
+test(
+  "a result waits until the whole action has finished",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, runs, settle, answerReads, finish } = yield* quickFetch;
+      yield* answerReads({ Running: 1, Failed: 2 }, null);
+      assert.equal(play.root.query(result), undefined);
+
+      yield* SubscriptionRef.update(runs, (r) => ({ ...r, activeBatches: [batch] }));
+      yield* settle;
+      yield* finish({ Succeeded: 1, Failed: 2 });
+      assert(play.root.query(result));
+    }),
+  ),
+);
+
+test(
+  "someone who cancels an action is told when it has stopped",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, finish } = yield* slowFetch();
+      yield* finish({ Cancelled: 3 });
+      assert(play.root.query(result));
+      yield* TestClock.adjust("10 seconds");
+      assert.equal(play.root.get(result).attrs?.["data-ending-style"], "");
     }),
   ),
 );

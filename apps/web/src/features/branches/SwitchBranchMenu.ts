@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { ArrowLeftRight, GitBranch, GitFork } from "lucide";
 
 import { LiveRuns } from "#/rpc/Hub.ts";
@@ -10,9 +11,9 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 
 import { switchSkipReason } from "../actions/actionAvailability.ts";
-import { CheckoutActionProps, ready, submission } from "../actions/ActionForm.ts";
+import { CheckoutActionProps } from "../actions/ActionForm.ts";
 import { activeRunFor } from "../actions/runLookup.ts";
-import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { BranchState } from "./BranchState.ts";
 import { branchesInOtherWorktrees, recentFirst } from "./branchTidying.ts";
 import { SwitchBranchDialog } from "./SwitchBranchDialog.ts";
@@ -49,18 +50,19 @@ export const SwitchBranchMenu = Html.component({
   name: "SwitchBranchMenu",
   props: CheckoutActionProps,
   model: Schema.Struct({
-    ...submission,
+    pending: Schema.Boolean,
     open: Schema.Boolean,
     switching: Schema.NullOr(Schema.String),
   }),
   message: SwitchBranchMenuMessage,
   events: SwitchBranchMenuEvents,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     runs: { query: LiveRuns, args: () => ({}) },
   },
 })
   .make({
-    init: () => ({ ...ready, open: false, switching: null }),
+    init: () => ({ pending: false, open: false, switching: null }),
     update: {
       ChangedOpen: ($, { open }) => $.evolve({ open }),
       ChoseBranch: ($, { branch }) => {
@@ -71,37 +73,40 @@ export const SwitchBranchMenu = Html.component({
         }
 
         if (git.changed.total > 0) {
-          return $.evolve({ open: false, switching: branch, error: null });
+          return $.evolve({ open: false, switching: branch });
         }
 
-        return $.evolve({ open: false, pending: true, error: null }).run(
-          startBatch({
-            _tag: "Targeted",
-            runs: [
-              {
-                machineId: machine.id,
-                request: {
-                  _tag: "Switch",
-                  path: checkout.path,
-                  branch,
-                  stashChanges: false,
-                  discardChanges: false,
+        return $.evolve({ open: false, pending: true })
+          .send(ToastProvider, actionStart.cleared)
+          .run(
+            startBatch({
+              _tag: "Targeted",
+              runs: [
+                {
+                  machineId: machine.id,
+                  request: {
+                    _tag: "Switch",
+                    path: checkout.path,
+                    branch,
+                    stashChanges: false,
+                    discardChanges: false,
+                  },
                 },
-              },
-            ],
-          }),
-        );
+              ],
+            }),
+          );
       },
       ChoseWorktree: ($, { path }) =>
         $.evolve({ open: false }).emit(SwitchBranchMenuEvents.SelectedWorktree({ path })),
       Closed: ($) => $.evolve({ switching: null }).run(focusTrigger),
       Started: ($, { batchId }) =>
-        $.evolve({ ...ready, switching: null })
+        $.evolve({ pending: false, switching: null })
           .run(focusTrigger)
           .emit(SwitchBranchMenuEvents.Started({ batchId })),
-      FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
+      FailedToConfirm: ($, { error }) =>
+        $.evolve({ pending: false }).send(ToastProvider, actionStart.failed(error.message)),
     },
-    view: (h, { open, switching, pending, error }) => {
+    view: (h, { open, switching, pending }) => {
       const { repository, machine, checkout, git } = h.props;
       const current = git.head._tag === "Detached" ? null : git.head.name;
       const elsewhere = branchesInOtherWorktrees({ repository, machineId: machine.id, checkout });
@@ -216,8 +221,6 @@ export const SwitchBranchMenu = Html.component({
             ),
           ],
         }),
-        error !== null &&
-          h.p.attr("role", "status").class("w-full text-sm text-danger").children(error.message),
         switching !== null &&
           SwitchBranchDialog(h, {
             key: switching,

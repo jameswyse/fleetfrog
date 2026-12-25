@@ -109,44 +109,41 @@ const trashChange = notice("library-trash");
 export const LibraryTrash = Html.component({
   name: "LibraryTrash",
   props: Schema.Struct({ owner: Schema.String, holdsPage: Schema.Boolean }),
-  model: Schema.Struct({
-    erasing: Schema.NullOr(Erasure),
-    done: Schema.NullOr(Schema.String),
-  }),
+  model: Schema.Struct({ erasing: Schema.NullOr(Erasure) }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: { trash: { query: ReadTrash, args: ({ props }) => ({ owner: props.owner }) } },
 })
   .make({
-    init: () => ({ erasing: null, done: null }),
+    init: () => ({ erasing: null }),
     update: {
       Requested: ($, { change, target, name }) =>
-        $.evolve({ done: null })
-          .send(ToastProvider, trashChange.cleared)
-          .run(
-            Command.map(ChangeItem.make({ owner: $.props.owner, change, target }), (outcome) =>
-              Message.Finished({ name, outcome }),
-            ),
+        $.send(ToastProvider, trashChange.cleared).run(
+          Command.map(ChangeItem.make({ owner: $.props.owner, change, target }), (outcome) =>
+            Message.Finished({ name, outcome }),
           ),
-      AskedToErase: ($, erasing) =>
-        $.evolve({ erasing, done: null }).send(ToastProvider, trashChange.cleared),
+        ),
+      AskedToErase: ($, erasing) => $.evolve({ erasing }).send(ToastProvider, trashChange.cleared),
       Cancelled: ($) => $.evolve({ erasing: null }),
       Finished: ($, { name, outcome }) =>
         ChangeOutcome.match(outcome, {
           Changed: ({ change }) =>
-            $.evolve({
-              erasing: null,
-              done:
-                change === "RestoreToLibrary"
-                  ? `Restored ${name}.`
-                  : `Permanently deleted ${name}.`,
-            }).run(HtmlCommand.focus(heading, () => Component.noop)),
+            $.evolve({ erasing: null })
+              .send(
+                ToastProvider,
+                trashChange.confirmed(
+                  change === "RestoreToLibrary"
+                    ? `Restored ${name}`
+                    : `Permanently deleted ${name}`,
+                ),
+              )
+              .run(HtmlCommand.focus(heading, () => Component.noop)),
           Refused: ({ message }) =>
             $.evolve({ erasing: null }).send(ToastProvider, trashChange.failed(message)),
         }),
       Retried: ($) => $.run(refreshTrash.make({})),
     },
-    view: (h, { erasing, done }) => {
+    view: (h, { erasing }) => {
       const trash = keepLoaded(h.queries.trash);
       const entries = AsyncResult.isSuccess(trash) ? trash.value : null;
       const failure = failureOf(trash);
@@ -157,7 +154,6 @@ export const LibraryTrash = Html.component({
         title: "Library",
         heading,
         note: "Items and versions are permanently deleted after 30 days.",
-        outcome: done,
         content: [
           RefreshNotice(h, {
             subject: "the trash",

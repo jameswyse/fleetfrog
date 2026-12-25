@@ -24,18 +24,18 @@ import {
 import { DiscardDialog } from "../../actions/DiscardDialog.ts";
 import { activeRunFor } from "../../actions/runLookup.ts";
 import { RunStateText } from "../../actions/RunStateText.ts";
-import { batchResults, StartBatch, startBatch } from "../../actions/StartBatch.ts";
+import { actionStart, batchResults, StartBatch, startBatch } from "../../actions/StartBatch.ts";
 import { StashDialog } from "../../actions/StashDialog.ts";
 import { planArchive, type ArchivePlan } from "../../archive/archiveAvailability.ts";
 import { ArchiveDialog } from "../../archive/ArchiveDialog.ts";
 import { SwitchBranchMenu } from "../../branches/SwitchBranchMenu.ts";
 import { RemoveWorktreeDialog } from "../../cleanup/RemoveWorktreeDialog.ts";
 import { TrashCheckoutDialog } from "../../cleanup/TrashCheckoutDialog.ts";
+import { keepActionFocus } from "./keepActionFocus.ts";
 import { panelQueries, runsOf } from "./panelQueries.ts";
 
 const trigger = Html.ref("More actions for this checkout", "button");
 
-const actionStart = notice("checkout-action");
 const cancellation = notice("cancel-action");
 
 const Props = Schema.Struct({
@@ -268,11 +268,13 @@ export const CheckoutActions = Html.component({
                   Button(h, {
                     size: "compact",
                     disabled: busy || fetchBlocked !== null,
+                    focusableWhenDisabled: pending,
                     onPress: CheckoutMessage.RequestedAction({ action: "Fetch" }),
                   }).children("Fetch"),
                   Button(h, {
                     size: "compact",
                     disabled: busy || pullBlocked !== null,
+                    focusableWhenDisabled: pending,
                     onPress: CheckoutMessage.RequestedAction({ action: "Pull" }),
                   }).children("Pull"),
                   hasChanges &&
@@ -306,8 +308,12 @@ export const CheckoutActions = Html.component({
                       tone: "quiet",
                       size: "compact",
                       disabled: cancelling,
+                      focusableWhenDisabled: true,
                       onPress: CheckoutMessage.RequestedCancel({ runId: active.id }),
-                    }).children(cancelling ? "Cancelling…" : "Cancel"),
+                    })
+                      .key("cancel")
+                      .onMount(keepActionFocus())
+                      .children(cancelling ? "Cancelling…" : "Cancel"),
                 ),
             ),
             canRun(h.queries.session, "Trash") &&

@@ -175,7 +175,7 @@ export const LibraryOverview = Html.component({
             Message.FinishedSave({ state }),
           ),
         ),
-      FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice(state)),
+      FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("library", state)),
       Folded: ($, { folded }) => $.evolve({ folded }),
       RequestedMore: ($) => $.loadMore("items"),
       Read: ($, { refused }) => $.evolve({ refused }),

@@ -41,7 +41,7 @@ const rpcConnection = Effect.gen(function* () {
 const pendingWrite = Effect.gen(function* () {
   const { client, connection, write, sent } = yield* rpcConnection;
 
-  const hub = makeHubClient(
+  const hub = yield* makeHubClient(
     yield* SubscriptionRef.make<DashboardClient | null>(client),
     yield* Effect.scope,
   );
@@ -80,7 +80,7 @@ test(
         onFromClient: () => Effect.fail(closed),
       });
 
-      const hub = makeHubClient(
+      const hub = yield* makeHubClient(
         yield* SubscriptionRef.make<DashboardClient | null>(client),
         yield* Effect.scope,
       );
@@ -159,7 +159,7 @@ test(
   "a write without a client fails before sending",
   testEffect(() =>
     Effect.gen(function* () {
-      const hub = makeHubClient(
+      const hub = yield* makeHubClient(
         yield* SubscriptionRef.make<DashboardClient | null>(null),
         yield* Effect.scope,
       );
@@ -180,7 +180,7 @@ test(
     Effect.gen(function* () {
       const first = yield* rpcConnection;
       const current = yield* SubscriptionRef.make<DashboardClient | null>(first.client);
-      const { watch } = makeHubClient(current, yield* Effect.scope);
+      const { watch } = yield* makeHubClient(current, yield* Effect.scope);
       const received = yield* Deferred.make<void>();
       const firstEnded = yield* Deferred.make<void>();
 
@@ -223,7 +223,7 @@ test(
       const original = yield* rpcConnection;
       const replacement = yield* rpcConnection;
       const current = yield* SubscriptionRef.make<DashboardClient | null>(original.client);
-      const hub = makeHubClient(current, yield* Effect.scope);
+      const hub = yield* makeHubClient(current, yield* Effect.scope);
       const started = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
 

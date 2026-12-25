@@ -1,6 +1,6 @@
 import { Effect, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
@@ -18,7 +18,9 @@ import { describeBatch, describeBatchResult } from "../actions/actionCopy.ts";
 import { IsResultShown } from "../actions/shownResult.ts";
 
 const Message = UiSchema.TaggedEnum({
-  ChangedRuns: { active: Schema.Array(ActionBatch), latest: Schema.Array(BatchId) },
+  ChangedRuns: { active: Schema.Array(ActionBatch) },
+  StartedBatch: { batchId: BatchId },
+  StillRunning: { batchId: BatchId },
   ReadResult: { batch: ActionBatch, description: Schema.String },
   ResultNotNeeded: {},
   ChangedPage: {},
@@ -28,7 +30,7 @@ const startedBy = (userId: UserId | null, by: Actor) =>
   by === null ? userId === null : by.userId === userId && by.viaClient === undefined;
 
 class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
-  args: { batchId: BatchId, userId: Schema.NullOr(UserId) },
+  args: { batchId: BatchId },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
@@ -39,32 +41,46 @@ class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
       const isOnPage = ({ batch, runs }: BatchDetail) =>
         isShown(batch.id) || (runs.length > 0 && runs.every(({ run }) => isShown(run.id)));
 
-      return ({ batchId, userId }) =>
+      return ({ batchId }) =>
         hub
           .watch((client) => client.WatchBatch({ batchId }))
           .pipe(
             Stream.filter((result) => result._tag === "Ready" || !result.retrying),
             Stream.runHead,
-            Effect.map((result) =>
-              result._tag === "Some" &&
-              result.value._tag === "Ready" &&
-              startedBy(userId, result.value.value.batch.requestedBy) &&
-              !isOnPage(result.value.value)
-                ? Message.ReadResult({
-                    batch: result.value.value.batch,
-                    description: describeBatchResult(result.value.value),
-                  })
-                : Message.ResultNotNeeded(),
-            ),
+            Effect.map((result) => {
+              if (result._tag === "None" || result.value._tag === "Failed") {
+                return Message.ResultNotNeeded();
+              }
+
+              const detail = result.value.value;
+
+              if (detail.batch.finishedAt === null) {
+                return Message.StillRunning({ batchId });
+              }
+
+              return isOnPage(detail)
+                ? Message.ResultNotNeeded()
+                : Message.ReadResult({
+                    batch: detail.batch,
+                    description: describeBatchResult(detail),
+                  });
+            }),
           );
     }),
   );
 }
 
+const startedBatches = Subscription.make(
+  "startedBatches",
+  Stream.unwrap(Effect.map(Hub, (hub) => hub.startedBatches)).pipe(
+    Stream.map((batchId) => Message.StartedBatch({ batchId })),
+  ),
+);
+
 export const BatchResults = Html.component({
   name: "BatchResults",
   props: Schema.Struct({ route: AppRoute, userId: Schema.NullOr(UserId) }),
-  model: Schema.NullOr(Schema.Struct({ own: Schema.Array(BatchId), known: Schema.Array(BatchId) })),
+  model: Schema.Struct({ awaited: Schema.Array(BatchId) }),
   message: Message,
   reads: { toasts: ToastProvider },
   queries: {
@@ -73,46 +89,36 @@ export const BatchResults = Html.component({
       args: () => ({}),
       onChange: (runs) =>
         AsyncResult.isSuccess(runs)
-          ? Message.ChangedRuns({
-              active: runs.value.activeBatches,
-              latest: [...new Set(runs.value.latest.map(({ batchId }) => batchId))],
-            })
+          ? Message.ChangedRuns({ active: runs.value.activeBatches })
           : undefined,
     },
   },
 })
   .make({
-    init: () => null,
+    init: () => ({ awaited: [] }),
+    subscriptions: () => [startedBatches],
     onPropsChange: ({ route }, previous) =>
       route === previous.route ? undefined : Message.ChangedPage(),
     update: {
-      ChangedRuns: ($, { active, latest }) => {
+      ChangedRuns: ($, { active }) => {
         const { userId } = $.props;
         const running = new Set(active.map(({ id }) => id));
-        const known = new Set($.model?.known);
         const own = active.filter(({ requestedBy }) => startedBy(userId, requestedBy));
+        const ended = $.model.awaited.filter((id) => !running.has(id));
 
-        const finished =
-          $.model === null
-            ? []
-            : [...$.model.own, ...latest.filter((id) => !known.has(id))].filter(
-                (id) => !running.has(id),
-              );
-
-        return $.set({
-          own: own.map(({ id }) => id),
-          known: [...running, ...latest],
-        }).run(...finished.map((batchId) => ReadResult.make({ batchId, userId })));
+        return $.set({ awaited: own.map(({ id }) => id) }).run(
+          ...ended.map((batchId) => ReadResult.make({ batchId })),
+        );
       },
+      StartedBatch: ($, { batchId }) => $.run(ReadResult.make({ batchId })),
+      StillRunning: ($, { batchId }) =>
+        $.model.awaited.includes(batchId)
+          ? $.model
+          : $.set({ awaited: [...$.model.awaited, batchId] }),
       ReadResult: ($, { batch, description }) => {
         const { Failed, Interrupted, Succeeded, Cancelled } = batch.counts;
-        const failed = Failed + Interrupted > 0;
-
-        if (Cancelled > 0 && !failed) {
-          return $.model;
-        }
-
-        const problem = failed || Succeeded === 0;
+        const problem = Failed + Interrupted > 0 || Succeeded + Cancelled === 0;
+        const finished = Succeeded > 0 ? "done" : "cancelled";
 
         return $.send(ToastProvider, {
           _tag: "RequestedAdd",
@@ -120,7 +126,7 @@ export const BatchResults = Html.component({
             id: batch.id,
             title: describeBatch(batch),
             description,
-            type: problem ? "problem" : "done",
+            type: problem ? "problem" : finished,
             ...(problem && { timeout: 0 }),
           },
         });

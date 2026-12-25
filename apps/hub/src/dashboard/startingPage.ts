@@ -42,7 +42,7 @@ const page = `<!doctype html>
         margin: 0;
         padding: 1.5rem;
         box-sizing: border-box;
-        overflow: hidden;
+        overflow-x: hidden;
         background: var(--canvas);
         color: var(--ink);
         font: 1rem/1.5 system-ui, sans-serif;

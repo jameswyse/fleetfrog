@@ -493,7 +493,7 @@ export const ClientEditor = Html.component({
                 text: token,
                 label: "Copy token",
                 tone: "primary",
-                align: "start",
+                whenCopied: "Copied the token",
                 whenRefused: "Couldn’t copy. Show the token and copy it yourself.",
               },
             }),

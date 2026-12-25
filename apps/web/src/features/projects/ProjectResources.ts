@@ -111,7 +111,7 @@ function referenceRow(
             ),
         ),
       CopyIconButton(h, {
-        key: "copy-path",
+        key: `copy-${item.linkId}`,
         props: { label: "Copy path " + target.path, text: target.path },
       }),
       edit(name + " · " + target.path),

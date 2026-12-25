@@ -127,7 +127,7 @@ const connectedDiscard = Effect.gen(function* () {
       message._tag === "Request" ? Queue.offer(requests, message).pipe(Effect.asVoid) : Effect.void,
   }).pipe(Scope.provide(connection));
 
-  const hub = makeHubClient(
+  const hub = yield* makeHubClient(
     yield* SubscriptionRef.make<DashboardClient | null>(client),
     yield* Effect.scope,
   );

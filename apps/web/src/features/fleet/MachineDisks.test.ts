@@ -95,9 +95,12 @@ test(
         },
       }).pipe(Effect.provide(hub));
 
-      const shown = play.root.all(Locator.attr("title")).map(({ attrs }) => attrs?.title);
+      const names = play.root
+        .all(Locator.attr("title"))
+        .filter(({ attrs }) => attrs?.title !== undefined)
+        .map(Locator.textOf);
 
-      assert.deepEqual(shown, ["Root", "/", "harvest", "/mnt/harvest", "tank"]);
+      assert.deepEqual(names, ["Root", "/", "harvest", "/mnt/harvest", "tank"]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

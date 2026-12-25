@@ -50,7 +50,7 @@ const layer = Layer.mergeAll(
   CurrentSession.toLayer(() => Stream.make(admin)),
   CurrentLayout.toLayer(() => Stream.make(unsavedRepositoryLayout.layout)),
   Layer.mock(RepositoryLayoutService, {}),
-  Layer.mock(Hub, { write: () => Effect.fail(new HubRequestUnconfirmed({})) }),
+  Layer.mock(Hub, { startBatch: () => Effect.fail(new HubRequestUnconfirmed({})) }),
 ).pipe(Layer.provideMerge(TestHost.layer()));
 
 test("the fleet overview selects a changed checkout and the repository lists the same machine", () => {

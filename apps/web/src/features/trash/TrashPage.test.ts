@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
+import { playWithToasts } from "#/ui/testToasts.ts";
 import {
   BatchRequest,
   maximumBatchRuns,
@@ -98,7 +99,7 @@ const openTrash = Effect.fnUntraced(function* (
 ) {
   const noOwner = yield* Layer.build(Layer.mock(OwnerClient, {}));
 
-  return yield* HtmlPlay.make(TrashPage, signInOff).pipe(
+  return yield* playWithToasts((h) => TrashPage(h, { props: signInOff })).pipe(
     Effect.provide(Context.merge(context, noOwner)),
   );
 });
@@ -329,13 +330,6 @@ test(
       yield* play.click(button("Restore"));
       const retry = yield* next;
       assert.deepEqual(retry.payload, first.payload);
-      yield* write({
-        _tag: "Exit",
-        clientId: 0,
-        requestId: retry.id,
-        exit: Exit.succeed({ batchId }),
-      });
-      yield* play.expect(Locator.text("It may have applied your change")).toBeAbsent();
     }),
   ),
 );

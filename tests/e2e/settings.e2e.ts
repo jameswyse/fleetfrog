@@ -198,7 +198,7 @@ test("[deterministic] the pairing command copies over plain HTTP, where browsers
   await app.open("/fleet/pair");
   await screen.getByRole("button", { name: "Create pairing code", exact: true }).click();
   await screen.getByRole("button", { name: "Copy command", exact: true }).click();
-  await expect(screen.getByRole("status").filter({ hasText: "Copied" })).toBeVisible();
+  await expect(screen.getByText("Copied the command", { exact: true })).toBeVisible();
   const search = screen.getByRole("searchbox", { name: "Search machines" });
   await search.press("ControlOrMeta+V");
   await expect(search).toHaveValue(/ffp1_/);

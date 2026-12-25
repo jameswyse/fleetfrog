@@ -177,7 +177,7 @@ test("[deterministic] fleet and machine pull previews leave dirty checkouts alon
   );
 });
 
-test("[deterministic] a running fetch can be cancelled from the audit log", async ({
+test("[deterministic] a running fetch can be cancelled with the keyboard and from the audit log", async ({
   app,
   screen,
 }) => {
@@ -189,8 +189,19 @@ test("[deterministic] a running fetch can be cancelled from the audit log", asyn
 
   try {
     await openCheckout(app, screen, "cancel-project");
-    await screen.getByRole("button", { name: "Fetch", exact: true }).click();
-    await expect(screen.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+    const fetch = screen.getByRole("button", { name: "Fetch", exact: true });
+    const cancel = screen.getByRole("button", { name: "Cancel", exact: true });
+    const cancelled = actionResult(screen, "Fetch cancel-project");
+
+    await fetch.press("Enter");
+    await expect(cancel).toBeFocused();
+    await cancel.press("Enter");
+    await expect(cancelled).toContainText("Cancelled");
+    await expect(fetch).toBeFocused();
+    await cancelled.getByRole("button", { name: "Dismiss", exact: true }).click();
+
+    await fetch.click();
+    await expect(cancel).toBeVisible();
     await app.open("/settings/audit-log/running");
     await expect(screen.getByRole("main")).toContainText("cancel-project");
     await screen

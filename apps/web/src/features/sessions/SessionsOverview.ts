@@ -216,7 +216,7 @@ export const SessionsOverview = Html.component({
             Message.FinishedSave({ state }),
           ),
         ),
-      FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice(state)),
+      FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("sessions", state)),
       Folded: ($, { folded }) => $.evolve({ folded }),
       ToggledSession: ($, { session }) =>
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),

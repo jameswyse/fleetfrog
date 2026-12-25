@@ -7,6 +7,7 @@ import {
   Exit,
   Layer,
   Predicate,
+  PubSub,
   Data,
   Result,
   Schedule,
@@ -18,7 +19,7 @@ import {
 import { RpcClientError } from "effect/rpc";
 import { Query } from "effect/ui";
 
-import { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
+import { RunsSnapshot, type BatchId, type BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import { fleetsFrom } from "@fleetfrog/protocol/domain/fleetChange";
 
@@ -98,10 +99,12 @@ export function requestError<E extends WriteError>(cause: Cause.Cause<E>) {
 
 type Write<A, E> = (client: DashboardClient) => Effect.Effect<A, E>;
 
-export function makeHubClient(
+export const makeHubClient = Effect.fnUntraced(function* (
   current: SubscriptionRef.SubscriptionRef<DashboardClient | null>,
   scope: Scope.Scope,
 ) {
+  const started = yield* PubSub.unbounded<BatchId>();
+
   const connected = SubscriptionRef.get(current).pipe(
     Effect.filterOrFail(Predicate.isNotNull, () => new HubRequestFailed({ message: unreachable })),
   );
@@ -147,8 +150,15 @@ export function makeHubClient(
     );
   }
 
-  return { request, write, watch };
-}
+  const startBatch = Effect.fn("Hub.startBatch")(function* (batch: BatchRequest) {
+    const { batchId } = yield* write((client) => client.StartBatch({ request: batch }));
+    yield* PubSub.publish(started, batchId);
+
+    return batchId;
+  });
+
+  return { request, write, watch, startBatch, startedBatches: Stream.fromPubSub(started) };
+});
 
 const goingAway = 1001;
 
@@ -258,7 +268,7 @@ const makeHub = Effect.gen(function* () {
   );
 
   return {
-    ...makeHubClient(client, yield* Effect.scope),
+    ...(yield* makeHubClient(client, yield* Effect.scope)),
     fleet: SubscriptionRef.changes(state),
     runs: SubscriptionRef.changes(runs).pipe(Stream.dropWhile((snapshot) => snapshot === empty)),
   };

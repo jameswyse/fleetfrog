@@ -1,10 +1,12 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { Check, Copy, X } from "lucide";
 
 import { copyText } from "./copyText.ts";
 import { Icon } from "./Icon.ts";
+import { notice } from "./notice.ts";
 
 export const CopyOutcome = Schema.Literals(["idle", "copied", "refused"]);
 type CopyOutcome = typeof CopyOutcome.Type;
@@ -48,19 +50,35 @@ const waitToForget = Command.make("ForgetCopy", {}, () =>
 
 export const forgetCopy = <M>(forgotten: M) => Command.map(waitToForget.make({}), () => forgotten);
 
+const refusedCopy = notice("copy");
+
 export const CopyIconButton = Html.component({
   name: "CopyIconButton",
   props: Schema.Struct({ label: Schema.String, text: Schema.String }),
   model: Schema.Struct({ outcome: CopyOutcome }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
 }).make({
   init: () => ({ outcome: "idle" }),
   update: {
-    Pressed: ($) => $.run(copy.make({ text: $.props.text })),
-    Finished: ($, { outcome }) =>
-      outcome === "idle"
-        ? $.evolve({ outcome })
-        : $.evolve({ outcome }).run(forgetCopy(Message.Finished({ outcome: "idle" }))),
+    Pressed: ($) =>
+      $.send(ToastProvider, refusedCopy.cleared).run(copy.make({ text: $.props.text })),
+    Finished: ($, { outcome }) => {
+      const shown = $.evolve({ outcome });
+
+      if (outcome === "idle") {
+        return shown;
+      }
+
+      const forgotten = shown.run(forgetCopy(Message.Finished({ outcome: "idle" })));
+
+      return outcome === "refused"
+        ? forgotten.send(
+            ToastProvider,
+            refusedCopy.failed("Couldn’t copy. Select the text and copy it yourself."),
+          )
+        : forgotten;
+    },
   },
   view: (h, { outcome }) =>
     copyIconButton(h, { label: h.props.label, outcome, onPress: Message.Pressed() }),

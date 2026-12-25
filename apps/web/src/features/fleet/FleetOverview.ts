@@ -173,7 +173,7 @@ export const FleetOverview = Html.component({
           ...(grouped && !view.grouped ? [narrow($.props.route, { group: undefined })] : []),
         );
       },
-      FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice(state)),
+      FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("fleet", state)),
       Folded: ($, { folded }) => $.evolve({ folded }),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
       ClosedDialog: ($) => $.evolve({ dialog: null }),

@@ -4,6 +4,7 @@ import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { besideToasts } from "#/ui/testToasts.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { orchard, snapshot, testSessionHub } from "../sessions/testSessions.ts";
@@ -29,9 +30,12 @@ const open = Effect.fnUntraced(function* (
     hub.layer,
     { tab: "problems", ...search },
     (h, route) =>
-      ProjectProblems(h, {
-        props: { owner: "tester", projectId: orchard, machines: snapshot.machines, route },
-      }),
+      besideToasts(
+        h,
+        ProjectProblems(h, {
+          props: { owner: "tester", projectId: orchard, machines: snapshot.machines, route },
+        }),
+      ),
   );
 
   return { hub, play, history };
@@ -164,7 +168,7 @@ test(
       yield* TestHost.settle;
       assert.equal(play.root.all(rows).length, 1);
       yield* play.expect(heading).toBeFocused();
-      yield* play.expect(HtmlLocator.role("status")).toHaveText(/Could not save/u);
+      yield* play.expect(Locator.text("Could not save")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -178,7 +182,7 @@ test(
       yield* play.click(button("Mark fixed: The seed script fails"));
       yield* TestHost.settle;
       assert(play.root.query(button("Mark fixed: The seed script fails")));
-      yield* play.expect(HtmlLocator.role("status")).toHaveText(/Could not save/u);
+      yield* play.expect(Locator.text("Could not save")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

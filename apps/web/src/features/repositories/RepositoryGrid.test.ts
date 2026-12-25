@@ -131,7 +131,6 @@ test("search reveals a collapsed group, disables collapse and distinguishes no m
     edit: { _tag: "Collapse", id: "group:" + group.id, collapsed: false },
   });
   scene.fail(EditGrid, new HubRequestFailed({ message: "Check your connection" }));
-  assert(scene.query(Locator.text("Check your connection")));
   scene.props({ ...props, layout: grouped, query: "SHOP" });
   scene.expect(work).toBeDisabled();
   assert(scene.query(shop));

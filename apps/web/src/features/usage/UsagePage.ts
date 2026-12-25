@@ -266,7 +266,7 @@ export const UsageView = Html.component({
           Message.FinishedSave({ state }),
         ),
       ),
-    FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice(state)),
+    FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("usage", state)),
     Retried: ($) => $.run(refreshUsage.make({})),
   },
   view: (h, { menu, colored, colors: held, refined }) => {
