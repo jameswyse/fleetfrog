@@ -8,7 +8,7 @@ import { isoTime } from "./sessionHeader.ts";
 
 import type { Statement } from "effect/sql";
 
-import type { SessionOrder } from "@fleetfrog/protocol/domain/history";
+import type { ListOrder, SessionOrder } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 type Sql = SqlClient.SqlClient;
@@ -38,18 +38,19 @@ type Searchable = typeof Searchable.Type;
 
 const decodeSearchable = Schema.decodeUnknownEffect(Schema.Array(Searchable));
 
-const orderedBy = { active: "active_at", started: "started_at" } satisfies Record<
-  SessionOrder,
-  string
->;
+const orderedBy = {
+  active: "active_at",
+  started: "started_at",
+  edited: "edited_at",
+} satisfies Record<ListOrder, string>;
 
-export function newestFirst(sql: Sql, order: SessionOrder) {
+export function newestFirst(sql: Sql, order: ListOrder) {
   return sql`s.${sql(orderedBy[order])} desc nulls last,s.session`;
 }
 
 export function listedAfter(
   sql: Sql,
-  { before, order }: { readonly before: string; readonly order: SessionOrder },
+  { before, order }: { readonly before: string; readonly order: ListOrder },
   sameSession: Fragment,
 ) {
   const [last, session] = before.split("/");

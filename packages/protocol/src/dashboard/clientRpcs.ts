@@ -10,6 +10,7 @@ import {
 import { Count } from "../domain/count.ts";
 import {
   ConversationPage,
+  EditedFiles,
   EventBody,
   HistoryRead,
   PromptSteps,
@@ -319,6 +320,10 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("Outline", {
     payload: HistoryRead.Outline,
     success: SessionOutline,
+  }),
+  Rpc.make("EditedFiles", {
+    payload: HistoryRead.EditedFiles,
+    success: EditedFiles,
   }),
   Rpc.make("Conversation", {
     payload: HistoryRead.Conversation,

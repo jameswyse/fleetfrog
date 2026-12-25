@@ -1,0 +1,351 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect } from "effect";
+import { assert, test } from "ubqtest";
+
+import { NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { hubSessionId } from "../recordingId.ts";
+import { common, line, origin, setup } from "../testHistory.ts";
+
+import type { HistoryOrigin } from "@fleetfrog/protocol/agent/history";
+import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
+import type { HistoryRead, HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
+import type { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
+
+type Work = Omit<Extract<SessionActivity, { kind: "tool" }>, "kind" | "key">;
+
+interface Recording extends Partial<typeof HistoryOrigin.Encoded> {
+  readonly tool?: HistoryTool;
+  readonly said?: string;
+  readonly subagentOf?: string;
+  readonly work?: readonly Work[];
+}
+
+const home = "/home/sam";
+const clone = `${home}/orchard`;
+const secondClone = `${home}/spare`;
+const goneWorktree = `${home}/.t3/worktrees/orchard/ripe`;
+const pond = `${home}/pond`;
+const orchardRepository = origin.repository;
+const pondRepository = { _tag: "Remote", host: "example.test", path: "pond" } as const;
+
+const minute = (at: number) => `2026-06-10T10:${String(at).padStart(2, "0")}:00.000Z`;
+
+const changed = (...paths: readonly [string, ...string[]]): Pick<Work, "files"> => {
+  const [first, ...rest] = paths;
+  const file = (path: string) => ({ path, added: 5, removed: 2 });
+
+  return { files: [file(first), ...rest.map(file)] };
+};
+
+const edited = (at: number, ...paths: readonly [string, ...string[]]): Work => ({
+  at: minute(at),
+  event: 1,
+  outcome: "ok",
+  ...changed(...paths),
+});
+
+const orchard = Effect.gen(function* () {
+  const hub = yield* setup;
+  const { history, machineId, key, position, project, create, editor, checkouts, reader } = hub;
+  const pondProject = randomUUID();
+  yield* create(pondProject, editor.client, "remote:example.test/pond");
+
+  const checkout = (
+    path: string,
+    identity: typeof orchardRepository | typeof pondRepository = orchardRepository,
+  ) =>
+    ({
+      identity,
+      directoryName: "backend",
+      path,
+      originUrl: null,
+      worktree: { _tag: "Main" },
+      placement: { _tag: "Repositories" },
+      github: null,
+      scannedAt: hub.now,
+      status: { _tag: "Failed", message: "Unreadable" },
+    }) as const;
+
+  yield* checkouts.replace({
+    machineId,
+    checkouts: [checkout(clone), checkout(secondClone), checkout(pond, pondRepository)],
+  });
+
+  const record = Effect.fnUntraced(function* ({
+    tool = "claude-code",
+    said = `Tidy basket ${randomUUID()}`,
+    subagentOf,
+    work = [],
+    ...place
+  }: Recording) {
+    const native = subagentOf ?? randomUUID();
+    const subagent = subagentOf ? SubagentId.make("helper") : null;
+    const recording = { ...key, tool, session: native, subagent };
+    const at = minute(0);
+
+    const pieces = [
+      line({ ...common, at, kind: "session", body: place.folder ?? clone }),
+      line({ ...common, at, kind: "call", body: "{}", call: "patch", name: "Edit" }),
+      line({ ...common, at, kind: "user", body: said }),
+    ];
+
+    const saved = yield* history.append(machineId, {
+      ...recording,
+      position,
+      target: pieces.length,
+      pieces,
+      origin: { ...origin, folder: clone, ...place },
+    });
+
+    assert(saved._tag === "Position");
+
+    const described = yield* history.activity(machineId, {
+      ...recording,
+      transcript: saved.position,
+      rows: work.map((facts, index) => ({ kind: "tool", key: `edit-${index}`, ...facts })),
+    });
+
+    assert.equal(described._tag, "Position");
+
+    return {
+      native,
+      session: hubSessionId(tool, {
+        session: NativeSessionId.make(native),
+        subagent,
+      }),
+    };
+  });
+
+  return { ...hub, record, project, pondProject, client: reader.client };
+});
+
+const listed = (client: Client, read: HistoryRead["Sessions"]) =>
+  client("Sessions", read).pipe(Effect.map(({ sessions }) => sessions.map((one) => one.session)));
+
+const counted = (client: Client, read: HistoryRead["SessionCounts"]) =>
+  client("SessionCounts", read).pipe(
+    Effect.map((rows) => rows?.reduce((total, { sessions }) => total + sessions, 0)),
+  );
+
+const editors = Effect.gen(function* () {
+  const hub = yield* orchard;
+  const { record } = hub;
+  const basket = "src/basket.ts";
+
+  const inClone = yield* record({ work: [edited(1, `${clone}/${basket}`)] });
+
+  const inSecondClone = yield* record({
+    folder: secondClone,
+    work: [edited(2, `${secondClone}/${basket}`)],
+  });
+
+  const inGoneWorktree = yield* record({
+    folder: goneWorktree,
+    work: [edited(3, `${goneWorktree}/${basket}`)],
+  });
+
+  const relative = yield* record({ tool: "pi", work: [edited(4, basket)] });
+
+  const inPond = yield* record({
+    folder: pond,
+    repository: pondRepository,
+    work: [edited(5, `${pond}/${basket}`)],
+  });
+
+  yield* record({ said: `Look at ${clone}/${basket}` });
+  yield* record({ work: [{ ...edited(6, `${clone}/${basket}`), outcome: "denied" }] });
+  yield* record({
+    tool: "codex",
+    work: [{ ...edited(6, `${clone}/${basket}`), name: "file-change", outcome: "failed" }],
+  });
+  const lookalike = yield* record({ work: [edited(7, `${clone}/src/fruit-basket.ts`)] });
+
+  return {
+    ...hub,
+    ids: {
+      inClone: inClone.session,
+      inSecondClone: inSecondClone.session,
+      inGoneWorktree: inGoneWorktree.session,
+      relative: relative.session,
+      inPond: inPond.session,
+      lookalike: lookalike.session,
+    },
+  };
+});
+
+const inTheRepository = ["relative", "inGoneWorktree", "inSecondClone", "inClone"] as const;
+
+for (const [name, path, expected] of [
+  ["a full path, in every copy of the repository", `${clone}/src/basket.ts`, inTheRepository],
+  [
+    "a full path in a worktree that no longer exists",
+    `${goneWorktree}/src/basket.ts`,
+    inTheRepository,
+  ],
+  ["the end of a path, in any repository", "src/basket.ts", ["inPond", ...inTheRepository]],
+  ["a file name", "basket.ts", ["inPond", ...inTheRepository]],
+  ["a path under the home folder", "~/pond/src/basket.ts", ["inPond"]],
+  ["another file whose name ends the same", "fruit-basket.ts", ["lookalike"]],
+  ["part of a name", "asket.ts", []],
+  ["a wildcard", "%.ts", []],
+  ["a full path nobody edited", `${clone}/src/crate.ts`, []],
+] as const) {
+  test(
+    `sessions that edited a file are found by ${name}`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { client, ids } = yield* editors;
+
+        assert.deepEqual(
+          yield* listed(client, { edited: path, order: "edited" }),
+          expected.map((session) => ids[session]),
+        );
+        assert.equal(yield* counted(client, { edited: path }), expected.length);
+      }),
+    ),
+  );
+}
+
+test(
+  "edits in sessions a client can't read stay out of the list, the counts and the edited files",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, ids, rpc, owner, reader, project } = yield* editors;
+
+      yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 2,
+        projects: [project],
+        historyRead: true,
+        label: "Planner",
+      });
+
+      const read = { edited: "src/basket.ts" };
+
+      assert.deepEqual(
+        yield* listed(client, { ...read, order: "edited" }),
+        inTheRepository.map((session) => ids[session]),
+      );
+      assert.equal(yield* counted(client, read), inTheRepository.length);
+      assert.deepEqual(yield* listed(client, { edited: `${pond}/src/basket.ts` }), []);
+      assert.equal(
+        (yield* Effect.flip(client("EditedFiles", { session: ids.inPond })))._tag,
+        "Denied",
+      );
+    }),
+  ),
+);
+
+test(
+  "a found session shows its last edit of the file, and pages continue from the time of that edit",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, record } = yield* orchard;
+      const basket = `${clone}/src/basket.ts`;
+
+      const often = yield* record({ work: [edited(1, basket), edited(9, basket)] });
+
+      const patched = yield* record({
+        tool: "codex",
+        work: [
+          { at: minute(5), call: "patch", name: "file-change", outcome: "ok", ...changed(basket) },
+        ],
+      });
+
+      const undated = yield* record({ work: [{ outcome: "ok", ...changed(basket) }] });
+      const once = yield* record({ work: [edited(3, basket)] });
+      const read = { edited: basket, order: "edited", limit: 2 } as const;
+      const first = yield* client("Sessions", read);
+      assert(first.before !== null);
+      const { sessions, before } = yield* client("Sessions", { ...read, before: first.before });
+
+      assert.deepEqual(
+        [...first.sessions, ...sessions].map(({ session, edit }) => ({ session, edit })),
+        [
+          { session: often.session, edit: { path: basket, at: minute(9), ordinal: 1 } },
+          { session: patched.session, edit: { path: basket, at: minute(5), ordinal: 1 } },
+          { session: once.session, edit: { path: basket, at: minute(3), ordinal: 1 } },
+          { session: undated.session, edit: { path: basket, at: null, ordinal: null } },
+        ],
+      );
+      assert.equal(before, null);
+    }),
+  ),
+);
+
+test(
+  "sessions narrow to the folder they started in and the folders inside it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, record } = yield* orchard;
+      const top = yield* record({ folder: goneWorktree });
+      const inside = yield* record({ folder: `${goneWorktree}/packages/till` });
+      yield* record({ folder: `${goneWorktree}-two` });
+      yield* record({ folder: clone });
+
+      assert.deepEqual(
+        new Set(yield* listed(client, { folder: goneWorktree })),
+        new Set([top.session, inside.session]),
+      );
+      assert.equal(yield* counted(client, { folder: goneWorktree }), 2);
+    }),
+  ),
+);
+
+test(
+  "a session's edited files include its subagents', newest first, with each file's lines and last edit",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, record } = yield* orchard;
+      const basket = `${goneWorktree}/src/basket.ts`;
+      const crate = `${goneWorktree}/src/crate.ts`;
+      const elsewhere = "/tmp/notes.md";
+
+      const main = yield* record({
+        folder: goneWorktree,
+        work: [edited(1, basket, elsewhere), { ...edited(8, crate), outcome: "denied" }],
+      });
+
+      const helper = yield* record({
+        folder: goneWorktree,
+        subagentOf: main.native,
+        parent: main.native,
+        work: [edited(4, crate), edited(6, basket)],
+      });
+
+      yield* record({ folder: goneWorktree, work: [edited(9, basket)] });
+
+      const last = (session: typeof SessionId.Type, at: number) => ({
+        session,
+        at: minute(at),
+        ordinal: 1,
+      });
+
+      const { files, more } = yield* client("EditedFiles", { session: main.session });
+
+      assert.match(files, [
+        {
+          path: basket,
+          inside: "src/basket.ts",
+          added: 10,
+          removed: 4,
+          last: last(helper.session, 6),
+        },
+        {
+          path: crate,
+          inside: "src/crate.ts",
+          added: 5,
+          removed: 2,
+          last: last(helper.session, 4),
+        },
+        { path: elsewhere, inside: null, added: 5, removed: 2, last: last(main.session, 1) },
+      ]);
+      assert.equal(files.length, 3);
+      assert.equal(more, 0);
+    }),
+  ),
+);

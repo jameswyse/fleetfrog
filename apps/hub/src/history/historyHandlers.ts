@@ -14,6 +14,7 @@ import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { readUsage } from "../usage/readUsage.ts";
 import { readActivity } from "./activity/readActivity.ts";
 import { readFailedCalls } from "./activity/readFailedCalls.ts";
+import { readEditedFiles } from "./edits/readEditedFiles.ts";
 import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { moveSession, purgeCount, purgeSession, collectionCounts } from "./manageHistory.ts";
@@ -74,6 +75,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       Sessions: (input) => read((reader) => readSessions(reader, input)),
       SessionCounts: (input) => read((reader) => readSessionCounts(reader, input)),
       RecentSessions: (input) => read((reader) => readRecentSessions(reader, input)),
+      EditedFiles: (input) => read((reader) => readEditedFiles(reader, input)),
       Outline: (input) => read((reader) => readOutline(reader, input)),
       Conversation: (input) => read((reader) => readConversation(reader, input)),
       Event: (input) => read((reader) => readEvent(reader, input)),
