@@ -149,6 +149,7 @@ const stream = [
     archiveFolder: "/fixture/archive",
     decompressedMessageLimit: 2_097_152,
     readsT3Threads: true,
+    savesSessionTitles: true,
   }),
   tag("Refresh"),
   tag("RefreshLimits"),
@@ -635,6 +636,10 @@ export const wireMessages = {
         { tool: "claude-code", found: 0, collected: 0 },
       ],
     },
+  ]),
+  ReportSessionTitles: rpc([
+    ...historyTools.map((tool) => ({ tool, titles: [{ session: id, title: "Prune the pears" }] })),
+    { tool: "pi", titles: [{ session: id, title: null }] },
   ]),
   ReportLimits: rpc(
     [

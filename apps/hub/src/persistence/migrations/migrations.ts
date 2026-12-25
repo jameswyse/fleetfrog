@@ -96,6 +96,7 @@ import { diskUse } from "./0096_diskUse.ts";
 import { clientLastUsed } from "./0097_clientLastUsed.ts";
 import { trashFirstSeen } from "./0098_trashFirstSeen.ts";
 import { replacedSlashCommands } from "./0099_replacedSlashCommands.ts";
+import { savedTitles } from "./0100_savedTitles.ts";
 import { antigravityLimits } from "./0101_antigravityLimits.ts";
 
 export const migrations = {
@@ -197,5 +198,6 @@ export const migrations = {
   "0097_clientLastUsed": clientLastUsed,
   "0098_trashFirstSeen": trashFirstSeen,
   "0099_replacedSlashCommands": replacedSlashCommands,
+  "0100_savedTitles": savedTitles,
   "0101_antigravityLimits": antigravityLimits,
 };

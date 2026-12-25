@@ -152,6 +152,7 @@ struct Session {
     limits_refresh: Arc<Notify>,
     live_usage_seconds: watch::Sender<Option<u64>>,
     reads_t3_threads: watch::Sender<bool>,
+    saves_session_titles: watch::Sender<bool>,
     t3_code: Mutex<Vec<JoinHandle<()>>>,
     t3_code_stop: crate::process::Cancel,
     /// Where an update the hub asked for was installed, once it has been. The session then ends.
@@ -321,6 +322,8 @@ impl Session {
             HubCommand::Configure(next) => {
                 self.client.compress_up_to(next.decompressed_message_limit);
                 self.reads_t3_threads.send_replace(next.reads_t3_threads);
+                self.saves_session_titles
+                    .send_replace(next.saves_session_titles);
                 self.live_usage_seconds.send_if_modified(|seconds| {
                     std::mem::replace(seconds, next.schedule.live_usage_seconds)
                         != next.schedule.live_usage_seconds
@@ -622,6 +625,7 @@ async fn run_session(
         limits_refresh: Arc::default(),
         live_usage_seconds: watch::channel(None).0,
         reads_t3_threads: watch::channel(false).0,
+        saves_session_titles: watch::channel(false).0,
         t3_code: Mutex::new(Vec::new()),
         t3_code_stop: crate::process::Cancel::new(),
         installed: watch::channel(None).0,
@@ -636,6 +640,7 @@ async fn run_session(
         session.scanner.clone(),
         session.collected_tools.subscribe(),
         session.dashboard_visible.subscribe(),
+        session.saves_session_titles.subscribe(),
     )));
     session.track(tokio::spawn(live_usage::report(
         client.clone(),

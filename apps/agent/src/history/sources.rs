@@ -164,7 +164,7 @@ fn folder_setting(variable: &str) -> Option<PathBuf> {
     })
 }
 
-fn tool_homes(tool: HistoryTool) -> impl Iterator<Item = ToolHome> {
+pub(super) fn tool_homes(tool: HistoryTool) -> impl Iterator<Item = ToolHome> {
     let Layout { variable, home, .. } = layout(tool);
     let user = PathBuf::from(paths::home());
     let siblings = user
@@ -273,6 +273,13 @@ fn claude_recording(relative: &Path) -> Option<Recording> {
 
 fn modified(metadata: &Metadata) -> i64 {
     metadata.mtime() * 1_000_000_000 + metadata.mtime_nsec()
+}
+
+pub(super) fn file_stamp(path: &Path) -> Option<(u64, i64)> {
+    path.symlink_metadata()
+        .ok()
+        .filter(Metadata::is_file)
+        .map(|metadata| (metadata.size(), modified(&metadata)))
 }
 
 fn is_active(metadata: &Metadata) -> bool {

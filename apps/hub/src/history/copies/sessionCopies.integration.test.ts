@@ -357,7 +357,7 @@ test(
 
       yield* SqlClient.SqlClient.use(
         (sql) =>
-          sql`update history_sessions set title='Check the heron nest' where session=${latest.id}`,
+          sql`update history_sessions set title='Check the heron nest',read_events=events where session=${latest.id}`,
       ).pipe(Effect.provide(database));
 
       const { sessions } = yield* client("Sessions", search);
@@ -476,7 +476,7 @@ test(
       const second = yield* record(turns(3), { from: first, startedIn: "/srv/orchard-two" });
 
       yield* SqlClient.SqlClient.use(
-        (sql) => sql`update history_sessions set title='Drain the pond'`,
+        (sql) => sql`update history_sessions set title='Drain the pond',read_events=events`,
       ).pipe(Effect.provide(database));
 
       for (const [startedIn, { id }] of [

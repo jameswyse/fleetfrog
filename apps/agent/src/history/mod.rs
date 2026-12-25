@@ -22,6 +22,7 @@ mod protobuf;
 mod record;
 pub mod sources;
 mod sqlite;
+mod titles;
 mod transcript;
 mod upload;
 mod zcode;
@@ -43,7 +44,7 @@ use crate::private_folders::{self, PrivateFolders};
 use crate::protocol::{
     ActivityPosition, AgentRequest, CollectionCounts, HISTORY_VERSION, HistoryActivity,
     HistoryActivityReply, HistoryBatch, HistoryOrigin, HistoryPieces, HistoryPosition,
-    HistoryPositions, HistoryReply, HistoryTool, Tier,
+    HistoryPositions, HistoryReply, HistoryTool, SessionTitle, Tier,
 };
 use crate::scanner::Scanner;
 use activity::upload::ActivityUpload;
@@ -52,6 +53,7 @@ use pace::Pace;
 use private_sessions::{PrivateSessions, screen};
 use record::{Record, Scan};
 use sources::{SessionFile, SessionKey};
+use titles::CodexNames;
 use transcript::{Checkpoint, EventForm, read};
 use upload::{BatchLimit, Ended, LARGEST_BATCH, LARGEST_PLAIN_BATCH, Upload};
 
@@ -68,6 +70,7 @@ const REREADING_PER_PASS: Duration = Duration::from_secs(3);
 const REFUSAL_RETRY_INTERVAL: Duration = Duration::from_secs(10 * 60);
 const MAXIMUM_RETRY_DELAY: Duration = Duration::from_secs(60);
 const POSITIONS_PER_REQUEST: usize = 256;
+const TITLES_PER_REQUEST: usize = 256;
 const LOOKING_UP_PER_PASS: Duration = Duration::from_secs(3);
 
 enum Interruption {
@@ -182,9 +185,12 @@ pub struct Collector {
     client: Arc<HubClient>,
     configured: watch::Receiver<Vec<HistoryTool>>,
     dashboard_visible: watch::Receiver<bool>,
+    saves_titles: watch::Receiver<bool>,
     repositories: Repositories,
     progress: OwnedMutexGuard<Progress>,
     positions: HashMap<SessionKey, Option<Held>>,
+    titles: HashMap<SessionKey, Option<String>>,
+    codex_names: CodexNames,
     refusals_cleared_at: Instant,
     denied: HashSet<HistoryTool>,
     private_folders: PrivateFolders,
@@ -207,14 +213,18 @@ impl Collector {
         scanner: Arc<Scanner>,
         configured: watch::Receiver<Vec<HistoryTool>>,
         dashboard_visible: watch::Receiver<bool>,
+        saves_titles: watch::Receiver<bool>,
     ) {
         let collector = Self {
             client,
             configured,
             dashboard_visible,
+            saves_titles,
             repositories: Repositories::new(scanner),
             progress: progress.lock_owned().await,
             positions: HashMap::new(),
+            titles: HashMap::new(),
+            codex_names: CodexNames::default(),
             refusals_cleared_at: Instant::now(),
             denied: HashSet::new(),
             private_folders: PrivateFolders::default(),
@@ -238,6 +248,7 @@ impl Collector {
             if self.configured.has_changed().unwrap_or(false) {
                 self.configured.borrow_and_update();
                 self.positions.clear();
+                self.titles.clear();
             }
             if self.refusals_cleared_at.elapsed() >= REFUSAL_RETRY_INTERVAL {
                 self.refusals_cleared_at = Instant::now();
@@ -397,6 +408,8 @@ impl Collector {
             return Pass::CaughtUp;
         }
 
+        self.read_codex_names_before_screening(&tools).await;
+
         let listed = tools.clone();
         let files = in_background(move || sources::list(&listed)).await;
 
@@ -487,6 +500,7 @@ impl Collector {
                     .is_none_or(|at| at.elapsed() >= REPORT_INTERVAL)
             {
                 self.report(&tools, &sessions).await;
+                self.report_titles(&tools, &sessions).await;
             }
             self.save_when_due().await;
 
@@ -500,6 +514,7 @@ impl Collector {
         }
 
         self.report(&tools, &sessions).await;
+        self.report_titles(&tools, &sessions).await;
 
         if !retrying && !self.caught_up && self.denied.is_empty() {
             self.caught_up = true;
@@ -1102,12 +1117,12 @@ impl Collector {
             })
             .collect();
 
+        self.reported_at = Some(Instant::now());
+
         if counts.is_empty() || counts == self.reported || !self.has_screened_for_current_folders()
         {
             return;
         }
-
-        self.reported_at = Some(Instant::now());
 
         let request = AgentRequest::ReportSessions {
             counts: counts.clone(),
@@ -1116,6 +1131,67 @@ impl Collector {
 
         if matches!(answered, Ok(Ok(_))) {
             self.reported = counts;
+        }
+    }
+
+    fn saved_title(&self, session: &Session) -> Option<Option<String>> {
+        match session.key.tool {
+            HistoryTool::Codex => self.codex_names.get(&session.key.recording.session),
+            _ => self
+                .longest(session)
+                .and_then(|(_, end)| end.title.as_ref())
+                .map(|title| title.text.clone()),
+        }
+    }
+
+    async fn read_codex_names_before_screening(&mut self, tools: &[HistoryTool]) {
+        if *self.saves_titles.borrow() && tools.contains(&HistoryTool::Codex) {
+            let names = std::mem::take(&mut self.codex_names);
+
+            self.codex_names = in_background(move || names.refreshed()).await;
+        }
+    }
+
+    async fn report_titles(&mut self, tools: &[HistoryTool], sessions: &[Session]) {
+        if !*self.saves_titles.borrow() {
+            return;
+        }
+
+        for &tool in tools {
+            let changed: Vec<(SessionKey, Option<String>)> = sessions
+                .iter()
+                .filter(|session| {
+                    session.key.tool == tool && session.key.recording.subagent.is_none()
+                })
+                .filter_map(|session| Some((session, self.saved_title(session)?)))
+                .filter(|(session, title)| {
+                    self.titles.get(&session.key) != Some(title) && self.is_collected(session)
+                })
+                .map(|(session, title)| (session.key.clone(), title))
+                .collect();
+
+            for titles in changed.chunks(TITLES_PER_REQUEST) {
+                if !self.may_send(tool) {
+                    break;
+                }
+
+                let request = AgentRequest::ReportSessionTitles {
+                    tool,
+                    titles: titles
+                        .iter()
+                        .map(|(key, title)| SessionTitle {
+                            session: key.recording.session.clone(),
+                            title: title.clone(),
+                        })
+                        .collect(),
+                };
+
+                if self.request::<()>(request).await.is_none() {
+                    return;
+                }
+
+                self.titles.extend(titles.iter().cloned());
+            }
         }
     }
 

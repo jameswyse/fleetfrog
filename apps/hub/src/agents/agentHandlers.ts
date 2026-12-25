@@ -101,6 +101,8 @@ export const AgentHandlers = AgentRpcs.toLayer(
               ),
             ),
         ).pipe(rpcStorage),
+      ReportSessionTitles: (titles) =>
+        CurrentMachine.use(({ id }) => history.saveTitles(id, titles)).pipe(rpcStorage),
       ReportLimits: ({ homes }) =>
         Effect.gen(function* () {
           const { id } = yield* CurrentMachine;

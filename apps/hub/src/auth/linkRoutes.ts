@@ -12,6 +12,8 @@ import { failed, toProvider } from "./oidcRoutes.ts";
 import { tailnetIdentity, TailscaleRejected } from "./tailnetIdentity.ts";
 import { UserStore } from "./userStore.ts";
 
+import type { UserRecord } from "./userStore.ts";
+
 const LinkRequest = Schema.Struct({ password: Schema.optionalKey(PasswordAttempt) });
 
 const profile = "/account";
@@ -37,6 +39,27 @@ const linkRequest = Effect.gen(function* () {
   return { account, sessionHash, password };
 });
 
+const saveTailscaleLink = Effect.fnUntraced(function* (confirmed: UserRecord, login: string) {
+  const { headers } = yield* HttpServerRequest.HttpServerRequest;
+  const auth = yield* AuthSettingsStore;
+  const sessions = yield* DashboardSessions;
+  const users = yield* UserStore;
+
+  return yield* auth.modifyEffect((latest) =>
+    Effect.gen(function* () {
+      const viewer = yield* sessions.optionalViewer(headers);
+
+      if (Option.isNone(viewer) || !(yield* users.ownerIsStillConfirmed(confirmed))) {
+        return [yield* failed({ intent: "LinkTailscale", kind: "Expired" }), latest] as const;
+      }
+
+      yield* users.linkTailscale({ userId: confirmed.id, login });
+
+      return [HttpServerResponse.redirect(profile), latest] as const;
+    }),
+  );
+});
+
 const linkProvider = HttpRouter.add(
   "POST",
   "/auth/oidc/link",
@@ -54,7 +77,9 @@ const linkProvider = HttpRouter.add(
     const { account, sessionHash, password } = linking;
 
     return yield* confirmOwner(account, password).pipe(
-      Effect.andThen(toProvider({ intent: "Link", sessionHash, redirect: profile })),
+      Effect.andThen(
+        toProvider({ intent: "Link", sessionHash, confirmed: account, redirect: profile }),
+      ),
       Effect.catchTag(["WrongPassword", "TooManyAttempts", "OwnerUnconfirmed"], ({ _tag }) =>
         failed({ intent: "Link", kind: _tag }),
       ),
@@ -83,10 +108,7 @@ const linkTailscale = HttpRouter.add(
       }
 
       return yield* confirmOwner(account, password).pipe(
-        Effect.andThen(
-          UserStore.use((users) => users.linkTailscale({ userId: account.id, login })),
-        ),
-        Effect.as(HttpServerResponse.redirect(profile)),
+        Effect.andThen(saveTailscaleLink(account, login)),
         Effect.catchTag(
           "OwnerUnconfirmed",
           Effect.fnUntraced(function* (unconfirmed) {
