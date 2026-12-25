@@ -93,6 +93,7 @@ testCodexSession(
     expect(found.links).toHaveLength(1);
     await browser.goto(String(found.links?.[0]));
     await expect(screen.getByRole("heading", { name: /Find the failing revision/ })).toBeVisible();
+    await expect(browser).toHaveTitle(/^Find the failing revision.* · FleetFrog$/);
     const output = screen.getByRole("region", { name: "Output" });
     const match = output.getByText("Result_50%/end.ts", { exact: true });
     await expect(match).toBeInViewport();
