@@ -9,6 +9,7 @@ import {
   LibraryUploadClosed,
   LibraryVersionMissing,
   LibraryVersionOutOfDate,
+  libraryFileAddress,
   type FilesUnavailable,
   type LibraryItem,
   type LibraryListing,
@@ -260,6 +261,11 @@ function describeArchive(
   };
 }
 
+const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+
+const keptFile = (item: TestItem | undefined, wanted: LibrarySave["files"][number]) =>
+  item?.files.find(({ path, sha256 }) => path === wanted.path && sha256 === wanted.sha256);
+
 export const testLibraryHub = Effect.fnUntraced(function* (
   saved: ReadonlyArray<TestItem> = orchardItems,
   pageSize: number = 100,
@@ -274,6 +280,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const saves: LibrarySave[] = [];
   const cancelled: string[] = [];
   const received = new Map<string, Set<string>>();
+  const finished = new Map<string, { readonly item: string; readonly version: number }>();
+  const texts = new Map<string, string>();
   const failing = yield* Ref.make<ReadonlyArray<string>>([]);
   const publishedMeanwhile = yield* Ref.make(false);
 
@@ -331,6 +339,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           return sort.descending ? -ascending : ascending;
         });
     });
+
+  const itemFor = (to: LibrarySave["to"]) =>
+    Effect.map(Ref.get(items), (all) =>
+      to._tag === "Version" ? all.find(({ item }) => item === to.item) : undefined,
+    );
 
   const handlers = LibraryRpcs.toLayer({
     ...noLibrary,
@@ -448,10 +461,16 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     StartLibrarySave: (input) =>
       Effect.gen(function* () {
         const { save, to, files } = input;
+        const done = finished.get(save);
+
+        if (done !== undefined) {
+          return { _tag: "Saved" as const, save, ...done };
+        }
+
+        const current = yield* itemFor(to);
 
         if (to._tag === "Version") {
-          const found = (yield* Ref.get(items)).find(({ item }) => item === to.item);
-          const latest = found?.versions[0].version ?? 1;
+          const latest = current?.versions[0].version ?? 1;
 
           if (latest !== to.expectedVersion) {
             return yield* new LibraryVersionOutOfDate({ latest });
@@ -459,18 +478,19 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         }
 
         saves.push(input);
-        const waiting = files.filter(({ path }) => !received.get(save)?.has(path));
 
-        return waiting.length === 0
-          ? { _tag: "Saved" as const, save, item: addedItem, version: 1 }
-          : {
-              _tag: "Uploading" as const,
-              save,
-              item: addedItem,
-              address: `/uploads/${save}`,
-              expiresAt: "2026-09-02T06:00:00.000Z",
-              waiting: waiting.map(({ path }) => path),
-            };
+        const waiting = files.filter(
+          (file) => !received.get(save)?.has(file.path) && keptFile(current, file) === undefined,
+        );
+
+        return {
+          _tag: "Uploading" as const,
+          save,
+          item: current?.item ?? addedItem,
+          address: `/uploads/${save}`,
+          expiresAt: "2026-09-02T06:00:00.000Z",
+          waiting: waiting.map(({ path }) => path),
+        };
       }),
     CancelLibrarySave: ({ save }) => Effect.sync(() => void cancelled.push(save)),
     LibraryTrash: () =>
@@ -525,18 +545,41 @@ export const testLibraryHub = Effect.fnUntraced(function* (
       ),
   });
 
-  const receive = Effect.fnUntraced(function* (save: string, name: string) {
-    const names = (received.get(save) ?? new Set()).add(name);
-    received.set(save, names);
+  const receive = Effect.fnUntraced(function* (address: string, file: File) {
+    const [, , save = "", ...folders] = address.split("/");
+    const path = folders.map(decodeURIComponent).join("/");
+    const paths = (received.get(save) ?? new Set()).add(path);
+    received.set(save, paths);
     const started = saves.find((start) => start.save === save);
 
-    if (started?.files.every(({ path }) => names.has(path))) {
-      const { to } = started;
-      const files = Arr.map(started.files, ({ path, size }) => savedFile(path, size));
+    if (started === undefined) {
+      return;
+    }
+
+    const { to } = started;
+    const current = yield* itemFor(to);
+    const item = current?.item ?? addedItem;
+    const version = (current?.versions[0].version ?? 0) + 1;
+    texts.set(
+      libraryFileAddress(item, version, path),
+      decoder.decode(yield* Effect.promise(() => file.arrayBuffer())),
+    );
+
+    if (
+      !finished.has(save) &&
+      started.files.every((wanted) => paths.has(wanted.path) || keptFile(current, wanted))
+    ) {
+      finished.set(save, { item, version });
+
+      const files = Arr.map(
+        started.files,
+        (wanted) =>
+          keptFile(current, wanted) ?? savedFile(wanted.path, wanted.size, String(version % 10)),
+      );
 
       yield* Ref.update(items, (all) =>
         to._tag === "Version"
-          ? all.map((item) => (item.item === to.item ? withVersion(item, files) : item))
+          ? all.map((other) => (other.item === to.item ? withVersion(other, files) : other))
           : [
               savedItem(addedIndex, {
                 title: to.title,
@@ -555,7 +598,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         return yield* new UploadInterrupted({ cause: "The connection was lost." });
       }
 
-      yield* receive(address.split("/")[2] ?? "", file.name);
+      yield* receive(address, file);
 
       return yield* (yield* Ref.getAndSet(publishedMeanwhile, false))
         ? new LibraryUploadClosed()
@@ -572,6 +615,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     cancelled,
     failing,
     publishedMeanwhile,
+    texts,
     trashed,
     archives,
     listed: requests,

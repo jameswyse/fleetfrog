@@ -66,6 +66,37 @@ async function itemIdFromAddress(browser: Browser) {
 }
 
 testOwner(
+  "[deterministic] a missing page after a version check reloads the requested section",
+  async ({ fleet, screen, browser }) => {
+    const home = /^https?:\/\/[^/]+\/$/;
+    const checked = browser.waitForResponse(home);
+
+    await browser.goto(`${fleet.url}/library`);
+    await checked;
+    await browser.evaluate(
+      `void (document.querySelector('script[type="module"][src]').src = "/previous.js")`,
+    );
+
+    let missing = true;
+    await browser.route(/\/TrashPage-[^/]+\.js$/, (route) => {
+      if (!missing) {
+        return route.continue();
+      }
+
+      missing = false;
+
+      return route.abort();
+    });
+
+    await screen.getByRole("main").getByRole("link", { name: "Trash", exact: true }).click();
+    await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
+    expect(
+      await browser.evaluate<string>('() => performance.getEntriesByType("navigation")[0].type'),
+    ).toBe("reload");
+  },
+);
+
+testOwner(
   "[deterministic] Library adds a PDF and a 3D model by hand, shows both, and restores a deleted item",
   async ({ fleet, browser, screen }) => {
     await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Check the lid." });
@@ -78,6 +109,7 @@ testOwner(
 
     await button(screen, "Move item to the trash").click();
     await link(screen, "trash").click();
+    await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
     await button(screen, "Restore Pump lid").click();
     await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
 
@@ -510,6 +542,84 @@ testOwner(
     await expect(button(screen, "+6 versions saved around the same time")).toBeVisible();
     await screen.getByRole("button", { name: /^Updated by you/ }).click();
     await expect(screen.getByText("Edition 392.")).toBeInViewport();
+  },
+);
+
+testOwner(
+  "[deterministic] a document is ticked and edited on its page, and nothing typed is lost",
+  async ({ fleet, browser, screen }) => {
+    const file = "chores.md";
+    await addItem({ fleet, browser, screen }, "Pump chores", {
+      [file]: "# Chores\n\n- [ ] Prime the pump\n- [ ] Order a hose\n",
+    });
+    const item = await itemIdFromAddress(browser);
+    const editor = screen.getByRole("textbox", { name: `Text of ${file}` });
+    const task = (name: string) => screen.getByRole("checkbox", { name });
+
+    await task("Prime the pump").click();
+    await task("Order a hose").click();
+    await expect(screen.getByText("Version 2", { exact: false }).first()).toBeVisible();
+    await expect(screen.getByText("Saved", { exact: true }).first()).toBeVisible();
+    assert.equal(
+      await browser.evaluate<number>(`document.querySelectorAll("[data-changed]").length`),
+      0,
+    );
+    await browser.reload();
+    await expect(task("Prime the pump")).toBeChecked();
+    await expect(task("Order a hose")).toBeChecked();
+
+    await browser.setViewport({ width: 1280, height: 800 });
+    await button(screen, "Edit").click();
+    await editor.fill("# Chores\n\nAll done on Friday.\n");
+    await expect(screen.getByRole("region", { name: "Preview" })).toContainText(
+      "All done on Friday.",
+    );
+    await saveVersion(browser, item, { file, text: "# Chores\n\nSwept the shed.\n", after: 2 });
+    await expect(
+      screen.getByText("Version 3 was saved while you were editing.", { exact: false }),
+    ).toBeVisible();
+    await expect(editor).toHaveValue("# Chores\n\nAll done on Friday.\n");
+
+    const drafts = () =>
+      browser.evaluate<number>(
+        `Object.keys(localStorage).filter((key) => key.startsWith("fleetfrog.draft.")).length`,
+      );
+
+    await browser.evaluate(`(() => {
+      document.querySelector("textarea").readOnly = true;
+      const otherTab = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
+      Object.keys(otherTab).filter((key) => key.startsWith("fleetfrog.draft.")).forEach((key) => otherTab.removeItem(key));
+    })()`);
+    await expect.poll(drafts).toBe(1);
+    await browser.evaluate(`void (document.querySelector("textarea").readOnly = false)`);
+
+    await browser.setViewport({ width: 390, height: 800 });
+    await button(screen, "Preview").click();
+    await expect(editor).toBeHidden();
+    await button(screen, "Write").click();
+    await browser.reload();
+    await button(screen, "Continue editing").click();
+    await expect(editor).toHaveValue("# Chores\n\nAll done on Friday.\n");
+
+    await browser.setNetwork("offline");
+    await button(screen, "Save").click();
+    await expect(button(screen, "Saving…")).toBeVisible();
+    await browser.setNetwork("online");
+    await expect(editor).toBeHidden({ timeout: 60_000 });
+    await expect(screen.getByText("All done on Friday.")).toBeVisible();
+    await expect(button(screen, "Edit")).toBeVisible();
+    await browser.goto(`${fleet.url}/library/${item}/versions/3`);
+    await expect(screen.getByText("Swept the shed.")).toBeVisible();
+
+    await browser.goto(`${fleet.url}/library/${item}`);
+    await browser.evaluate(
+      `void (Storage.prototype.setItem = () => { throw new DOMException("Full", "QuotaExceededError") })`,
+    );
+    await button(screen, "Edit").click();
+    await editor.fill("Not kept by this browser.");
+    await button(screen, "Close editor").click();
+    await button(screen, "Keep editing").click();
+    await expect(editor).toHaveValue("Not kept by this browser.");
   },
 );
 
