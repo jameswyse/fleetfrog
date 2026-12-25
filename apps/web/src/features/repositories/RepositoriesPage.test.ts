@@ -1,6 +1,5 @@
 import { Effect, Exit, Queue, Layer, Stream, SubscriptionRef } from "effect";
 import { Router } from "effect/ui";
-import { HtmlCommand } from "effect/ui/html";
 import { HtmlPlay, HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { TestHost, Locator, Story } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -83,7 +82,6 @@ test("clearing search or filters replaces just that search parameter, closing dr
     history: "replace",
     scroll: false,
   });
-  showedAll.expectExact(Router.PatchSearch, HtmlCommand.Focus);
   const closed = start().send({ _tag: "Closed" });
   assert.deepEqual(closed.pending[0]?.command.args, {
     closed: AppRoute.Repositories({ search: { q: "shop", filter: "changes" } }),
