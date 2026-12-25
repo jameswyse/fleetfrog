@@ -130,7 +130,11 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
     : machines.filter((machine) => canUpdateAgent(machine, hubVersion));
 
   const offline = machines.filter(
-    (machine) => alwaysOn(machine) && offlineForAWhile(machine, now) && !missing.includes(machine),
+    (machine) =>
+      alwaysOn(machine) &&
+      offlineForAWhile(machine, now) &&
+      machine.update?._tag !== "Updating" &&
+      !missing.includes(machine),
   );
 
   return [
@@ -168,9 +172,9 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
       tone: "danger",
       icon: TriangleAlert,
       label: "Agent hasn't come back",
-      one: () =>
+      one: ({ update }) =>
         "The agent hasn't come back from its update." +
-        (waiting.length > 0 ? " The others wait for it." : ""),
+        (waiting.length > 0 && update?.version === hubVersion ? " The others wait for it." : ""),
       several: `${plural(missing.length, "agent")} haven't come back from an update`,
       tab: "settings",
       filter: "attention",

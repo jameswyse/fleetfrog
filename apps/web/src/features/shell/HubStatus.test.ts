@@ -223,9 +223,16 @@ test(
             update: { _tag: "Updating", version: "1.1.0", failures: 0, since: start },
           }),
           named(3, "Retrying", { ...outdated, update: failedUpdate }),
+          named(4, "Restarting", {
+            ...outdated,
+            ...seenAtStart,
+            purpose: "server",
+            update: { _tag: "Updating", version: "1.1.0", failures: 0, since: start },
+          }),
         ],
       });
 
+      yield* TestClock.adjust("6 minutes");
       yield* quiet.click(button(nothing));
       assert.equal(quiet.root.query(HtmlLocator.role("listitem")), undefined);
 

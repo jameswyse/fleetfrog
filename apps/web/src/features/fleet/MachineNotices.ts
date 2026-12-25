@@ -84,7 +84,7 @@ export function MachineNotices<M>(
           forwardLink(h, tab("repos"), "Review repositories"),
         ),
       update !== null &&
-        update.state !== "waiting" &&
+        !["waiting", "updating", "retrying"].includes(update.state) &&
         notice(
           "update",
           update.tone === "danger" ? TriangleAlert : Download,

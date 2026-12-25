@@ -18,6 +18,7 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
+export const steadyFor = Duration.minutes(2);
 const longestRestart = Duration.minutes(10);
 const longestUpdate = Duration.hours(1);
 
@@ -43,7 +44,7 @@ export class AgentUpdates extends Context.Service<
       readonly machineId: MachineId;
       readonly agentVersion: string;
     }) => Effect.Effect<void, StorageError>;
-    readonly endOverdue: Effect.Effect<boolean, StorageError>;
+    readonly settle: Effect.Effect<boolean, StorageError>;
   }
 >()("fleetfrog/AgentUpdates") {
   static readonly layer = Layer.effect(this)(
@@ -62,14 +63,10 @@ export class AgentUpdates extends Context.Service<
       return {
         targetVersion,
         start: Effect.fn("AgentUpdates.start")(function* ({ machineId, automatic }) {
-          const { update: before } = yield* machines.find(machineId);
+          yield* machines.find(machineId);
           const agent = (yield* sessions.online).get(machineId);
-
-          const claim = AgentUpdate.cases.Updating.make({
-            version: targetVersion,
-            failures: automatic ? (before?.failures ?? 0) : 0,
-            since: yield* DateTime.now,
-          });
+          const since = yield* DateTime.now;
+          let before: AgentUpdate | null = null;
 
           const requestUpdate = Effect.gen(function* () {
             const claimed = yield* machines.changeAgentUpdate(machineId, (machine) => {
@@ -81,8 +78,14 @@ export class AgentUpdates extends Context.Service<
                       capabilities: agent.capabilities,
                     });
 
+              before = machine.update;
+
               return canUpdateAgent({ ...machine, connection }, targetVersion)
-                ? claim
+                ? AgentUpdate.cases.Updating.make({
+                    version: targetVersion,
+                    failures: automatic ? (machine.update?.failures ?? 0) : 0,
+                    since,
+                  })
                 : machine.update;
             });
 
@@ -97,7 +100,7 @@ export class AgentUpdates extends Context.Service<
 
             if (sent === null) {
               yield* machines.changeAgentUpdate(machineId, ({ update }) =>
-                update?._tag === "Updating" && DateTime.Equivalence(update.since, claim.since)
+                update?._tag === "Updating" && DateTime.Equivalence(update.since, since)
                   ? before
                   : update,
               );
@@ -133,8 +136,12 @@ export class AgentUpdates extends Context.Service<
           const at = yield* DateTime.now;
 
           yield* machines.changeAgentUpdate(machineId, ({ update }) => {
-            if (update === null || compareVersions(agentVersion, update.version) >= 0) {
+            if (update?.version !== targetVersion) {
               return null;
+            }
+
+            if (compareVersions(agentVersion, targetVersion) >= 0) {
+              return update._tag === "Failed" ? null : update;
             }
 
             return update._tag === "Failed"
@@ -145,7 +152,7 @@ export class AgentUpdates extends Context.Service<
                 });
           });
         }),
-        endOverdue: Effect.gen(function* () {
+        settle: Effect.gen(function* () {
           const now = yield* DateTime.now;
           const online = yield* sessions.online;
           let changed = false;
@@ -154,38 +161,57 @@ export class AgentUpdates extends Context.Service<
             DateTime.isLessThanOrEqualTo(DateTime.addDuration(since, limit), now);
 
           for (const { id, update: current } of yield* machines.all) {
-            if (current?._tag !== "Updating") {
+            if (current === null || current._tag === "Failed") {
               continue;
             }
 
-            const ended = yield* machines.changeAgentUpdate(id, ({ update, lastSeenAt }) => {
-              if (update?._tag !== "Updating") {
+            const agent = online.get(id);
+
+            const ended = yield* machines.changeAgentUpdate(id, ({ update, info, lastSeenAt }) => {
+              if (update === null || update._tag === "Failed") {
                 return update;
               }
 
-              if (online.has(id)) {
-                return overdue(update.since, longestUpdate)
-                  ? failed(update, { message: "The update didn't finish within an hour.", at: now })
-                  : update;
+              const updated = compareVersions(info.agentVersion, update.version) >= 0;
+
+              if (updated && agent !== undefined && overdue(agent.since, steadyFor)) {
+                return null;
+              }
+
+              if (update._tag === "Missing") {
+                return update;
+              }
+
+              const missing = AgentUpdate.cases.Missing.make({
+                version: update.version,
+                failures: update.failures,
+              });
+
+              if (agent !== undefined) {
+                if (!overdue(update.since, longestUpdate)) {
+                  return update;
+                }
+
+                return updated
+                  ? missing
+                  : failed(update, {
+                      message: "The update didn't finish within an hour.",
+                      at: now,
+                    });
               }
 
               const goneSince = [update.since, lastSeenAt, hubStartedAt]
                 .filter((time) => time !== null)
                 .reduce(DateTime.max);
 
-              return overdue(goneSince, longestRestart)
-                ? AgentUpdate.cases.Missing.make({
-                    version: update.version,
-                    failures: update.failures,
-                  })
-                : update;
+              return overdue(goneSince, longestRestart) ? missing : update;
             });
 
             changed ||= ended;
           }
 
           return changed;
-        }).pipe(Effect.withSpan("AgentUpdates.endOverdue")),
+        }).pipe(Effect.withSpan("AgentUpdates.settle")),
       };
     }),
   );

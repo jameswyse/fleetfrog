@@ -12,6 +12,7 @@ import { AgentUpdates } from "./agentUpdates.ts";
 import { TestAgentSessions } from "./testAgentSessions.ts";
 
 import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
+import type { MachineInfo } from "@fleetfrog/protocol/domain/machine";
 
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 
@@ -24,6 +25,17 @@ const capabilities = (updatesItself: boolean) =>
     updatesItself,
   }) satisfies AgentCapabilities;
 
+const info: MachineInfo = {
+  hostname: "studio",
+  prettyName: null,
+  platform: "darwin",
+  homeDirectory: "/Users/dev",
+  agentVersion: "0.0.1",
+  agentRuntime: "rust",
+  githubCli: { _tag: "Unavailable", reason: "" },
+  system: null,
+};
+
 const addStudio = MachineStore.use((machines) =>
   machines.create({
     owner: null,
@@ -31,16 +43,7 @@ const addStudio = MachineStore.use((machines) =>
     features: { repositories: true, sessions: true },
     id: studio,
     tokenHash: "hash",
-    info: {
-      hostname: "studio",
-      prettyName: null,
-      platform: "darwin",
-      homeDirectory: "/Users/dev",
-      agentVersion: "0.0.1",
-      agentRuntime: "rust",
-      githubCli: { _tag: "Unavailable", reason: "" },
-      system: null,
-    },
+    info,
     discoveryRoots: [],
     pairedAt: DateTime.makeUnsafe("2026-09-26T00:00:00.000Z"),
   }),
@@ -50,6 +53,23 @@ const connect = (updatesItself = true) =>
   AgentSessions.use((sessions) =>
     sessions.connect({ machineId: studio, capabilities: capabilities(updatesItself) }),
   );
+
+const comeBack = Effect.fnUntraced(function* (agentVersion: string) {
+  const machines = yield* MachineStore;
+  const updates = yield* AgentUpdates;
+  yield* machines.recordConnection({ machineId: studio, info: { ...info, agentVersion } });
+  yield* updates.connected({ machineId: studio, agentVersion });
+  yield* connect().pipe(Effect.asVoid);
+});
+
+const stayForAMinute = Effect.forEach(
+  [15, 30, 45, 60],
+  () =>
+    TestClock.adjust("15 seconds").pipe(
+      Effect.andThen(AgentSessions.use((sessions) => sessions.heartbeat(studio))),
+    ),
+  { discard: true },
+);
 
 const studioUpdate = MachineStore.use((machines) =>
   Effect.map(machines.find(studio), ({ update }) => update),
@@ -152,7 +172,7 @@ describe("AgentUpdates", () => {
   );
 
   test(
-    "an agent that leaves to restart and stays away is missing until it returns",
+    "an agent that leaves to restart and stays away is missing until it has been back for two minutes",
     testEffect(() =>
       Effect.gen(function* () {
         const updates = yield* AgentUpdates;
@@ -162,18 +182,67 @@ describe("AgentUpdates", () => {
         yield* connect().pipe(Effect.andThen(updates.start(start)), Effect.scoped);
 
         yield* TestClock.adjust("9 minutes");
-        assert.equal(yield* updates.endOverdue, false);
+        assert.equal(yield* updates.settle, false);
         assert.match(yield* studioUpdate, { _tag: "Updating" });
 
         yield* TestClock.adjust("1 minute");
-        assert.equal(yield* updates.endOverdue, true);
+        assert.equal(yield* updates.settle, true);
         assert.deepEqual(yield* studioUpdate, {
           _tag: "Missing",
           version: targetVersion,
           failures: 0,
         });
 
-        yield* updates.connected({ machineId: studio, agentVersion: targetVersion });
+        yield* comeBack(targetVersion);
+        yield* stayForAMinute;
+        yield* updates.settle;
+        assert.match(yield* studioUpdate, { _tag: "Missing" });
+
+        yield* stayForAMinute;
+        yield* updates.settle;
+        assert.equal(yield* studioUpdate, null);
+      }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
+    ),
+  );
+
+  test(
+    "an agent that dies soon after it returns on the new version is missing too",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const updates = yield* AgentUpdates;
+
+        yield* addStudio;
+        yield* connect().pipe(Effect.andThen(updates.start(start)), Effect.scoped);
+        yield* comeBack(updates.targetVersion).pipe(
+          Effect.andThen(stayForAMinute),
+          Effect.andThen(updates.settle),
+          Effect.scoped,
+        );
+        assert.match(yield* studioUpdate, { _tag: "Updating" });
+
+        yield* TestClock.adjust("10 minutes");
+        yield* updates.settle;
+        assert.match(yield* studioUpdate, { _tag: "Missing" });
+      }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
+    ),
+  );
+
+  test(
+    "a missing agent that returns after the hub got another version starts afresh",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const updates = yield* AgentUpdates;
+
+        yield* addStudio;
+        yield* MachineStore.use((machines) =>
+          machines.changeAgentUpdate(studio, () => ({
+            _tag: "Missing",
+            version: "0.0.2",
+            failures: 2,
+          })),
+        );
+
+        yield* updates.connected({ machineId: studio, agentVersion: "0.0.1" });
         assert.equal(yield* studioUpdate, null);
       }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
     ),
@@ -193,7 +262,7 @@ describe("AgentUpdates", () => {
         yield* Effect.gen(function* () {
           const restarted = yield* AgentUpdates;
 
-          assert.equal(yield* restarted.endOverdue, false);
+          assert.equal(yield* restarted.settle, false);
           assert.match(yield* studioUpdate, { _tag: "Updating" });
 
           yield* restarted.connected({ machineId: studio, agentVersion: "0.0.1" });

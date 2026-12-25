@@ -1,4 +1,4 @@
-import { Effect, Exit, Queue } from "effect";
+import { DateTime, Effect, Exit, Queue } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Story, Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -8,8 +8,15 @@ import { AgentNotUpdatable } from "@fleetfrog/protocol/dashboard/rpcs";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { UpdateAgents, UpdateAllAgents, UpdateAllAgentsMessage } from "./AgentUpdate.ts";
+import {
+  describeAgentUpdate,
+  UpdateAgents,
+  UpdateAllAgents,
+  UpdateAllAgentsMessage,
+} from "./AgentUpdate.ts";
 import { offline, machine, fleet, controlledHub, unconfirmed } from "./testFleet.ts";
+
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 test("a fleet update skips disconnected machines", () => {
   const story = Story.start(UpdateAllAgents, { fleet: { ...fleet, machines: [machine, offline] } })
@@ -18,6 +25,32 @@ test("a fleet update skips disconnected machines", () => {
     .resolve(UpdateAgents, UpdateAllAgentsMessage.SucceededUpdateAgents());
 
   assert.equal(story.model.pending, false);
+});
+
+test("a retry is promised only while the machine still allows updates", () => {
+  const stateWhen = (allowedTiers: ReadonlyArray<"update" | "git">) => {
+    assert(machine.connection._tag === "Online");
+
+    const failedOnce: Machine = {
+      ...machine,
+      connection: {
+        ...machine.connection,
+        capabilities: { ...machine.connection.capabilities, allowedTiers },
+      },
+      update: {
+        _tag: "Failed",
+        version: fleet.hubVersion,
+        failures: 1,
+        message: "Disk full.",
+        at: DateTime.makeUnsafe(0),
+      },
+    };
+
+    return describeAgentUpdate(failedOnce, { ...fleet, automation: { updateAgents: true } })?.state;
+  };
+
+  assert.equal(stateWhen(["git", "update"]), "retrying");
+  assert.equal(stateWhen(["git"]), "blocked");
 });
 
 test(

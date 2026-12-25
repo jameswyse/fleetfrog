@@ -1,4 +1,4 @@
-import { DateTime, Duration, Effect, Schedule } from "effect";
+import { DateTime, Duration, Effect, Schedule, SubscriptionRef } from "effect";
 
 import { fleetFrog } from "@fleetfrog/protocol/domain/activity";
 import { canUpdateAgent, willRetryUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
@@ -8,11 +8,11 @@ import { ActivityStore } from "../activity/activityStore.ts";
 import { AuditLog } from "../activity/auditLog.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
-import { AgentUpdates } from "./agentUpdates.ts";
+import { AutomationStore } from "../settings/automationStore.ts";
+import { AgentUpdates, steadyFor } from "./agentUpdates.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
-const steadyFor = Duration.minutes(2);
 const retryAfter = Duration.minutes(30);
 
 const holdsUpOthers = ({ update }: Machine, hubVersion: string) =>
@@ -47,19 +47,19 @@ export const updateNextAgent = Effect.gen(function* () {
   const activity = yield* ActivityStore;
   const audit = yield* AuditLog;
 
-  if (yield* updates.endOverdue) {
+  if (yield* updates.settle) {
     yield* feed.invalidate;
   }
 
-  const fleet = yield* feed.current("admin");
+  const { settings } = yield* AutomationStore;
 
-  if (!fleet.automation.updateAgents) {
+  if (!(yield* SubscriptionRef.get(settings)).updateAgents) {
     return;
   }
 
   const unfinished = yield* activity.unfinished({ _tag: "All" });
   const busy = new Set(unfinished.map(({ machineId }) => machineId));
-  const machine = nextToUpdate(fleet, busy, yield* DateTime.now);
+  const machine = nextToUpdate(yield* feed.current("admin"), busy, yield* DateTime.now);
 
   if (machine === undefined) {
     return;

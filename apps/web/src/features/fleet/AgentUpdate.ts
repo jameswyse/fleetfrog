@@ -120,11 +120,29 @@ export interface AgentUpdateNote {
   readonly tone: "changes" | "sync" | "danger";
 }
 
+function whyItCannotUpdate({ connection }: Machine) {
+  if (connection._tag === "Offline") {
+    return null;
+  }
+
+  if (!connection.capabilities.updatesItself) {
+    return "It was built from source, so it can't update itself. Pull the hub's revision on the machine and rebuild it.";
+  }
+
+  return connection.capabilities.allowedTiers.includes("update")
+    ? null
+    : "The machine's owner hasn't allowed updates from the hub. Run fleetfrog update on the machine, or fleetfrog allow update to let the hub update it.";
+}
+
 export function describeAgentUpdate(
   machine: Machine,
   { hubVersion, automation }: Pick<Fleet, "hubVersion" | "automation">,
 ): AgentUpdateNote | null {
   const { update } = machine;
+
+  if (update?._tag === "Missing" && machine.connection._tag === "Offline") {
+    return { state: "missing", label: "Agent hasn't come back", tone: "danger" };
+  }
 
   if (!agentBehindHub(machine, hubVersion)) {
     return null;
@@ -134,8 +152,8 @@ export function describeAgentUpdate(
     return { state: "updating", label: "Updating agent", tone: "sync" };
   }
 
-  if (update?._tag === "Missing") {
-    return { state: "missing", label: "Agent hasn't come back", tone: "danger" };
+  if (whyItCannotUpdate(machine) !== null) {
+    return { state: "blocked", label: "Agent out of date", tone: "changes" };
   }
 
   if (update?._tag === "Failed") {
@@ -156,6 +174,7 @@ export function describeAgentUpdate(
 function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
   const { agentVersion } = machine.info;
   const { update } = machine;
+  const refusal = whyItCannotUpdate(machine);
 
   if (update?._tag === "Updating") {
     return `Installing ${update.version}. The agent restarts on it and reconnects.`;
@@ -163,6 +182,10 @@ function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
 
   if (update?._tag === "Missing") {
     return `The agent hasn't come back since it started updating to ${update.version}. Check that the machine is on, then run fleetfrog status on it.`;
+  }
+
+  if (refusal !== null) {
+    return `Runs ${agentVersion}, older than the hub's ${hubVersion}. ${refusal}`;
   }
 
   if (update?._tag === "Failed") {
@@ -173,14 +196,6 @@ function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
 
   if (machine.connection._tag === "Offline") {
     return `Runs ${agentVersion}, older than the hub's ${hubVersion}. It can update once the machine is online.`;
-  }
-
-  if (!machine.connection.capabilities.updatesItself) {
-    return `Runs ${agentVersion}, older than the hub's ${hubVersion}. It was built from source, so it can't update itself. Pull the hub's revision on the machine and rebuild it.`;
-  }
-
-  if (!machine.connection.capabilities.allowedTiers.includes("update")) {
-    return `Runs ${agentVersion}, older than the hub's ${hubVersion}. The machine's owner hasn't allowed updates from the hub. Run fleetfrog update on the machine, or fleetfrog allow update to let the hub update it.`;
   }
 
   return automation.updateAgents

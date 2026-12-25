@@ -5,11 +5,13 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
 
+import { fleetFrog } from "@fleetfrog/protocol/domain/activity";
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { laptop, testFleet, testMachine } from "@fleetfrog/protocol/domain/testFleet";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { ActivityStore } from "../activity/activityStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
@@ -171,20 +173,39 @@ test(
 
       yield* first.leave;
       yield* first.comeBack(targetVersion);
-      assert.deepEqual(yield* pass(1), [null, "Updating", null]);
+      assert.deepEqual(yield* pass(1), ["Updating", null, null]);
+      assert.deepEqual(yield* pass(2), [null, "Updating", null]);
 
       yield* second.leave;
       assert.deepEqual(yield* pass(12), [null, "Missing", null]);
 
       yield* second.comeBack(targetVersion);
-      assert.deepEqual(yield* pass(1), [null, null, "Updating"]);
+      assert.deepEqual(yield* pass(3), [null, null, "Updating"]);
 
-      const sql = yield* SqlClient.SqlClient;
+      const { entries } = yield* ActivityStore.use((activity) =>
+        activity.activity({
+          reader: { userId: null, role: "admin" },
+          filter: {
+            machineIds: agents.map(({ id }) => id),
+            repositoryKeys: [],
+            outcomes: [],
+            kinds: ["Machines"],
+            userIds: [],
+          },
+          limit: 10,
+        }),
+      );
 
-      const started = yield* sql`select actor_json::jsonb ->> 'name' as by from hub_events
-        where event = 'AgentUpdateStarted'`;
+      const started = entries.map((entry) => {
+        assert(entry._tag === "Event");
 
-      assert.deepEqual(started, [{ by: "FleetFrog" }, { by: "FleetFrog" }, { by: "FleetFrog" }]);
+        return { event: entry.event._tag, by: entry.by };
+      });
+
+      assert.deepEqual(
+        started,
+        agents.map(() => ({ event: "AgentUpdateStarted" as const, by: fleetFrog })),
+      );
     }).pipe(Effect.provide(hub)),
   ),
 );
