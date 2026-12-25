@@ -11,6 +11,7 @@ export function FileButton<M>(
     readonly icon?: IconNode;
     readonly accept?: string;
     readonly multiple?: boolean;
+    readonly folder?: boolean;
     readonly describedBy?: string;
     readonly invalid?: boolean;
     readonly input?: Renderer.Ref<HTMLInputElement>;
@@ -19,7 +20,7 @@ export function FileButton<M>(
   },
 ) {
   const { label, icon, accept, multiple = false, describedBy, disabled, onChoose } = options;
-  const { invalid = false, input } = options;
+  const { folder = false, invalid = false, input } = options;
 
   return h.label
     .class(
@@ -34,6 +35,7 @@ export function FileButton<M>(
           type: "file",
           accept,
           multiple: multiple ? "" : undefined,
+          webkitdirectory: folder ? "" : undefined,
           "aria-label": label,
           "aria-describedby": describedBy,
           "aria-invalid": invalid ? "true" : undefined,
