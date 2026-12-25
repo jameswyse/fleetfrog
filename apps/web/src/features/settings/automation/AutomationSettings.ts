@@ -43,9 +43,7 @@ export const Chores = Html.component({
     init: () => ({ state: SaveState.Idle() }),
     update: {
       Chose: ($, { patch }) =>
-        $.set({ state: SaveState.Saving() }).run(
-          SaveAutomation.make({ patch }).pipe(finishSaving(Message.FinishedSaving)),
-        ),
+        $.run(SaveAutomation.make({ patch }).pipe(finishSaving(Message.FinishedSaving))),
       FinishedSaving: ($, { state }) => $.set({ state }),
     },
     view: (h, { state }) => {
@@ -53,7 +51,7 @@ export const Chores = Html.component({
 
       return SettingsSection(h, {
         title: "What FleetFrog does by itself",
-        status: SaveStatus(h, { state }),
+        status: SaveStatus(h, { state: h.isRunning(SaveAutomation) ? SaveState.Saving() : state }),
         children: [
           SettingsRow(h, {
             title: "Update agents",
