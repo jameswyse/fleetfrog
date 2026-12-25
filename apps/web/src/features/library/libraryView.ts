@@ -130,7 +130,7 @@ export function describeCounts(
     itemsIn,
   );
 
-  const byProject = tally(kept("type", "folders", "machines"), ({ project }) => project, itemsIn);
+  const byProject = tally(kept("type", "machines"), ({ project }) => project, itemsIn);
   const byFolder = tally(kept("type", "projects", "machines"), ({ folder }) => folder, itemsIn);
   const byMachine = tally(kept("type", "projects", "folders"), ({ machine }) => machine, itemsIn);
   const used = foldersIn(rows, onlyProject(search, within));

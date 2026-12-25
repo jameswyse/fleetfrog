@@ -413,20 +413,38 @@ export const libraryOperations = [
     "library-edit",
     "additive",
     [],
-    "Rename a saved item, move it to another project or folder, or pin it. Only what you set changes. A folder groups items inside one project, one level deep, and exists while an item is in it. Use one from the project's libraryFolders in locate when it fits, and make a new one only for a kind of file the project will have several of, such as Reports or Drawings. An item has one folder. Set folder to an empty string to take it out. Set pinned for the few items someone new to the project should open first, and unpin what no longer is.",
+    "Rename a saved item, move it to another project or folder, or pin it. Only what you set changes. A folder groups items inside one project, one level deep, and exists while an item is in it. Use one from the project's libraryFolders in locate when it fits, and make a new one only for a kind of file the project will have several of, such as Reports or Drawings. An item has one folder. Set folder or project to an empty string to take it out of that one. Set pinned for the few items someone new to the project should open first, and unpin what no longer is.",
     Schema.Struct({
       ...Struct.pick(LibraryEdit.fields, ["item", "title", "pinned"]),
-      project: Schema.optionalKey(ProjectId),
+      project: Schema.optionalKey(Schema.Union([ProjectId, Schema.Literal("")])),
       folder: Schema.optionalKey(Schema.Union([LibraryFolder, Schema.Literal("")])),
     }),
-    (client, { folder, ...edit }, origin) =>
-      client("EditLibraryItem", {
+    Effect.fnUntraced(function* (client, { project, folder, ...edit }, origin) {
+      const { item } = edit;
+
+      yield* client("EditLibraryItem", {
         ...edit,
-        ...(folder !== undefined && { folder: folder === "" ? null : folder }),
-      }).pipe(
+        ...(project !== undefined && { project: project || null }),
+        ...(folder !== undefined && { folder: folder || null }),
+      }).pipe(requestResult);
+
+      const place = yield* client("LibraryItem", { item }).pipe(
         requestResult,
-        Effect.map((place) => ({ ...place, link: libraryLink(origin, place.item) })),
-      ),
+        Effect.map(Struct.pick(["item", "title", "project", "folder", "pinned"])),
+      );
+
+      if (folder && place.project === null) {
+        return yield* invalid([
+          {
+            argument: "folder",
+            message:
+              "Folders belong to a project, and this item has none, so give a project too. Anything else you set was saved",
+          },
+        ]);
+      }
+
+      return { ...place, link: libraryLink(origin, item) };
+    }),
   ),
   operation(
     "library-archive",

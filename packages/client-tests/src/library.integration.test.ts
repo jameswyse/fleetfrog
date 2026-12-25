@@ -213,7 +213,7 @@ test(
   "an agent sees a project's folders and pins, and files items in them",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { cli, fs, folder, env } = yield* clients;
+      const { cli, refusal, fs, folder, env } = yield* clients;
       const file = path.join(folder, "notes.md");
       yield* fs.writeFileString(file, "Water the beds.");
 
@@ -255,6 +255,14 @@ test(
       assert.match(
         JSON.parse(yield* cli("library-search", "--project", projectId, "--folder", "Drawings")),
         { items: [{ item: report }] },
+      );
+      assert.match(JSON.parse(yield* cli("library-edit", "--item", report, "--project", "")), {
+        project: null,
+        folder: null,
+      });
+      assert.match(
+        yield* refusal("library-edit", "--item", report, "--folder", "Drawings"),
+        /Folders belong to a project/u,
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   ),

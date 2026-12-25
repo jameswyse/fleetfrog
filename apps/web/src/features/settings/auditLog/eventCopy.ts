@@ -123,30 +123,45 @@ function describeAccountChange({
   return others.length === 0 ? assigned : `${assigned} and changed their ${list.format(others)}`;
 }
 
-function describeMove({ name, folder, pinned }: OwnerDetail) {
-  if (folder !== undefined) {
-    return folder === null
-      ? `Moved “${name}” out of its folder in the Library`
-      : `Moved “${name}” to the folder “${folder}” in the Library`;
-  }
-
-  return pinned ? `Pinned “${name}” in the Library` : `Unpinned “${name}” in the Library`;
-}
-
-function describeItemChange(detail: OwnerDetail) {
-  const { name, previousName, projectsChanged } = detail;
-
+function describeItemChange({ name, previousName, projectsChanged, folder, pinned }: OwnerDetail) {
   if (name === undefined) {
     return "Changed a Library item";
   }
 
-  if (previousName === undefined) {
-    return projectsChanged ? `Changed the project of “${name}”` : describeMove(detail);
+  const changes: Array<{ readonly first: string; readonly further: string }> = [];
+
+  if (projectsChanged) {
+    changes.push({ first: `Changed the project of “${name}”`, further: "changed its project" });
   }
 
-  const renamed = `Renamed “${previousName}” to “${name}” in the Library`;
+  if (folder !== undefined) {
+    const where = folder === null ? "out of its folder" : `to the folder “${folder}”`;
+    changes.push({
+      first: `Moved “${name}” ${where} in the Library`,
+      further: `moved it ${where}`,
+    });
+  }
 
-  return projectsChanged ? `${renamed} and changed its project` : renamed;
+  if (pinned !== undefined) {
+    const verb = pinned ? "pinned" : "unpinned";
+    changes.push({
+      first: `${pinned ? "Pinned" : "Unpinned"} “${name}” in the Library`,
+      further: `${verb} it`,
+    });
+  }
+
+  if (previousName !== undefined) {
+    return list.format([
+      `Renamed “${previousName}” to “${name}” in the Library`,
+      ...changes.map(({ further }) => further),
+    ]);
+  }
+
+  const [start, ...rest] = changes;
+
+  return start === undefined
+    ? "Changed a Library item"
+    : list.format([start.first, ...rest.map(({ further }) => further)]);
 }
 
 function describeClientChange({ name, previousName, projectsChanged, sessionAccess }: OwnerDetail) {

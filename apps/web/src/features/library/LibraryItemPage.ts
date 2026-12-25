@@ -598,7 +598,6 @@ export const LibraryItemPage = Html.component({
                         props: {
                           owner,
                           item: item.item,
-                          title: item.title,
                           project: item.project,
                           folder: item.folder,
                           pinned: item.pinned,

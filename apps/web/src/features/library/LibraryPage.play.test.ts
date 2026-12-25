@@ -1075,7 +1075,10 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub } = yield* openPage(latest(2));
+      yield* hub.answering.close;
       yield* play.click(button("Pin"));
+      yield* play.expect(button("Move")).toHaveAttribute("aria-disabled", "true");
+      yield* hub.answering.open;
       yield* TestHost.settle;
       assert.equal((yield* savedCopy(hub, "Pump report")).pinned, true);
       yield* play.click(button("Unpin"));

@@ -39,7 +39,6 @@ export const LibraryFilter = Schema.Struct({
   kinds: chosen(LibraryKind, LibraryKind.literals.length),
   folders: chosen(Folder, 200),
   confirmed: Schema.optionalKey(Schema.Boolean),
-  pinned: Schema.optionalKey(Schema.Boolean),
 });
 export type LibraryFilter = typeof LibraryFilter.Type;
 
@@ -257,14 +256,6 @@ export const LibraryEdit = Schema.Struct({
   project: Schema.optionalKey(Project),
   folder: Schema.optionalKey(Folder),
   pinned: Schema.optionalKey(Schema.Boolean),
-});
-
-export const LibraryPlace = Schema.Struct({
-  item: Id,
-  title: Title,
-  project: Project,
-  folder: Folder,
-  pinned: Schema.Boolean,
 });
 
 export const LibraryArchiving = Schema.Struct({
