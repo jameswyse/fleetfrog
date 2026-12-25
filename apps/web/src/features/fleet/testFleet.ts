@@ -150,9 +150,10 @@ export const testPreferences = Effect.gen(function* () {
 
 const unchangedPreferences = Layer.unwrap(Effect.map(testPreferences, ({ layer }) => layer));
 
-export function unconfirmedHub(stream = Stream.make(live(fleet))) {
+export function unconfirmedHub(stream = Stream.make(live(fleet)), repositories = stream) {
   const hub = Layer.succeed(Hub, {
     fleet: stream,
+    repositories,
     runs: Stream.never,
     watch: () => Stream.never.pipe(Stream.withSpan("TestHub.watch")),
     request: Effect.fn("TestHub.request")(() => Effect.fail(new HubRequestUnconfirmed())),

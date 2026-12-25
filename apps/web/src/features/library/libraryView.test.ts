@@ -13,11 +13,11 @@ const places = sessionPlaces({
 const day = { today: "2026-09-10", zone: DateTime.zoneMakeNamedUnsafe("Australia/Brisbane") };
 
 const rows = [
-  { project: orchard, machine: studio, kind: "image", items: 1 },
-  { project: orchard, machine: studio, kind: "gallery", items: 2 },
-  { project: orchard, machine: null, kind: "document", items: 4 },
-  { project: workshop, machine: studio, kind: "model", items: 8 },
-  { project: null, machine: null, kind: "gallery", items: 16 },
+  { project: orchard, folder: null, machine: studio, kind: "image", items: 1 },
+  { project: orchard, folder: null, machine: studio, kind: "gallery", items: 2 },
+  { project: orchard, folder: null, machine: null, kind: "document", items: 4 },
+  { project: workshop, folder: null, machine: studio, kind: "model", items: 8 },
+  { project: null, folder: null, machine: null, kind: "gallery", items: 16 },
 ] as const;
 
 const counts = (
@@ -37,6 +37,22 @@ test("each filter counts what choosing it would show alongside the other filters
   assert.deepEqual(counts(described.projects), { "No project": 16, Orchard: 3, Workshop: 0 });
   assert.deepEqual(counts(described.machines), { Studio: 3, Unknown: 0 });
   assert.deepEqual(counts(described.types), { All: 7, Documents: 4, Images: 3, "3D models": 0 });
+});
+
+test("a project counts what it holds outside the chosen folder, because choosing it clears the folder", () => {
+  const filed = [{ ...rows[0], folder: "Plans" }, ...rows.slice(1)];
+  const search = { projects: [orchard], folders: ["Plans"] };
+  const { found, projects } = describeCounts(filed, search, places, null);
+  assert.equal(found, 1);
+  assert.deepEqual(counts(projects), { "No project": 16, Orchard: 7, Workshop: 8 });
+});
+
+test("a folder chosen in another spelling counts its items under that spelling", () => {
+  const filed = [{ ...rows[0], folder: "Reports" }, ...rows.slice(1)];
+  const search = { projects: [orchard], folders: ["reports"] };
+  const { found, folders } = describeCounts(filed, search, places, null);
+  assert.equal(found, 1);
+  assert.deepEqual(counts(folders), { "No folder": 6, reports: 1 });
 });
 
 test("a type with no items stays in the list while it is chosen", () => {

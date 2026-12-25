@@ -6,6 +6,8 @@ import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 export const fleetQuery = { query: LiveFleet, args: () => ({}) };
 
+export const repositoryQuery = { query: LiveFleet, args: () => ({ repositories: true as const }) };
+
 export const patchFleet = (change: (fleet: Fleet) => Fleet) =>
   LiveFleet.patch({}, (state) =>
     state.snapshot === null

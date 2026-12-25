@@ -71,6 +71,8 @@ Ask in your own words, such as:
 - "Fix the top three problems in this project."
 - "Save that report to the Library and show it to me."
 - "Which commands fail most, and is it getting better?"
+- "Why did that prompt take so long?"
+- "Which sessions cost the most, and how much of it was subagents?"
 - "Which machine has the most free disk space?"
 - "Which repos have changes I haven't committed?"
 
@@ -95,6 +97,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `machines`, `repos`                                   | List your machines, and copies of repos with local work   |
 | `library-search`, `library-read`, `library-show`      | Find, read and show Library items                         |
 | `library-save`, `library-download`                    | Save and download files                                   |
+| `library-edit`                                        | Rename, move or pin an item                               |
 | `library-archive`, `library-restore`                  | Archive an item that's out of date, and bring one back    |
 
 Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.

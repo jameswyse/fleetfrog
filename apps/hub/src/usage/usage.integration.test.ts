@@ -567,7 +567,7 @@ test(
 );
 
 test(
-  "a top session includes the usage of its subagents, unless the reader can't see it",
+  "a top session includes the usage of its subagents and says how much it was, unless the reader can't see it",
   liveEffect(() =>
     Effect.gen(function* () {
       const { spend, top } = yield* spentSessions;
@@ -583,9 +583,13 @@ test(
       const everyone = yield* top();
       const limited = yield* top([project]);
 
-      assert.match(everyone.tokens, [{ session: hidden, tokens: 3211 }]);
+      assert.match(everyone.tokens, [
+        { session: hidden, tokens: 3211, subagents: { sessions: 3, tokens: 3210, cost: null } },
+      ]);
       assert.equal(everyone.tokens.length, 1);
-      assert.match(limited.tokens, [{ session: main, project, tokens: 3210 }]);
+      assert.match(limited.tokens, [
+        { session: main, project, tokens: 3210, subagents: { sessions: 2, tokens: 3200 } },
+      ]);
       assert.equal(limited.tokens.length, 1);
     }).pipe(Effect.provide(TestDatabase)),
   ),
@@ -612,8 +616,11 @@ test(
         ["all", 71],
         [[project], 31],
       ] as const) {
-        const ranked = (yield* top(projects)).cost.find(({ session }) => session === main);
-        assert.deepEqual(ranked?.wholeCost, { known, complete: true });
+        const { subagents = [] } = yield* top(projects);
+        assert.match(subagents, [
+          { session: main, wholeCost: { known, complete: true }, subagents: { cost: known - 20 } },
+        ]);
+        assert.equal(subagents.length, 1);
       }
 
       const unpriced = yield* spend("heron", 100, { project, parent: main });

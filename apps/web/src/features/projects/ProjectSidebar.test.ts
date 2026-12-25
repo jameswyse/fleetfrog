@@ -97,7 +97,6 @@ test("dropping a project into a group preserves its icon and checks the current 
 
   scene
     .loaded("preferences", defaultPreferences)
-    .keepPending("fleet")
     .send(Message.StartedDrag({ id: projectId }))
     .send(Message.Dropped({ groupId: other }));
   assert.deepEqual(scene.current.emitted, [
