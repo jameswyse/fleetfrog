@@ -18,12 +18,13 @@ import { UserStore } from "../auth/userStore.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore, ProjectStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
+import { ChangeNotices } from "./changeNotices.ts";
 import { UserHandlers } from "./userHandlers.ts";
 
 import type { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 const services = Layer.mergeAll(DashboardAuthenticationLive, UserHandlers).pipe(
-  Layer.provideMerge(DashboardSessions.layer),
+  Layer.provideMerge(Layer.merge(DashboardSessions.layer, ChangeNotices.layer)),
   Layer.provideMerge(UserStore.layer),
   Layer.provideMerge(AuthSettingsStore.layer),
   Layer.provideMerge(configuredStore),
