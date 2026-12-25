@@ -645,15 +645,17 @@ async fn says_when_a_repository_is_damaged() {
 
         world.repository(&folder, (name != "no-origin").then_some(origin.as_str()));
 
+        if name != "no-origin" {
+            let linked = format!("../{name}-linked");
+
+            world.git(&folder, &["worktree", "add", "-q", &linked]);
+        }
+
         for file in emptied {
             world.write(&format!("{folder}/.git/{file}"), "", 0);
         }
     }
 
-    world.git(
-        "Projects/no-objects",
-        &["worktree", "add", "-q", "../no-objects-linked"],
-    );
     std::fs::remove_dir_all(world.path("Projects/no-objects/.git/objects")).unwrap();
     std::fs::create_dir_all(world.path("Projects/not-a-repository/.git")).unwrap();
     world.start();
@@ -670,6 +672,7 @@ async fn says_when_a_repository_is_damaged() {
 
     for (name, part) in [
         ("emptied-head", "emptied-head/.git/HEAD"),
+        ("emptied-head-linked", "emptied-head/.git/HEAD"),
         ("no-objects", "no-objects/.git/objects"),
         ("no-objects-linked", "no-objects/.git/objects"),
     ] {
@@ -692,7 +695,7 @@ async fn says_when_a_repository_is_damaged() {
             .as_array()
             .unwrap()
             .len(),
-        4
+        6
     );
 
     world.stop().await;
