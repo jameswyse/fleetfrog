@@ -70,6 +70,7 @@ impl Stored {
 
 pub enum Answer {
     Reply(Value),
+    Silence,
     Drop,
 }
 
@@ -80,6 +81,7 @@ pub struct State {
     pub batches: Vec<Value>,
     pub requests: Vec<String>,
     pub reports: Vec<Value>,
+    pub unanswered_report: Option<String>,
     pub limits: Option<Value>,
     pub limits_answers: VecDeque<Answer>,
     pub counts: Value,
@@ -261,8 +263,17 @@ impl State {
             "HistoryBatch" => self.append(payload),
             "HistoryActivity" => self.save_activity(payload),
             "Report" => {
-                self.reports.push(payload["report"].clone());
-                Answer::Reply(Value::Null)
+                let report = &payload["report"];
+
+                self.reports.push(report.clone());
+
+                match self
+                    .unanswered_report
+                    .take_if(|text| report.to_string().contains(text.as_str()))
+                {
+                    Some(_) => Answer::Silence,
+                    None => Answer::Reply(Value::Null),
+                }
             }
             "ReportLimits" => {
                 self.limits = Some(payload.clone());
@@ -572,6 +583,7 @@ async fn serve(
                         "requestId":request["id"],
                         "exit":{"_tag":"Success","value":value}
                     }),
+                    Answer::Silence => continue,
                     Answer::Drop => return,
                 }
             }

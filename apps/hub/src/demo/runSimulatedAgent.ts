@@ -46,6 +46,7 @@ const capabilities: AgentCapabilities = {
   updatesItself: false,
   refreshesLimits: true,
   reportsLiveUsage: true,
+  pacesGitStatus: true,
 };
 
 const usageInterval = Duration.minutes(1);
