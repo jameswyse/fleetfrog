@@ -5,7 +5,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::super::content::{identifier, tokens};
+use super::super::content::{clean, identifier, tokens};
 use super::{
     Call, Emitted, EmittedCall, Fact, Files, Outcome, SettingsInUse, Turn, Unread, changed_lines,
     cut, line_count, shortened, update,
@@ -140,6 +140,26 @@ fn hunk_lines(hunks: &Value) -> (u64, u64) {
     )
 }
 
+fn edited_line(result: &Value) -> Option<usize> {
+    let [old, new, original] =
+        ["oldString", "newString", "originalFile"].map(|name| result[name].as_str());
+    let (old, new, original) = (old?, new?, original?);
+    let is_shown_whole = |text: &str| {
+        let stored = json!(text).to_string();
+
+        clean(&stored).matches("\\n").count() == stored.matches("\\n").count()
+    };
+    let start = original.find(old)?;
+
+    (!old.is_empty()
+        && original.rfind(old) == Some(start)
+        && result["replaceAll"] != true
+        && result["userModified"] != true
+        && is_shown_whole(old)
+        && is_shown_whole(new))
+    .then(|| original[..start].matches('\n').count() + 1)
+}
+
 fn changed_files(result: &Value) -> Option<Vec<Value>> {
     let mut files = Files::default();
 
@@ -154,6 +174,10 @@ fn changed_files(result: &Value) -> Option<Vec<Value>> {
         };
 
         files.add(path, added, removed);
+
+        if let Some(line) = edited_line(result) {
+            files.edited_from(line);
+        }
     }
     for file in result["bashEditDiff"]["files"]
         .as_array()
@@ -553,5 +577,56 @@ fn boundary(row: &Value, at: Option<Utc>) -> Boundary {
         },
         before: tokens(details, "preTokens"),
         after: tokens(details, "postTokens"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn line_after(change: Value) -> Option<Value> {
+        let mut result = json!({
+            "filePath": "/orchard/labels.txt",
+            "oldString": "  lime",
+            "newString": "  lemon\n  mango",
+            "originalFile": "fruit:\n\n  lime\n  plum\n",
+            "structuredPatch": [],
+        });
+
+        result
+            .as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+
+        changed_files(&result).unwrap()[0].get("line").cloned()
+    }
+
+    #[test]
+    fn an_edit_is_placed_at_the_line_its_text_began() {
+        assert_eq!(line_after(json!({})), Some(json!(3)));
+        assert_eq!(line_after(json!({"oldString": "fruit:"})), Some(json!(1)));
+        assert_eq!(line_after(json!({"oldString": "ime\n"})), Some(json!(3)));
+    }
+
+    #[test]
+    fn an_edit_whose_lines_are_uncertain_has_no_line() {
+        let key = "-----BEGIN PRIVATE KEY-----\nAbCd\n-----END PRIVATE KEY-----";
+        let quoted_markers =
+            "START = \"-----BEGIN PRIVATE KEY-----\"\nEND = \"-----END PRIVATE KEY-----\"";
+
+        for change in [
+            json!({"originalFile": null}),
+            json!({"oldString": ""}),
+            json!({"oldString": "pear"}),
+            json!({"oldString": "  "}),
+            json!({"replaceAll": true}),
+            json!({"userModified": true}),
+            json!({"newString": key}),
+            json!({"newString": quoted_markers}),
+        ] {
+            assert_eq!(line_after(change.clone()), None, "{change}");
+        }
     }
 }

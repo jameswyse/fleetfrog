@@ -7,6 +7,7 @@ import {
   ConversationPage,
   ToolCall,
   EventBody,
+  LineNumber,
   SessionOutline,
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
@@ -138,6 +139,7 @@ const decodeBody = Schema.decodeUnknownEffect(
       body: EventBody.fields.body,
       length: EventBody.fields.length,
       resultBody: Schema.NullOr(Schema.String),
+      editedLine: Schema.NullOr(LineNumber),
     }),
   ),
 );
@@ -398,8 +400,12 @@ export const readEvent = Effect.fnUntraced(function* (
 
   const [event] =
     yield* sql`select kind,coalesce(substring(body from ${offset + 1}::integer for ${size}::integer),'') as body,
-      coalesce(length(body),0) as length,${executorResult(sql)} as "resultBody"
-    from history_events where owner=${reader.owner} and session=${session} and ordinal=${ordinal}`.pipe(
+      coalesce(length(body),0) as length,${executorResult(sql)} as "resultBody",
+      (select (a.details->'files'->0->>'line')::float8 from history_activity a
+        where a.owner=e.owner and a.session=e.session and a.source='log' and a.kind='tool'
+          and a.key=e.details::json->>'call' and a.event=e.ordinal and a.reader>0
+          and jsonb_array_length(a.details->'files')=1) as "editedLine"
+    from history_events e where owner=${reader.owner} and session=${session} and ordinal=${ordinal}`.pipe(
       Effect.flatMap(decodeBody),
     );
 
@@ -407,8 +413,12 @@ export const readEvent = Effect.fnUntraced(function* (
     return yield* new Denied();
   }
 
-  const { resultBody, ...page } = event;
+  const { resultBody, editedLine, ...page } = event;
   const calls = resultBody === null ? [] : executorCalls(resultBody);
 
-  return Array.isArrayNonEmpty(calls) ? { ...page, executorCalls: calls } : page;
+  return {
+    ...page,
+    ...(Array.isArrayNonEmpty(calls) && { executorCalls: calls }),
+    ...(editedLine !== null && { editedLine }),
+  };
 });
