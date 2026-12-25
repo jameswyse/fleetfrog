@@ -11,6 +11,7 @@ import { groupCommands, summarize } from "./groupCommands.ts";
 import { hubConnection } from "./hubConnection.ts";
 import { libraryDownload } from "./libraryDownload.ts";
 import { librarySave } from "./librarySave.ts";
+import { describeContents } from "./localFiles.ts";
 import { mcp } from "./mcp.ts";
 import { withCurrentFlags, wrongFlags } from "./wrongFlags.ts";
 
@@ -35,6 +36,7 @@ function choices(type: SchemaAST.AST) {
 
 const help = new Map<string, string>([
   ["history-session", " Without --offset, events come back whole."],
+  ["library-search", " Here, give the file's path with --file instead of sha256."],
   [
     "library-read",
     " This command only describes an image. Use library-download, then open the file to see it.",
@@ -62,6 +64,13 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
       return json(flagName).pipe(
         Flag.withDefault(undefined),
         Flag.withDescription('JSON with the item ID and version number: {"item":"…","version":1}.'),
+      );
+    }
+
+    if (key === "sha256") {
+      return Flag.File("file").pipe(
+        Flag.withDefault(undefined),
+        Flag.withDescription("A file on this computer, to find by its checksum."),
       );
     }
 
@@ -93,7 +102,7 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
 
   return Command.make(name, flags, (args) =>
     Effect.gen(function* () {
-      const { project: projectId, commandId, linkId } = args;
+      const { project: projectId, commandId, linkId, sha256: file } = args;
 
       const showRetryIds =
         newIds.length > 0
@@ -101,7 +110,10 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
           : Effect.void;
 
       const { value: result } = yield* run(
-        Record.filter(args, (value) => value !== undefined),
+        {
+          ...Record.filter(args, (value) => value !== undefined),
+          ...(Predicate.isString(file) && { sha256: (yield* describeContents(file)).sha256 }),
+        },
         showRetryIds.pipe(Effect.andThen(hubConnection)),
       );
 
