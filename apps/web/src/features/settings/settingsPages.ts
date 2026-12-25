@@ -245,7 +245,6 @@ const mentions = (text: string, term: string) =>
   wordsIn(text).some((word) => word.startsWith(term));
 
 export interface FoundSetting {
-  readonly kind: "Page" | "Setting";
   readonly name: string;
   readonly within: string;
   readonly icon: IconNode;
@@ -266,7 +265,7 @@ export function findSettings(
 
   const pages = places.flatMap(({ group, page: { name, synonyms = "", icon, route } }) =>
     terms.every((term) => mentions(`${name} ${synonyms} ${group.name}`, term))
-      ? [{ kind: "Page" as const, name, within: group.name, icon, route }]
+      ? [{ name, within: group.name, icon, route }]
       : [],
   );
 
@@ -281,7 +280,6 @@ export function findSettings(
       return matches
         ? [
             {
-              kind: "Setting" as const,
               name,
               within: `${group.name} › ${page.name}`,
               icon: page.icon,

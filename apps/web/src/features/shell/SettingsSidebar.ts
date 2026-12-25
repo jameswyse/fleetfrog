@@ -111,6 +111,7 @@ export const SettingsSidebar = Html.component({
     const groups = visibleSettings(access);
     const searching = query.trim() !== "";
     const found = findSettings(groups, query);
+    const firstBackupsResult = found.findIndex(({ route: { _tag } }) => _tag === backupsTag);
     const closeList = listed ? Message.ToggledList() : undefined;
     const onEscape = query === "" ? closeList : Message.ClearedSearch();
 
@@ -118,7 +119,7 @@ export const SettingsSidebar = Html.component({
       .key("results")
       .class(sidebarList.rows)
       .children(
-        found.map(({ kind, name, within, icon, route: page }) =>
+        found.map(({ name, within, icon, route: page }, index) =>
           h.li.key(`${within} › ${name}`).children(
             h.a
               .class(linkClass)
@@ -132,7 +133,7 @@ export const SettingsSidebar = Html.component({
                     h.span.class("block text-ink").children(name),
                     h.span.class("block text-xs").children(within),
                   ),
-                kind === "Page" && backupFailed && page._tag === backupsTag && backupFailedMark(h),
+                backupFailed && index === firstBackupsResult && backupFailedMark(h),
               ),
           ),
         ),

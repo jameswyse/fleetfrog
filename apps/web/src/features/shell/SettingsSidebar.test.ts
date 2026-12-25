@@ -76,6 +76,9 @@ test("a failed backup still shows when its group is closed and in the search", (
   assert(scene.query(button(/^Operations.*Backup failed$/)));
   scene.type(search, "backups");
   assert(scene.query(link(/^Backups.*Backup failed$/)));
+  assert.equal(scene.all(link(/Backup failed$/)).length, 1);
+  scene.type(search, "s3");
+  assert(scene.query(link(/^Bucket.*Backup failed$/)));
 });
 
 test("opening a page in a closed group opens the group", () => {
