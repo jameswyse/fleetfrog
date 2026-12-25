@@ -181,6 +181,15 @@ const TOOL_TIMEOUT: Duration = Duration::from_secs(60);
 const LARGEST_OUTPUT: u64 = 128 * 1024 * 1024;
 const LARGEST_ERROR_OUTPUT: u64 = 64 * 1024;
 
+fn drop_unfinished_line(text: &mut Vec<u8>) {
+    let finished = text
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |end| end + 1);
+
+    text.truncate(finished);
+}
+
 struct ToolProcesses {
     child: Child,
     group: Option<i32>,
@@ -223,7 +232,10 @@ impl ToolProcesses {
                         .take(LARGEST_ERROR_OUTPUT)
                         .read_to_end(&mut stderr)
                         .await?;
-                    tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
+
+                    if tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await? > 0 {
+                        drop_unfinished_line(&mut stderr);
+                    }
                 }
 
                 Ok(())
@@ -583,20 +595,36 @@ mod tests {
     #[tokio::test]
     async fn stopping_a_tool_stops_what_it_started() {
         let home = Sandbox::new();
-        let started = home.path("started");
-        let survived = home.path("survived");
-        let script = format!("(touch {started}; sleep 1; touch {survived}) & wait");
         let folder = home.path("");
-        let running = tokio::spawn(async move { run_tool("sh", &folder, &["-c", &script]).await });
+        let running = tokio::spawn(async move {
+            let script = "(touch started; sleep 1; touch survived) & wait";
 
-        while !Path::new(&started).exists() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+            run_tool("sh", &folder, &["-c", script]).await
+        });
 
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !Path::new(&home.path("started")).exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the tool starts");
         running.abort();
         tokio::time::sleep(Duration::from_millis(1500)).await;
 
-        assert!(!Path::new(&survived).exists());
+        assert!(!Path::new(&home.path("survived")).exists());
+    }
+
+    #[tokio::test]
+    async fn an_error_cut_short_never_shows_part_of_a_credential() {
+        let script = "echo 'fatal: no harvest' >&2
+            printf 'https://gardener:' >&2
+            head -c 100000 /dev/zero | tr '\\0' s >&2
+            printf '@orchard.test' >&2
+            exit 1";
+        let failed = run_tool("sh", "/", &["-c", script]).await.unwrap_err();
+
+        assert_eq!(failed.message, "fatal: no harvest");
     }
 
     #[tokio::test]

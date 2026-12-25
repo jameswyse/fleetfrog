@@ -857,7 +857,7 @@ pub struct MachineInfo {
 // Hub commands and reports.
 
 const SHORTEST_WAIT_SECONDS: u64 = 1;
-const LONGEST_WAIT_SECONDS: u64 = 365 * 24 * 60 * 60;
+const LONGEST_WAIT_SECONDS: u64 = 100 * 365 * 24 * 60 * 60;
 
 fn waitable(seconds: u64) -> u64 {
     seconds.clamp(SHORTEST_WAIT_SECONDS, LONGEST_WAIT_SECONDS)
