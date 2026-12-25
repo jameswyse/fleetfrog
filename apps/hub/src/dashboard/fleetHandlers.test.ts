@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import { FleetRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { everyActivity } from "@fleetfrog/protocol/domain/activity";
 import { fleetsFrom } from "@fleetfrog/protocol/domain/fleetChange";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { TailscaleNodeId } from "@fleetfrog/protocol/domain/tailscale";
@@ -13,6 +14,7 @@ import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { ActivityStore } from "../activity/activityStore.ts";
 import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "../agents/agentHandlers.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
@@ -216,6 +218,53 @@ test(
       yield* client.SetDiscoveryRoots({ machineId, action: "MakeDefault", path: "~/Code" }, admin);
       yield* add("~/One");
       assert.deepEqual((yield* machines.find(machineId)).discoveryRoots, ["~/Two", "~/One"]);
+    }).pipe(Effect.provide(dashboard)),
+  ),
+);
+
+test(
+  "a machine change that waits for another one starts from what that one saved",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(FleetRpcs);
+      const machines = yield* MachineStore;
+      const admin = yield* signIn("admin");
+      const { machineId } = yield* addMachine;
+
+      yield* overlapWrites(
+        machines.rename({ machineId, customName: "Orchard" }),
+        client.RenameMachine({ machineId, customName: "Greenhouse" }, admin),
+      );
+
+      const activity = yield* ActivityStore.use((store) =>
+        store.activity({
+          reader: { userId: null, role: "admin" },
+          filter: everyActivity,
+          limit: 10,
+        }),
+      );
+
+      assert.deepEqual(
+        activity.entries.flatMap((entry) =>
+          entry._tag === "Event" && entry.event._tag === "MachineRenamed"
+            ? [[entry.event.from, entry.event.to]]
+            : [],
+        ),
+        [["Orchard", "Greenhouse"]],
+      );
+
+      const [, archiveFolder] = yield* overlapWrites(
+        machines.setDiscoveryRoots({ machineId, roots: ["~/Orchard/Code"] }),
+        client.SetArchiveFolder({ machineId, folder: "~/Orchard" }, admin).pipe(Effect.flip),
+      );
+
+      assert.equal(archiveFolder._tag, "InvalidArchiveFolder");
+
+      yield* overlapWrites(
+        machines.setFeature({ machineId, feature: "repositories", enabled: false }),
+        client.SetMachineFeature({ machineId, feature: "repositories", enabled: true }, admin),
+      );
+      assert.equal((yield* machines.find(machineId)).features.repositories, true);
     }).pipe(Effect.provide(dashboard)),
   ),
 );
