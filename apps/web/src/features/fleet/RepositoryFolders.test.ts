@@ -22,8 +22,8 @@ test("a rejected folder change restores the draft and the original default", () 
     .expectExact(
       SaveRoots.make({
         machineId: machine.id,
-        roots: ["~/Code", "~/New"],
-        added: "~/New",
+        action: "Add",
+        path: "~/New",
         create: { path: "~/New", attempt: 1 },
       }),
     )
@@ -58,6 +58,85 @@ test("a duplicate repository folder keeps the input available for correction", (
   assert(scene.query(Locator.text("already in the list")));
 });
 
+test("a folder report that arrives before the save reply shows both admins' additions", () => {
+  const props = {
+    machine,
+    receivedAt: machine.pairedAt,
+    repositoryPaths: [],
+  };
+
+  const scene = HtmlScene.start(RepositoryFolders, props)
+    .type(HtmlLocator.role("textbox", { name: "New repository folder" }), "~/One")
+    .submit(Locator.tag("form"))
+    .emitted(SaveState.Saving())
+    .expectExact(SaveRoots)
+    .props({
+      ...props,
+      machine: {
+        ...machine,
+        discoveryRoots: ["~/Code", "~/Two", "~/One"].map((path) => ({ path, status: null })),
+      },
+    })
+    .next(
+      SaveRoots,
+      FolderMessage.FinishedSaving({
+        added: "~/One",
+        creating: null,
+        state: SaveState.Saved(),
+      }),
+    )
+    .emitted(SaveState.Saved())
+    .end(SaveRoots);
+
+  assert(scene.query(Locator.text("~/Two")));
+  assert(scene.query(Locator.text("~/One")));
+});
+
+const folders = (paths: readonly string[]) => ({
+  machine: { ...machine, discoveryRoots: paths.map((path) => ({ path, status: null })) },
+  receivedAt: machine.pairedAt,
+  repositoryPaths: [],
+});
+
+test("a newer default reported before the save reply stays selected", () => {
+  const scene = HtmlScene.start(RepositoryFolders, folders(["/a", "/b", "/c"]))
+    .click(HtmlLocator.role("button", { name: "Make /b the default" }))
+    .emitted(SaveState.Saving())
+    .resolve(HtmlCommand.Focus, { found: true })
+    .expectExact(SaveRoots)
+    .props(folders(["/c", "/b", "/a"]))
+    .next(
+      SaveRoots,
+      FolderMessage.FinishedSaving({ added: null, creating: null, state: SaveState.Saved() }),
+    )
+    .emitted(SaveState.Saved())
+    .end(SaveRoots);
+
+  assert(scene.query(HtmlLocator.role("button", { name: "Make /b the default" })));
+  assert.equal(scene.query(HtmlLocator.role("button", { name: "Make /c the default" })), undefined);
+});
+
+test("a combined report can match an earlier default after two selections", () => {
+  const scene = HtmlScene.start(RepositoryFolders, folders(["/a", "/b", "/c"]));
+
+  for (const path of ["/b", "/c"]) {
+    scene
+      .click(HtmlLocator.role("button", { name: "Make " + path + " the default" }))
+      .emitted(SaveState.Saving())
+      .resolve(HtmlCommand.Focus, { found: true })
+      .next(
+        SaveRoots,
+        FolderMessage.FinishedSaving({ added: null, creating: null, state: SaveState.Saved() }),
+      )
+      .emitted(SaveState.Saved())
+      .end(SaveRoots);
+  }
+
+  scene.props(folders(["/b", "/a", "/c"]));
+  assert(scene.query(HtmlLocator.role("button", { name: "Make /c the default" })));
+  assert.equal(scene.query(HtmlLocator.role("button", { name: "Make /b the default" })), undefined);
+});
+
 test("a delayed folder report cannot undo a later removal", () => {
   const props = (paths: ReadonlyArray<string>) => ({
     machine: {
@@ -88,7 +167,13 @@ test("a delayed folder report cannot undo a later removal", () => {
     .send(FolderMessage.RemovedFolder({ path: "/c" }))
     .emitted(SaveState.Saving())
     .resolve(HtmlCommand.Focus, { found: true })
-    .expectExact(SaveRoots.make({ machineId: machine.id, roots: [], added: null, create: null }));
+    .expectExact(
+      SaveRoots.make({ machineId: machine.id, action: "Remove", path: "/c", create: null }),
+    );
+  story.next(
+    SaveRoots,
+    FolderMessage.FinishedSaving({ state: SaveState.Saved(), added: null, creating: null }),
+  );
   assert.deepEqual(story.model.submitted.at(-1), []);
 });
 

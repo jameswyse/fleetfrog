@@ -25,7 +25,14 @@ export const DirectoryGroup = Schema.Struct({
 });
 export type DirectoryGroup = typeof DirectoryGroup.Type;
 
-const appearance = { projectId: id, groupId: Schema.NullOr(id), icon: DirectoryIcon, revision };
+export const ProjectAppearance = Schema.Struct({
+  groupId: Schema.NullOr(id),
+  icon: DirectoryIcon,
+  revision,
+});
+export type ProjectAppearance = typeof ProjectAppearance.Type;
+
+const appearance = { projectId: id, ...ProjectAppearance.fields };
 
 export const ProjectDirectory = Schema.Struct({
   revision,

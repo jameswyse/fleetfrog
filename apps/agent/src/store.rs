@@ -146,23 +146,50 @@ pub fn deletion_began(trash: &str, id: &str) -> bool {
     std::fs::symlink_metadata(item_deleting_path(trash, id)).is_ok()
 }
 
+pub fn only_record_remains(trash: &str, id: &str) -> bool {
+    let directory = item_directory(trash, id);
+    if !std::fs::symlink_metadata(&directory).is_ok_and(|entry| entry.is_dir()) {
+        return false;
+    }
+    let Ok(mut entries) = std::fs::read_dir(directory) else {
+        return false;
+    };
+    matches!(entries.next(), Some(Ok(entry))
+        if entry.path() == std::path::Path::new(&item_record_path(trash, id))
+            && entry.file_type().is_ok_and(|kind| kind.is_file()))
+        && entries.next().is_none()
+}
+
 /// Deletes the item's folder and everything in it. The checkout that marks the deletion as begun
 /// goes after its worktrees and the record goes last, so an item that couldn't be deleted whole
 /// stays in the trash, where deleting it again finishes the work.
-pub async fn remove_trash_item(trash: &str, id: &str) -> Result<(), String> {
+pub async fn remove_trash_item(
+    trash: &str,
+    id: &str,
+    checked_checkout: Option<&str>,
+) -> Result<(), String> {
     let failed = |error| format!("Couldn't remove it from the trash: Error: {error}");
     let directory = item_directory(trash, id);
     let deleting = item_deleting_path(trash, id);
 
-    if !deletion_began(trash, id) {
-        std::fs::rename(item_checkout_path(trash, id), &deleting).map_err(failed)?;
+    if let Some(checkout) = checked_checkout {
+        std::fs::rename(checkout, &deleting).map_err(failed)?;
     }
 
-    for path in [paths::join(&directory, "worktrees"), deleting, directory] {
-        remove_tree(path).await.map_err(failed)?;
+    if deletion_began(trash, id) {
+        remove_tree(paths::join(&directory, "worktrees"))
+            .await
+            .map_err(failed)?;
+        remove_tree(deleting).await.map_err(failed)?;
     }
 
-    Ok(())
+    if !only_record_remains(trash, id) {
+        return Err(format!(
+            "Check the files left in {directory} before emptying the trash again."
+        ));
+    }
+    std::fs::remove_file(item_record_path(trash, id)).map_err(failed)?;
+    std::fs::remove_dir(directory).map_err(failed)
 }
 
 /// Removes the item's record and whatever folders are left empty after a restore. Anything still

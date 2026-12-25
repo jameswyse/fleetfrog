@@ -107,7 +107,6 @@ const machineWith = (release: string) =>
   );
 
 async function reportsRepository({ id: machineId }: Machine, folder: string, name: string) {
-  const roots = [path.join(folder, "repositories")];
   const repository = path.join(folder, "repositories", name);
   mkdirSync(repository, { recursive: true });
   git(repository, "init", "--quiet");
@@ -115,7 +114,11 @@ async function reportsRepository({ id: machineId }: Machine, folder: string, nam
 
   await onDashboard((client) =>
     Effect.gen(function* () {
-      yield* client.SetDiscoveryRoots({ machineId, roots });
+      yield* client.SetDiscoveryRoots({
+        machineId,
+        action: "Add",
+        path: path.join(folder, "repositories"),
+      });
       yield* client.Refresh({ target: { _tag: "Machine", machineId } });
 
       yield* firstInFleet(client, ({ repositories }) =>

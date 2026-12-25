@@ -4,7 +4,7 @@ import { Command, Query } from "effect/ui";
 import { Hub } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { tabVisible } from "#/rpc/tabVisible.ts";
-import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { ProjectReceipt } from "@fleetfrog/protocol/projects";
 
@@ -90,8 +90,12 @@ function save(client: OwnerConnection, write: ProjectWrite): Effect.Effect<Messa
   return client.save(write.command).pipe(
     Effect.mapError((error) => Message.Failed({ ...write, error })),
     Effect.flatMap((receipt): Effect.Effect<Message, Message> => {
-      if (write.appearance && receipt.status !== "Unchanged") {
-        return arrange(client, write.appearance, receipt);
+      const revision = receipt.directoryRevision;
+
+      if (revision !== undefined) {
+        return revision === null
+          ? Effect.fail(Message.FailedDirectory({ error: new Conflict(), receipt }))
+          : Effect.succeed(Message.SavedDirectory({ revision, receipt }));
       }
 
       const next = write.remaining && nextLink(receipt.projectId, write.remaining);

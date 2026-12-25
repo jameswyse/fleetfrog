@@ -445,7 +445,8 @@ export async function startEnvironment(
 
             yield* client.SetDiscoveryRoots({
               machineId: config.machineId,
-              roots: [target.roots],
+              action: "Add",
+              path: target.roots,
             });
             yield* client.SetArchiveFolder({ machineId: config.machineId, folder: target.archive });
             yield* client.RenameMachine({ machineId: config.machineId, customName: target.name });

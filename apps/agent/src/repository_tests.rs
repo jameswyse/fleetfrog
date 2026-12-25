@@ -2280,6 +2280,52 @@ async fn a_checkout_below_a_linked_projects_folder_archives_and_comes_back() {
 }
 
 #[tokio::test]
+async fn emptying_the_trash_can_finish_when_only_the_record_remains() {
+    use crate::actions::trash;
+    use crate::protocol::ActionOutcome;
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let context = context();
+    let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
+        .await
+        .unwrap();
+    let trash = home.path("trash");
+    trash::trash_checkout(&main, &inspection.fingerprint, false, &trash, &context)
+        .await
+        .unwrap();
+    let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
+    let folder = crate::store::item_directory(&trash, &item.id);
+    fs::remove_dir_all(crate::store::item_checkout_path(&trash, &item.id)).unwrap();
+    let purge = || trash::purge_checkout(&trash, &item.id, &context);
+    assert!(!matches!(
+        purge().await,
+        Ok(ActionOutcome::Succeeded { .. })
+    ));
+    assert!(fs::metadata(&item.worktrees[0].trashed_path).is_ok());
+    fs::remove_dir_all(format!("{folder}/worktrees")).unwrap();
+
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o300)).unwrap();
+    assert!(!matches!(
+        purge().await,
+        Ok(ActionOutcome::Succeeded { .. })
+    ));
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        crate::store::list_trash(&trash).unwrap(),
+        std::slice::from_ref(&item)
+    );
+
+    let result = purge().await;
+    assert!(
+        matches!(result, Ok(ActionOutcome::Succeeded { .. })),
+        "{result:?}"
+    );
+    assert!(crate::store::list_trash(&trash).unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn emptying_the_trash_can_finish_after_it_was_stopped_partway() {
     use crate::actions::trash;
     use crate::protocol::ActionOutcome;

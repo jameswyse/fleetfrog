@@ -319,7 +319,8 @@ async fn checkout_in_trash(trash: &str, id: &str) -> Result<Option<CheckoutInTra
         return Ok(None);
     };
     let checkout = store::item_checkout_path(&root, id);
-    let mut worktrees = if store::deletion_began(&root, id) {
+    let mut worktrees = if store::deletion_began(&root, id) || store::only_record_remains(&root, id)
+    {
         None
     } else {
         Some(git::read_linked_worktrees(&checkout, &paths::join(&checkout, ".git")).await?)
@@ -457,13 +458,16 @@ pub async fn purge_checkout(
     };
 
     let item = &trashed.item;
-    if let Some(worktrees) = &trashed.worktrees
-        && let Some(problem) = purge_problem(&trashed, worktrees, id).await?
-    {
-        return Ok(problem);
-    }
+    let checked_checkout = if let Some(worktrees) = &trashed.worktrees {
+        if let Some(problem) = purge_problem(&trashed, worktrees, id).await? {
+            return Ok(problem);
+        }
+        Some(trashed.checkout.as_str())
+    } else {
+        None
+    };
 
-    if let Err(problem) = store::remove_trash_item(&trashed.root, id).await {
+    if let Err(problem) = store::remove_trash_item(&trashed.root, id, checked_checkout).await {
         return Ok(failed(problem));
     }
 

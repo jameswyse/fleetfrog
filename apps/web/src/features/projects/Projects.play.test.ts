@@ -294,9 +294,16 @@ test(
               ),
             }));
 
-            return { commandId, projectId: id, status: "Saved" as const, revision: 2 };
+            const { revision } = yield* Deferred.await(appearance);
+
+            return {
+              commandId,
+              projectId: id,
+              status: "Saved" as const,
+              revision: 2,
+              directoryRevision: revision,
+            };
           }),
-        arrange: () => Deferred.await(appearance),
       });
 
       const { play } = yield* openPage(services);
@@ -341,8 +348,8 @@ test(
             commandId: command.commandId,
             revision: 2,
             status: "Saved" as const,
+            directoryRevision: null,
           }),
-        arrange: () => Effect.fail(new Conflict()),
       });
 
       const { play } = yield* openPage(services);
@@ -374,26 +381,23 @@ test(
         watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
         save: (command) =>
           Effect.gen(function* () {
-            assert.equal(command._tag, "Rename");
+            assert(command._tag === "Rename");
+            assert.equal(command.projectId, other);
+            assert(command.appearance);
             yield* Deferred.succeed(rename, undefined);
             yield* Deferred.await(renamed).pipe(
               Effect.onInterrupt(() => Deferred.interrupt(applied)),
             );
 
+            yield* Deferred.succeed(applied, command.appearance.icon);
+
             return {
               commandId: command.commandId,
               projectId: command.projectId,
               revision: 2,
+              directoryRevision: 1,
               status: "Saved" as const,
             };
-          }),
-        arrange: (change) =>
-          Effect.gen(function* () {
-            assert(change._tag === "SetAppearance");
-            assert.equal(change.projectId, other);
-            yield* Deferred.succeed(applied, change.icon);
-
-            return { revision: 1 };
           }),
       });
 
