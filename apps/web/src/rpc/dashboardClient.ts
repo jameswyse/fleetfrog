@@ -33,6 +33,7 @@ const failureMessages = {
     "That folder can't be this machine's Archive folder. It may hold one of its repository folders.",
   AgentNotUpdatable:
     "The agent can't update now. It may be offline, not allowed to update, already updating or already on the hub's version.",
+  Denied: "You don't have access to this. Sign in again.",
   NotSignedIn: "You've been signed out. Sign in again to continue.",
   Forbidden: "Only admins can do that.",
   UserNotFound: "That user no longer exists.",
