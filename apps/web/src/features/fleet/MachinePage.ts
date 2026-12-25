@@ -101,7 +101,7 @@ export const MachinePage = Html.component({
             owner !== null &&
               features.sessions &&
               UsageSummary(h, { key: "usage", props: { owner, route, titleClass: sectionTitle } }),
-            h.div.class("peer-aria-busy/usage:invisible").children(MachineFacts(h, { machine })),
+            h.div.class("peer-aria-busy/usage:invisible").children(MachineFacts(h, { described })),
           ),
       ],
       repos: () => [MachineRepositories(h, { fleet, machine })],

@@ -21,6 +21,8 @@ import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { SystemInfo } from "@fleetfrog/protocol/domain/machine";
 import type { TailscaleDevice } from "@fleetfrog/protocol/domain/tailscale";
 
+import type { FleetMachine } from "./fleetView.ts";
+
 export const sectionTitle = "text-lg font-semibold tracking-tight";
 
 function describeModel({ model, hypervisor }: SystemInfo) {
@@ -104,13 +106,16 @@ function repositoryFacts<M>(
 function tailscaleFacts<M>(
   h: Html.H<M>,
   { name, addresses, connection, version, updateAvailable, keyExpiresAt }: TailscaleDevice,
+  keyExpired: boolean,
 ): ReadonlyArray<Fact<M>> {
   const copied = (label: string, text: string) =>
     h.span
       .class("inline-flex max-w-full items-center gap-1")
       .children(
         h.span.class("min-w-0 wrap-anywhere").children(text),
-        CopyIconButton(h, { key: label, props: { label: `Copy ${label}`, text } }),
+        h.span
+          .class("-me-1.75")
+          .children(CopyIconButton(h, { key: label, props: { label: `Copy ${label}`, text } })),
       );
 
   const [address] = addresses;
@@ -134,13 +139,16 @@ function tailscaleFacts<M>(
       updateAvailable ? [version, "update available"].filter(Boolean).join(", ") : version,
     ],
     [
-      "Key expires",
+      keyExpired ? "Key expired" : "Key expires",
       keyExpiresAt !== null && RelativeTime(h, { key: "key", props: { at: keyExpiresAt } }),
     ],
   ];
 }
 
-export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: Machine }) {
+export function MachineFacts<M>(
+  h: Html.H<M>,
+  { described: { machine, endingKey } }: { readonly described: FleetMachine },
+) {
   const { info, usage } = machine;
   const { system } = info;
   const disks = usage?.disks ?? [];
@@ -165,6 +173,7 @@ export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: M
       ["Version", info.agentVersion],
       ...(machine.features.repositories ? repositoryFacts(h, machine) : []),
     ]),
-    machine.tailscale !== null && FactTable(h, "Tailscale", tailscaleFacts(h, machine.tailscale)),
+    machine.tailscale !== null &&
+      FactTable(h, "Tailscale", tailscaleFacts(h, machine.tailscale, endingKey?.expired ?? false)),
   );
 }

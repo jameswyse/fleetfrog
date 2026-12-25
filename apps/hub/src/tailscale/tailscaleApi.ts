@@ -16,11 +16,11 @@ const readDevicesScope = "devices:core:read";
 const renewedBefore = Duration.minutes(5);
 
 const secretRejected = tokenRejected(
-  "Tailscale doesn't accept this client secret. It may be incomplete or revoked, so create a new OAuth client.",
+  "Tailscale doesn't accept this client secret. It may be incomplete or revoked, so create a new OAuth credential.",
 );
 
 const cannotReadDevices = tokenRejected(
-  "This OAuth client can't read devices. Create one with Read turned on for Core, under Devices.",
+  "This OAuth credential can't read devices. Create one with Read for Core, under Devices.",
 );
 
 const AccessToken = Schema.Struct({ access_token: Schema.String, expires_in: Schema.Finite });

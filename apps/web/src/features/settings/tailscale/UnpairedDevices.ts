@@ -83,7 +83,7 @@ export function UnpairedDevices<M>(
             h.p
               .class("text-sm text-ink-muted")
               .children(
-                `This may be ${machineLabel(lookalike)}, which is already in Fleet. FleetFrog can tell once that machine has the latest agent and is connected to Tailscale.`,
+                `This may already be in Fleet as ${machineLabel(lookalike)}. FleetFrog can tell once that machine has the latest agent and is connected to Tailscale.`,
               ),
           ],
         }),

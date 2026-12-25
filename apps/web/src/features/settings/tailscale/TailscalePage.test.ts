@@ -86,7 +86,7 @@ test(
       const { play, requests, show, write } = yield* open({ ...fleet, machines: [machine] });
       yield* show(status);
 
-      yield* play.expect(Locator.text("This may be studio")).toHaveCount(1);
+      yield* play.expect(Locator.text("already be in Fleet as studio")).toHaveCount(1);
       const add = play.root.get(HtmlLocator.role("link", { name: "Add shed" }));
       assert.equal(add.attrs?.href, "/fleet/pair");
 
