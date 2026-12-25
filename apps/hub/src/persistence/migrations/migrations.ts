@@ -94,6 +94,7 @@ import { automation } from "./0094_automation.ts";
 import { emptyTrash } from "./0095_emptyTrash.ts";
 import { diskUse } from "./0096_diskUse.ts";
 import { clientLastUsed } from "./0097_clientLastUsed.ts";
+import { replacedSlashCommands } from "./0099_replacedSlashCommands.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -192,4 +193,5 @@ export const migrations = {
   "0095_emptyTrash": emptyTrash,
   "0096_diskUse": diskUse,
   "0097_clientLastUsed": clientLastUsed,
+  "0099_replacedSlashCommands": replacedSlashCommands,
 };
