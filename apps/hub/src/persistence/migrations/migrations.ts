@@ -71,8 +71,8 @@ import { ignoredGithubOwners } from "./0071_ignoredGithubOwners.ts";
 import { libraryArchives } from "./0072_libraryArchives.ts";
 import { t3CodeThreads } from "./0073_t3CodeThreads.ts";
 import { exeDevConnection } from "./0074_exeDevConnection.ts";
-import { kimiCodeSessions } from "./9000_kimiCodeSessions.ts";
-import { antigravitySessions } from "./9001_antigravitySessions.ts";
+import { kimiCodeSessions } from "./0081_kimiCodeSessions.ts";
+import { antigravitySessions } from "./0082_antigravitySessions.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -148,6 +148,6 @@ export const migrations = {
   "0072_libraryArchives": libraryArchives,
   "0073_t3CodeThreads": t3CodeThreads,
   "0074_exeDevConnection": exeDevConnection,
-  "9000_kimiCodeSessions": kimiCodeSessions,
-  "9001_antigravitySessions": antigravitySessions,
+  "0081_kimiCodeSessions": kimiCodeSessions,
+  "0082_antigravitySessions": antigravitySessions,
 };

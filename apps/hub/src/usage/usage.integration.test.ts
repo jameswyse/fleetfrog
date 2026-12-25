@@ -7,6 +7,8 @@ import { assert, test } from "ubqtest";
 import { NativeSessionId, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
 import recorded from "@fleetfrog/protocol/domain/history.recorded.json" with { type: "json" };
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -18,6 +20,7 @@ import {
   correction,
   header,
   line,
+  orchard,
   origin,
   readTokens,
   setup,
@@ -30,6 +33,7 @@ import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { readUsage } from "./readUsage.ts";
 import { sessionTotals } from "./sessionTotals.ts";
 
+import type { HistoryOrigin } from "@fleetfrog/protocol/agent/history";
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
@@ -682,6 +686,123 @@ test(
       assert.equal(limited.outcome, "Success");
       assert.match(yield* readTokens(hub, reader.client), [{ id: project, sessions: 1 }]);
       assert.deepEqual(yield* readTokens(hub, reader.client, { project: null }), []);
+    }),
+  ),
+);
+
+test(
+  "every breakdown adds up to the same total, to the cent, with work in and out of projects and repositories",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, position, reader, owner, project, rpc } = hub;
+      const meadow = "remote:example.test/meadow";
+
+      const save = (
+        place: Partial<typeof HistoryOrigin.Encoded>,
+        pieces: readonly string[],
+        tool: HistoryTool = "claude-code",
+      ) =>
+        history.append(machineId, {
+          ...hub.key,
+          tool,
+          session: NativeSessionId.make(randomUUID()),
+          position,
+          target: pieces.length + 1,
+          pieces: [header, ...pieces],
+          origin: { ...origin, ...place },
+        });
+
+      const third = { uncached: 1111, cached: 3333, cacheWrite: 777, output: 333 };
+      const shared = priced("shared", "claude-opus-5-6", third);
+
+      yield* save({}, [shared, priced("one", "claude-haiku-5-5", third)]);
+      yield* save({}, [shared, priced("two", "claude-sonnet-5-6", third)]);
+      yield* save({ repository: { _tag: "Remote", host: "example.test", path: "meadow" } }, [
+        priced("three", "claude-opus-5-6", third),
+        priced("four", "heron", third),
+      ]);
+      const codexCounts = { input: 4444, cached: 3333, output: 333, reasoning: 0 };
+      yield* save(
+        { folder: "/elsewhere", repository: null },
+        [
+          line({
+            ...common,
+            at: "2026-06-05T10:00:00Z",
+            turn: "turn-1",
+            model: "gpt-5.5",
+            kind: "usage",
+            request: null,
+            last: codexCounts,
+            total: codexCounts,
+          }),
+        ],
+        "codex",
+      );
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set machine=${randomUUID()} where repository is null`,
+      ).pipe(Effect.provide(hub.database));
+      yield* hub.usageCounter.countStale;
+
+      const reports = yield* Effect.forEach(UsageGrouping.literals, (by) =>
+        reader.client("Usage", { ...usageRead, by }),
+      );
+
+      const [first] = reports;
+      assert(first.total.cost !== null);
+      assert(first.total.unpriced > 0);
+
+      for (const { total, agents, groups, series } of reports) {
+        assert.deepEqual(total, first.total);
+        assert(groups.filter(({ cost }) => cost !== null).length > 1);
+
+        for (const parts of [agents, groups, series]) {
+          assert.equal(
+            cents(parts.reduce((sum, { cost }) => sum + (cost ?? 0), 0)),
+            cents(total.cost),
+          );
+          assert.equal(
+            parts.reduce((sum, { unpriced }) => sum + unpriced, 0),
+            total.unpriced,
+          );
+        }
+      }
+
+      const byRepository = { by: "repository" } as const;
+
+      const repositories = (yield* reader.client("Usage", { ...usageRead, ...byRepository }))
+        .groups;
+
+      assert.deepEqual(
+        new Map(repositories.map(({ id, sessions }) => [id, sessions])),
+        new Map([
+          [orchard, 2],
+          [meadow, 1],
+          [null, 1],
+        ]),
+      );
+
+      for (const { id, ...group } of repositories) {
+        const repository = id === null ? null : RepositoryKey.make(id);
+        const only = yield* reader.client("Usage", { ...usageRead, ...byRepository, repository });
+        assert.deepEqual(only.total, group);
+      }
+
+      const limited = yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 2,
+        projects: [project],
+        historyRead: true,
+        label: "Planner",
+      });
+
+      assert.equal(limited.outcome, "Success");
+      const permitted = yield* reader.client("Usage", { ...usageRead, ...byRepository });
+      assert.deepEqual(
+        permitted.groups.map(({ id }) => id),
+        [orchard],
+      );
     }),
   ),
 );
