@@ -70,6 +70,28 @@ test("a dropped folder gives every file under it, without the hidden ones", asyn
   assert(leftOut);
 });
 
+test("a repository's own files can be dropped together, without its Git folder", async () => {
+  const { files, leftOut } = await filesIn([
+    entry(".git", { config: "" }),
+    entry(".editorconfig", ""),
+    entry("README.md", ""),
+  ]);
+
+  assert.deepEqual(
+    files.map(({ path }) => path),
+    [".editorconfig", "README.md"],
+  );
+  assert(leftOut);
+});
+
+test("a dropped file that isn't on a disk is kept", async () => {
+  const { files } = await filesIn([new File(["pond"], "pond.png")]);
+  assert.deepEqual(
+    files.map(({ path }) => path),
+    ["pond.png"],
+  );
+});
+
 test("a folder with more files than the browser reads at once gives all of them", async () => {
   const { files } = await filesIn([entry("photos", many(250))]);
   assert.equal(files.length, 250);

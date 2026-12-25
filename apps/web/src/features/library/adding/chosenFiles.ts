@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { formatBytes } from "#/ui/formatBytes.ts";
-import { FilePath, maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
+import { FilePath, isInGitFolder, maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
 import { longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
 export const ChosenFile = Schema.Struct({ path: Schema.String, file: Schema.File });
@@ -17,7 +17,10 @@ export const tooManyFiles = `An item can have up to ${maximumFiles.toLocaleStrin
 
 const isUsablePath = Schema.is(FilePath);
 
-export const isHidden = (name: string) => name.startsWith(".");
+const isHidden = (name: string) => name.startsWith(".");
+
+export const isLeftOut = (path: string) =>
+  path.split("/").slice(1).some(isHidden) || isInGitFolder(path);
 
 const pathOnDisk = (path: string) => path.normalize("NFC").toLowerCase();
 
@@ -29,8 +32,7 @@ const foldersAround = (path: string) => {
 
 const folderOf = ({ path }: ChosenFile) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
 
-const byName = (left: string, right: string) =>
-  left.localeCompare(right, undefined, { numeric: true });
+const { compare: byName } = new Intl.Collator(undefined, { numeric: true });
 
 export const inOrder = (files: readonly ChosenFile[]): readonly ChosenFile[] => [
   ...files.filter((file) => folderOf(file) === ""),
@@ -45,7 +47,7 @@ export function filesFromInput(chosen: readonly File[]): Choice {
   const files = chosen.flatMap((file) => {
     const path = file.webkitRelativePath || file.name;
 
-    return path.split("/").slice(1).some(isHidden) ? [] : [{ path, file }];
+    return isLeftOut(path) ? [] : [{ path, file }];
   });
 
   return { files: inOrder(files), leftOut: files.length < chosen.length };
@@ -68,8 +70,8 @@ export function placeFiles(files: readonly ChosenFile[]): readonly ChosenFile[] 
 }
 
 export function titleFrom(files: readonly ChosenFile[]) {
-  const name = files[0]?.file.name ?? "";
-  const title = sharedFolder(files) ?? (name.replace(/(.)\.[^.]*$/u, "$1") || name);
+  const [name = "", ...inside] = files[0]?.path.split("/") ?? [];
+  const title = inside.length > 0 ? name : name.replace(/(.)\.[^.]*$/u, "$1");
 
   return title.trim().slice(0, longestTitle);
 }

@@ -1,4 +1,4 @@
-import { Effect, Queue, Schema, Stream } from "effect";
+import { Effect, Queue, Schedule, Schema, Stream } from "effect";
 import { Command, UiSchema, type Query } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -62,13 +62,14 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
           const start = startSave(api, owner, input);
           const sent = new Map(files.map(({ path, file }) => [path, file.size]));
 
-          const report = () =>
-            Queue.offerUnsafe(
+          const reports = Effect.suspend(() =>
+            Queue.offer(
               queue,
               Upload.Progressed({
                 sent: [...sent.values()].reduce((sum, bytes) => sum + bytes, 0),
               }),
-            );
+            ),
+          ).pipe(Effect.repeat(Schedule.spaced("200 millis")));
 
           const transfer = Effect.gen(function* () {
             const started = yield* start;
@@ -79,7 +80,6 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
 
             const waiting = files.filter(({ path }) => started.waiting.includes(path));
             waiting.forEach(({ path }) => sent.set(path, 0));
-            report();
 
             yield* Effect.forEach(
               waiting,
@@ -90,11 +90,11 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
                   file,
                   onProgress: (bytes) => {
                     sent.set(path, Math.min(bytes, file.size));
-                    report();
                   },
                 }),
               { concurrency: 3, discard: true },
             ).pipe(
+              Effect.raceFirst(reports),
               Effect.catchTag("LibraryUploadClosed", (closed) =>
                 Effect.filterOrFail(
                   start,

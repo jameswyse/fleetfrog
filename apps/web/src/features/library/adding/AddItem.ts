@@ -145,8 +145,11 @@ export const AddItem = Html.component({
           : $.evolve({ files, leftOut: $.model.leftOut || choice.leftOut, problem: null });
       },
       Hovered: ($, { over }) => $.evolve({ over }),
-      RemovedFile: ($, { position }) =>
-        $.evolve({ files: (files) => files.toSpliced(position, 1), problem: null }),
+      RemovedFile: ($, { position }) => {
+        const files = $.model.files.toSpliced(position, 1);
+
+        return $.evolve({ files, leftOut: $.model.leftOut && files.length > 0, problem: null });
+      },
       Named: ($, { title }) => $.evolve({ title }),
       ChoseProject: ($, { project }) => $.evolve({ project, folder: noFolder }),
       ChoseFolder: ($, { folder }) => $.evolve({ folder }),

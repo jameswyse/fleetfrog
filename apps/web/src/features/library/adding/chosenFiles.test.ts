@@ -24,6 +24,7 @@ test("one folder's files are kept as they were inside it, and it names the item"
   ]);
   assert.equal(titleFrom(chosen("pump/README.md").files), "pump");
   assert.equal(titleFrom(chosen("report.final.md").files), "report.final");
+  assert.equal(titleFrom(chosen(".editorconfig").files), ".editorconfig");
 });
 
 test("a folder's own files come before the ones in folders inside it, each by name", () => {
@@ -57,6 +58,7 @@ test("hidden files inside a folder are left out, but one chosen by itself is kep
   assert(folder.leftOut);
   assert.deepEqual(placed(".editorconfig"), [".editorconfig"]);
   assert(!chosen(".editorconfig").leftOut);
+  assert.deepEqual(placed(".git", ".git/config", "README.md"), ["README.md"]);
 });
 
 test("the same name in different folders is fine, but not twice in one place", () => {
