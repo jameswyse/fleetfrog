@@ -171,7 +171,7 @@ test(
 
 for (const { answered, rest } of [
   { answered: "50 millis", rest: "1 second" },
-  { answered: "3 seconds", rest: "5 seconds" },
+  { answered: "3 seconds", rest: "3 seconds" },
 ] as const) {
   test(
     `after a refresh that the hub answers in ${answered}, the page rests for ${rest}`,
@@ -189,7 +189,8 @@ for (const { answered, rest } of [
         yield* tell;
         yield* TestClock.adjust(rest);
         assert.equal(yield* Queue.size(fetches), 0);
-        yield* load(3);
+        yield* Deferred.succeed(yield* nextFetch("50 millis"), 3);
+        assert.equal(yield* Queue.take(shown), 3);
       }),
     ),
   );

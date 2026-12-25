@@ -8,8 +8,7 @@ import { whileVisible } from "./tabVisible.ts";
 
 import type { ChangeTopic } from "@fleetfrog/protocol/dashboard/changeTopic";
 
-const restPerRefresh = 10;
-const longestRest = Duration.seconds(5);
+const shortestRest = Duration.seconds(1);
 
 export const refreshOnChange = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -38,7 +37,7 @@ export const refreshOnChange = Layer.effectDiscard(
 
       const [took] = yield* Reactivity.invalidate(topics).pipe(Effect.andThen(idle), Effect.timed);
 
-      yield* Effect.sleep(Duration.min(Duration.times(took, restPerRefresh), longestRest));
+      yield* Effect.sleep(Duration.max(took, shortestRest));
     });
 
     yield* whileVisible(watch((rpc) => rpc.WatchChanges())).pipe(
