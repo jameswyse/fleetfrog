@@ -367,9 +367,7 @@ export const RecordForm = Html.component({
                 h.p
                   .key("message")
                   .class("text-[0.8125rem] text-ink-muted")
-                  .children(
-                    `The ${noun} will link to this message. Only people who can open the session can follow the link.`,
-                  ),
+                  .children(`The ${noun} will link to this message.`),
               (kind === "result" || linked.length > 0) && offered.length > 0 && picker,
             ],
             changed,
