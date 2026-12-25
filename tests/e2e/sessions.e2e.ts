@@ -59,7 +59,7 @@ testCodexSession(
   "[deterministic] an agent connected from Settings finds a session once someone allows it, and its link opens the match",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/history?view=sources`);
-    await expect(screen.getByRole("table", { name: /Session collection/ })).toBeVisible();
+    await expect(screen.getByRole("list", { name: /Session collection/ })).toBeVisible();
     await openPage(screen, "Sessions");
     await waitUntilCollected(
       browser,
