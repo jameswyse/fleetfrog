@@ -21,7 +21,7 @@ const saved = {
 };
 
 const upgrade = upgradedTestDatabase(
-  "9000_backupPeriods",
+  "0078_backupPeriods",
   SqlClient.SqlClient.use(
     (sql) => sql`insert into settings(id,backup_json) values (1,${JSON.stringify(saved)})`,
   ).pipe(Effect.asVoid),

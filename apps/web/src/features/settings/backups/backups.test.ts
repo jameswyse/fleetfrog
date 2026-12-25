@@ -106,7 +106,7 @@ test("the schedule says what it keeps as its numbers change, before it's saved",
 
   assert(
     says(
-      "Keeps about 7 backups, going back up to 6 days, and deletes the rest. If they're all as big as the newest, that's about 7 GB.",
+      "Keeps about 7 backups from roughly the last 6 days and deletes the rest. If they're all as big as the newest, that's about 7 GB.",
     ),
   );
 
@@ -114,7 +114,7 @@ test("the schedule says what it keeps as its numbers change, before it's saved",
 
   assert(
     says(
-      "Keeps about 9 backups, going back up to 2 years, and deletes the rest. If they're all as big as the newest, that's about 9 GB.",
+      "Keeps about 9 backups from roughly the last 2 years and deletes the rest. If they're all as big as the newest, that's about 9 GB.",
     ),
   );
 

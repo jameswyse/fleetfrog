@@ -47,7 +47,7 @@ const backupFields = {
   every: "frequency",
   hour: "time",
   timeZone: "time zone",
-  keep: "number to keep",
+  keep: "latest number to keep",
   keepDaily: "daily number to keep",
   keepWeekly: "weekly number to keep",
   keepMonthly: "monthly number to keep",
