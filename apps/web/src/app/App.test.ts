@@ -569,7 +569,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, answer } = yield* lateRequest(Exit.fail(new StorageUnavailable()), (hub) =>
-        hub.write((client) => client.UpdatePolling({ patch: {} })),
+        hub.write((client) => client.Refresh({ target: { _tag: "All" } })),
       );
 
       const title = Locator.text("Couldn't confirm the request to save a change on the Repos page");
