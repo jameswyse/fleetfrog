@@ -9,7 +9,7 @@ import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { sentFromThread } from "./apps/testT3Prompts.ts";
+import { sentFromThread, wrappedForDeepSeek } from "./apps/testT3Prompts.ts";
 import { hubSessionId } from "./recordingId.ts";
 import { common, header, line, origin, setup } from "./testHistory.ts";
 import { sessionLibrary, workshop } from "./testSessions.ts";
@@ -69,6 +69,18 @@ const sentFrom = (thread: string, at: number, request = "Drain the pond"): Recor
       `[T3 Code: the agent in T3 thread "${thread}" sent this message, not the user.]\n\n${request}`,
     ),
     response(at + 1),
+  ],
+});
+
+const handoff = (thread: string, strategy = "full_thread_summary") =>
+  `Context handoff (${strategy}):\nProvider context handoff. Thread: ${thread}. Covered app runs: 1-12.\nSource item range: first through last.\n\nUser message:\nCarry on`;
+
+const takesOver = (thread: string, from: number, until: number): RecordedSession => ({
+  at: time(from),
+  events: [
+    prompt(handoff(thread)),
+    response(from + 1),
+    { kind: "assistant", body: "Carried on.", at: time(until) },
   ],
 });
 
@@ -814,6 +826,140 @@ test(
         placed.map((starter) => starter?.session),
         [starters[0], starters[1], ...Array.makeBy(scripts.length - 2, () => null)],
       );
+    }),
+  ),
+);
+
+test(
+  "a script that calls an app's tools through a helper shows which thread it ran in",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const updated = (thread: string) => JSON.stringify({ threadId: thread, action: "rename" });
+
+      const helper =
+        "store('t3', `async (name, args) => (await tools['mcp__t3_code__' + name](args)).structuredContent`);";
+
+      const scripts = [
+        [
+          "stored",
+          `${helper}const t3 = eval(load('t3'));text(await t3('t3_thread_update', { action: "rename", title: "Drain the pond" }))`,
+          updated("stored"),
+        ],
+        [
+          "loaded",
+          `text(await eval(load("t3"))("t3_thread_list", { limit: 5 }))`,
+          JSON.stringify({ threads: [], currentThreadId: "loaded" }),
+        ],
+        [
+          "other",
+          `${helper}text(await t3("t3_thread_update", { threadId: "other", title: "Else" }))`,
+          updated("other"),
+        ],
+        [
+          "twice",
+          `await t3("t3_thread_update", { title: "Plan" });await t3("t3_thread_update", { threadId: "twice" })`,
+          updated("twice"),
+        ],
+        [
+          "listed",
+          `text(ALL_TOOLS.filter(({ name }) => name.endsWith("t3_thread_update")))`,
+          updated("listed"),
+        ],
+        [
+          "quoted",
+          `text(await tools.exec_command({ cmd: 'rg \\'t3("t3_thread_update", { title: "Plan" })\\' logs' }))`,
+          updated("quoted"),
+        ],
+      ] as const;
+
+      const starters = yield* record(
+        Array.map(scripts, ([, script, result]) => ({
+          at: time(0),
+          events: [
+            prompt("Plan the garden"),
+            response(1),
+            ...toolCall("exec", script, `Output:\n${result}`),
+            { kind: "assistant", body: "Done.", at: time(30) },
+          ],
+        })),
+      );
+
+      const children = yield* record(Array.map(scripts, ([thread]) => sentFrom(thread, 10)));
+      const placed = yield* Effect.forEach(children, (id) => startedBy(reader.client, id));
+
+      assert.deepEqual(
+        placed.map((starter) => starter?.session),
+        [starters[0], starters[1], ...Array.makeBy(scripts.length - 2, () => null)],
+      );
+      assert.equal(placed[0]?.title, "Drain the pond");
+    }),
+  ),
+);
+
+test(
+  "a session that takes a thread over from another provider is the one its later prompts came from",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+
+      const [before, after, wrapped] = yield* record([
+        { ...inThread("orchard", 0, 20), tool: "claude-code" },
+        takesOver("orchard", 30, 60),
+        {
+          tool: "deepseek",
+          at: time(30),
+          events: [
+            prompt(wrappedForDeepSeek(handoff("meadow"))),
+            response(31),
+            { kind: "assistant", body: "Carried on.", at: time(60) },
+          ],
+        },
+      ]);
+
+      const [early, late, inMeadow] = yield* record([
+        sentFrom("orchard", 10),
+        sentFrom("orchard", 40),
+        sentFrom("meadow", 40),
+      ]);
+
+      assert(after && wrapped && late && inMeadow);
+
+      const starter = (session: typeof SessionId.Type) =>
+        startedBy(reader.client, session).pipe(Effect.map((by) => by?.session));
+
+      assert.equal(yield* starter(early), before);
+      assert.equal(yield* starter(late), after);
+      assert.equal(yield* starter(inMeadow), wrapped);
+    }),
+  ),
+);
+
+test(
+  "a message about another thread doesn't show which thread a session ran in",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+
+      const messages = [
+        handoff("orchard", "merge_back / fork_delta_summary"),
+        `Why does this appear?\n\n${handoff("orchard")}`,
+        sentFromThread("orchard", handoff("orchard")),
+      ];
+
+      const [child] = yield* record([
+        sentFrom("orchard", 40),
+        ...messages.map((message) => ({
+          at: time(0),
+          events: [
+            prompt(message),
+            response(1),
+            { kind: "assistant", body: "Done.", at: time(60) },
+          ],
+        })),
+      ]);
+
+      assert.deepEqual(yield* startedBy(reader.client, child), unknownStarter);
     }),
   ),
 );

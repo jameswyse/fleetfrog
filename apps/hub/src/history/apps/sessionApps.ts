@@ -66,6 +66,20 @@ export function withoutPlaceholder(title: string | null) {
     : title;
 }
 
+export const handoffOpenings = apps.map(({ handoffOpening }) => handoffOpening);
+
+export function readHandoff(prompt: string) {
+  for (const app of apps) {
+    const handoff = app.readHandoff(prompt);
+
+    if (handoff !== null) {
+      return { thread: threadKey(app, handoff.thread), covered: handoff.covered };
+    }
+  }
+
+  return null;
+}
+
 const offeredTools = apps.flatMap((app) =>
   app.tools.map((tool) => {
     const scriptedName = `mcp__${app.server.replaceAll("-", "_")}__${tool}`;
@@ -78,13 +92,20 @@ const offeredTools = apps.flatMap((app) =>
       scripted: new RegExp(
         `${RegExp.escape(scriptedName)}\\s*\\((?:\\s*(\\{[^{}]*\\})\\s*(?:,\\s*)?\\))?`,
       ),
+      passedToHelper: new RegExp(
+        `(?<=["'\`])${RegExp.escape(tool)}["'\`]\\s*,\\s*(\\{[^{}]*\\})\\s*(?:,\\s*)?\\)`,
+      ),
     };
   }),
 );
 
 export const appToolNames = offeredTools.map(({ name }) => name);
 export const scriptTool = "exec";
-export const scriptedAppCall = `(${offeredTools.map(({ scriptedName }) => scriptedName).join("|")})\\s*\\(`;
+
+export const scriptedAppCall = [
+  `(${offeredTools.map(({ scriptedName }) => scriptedName).join("|")})\\s*\\(`,
+  `["'\`](${offeredTools.map(({ tool }) => tool).join("|")})["'\`]\\s*,\\s*\\{`,
+].join("|");
 
 export const stringOrComment =
   /"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\[^])*`?|\/\/.*|\/\*(?:[^]*?\*\/|[^]*)/g;
@@ -95,18 +116,31 @@ interface RecordedCall {
   readonly result: string;
 }
 
+const mentionsOnce = (script: string, name: string) => script.split(name).length === 2;
+
+function findScriptedCall(script: string, offered: (typeof offeredTools)[number]) {
+  const { tool, scripted, scriptedName, passedToHelper } = offered;
+  const spelledOut = script.includes(scriptedName);
+
+  if (!mentionsOnce(script, spelledOut ? scriptedName : tool)) {
+    return null;
+  }
+
+  const code = script.replace(stringOrComment, (text) =>
+    text.slice(1, -1) === tool ? text : " ".repeat(text.length),
+  );
+
+  return (spelledOut ? scripted : passedToHelper).exec(code);
+}
+
 function callOf({ name, input, result }: RecordedCall, offered: (typeof offeredTools)[number]) {
-  const { tool, scripted, scriptedName } = offered;
+  const { tool } = offered;
 
   if (name === offered.name) {
     return { tool, input, result };
   }
 
-  if (name !== scriptTool || input.split(scriptedName).length !== 2) {
-    return null;
-  }
-
-  const call = scripted.exec(input.replace(stringOrComment, (text) => " ".repeat(text.length)));
+  const call = name === scriptTool ? findScriptedCall(input, offered) : null;
 
   if (call === null) {
     return null;

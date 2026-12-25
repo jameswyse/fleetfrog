@@ -11,7 +11,9 @@ import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { addedWorkingTime } from "./addedWorkingTime.ts";
 import {
   appToolNames,
+  handoffOpenings,
   readAppCalls,
+  readHandoff,
   scriptedAppCall,
   scriptTool,
   withoutPlaceholder,
@@ -62,6 +64,10 @@ const decodeCalls = Schema.decodeUnknownEffect(
   ),
 );
 
+const decodePrompts = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId, ordinal: Count, body: Schema.String })),
+);
+
 const decodeThreads = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ thread: Schema.String })),
 );
@@ -95,18 +101,50 @@ const readUnread = Effect.fnUntraced(function* (owner: UserId) {
 
 type Unread = Effect.Success<ReturnType<typeof readUnread>>[number];
 
-const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly Unread[]) {
-  const sql = yield* SqlClient.SqlClient;
-
-  const ranges = JSON.stringify(
+const newEvents = (unread: readonly Unread[]) =>
+  JSON.stringify(
     unread.flatMap(({ session, read, events, subagent }) =>
       subagent ? [] : [{ session, read, events }],
     ),
   );
 
+const readHandoffs = Effect.fnUntraced(function* (owner: UserId, unread: readonly Unread[]) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const prompts = yield* sql`select s.session,p.ordinal,p.body
+    from jsonb_to_recordset(${newEvents(unread)}::jsonb) as s(session uuid,read integer,events integer)
+    cross join lateral (
+      select e.ordinal,${promptBody(sql)} as body from history_events e
+      where e.owner=${owner} and e.session=s.session and e.prompt
+        and e.ordinal>=s.read and e.ordinal<s.events offset 0
+    ) p
+    where exists(select 1 from unnest(${handoffOpenings}::text[]) opening
+      where strpos(p.body,opening)>0)
+    order by s.session,p.ordinal`.pipe(Effect.flatMap(decodePrompts));
+
+  return prompts.flatMap(({ session, ordinal, body }) => {
+    const handoff = readHandoff(body);
+
+    return handoff === null
+      ? []
+      : [
+          {
+            session,
+            ordinal,
+            thread: handoff.thread,
+            call: `handoff:${handoff.covered}`,
+            title: null,
+          },
+        ];
+  });
+});
+
+const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly Unread[]) {
+  const sql = yield* SqlClient.SqlClient;
+
   return yield* sql`with results as materialized (
       select s.session,r.call,r.ordinal
-      from jsonb_to_recordset(${ranges}::jsonb) as s(session uuid,read integer,events integer)
+      from jsonb_to_recordset(${newEvents(unread)}::jsonb) as s(session uuid,read integer,events integer)
       cross join lateral (
         select ordinal,details::json->>'call' as call from history_events
         where owner=${owner} and session=s.session and kind='result'
@@ -176,13 +214,16 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
   yield* lockHistory(owner);
   const unread = yield* readUnread(owner);
   const calls = Map.groupBy(yield* readCalls(owner, unread), ({ session }) => session);
+  const handoffs = Map.groupBy(yield* readHandoffs(owner, unread), ({ session }) => session);
   const worked = yield* addedWorkingTime(owner, unread);
 
   const described = unread.map(
     ({ session, read, events, subagent, title, prompts, respondedAt }) => {
-      const facts = (calls.get(session) ?? []).flatMap((recorded) =>
+      const called = (calls.get(session) ?? []).flatMap((recorded) =>
         readAppCalls(recorded).map((fact) => ({ ...fact, ...recorded })),
       );
+
+      const facts = [...(handoffs.get(session) ?? []), ...called];
 
       const opening = readOpening(prompts);
       const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
