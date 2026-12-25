@@ -81,18 +81,35 @@ test("a task that moved is found by its words, unless they no longer say which o
 
 test("a tick never lands on another task that uses the same words", () => {
   const day = (name: string) => `# ${name}\n\n- [ ] Water\n\n`;
+
+  const folded = (name: string) =>
+    `<details><summary>${name}</summary>\n\n- [ ] Water\n\n</details>\n\n`;
+
   const nested = (name: string) => `- ${name}\n  - [ ] Water\n`;
 
   for (const [seen, now] of [
     [day("Monday") + day("Tuesday"), day("Sunday") + day("Monday")],
     [day("Monday") + day("Tuesday"), day("Tuesday")],
     [nested("Monday") + nested("Tuesday"), nested("Tuesday") + nested("Monday")],
+    [folded("Monday") + folded("Tuesday"), folded("Tuesday") + folded("Monday")],
+    ["- [ ] Water\n- Water\n", "- Water\n- [ ] Water\n"],
+    ["- [ ] Prime\n- Drain\n", "- Prime\n- [ ] Drain\n"],
+    ["- [ ] Prime\n\nUse `[ ] box`.\n", "- Prime\n\nUse `[ ] box`.\n"],
   ] as const) {
     const { text, lost } = tickIn(now, { index: 0, seen });
 
     assert.equal(text, now);
     assert.equal(lost.length, 1);
   }
+});
+
+test("a tick finds its task when another item gains a checkbox", () => {
+  const now = "- [ ] Prep\n- [ ] Check\n";
+
+  assert.equal(
+    tickIn(now, { index: 0, seen: "- Prep\n- [ ] Check\n" }).text,
+    "- [ ] Prep\n- [x] Check\n",
+  );
 });
 
 test("ticking a task that already has that mark leaves the text alone", () => {

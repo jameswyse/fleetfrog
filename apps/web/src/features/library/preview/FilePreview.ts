@@ -39,7 +39,7 @@ const Message = UiSchema.TaggedEnum({
   ShowedPage: {},
   ChangedScreen: { filled: Schema.Boolean },
   ReadHeadings: { path: Schema.String, headings: Schema.Array(DocumentHeading) },
-  Shown: { path: Schema.String, version: Schema.Int },
+  Shown: { path: Schema.String, version: Schema.Int, freshly: Schema.Boolean },
   FollowedFiles: { newer: Schema.Boolean, sameFile: Schema.Boolean },
   Changed: { path: Schema.String, marked: Schema.Boolean },
   Ticked: { path: Schema.String, tick: Tick },
@@ -216,11 +216,13 @@ export const FilePreview = Html.component({
         $.evolve({
           outline: { path, headings, open: $.model.outline.open && path === $.model.outline.path },
         }),
-      Shown: ($, { path, version }) => {
+      Shown: ($, { path, version, freshly }) => {
         const { owner, item } = $.props;
 
         return $.run(
-          NoteShownVersion.make({ place: { owner, item, path }, version }).pipe(Command.asNoop),
+          NoteShownVersion.make({ place: { owner, item, path }, shown: { version, freshly } }).pipe(
+            Command.asNoop,
+          ),
         );
       },
       ToggledOutline: ($, { open }) => $.evolve({ outline: { ...$.model.outline, open } }),

@@ -1,4 +1,5 @@
 import { Option, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 
 import { TextForm } from "./textForm.ts";
 
@@ -19,7 +20,7 @@ const encode = Schema.encodeSync(json);
 const startOf = ({ owner, item, path }: TextPlace) =>
   `fleetfrog.draft.${JSON.stringify([owner, item, path])}.`;
 
-export const newDraftKey = (place: TextPlace) => startOf(place) + crypto.randomUUID();
+export const newDraftKey = (place: TextPlace) => startOf(place) + SecureRandom.uuidV4Unsafe();
 
 export function findDraft(place: TextPlace) {
   try {

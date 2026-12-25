@@ -23,11 +23,11 @@ export const keepTyped = Mount.makeStream(
               return;
             }
 
-            typed = false;
-
             if (element.readOnly) {
               return;
             }
+
+            typed = false;
 
             if (element.value === saved) {
               dropDraft(draftKey);
@@ -54,6 +54,16 @@ export const keepTyped = Mount.makeStream(
             { signal },
           );
           element.addEventListener("blur", keep, { signal });
+          window.addEventListener(
+            "storage",
+            ({ key, newValue }) => {
+              if (key === draftKey && newValue === null) {
+                typed = true;
+                keep();
+              }
+            },
+            { signal },
+          );
           window.addEventListener("pagehide", keep, { signal });
           document.addEventListener("visibilitychange", keep, { signal });
 

@@ -2,13 +2,23 @@ import { assert, test } from "ubqtest";
 
 import { followBlocks } from "./followBlocks.ts";
 import { readMarkdown } from "./readMarkdown.ts";
-import { tasksIn } from "./tasks.ts";
+import { tasksIn, tickOf } from "./tasks.ts";
 import { withTicks } from "./withTicks.ts";
 
 import type { FollowedDocument } from "./followBlocks.ts";
 
 const read = (source: string, previous: FollowedDocument | null = null) =>
   followBlocks(readMarkdown(source), previous);
+
+function tickAt(document: FollowedDocument, index: number, done: boolean) {
+  const list = tasksIn(document);
+  const task = list.tasks[index];
+  assert(task);
+  const tick = tickOf(list, task.item, done);
+  assert(tick);
+
+  return tick;
+}
 
 const keysOf = ({ document, keys }: FollowedDocument) =>
   document.blocks.map((block) => keys.get(block));
@@ -21,11 +31,7 @@ const changedText = ({ keys, changed }: FollowedDocument) =>
 test("a task ticked here isn't marked as a change when the saved tick arrives", () => {
   const source = "- [ ] Test the soil\n- [ ] Order the trees\n  - [ ] Pears";
   const before = read(source);
-  const { outline } = tasksIn(before);
-
-  const ticked = withTicks(before, [
-    { index: 2, words: "Pears", unique: true, outline, done: true },
-  ]);
+  const ticked = withTicks(before, [tickAt(before, 2, true)]);
 
   const saved = read(source.replace("- [ ] Pears", "- [x] Pears"), ticked);
 
@@ -42,13 +48,7 @@ test("a task ticked here isn't marked as a change when the saved tick arrives", 
 
 test("a task ticked again before it's saved shows its last mark", () => {
   const before = read("- [ ] Pears");
-  const { outline } = tasksIn(before);
-  const tick = { index: 0, words: "Pears", unique: true, outline };
-
-  const shown = withTicks(before, [
-    { ...tick, done: true },
-    { ...tick, done: false },
-  ]);
+  const shown = withTicks(before, [tickAt(before, 0, true), tickAt(before, 0, false)]);
 
   assert.deepEqual(shown.document, before.document);
 });

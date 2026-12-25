@@ -1,4 +1,4 @@
-import { Hash, Schema } from "effect";
+import { Hash, Predicate, Schema } from "effect";
 
 import { readMarkdown } from "./readMarkdown.ts";
 import { plainText } from "./walkMarkdown.ts";
@@ -11,7 +11,7 @@ export const Tick = Schema.Struct({
   index: Schema.Int,
   words: Schema.String,
   unique: Schema.Boolean,
-  outline: Schema.Int,
+  unmarked: Schema.Int,
   done: Schema.Boolean,
 });
 export type Tick = typeof Tick.Type;
@@ -23,8 +23,9 @@ interface Task {
 }
 
 export interface TaskList {
+  readonly document: Markdown.Document;
   readonly tasks: ReadonlyArray<Task>;
-  readonly outline: number;
+  readonly listed: ReadonlyArray<string>;
 }
 
 export const wordsIn = (item: Markdown.ListItem) =>
@@ -36,16 +37,14 @@ export const wordsIn = (item: Markdown.ListItem) =>
 
 export function tasksIn({ document }: Pick<RichDocument, "document">): TaskList {
   const tasks: Array<Task> = [];
-  const outline: Array<string> = [];
+  const listed: Array<string> = [];
 
   const read = (blocks: ReadonlyArray<Markdown.Block>) => {
     for (const block of blocks) {
-      if (block._tag === "Heading") {
-        outline.push(`# ${plainText(block.content)}`);
-      } else if (block._tag === "List") {
+      if (block._tag === "List") {
         for (const item of block.items) {
           const words = wordsIn(item);
-          outline.push(words);
+          listed.push(words);
 
           if (item.checked._tag === "Some") {
             tasks.push({ item, words, done: item.checked.value });
@@ -61,42 +60,42 @@ export function tasksIn({ document }: Pick<RichDocument, "document">): TaskList 
 
   read(document.blocks);
 
-  return { tasks, outline: Hash.string(JSON.stringify(outline)) };
+  return { document, tasks, listed };
 }
 
-function findTask({ tasks, outline }: TaskList, tick: Tick) {
-  if (outline === tick.outline) {
-    return tick.index;
-  }
-
-  const [first, ...others] = tasks.flatMap(({ words }, index) =>
-    words === tick.words ? [index] : [],
+const unmarked = ({ document }: TaskList) =>
+  Hash.string(
+    JSON.stringify(document, (key, value: unknown) =>
+      key === "checked" && Predicate.hasProperty(value, "_tag") ? value._tag : value,
+    ),
   );
 
-  return tick.unique && others.length === 0 ? first : undefined;
-}
+const isListedOnce = ({ listed }: TaskList, words: string) =>
+  listed.filter((other) => other === words).length === 1;
 
-export function tickOf({ tasks, outline }: TaskList, item: Markdown.ListItem, done: boolean) {
-  const index = tasks.findIndex((task) => task.item === item);
-  const words = tasks[index]?.words;
+export function tickOf(list: TaskList, item: Markdown.ListItem, done: boolean) {
+  const index = list.tasks.findIndex((task) => task.item === item);
+  const words = list.tasks[index]?.words;
 
-  if (words === undefined) {
-    return undefined;
-  }
-
-  const unique = tasks.filter((task) => task.words === words).length === 1;
-
-  return { index, words, unique, outline, done };
+  return words === undefined
+    ? undefined
+    : { index, words, unique: isListedOnce(list, words), unmarked: unmarked(list), done };
 }
 
 export function resolveTicks(list: TaskList, ticks: ReadonlyArray<Tick>) {
   const wanted = new Map<number, boolean>();
   const lost: Array<Tick> = [];
+  const current = ticks.length === 0 ? undefined : unmarked(list);
 
   for (const tick of ticks) {
-    const index = findTask(list, tick);
+    const index =
+      tick.unmarked === current
+        ? tick.index
+        : tick.unique && isListedOnce(list, tick.words)
+          ? list.tasks.findIndex(({ words }) => words === tick.words)
+          : -1;
 
-    if (index === undefined) {
+    if (index === -1) {
       lost.push(tick);
     } else {
       wanted.set(index, tick.done);
@@ -159,7 +158,7 @@ export function tickTasks(source: string, ticks: ReadonlyArray<Tick>, emoji: Emo
   const after = tasksIn(readMarkdown(text, emoji));
 
   const onlyTheseChanged =
-    after.outline === before.outline &&
+    unmarked(after) === unmarked(before) &&
     after.tasks.every(
       ({ done }, index) => done === (wanted.get(index) ?? before.tasks[index]?.done),
     );

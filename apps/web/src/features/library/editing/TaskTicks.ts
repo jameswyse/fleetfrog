@@ -18,12 +18,15 @@ export const PlaceTicks = Schema.Struct({
 });
 export type PlaceTicks = typeof PlaceTicks.Type;
 
+export const Shown = Schema.Struct({ version: Schema.Int, freshly: Schema.Boolean });
+type Shown = typeof Shown.Type;
+
 const noTicks: PlaceTicks = { waiting: [], saved: [], shown: 0, status: "idle", problem: null };
 
 const keyOf = ({ owner, item, path }: TextPlace) => JSON.stringify([owner, item, path]);
 
 const sameTask = (left: Tick, right: Tick) =>
-  left.index === right.index && left.outline === right.outline;
+  left.index === right.index && left.unmarked === right.unmarked;
 
 const lostTicks = ([first, ...others]: ReadonlyArray<Tick>) =>
   first === undefined
@@ -131,11 +134,11 @@ const makeTicks = Effect.gen(function* () {
   return {
     tick: Effect.fn("TaskTicks.tick")((place: TextPlace, tick: Tick) => start(place, [tick])),
     retry: Effect.fn("TaskTicks.retry")((place: TextPlace) => start(place, [])),
-    noteShown: Effect.fn("TaskTicks.noteShown")((place: TextPlace, version: number) =>
+    noteShown: Effect.fn("TaskTicks.noteShown")((place: TextPlace, { version, freshly }: Shown) =>
       update(keyOf(place), (current) => ({
         ...current,
         shown: version,
-        saved: current.saved.filter((saved) => saved.version > version),
+        saved: freshly ? [] : current.saved.filter((saved) => saved.version > version),
       })),
     ),
     changes: (place: TextPlace) =>
@@ -191,14 +194,14 @@ export class RetryTicks extends Command.Service<RetryTicks>()("Library/retryTick
 
 export class NoteShownVersion extends Command.Service<NoteShownVersion>()(
   "Library/noteShownTicks",
-  { args: { place: TextPlace, version: Schema.Int } },
+  { args: { place: TextPlace, shown: Shown } },
 ) {
   static readonly layer = this.toLayer(
     Effect.map(
       TaskTicks,
       (ticks) =>
-        ({ place, version }) =>
-          ticks.noteShown(place, version),
+        ({ place, shown }) =>
+          ticks.noteShown(place, shown),
     ),
   );
 }

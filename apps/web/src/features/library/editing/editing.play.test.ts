@@ -435,3 +435,21 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a ticked version moved to the trash before the page shows it leaves no tick behind",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change, visit } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* visit("/library");
+      yield* afterAMoment;
+      assert.equal(hub.saves.length, 1);
+
+      yield* Ref.set(hub.trashed, [{ item, version: 3 }]);
+      yield* change(yield* Ref.get(hub.items));
+      yield* visit(AppRoute.print(latest));
+      yield* play.expect(task("Prime the pump")).toBeChecked(false);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

@@ -31,7 +31,7 @@ type Message = typeof Message.Type;
 
 const Events = UiSchema.TaggedEnum({
   Changed: { marked: Schema.Boolean },
-  Shown: { version: Schema.Int },
+  Shown: { version: Schema.Int, freshly: Schema.Boolean },
   OpenedFile: { path: Schema.String },
   Ticked: { tick: Tick },
 });
@@ -72,7 +72,9 @@ export const MarkdownDocument = Html.component({
     const { saved, path } = $.props;
     const version = versionOf(saved, path);
 
-    return $.set({ followed: followBlocks(read(saved)), version }).emit(Events.Shown({ version }));
+    return $.set({ followed: followBlocks(read(saved)), version }).emit(
+      Events.Shown({ version, freshly: true }),
+    );
   },
   onPropsChange: ({ saved }, previous) =>
     saved.text === previous.saved.text ? undefined : Message.Followed(),
@@ -90,7 +92,7 @@ export const MarkdownDocument = Html.component({
 
       return $.evolve({ followed, version })
         .emit(Events.Changed({ marked: followed.changed.size > 0 }))
-        .emit(Events.Shown({ version }));
+        .emit(Events.Shown({ version, freshly: false }));
     },
     OpenedFile: ($, opened) => $.emit(opened),
     Ticked: ($, ticked) => $.emit(ticked),

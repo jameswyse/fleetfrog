@@ -544,6 +544,17 @@ testOwner(
     ).toBeVisible();
     await expect(editor).toHaveValue("# Chores\n\nAll done on Friday.\n");
 
+    const drafts = () =>
+      browser.evaluate<number>(
+        `Object.keys(localStorage).filter((key) => key.startsWith("fleetfrog.draft.")).length`,
+      );
+
+    await browser.evaluate(`(() => {
+      const otherTab = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
+      Object.keys(otherTab).filter((key) => key.startsWith("fleetfrog.draft.")).forEach((key) => otherTab.removeItem(key));
+    })()`);
+    await expect.poll(drafts).toBe(1);
+
     await browser.setViewport({ width: 390, height: 800 });
     await button(screen, "Preview").click();
     await expect(editor).toBeHidden();

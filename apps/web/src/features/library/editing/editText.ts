@@ -51,13 +51,15 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
               ),
             );
 
-            const draftKey = newDraftKey(place);
+            const newKey = newDraftKey(place);
             const found = leaving === null ? findDraft(place) : null;
 
             if (found !== null && found.text !== saved?.text) {
               const { key, text, form, sha256: startedFrom } = found;
 
-              if (keepDraft(draftKey, { text, form, sha256: startedFrom })) {
+              const moved = keepDraft(newKey, { text, form, sha256: startedFrom });
+
+              if (moved) {
                 dropDraft(key);
               }
 
@@ -66,7 +68,7 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
                   text: saved !== null && startedFrom === sha256 ? saved.text : null,
                   form,
                   sha256: startedFrom,
-                  draftKey,
+                  draftKey: moved ? newKey : key,
                 },
                 text,
               });
@@ -82,7 +84,10 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
               dropDraft(finished);
             }
 
-            return Opening.Opened({ base: { ...saved, sha256, draftKey }, text: saved.text });
+            return Opening.Opened({
+              base: { ...saved, sha256, draftKey: newKey },
+              text: saved.text,
+            });
           }).pipe(
             Effect.catchTag("TextNotEditable", (refusal) => {
               if (leaving === null) {
