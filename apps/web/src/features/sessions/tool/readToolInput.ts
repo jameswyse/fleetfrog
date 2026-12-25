@@ -8,6 +8,7 @@ import type { EditedLine } from "../../diff/editedLines.ts";
 export interface EditLine {
   readonly kind: EditedLine["kind"];
   readonly texts: readonly [number, ...number[]];
+  readonly number: number | null;
 }
 
 export interface FileEdit {
@@ -96,7 +97,7 @@ function readFields(body: string) {
   return entries.length === 0 || JSON.stringify(fields) !== canonical(body) ? null : entries;
 }
 
-export function readToolInput(body: string): ReadInput {
+export function readToolInput(body: string, editedLine: number | null): ReadInput {
   const texts: string[] = [];
   const add = (text: string) => texts.push(text) - 1;
 
@@ -113,7 +114,13 @@ export function readToolInput(body: string): ReadInput {
 
   type AddedLines = ReturnType<typeof addLines>;
 
-  const compare = (before: AddedLines, after: AddedLines): ReadonlyArray<EditLine> => {
+  const compare = (
+    before: AddedLines,
+    after: AddedLines,
+    firstLine: number | null,
+  ): ReadonlyArray<EditLine> => {
+    const numberOf = (place: number) => (firstLine === null ? null : firstLine + place);
+
     const wholeLines = [before, after].every(
       ({ lines }) => lines.length === 0 || lines.at(-1) === "",
     );
@@ -126,11 +133,20 @@ export function readToolInput(body: string): ReadInput {
           return {
             kind: change.kind,
             texts: [before.from + change.before, after.from + change.after],
+            number: numberOf(change.after),
           };
         case "removed":
-          return { kind: change.kind, texts: [before.from + change.before] };
+          return {
+            kind: change.kind,
+            texts: [before.from + change.before],
+            number: numberOf(change.before),
+          };
         case "added":
-          return { kind: change.kind, texts: [after.from + change.after] };
+          return {
+            kind: change.kind,
+            texts: [after.from + change.after],
+            number: numberOf(change.after),
+          };
 
         default: {
           const _exhaustive: never = change;
@@ -141,13 +157,22 @@ export function readToolInput(body: string): ReadInput {
     });
   };
 
-  const addFile = ({ action, path, movedTo, lines }: PatchedFile): FileEdit => ({
-    kind: "edit",
-    action,
-    path: add(path),
-    movedTo: movedTo === null ? null : add(movedTo),
-    lines: lines.map(({ kind, text }) => ({ kind, texts: [add(text)] })),
-  });
+  const addFile = ({ action, path, movedTo, lines }: PatchedFile): FileEdit => {
+    const shortened = lines.findIndex(({ text }) => text.includes("[redacted]"));
+    const whole = shortened === -1 ? lines.length : shortened + 1;
+
+    return {
+      kind: "edit",
+      action,
+      path: add(path),
+      movedTo: movedTo === null ? null : add(movedTo),
+      lines: lines.map(({ kind, text }, index) => ({
+        kind,
+        texts: [add(text)],
+        number: action === "created" && index < whole ? index + 1 : null,
+      })),
+    };
+  };
 
   const addPart = (part: PatchedText): ReadonlyArray<InputPart> =>
     part.kind === "text" ? [{ kind: part.kind, text: add(part.text) }] : part.files.map(addFile);
@@ -202,8 +227,12 @@ export function readToolInput(body: string): ReadInput {
   };
 
   const lines = replacements.flatMap((replacement, index): ReadonlyArray<EditLine> => [
-    ...(index === 0 ? [] : [{ kind: "skipped" as const, texts: [add("")] as const }]),
-    ...compare(linesOf(replacement, beforeNames), linesOf(replacement, afterNames)),
+    ...(index === 0 ? [] : [{ kind: "skipped" as const, texts: [add("")] as const, number: null }]),
+    ...compare(
+      linesOf(replacement, beforeNames),
+      linesOf(replacement, afterNames),
+      replacements.length === 1 ? editedLine : null,
+    ),
   ]);
 
   return {
