@@ -2,62 +2,21 @@ import { createServer } from "node:http";
 import path from "node:path";
 
 import { NodeFileSystem } from "@effect/platform-node";
-import { ByteSize, Duration, Effect, FileSystem, Layer, Option } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { RpcSerialization, RpcServer } from "effect/rpc";
-
-import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { ByteSize, Duration, Effect, FileSystem, Layer } from "effect";
+import { HttpRouter } from "effect/http";
 
 import { AuthRoutes } from "../auth/authRoutes.ts";
-import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
-import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { ClientServer } from "../client/clientServer.ts";
 import { bodyLimit } from "../http/bodyLimit.ts";
 import { CompressedResponses } from "../http/compressedResponses.ts";
 import { HealthRoute } from "../http/healthRoute.ts";
-import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { nodeServer } from "../http/nodeServer.ts";
 import { inlineScriptHashes, securityHeaders } from "../http/securityHeaders.ts";
 import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { MachineImageRoute } from "../machines/machineImageRoute.ts";
-import { httpStorage } from "../persistence/storageFailure.ts";
 import { dashboardFiles } from "./dashboardFiles.ts";
-import { DashboardHandlers } from "./dashboardHandlers.ts";
-
-const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
-  Effect.gen(function* () {
-    const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
-    const router = yield* HttpRouter.HttpRouter;
-    const sessions = yield* DashboardSessions;
-
-    yield* router.add(
-      "GET",
-      "/rpc",
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
-
-        if (isCrossOrigin(request)) {
-          return HttpServerResponse.text("Cross-origin connections are not accepted.", {
-            status: 403,
-          });
-        }
-
-        const viewer = yield* sessions.optionalViewer(request.headers);
-
-        if (Option.isNone(viewer)) {
-          return HttpServerResponse.text("Sign in first.", { status: 401 });
-        }
-
-        yield* sessions.connect(viewer.value, httpEffect);
-
-        return HttpServerResponse.empty();
-      }).pipe(httpStorage),
-    );
-
-    return protocol;
-  }),
-);
+import { DashboardSocket } from "./dashboardSocket.ts";
 
 const maximumBodyBytes = ByteSize.kibibytes(64);
 const longestUpload = Duration.toMillis(Duration.days(1));
@@ -74,13 +33,8 @@ export const DashboardServer = Layer.unwrap(
         ? []
         : inlineScriptHashes(yield* files.readFileString(path.join(webRoot, "index.html")));
 
-    const rpc = RpcServer.layer(DashboardRpcs, { disableFatalDefects: true }).pipe(
-      Layer.provide(dashboardProtocol),
-      Layer.provide([DashboardHandlers, DashboardAuthenticationLive, RpcSerialization.layerJson]),
-    );
-
     const api = Layer.mergeAll(
-      rpc,
+      DashboardSocket,
       AuthRoutes,
       HealthRoute,
       MachineImageRoute,

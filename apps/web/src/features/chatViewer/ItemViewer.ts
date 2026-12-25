@@ -318,6 +318,7 @@ export const ItemViewer = Html.component({
                 Failed: () => Message.FailedFile(),
                 Retried: () => undefined,
                 Measured: ({ height }) => Message.Measured({ height }),
+                ReadHeadings: () => undefined,
               },
             }),
     );

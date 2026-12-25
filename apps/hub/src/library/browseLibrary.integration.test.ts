@@ -174,11 +174,14 @@ test(
           { item: exact, match: undefined },
           { item: titled, match: undefined },
           { item: reversed, match: undefined },
-          { item: nearly, match: { path: "grass-for-heron.svg", line: null } },
-          { item: file, match: { path: "a.md", line: "Plans for a heron" } },
-          { item: often, match: { path: "a.md", line: "Heron grass" } },
-          { item: page, match: { path: "a.html", line: "Cut the HERON grass & reeds" } },
-          { item: scattered, match: { path: "a.md", line: "The heron stands" } },
+          { item: nearly, match: { version: 1, path: "grass-for-heron.svg", line: null } },
+          { item: file, match: { version: 1, path: "a.md", line: "Plans for a heron" } },
+          { item: often, match: { version: 1, path: "a.md", line: "Heron grass" } },
+          {
+            item: page,
+            match: { version: 1, path: "a.html", line: "Cut the HERON grass & reeds" },
+          },
+          { item: scattered, match: { version: 1, path: "a.md", line: "The heron stands" } },
         ],
       );
       assert.deepEqual((yield* dashboard("LibraryItems", { ...read, text: "lawn" })).items, []);
@@ -487,7 +490,7 @@ test(
 
       const measured = { sort: newest, confirmed: true, text: "clearance" } as const;
       assert.match(yield* client("LibraryItems", measured), {
-        items: [{ match: { path: "notes.md", line: "0.4 mm of clearance" } }],
+        items: [{ match: { version: 1, path: "notes.md", line: "0.4 mm of clearance" } }],
       });
       assert.deepEqual(yield* find({ text: "cover.pdf" }), []);
       assert.deepEqual(yield* find({ text: "even better" }), []);
@@ -499,7 +502,7 @@ test(
 
       assert.match(
         yield* client("LibraryItems", { ...measured, text: "no clearance", kinds: ["model"] }),
-        { items: [{ match: { path: "notes.md", line: "0.4 mm of clearance" } }] },
+        { items: [{ match: { version: 1, path: "notes.md", line: "0.4 mm of clearance" } }] },
       );
 
       yield* record("Measured it wrongly", 2, { replaces: jams.recordId });
@@ -543,6 +546,25 @@ test(
       yield* dashboard("TrashFromLibrary", { item, version: 1 });
       assert.deepEqual(yield* find({}, limited.client), []);
       assert.deepEqual(yield* find(), found(["Hidden heron", 3]));
+
+      const { item: mentions } = yield* save(
+        { "notes.md": "No hidden heron here" },
+        { to: { _tag: "New", title: "Bird list", project } },
+      );
+
+      const listed = yield* client("Record", {
+        projectId: project,
+        commandId: randomUUID(),
+        kind: "result",
+        title: "Every bird counted",
+        library: { item: mentions, version: 1 },
+      });
+
+      yield* confirm(listed.recordId);
+      assert.deepEqual(
+        (yield* find({ text: "hidden heron" })).map(({ item: ranked }) => ranked),
+        [item, mentions],
+      );
     }),
   ),
 );

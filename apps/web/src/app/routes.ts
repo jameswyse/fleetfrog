@@ -103,6 +103,12 @@ const shownRepository = {
 export const MachineTab = Schema.Literals(["repos", "settings"]);
 export type MachineTab = typeof MachineTab.Type;
 
+export const SessionOrigin = Schema.Struct({
+  project: Schema.optionalKey(ProjectId),
+  from: Schema.optionalKey(Schema.Literal("usage")),
+});
+export type SessionOrigin = typeof SessionOrigin.Type;
+
 export const AppRoute = Route.union({
   Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
   SetUp: Route.make("/set-up"),
@@ -167,7 +173,7 @@ export const AppRoute = Route.union({
       view: Schema.optionalKey(Schema.Literals(["timeline", "sessions"])),
       step: Schema.optionalKey(StepName),
       subagent: Schema.optionalKey(SessionId),
-      project: Schema.optionalKey(ProjectId),
+      ...SessionOrigin.fields,
     },
   }),
   Library: Route.make("/library", {
@@ -199,6 +205,7 @@ export const AppRoute = Route.union({
       from: Schema.optionalKey(UsageDay),
       to: Schema.optionalKey(UsageDay),
       project: Schema.optionalKey(orNone(ProjectId)),
+      repository: Schema.optionalKey(orNone(RepositoryKey)),
       machine: Schema.optionalKey(MachineId),
       model: Schema.optionalKey(orNone(Schema.String)),
       agent: Schema.optionalKey(HistoryTool),

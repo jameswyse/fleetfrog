@@ -21,24 +21,21 @@ const garden = { id: randomUUID(), name: "Garden", icon: "flower", color: "green
 const create = { _tag: "SaveGroup", group: garden, projects: [] } as const;
 
 test(
-  "an open project watch receives a new directory group without a project edit",
+  "a dashboard opened before an upgrade gets each update from a request that ends",
   liveEffect(() =>
     Effect.gen(function* () {
       const { signIn, url } = yield* installation;
       const cookie = yield* signIn("owner");
       const client = yield* makeClient({ url, headers: { cookie } });
 
-      const snapshots = yield* client("WatchProjects", {}).pipe(
-        Stream.take(2),
-        Stream.tap((snapshot) =>
-          snapshot.directory?.groups.length === 0
-            ? client("SaveGroup", { group: garden, projects: [] })
-            : Effect.void,
-        ),
+      const watch = client("WatchProjects", {}).pipe(
         Stream.runCollect,
+        Effect.timeout("5 seconds"),
       );
 
-      assert.match(snapshots, [{ directory: { groups: [] } }, { directory: { groups: [garden] } }]);
+      assert.match(yield* watch, [{ directory: { groups: [] } }]);
+      yield* client("SaveGroup", { group: garden, projects: [] });
+      assert.match(yield* watch, [{ directory: { groups: [garden] } }]);
     }),
   ),
 );

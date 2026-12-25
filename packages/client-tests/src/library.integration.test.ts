@@ -49,7 +49,11 @@ const decodeMatches = Schema.decodeEffect(
         Schema.Struct({
           item: Schema.String,
           match: Schema.optionalKey(
-            Schema.Struct({ path: Schema.String, line: Schema.NullOr(Schema.String) }),
+            Schema.Struct({
+              version: Schema.Int,
+              path: Schema.String,
+              line: Schema.NullOr(Schema.String),
+            }),
           ),
         }),
       ),
@@ -193,7 +197,12 @@ test(
       const second = yield* search("--before", first.before);
 
       assert.deepEqual(second, {
-        items: [{ item: mentioned, match: { path: "notes.md", line: "A liner for the pond" } }],
+        items: [
+          {
+            item: mentioned,
+            match: { version: 1, path: "notes.md", line: "A liner for the pond" },
+          },
+        ],
         before: null,
       });
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -494,6 +503,7 @@ test(
         assert.match(tools.find((tool) => tool.name === name)?.annotations, {
           readOnlyHint: false,
           destructiveHint: false,
+          idempotentHint: true,
         });
       }
 

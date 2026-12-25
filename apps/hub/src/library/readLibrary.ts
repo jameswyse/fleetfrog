@@ -87,7 +87,7 @@ const latestVersions = (
   cross join lateral (
     select * from library_versions where item_id=i.id and number is not null and trashed_at is null
     order by number desc limit 1
-  ) v ${versionTotals(sql)} cross join lateral (${searched}) searched(saves)
+  ) v ${versionTotals(sql)} cross join lateral (${searched}) searched(saves,titles)
   where ${openItems(sql, reader)} and i.trashed_at is null`;
 
 const searchedText = (sql: SqlClient.SqlClient) => sql`coalesce(f.visible_text,f.body)`;
@@ -154,9 +154,9 @@ const itemsMatching = Effect.fnUntraced(function* (reader: LibraryReader, filter
   ]);
 
   const searched = confirmed
-    ? sql`select array_agg(v.save_id) from (${aboutItem(sql, reader, "result")}) r
+    ? sql`select array_agg(v.save_id),array_agg(r.title)||i.title from (${aboutItem(sql, reader, "result")}) r
         join library_versions v using(save_id) where r.confirmed and ${version}`
-    : sql`select array[v.save_id]`;
+    : sql`select array[v.save_id],array[i.title]`;
 
   return {
     source: latestVersions(sql, reader, searched),
@@ -173,10 +173,14 @@ const oftenMentioned = 3;
 function closeness(sql: SqlClient.SqlClient, text: string) {
   const phrase = phrasePattern(text);
   const often = phrase.repeat(oftenMentioned);
-  const title = sql`i.title collate pg_c_utf8`;
 
   const everyWord = (column: Statement.Fragment) =>
     sql.and(searchWords(text).map((word) => hasPhrase(sql, column, word)));
+
+  const inTitle = (found: Statement.Fragment) =>
+    sql`exists (select 1 from unnest(searched.titles) named(title) where ${found})`;
+
+  const title = sql`title collate pg_c_utf8`;
 
   const inFile = (found: Statement.Fragment) =>
     sql`exists (select 1 from library_files f where f.save_id=any(searched.saves) and ${found})`;
@@ -188,9 +192,9 @@ function closeness(sql: SqlClient.SqlClient, text: string) {
         when ${inFile(sql`${searchedText(sql)} collate pg_c_utf8 ilike ${often}`)} then 2
         when ${inFile(hasPhrase(sql, searchedText(sql), text))} then 1`;
 
-  return sql`case when ${title} ilike ${phrase.slice(1, -1)} then 6
-    when ${title} ilike ${phrase} then 5
-    when ${everyWord(sql`i.title`)} then 4 ${inFiles} else 0 end`;
+  return sql`case when ${inTitle(sql`${title} ilike ${phrase.slice(1, -1)}`)} then 6
+    when ${inTitle(sql`${title} ilike ${phrase}`)} then 5
+    when ${inTitle(everyWord(sql`title`))} then 4 ${inFiles} else 0 end`;
 }
 
 const longerThanAnyTime = 1e14;
@@ -255,12 +259,12 @@ function matchedFile(sql: SqlClient.SqlClient, text: string | undefined) {
   const found = matchedText(sql, sql`t.term`, searchedText(sql));
   const inText = sql`${searchedText(sql)} collate pg_c_utf8 ilike t.pattern`;
 
-  return sql`select json_build_object('path',f.path,'term',t.term,
+  return sql`select json_build_object('version',m.number,'path',f.path,'term',t.term,
       'offset',case when ${inText} then ${found.offset} end,'snippet',${found.snippet}) as match
-    from library_files f,unnest(${terms}::text[],${terms.map(phrasePattern)}::text[])
+    from library_files f join library_versions m using(save_id),unnest(${terms}::text[],${terms.map(phrasePattern)}::text[])
       with ordinality t(term,pattern,place)
     where f.save_id=any(p.saves) and (${inText} or f.path collate pg_c_utf8 ilike t.pattern)
-    order by (${inText}) is not true,t.place,f.position<>v.lead,f.position limit 1`;
+    order by (${inText}) is not true,t.place,m.number desc,f.position<>v.lead,f.position limit 1`;
 }
 
 function describeVersion(sql: SqlClient.SqlClient, source: Statement.Fragment) {
@@ -352,7 +356,9 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
         lead: { ...lead, mediaType },
         excerpt,
         ...(archived && { archived }),
-        ...(match && { match: { path: match.path, line: matchingLine(match) } }),
+        ...(match && {
+          match: { version: match.version, path: match.path, line: matchingLine(match) },
+        }),
       };
     }),
     next:

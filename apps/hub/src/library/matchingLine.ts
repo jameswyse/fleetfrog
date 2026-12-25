@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { snippetMargin } from "../history/searchText.ts";
 
 export const FoundFile = Schema.Struct({
+  version: Schema.Int,
   path: Schema.String,
   term: Schema.String,
   offset: Schema.NullOr(Schema.Int),
