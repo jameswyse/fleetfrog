@@ -86,6 +86,7 @@ export function startPostgres(mode: "app" | "tests" = "app") {
     ).trim();
 
     return {
+      id,
       url: `postgresql://fleetfrog_hub:${password}@127.0.0.1:${port}/postgres`,
       close,
       kill,
