@@ -4,11 +4,13 @@ import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
+import { LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
 
 import { dateFacets, facetOptions, listOrNothing, tally } from "../overview/facetFields.ts";
 import { toggled } from "../overview/overviewMenus.ts";
 import { SessionPeriod, chosenDays } from "../sessions/sessionDates.ts";
 import { machineName, projectOf } from "../sessions/sessionsView.ts";
+import { foldersIn } from "./folders/folderField.ts";
 import { kinds, LibraryType, typeNames } from "./libraryTypes.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
@@ -25,6 +27,7 @@ type Row = (typeof LibraryCounts.Type)[number];
 
 export const FacetPatch = Schema.Struct({
   projects: Schema.optional(Schema.Array(Schema.NullOr(ProjectId))),
+  folders: Schema.optional(Schema.Array(Schema.NullOr(LibraryFolder))),
   machines: Schema.optional(Schema.Array(Schema.NullOr(MachineId))),
   period: Schema.optional(SessionPeriod),
   from: Schema.optional(CalendarDay),
@@ -40,12 +43,15 @@ export const LibraryPatch = Schema.Struct({
 
 export const noFacets = {
   projects: undefined,
+  folders: undefined,
   machines: undefined,
   period: undefined,
   from: undefined,
   to: undefined,
   archived: undefined,
 } satisfies Record<keyof FacetPatch, undefined>;
+
+const outsideFolders = "No folder";
 
 export const addedByHand = "Saved manually";
 const unknownMachine = "Unknown";
@@ -62,12 +68,13 @@ const hasItems = <Item>(
 ): items is readonly [Item, ...Item[]] => items !== undefined && items.length > 0;
 
 export function libraryFilter(search: LibrarySearch, day: Day): LibraryFilter {
-  const { type, projects, machines, archived } = search;
+  const { type, projects, folders, machines, archived } = search;
   const wanted = type === undefined ? undefined : kindsOf(type);
 
   return {
     ...(hasItems(wanted) && { kinds: wanted }),
     ...(hasItems(projects) && { projects }),
+    ...(hasItems(folders) && { folders }),
     ...(hasItems(machines) && { machines }),
     ...chosenDays(search, day),
     ...(archived && { archived }),
@@ -80,8 +87,14 @@ export interface LibraryCounted {
   readonly found: number | null;
   readonly types: ReadonlyArray<OverviewChoice<LibraryType>>;
   readonly projects: ReadonlyArray<FacetOption<string | null>>;
+  readonly folders: ReadonlyArray<FacetOption<string | null>>;
   readonly machines: ReadonlyArray<FacetOption<MachineId | null>>;
 }
+
+export const onlyProject = (
+  { projects }: Pick<LibrarySearch, "projects">,
+  within: typeof ProjectId.Type | null,
+) => within ?? (projects?.length === 1 ? (projects[0] ?? null) : null);
 
 const isMaker = Schema.is(Schema.NullOr(MachineId));
 
@@ -91,15 +104,23 @@ export function describeCounts(
   places: SessionPlaces,
   within: typeof ProjectId.Type | null,
 ): LibraryCounted {
-  const rows = within === null ? all : (all?.filter(({ project }) => project === within) ?? null);
-
   const { type } = search;
   const projects: ReadonlyArray<string | null> = search.projects ?? [];
+  const folders = search.folders ?? [];
   const machines: ReadonlyArray<string | null> = search.machines ?? [];
+
+  const asChosen = (folder: string | null) =>
+    folders.find((chosen) => chosen?.toLowerCase() === folder?.toLowerCase()) ?? folder;
+
+  const rows =
+    all
+      ?.filter(({ project }) => within === null || project === within)
+      .map((row) => ({ ...row, folder: asChosen(row.folder) })) ?? null;
 
   const passes = {
     type: ({ kind }: Row) => type === undefined || kinds[kind].type === type,
     projects: ({ project }: Row) => projects.length === 0 || projects.includes(project),
+    folders: ({ folder }: Row) => folders.length === 0 || folders.includes(folder),
     machines: ({ machine }: Row) => machines.length === 0 || machines.includes(machine),
   };
 
@@ -109,15 +130,22 @@ export function describeCounts(
   const total = (counted: ReadonlyArray<Row>) =>
     rows && counted.reduce((sum, { items }) => sum + items, 0);
 
-  const byType = tally(kept("projects", "machines"), ({ kind }) => kinds[kind].type, itemsIn);
+  const byType = tally(
+    kept("projects", "folders", "machines"),
+    ({ kind }) => kinds[kind].type,
+    itemsIn,
+  );
+
   const byProject = tally(kept("type", "machines"), ({ project }) => project, itemsIn);
-  const byMachine = tally(kept("type", "projects"), ({ machine }) => machine, itemsIn);
+  const byFolder = tally(kept("type", "projects", "machines"), ({ folder }) => folder, itemsIn);
+  const byMachine = tally(kept("type", "projects", "folders"), ({ machine }) => machine, itemsIn);
+  const used = foldersIn(rows, onlyProject(search, within));
   const saved = new Set(rows?.map(({ kind }) => kinds[kind].type));
 
   return {
-    found: total(kept("type", "projects", "machines")),
+    found: total(kept("type", "projects", "folders", "machines")),
     types: [
-      { selection: null, label: "All", count: total(kept("projects", "machines")) },
+      { selection: null, label: "All", count: total(kept("projects", "folders", "machines")) },
       ...LibraryType.literals
         .filter((name) => saved.has(name) || name === type)
         .map((name) => ({
@@ -134,6 +162,14 @@ export function describeCounts(
             [...(rows ?? []).map(({ project }) => project), ...projects],
             (id) => projectOf(places, id).name,
           ),
+    folders:
+      used.length === 0 && folders.length === 0
+        ? []
+        : facetOptions(
+            rows && byFolder,
+            [null, ...used, ...folders],
+            (folder) => folder ?? outsideFolders,
+          ),
     machines: facetOptions(
       rows && byMachine,
       [...(rows ?? []).map(({ machine }) => machine), ...machines].filter(isMaker),
@@ -146,13 +182,19 @@ export function activeFacets(
   search: LibrarySearch,
   places: SessionPlaces,
 ): ReadonlyArray<ActiveFacet<FacetPatch>> {
-  const { projects = [], machines = [] } = search;
+  const { projects = [], folders = [], machines = [] } = search;
   const facet = (id: string, label: string, patch: FacetPatch) => ({ id, label, patch });
 
   return [
     ...projects.map((id) =>
       facet(`project-${id}`, projectOf(places, id).name, {
         projects: listOrNothing(toggled(projects, id, false)),
+        folders: undefined,
+      }),
+    ),
+    ...folders.map((folder) =>
+      facet(`folder-${folder ?? ""}`, folder ?? outsideFolders, {
+        folders: listOrNothing(toggled(folders, folder, false)),
       }),
     ),
     ...machines.map((id) =>

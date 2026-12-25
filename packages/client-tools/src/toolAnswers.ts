@@ -9,6 +9,7 @@ import {
   SessionTimeline,
   ToolCall,
 } from "@fleetfrog/protocol/domain/history";
+import { LibraryFolder, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 import {
   Project,
   ProjectLink,
@@ -30,6 +31,8 @@ export const locatedProblem = ["problemId", "title", "workaround", "reports", "s
 const known = {
   records: Schema.Array(ProjectRecord),
   libraryItems: Count,
+  libraryFolders: Schema.Array(LibraryFolder),
+  pinnedItems: Schema.Array(Schema.Struct(Struct.pick(LibraryListing.fields, ["item", "title"]))),
   problems: Schema.Array(Schema.Struct(Struct.pick(ProjectProblem.fields, locatedProblem))),
   moreProblems: Count,
 };
