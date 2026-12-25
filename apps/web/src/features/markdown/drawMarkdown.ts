@@ -11,6 +11,7 @@ import {
 
 import { Icon } from "#/ui/Icon.ts";
 
+import { followedViews } from "./followedViews.ts";
 import { markdownViews } from "./markdownViews.ts";
 import { isAlertKind } from "./readMarkdown.ts";
 
@@ -18,6 +19,7 @@ import type { Html } from "effect/ui/html";
 import type { IconNode } from "lucide";
 
 import type { Highlighter } from "../sessions/highlighted.ts";
+import type { FollowedDocument } from "./followBlocks.ts";
 import type { AlertKind, Footnote, RichDocument } from "./readMarkdown.ts";
 
 const alerts = {
@@ -95,7 +97,7 @@ function footnoteViews<M>({ highlight }: Highlighter, anchor: string) {
 
 export function drawMarkdown<M>(
   h: Html.H<M>,
-  { document, footnotes }: RichDocument,
+  rich: RichDocument | FollowedDocument,
   {
     highlighter,
     anchor,
@@ -106,6 +108,7 @@ export function drawMarkdown<M>(
     readonly views?: Partial<Markdown.Views<M>>;
   },
 ) {
+  const { document, footnotes } = rich;
   const { highlight, shown } = highlighter;
   const notes = footnoteViews<M>(highlighter, anchor);
   const matchesBefore: Array<number> = [];
@@ -164,5 +167,10 @@ export function drawMarkdown<M>(
     },
   };
 
-  return Markdown.view(h, document, { views, islands, inlineIslands });
+  const drawn =
+    "keys" in rich
+      ? followedViews(rich, { ...Markdown.defaultViews, ...views }, islands)
+      : { views, islands };
+
+  return Markdown.view(h, document, { ...drawn, inlineIslands });
 }

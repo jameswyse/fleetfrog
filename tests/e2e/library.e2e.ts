@@ -187,6 +187,45 @@ async function connectReader({
   return { address, token };
 }
 
+async function saveVersion(
+  browser: Browser,
+  item: string,
+  { file, text, after }: { readonly file: string; readonly text: string; readonly after: number },
+) {
+  const saved = await browser.evaluate(
+    async (version: { item: string; file: string; text: string; after: number }) => {
+      const body = new Blob([version.text]);
+
+      const request = JSON.stringify({
+        _tag: "Request",
+        id: "1",
+        tag: "StartLibrarySave",
+        payload: {
+          save: crypto.randomUUID(),
+          to: { _tag: "Version", item: version.item, expectedVersion: version.after },
+          files: [{ path: version.file, size: body.size, mediaType: "text/markdown" }],
+        },
+        headers: [],
+      });
+
+      const start = async () => {
+        const headers = { "content-type": "application/x-ndjson" };
+        const response = await fetch("/client", { method: "POST", headers, body: `${request}\n` });
+
+        return response.text();
+      };
+
+      const address = /"address":"([^"]+)"/u.exec(await start())?.[1] ?? "";
+      await fetch(`${address}/${encodeURIComponent(version.file)}`, { method: "PUT", body });
+
+      return start();
+    },
+    { item, file, text, after },
+  );
+
+  assert.match(saved, /"_tag":"Saved"/);
+}
+
 const attack = "parent.postMessage('attack', '*')";
 
 testOwner(
@@ -400,6 +439,62 @@ testOwner(
     await expect(screen.getByText("From the low water mark.")).toBeInViewport();
     await link(screen, "Back to footnote 1 in the text").click();
     await expect(link(screen, "Footnote 1")).toBeFocused();
+  },
+);
+
+testOwner(
+  "[deterministic] an open document follows new versions without moving the reader",
+  async ({ fleet, browser, screen }) => {
+    const line = (number: number) => `Check valve ${number} before the pump starts.`;
+    const lines = Array.from({ length: 80 }, (_, index) => line(index + 1));
+
+    const guide = (start: string, reading: string) =>
+      [
+        "# Pumps",
+        start,
+        ...lines.slice(0, 40),
+        reading,
+        "<details>\n<summary>Workings</summary>\n\nAdd 10% for bends.\n\n</details>",
+        ...lines.slice(40),
+      ].join("\n\n");
+
+    const file = "guide.md";
+    await addItem({ fleet, browser, screen }, "Pump guide", {
+      [file]: guide("Start here.", "Lift by hand."),
+    });
+    const item = await itemIdFromAddress(browser);
+
+    for (const width of [1280, 390]) {
+      await browser.setViewport({ width, height: 800 });
+      await browser.goto(`${fleet.url}/library/${item}`);
+      await screen.getByText("Workings").click();
+      const workings = screen.getByText("Add 10% for bends.");
+      await expect(workings).toBeVisible();
+
+      const placeOf = (text: string) =>
+        browser.evaluate<number>(
+          `Math.round(Array.from(document.querySelectorAll("[data-printed-document] p")).find(({ textContent }) => textContent === ${JSON.stringify(text)}).getBoundingClientRect().top)`,
+        );
+
+      const read = line(41);
+      const before = await placeOf(read);
+      const first = width === 1280 ? 1 : 4;
+
+      for (const step of [0, 1, 2]) {
+        const start = Array.from({ length: step * 6 + 3 }, () => `Added at ${width}.`).join("\n\n");
+        const text = guide(start, `Lift with ${width + step} hands.`);
+        await saveVersion(browser, item, { file, text, after: first + step });
+      }
+
+      await expect(screen.getByText(`Lift with ${width + 2} hands.`)).toBeInViewport();
+      await expect(screen.getByRole("button", { name: /^Updated by you/ })).toBeVisible();
+      await expect(workings).toBeVisible();
+      assert.equal(await placeOf(read), before);
+    }
+
+    await expect(button(screen, "+6 versions saved around the same time")).toBeVisible();
+    await screen.getByRole("button", { name: /^Updated by you/ }).click();
+    await expect(screen.getByText("Added at 390.").first()).toBeInViewport();
   },
 );
 

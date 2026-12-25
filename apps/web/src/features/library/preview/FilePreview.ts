@@ -1,29 +1,29 @@
-import { Schema } from "effect";
-import { Mount, UiSchema } from "effect/ui";
+import { Array as Arr, Effect, Schema, Stream } from "effect";
+import { Mount, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AppWindow, CloudOff, CodeXml, FileX, Maximize, Minimize } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
-import {
-  addressUnder,
-  libraryFolderAddress,
-  LibraryItem,
-} from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 
 import { DocumentHeading } from "../../markdown/documentHeadings.ts";
 import { refreshItem } from "../libraryQueries.ts";
+import { addressIn, FileVersions, followFiles } from "./fileVersions.ts";
 import { FileView } from "./FileView.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
 import { needsOutline, OutlineMenu } from "./markdown/OutlineMenu.ts";
 import { ScriptsOffer } from "./page/ScriptsOffer.ts";
 import { previewKind } from "./previewKind.ts";
 import { previewNotice } from "./previewNotice.ts";
+import { showChange } from "./showChange.ts";
 
+import type { DateTime } from "effect";
 import type { View } from "effect/ui";
 
-import type { ShownFile } from "@fleetfrog/protocol/library/shownItem";
+import type { PreviewFile } from "./previewFile.ts";
 
 const Message = UiSchema.TaggedEnum({
   Pictured: { image: UploadedImage },
@@ -32,7 +32,10 @@ const Message = UiSchema.TaggedEnum({
   ShowedSource: { path: Schema.String },
   ShowedPage: {},
   ChangedScreen: { filled: Schema.Boolean },
-  ReadHeadings: { source: Schema.String, headings: Schema.Array(DocumentHeading) },
+  ReadHeadings: { path: Schema.String, headings: Schema.Array(DocumentHeading) },
+  FollowedFiles: { newer: Schema.Boolean },
+  Changed: { path: Schema.String, marked: Schema.Boolean },
+  Announced: {},
   ToggledOutline: { open: Schema.Boolean },
 });
 type Message = typeof Message.Type;
@@ -59,12 +62,7 @@ export function loadingFrame<M>(h: Html.H<M>, mark: View.Content<M>) {
   return previewSpace(h, h.div.class(frameClass + insetClass).children(mark));
 }
 
-function imageStrip(
-  h: Html.H<Message>,
-  images: ReadonlyArray<ShownFile>,
-  shown: string,
-  folder: string,
-) {
+function imageStrip(h: Html.H<Message>, images: ReadonlyArray<PreviewFile>, shown: string) {
   return h.ul
     .key("images")
     .attr("aria-label", "Images")
@@ -72,7 +70,7 @@ function imageStrip(
       "flex shrink-0 gap-2 overflow-x-auto overscroll-x-contain border-t border-line bg-surface p-2.5",
     )
     .children(
-      images.map(({ path, missing }) =>
+      images.map(({ path, address, missing }) =>
         h.li.key(path).children(
           h.button
             .attrs({
@@ -90,7 +88,7 @@ function imageStrip(
                 ? Icon(h, FileX, "size-5")
                 : h.img
                     .attrs({
-                      src: addressUnder(folder, path),
+                      src: address,
                       alt: "",
                       loading: "lazy",
                       decoding: "async",
@@ -102,6 +100,35 @@ function imageStrip(
     );
 }
 
+function updateLabel(
+  h: Html.H<Message>,
+  {
+    savedBy,
+    savedAt,
+    leads,
+  }: {
+    readonly savedBy: string;
+    readonly savedAt: DateTime.Utc | null;
+    readonly leads: boolean;
+  },
+) {
+  const words = [
+    `Updated by ${savedBy} `,
+    savedAt !== null && RelativeTime(h, { key: "updated", props: { at: savedAt } }),
+  ];
+
+  return leads
+    ? h.button
+        .key("updated")
+        .attrs({ type: "button", title: "Show the change" })
+        .onMount(showChange())
+        .class(
+          "relative min-w-0 truncate rounded-sm font-medium text-accent-text after:absolute after:-inset-y-2 after:inset-x-0 hover:underline",
+        )
+        .children(words)
+    : h.p.key("updated").class("min-w-0 truncate").children(words);
+}
+
 export const FilePreview = Html.component({
   name: "FilePreview",
   props: Schema.Struct({
@@ -109,6 +136,9 @@ export const FilePreview = Html.component({
     title: Schema.String,
     kind: LibraryKind,
     version: Schema.Int,
+    versions: Schema.Array(Schema.Int),
+    savedBy: Schema.String,
+    savedAt: Schema.NullOr(Schema.DateTimeUtc),
     path: Schema.String,
     files: LibraryItem.fields.shown.fields.files,
     available: Schema.Boolean,
@@ -118,19 +148,31 @@ export const FilePreview = Html.component({
     filled: Schema.Boolean,
     sourceOf: Schema.NullOr(Schema.String),
     outline: Schema.Struct({
-      source: Schema.NullOr(Schema.String),
+      path: Schema.NullOr(Schema.String),
       headings: Schema.Array(DocumentHeading),
       open: Schema.Boolean,
     }),
+    followed: FileVersions,
+    updated: Schema.Boolean,
+    announced: Schema.String,
+    changedIn: Schema.NullOr(Schema.String),
   }),
   message: Message,
   events: Events,
 }).make({
-  init: () => ({
+  init: ($) => ({
     filled: false,
     sourceOf: null,
-    outline: { source: null, headings: [], open: false },
+    outline: { path: null, headings: [], open: false },
+    followed: followFiles(new Map(), $.props),
+    updated: false,
+    announced: "",
+    changedIn: null,
   }),
+  onPropsChange: (props, previous) =>
+    props.files === previous.files && props.versions === previous.versions
+      ? undefined
+      : Message.FollowedFiles({ newer: props.version > previous.version }),
   update: {
     ChoseFile: ($, { path }) => $.emit(Events.ChoseFile({ path })),
     Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
@@ -138,13 +180,36 @@ export const FilePreview = Html.component({
     ShowedSource: ($, { path }) => $.evolve({ sourceOf: path }),
     ShowedPage: ($) => $.evolve({ sourceOf: null }),
     ChangedScreen: ($, { filled }) => $.evolve({ filled }),
-    ReadHeadings: ($, { source, headings }) =>
-      $.evolve({ outline: { source, headings, open: false } }),
+    ReadHeadings: ($, { path, headings }) =>
+      $.evolve({
+        outline: { path, headings, open: $.model.outline.open && path === $.model.outline.path },
+      }),
     ToggledOutline: ($, { open }) => $.evolve({ outline: { ...$.model.outline, open } }),
+    FollowedFiles: ($, { newer }) => {
+      const followed = followFiles($.model.followed, $.props);
+
+      return newer
+        ? $.evolve({
+            followed,
+            updated: true,
+            announced: `Updated by ${$.props.savedBy}`,
+            changedIn: null,
+          })
+        : $.evolve({ followed });
+    },
+    Changed: ($, { path, marked }) => $.evolve({ changedIn: marked ? path : null }),
+    Announced: ($) => $.evolve({ announced: "" }),
   },
-  view: (h, { filled, sourceOf, outline }) => {
-    const { item, title, kind, version, path, files, available, wantsPicture } = h.props;
-    const folder = libraryFolderAddress(item, version);
+  subscriptions: ({ model, props }) => [
+    model.announced !== "" &&
+      Subscription.make("announcement", props.version, () =>
+        Stream.fromEffect(Effect.succeed(Message.Announced()).pipe(Effect.delay("10 seconds"))),
+      ),
+  ],
+  view: (h, model) => {
+    const { filled, sourceOf, outline, followed, updated, announced, changedIn } = model;
+    const { item, title, kind, version, savedBy, savedAt, path, available, wantsPicture } = h.props;
+    const files = Arr.map(h.props.files, addressIn(item, version, followed));
     const file = files.find((other) => other.path === path) ?? files[0];
     const images = files.filter((other) => previewKind(other) === "image");
     const showsSource = sourceOf === file.path;
@@ -152,9 +217,7 @@ export const FilePreview = Html.component({
     const position = images.findIndex((other) => other.path === file.path);
 
     const hasOutline =
-      available &&
-      outline.source === addressUnder(folder, file.path) &&
-      needsOutline(outline.headings, file.size);
+      available && outline.path === file.path && needsOutline(outline.headings, file.size);
 
     const frame = h.section
       .attrs({ "aria-label": "Preview", [previewFrame]: "" })
@@ -166,10 +229,18 @@ export const FilePreview = Html.component({
             "flex min-h-11 shrink-0 items-center gap-3 border-b border-line ps-4 pe-1.5 max-xs:flex-wrap max-xs:gap-x-2 max-xs:gap-y-0",
           )
           .children(
-            h.p
-              .attrs({ dir: "ltr", title: file.path })
-              .class("min-w-0 flex-1 truncate text-[0.8125rem] text-ink-muted max-xs:basis-full")
-              .children(file.path),
+            h.div
+              .class(
+                "flex min-w-0 flex-1 items-center gap-3 text-[0.8125rem] text-ink-muted max-xs:basis-full max-xs:flex-wrap max-xs:gap-y-0",
+              )
+              .children(
+                h.p
+                  .attrs({ dir: "ltr", title: file.path })
+                  .class("min-w-8 truncate")
+                  .children(file.path),
+                updated && updateLabel(h, { savedBy, savedAt, leads: changedIn === file.path }),
+                h.p.key("announced").attr("role", "status").class("sr-only").children(announced),
+              ),
             images.length > 1 &&
               position !== -1 &&
               h.p
@@ -212,7 +283,6 @@ export const FilePreview = Html.component({
         available
           ? FileView(h, {
               props: {
-                folder,
                 title,
                 kind,
                 file,
@@ -228,7 +298,9 @@ export const FilePreview = Html.component({
                 Failed: () => undefined,
                 Retried: () => Message.Retried(),
                 Measured: () => undefined,
-                ReadHeadings: ({ source, headings }) => Message.ReadHeadings({ source, headings }),
+                ReadHeadings: ({ path: read, headings }) =>
+                  Message.ReadHeadings({ path: read, headings }),
+                Changed: ({ path: changed, marked }) => Message.Changed({ path: changed, marked }),
               },
             })
           : h.div
@@ -244,11 +316,8 @@ export const FilePreview = Html.component({
               ),
         isPage &&
           !showsSource &&
-          ScriptsOffer(h, { key: "scripts", props: { source: addressUnder(folder, file.path) } }),
-        available &&
-          position !== -1 &&
-          images.length > 1 &&
-          imageStrip(h, images, file.path, folder),
+          ScriptsOffer(h, { key: "scripts", props: { source: file.address } }),
+        available && position !== -1 && images.length > 1 && imageStrip(h, images, file.path),
       );
 
     return previewSpace(h, frame);

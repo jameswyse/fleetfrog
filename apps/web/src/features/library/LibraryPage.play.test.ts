@@ -1,4 +1,4 @@
-import { Effect, Layer, Queue, Ref, Schema, SubscriptionRef } from "effect";
+import { Effect, Layer, Predicate, Queue, Ref, Schema, SubscriptionRef } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
@@ -71,7 +71,7 @@ const openPage = Effect.fnUntraced(function* (
   options: {
     readonly items?: Parameters<typeof testLibraryHub>[0];
     readonly pageSize?: number;
-    readonly text?: string;
+    readonly text?: string | ((address: string) => string);
     readonly page?: (preferences: Preferences) => SavedPage;
     readonly held?: string;
     readonly unreadable?: boolean;
@@ -100,9 +100,12 @@ const openPage = Effect.fnUntraced(function* (
     }
 
     const lead = /\/(report\.md|index\.html)$/u.test(url.pathname);
-    const text = lead && options.text !== undefined ? options.text : `Saved at ${url.pathname}`;
+    const written = lead ? options.text : undefined;
+    const text = Predicate.isFunction(written) ? written(url.pathname) : written;
 
-    const answer = new Response(text, { status: options.unreadable ? 404 : 200 });
+    const answer = new Response(text ?? `Saved at ${url.pathname}`, {
+      status: options.unreadable ? 404 : 200,
+    });
 
     return Effect.succeed(HttpClientResponse.fromWeb(request, answer));
   }).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
@@ -150,17 +153,16 @@ const searchBox = HtmlLocator.role("searchbox", { name: "Search the Library" });
 
 const latest = (index: number) => AppRoute.LibraryItem({ params: { item: itemId(index) } });
 
-const report = (text: string) => ({
-  text,
-  items: [
-    savedItem(1, {
-      title: "Pump report",
-      kind: "document",
-      files: [savedFile("report.md"), savedFile("charts/flow.png"), savedFile("order.txt")],
-      versions: 2,
-    }),
-  ],
-});
+const twoVersions = [
+  savedItem(1, {
+    title: "Pump report",
+    kind: "document",
+    files: [savedFile("report.md"), savedFile("charts/flow.png"), savedFile("order.txt")],
+    versions: 2,
+  }),
+] as const;
+
+const report = (text: string) => ({ text, items: twoVersions });
 
 test(
   "Previous and Next step through the list you searched and filtered",
@@ -581,6 +583,96 @@ test(
       yield* follow(Locator.text("Back to the Library"));
       yield* play.expect(link("Pump report")).toExist();
       assert.equal(address(), "/library");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const marked = Locator.attr("data-changed");
+
+const twoReports = () => {
+  const [first] = twoVersions;
+
+  return {
+    items: twoVersions,
+    text: (address: string) =>
+      address.includes("/3/")
+        ? "# Pumps\n\n![Flow](charts/flow.png)\n\nThe spare pump is broken."
+        : "# Pumps\n\n![Flow](charts/flow.png)\n\nThe spare pump works.",
+    newer: withVersion(first, [
+      savedFile("report.md", 2_400, "3"),
+      savedFile("charts/flow.png"),
+      savedFile("order.txt"),
+    ]),
+  };
+};
+
+test(
+  "an open item follows a new version, says who saved it and marks only what changed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { items, text, newer } = twoReports();
+      const { play, change } = yield* openPage(latest(1), { items, text });
+      const picture = play.root.get(HtmlLocator.role("img", { name: "Flow" })).attrs?.src;
+      yield* play.expect(Locator.text("The spare pump works.")).toExist();
+      yield* play.expect(marked).toHaveCount(0);
+
+      yield* change([newer]);
+      yield* play.expect(Locator.text("· Version 3")).toExist();
+      yield* play.expect(marked).toHaveCount(1);
+      assert.equal(Locator.textOf(play.root.get(marked)), "The spare pump is broken.");
+      assert.equal(play.root.get(HtmlLocator.role("img", { name: "Flow" })).attrs?.src, picture);
+
+      yield* play.expect(button(/^Updated by Codex/u)).toExist();
+      const announced = Locator.text("Updated by Codex", { exact: true });
+      yield* play.expect(announced).toExist();
+      yield* TestClock.adjust("10 seconds");
+      yield* TestHost.settle;
+      yield* play.expect(announced).toHaveCount(0);
+      yield* play.expect(button(/^Updated by Codex/u)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item opened at one version stays there and offers to follow the latest",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { items, text, newer } = twoReports();
+      const exact = AppRoute.LibraryVersion({ params: { item: itemId(1), version: 2 } });
+      const { play, change, follow, address } = yield* openPage(exact, { items, text });
+      yield* play.expect(link("Follow the latest")).toHaveCount(0);
+
+      yield* change([newer]);
+      yield* play.expect(Locator.text("The spare pump works.")).toExist();
+      yield* play.expect(marked).toHaveCount(0);
+
+      yield* follow(link("Follow the latest"));
+      yield* play.expect(Locator.text("The spare pump is broken.")).toExist();
+      assert.equal(address(), `/library/${itemId(1)}`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "versions saved close together share a line that opens to show each one",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { newer } = twoReports();
+
+      const { play, visit } = yield* openPage(latest(1), {
+        items: [withVersion(withVersion(newer, newer.files), newer.files)],
+      });
+
+      const versions = HtmlLocator.role("region", { name: /^Versions/u });
+      const rows = HtmlLocator.role("link", { name: /^Version/u }).pipe(Locator.inside(versions));
+
+      assert.equal(play.root.all(rows).length, 2);
+      yield* play.click(button("+3 versions saved around the same time"));
+      assert.equal(play.root.all(rows).length, 5);
+
+      yield* visit(AppRoute.LibraryVersion.href({ params: { item: itemId(1), version: 4 } }));
+      assert.equal(play.root.all(rows).length, 5);
+      yield* play.expect(button(/saved around the same time/u)).toHaveCount(0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -1252,7 +1344,7 @@ test(
       yield* Ref.set(hub.trashed, [{ item: itemId(1), version: 3 }]);
       yield* visit(AppRoute.LibraryVersion.href({ params: { item: itemId(1), version: 3 } }));
       yield* play.expect(Locator.text("· Version 3")).toExist();
-      yield* play.expect(link("Open the latest")).toExist();
+      yield* play.expect(link("Follow the latest")).toExist();
       yield* play.expect(Locator.text("Version 3 is in the ")).toExist();
       yield* play.expect(button(/^Delete/u)).toHaveCount(0);
 
