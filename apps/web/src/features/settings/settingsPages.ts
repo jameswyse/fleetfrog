@@ -156,6 +156,13 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         synonyms: "cloud sandboxes vms virtual machines",
         settings: [{ name: "Token", synonyms: "api key connect" }],
       },
+      {
+        route: AppRoute.FlySettings(),
+        name: "Fly.io",
+        icon: Cloud,
+        synonyms: "cloud sandboxes sprites flyctl",
+        settings: [{ name: "Token", synonyms: "api key connect" }],
+      },
     ],
   },
   {

@@ -27,7 +27,12 @@ import { ReadingCell } from "./ReadingCell.ts";
 import { stateWords, type Listed } from "./sandboxGroup.ts";
 import { cornerDot, statusDot } from "./statusDot.ts";
 import { statusLabel } from "./statusLabel.ts";
-import { describeDiskShare, describeMemoryShare, formatMemory, percent } from "./systemFormat.ts";
+import {
+  describeDiskShare,
+  describeMemoryShare,
+  formatExactMemory,
+  percent,
+} from "./systemFormat.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -64,12 +69,13 @@ type AnySandbox = AwakeSandbox | NotAwakeSandbox | EndedSandbox;
 const providerIcons = {
   boat: { _tag: "Logo", name: "boat" },
   exeDev: { _tag: "Device", name: "vm" },
+  fly: { _tag: "Device", name: "vm" },
 } satisfies Record<SandboxProvider, ShownIcon>;
 
 const vCpus = ({ vcpus }: AnySandbox) => (vcpus === null ? null : plural(vcpus, "vCPU"));
 
 const memory = ({ memoryBytes }: AnySandbox) =>
-  memoryBytes === null ? null : formatMemory(memoryBytes);
+  memoryBytes === null ? null : formatExactMemory(memoryBytes);
 
 const joined = (parts: ReadonlyArray<string | null>, separator: string) =>
   parts.filter((part) => part !== null).join(separator);
@@ -128,7 +134,13 @@ function identity<M>(
             )
             .children(
               name,
-              h.span.class("sr-only").children(` on ${sandboxProviderNames[provider]}`),
+              h.span
+                .class(
+                  providerIcons[provider]._tag === "Logo"
+                    ? "sr-only"
+                    : "text-[0.8125rem] font-normal text-ink-muted",
+                )
+                .children(` on ${sandboxProviderNames[provider]}`),
             ),
           h.span
             .class(
@@ -267,7 +279,7 @@ function sandboxReading<M>(
     reading,
     compact,
     ...shown,
-    unread: awake ? "not reported yet" : "not running",
+    unread: awake ? "not reported" : "not running",
     problem: reading === "disk" && isNearlyFull(shown.share),
   });
 }
