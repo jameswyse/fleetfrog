@@ -42,11 +42,13 @@ export const holdPlace = Mount.make("HoldPlace", {}, (content: HTMLElement) =>
   Effect.gen(function* () {
     const scroller = content.closest(`[${linkScroller}]`);
     let places: ReadonlyArray<Place> = [];
+    let scrolled = 0;
 
     if (scroller !== null) {
       yield* Renderer.onFlush({
         before: () => {
-          places = scroller.scrollTop > 0 ? visiblePlaces(content, scroller) : [];
+          scrolled = scroller.scrollTop;
+          places = scrolled > 0 ? visiblePlaces(content, scroller) : [];
         },
         after: () => {
           const kept = places.find(({ element }) => content.contains(element));
@@ -54,7 +56,11 @@ export const holdPlace = Mount.make("HoldPlace", {}, (content: HTMLElement) =>
           if (kept !== undefined) {
             const { top } = kept.element.getBoundingClientRect();
             const moved = top + scroller.scrollTop - scroller.getBoundingClientRect().top;
-            scroller.scrollTop += moved - kept.top;
+            const shift = moved - kept.top;
+
+            if (Math.abs(shift) >= 0.5) {
+              scroller.scrollTop = scrolled + shift;
+            }
           }
 
           places = [];
