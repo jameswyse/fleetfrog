@@ -156,7 +156,7 @@ impl Session {
         task
     }
 
-    /// Restarts both timers, keeping discovery on its cadence from its last pass.
+    /// Restarts the timers, keeping discovery on its cadence from its last pass.
     fn reschedule(self: &Arc<Self>, discover_now: bool) {
         let mut schedule = self.schedule.lock().unwrap();
         let Some(current) = schedule.configuration.clone() else {
@@ -201,6 +201,12 @@ impl Session {
                     }
                 }
             };
+            let github = {
+                let session = session.clone();
+                let schedule = current.schedule;
+
+                async move { session.scanner.keep_github_current(&schedule).await }
+            };
             let status = async move {
                 session.scanner.discovered().await;
 
@@ -218,7 +224,7 @@ impl Session {
                 }
             };
 
-            tokio::join!(discovery, status);
+            tokio::join!(discovery, github, status);
         }));
     }
 
