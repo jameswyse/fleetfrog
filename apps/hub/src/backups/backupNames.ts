@@ -46,6 +46,9 @@ const newestFirst = Order.mapInput(
 export function backupNames(folder: string | null, installation: string) {
   const prefix = `${folder === null ? "" : `${folder}/`}fleetfrog-${installation}-`;
 
+  const startedAt = (time: DateTime.DateTime) =>
+    `${prefix}${DateTime.formatIso(time).replaceAll(/[:.-]/gu, "")}.tar`;
+
   const backupsAmong = (keys: ReadonlyArray<string>, timeZone: string) =>
     keys.flatMap((key) => {
       const time = key.startsWith(prefix) ? timeInName.exec(key.slice(prefix.length)) : null;
@@ -57,17 +60,15 @@ export function backupNames(folder: string | null, installation: string) {
       const [, year, month, day, hour, minute, second, millis] = time;
       const iso = `${year}-${month}-${day}T${hour}:${minute}:${second}.${millis}Z`;
 
-      return Option.toArray(DateTime.makeZoned(iso, { timeZone })).map((startedAt) => ({
-        key,
-        startedAt,
-      }));
+      return Option.toArray(DateTime.makeZoned(iso, { timeZone }))
+        .filter((made) => startedAt(made) === key)
+        .map((made) => ({ key, startedAt: made }));
     });
 
   return {
     prefix,
     connectionTest: `${prefix}connection-test`,
-    startedAt: (time: DateTime.Utc) =>
-      `${prefix}${DateTime.formatIso(time).replaceAll(/[:.-]/gu, "")}.tar`,
+    startedAt,
     expired: (
       keys: ReadonlyArray<string>,
       newest: string,

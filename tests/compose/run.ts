@@ -162,12 +162,17 @@ const signedInAgain = await step("A second installation restored the backup", as
 
 await step("A restore replaced nothing until it was told to", async () => {
   const refusal = () => refusalOf(restored, restore.join(" "), backup);
+
+  const backupId = () =>
+    restored.compose(["exec", "-T", "hub", "cat", "/data/backup-id"]).toString();
+
   assert.match(refusal(), /Stop the hub/);
 
   restored.compose(["stop", "hub"]);
   assert.match(refusal(), /already has people/);
   await restored.start();
   await checkOrchard(restored, signedInAgain, 4);
+  const idBefore = backupId();
 
   restored.compose(["stop", "hub"]);
   query(restored, "drop schema hub, runner cascade");
@@ -180,4 +185,5 @@ await step("A restore replaced nothing until it was told to", async () => {
   );
   await restored.start();
   await checkOrchard(restored, { ...orchard, cookie: await recoverOwner(restored) }, 3);
+  assert.notEqual(backupId(), idBefore, "The hub would delete backups made before the restore");
 });

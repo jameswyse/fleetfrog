@@ -115,6 +115,21 @@ test("backups several times a day are evenly spaced around the chosen hour", () 
   ]);
 });
 
+test("a weekly backup has a next time while the clocks skip midnight a week later", () => {
+  const nuuk: BackupSchedule = { every: "Saturday", hour: 20, timeZone: "America/Nuuk" };
+
+  assert.equal(
+    DateTime.formatIso(nextBackup(nuuk, [], at("2026-03-22T01:30:00Z"))),
+    "2026-03-21T22:00:00.000Z",
+  );
+  assert.equal(
+    DateTime.formatIso(
+      nextBackup(nuuk, [run("2026-03-21T22:00:01Z", "finished")], at("2026-03-22T01:30:00Z")),
+    ),
+    "2026-03-28T22:00:00.000Z",
+  );
+});
+
 test("a weekly backup runs on its day in the chosen time zone", () => {
   assert.deepEqual(runTimes("Sunday", "2026-12-23T17:00:00Z", 2), [
     "2026-12-26T17:00:00.000Z",

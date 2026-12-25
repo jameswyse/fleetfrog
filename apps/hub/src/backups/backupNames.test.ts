@@ -20,6 +20,8 @@ test("only this installation's oldest backups in this folder expire", () => {
     `garden/fleetfrog-${randomUUID()}-20250101T000000000Z.tar`,
     `garden/fleetfrog-${installation}-notes.tar`,
     `garden/fleetfrog-${installation}-20251332T000000000Z.tar`,
+    `garden/fleetfrog-${installation}-20260230T000000000Z.tar`,
+    `garden/fleetfrog-${installation}-20261131T000000000Z.tar`,
     `fleetfrog-${installation}-20250101T000000000Z.tar`,
     "garden/seeds.txt",
   ];

@@ -1,4 +1,4 @@
-import { Array, DateTime } from "effect";
+import { Array, DateTime, Struct } from "effect";
 
 import { hoursBetweenBackups, type BackupFrequency, type BackupRetention } from "./backup.ts";
 
@@ -41,32 +41,22 @@ export function keptBackups<Backup extends { readonly startedAt: DateTime.DateTi
 }
 
 const lastDayOfAYear = DateTime.makeUnsafe("2026-12-31T23:00:00Z");
+const millisecondsInAnHour = 3_600_000;
 
-export function backupsOnceFull(every: BackupFrequency, retention: BackupRetention) {
-  const hours = hoursBetweenBackups[every];
-  const hoursBetweenDays = Math.max(24, hours);
-  const { keep, keepDaily, keepWeekly, keepMonthly, keepYearly } = retention;
+export function backupsOnceFull(every: BackupFrequency, { keep, ...periods }: BackupRetention) {
+  const hoursApart = hoursBetweenBackups[every];
+  const hoursAgo = new Set(Array.makeBy(keep, (index) => index * hoursApart));
 
-  const daysCovered = Math.max(
-    (keepDaily * hoursBetweenDays) / 24,
-    keepWeekly * 7,
-    keepMonthly * 31,
-    keepYearly * 366,
-  );
+  for (const period of Struct.keys(periodStarts)) {
+    let hours = 0;
 
-  const hoursAgo = new Set([
-    ...Array.makeBy(keep, (index) => index * hours),
-    ...Array.makeBy(
-      Math.ceil((daysCovered * 24) / hoursBetweenDays),
-      (index) => index * hoursBetweenDays,
-    ),
-  ]);
+    for (let found = 0; found < periods[period]; found += 1) {
+      hoursAgo.add(hours);
+      const start = periodStarts[period](DateTime.subtract(lastDayOfAYear, { hours }));
+      const sinceStart = lastDayOfAYear.epochMilliseconds - start.epochMilliseconds;
+      hours = (Math.floor(sinceStart / millisecondsInAnHour / hoursApart) + 1) * hoursApart;
+    }
+  }
 
-  const newestFirst = Array.fromIterable(hoursAgo)
-    .toSorted((one, other) => one - other)
-    .map((ago) => ({ ago, startedAt: DateTime.subtract(lastDayOfAYear, { hours: ago }) }));
-
-  const kept = Array.fromIterable(keptBackups(newestFirst, retention));
-
-  return { count: kept.length, days: Math.round(Math.max(...kept.map(({ ago }) => ago)) / 24) };
+  return { count: hoursAgo.size, hours: Math.max(...hoursAgo) };
 }

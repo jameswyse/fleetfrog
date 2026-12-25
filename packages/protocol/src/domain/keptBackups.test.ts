@@ -93,8 +93,24 @@ test("deleting after every backup leaves the same files as deciding once at the 
 
 test("the page can say how many files a schedule ends up with and how far back they go", () => {
   const usual = { keep: 3, keepDaily: 7, keepWeekly: 4, keepMonthly: 6, keepYearly: 0 };
-  assert.deepEqual(backupsOnceFull("day", usual), { count: 14, days: 153 });
-  assert.deepEqual(backupsOnceFull("day", { ...nothing, keep: 7 }), { count: 7, days: 6 });
-  assert.deepEqual(backupsOnceFull("Monday", { ...nothing, keep: 7 }), { count: 7, days: 42 });
-  assert.deepEqual(backupsOnceFull("day", { ...nothing, keep: 1 }), { count: 1, days: 0 });
+  assert.deepEqual(backupsOnceFull("day", usual), { count: 14, hours: 153 * 24 });
+  assert.deepEqual(backupsOnceFull("day", { ...nothing, keep: 7 }), { count: 7, hours: 6 * 24 });
+  assert.deepEqual(backupsOnceFull("Monday", { ...nothing, keep: 7 }), {
+    count: 7,
+    hours: 42 * 24,
+  });
+  assert.deepEqual(backupsOnceFull("day", { ...nothing, keep: 1 }), { count: 1, hours: 0 });
+  assert.deepEqual(backupsOnceFull("6 hours", { ...nothing, keep: 2 }), { count: 2, hours: 6 });
+  assert.deepEqual(backupsOnceFull("Monday", { ...nothing, keep: 1, keepDaily: 3 }), {
+    count: 3,
+    hours: 14 * 24,
+  });
+  assert.deepEqual(backupsOnceFull("6 hours", { ...nothing, keep: 1, keepDaily: 2 }), {
+    count: 2,
+    hours: 24,
+  });
+  assert.deepEqual(backupsOnceFull("day", { ...nothing, keep: 1, keepYearly: 50 }), {
+    count: 50,
+    hours: 17_897 * 24,
+  });
 });

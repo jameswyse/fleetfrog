@@ -106,7 +106,7 @@ test("the schedule says what it keeps as its numbers change, before it's saved",
 
   assert(
     says(
-      "Keeps about 7 backups from the last 6 days and deletes the rest. If they're all as big as the newest, that's about 7 GB.",
+      "Keeps about 7 backups, going back up to 6 days, and deletes the rest. If they're all as big as the newest, that's about 7 GB.",
     ),
   );
 
@@ -114,9 +114,13 @@ test("the schedule says what it keeps as its numbers change, before it's saved",
 
   assert(
     says(
-      "Keeps about 9 backups from the last 2 years and deletes the rest. If they're all as big as the newest, that's about 9 GB.",
+      "Keeps about 9 backups, going back up to 2 years, and deletes the rest. If they're all as big as the newest, that's about 9 GB.",
     ),
   );
+
+  scene.type(HtmlLocator.label("Yearly"), "0");
+  scene.type(HtmlLocator.label("Latest"), "1");
+  assert(says("Keeps only the latest backup, which is about 1 GB."));
 });
 
 const refusal = "There's no bucket named orchard at s3.example.test.";

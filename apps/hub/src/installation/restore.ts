@@ -123,7 +123,6 @@ const putFilesInPlace = Effect.fnUntraced(
     const installation = (yield* fs.readFileString(path.join(restoring, markerFile))).trim();
 
     yield* discardCopy;
-    yield* startNamingAfresh;
     yield* fs.remove(marker, { force: true });
     yield* fs.remove(items, { recursive: true, force: true });
 
@@ -177,6 +176,16 @@ export const restore = Effect.fn("Installation.restore")(function* ({
         "Nothing was restored, because the backup comes from a newer version of FleetFrog. Get the newest image with docker compose pull, then try again.",
     });
   }
+
+  yield* startNamingAfresh.pipe(
+    Effect.mapError(
+      (cause) =>
+        new InstallationFailure({
+          cause,
+          message: "Nothing was restored, because the hub can't write to its data folder.",
+        }),
+    ),
+  );
 
   yield* Console.error("Restoring the database…");
   yield* restoreDatabase(directory);
