@@ -64,7 +64,7 @@ test("a project keeps its colour while filters change what's shown and in what o
 });
 
 test("a provider has the same colour whichever others are shown and whoever used the most", () => {
-  const agents = ["codex", "claude-code", "deepseek", "grok-build", "pi", "opencode", "kimi-code"];
+  const agents = ["codex", "claude-code", "deepseek", "grok-build", "pi", "opencode", "kimi-code", "antigravity"];
 
   const everyone = agents.map((id, index) => group(id, 80 - index));
   const reversed = agents.map((id, index) => group(id, 10 + index));

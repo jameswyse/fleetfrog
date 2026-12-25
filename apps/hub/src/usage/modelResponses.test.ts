@@ -151,7 +151,7 @@ test("each response keeps what its price depends on", () => {
   assert.match(responses, [
     { promptOver: 0, speed: null, cacheWrite: 20, cacheWriteHour: 15 },
     { promptOver: 100_000, speed: "fast", cacheWriteHour: 0 },
-    { promptOver: 100_000 },
+    { promptOver: 200_000 },
     { promptOver: 272_000 },
   ]);
 });

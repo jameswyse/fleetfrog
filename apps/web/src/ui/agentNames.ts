@@ -8,4 +8,5 @@ export const agentNames = {
   pi: "Pi",
   opencode: "OpenCode",
   "kimi-code": "Kimi Code",
+  antigravity: "Antigravity",
 } satisfies Record<HistoryTool, string>;
