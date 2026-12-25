@@ -376,6 +376,7 @@ impl Transcript {
                 replies.chain(calls).collect()
             }
             Some("tool") => vec![self.result(&message["toolCallId"], &message["content"])],
+            Some("system") => Vec::new(),
             _ => incoming(message),
         }
     }
