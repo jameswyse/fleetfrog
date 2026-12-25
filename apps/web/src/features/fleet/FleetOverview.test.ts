@@ -162,7 +162,7 @@ const withFleet = <A, E, R>(
       Effect.provide([
         dashboard.hub,
         preferences.layer,
-        sessions.layer,
+        sessions.ownerLayer,
         Router.memory({ ...routing, history }),
       ]),
     );
