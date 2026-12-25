@@ -75,6 +75,11 @@ export class LocalFolderLinked extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("LocalFolderLinked", { path: Schema.String }) {}
 
+export class LocalGitFolderRefused extends Schema.TaggedError<
+  LocalGitFolderRefused,
+  { readonly brand: unique symbol }
+>()("LocalGitFolderRefused", { path: Schema.String }) {}
+
 export class SaveIdReused extends Schema.TaggedError<
   SaveIdReused,
   { readonly brand: unique symbol }
@@ -126,6 +131,7 @@ export type ClientFailure =
   | LocalFileUnreadable
   | LocalFileUnwritable
   | LocalFolderLinked
+  | LocalGitFolderRefused
   | NothingToSave
   | SaveIdReused
   | Rejected
@@ -167,6 +173,8 @@ const messages = {
   LocalFileUnwritable: "That file can't be written. Check the folder and its free space.",
   LocalFolderLinked:
     "That folder is a link, so files would land somewhere else. Nothing was downloaded. Choose another folder.",
+  LocalGitFolderRefused:
+    "This item has files for a .git folder, and Git runs commands its settings name. Nothing was downloaded.",
   SaveIdReused:
     "This save ID already belongs to a save with different files or details. Use a new ID.",
   NothingToSave: "There are no files to save there. Hidden files and links are left out.",
