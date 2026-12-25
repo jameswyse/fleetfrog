@@ -11,6 +11,8 @@ export const seedClient = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const { userId: owner } = yield* DemoVisitor;
 
+  const now = yield* DateTime.now;
+
   yield* sql`insert into project_grants ${sql.insert({
     id: demoClientId,
     owner,
@@ -20,6 +22,7 @@ export const seedClient = Effect.gen(function* () {
     history_read: true,
     resource: "demo",
     signed_in_through: "localhost",
-    signed_in_at: DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: 21 })),
+    signed_in_at: DateTime.formatIso(DateTime.subtract(now, { days: 21 })),
+    last_used_at: DateTime.formatIso(DateTime.subtract(now, { minutes: 12 })),
   })}`;
 });
