@@ -16,11 +16,10 @@ export const OnlineUptime = Html.component({
   .make({
     init: () => null,
     update: () => null,
-    view: (h) =>
-      h.span.children(
-        AsyncResult.isSuccess(h.queries.now)
-          ? formatDuration(h.queries.now.value - DateTime.toEpochMillis(h.props.bootedAt))
-          : "",
-      ),
+    view: (h) => {
+      const now = AsyncResult.getOrElse(h.queries.now, () => Date.now());
+
+      return h.span.children(formatDuration(now - DateTime.toEpochMillis(h.props.bootedAt)));
+    },
   })
   .pipe(Component.provide(Now.layer));
