@@ -29,9 +29,7 @@ async fn discovers_main_and_linked_checkouts_and_reads_their_git_state() {
     )
     .unwrap();
 
-    let discovery = crate::discovery::discover_checkouts(&[root], Some(&archive)).await;
-    discovery.complete.unwrap();
-    let found = discovery.locations;
+    let found = crate::discovery::discover_checkouts(&[root], Some(&archive)).await;
     let prefix = home.path("");
     let mut paths: Vec<_> = found
         .iter()
@@ -504,9 +502,7 @@ async fn cleanup_requires_the_reviewed_branch_and_commit_and_keeps_its_work_reco
             .await
             .is_err()
     );
-    let refreshed = crate::discovery::repository_checkouts(&main.common_directory, None)
-        .await
-        .unwrap();
+    let refreshed = crate::discovery::repository_checkouts(&main.common_directory, None).await;
     assert_eq!(refreshed, std::slice::from_ref(&main));
     let status = read_git_status(&main).await.unwrap();
     git_actions::restore_branch(&main, &status.deleted_branches.items[0].r#ref, &context)
@@ -968,11 +964,7 @@ async fn recovery_uses_the_main_checkout_when_git_metadata_is_elsewhere() {
     git(&main, &["worktree", "add", "-b", "topic", &linked]).await;
     let roots = [home.path("")];
     let found = crate::discovery::discover_checkouts(&roots, None).await;
-    let known = found
-        .locations
-        .iter()
-        .find(|location| location.path == main)
-        .unwrap();
+    let known = found.iter().find(|location| location.path == main).unwrap();
     assert_eq!(
         crate::discovery::recovery_checkout(known, &linked, &roots, None)
             .await
@@ -989,9 +981,7 @@ async fn recovery_uses_the_main_checkout_when_git_metadata_is_elsewhere() {
     )
     .await;
     git(&main, &["branch", "-D", "topic"]).await;
-    let refreshed = crate::discovery::repository_checkouts(&main, None)
-        .await
-        .unwrap();
+    let refreshed = crate::discovery::repository_checkouts(&main, None).await;
     assert_eq!(refreshed.len(), 2);
     for checkout in refreshed {
         let clone = match &checkout.worktree {
@@ -1081,8 +1071,8 @@ async fn cleanup_needs_a_discoverable_survivor_even_when_the_main_checkout_is_ba
         matches!(refused, Err(crate::process::GitError::Failed(message)) if message.contains("no checkout"))
     );
     let found = discover_checkouts(&folders.roots, None).await;
-    assert_eq!(found.locations.len(), 1);
-    let remaining = &found.locations[0];
+    assert_eq!(found.len(), 1);
+    let remaining = &found[0];
     assert_eq!(remaining.path, last);
     assert_eq!(
         remaining.worktree,
@@ -1508,11 +1498,7 @@ async fn purge_and_restore_refuse_a_replacement_in_a_trashed_worktree_folder() {
         ));
     }
     assert!(std::path::Path::new(path).is_dir());
-    assert!(
-        crate::store::read_trash_item(&trash, &item.id)
-            .unwrap()
-            .is_some()
-    );
+    assert!(crate::store::read_trash_item(&trash, &item.id).is_some());
 }
 
 #[cfg(target_os = "linux")]
@@ -2193,8 +2179,7 @@ async fn a_checkout_below_a_linked_projects_folder_archives_and_comes_back() {
     let discover = async || {
         let found =
             crate::discovery::discover_checkouts(&folders.roots, folders.archive_folder.as_deref())
-                .await
-                .locations;
+                .await;
         let at = |path: &str| found.iter().find(|location| location.path == path).cloned();
         (at(&app), at(&tree), found.clone())
     };
