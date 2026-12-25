@@ -48,6 +48,8 @@ for (const [label, place] of [
   ["Branch to ignore", "Features › Cleanup"],
   ["Every day at", "Operations › Backups"],
   ["Provider name", "Access › OpenID Connect"],
+  ["OIDC client secret", "Access › OpenID Connect"],
+  ["Repository owners", "Integrations › GitHub"],
 ] as const) {
   test(`an admin finds "${label}" by the words on its page`, () => {
     const scene = sidebar("admin").type(search, label);

@@ -136,7 +136,10 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         name: "GitHub",
         icon: GitPullRequest,
         synonyms: "pull requests prs owners organisations organizations",
-        settings: [{ name: "Token", synonyms: "personal access connect" }],
+        settings: [
+          { name: "Token", synonyms: "personal access connect" },
+          { name: "Repository owners" },
+        ],
       },
       {
         route: AppRoute.BoatSettings(),
@@ -275,7 +278,7 @@ export function findSettings(
 
       const matches =
         terms.some((term) => mentions(own, term)) &&
-        terms.every((term) => mentions(`${own} ${page.name}`, term));
+        terms.every((term) => mentions(`${own} ${page.name} ${page.synonyms ?? ""}`, term));
 
       return matches
         ? [
