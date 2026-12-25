@@ -84,7 +84,9 @@ function ownerRevealed(owner: GithubOwner, privateOwners: ReadonlyArray<GithubOw
 const withOwner =
   ({ token, owner }: Pick<GithubConnection, "token" | "owner">) =>
   (settings: GithubSettings | null) =>
-    settings === null || settings.connections.some((connection) => connection.owner === owner)
+    settings === null ||
+    settings.ignored.includes(owner) ||
+    settings.connections.some((connection) => connection.owner === owner)
       ? settings
       : {
           ...settings,

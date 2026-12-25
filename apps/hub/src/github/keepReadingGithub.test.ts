@@ -1,6 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 
-import { Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
+import { Deferred, Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
@@ -65,7 +65,7 @@ const setUp = Effect.fnUntraced(function* (
         save: (change, recordChange) =>
           SubscriptionRef.updateEffect(connection, (previous) =>
             Effect.as(recordChange(previous), change(previous)),
-          ),
+          ).pipe(Effect.uninterruptible),
       }),
       Layer.mock(FleetFeed, { current: () => Effect.succeed(fleet) }),
       Layer.mock(PollingStore, { settings: polling }),
@@ -543,6 +543,41 @@ test(
           ["orchard", true, []],
         ],
       );
+    }),
+  ),
+);
+
+test(
+  "a token doesn't move to an owner someone is ignoring as GitHub answers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const connections = [connected("gardener", "github_pat_meadow")];
+
+      const { connection, open, settled } = yield* setUp(
+        ["gardener/shed", "meadow/hive"],
+        connections,
+      );
+
+      const saved = yield* Deferred.make<void>();
+
+      const ignoring = yield* SubscriptionRef.updateEffect(connection, (settings) =>
+        Effect.as(
+          Deferred.await(saved),
+          changeIgnoredOwners(settings, { owner: GithubOwner.make("meadow"), ignored: true }),
+        ),
+      ).pipe(Effect.forkScoped);
+
+      yield* open;
+      yield* settled(1);
+      yield* Effect.promise(() => setImmediate());
+      yield* Deferred.succeed(saved, undefined);
+      yield* Fiber.join(ignoring);
+      yield* Effect.promise(() => setImmediate());
+
+      assert.deepEqual<unknown>(yield* SubscriptionRef.get(connection), {
+        connections,
+        ignored: ["meadow"],
+      });
     }),
   ),
 );

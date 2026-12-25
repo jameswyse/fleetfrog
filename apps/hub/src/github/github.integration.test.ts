@@ -143,7 +143,7 @@ test(
 );
 
 test(
-  "an ignored owner stays ignored without a token, until someone connects it",
+  "an ignored owner stays ignored without a token, until someone stops ignoring or connects it",
   liveEffect(() => {
     const { fetch } = github();
 
@@ -160,13 +160,13 @@ test(
       const connect = (owner: GithubOwner, secret: string) =>
         dashboard.ConnectGithub({ owner, token: secret }, headers);
 
-      const ignore = (owner: GithubOwner) =>
-        dashboard.ChangeIgnoredGithubOwners({ owner, ignored: true }, headers);
+      const change = (owner: GithubOwner, ignored: boolean) =>
+        dashboard.ChangeIgnoredGithubOwners({ owner, ignored }, headers);
 
       yield* connect(orchard, token);
-      yield* ignore(orchard);
-      yield* ignore(meadow);
-      yield* ignore(meadow);
+      yield* change(orchard, true);
+      yield* change(meadow, true);
+      yield* change(meadow, true);
       assert.deepEqual((yield* status)?.ignored, [meadow]);
 
       yield* dashboard.DisconnectGithub({ owner: orchard }, headers);
@@ -174,13 +174,21 @@ test(
       yield* connect(orchard, token);
       assert.deepEqual((yield* status)?.ignored, [meadow]);
 
+      yield* change(meadow, false);
+      assert.deepEqual((yield* status)?.ignored, []);
+
+      yield* change(meadow, true);
       yield* connect(meadow, "github_pat_bee");
       assert.deepEqual((yield* status)?.ignored, []);
 
       const entries = yield* recordedEntries(sql, ["Settings"]);
       assert.deepEqual<unknown>(
         entries.map(({ event }) => event).filter(({ _tag }) => _tag.startsWith("Ignored")),
-        [{ _tag: "IgnoredGithubOwnersChanged", owner: "meadow", ignored: true }],
+        [true, false, true].map((ignored) => ({
+          _tag: "IgnoredGithubOwnersChanged",
+          owner: "meadow",
+          ignored,
+        })),
       );
     }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
   }),
