@@ -54,10 +54,18 @@ export const ClientMessage = UiSchema.TaggedEnum({
   Closed: {},
 });
 
+export const ClientResult = Schema.Struct({
+  kind: Schema.Literals(["confirmed", "failed"]),
+  title: Schema.String,
+});
+
 export const ClientEvents = UiSchema.TaggedEnum({
-  Closed: { notice: Schema.String },
+  Closed: { result: Schema.NullOr(ClientResult) },
   Denied: {},
 });
+
+const confirmed = (title: string) => ClientEvents.Closed({ result: { kind: "confirmed", title } });
+const failed = (title: string) => ClientEvents.Closed({ result: { kind: "failed", title } });
 
 export class SaveAccess extends Command.Service<SaveAccess>()("ClientEditor/save", {
   args: { owner: Schema.String, change: Schema.Redacted(GrantChange) },
@@ -414,11 +422,7 @@ export const ClientEditor = Html.component({
         return visible ? updated.run(selectToken) : updated;
       },
       Saved: ($) =>
-        $.emit(
-          ClientEvents.Closed({
-            notice: $.props.task._tag === "Revoke" ? "Access revoked." : "Access saved.",
-          }),
-        ),
+        $.emit(confirmed($.props.task._tag === "Revoke" ? "Access revoked." : "Access saved.")),
       Failed: ($, { reason }) => {
         const { task } = $.props;
 
@@ -428,33 +432,33 @@ export const ClientEditor = Html.component({
 
         if (reason === "Conflict") {
           return $.emit(
-            ClientEvents.Closed({
-              notice:
-                task._tag === "Connect"
-                  ? `Client ID ${task.id} is already in use. Check the list before creating another token.`
-                  : "This client changed elsewhere. Check its access, then try again.",
-            }),
+            failed(
+              task._tag === "Connect"
+                ? `Client ID ${task.id} is already in use. Check the list before creating another token.`
+                : "This client changed elsewhere. Check its access, then try again.",
+            ),
           );
         }
 
         if (reason === "Invalid") {
           return $.emit(
-            ClientEvents.Closed({
-              notice: "The hub rejected this change. Check the client name and projects.",
-            }),
+            failed("The hub rejected this change. Check the client name and projects."),
           );
         }
 
-        const notice =
-          task._tag === "Connect"
-            ? `The hub didn’t confirm whether it created this token. If client ID ${task.id} is in the list, revoke it before trying again.`
-            : "The hub didn’t confirm the change. Check the client’s access before trying again.";
-
-        return $.emit(ClientEvents.Closed({ notice }));
+        return $.emit(
+          failed(
+            task._tag === "Connect"
+              ? `The hub didn’t confirm whether it created this token. If client ID ${task.id} is in the list, revoke it before trying again.`
+              : "The hub didn’t confirm the change. Check the client’s access before trying again.",
+          ),
+        );
       },
       Closed: ($) =>
         $.emit(
-          ClientEvents.Closed({ notice: $.model.stage._tag === "Issued" ? "Token created." : "" }),
+          $.model.stage._tag === "Issued"
+            ? confirmed("Token created.")
+            : ClientEvents.Closed({ result: null }),
         ),
     },
     view: (h, model) => {

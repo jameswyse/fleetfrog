@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { freePort, runCommand } from "../../tools/e2e/environment.ts";
+import { runCommand } from "../../tools/e2e/environment.ts";
+import { freePort } from "../../tools/e2e/freePort.ts";
 
 export type Installation = ReturnType<typeof installation>;
 

@@ -3,17 +3,19 @@ import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { pushed } from "#/rpc/pushed.ts";
 import { PanelLoading, settingsLoadingMark } from "#/ui/Loading.ts";
+import { notice } from "#/ui/notice.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { action } from "./accessStyles.ts";
-import { ClientEditor, ClientTask } from "./ClientEditor.ts";
+import { ClientEditor, ClientResult, ClientTask } from "./ClientEditor.ts";
 import { clientList } from "./clientList.ts";
 import { connectClient } from "./connectClient.ts";
 
@@ -21,7 +23,7 @@ const Message = UiSchema.TaggedEnum({
   Denied: {},
   Refreshed: {},
   OpenedClient: { task: Schema.Redacted(ClientTask) },
-  ClosedClient: { notice: Schema.String },
+  ClosedClient: { result: Schema.NullOr(ClientResult) },
 });
 
 const args = { owner: Schema.String, revision: Schema.Int };
@@ -49,6 +51,7 @@ class ClientGrants extends Query.Service<ClientGrants>()("Clients/grants", {
   );
 }
 
+const clientAccess = notice("client-access");
 const heading = Html.ref("Clients", "h1");
 const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
 
@@ -68,10 +71,11 @@ export const ClientSettings = Html.component({
   model: Schema.Struct({
     client: Schema.NullOr(Schema.Redacted(ClientTask)),
     denied: Schema.Boolean,
-    notice: Schema.String,
+    lastResult: Schema.String,
     revision: Schema.Int,
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     projects: {
       query: ClientProjects,
@@ -88,18 +92,28 @@ export const ClientSettings = Html.component({
   },
 })
   .make({
-    init: () => ({ client: null, denied: false, notice: "", revision: 0 }),
+    init: () => ({ client: null, denied: false, lastResult: "", revision: 0 }),
     update: {
-      Denied: ($) => $.evolve({ denied: true, client: null, notice: "" }).run(focusHeading),
+      Denied: ($) => $.evolve({ denied: true, client: null }).run(focusHeading),
       Refreshed: ($) =>
         $.evolve({ denied: false, revision: $.model.revision + 1 }).run(focusHeading),
-      OpenedClient: ($, { task }) => $.evolve({ client: task, notice: "" }),
-      ClosedClient: ($, { notice }) =>
+      OpenedClient: ($, { task }) =>
+        $.evolve({ client: task, lastResult: "" }).send(ToastProvider, clientAccess.cleared),
+      ClosedClient: ($, { result }) =>
         $.model.client
-          ? $.evolve({ client: null, notice, revision: $.model.revision + 1 }).run(focusHeading)
+          ? $.evolve({
+              client: null,
+              lastResult: result?.title ?? "",
+              revision: $.model.revision + 1,
+            })
+              .send(
+                ToastProvider,
+                result ? clientAccess[result.kind](result.title) : clientAccess.cleared,
+              )
+              .run(focusHeading)
           : $.model,
     },
-    view: (h, { client, denied, notice }) => {
+    view: (h, { client, denied, lastResult }) => {
       const { origin } = window.location;
       const { projects, grants } = h.queries;
       const data = settled(projects);
@@ -136,7 +150,7 @@ export const ClientSettings = Html.component({
           return ClientEditor(h, {
             props: { owner: h.props.owner, origin, task: Redacted.value(client), data },
             onEmit: {
-              Closed: ({ notice: closed }) => Message.ClosedClient({ notice: closed }),
+              Closed: ({ result }) => Message.ClosedClient({ result }),
               Denied: () => Message.Denied(),
             },
             fallback: () =>
@@ -146,7 +160,7 @@ export const ClientSettings = Html.component({
                   .children("Couldn’t show this client. Check its access before trying again."),
                 h.button
                   .class(action)
-                  .on("click", Message.ClosedClient({ notice: "" }))
+                  .on("click", Message.ClosedClient({ result: null }))
                   .children("Back to clients"),
               ),
           });
@@ -162,7 +176,7 @@ export const ClientSettings = Html.component({
             clientList(h, {
               grants: clients,
               data,
-              notice,
+              lastResult,
               onOpen: (task) => Message.OpenedClient({ task }),
             }),
           connectClient(h, {
@@ -179,7 +193,6 @@ export const ClientSettings = Html.component({
           h.div
             .class("space-y-8 text-sm wrap-anywhere")
             .children(
-              h.div.class("empty:sr-only").attr("role", "status").children(notice),
               !denied &&
                 !client &&
                 AsyncResult.isFailure(projects) &&

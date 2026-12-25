@@ -23,7 +23,7 @@ const saved = {
 
 const upgraded = {
   ...saved,
-  fleet: { ...saved.fleet, hiddenColumns: ["cost", "network", "temperature"] },
+  fleet: { ...saved.fleet, hiddenColumns: ["cost", "network", "temperature", "status"] },
 };
 
 const chooser = UserId.make(randomUUID());

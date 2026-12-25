@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use support::{Answer, Stored, World, key};
 
 const CODEX: &str = include_str!("fixtures/codex.jsonl");
@@ -277,6 +277,48 @@ async fn a_new_schedule_does_not_check_sessions_or_plan_limits_again() {
         .await;
 
     assert_eq!(checks(&world.state()), checked);
+}
+
+#[tokio::test]
+async fn a_growing_session_arrives_sooner_only_while_a_dashboard_is_visible() {
+    let mut world = World::new().await;
+    let log = format!(".codex/sessions/{}", codex_name(ONE));
+    let id = key("codex", ONE, None);
+    let show_dashboard = |world: &World, visible: bool| {
+        world.state().configuration["schedule"]["dashboardVisible"] = json!(visible);
+        world.configure();
+    };
+    let has = |state: &support::State, text: &str| state.stored[&id].text.contains(text);
+
+    world.write(&log, codex(ONE), 0);
+    show_dashboard(&world, true);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    append(&world, &log, &codex_message("Water the mangoes"));
+    let written = Instant::now();
+    world
+        .until("the message arrives", |state| {
+            has(state, "Water the mangoes")
+        })
+        .await;
+    assert!(written.elapsed() < Duration::from_secs(10));
+
+    show_dashboard(&world, false);
+    append(&world, &log, &codex_message("Pick the mangoes"));
+    tokio::time::sleep(Duration::from_secs(7)).await;
+    assert!(!has(&world.state(), "Pick the mangoes"));
+
+    show_dashboard(&world, true);
+    let opened = Instant::now();
+    world
+        .until("the next message arrives", |state| {
+            has(state, "Pick the mangoes")
+        })
+        .await;
+    assert!(opened.elapsed() < Duration::from_secs(5));
+
+    world.stop().await;
 }
 
 #[tokio::test]

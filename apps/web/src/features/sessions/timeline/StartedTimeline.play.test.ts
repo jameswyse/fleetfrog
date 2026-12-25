@@ -1,13 +1,19 @@
 import { Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
-import { TestHost } from "effect/ui/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { openPage } from "../openSessionsPage.ts";
-import { lidSession, pumpSession, stockSession, valveSession } from "../testSessions.ts";
+import {
+  lidSession,
+  pumpSession,
+  stockSession,
+  studioPicture,
+  valveSession,
+} from "../testSessions.ts";
 
 const link = (name: RegExp | string) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -32,6 +38,10 @@ test(
       yield* play
         .expect(row(/^Compare the valves .*Codex\s+Also used Claude Code on Studio/))
         .toExist();
+
+      for (const name of [/^This session/, /^Compare the valves/]) {
+        assert(play.root.query(studioPicture.pipe(Locator.inside(row(name)))));
+      }
 
       const asked = hub.requests.slice(before).map(({ tag }) => tag);
       assert(!asked.includes("Conversation"));

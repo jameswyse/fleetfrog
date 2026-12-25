@@ -1,9 +1,7 @@
-import path from "node:path";
-
 import { web } from "@e2e-dev/web";
 import { chatgpt } from "e2e/oauth/chatgpt";
 
-import { registerFleetRunner } from "./tools/e2e/fleetDirectory.ts";
+import { fleetReportDirectory, registerFleetRunner } from "./tools/e2e/fleetDirectory.ts";
 
 import type { E2EConfig } from "e2e";
 
@@ -27,7 +25,7 @@ export default {
   retries: 0,
   timeout: 120_000,
   assertionTimeout: 15_000,
-  output: `.e2e/runs/${path.basename(directory)}`,
+  output: fleetReportDirectory(directory),
   cache: { mode: "read-write", dir: ".e2e/cache" },
   trace: "retain-on-failure",
   reporters: ["list", "markdown"],

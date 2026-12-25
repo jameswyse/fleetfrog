@@ -25,24 +25,26 @@ const SandboxPage = Schema.Struct({
   pageInfo: Schema.Struct({ nextCursor: Schema.NullOr(Schema.String) }),
 });
 
-const Metrics = Schema.Struct({
-  current: Schema.NullOr(
-    Schema.Struct({
-      ts: Schema.DateTimeUtcFromMillis,
-      cpuPct: Schema.Finite,
-      memPct: Schema.Finite,
-      diskPct: Schema.optionalKey(Schema.Finite),
-      diskTotalGB: Schema.optionalKey(Schema.Finite),
-    }),
-  ),
+const Sample = Schema.Struct({
+  ts: Schema.DateTimeUtcFromMillis,
+  cpuPct: Schema.Finite,
+  memPct: Schema.Finite,
+  diskPct: Schema.optionalKey(Schema.Finite),
+  diskTotalGB: Schema.optionalKey(Schema.Finite),
 });
+export type Sample = typeof Sample.Type;
+
+const Metrics = Schema.Struct({ current: Schema.NullOr(Sample) });
 
 const Usage = Schema.Struct({
   billingMultiplier: Schema.Finite,
   seconds: Schema.Finite,
   dollars: Schema.Finite,
   deletedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  peakCpu: Schema.NullOr(Schema.Finite),
+  peakMemoryBytes: Schema.NullOr(Schema.Finite),
 });
+export type Usage = typeof Usage.Type;
 
 const Costs = Schema.Struct({ since: Schema.DateTimeUtcFromString, dollars: Schema.Finite });
 
@@ -166,10 +168,13 @@ const askAbout = <Answer extends Schema.Constraint>(
 export const readMetrics = (key: string, id: string) =>
   askAbout(key, `${encodeURIComponent(id)}/metrics`, { range: "1h" }, Metrics);
 
-export const readUsage = (key: string, id: string, since: DateTime.Utc) =>
+export const readUsage = (key: string, id: string, since: DateTime.Utc | "created") =>
   askAbout(
     key,
     `${encodeURIComponent(id)}/usage`,
-    { since: DateTime.formatIso(since), include: "deletedAt" },
+    {
+      include: "deletedAt,peakCpu,peakMemoryBytes",
+      ...(since !== "created" && { since: DateTime.formatIso(since) }),
+    },
     Usage,
   );

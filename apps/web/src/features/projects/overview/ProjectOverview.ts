@@ -238,7 +238,12 @@ export const ProjectOverview = Html.component({
               title: "Recent sessions",
               href: tabHref("sessions"),
               body: loaded(sessions, "the latest sessions", (value) =>
-                sessionRows(h, { projectId: ProjectId.make(projectId), sessions: value, machines }),
+                sessionRows(h, {
+                  projectId: ProjectId.make(projectId),
+                  sessions: value,
+                  machines,
+                  icons: live?.machines ?? [],
+                }),
               ),
             }),
           );

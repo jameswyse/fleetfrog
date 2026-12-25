@@ -274,13 +274,14 @@ case "$(pwd) $*" in
   *quiet*" status "*)
     if [ -e "{}" ]; then
       touch "{}"
-      while [ ! -e "{}" ]; do sleep 0.05; done
+      while [ -e "{}" ] && [ ! -e "{}" ]; do sleep 0.05; done
     fi ;;
 esac
 PATH="${{PATH#*:}}" exec git "$@"
 "#,
             hold.display(),
             waiting.display(),
+            hold.display(),
             release.display()
         ),
     );

@@ -122,7 +122,7 @@ Connect your coding agents, add people, choose what FleetFrog collects and see a
 
 ## Try the demo
 
-The demo shows FleetFrog with sample data. You need [pnpm](https://pnpm.io/installation), [rustup](https://rustup.rs) and Docker.
+The demo shows FleetFrog with sample data. You need [pnpm](https://pnpm.io/installation), Docker and a C compiler and linker. See [Set up](docs/development/README.md#set-up) for the tools to install on your machine.
 
 ```sh
 git clone https://github.com/jameswyse/fleetfrog.git

@@ -5,7 +5,7 @@ import { owner, startEnvironment } from "../../tools/e2e/environment.ts";
 
 import type { Screen } from "e2e";
 
-type OwnerFleet = Omit<Awaited<ReturnType<typeof startEnvironment>>, "close">;
+import type { OwnerFleet } from "../../tools/e2e/environment.ts";
 
 export async function setUpOwner({ fleet, screen }: { fleet: OwnerFleet; screen: Screen }) {
   await expect(screen.getByRole("heading", { name: "Set up your account" })).toBeVisible();
@@ -18,19 +18,28 @@ export async function setUpOwner({ fleet, screen }: { fleet: OwnerFleet; screen:
   await expect(screen.getByRole("button", { name: "Account menu for E2E owner" })).toBeVisible();
 }
 
-export const testOwner = test.extend<{ fleet: OwnerFleet }>({
-  fleet: async ({ browser, screen }, use) => {
-    const fleet = await startEnvironment(AbortSignal.timeout(90_000), "owner");
+export function createOwnerTest(prepare?: (directory: string) => void) {
+  return test.extend<{ fleet: OwnerFleet }>({
+    fleet: async ({ browser, screen }, use) => {
+      const fleet = await startEnvironment(AbortSignal.timeout(90_000), async (ownerFleet) => {
+        await browser.goto(ownerFleet.url);
+        await setUpOwner({ fleet: ownerFleet, screen });
+        prepare?.(ownerFleet.directory);
+        const cookies = await browser.cookies(ownerFleet.url);
 
-    try {
-      await browser.goto(fleet.url);
-      await setUpOwner({ fleet, screen });
-      await use(fleet);
-    } finally {
-      await fleet.close();
-    }
-  },
-});
+        return cookies.map(({ name, value }) => `${name}=${value}`).join("; ");
+      });
+
+      try {
+        await use(fleet);
+      } finally {
+        await fleet.close();
+      }
+    },
+  });
+}
+
+export const testOwner = createOwnerTest();
 
 export function button(screen: Screen, name: string) {
   return screen.getByRole("button", { name, exact: true });

@@ -46,6 +46,8 @@ use transcript::{Checkpoint, EventForm, read};
 use upload::{BatchLimit, Ended, LARGEST_BATCH, LARGEST_PLAIN_BATCH, Upload};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(15);
+const SHORTEST_POLL_WHILE_WATCHED: Duration = Duration::from_secs(5);
+const POLL_PER_PASS_TIME: u32 = 10;
 const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 const SAVE_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(45);
@@ -120,6 +122,10 @@ impl Progress {
     }
 }
 
+fn poll_while_watched(pass: Duration) -> Duration {
+    (pass * POLL_PER_PASS_TIME).clamp(SHORTEST_POLL_WHILE_WATCHED, POLL_INTERVAL)
+}
+
 fn group_copies(files: Vec<SessionFile>) -> Vec<Session> {
     let mut sessions: Vec<Session> = Vec::new();
     let mut indexes = HashMap::new();
@@ -161,6 +167,7 @@ pub async fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 
 pub struct Collector {
     client: Arc<HubClient>,
     configured: watch::Receiver<Vec<HistoryTool>>,
+    dashboard_visible: watch::Receiver<bool>,
     repositories: Repositories,
     progress: OwnedMutexGuard<Progress>,
     positions: HashMap<SessionKey, Option<Held>>,
@@ -183,10 +190,12 @@ impl Collector {
         client: Arc<HubClient>,
         scanner: Arc<Scanner>,
         configured: watch::Receiver<Vec<HistoryTool>>,
+        dashboard_visible: watch::Receiver<bool>,
     ) {
         let collector = Self {
             client,
             configured,
+            dashboard_visible,
             repositories: Repositories::new(scanner),
             progress: progress.lock_owned().await,
             positions: HashMap::new(),
@@ -220,9 +229,31 @@ impl Collector {
                 });
             }
 
+            let begun = Instant::now();
+
             if self.collect_once().await == Pass::CaughtUp {
                 self.repositories.forget();
-                self.wait(POLL_INTERVAL).await;
+                self.wait_for_next_pass(begun.elapsed()).await;
+            }
+        }
+    }
+
+    async fn wait_for_next_pass(&self, pass: Duration) {
+        let ended = Instant::now();
+        let mut configured = self.configured.clone();
+        let mut dashboard_visible = self.dashboard_visible.clone();
+
+        loop {
+            let pause = if *dashboard_visible.borrow_and_update() {
+                poll_while_watched(pass)
+            } else {
+                POLL_INTERVAL
+            };
+
+            tokio::select! {
+                () = tokio::time::sleep_until(ended + pause) => return,
+                Ok(()) = configured.changed() => return,
+                Ok(()) = dashboard_visible.changed() => {}
             }
         }
     }
@@ -993,6 +1024,23 @@ impl Collector {
         match in_background(move || Record::save(&encoded)).await {
             Ok(()) => self.progress.unsaved = false,
             Err(error) => log::warning("Could not save which sessions were collected", error),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::poll_while_watched;
+
+    #[test]
+    fn a_pass_that_takes_longer_waits_longer_up_to_the_usual_interval() {
+        for (pass, wait) in [(20, 5_000), (800, 8_000), (12_000, 15_000)] {
+            assert_eq!(
+                poll_while_watched(Duration::from_millis(pass)),
+                Duration::from_millis(wait)
+            );
         }
     }
 }

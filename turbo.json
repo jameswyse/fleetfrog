@@ -51,17 +51,18 @@
       "dependsOn": ["format"],
       "outputLogs": "errors-only"
     },
+    "test:invariants": {
+      "dependsOn": ["^transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "$TURBO_ROOT$/tsconfig.node.json"
+      ],
+      "outputs": []
+    },
     "test:unit": {
       "dependsOn": ["^transit"],
       "inputs": [
-        "$TURBO_ROOT$/packages/protocol/package.json",
-        "$TURBO_ROOT$/packages/protocol/src/agent/testWireMessages.ts",
-        "$TURBO_ROOT$/packages/protocol/src/domain/history.recorded.json",
-        "$TURBO_ROOT$/packages/protocol/src/domain/repositoryIdentity.examples.json",
-        "$TURBO_ROOT$/tools/database/localDockerArgs.ts",
-        "$TURBO_ROOT$/tools/database/startPostgres.ts",
-        "$TURBO_ROOT$/tools/database/withPostgres.ts",
-        "$TURBO_ROOT$/tools/e2e/**",
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/tsconfig.base.json",
         "$TURBO_ROOT$/tsconfig.node.json"

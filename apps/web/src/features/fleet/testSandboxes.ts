@@ -15,12 +15,12 @@ export const greenhouse: AwakeSandbox = {
   vcpus: 8,
   memoryBytes: 16 * gibibyte,
   startedWith: "Nightly tests",
-  ranSecondsThisMonth: 720,
   dollarsThisMonth: 1.5,
   awakeSince: DateTime.makeUnsafe("2026-12-28T11:48:00Z"),
   stopsAt: DateTime.makeUnsafe("2026-12-28T12:48:00Z"),
   dollarsPerHour: 0.072,
-  usage: { cpuShare: 0.83, memoryShare: 0.47, disk: { share: 0.19, totalBytes: 111e9 } },
+  usage: { cpuShare: 0.83, memoryShare: 0.47 },
+  disk: { share: 0.19, totalBytes: 111e9 },
 };
 
 export const compost: EndedSandbox = {
@@ -29,9 +29,10 @@ export const compost: EndedSandbox = {
   vcpus: 4,
   memoryBytes: 8 * gibibyte,
   startedWith: null,
-  ranSecondsThisMonth: 1320,
   dollarsThisMonth: 0.25,
   endedAt: DateTime.makeUnsafe("2026-12-28T11:51:00Z"),
+  lifetime: { ranSeconds: 12_000, peakCpuShare: 0.91, peakMemoryShare: 0.62 },
+  disk: { share: 0.24, totalBytes: 51e9 },
 };
 
 export const boatReading: SandboxReading = {

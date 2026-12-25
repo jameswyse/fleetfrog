@@ -1,4 +1,5 @@
 .DS_Store
+.e2e
 .git
 .github
 .env
@@ -20,7 +21,6 @@ data
 
 apps/agent
 
-# The website is served by Cloudflare Pages, not the hub.
 apps/site
 
 # Documentation and changesets don't affect the image, so they shouldn't invalidate its cache.

@@ -7,6 +7,7 @@ import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
 import { formatMinutes } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -21,7 +22,7 @@ import {
 import { openedFrom } from "../projects/openedFrom.ts";
 import { numbered } from "./eventPlace.ts";
 import { highlighted, nearMatch } from "./highlighted.ts";
-import { otherProviders } from "./otherProviders.ts";
+import { otherProviders, providerMarks } from "./otherProviders.ts";
 import { shortDate } from "./sessionDates.ts";
 import { lengthOf } from "./sessionQueries.ts";
 import {
@@ -36,6 +37,7 @@ import {
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { MachineIcons } from "#/rpc/Hub.ts";
 import type { ListedSession, ProjectId } from "@fleetfrog/protocol/domain/history";
 import type { SessionColumn, SessionsView } from "@fleetfrog/protocol/domain/preferences";
 
@@ -57,7 +59,7 @@ export const sessionNameWidth = "@machines:min-w-53 @machines:grow @machines:bas
 
 export const sessionColumnWidths = {
   project: "@machines:basis-40 ",
-  machine: "@machines:basis-32 ",
+  machine: "@machines:basis-40 ",
   agent: "@machines:basis-36 @min-[68rem]:basis-44 @machines:shrink-0 ",
   prompts: "@machines:basis-14 @machines:shrink-0 ",
   active: "@machines:basis-30 @machines:shrink-0 ",
@@ -119,6 +121,7 @@ export function placeOf(
 
 const excerptId = (session: string) => `match-${session}`;
 const starterId = (session: string) => `starter-${session}`;
+const providersId = (session: string) => `providers-${session}`;
 const copyId = (session: string) => `copy-${session}`;
 
 function excerpt<M>(
@@ -183,9 +186,10 @@ function identity<M>(
     readonly text: typeof SearchText.Type;
     readonly compact: boolean;
     readonly depth: number;
+    readonly marksProviders: boolean;
   },
 ) {
-  const { text, compact, depth } = options;
+  const { text, compact, depth, marksProviders } = options;
   const { session, match, started } = item;
   const nested = depth > 0;
 
@@ -195,29 +199,39 @@ function identity<M>(
       ? "line-clamp-1 text-[0.9375rem] font-semibold"
       : "line-clamp-2 text-base font-semibold @machines:line-clamp-1";
 
-  return h.span
-    .class(overviewCell + sessionNameWidth + "col-span-6 " + nestingAt(depth).row)
-    .children(
-      h.span
-        .class("flex items-baseline gap-x-2 " + (nested ? "" : "flex-wrap @machines:flex-nowrap"))
-        .children(
+  const oneLine = nested || (compact && match === undefined);
+
+  const described = h.span.class("min-w-0 flex-1").children(
+    h.span
+      .class("flex items-baseline gap-x-2 " + (nested ? "" : "flex-wrap @machines:flex-nowrap"))
+      .children(
+        h.span
+          .attr("dir", "auto")
+          .class("min-w-0 leading-snug text-ink group-hover:text-accent-text " + size)
+          .children(sessionTitle(item)),
+        match === undefined &&
+          started > 0 &&
           h.span
-            .attr("dir", "auto")
-            .class("min-w-0 leading-snug text-ink group-hover:text-accent-text " + size)
-            .children(sessionTitle(item)),
-          match === undefined &&
-            started > 0 &&
-            h.span
-              .class(
-                "shrink-0 text-[0.8125rem] text-ink-muted tabular-nums " +
-                  (nested ? "@max-machines:hidden" : ""),
-              )
-              .children(startedCount(started)),
-        ),
-      match === undefined
-        ? !nested && summary(h, item, compact)
-        : [noteLine(h, describeOrigin(h, item)), excerpt(h, session, match, text).key("match")],
-    );
+            .class(
+              "shrink-0 text-[0.8125rem] text-ink-muted tabular-nums " +
+                (nested ? "@max-machines:hidden" : ""),
+            )
+            .children(startedCount(started)),
+      ),
+    match === undefined
+      ? !nested && summary(h, item, compact)
+      : [noteLine(h, describeOrigin(h, item)), excerpt(h, session, match, text).key("match")],
+  );
+
+  return h.span
+    .class(
+      overviewCell +
+        sessionNameWidth +
+        "col-span-6 flex gap-1.5 " +
+        (oneLine ? "items-center " : "items-start ") +
+        nestingAt(depth).row,
+    )
+    .children(marksProviders && providerMarks(h, item, { id: providersId(session) }), described);
 }
 
 export function sessionLink<M>(
@@ -225,6 +239,7 @@ export function sessionLink<M>(
   item: ListedSession,
   options: {
     readonly places: SessionPlaces;
+    readonly icons: typeof MachineIcons.success.Type;
     readonly text: typeof SearchText.Type;
     readonly view: SessionsView;
     readonly depth: number;
@@ -233,10 +248,12 @@ export function sessionLink<M>(
     readonly project: typeof ProjectId.Type | null;
   },
 ) {
-  const { places, text, view, depth, date, zone, project } = options;
+  const { places, icons, text, view, depth, date, zone, project } = options;
   const { compact, hiddenColumns } = view;
   const { session, match, startedBy, latest } = item;
   const nested = depth > 0;
+  const marksProviders = hiddenColumns.includes("agent");
+  const icon = icons.find(({ id }) => id === item.machine);
   const started = instant(item.startedAt);
   const startedOn = dayOf(item.startedAt, zone);
   const active = instant(item.activeAt);
@@ -253,7 +270,15 @@ export function sessionLink<M>(
       h.span
         .key("machine")
         .class(cellClass + wideOnly + sessionColumnWidths.machine + "text-ink-muted")
-        .children(machineName(places, item.machine)),
+        .children(
+          h.span
+            .class("flex items-center gap-2")
+            .children(
+              icon !== undefined &&
+                MachineArt(h, { key: item.session, machine: icon, className: "w-6" }),
+              h.span.class("truncate").children(machineName(places, item.machine)),
+            ),
+        ),
     agent: () =>
       h.span
         .key("agent")
@@ -266,7 +291,7 @@ export function sessionLink<M>(
         .children(
           AgentIcon(h, item.tool),
           h.span.class("truncate").children(agentNames[item.tool]),
-          match === undefined && otherProviders(h, item),
+          otherProviders(h, item),
         ),
     prompts: () =>
       h.span
@@ -333,6 +358,7 @@ export function sessionLink<M>(
   const shown = sessionColumns.filter((column) => !hiddenColumns.includes(column));
 
   const describedBy = [
+    ...(marksProviders ? [providersId(session)] : []),
     ...(startedBy !== null && !nested ? [starterId(session)] : []),
     ...(latest !== null && !nested ? [copyId(session)] : []),
     ...(match === undefined ? [] : [excerptId(session)]),
@@ -348,7 +374,7 @@ export function sessionLink<M>(
     ...(describedBy !== "" && { describedBy }),
     density: nested ? "nested" : compact ? "compact" : "regular",
     grid: "wideName",
-    identity: identity(h, item, { text, compact, depth }),
+    identity: identity(h, item, { text, compact, depth, marksProviders }),
     cells:
       shown.length === 0
         ? []

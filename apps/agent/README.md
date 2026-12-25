@@ -8,11 +8,11 @@ An agent run with `FLEETFROG_INSTANCE` set, such as `dev`, is a separate instanc
 
 For a released hub, follow the [installation instructions](../../docs/fleet.md#add-a-machine). For a source build, use the same revision as the hub.
 
-Building needs a Rust toolchain (`rustup` installs one) as well as pnpm. pnpm resolves and vendors the crates, so run `pnpm install` before building:
+Run these commands from the repository root. pnpm installs the pinned Rust toolchain and downloads the crates the agent needs.
 
 ```sh
 pnpm install
-pnpm --filter @fleetfrog/agent build
+pnpm build --filter=@fleetfrog/agent
 ```
 
 Run the agent as the account that owns the checkouts. Keep the same `FLEETFROG_INSTANCE` setting for every command. For a new machine, [pair the agent](../../docs/fleet.md#add-a-machine) using `apps/agent/dist/fleetfrog` in place of `fleetfrog`. Check the pairing and start the service.

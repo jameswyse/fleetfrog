@@ -16,13 +16,14 @@ import {
 import { money } from "../usage/usageLabels.ts";
 import { isNearlyFull } from "./fleetView.ts";
 import { ReadingCell } from "./ReadingCell.ts";
+import { cornerDot, statusDot } from "./statusDot.ts";
 import { statusLabel } from "./statusLabel.ts";
-import { describeDiskShare, describeMemoryShare, formatMemory } from "./systemFormat.ts";
+import { describeDiskShare, describeMemoryShare, formatMemory, percent } from "./systemFormat.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { AwakeSandbox, EndedSandbox } from "@fleetfrog/protocol/domain/boat";
+import type { AwakeSandbox, EndedSandbox, SandboxLifetime } from "@fleetfrog/protocol/domain/boat";
 import type { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 
 import type { ReadingMetric } from "./readingSeries.ts";
@@ -51,27 +52,47 @@ const hourlyPrice = new Intl.NumberFormat(undefined, {
 
 const vCpus = ({ vcpus }: AwakeSandbox | EndedSandbox) => plural(vcpus, "vCPU");
 
+const describeSize = (sandbox: AwakeSandbox | EndedSandbox) =>
+  `${vCpus(sandbox)}, ${formatMemory(sandbox.memoryBytes)}`;
+
 function identity<M>(
   h: Html.H<M>,
   sandbox: AwakeSandbox | EndedSandbox,
-  { awake, compact }: { readonly awake: boolean; readonly compact: boolean },
+  {
+    awake,
+    compact,
+    state,
+  }: {
+    readonly awake: boolean;
+    readonly compact: boolean;
+    readonly state: ReadonlyArray<string | View.Content<M>> | null;
+  },
 ) {
-  const { id, name, startedWith, memoryBytes } = sandbox;
+  const { id, name, startedWith } = sandbox;
 
   return h.span
     .class(overviewCell + "col-span-6 flex items-center " + (compact ? "gap-3" : "gap-3.5"))
     .children(
-      IconArt(h, {
-        key: id,
-        icon: { _tag: "Device", name: "sandbox" },
-        className:
-          "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
-          (compact ? "w-8 " : "w-11.25 ") +
-          (awake ? "" : "opacity-60 grayscale"),
-      }),
+      h.span
+        .attr("title", "Boat")
+        .class("relative shrink-0")
+        .children(
+          IconArt(h, {
+            key: id,
+            icon: { _tag: "Logo", name: "boat" },
+            className:
+              "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
+              (compact ? "w-8 " : "w-11.25 ") +
+              (awake ? "" : "opacity-60 grayscale"),
+          }),
+          state !== null && statusDot(h, { running: awake, className: cornerDot }),
+        ),
       h.span
         .class(
-          "min-w-0 " + (compact ? "@machines:flex @machines:items-baseline @machines:gap-3" : ""),
+          "min-w-0 " +
+            (compact
+              ? "@machines:flex @machines:flex-wrap @machines:items-baseline @machines:gap-x-3"
+              : ""),
         )
         .children(
           h.span
@@ -82,12 +103,20 @@ function identity<M>(
             )
             .children(name),
           h.span
-            .class(detailNote(compact))
-            .children(
-              startedWith === null
-                ? `${vCpus(sandbox)}, ${formatMemory(memoryBytes)}`
-                : `Started with ${startedWith}`,
-            ),
+            .class(
+              detailNote(compact) +
+                (startedWith === null && state !== null ? "@machines:hidden" : ""),
+            )
+            .children(startedWith === null ? describeSize(sandbox) : `Started with ${startedWith}`),
+          state !== null &&
+            h.span
+              .class("block text-[0.8125rem] leading-snug text-ink-muted")
+              .children(
+                state.flatMap((part, index) => [
+                  index > 0 && " · ",
+                  h.span.class("whitespace-nowrap").children(part),
+                ]),
+              ),
         ),
     );
 }
@@ -130,13 +159,25 @@ function describeStop(stopsAt: DateTime.Utc, now: number) {
   return remaining < minute ? "Stops within a minute" : `Stops in ${formatMinutes(remaining)}`;
 }
 
+const awakeFor = ({ awakeSince }: AwakeSandbox, now: number) =>
+  `Up ${formatMinutes(now - DateTime.toEpochMillis(awakeSince))}`;
+
+const endedAgo = ({ endedAt }: EndedSandbox, now: number) =>
+  `Ended ${formatRelative(endedAt, now)}`;
+
+const ranFor = ({ ranSeconds }: SandboxLifetime) => `Ran ${formatMinutes(ranSeconds * 1000)}`;
+
+const showsStatus = (columns: ReadonlyArray<FleetColumn>) => columns.includes("status");
+
+function noAutoStop<M>(h: Html.H<M>) {
+  return [Icon(h, TriangleAlert, "me-1 inline size-3.5 align-[-0.125em]"), "No auto-stop"];
+}
+
 const wrapsInTable = "@machines:text-balance @machines:whitespace-normal";
 
-function awakeStatus<M>(
-  h: Html.H<M>,
-  { awakeSince, stopsAt }: AwakeSandbox,
-  { compact, now }: RowOptions,
-) {
+function awakeStatus<M>(h: Html.H<M>, sandbox: AwakeSandbox, { compact, now }: RowOptions) {
+  const { stopsAt } = sandbox;
+
   return h.span
     .key("status")
     .class(wideOnPhones)
@@ -144,7 +185,7 @@ function awakeStatus<M>(
       statusLabel(h, {
         running: true,
         className: wrapsInTable,
-        children: `Up ${formatMinutes(now - DateTime.toEpochMillis(awakeSince))}`,
+        children: awakeFor(sandbox, now),
       }),
       stopsAt === null
         ? h.span
@@ -152,10 +193,7 @@ function awakeStatus<M>(
               "block text-[0.8125rem] leading-snug font-medium whitespace-nowrap text-changes " +
                 wrapsInTable,
             )
-            .children(
-              Icon(h, TriangleAlert, "me-1 inline size-3.5 align-[-0.125em]"),
-              "No auto-stop",
-            )
+            .children(noAutoStop(h))
         : h.span
             .class(detailNote(compact) + "@machines:ps-4 " + wrapsInTable)
             .children(describeStop(stopsAt, now)),
@@ -167,8 +205,7 @@ function sandboxReading<M>(
   sandbox: AwakeSandbox,
   { reading, compact }: { readonly reading: ReadingMetric; readonly compact: boolean },
 ) {
-  const { usage, memoryBytes } = sandbox;
-  const disk = usage?.disk ?? null;
+  const { usage, disk, memoryBytes } = sandbox;
 
   const shown = {
     cpu: { share: usage?.cpuShare ?? null, amount: vCpus(sandbox) },
@@ -194,9 +231,51 @@ function sandboxReading<M>(
   });
 }
 
+function pastReading<M>(
+  h: Html.H<M>,
+  sandbox: EndedSandbox,
+  { reading, compact }: { readonly reading: ReadingMetric; readonly compact: boolean },
+) {
+  const { lifetime, disk, memoryBytes } = sandbox;
+
+  const { share, amount, title } = {
+    cpu: {
+      share: lifetime?.peakCpuShare ?? null,
+      amount: `Peak, ${vCpus(sandbox)}`,
+      title: "Highest while it ran",
+    },
+    memory: {
+      share: lifetime?.peakMemoryShare ?? null,
+      amount:
+        lifetime !== null && lifetime.peakMemoryShare !== null
+          ? `Peak, ${describeMemoryShare(lifetime.peakMemoryShare, memoryBytes)}`
+          : null,
+      title: "Highest while it ran",
+    },
+    disk: {
+      share: disk?.share ?? null,
+      amount: disk && describeDiskShare(disk.share, disk.totalBytes),
+      title: "Full when it ended",
+    },
+  }[reading];
+
+  return ReadingCell(h, {
+    reading,
+    compact,
+    share,
+    unread: "not reported",
+    amount: share === null ? null : amount,
+    past: true,
+    ...(share !== null && {
+      title,
+      spoken: `${percent.format(share)}, ${title.toLowerCase()}`,
+    }),
+  });
+}
+
 export function awakeRow<M>(h: Html.H<M>, sandbox: AwakeSandbox, options: RowOptions) {
-  const { columns, compact } = options;
-  const { id, dollarsPerHour } = sandbox;
+  const { columns, compact, now } = options;
+  const { id, dollarsPerHour, stopsAt } = sandbox;
 
   const cells = {
     status: () => awakeStatus(h, sandbox, options),
@@ -209,7 +288,18 @@ export function awakeRow<M>(h: Html.H<M>, sandbox: AwakeSandbox, options: RowOpt
   return OverviewPlainRow(h, {
     id,
     compact,
-    identity: identity(h, sandbox, { awake: true, compact }),
+    identity: identity(h, sandbox, {
+      awake: true,
+      compact,
+      state: showsStatus(columns)
+        ? null
+        : [
+            awakeFor(sandbox, now),
+            stopsAt === null
+              ? h.span.class("font-medium text-changes").children(noAutoStop(h))
+              : describeStop(stopsAt, now),
+          ],
+    }),
     cells: columns.map((column) =>
       isSandboxColumn(column) ? cells[column]() : emptyOverviewCell(h, column),
     ),
@@ -221,30 +311,49 @@ export function endedRow<M>(
   sandbox: EndedSandbox,
   { columns, compact, now, endedThisMonth }: RowOptions & { readonly endedThisMonth: boolean },
 ) {
-  const { id, endedAt, ranSecondsThisMonth } = sandbox;
+  const { id, lifetime } = sandbox;
 
   const status = () =>
     h.span
       .key("status")
-      .class(wideOnPhones + " @machines:w-max")
+      .class(wideOnPhones)
       .children(
-        statusLabel(h, { running: false, children: `Ended ${formatRelative(endedAt, now)}` }),
-        endedThisMonth &&
+        statusLabel(h, {
+          running: false,
+          className: wrapsInTable,
+          children: endedAgo(sandbox, now),
+        }),
+        lifetime !== null &&
           h.span
-            .class(detailNote(compact) + "@machines:ps-4")
-            .children(`Ran ${formatMinutes(ranSecondsThisMonth * 1000)} this month`),
+            .class(
+              "block text-[0.8125rem] leading-snug text-ink-muted @machines:ps-4 " + wrapsInTable,
+            )
+            .children(ranFor(lifetime)),
       );
+
+  const cells = {
+    status,
+    cpu: () => pastReading(h, sandbox, { reading: "cpu", compact }),
+    memory: () => pastReading(h, sandbox, { reading: "memory", compact }),
+    disk: () => pastReading(h, sandbox, { reading: "disk", compact }),
+    cost: () =>
+      endedThisMonth
+        ? costCell(h, sandbox, { compact, dollarsPerHour: null })
+        : emptyOverviewCell(h, "cost"),
+  } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
   return OverviewPlainRow(h, {
     id,
     compact,
-    identity: identity(h, sandbox, { awake: false, compact }),
+    identity: identity(h, sandbox, {
+      awake: false,
+      compact,
+      state: showsStatus(columns)
+        ? null
+        : [endedAgo(sandbox, now), ...(lifetime === null ? [] : [ranFor(lifetime)])],
+    }),
     cells: columns.map((column) =>
-      column === "status"
-        ? status()
-        : column === "cost" && endedThisMonth
-          ? costCell(h, sandbox, { compact, dollarsPerHour: null })
-          : emptyOverviewCell(h, column),
+      isSandboxColumn(column) ? cells[column]() : emptyOverviewCell(h, column),
     ),
   });
 }

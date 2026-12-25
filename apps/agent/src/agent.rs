@@ -139,6 +139,7 @@ struct Session {
     /// Inspections, which the runner stops when the session ends, so any fetch stops cleanly.
     inspections: Mutex<Vec<JoinHandle<()>>>,
     collected_tools: watch::Sender<Vec<HistoryTool>>,
+    dashboard_visible: watch::Sender<bool>,
     limit_tools: watch::Sender<Vec<HistoryTool>>,
     limits_refresh: Arc<Notify>,
     live_usage_seconds: watch::Sender<Option<u64>>,
@@ -290,6 +291,10 @@ impl Session {
                 self.live_usage_seconds.send_if_modified(|seconds| {
                     std::mem::replace(seconds, next.schedule.live_usage_seconds)
                         != next.schedule.live_usage_seconds
+                });
+                self.dashboard_visible.send_if_modified(|visible| {
+                    std::mem::replace(visible, next.schedule.dashboard_visible)
+                        != next.schedule.dashboard_visible
                 });
 
                 // Each of these changes where checkouts are found or what's reported about them, so
@@ -528,6 +533,7 @@ async fn run_session(
         tasks: Mutex::new(Vec::new()),
         inspections: Mutex::new(Vec::new()),
         collected_tools: watch::channel(Vec::new()).0,
+        dashboard_visible: watch::channel(false).0,
         limit_tools: watch::channel(Vec::new()).0,
         limits_refresh: Arc::default(),
         live_usage_seconds: watch::channel(None).0,
@@ -542,6 +548,7 @@ async fn run_session(
         client.clone(),
         session.scanner.clone(),
         session.collected_tools.subscribe(),
+        session.dashboard_visible.subscribe(),
     )));
     session.track(tokio::spawn(limits::report(
         client.clone(),

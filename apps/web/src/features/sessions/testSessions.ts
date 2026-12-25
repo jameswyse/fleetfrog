@@ -1,7 +1,9 @@
 import { Deferred, Effect, Layer, Predicate, Ref, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { RpcTest } from "effect/rpc";
+import { Locator } from "effect/ui/testing";
 
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { makeOwnerClient, OwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
 import {
   ClientAuthentication,
@@ -14,9 +16,11 @@ import {
   ProjectRpcs,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { NativeSessionId, SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { machine as testMachine } from "../fleet/testFleet.ts";
 import { usageCosting } from "../usage/testUsage.ts";
 
 import type { Rpc, RpcGroup } from "effect/rpc";
@@ -51,6 +55,16 @@ export const lidSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a02")
 export const valveSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a03");
 export const stockSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a04");
 export const pumpCopy = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a05");
+
+const laptop = MachineId.make("f5e72945-9dfe-4537-9617-cd0af1b41e7d");
+const { info } = testMachine;
+
+const pictured = [
+  { id: laptop, customIcon: { _tag: "Device", name: "macbook" }, info },
+  { id: MachineId.make(studio), customIcon: { _tag: "Device", name: "mac-studio" }, info },
+] as const;
+
+export const studioPicture = Locator.attr("src", "/icons/devices/mac-studio.svg");
 
 const owner = UserId.make("0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c11");
 
@@ -546,7 +560,12 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ApproveSignIn: unexpected,
       IssueGrant: answer("IssueGrant", unexpected),
       Update: unexpected,
-      Revoke: unexpected,
+      Revoke: ({ id }) =>
+        Effect.sync(() => {
+          grants.splice(0, grants.length, ...grants.filter((grant) => grant.id !== id));
+
+          return { id };
+        }),
       Activity: unexpected,
       FailedCalls: unexpected,
       Usage: answer("Usage", () =>
@@ -871,8 +890,9 @@ export const makeTestHub = Effect.fnUntraced(function* (
     recordFailure: Ref.set(recordsFailure, true),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
-    layer: Layer.merge(
+    layer: Layer.mergeAll(
       Reactivity.layer,
+      MachineIcons.toLayer(() => Stream.concat(Stream.make(pictured), Stream.never)),
       Layer.effect(
         OwnerClient,
         makeOwnerClient(() =>

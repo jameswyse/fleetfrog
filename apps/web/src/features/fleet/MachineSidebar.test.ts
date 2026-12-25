@@ -48,7 +48,7 @@ const value: Fleet = {
   repositories: [{ ...repository, checkouts: [{ machineId: machine.id, checkout: conflicted }] }],
 };
 
-const warning = Locator.text(", disk nearly full");
+const warning = Locator.text("Disk nearly full");
 const overviewUrl = AppRoute.Fleet.href();
 
 const openMachine = (
@@ -161,7 +161,7 @@ test(
 
       assert(
         described.some((id) =>
-          play.root.query(Locator.inside(Locator.attr("id", id), Locator.text("Offline"))),
+          Locator.textOf(play.root.get(Locator.attr("id", id))).startsWith("Offline"),
         ),
       );
     }).pipe(
@@ -170,7 +170,7 @@ test(
           Stream.make(
             live({
               ...value,
-              machines: [{ ...nas, connection: { _tag: "Offline", lastSeenAt: null } }],
+              machines: [{ ...nas, connection: { _tag: "Offline", lastSeenAt: nas.pairedAt } }],
             }),
           ),
         ),

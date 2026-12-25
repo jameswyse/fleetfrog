@@ -10,7 +10,6 @@ import {
   cleanupEntry,
   fleetSnapshot,
   openCheckout,
-  requireIsolatedTrash,
   selectedWorkingTree,
   switchMenuItem,
 } from "./testFleet.ts";
@@ -18,6 +17,11 @@ import {
 import type { App, Screen } from "e2e";
 
 const fixtures = fixturePaths(fleetDirectory());
+
+const trash =
+  process.platform === "darwin"
+    ? "Library/Application Support/FleetFrog/Trash"
+    : "agent-data/fleetfrog/trash";
 
 async function trashPayload(originalPath: string) {
   const item = (await fleetSnapshot()).machines
@@ -28,14 +32,13 @@ async function trashPayload(originalPath: string) {
     throw new Error(`No trash entry for ${originalPath}`);
   }
 
-  const directory = path.join(fleetDirectory(), "agent-data/fleetfrog/trash", item.id);
+  const directory = path.join(fleetDirectory(), trash, item.id);
   await expect.poll(() => existsSync(path.join(directory, "checkout"))).toBe(true);
 
   return directory;
 }
 
 async function trashCheckout(app: App, screen: Screen, name: string) {
-  requireIsolatedTrash();
   await openCheckout(app, screen, name);
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Move to the trash…", exact: true }).click();
@@ -53,7 +56,6 @@ test("[deterministic] stash tracked and untracked files, drop to trash and resto
   app,
   screen,
 }) => {
-  requireIsolatedTrash();
   await openCheckout(app, screen, "stash-project");
   await screen.getByRole("button", { name: "Stash", exact: true }).click();
   await screen
@@ -86,7 +88,6 @@ test("[deterministic] discard changes moves them to the trash and restores them 
   app,
   screen,
 }) => {
-  requireIsolatedTrash();
   await openCheckout(app, screen, "discard-project");
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Discard changes…", exact: true }).click();
@@ -120,7 +121,6 @@ test("[deterministic] tidy branches leaves out ignored branches and restores loc
   app,
   screen,
 }) => {
-  requireIsolatedTrash();
   const sha = git(fixtures.branches, "rev-parse", "local-only");
   await openCheckout(app, screen, "branches-project");
   await screen.getByRole("button", { name: "Tidy branches…", exact: true }).click();
@@ -185,7 +185,6 @@ test("[deterministic] permanently delete one sandbox trash entry", async ({ app,
 });
 
 test("[deterministic] direct permanent deletion skips the trash", async ({ app, screen }) => {
-  requireIsolatedTrash();
   await openCheckout(app, screen, "delete-project");
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Move to the trash…", exact: true }).click();
@@ -228,7 +227,6 @@ test("[deterministic] worktree removal stashes changes and preserves its branch"
   app,
   screen,
 }) => {
-  requireIsolatedTrash();
   await openCheckout(app, screen, "remove-worktree-project");
   await screen
     .getByRole("complementary")
@@ -263,7 +261,6 @@ test("[deterministic] an archived checkout can be trashed, restored and unarchiv
   app,
   screen,
 }) => {
-  requireIsolatedTrash();
   await openCheckout(app, screen, "archive-trash-project");
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Archive…", exact: true }).click();

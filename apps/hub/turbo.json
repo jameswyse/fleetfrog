@@ -2,10 +2,28 @@
   "extends": ["//"],
   "tasks": {
     "lint": {
-      "inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/tools/database/**", "$TURBO_ROOT$/tools/e2e/**"]
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/tools/database/**",
+        "$TURBO_ROOT$/tools/e2e/freePort.ts",
+        "$TURBO_ROOT$/tools/e2e/oidc.ts"
+      ]
+    },
+    "test:unit": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/tools/database/**",
+        "$TURBO_ROOT$/tools/e2e/freePort.ts",
+        "$TURBO_ROOT$/tools/e2e/oidc.ts"
+      ]
     },
     "typecheck": {
-      "inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/tools/database/**", "$TURBO_ROOT$/tools/e2e/**"]
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/tools/database/**",
+        "$TURBO_ROOT$/tools/e2e/freePort.ts",
+        "$TURBO_ROOT$/tools/e2e/oidc.ts"
+      ]
     }
   }
 }

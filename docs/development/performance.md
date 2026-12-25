@@ -3,7 +3,7 @@
 People leave the agent running all day, so it should cost next to nothing while nothing changes. Before and after a change to scanning, session collection or the hub connection, build the agent and measure it:
 
 ```sh
-pnpm --filter @fleetfrog/agent build
+pnpm build --filter=@fleetfrog/agent
 pnpm measure:agent
 ```
 

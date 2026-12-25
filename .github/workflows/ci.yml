@@ -13,69 +13,160 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  invariants:
-    name: Project invariants
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  build:
+    name: Build
+    runs-on: &linux >-
+      ${{
+        github.repository == 'jameswyse/fleetfrog' &&
+        github.run_attempt == '1' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        contains(fromJSON('["jameswyse", "sunny-dot-bot[bot]"]'), github.event.pull_request.user.login) &&
+        contains(fromJSON('["jameswyse", "sunny-dot-bot[bot]"]'), github.actor) &&
+        contains(fromJSON('["jameswyse", "sunny-dot-bot[bot]"]'), github.triggering_actor) &&
+        'boat' || 'ubuntu-24.04'
+      }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
-      - run: pnpm --filter @fleetfrog/domain test:invariants
+      - &install
+        uses: &pnpm-setup pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with: &build-cache
+          path: .turbo/cache
+          key: builds-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ github.sha }}
+          restore-keys: builds-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            apps/agent/target/release/build/*
+            !apps/agent/target/release/build/fleetfrog-agent
+          key: agent-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/agent/Cargo.toml', 'apps/agent/Cargo.lock', 'apps/agent/rust-toolchain.toml') }}
+      - run: pnpm build --continue=always
+
+  checks:
+    name: ${{ matrix.suite }}
+    runs-on: *linux
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: Static checks
+            command: pnpm check --concurrency=2
+          - suite: Linux agent tests
+            command: pnpm test:unit --filter=@fleetfrog/agent
+          - suite: Hub tests
+            command: pnpm test:unit --filter=@fleetfrog/hub
+          - suite: Other unit tests
+            command: pnpm test:unit --filter='!@fleetfrog/agent' --filter='!@fleetfrog/hub' --concurrency=1 --continue=always
+    steps:
+      - *checkout
+      - *install
+      - &task-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .turbo/cache
+          key: checks-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ github.sha }}
+          restore-keys: checks-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
+      - run: ${{ matrix.command }}
 
   verify:
     name: Verify
-    runs-on: ubuntu-24.04
+    needs: [build, checks]
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: test "${{ needs.build.result }}" = success && test "${{ needs.checks.result }}" = success
+
+  invariants:
+    name: Project invariants
+    runs-on: *linux
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *install
+      - *task-cache
+      - run: pnpm test:invariants
+
+  macos-cache:
+    name: Check the macOS agent cache
+    if: github.event_name == 'push' || github.base_ref == 'main'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    continue-on-error: true
+    outputs:
+      status: ${{ steps.agent.outputs.status }}
+    steps:
+      - *checkout
+      - id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with: &macos-tests
+          path: .turbo/cache
+          key: agent-macos-${{ hashFiles('.github/workflows/ci.yml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ github.sha }}
+          restore-keys: agent-macos-${{ hashFiles('.github/workflows/ci.yml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
+      - if: steps.restore.outputs.cache-matched-key
+        uses: *pnpm-setup
         with:
-          persist-credentials: false
-      # Installs the toolchain in apps/agent/rust-toolchain.toml.
-      - run: rustup toolchain install
-        working-directory: apps/agent
-      # Installs the pnpm and Node.js versions in package.json's devEngines, then runs pnpm install.
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
-        with:
-          cache: true
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: apps/agent -> target
-      - run: pnpm verify --concurrency=1
+          install: false
+      - id: agent
+        if: steps.restore.outputs.cache-matched-key
+        shell: bash
+        run: |
+          pnpm install --filter '@fleetfrog/monorepo>turbo' --frozen-lockfile --ignore-scripts
+          status=$(
+            pnpm --silent test:unit --filter=@fleetfrog/agent --dry=json |
+              jq -r '.tasks[] | select(.taskId == "@fleetfrog/agent#test:unit") | .cache.status'
+          )
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+  agents-macos:
+    name: Agents on macOS
+    needs: macos-cache
+    if: ${{ !cancelled() && needs.macos-cache.result != 'skipped' && needs.macos-cache.outputs.status != 'HIT' }}
+    runs-on: macos-15
+    steps:
+      - *checkout
+      - *install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with: *macos-tests
+      - run: pnpm test:unit --filter=@fleetfrog/agent
 
   e2e:
-    name: Deterministic e2e (${{ matrix.width }})
+    name: Deterministic e2e (${{ matrix.width }}, ${{ matrix.shard }}/3)
+    needs: build
+    if: ${{ !cancelled() }}
     timeout-minutes: 20
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     strategy:
       fail-fast: false
       matrix:
         width: [desktop, phone]
+        shard: [1, 2, 3]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-        working-directory: apps/agent
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
-        with:
-          cache: true
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: apps/agent -> target
+      - *checkout
+      - *install
+      - &restore-builds
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with: *build-cache
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --only-shell chromium
-      - run: pnpm test:e2e:deterministic
+      - run: pnpm test:e2e:deterministic --shard ${{ matrix.shard }}/3
         env:
           FLEETFROG_E2E_NARROW: ${{ matrix.width == 'phone' && '1' || '0' }}
       - name: Save browser failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: deterministic-e2e-${{ matrix.width }}-${{ github.run_attempt }}
+          name: deterministic-e2e-${{ matrix.width }}-${{ matrix.shard }}-${{ github.run_attempt }}
           retention-days: 7
           include-hidden-files: true
           path: |
@@ -83,32 +174,14 @@ jobs:
             .e2e/runs/*/results/**
             .e2e/last-failure.log
 
-  agents-macos:
-    name: Agents on macOS
-    if: github.event_name == 'push' || github.base_ref == 'main'
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-        working-directory: apps/agent
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
-        with:
-          cache: true
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: apps/agent -> target
-      - run: pnpm test:unit --filter=@fleetfrog/agent
-
   hub-image:
     name: Hub image
-    runs-on: ubuntu-24.04
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: *linux
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -117,16 +190,10 @@ jobs:
           load: true
           tags: fleetfrog-hub:test
           cache-from: type=gha,scope=hub-amd64
-          cache-to: type=gha,scope=hub-amd64,mode=max
-      - run: rustup toolchain install
-        working-directory: apps/agent
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
-        with:
-          cache: true
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: apps/agent -> target
-      - run: pnpm --filter @fleetfrog/agent build
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=hub-amd64,mode=max' || '' }}
+      - *install
+      - *restore-builds
+      - run: pnpm build --filter=@fleetfrog/agent
       - run: pnpm test:compose fleetfrog-hub:test
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

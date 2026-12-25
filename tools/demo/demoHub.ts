@@ -6,7 +6,8 @@ import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { startPostgres } from "../database/startPostgres.ts";
-import { freePort, stop } from "../e2e/environment.ts";
+import { stop } from "../e2e/environment.ts";
+import { freePort } from "../e2e/freePort.ts";
 
 export const repository = fileURLToPath(new URL("../../", import.meta.url));
 

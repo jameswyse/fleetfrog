@@ -71,7 +71,8 @@ test("[deterministic] a machine leaves Repos while its features are off, and ret
     };
   };
 
-  const { id, folders } = await current();
+  const { id, folders, copies } = await current();
+  expect(copies).toBeGreaterThan(0);
   const repositories = screen.getByRole("switch", { name: "Repositories", exact: true });
   const sessions = screen.getByRole("switch", { name: "Agent sessions", exact: true });
   const folder = screen.getByRole("textbox", { name: "New repository folder" });
@@ -102,7 +103,7 @@ test("[deterministic] a machine leaves Repos while its features are off, and ret
     await app.open(`/fleet/${id}?tab=settings`);
     await repositories.click();
     await expect(folder).toBeVisible();
-    await expect.poll(async () => (await current()).folders).toEqual(folders);
+    await expect.poll(current).toEqual({ id, folders, copies });
   } finally {
     await withDashboard(dashboardUrl(), (client) =>
       Effect.forEach(["repositories", "sessions"] as const, (feature) =>
