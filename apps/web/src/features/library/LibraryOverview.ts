@@ -22,6 +22,7 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 import { LibraryTarget, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
+import { openSearch } from "../overview/openSearch.ts";
 import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, sortControl, ViewMenu } from "../overview/overviewMenus.ts";
 import { addButtonClass, OverviewToolbar } from "../overview/OverviewToolbar.ts";
@@ -152,8 +153,7 @@ export const LibraryOverview = Html.component({
     update: {
       ChoseType: ($, { selection }) => $.emit(narrowTo({ type: selection ?? undefined })),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
-      RequestedSearch: ($) =>
-        $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
+      RequestedSearch: ($) => $.run(...openSearch(searchRef)),
       ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })).run(focusSearch),
       Filtered: ($, { patch }) => $.emit(narrowTo(patch)),
       RemovedFilter: ($, { patch }) =>
