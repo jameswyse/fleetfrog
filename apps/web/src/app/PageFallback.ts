@@ -1,0 +1,50 @@
+import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
+import { Button } from "#/ui/Button.ts";
+import { pageLoadingMark, settingsLoadingMark } from "#/ui/Loading.ts";
+
+import { Reload, ReloadUnlessEditing } from "./reload.ts";
+import { AppRoute, besideSettingsMenu } from "./routes.ts";
+
+export function firstLoading<M>(h: Html.H<M>, route: AppRoute) {
+  return besideSettingsMenu(route) ? settingsLoadingMark(h) : pageLoadingMark(h);
+}
+
+const Message = UiSchema.TaggedEnum({ RequestedReload: {}, DashboardReplaced: {} });
+
+export const PageFallback = Html.component({
+  name: "PageFallback",
+  props: Schema.Struct({ route: AppRoute, status: Schema.Literals(["Initial", "Failure"]) }),
+  model: Schema.Null,
+  message: Message,
+  queries: {
+    version: {
+      query: DashboardVersion,
+      args: ({ props }) => (props.status === "Failure" ? {} : undefined),
+      onChange: (version) =>
+        AsyncResult.isSuccess(version) && version.value === "Replaced"
+          ? Message.DashboardReplaced()
+          : undefined,
+    },
+  },
+}).make({
+  init: () => null,
+  update: {
+    RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
+    DashboardReplaced: ($) => $.run(ReloadUnlessEditing.make({}).pipe(Command.asNoop)),
+  },
+  subscriptions: ({ props }) => [props.status === "Initial" && Router.unsettled],
+  view: (h) =>
+    h.props.status === "Initial"
+      ? firstLoading(h, h.props.route)
+      : h.div
+          .class("flex flex-1 flex-col items-center justify-center gap-4 px-4 py-10 text-center")
+          .children(
+            h.p.attr("role", "alert").children("Unable to load this page."),
+            Button(h, { onPress: Message.RequestedReload() }).children("Reload dashboard"),
+          ),
+});

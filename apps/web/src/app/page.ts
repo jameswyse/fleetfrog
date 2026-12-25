@@ -1,36 +1,114 @@
-import { AccountPage } from "#/features/account/AccountPage.ts";
-import { ArchivePage } from "#/features/archive/ArchivePage.ts";
-import { FleetPage, type FleetRoute } from "#/features/fleet/FleetPage.ts";
-import { LibraryPage, type LibraryPageRoute } from "#/features/library/LibraryPage.ts";
-import { Projects } from "#/features/projects/Projects.ts";
-import { RepositoriesPage } from "#/features/repositories/RepositoriesPage.ts";
-import { SessionsPage, type SessionsPageRoute } from "#/features/sessions/SessionsPage.ts";
-import { AuthenticationSettings } from "#/features/settings/access/AuthenticationSettings.ts";
-import { OidcSettings } from "#/features/settings/access/OidcSettings.ts";
-import { UsersSettings } from "#/features/settings/access/UsersSettings.ts";
-import { AuditLogPage } from "#/features/settings/auditLog/AuditLogPage.ts";
-import { RunningPage } from "#/features/settings/auditLog/RunningPage.ts";
-import { BackupsPage } from "#/features/settings/backups/BackupsPage.ts";
-import { CleanupSettings } from "#/features/settings/cleanup/CleanupSettings.ts";
-import { ClientSettings } from "#/features/settings/clients/ClientSettings.ts";
-import { GithubPage } from "#/features/settings/github/GithubPage.ts";
-import { LibrarySettings } from "#/features/settings/library/LibrarySettings.ts";
-import { BoatPage } from "#/features/settings/sandboxes/BoatPage.ts";
-import { ExeDevPage } from "#/features/settings/sandboxes/ExeDevPage.ts";
-import { FlyPage } from "#/features/settings/sandboxes/FlyPage.ts";
-import { ScanningSettings } from "#/features/settings/scanning/ScanningSettings.ts";
-import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts";
-import { TailscalePage } from "#/features/settings/tailscale/TailscalePage.ts";
-import { TrashPage } from "#/features/trash/TrashPage.ts";
-import { UsagePage } from "#/features/usage/UsagePage.ts";
+import { Component } from "effect/ui";
 
+import { FleetPage, type FleetRoute } from "#/features/fleet/FleetPage.ts";
+import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts";
+
+import { PageFallback } from "./PageFallback.ts";
 import { startPage } from "./redirectFor.ts";
 import { AppRoute } from "./routes.ts";
 
 import type { Html } from "effect/ui/html";
 
+import type { LibraryPageRoute } from "#/features/library/LibraryPage.ts";
 import type { ProjectsRoute } from "#/features/projects/projectSelection.ts";
+import type { SessionsPageRoute } from "#/features/sessions/SessionsPage.ts";
 import type { User } from "@fleetfrog/protocol/domain/user";
+
+const AccountPage = Component.lazy("AccountPage", () =>
+  import("#/features/account/AccountPage.ts").then((module) => module.AccountPage),
+);
+
+const ArchivePage = Component.lazy("ArchivePage", () =>
+  import("#/features/archive/ArchivePage.ts").then((module) => module.ArchivePage),
+);
+
+const LibraryPage = Component.lazy("LibraryPage", () =>
+  import("#/features/library/LibraryPage.ts").then((module) => module.LibraryPage),
+);
+
+const Projects = Component.lazy("Projects", () =>
+  import("#/features/projects/Projects.ts").then((module) => module.Projects),
+);
+
+const RepositoriesPage = Component.lazy("RepositoriesPage", () =>
+  import("#/features/repositories/RepositoriesPage.ts").then((module) => module.RepositoriesPage),
+);
+
+const SessionsPage = Component.lazy("SessionsPage", () =>
+  import("#/features/sessions/SessionsPage.ts").then((module) => module.SessionsPage),
+);
+
+const AuthenticationSettings = Component.lazy("AuthenticationSettings", () =>
+  import("#/features/settings/access/AuthenticationSettings.ts").then(
+    (module) => module.AuthenticationSettings,
+  ),
+);
+
+const OidcSettings = Component.lazy("OidcSettings", () =>
+  import("#/features/settings/access/OidcSettings.ts").then((module) => module.OidcSettings),
+);
+
+const UsersSettings = Component.lazy("UsersSettings", () =>
+  import("#/features/settings/access/UsersSettings.ts").then((module) => module.UsersSettings),
+);
+
+const AuditLogPage = Component.lazy("AuditLogPage", () =>
+  import("#/features/settings/auditLog/AuditLogPage.ts").then((module) => module.AuditLogPage),
+);
+
+const RunningPage = Component.lazy("RunningPage", () =>
+  import("#/features/settings/auditLog/RunningPage.ts").then((module) => module.RunningPage),
+);
+
+const BackupsPage = Component.lazy("BackupsPage", () =>
+  import("#/features/settings/backups/BackupsPage.ts").then((module) => module.BackupsPage),
+);
+
+const CleanupSettings = Component.lazy("CleanupSettings", () =>
+  import("#/features/settings/cleanup/CleanupSettings.ts").then((module) => module.CleanupSettings),
+);
+
+const ClientSettings = Component.lazy("ClientSettings", () =>
+  import("#/features/settings/clients/ClientSettings.ts").then((module) => module.ClientSettings),
+);
+
+const GithubPage = Component.lazy("GithubPage", () =>
+  import("#/features/settings/github/GithubPage.ts").then((module) => module.GithubPage),
+);
+
+const LibrarySettings = Component.lazy("LibrarySettings", () =>
+  import("#/features/settings/library/LibrarySettings.ts").then((module) => module.LibrarySettings),
+);
+
+const BoatPage = Component.lazy("BoatPage", () =>
+  import("#/features/settings/sandboxes/BoatPage.ts").then((module) => module.BoatPage),
+);
+
+const ExeDevPage = Component.lazy("ExeDevPage", () =>
+  import("#/features/settings/sandboxes/ExeDevPage.ts").then((module) => module.ExeDevPage),
+);
+
+const FlyPage = Component.lazy("FlyPage", () =>
+  import("#/features/settings/sandboxes/FlyPage.ts").then((module) => module.FlyPage),
+);
+
+const ScanningSettings = Component.lazy("ScanningSettings", () =>
+  import("#/features/settings/scanning/ScanningSettings.ts").then(
+    (module) => module.ScanningSettings,
+  ),
+);
+
+const TailscalePage = Component.lazy("TailscalePage", () =>
+  import("#/features/settings/tailscale/TailscalePage.ts").then((module) => module.TailscalePage),
+);
+
+const TrashPage = Component.lazy("TrashPage", () =>
+  import("#/features/trash/TrashPage.ts").then((module) => module.TrashPage),
+);
+
+const UsagePage = Component.lazy("UsagePage", () =>
+  import("#/features/usage/UsagePage.ts").then((module) => module.UsagePage),
+);
 
 export function page<M>(
   h: Html.H<M>,
@@ -41,6 +119,9 @@ export function page<M>(
   const owner = user?.id ?? null;
   const key = `${revision}:${AppRoute.printPath(current)}`;
 
+  const fallback = ({ _tag }: Component.Lazy.Result) =>
+    PageFallback(h, { key, props: { route: current, status: _tag } });
+
   const fleet = (route: typeof FleetRoute.Type) =>
     FleetPage(h, { key: `${revision}:fleet`, props: { route, owner } });
 
@@ -49,37 +130,42 @@ export function page<M>(
       ? null
       : h.div
           .class("flex flex-1 flex-col")
-          .children(Projects(h, { key: `${revision}:projects`, props: { owner, route } }));
+          .children(
+            Projects(h, { fallback, key: `${revision}:projects`, props: { owner, route } }),
+          );
 
   const sessions = (route: typeof SessionsPageRoute.Type) =>
     owner === null
       ? null
-      : SessionsPage(h, { key: `${revision}:sessions`, props: { owner, route } });
+      : SessionsPage(h, { fallback, key: `${revision}:sessions`, props: { owner, route } });
 
   const library = (route: LibraryPageRoute) =>
-    owner === null ? null : LibraryPage(h, { key: `${revision}:library`, props: { owner, route } });
+    owner === null
+      ? null
+      : LibraryPage(h, { fallback, key: `${revision}:library`, props: { owner, route } });
 
   return AppRoute.match(current, {
-    Repositories: (route) => RepositoriesPage(h, { key, props: { route } }),
-    Account: (route) => AccountPage(h, { key, props: { route } }),
-    AuditLog: (route) => AuditLogPage(h, { key, props: { route, admin: user?.role === "admin" } }),
-    Running: (route) => RunningPage(h, { key, props: { route } }),
-    Archive: (route) => ArchivePage(h, { key, props: { route } }),
-    Trash: () => TrashPage(h, { key, props: { owner, admin: user?.role !== "user" } }),
-    Scanning: (route) => ScanningSettings(h, { key, props: { route } }),
-    CleanupSettings: (route) => CleanupSettings(h, { key, props: { route } }),
+    Repositories: (route) => RepositoriesPage(h, { fallback, key, props: { route } }),
+    Account: (route) => AccountPage(h, { fallback, key, props: { route } }),
+    AuditLog: (route) =>
+      AuditLogPage(h, { fallback, key, props: { route, admin: user?.role === "admin" } }),
+    Running: (route) => RunningPage(h, { fallback, key, props: { route } }),
+    Archive: (route) => ArchivePage(h, { fallback, key, props: { route } }),
+    Trash: () => TrashPage(h, { fallback, key, props: { owner, admin: user?.role !== "user" } }),
+    Scanning: (route) => ScanningSettings(h, { fallback, key, props: { route } }),
+    CleanupSettings: (route) => CleanupSettings(h, { fallback, key, props: { route } }),
     SessionSettings: () => owner && h.div.key(key).children(SessionSettings(h, { owner })),
-    LibrarySettings: () => owner && LibrarySettings(h, { key, props: { owner } }),
-    BackupSettings: () => BackupsPage(h, { key, props: {} }),
-    GithubSettings: () => GithubPage(h, { key, props: {} }),
-    BoatSettings: () => BoatPage(h, { key, props: {} }),
-    ExeDevSettings: () => ExeDevPage(h, { key, props: {} }),
-    FlySettings: () => FlyPage(h, { key, props: {} }),
-    TailscaleSettings: () => TailscalePage(h, { key, props: {} }),
-    ClientSettings: () => owner && h.div(ClientSettings(h, { key, props: { owner } })),
-    Authentication: (route) => AuthenticationSettings(h, { key, props: { route } }),
-    Users: (route) => UsersSettings(h, { key, props: { route } }),
-    Oidc: (route) => OidcSettings(h, { key, props: { route } }),
+    LibrarySettings: () => owner && LibrarySettings(h, { fallback, key, props: { owner } }),
+    BackupSettings: () => BackupsPage(h, { fallback, key, props: {} }),
+    GithubSettings: () => GithubPage(h, { fallback, key, props: {} }),
+    BoatSettings: () => BoatPage(h, { fallback, key, props: {} }),
+    ExeDevSettings: () => ExeDevPage(h, { fallback, key, props: {} }),
+    FlySettings: () => FlyPage(h, { fallback, key, props: {} }),
+    TailscaleSettings: () => TailscalePage(h, { fallback, key, props: {} }),
+    ClientSettings: () => owner && h.div(ClientSettings(h, { fallback, key, props: { owner } })),
+    Authentication: (route) => AuthenticationSettings(h, { fallback, key, props: { route } }),
+    Users: (route) => UsersSettings(h, { fallback, key, props: { route } }),
+    Oidc: (route) => OidcSettings(h, { fallback, key, props: { route } }),
     Fleet: fleet,
     Machine: fleet,
     Pair: fleet,
@@ -95,7 +181,9 @@ export function page<M>(
     RetiredActivity: () => null,
     RetiredRunning: () => null,
     Usage: (route) =>
-      owner === null ? null : UsagePage(h, { key: `${revision}:usage`, props: { owner, route } }),
+      owner === null
+        ? null
+        : UsagePage(h, { fallback, key: `${revision}:usage`, props: { owner, route } }),
     Home: () => null,
     NotFound: () =>
       h.div

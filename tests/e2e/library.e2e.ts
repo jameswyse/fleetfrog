@@ -78,6 +78,7 @@ testOwner(
 
     await button(screen, "Delete item").click();
     await link(screen, "trash").click();
+    await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
     await button(screen, "Restore Pump lid").click();
     await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
 
