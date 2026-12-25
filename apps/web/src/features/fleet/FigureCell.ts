@@ -4,7 +4,7 @@ import { Icon } from "#/ui/Icon.ts";
 
 import { overviewCell } from "../overview/OverviewTable.ts";
 import { currentValues } from "./fleetView.ts";
-import { MissingReading, notUpdating } from "./ReadingCell.ts";
+import { missingReading, notUpdating, unreadNote } from "./ReadingCell.ts";
 import { networkDirections, readingIcons, readingLabels } from "./readingLabels.ts";
 import { describeValues, formatReading } from "./readingScale.ts";
 
@@ -61,7 +61,7 @@ export function FigureCell<M>(
         .class("text-ink-muted @max-md:sr-only @machines:sr-only")
         .children(readingLabels[reading] + " "),
       value === undefined
-        ? MissingReading(h, machine)
+        ? missingReading(h, unreadNote(machine))
         : h.span
             .class("flex min-w-0 items-center gap-1 " + (stopped ? "text-ink-muted" : ""))
             .children(

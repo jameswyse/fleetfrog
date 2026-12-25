@@ -54,6 +54,12 @@ A link in a project never grants access to anything.
 
 Work that runs more often while someone uses FleetFrog follows [`DashboardPresence`](../../apps/hub/src/dashboard/dashboardPresence.ts), which counts the dashboards that are on screen. A dashboard in a background tab doesn't count, and one that stops answering stops counting within a minute.
 
+## Telling open pages what changed
+
+A page on screen listens for [`ChangeNotices`](../../apps/hub/src/dashboard/changeNotices.ts), which name the topics that changed and nothing else. It then loads the queries on screen that list a topic in their `reactivityKeys`. A notice goes only to pages of the account that owns the data, so nobody learns that someone else is busy. Queries also reload every five minutes in case a notice is missed, or after 30 seconds when a read failed.
+
+When a request changes something that a page shows, annotate its RPC with `Changes`. For a change that doesn't come from an RPC, call `publish` through `sql.afterCommit`, so that no page loads the old data.
+
 ## The hub and the agent
 
 The agent opens the connection, so machines don't need an open port. The hub asks for named actions, never commands. The agent checks each one against the machine's own policy and records it in a log that the hub can't change.
@@ -73,6 +79,8 @@ An agent often doesn't know its own session ID. When it saves a record, a proble
 PostgreSQL holds titles, versions and checksums. The files go in a folder, one for each version, under their own names. A file with the installation's ID sits in that folder, and the hub checks it before every write. If a NAS goes offline, the hub refuses to save instead of writing to the empty mount point.
 
 Saved files can contain code from anyone. The hub serves them with headers that sandbox them, so they can't act as the person signed in.
+
+A web page opens in a sandboxed frame. The browser sends no cookies from there, so the page and its files load from a signed address that covers one version. It lasts an hour in the dashboard, and in a chat as long as the address of the item's files. The page's policy lets it load only from that address, and the dashboard's policy stops the frame moving anywhere else. In a chat, scripts never run, because FleetFrog doesn't control the page around the frame.
 
 In a chat, the MCP App is a small script that loads the viewer from the hub. The address of the item's files travels in `_meta`, which the client gives to the page and not to the agent.
 

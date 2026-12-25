@@ -1,6 +1,9 @@
 import { Context, Effect, Layer, Queue, Schedule, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { UserId } from "@fleetfrog/protocol/domain/user";
+
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import { readInstalled, requireLibrary } from "./installedLibrary.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
@@ -30,16 +33,36 @@ const decodeFiles = Schema.decodeUnknownEffect(
   ),
 );
 
+const decodeOwners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owner: UserId })));
+
+const tellOwners = Effect.fnUntraced(function* (changed: ReadonlyArray<unknown>) {
+  const owners = yield* decodeOwners(changed);
+  const notices = yield* ChangeNotices;
+
+  yield* Effect.forEach(
+    new Set(owners.map(({ owner }) => owner)),
+    (owner) => notices.publish(owner, ["saves"]),
+    { discard: true },
+  );
+});
+
 const eraseExpired = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const expired = sql`trashed_at<clock_timestamp()-${keptInTrash}::interval`;
-  yield* sql`delete from library_items where ${expired}`;
-  yield* sql`delete from library_versions where ${expired}`;
+  const items = yield* sql`delete from library_items where ${expired} returning owner`;
+
+  const versions = yield* sql`with expired as (
+      delete from library_versions where ${expired} returning item_id
+    )
+    select i.owner from library_items i join expired on expired.item_id=i.id`;
+
   yield* sql`with abandoned as (
       delete from library_versions where number is null and expires_at<clock_timestamp()
       returning item_id
     )
     delete from library_items i using abandoned a where i.id=a.item_id and i.last_version=0`;
+
+  return [...items, ...versions];
 });
 
 const removeErased = Effect.gen(function* () {
@@ -65,7 +88,7 @@ const sweep = Effect.gen(function* () {
   }
 
   yield* requireLibrary;
-  yield* SqlClient.SqlClient.use((sql) => sql.withTransaction(eraseExpired));
+  yield* tellOwners(yield* SqlClient.SqlClient.use((sql) => sql.withTransaction(eraseExpired)));
   yield* removeErased;
 });
 
@@ -86,10 +109,15 @@ const checkFiles = Effect.fnUntraced(function* (files: readonly FileToCheck[]) {
 
   yield* requireLibrary;
 
-  yield* sql`update library_files f set missing=c.missing
-    from jsonb_to_recordset(${JSON.stringify(checked)}::jsonb)
-      as c(save uuid,position integer,missing boolean)
-    where f.save_id=c.save and f.position=c.position and f.missing<>c.missing`;
+  yield* tellOwners(
+    yield* sql`update library_files f set missing=c.missing
+      from jsonb_to_recordset(${JSON.stringify(checked)}::jsonb)
+          as c(save uuid,position integer,missing boolean)
+        join library_versions v on v.save_id=c.save
+        join library_items i on i.id=v.item_id
+      where f.save_id=c.save and f.position=c.position and f.missing<>c.missing
+      returning i.owner`,
+  );
 });
 
 const filesToCheck = Effect.fnUntraced(function* (
@@ -153,7 +181,7 @@ export class LibraryUpkeep extends Context.Service<
   static readonly layer = Layer.effect(
     LibraryUpkeep,
     Effect.gen(function* () {
-      const context = yield* Effect.context<SqlClient.SqlClient | LibraryStorage>();
+      const context = yield* Effect.context<SqlClient.SqlClient | LibraryStorage | ChangeNotices>();
       const oneAtATime = yield* Semaphore.make(1);
       const requests = yield* Queue.sliding<void>(1);
 

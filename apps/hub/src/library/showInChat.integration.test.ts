@@ -85,7 +85,10 @@ test(
       assert(page && "text" in page);
       assert.equal(page.mimeType, "text/html;profile=mcp-app");
       assert.deepEqual(page._meta, {
-        ui: { csp: { resourceDomains: [url], connectDomains: [url] }, prefersBorder: true },
+        ui: {
+          csp: { resourceDomains: [url], connectDomains: [url], frameDomains: [url] },
+          prefersBorder: true,
+        },
       });
       const [, policy] = /Content-Security-Policy"\s+content="([^"]+)"/u.exec(page.text) ?? [];
       const scripts = [...page.text.matchAll(/<script\b[^>]*>([^]*?)<\/script\b[^>]*>/giu)];
@@ -95,7 +98,10 @@ test(
         .update(scripts[0]?.[1] ?? "")
         .digest("base64");
 
-      assert.equal(policy, `script-src 'sha256-${hash}' ${url}/chat/ ${url}/assets/`);
+      assert.equal(
+        policy,
+        `script-src 'sha256-${hash}' ${url}/chat/ ${url}/assets/; frame-src ${url}/library-pages/`,
+      );
       assert.contains(page.text, `data-viewer="${url}/chat/viewer.js"`);
       assert.notContains(page.text, item);
     }),

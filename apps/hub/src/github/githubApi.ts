@@ -15,6 +15,7 @@ const refusedToken = tokenRejected(
 );
 
 export const repositoriesPerRequest = 20;
+const keptForOtherTools = 0.2;
 
 export interface GithubRepository {
   readonly owner: string;
@@ -76,6 +77,12 @@ const waitAskedFor = Effect.fnUntraced(function* ({
   return status < 500 ? Duration.minutes(1) : null;
 });
 
+function isNearLimit({ headers }: HttpClientResponse.HttpClientResponse) {
+  const limit = Number(headers["x-ratelimit-limit"]);
+
+  return Number(headers["x-ratelimit-remaining"]) < limit * keptForOtherTools;
+}
+
 const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Constraint>(
   token: string,
   body: { readonly query: string; readonly variables: Readonly<Record<string, string>> },
@@ -101,7 +108,7 @@ const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Constraint
       : null;
 
   if (answered !== undefined && answered !== null) {
-    return answered;
+    return { answered, nearLimit: isNearLimit(response) };
   }
 
   const wait = yield* waitAskedFor(response);
@@ -116,7 +123,7 @@ export const readLogin = (token: string) =>
     token,
     { query: "query { viewer { login } }", variables: {} },
     Schema.Struct({ viewer: Schema.Struct({ login: Schema.String }) }),
-  ).pipe(Effect.map(({ viewer }) => viewer.login));
+  ).pipe(Effect.map(({ answered }) => answered.viewer.login));
 
 function answerFor({ isPrivate, viewerPermission, pullRequests }: Repository): RepositoryAnswer {
   const onlyOwn = !isPrivate && (viewerPermission === null || viewerPermission === "READ");
@@ -153,7 +160,7 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
       `repository${index}: repository(owner: $owner${index}, name: $name${index}) { ...Open }`,
   );
 
-  const answered = yield* ask(
+  const { answered, nearLimit } = yield* ask(
     token,
     {
       query: `query(${parameters.join(", ")}) { ${selections.join(" ")} } ${openPullRequests}`,
@@ -167,11 +174,13 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
     Schema.Record(Schema.String, Schema.NullOr(Repository)),
   );
 
-  return Array.map(repositories, (repository, index) => {
+  const answers = Array.map(repositories, (repository, index) => {
     const answer = answered[`repository${index}`];
 
     return Predicate.isNullish(answer)
       ? { repository, answer: null, isPrivate: false }
       : { repository, answer: answerFor(answer), isPrivate: answer.isPrivate };
   });
+
+  return { answers, nearLimit };
 });

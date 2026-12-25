@@ -15,36 +15,39 @@ import type { ReadingMetric } from "./readingSeries.ts";
 
 export const notUpdating = "Not updating";
 
-export function MissingReading<M>(h: Html.H<M>, { connection }: Machine) {
+export const unreadNote = ({ connection }: Machine) =>
+  connection._tag === "Online" ? "not reported" : "unknown while offline";
+
+export function missingReading<M>(h: Html.H<M>, unread: string) {
   return h.span
     .class("text-ink-muted")
     .children(
       h.span.attr("aria-hidden", "true").children("–"),
-      h.span
-        .class("sr-only")
-        .children(connection._tag === "Online" ? "not reported" : "unknown while offline"),
+      h.span.class("sr-only").children(unread),
     );
 }
 
 export function ReadingCell<M>(
   h: Html.H<M>,
   {
-    machine,
     reading,
     share,
+    unread,
+    amount,
     compact,
     problem = false,
-    named = false,
+    keepsAmount = false,
     warning = null,
     stopped = false,
     spoken = null,
   }: {
-    readonly machine: Machine;
     readonly reading: ReadingMetric;
     readonly share: number | null;
+    readonly unread: string;
+    readonly amount: string | null;
     readonly compact: boolean;
     readonly problem?: boolean;
-    readonly named?: boolean;
+    readonly keepsAmount?: boolean;
     readonly warning?: string | null;
     readonly stopped?: boolean;
     readonly spoken?: string | null;
@@ -76,7 +79,7 @@ export function ReadingCell<M>(
             .class("text-ink-muted @max-md:sr-only @machines:sr-only")
             .children(readingLabels[reading] + " "),
           share === null
-            ? MissingReading(h, machine)
+            ? missingReading(h, unread)
             : h.span
                 .class(
                   "flex items-center gap-1 font-semibold tabular-nums @machines:text-[0.9375rem] " +
@@ -93,15 +96,15 @@ export function ReadingCell<M>(
         ),
       share !== null &&
         Gauge(h, { share, problem, ...(stopped && { fill: "fill-ink-muted opacity-50" }) }),
-      share !== null &&
-        (named || !compact) &&
+      amount !== null &&
+        (keepsAmount || !compact) &&
         h.span
           .attr("aria-hidden", hidden)
           .class(
             "col-span-2 truncate text-[0.8125rem] leading-snug text-ink-muted tabular-nums @max-machines:mt-1 " +
-              (named ? "block" : "hidden @min-[64rem]:block"),
+              (keepsAmount ? "block" : "hidden @min-[64rem]:block"),
           )
-          .children(stopped ? notUpdating : describeReadingAmount(machine, reading)),
+          .children(amount),
       warning !== null &&
         h.span
           .class(
@@ -112,4 +115,20 @@ export function ReadingCell<M>(
             h.span.class("min-w-0 wrap-anywhere").children(warning),
           ),
     );
+}
+
+export function MachineReadingCell<M>(
+  h: Html.H<M>,
+  {
+    machine,
+    ...options
+  }: Omit<Parameters<typeof ReadingCell>[1], "unread" | "amount"> & { readonly machine: Machine },
+) {
+  const { reading, share, stopped = false } = options;
+
+  return ReadingCell(h, {
+    ...options,
+    unread: unreadNote(machine),
+    amount: share === null ? null : stopped ? notUpdating : describeReadingAmount(machine, reading),
+  });
 }

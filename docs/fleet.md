@@ -43,7 +43,9 @@ To archive repos you're finished with, set an **Archive folder** there too.
 
 ## See cloud sandboxes from Boat
 
-If you or your agents start sandboxes on [Boat](https://boat.dev), Fleet can show which are still awake and what this month's have cost. Connect it in **Settings › Boat** with a key that has only the `sandbox.read` action.
+If you or your agents start sandboxes on [Boat](https://boat.dev), Fleet can show them in a **Cloud sandboxes** group: how busy each one is, when it stops and what it has cost this month. Connect it in **Settings › Boat** with a key that has only the `sandbox.read` action.
+
+The group shows while a sandbox is awake, and for 24 hours after one ends. Move it among your own groups in **Manage groups**.
 
 FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and the cost is Boat's own figure for machine time at list price, before anything your plan includes.
 

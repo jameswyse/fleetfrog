@@ -50,6 +50,8 @@ export function testGithub(
     readonly asked: ReadonlyArray<string>;
   }> = [];
 
+  const allowance = { limit: 5000, remaining: 4999 };
+
   let refuse:
     | ((asked: ReadonlyArray<string>) => Response | Promise<Response | null> | null)
     | null = null;
@@ -96,16 +98,24 @@ export function testGithub(
         : [{ type: "NOT_FOUND", path: [`repository${index}`], message: "Could not resolve" }],
     );
 
-    return Response.json({
-      data: Object.fromEntries(
-        asked.map((path, index) => {
-          const repository = readable(path);
+    return Response.json(
+      {
+        data: Object.fromEntries(
+          asked.map((path, index) => {
+            const repository = readable(path);
 
-          return [`repository${index}`, repository ? answerFor(path, repository) : null];
-        }),
-      ),
-      ...(missing.length > 0 && { errors: missing }),
-    });
+            return [`repository${index}`, repository ? answerFor(path, repository) : null];
+          }),
+        ),
+        ...(missing.length > 0 && { errors: missing }),
+      },
+      {
+        headers: {
+          "x-ratelimit-limit": String(allowance.limit),
+          "x-ratelimit-remaining": String(allowance.remaining),
+        },
+      },
+    );
   };
 
   return {
@@ -113,6 +123,7 @@ export function testGithub(
     requests,
     repositories,
     tokenOwners,
+    allowance,
     answerReadsWith: (next: typeof refuse) => {
       refuse = next;
     },

@@ -15,8 +15,9 @@ import { isNearlyFull } from "./fleetView.ts";
 import { LiveReadingCell } from "./LiveReadingCell.ts";
 import { machineIdentity } from "./machineIdentity.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
-import { ReadingCell } from "./ReadingCell.ts";
+import { MachineReadingCell } from "./ReadingCell.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
+import { statusLabel } from "./statusLabel.ts";
 import { percent } from "./systemFormat.ts";
 
 import type { View } from "effect/ui";
@@ -78,20 +79,11 @@ function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact:
     .key("status")
     .class(overviewCell + "col-span-2 @max-machines:text-end")
     .children(
-      h.span
-        .class(
-          "flex items-center gap-2 font-medium whitespace-nowrap @max-machines:justify-end " +
-            (online ? "text-clean" : "text-ink-muted"),
-        )
-        .children(
-          h.span
-            .attr("aria-hidden", "true")
-            .class(
-              "size-2 shrink-0 rounded-full " +
-                (online ? "bg-clean" : "border-[1.5px] border-ink-muted"),
-            ),
-          online ? "Online" : "Offline",
-        ),
+      statusLabel(h, {
+        running: online,
+        className: "@max-machines:justify-end",
+        children: online ? "Online" : "Offline",
+      }),
       h.span
         .class(detailNote(compact) + "@machines:ps-4")
         .children(
@@ -145,13 +137,13 @@ export function machineRow<M>(
     cpu: () => liveCell("cpu"),
     memory: () => liveCell("memory"),
     disk: () =>
-      ReadingCell(h, {
+      MachineReadingCell(h, {
         machine: machine.machine,
         reading: "disk",
         share: machine.disk,
         compact,
         problem: isNearlyFull(machine.disk),
-        named: machine.diskName !== null,
+        keepsAmount: machine.diskName !== null,
         warning: nearlyFullNote(machine),
       }),
     network: () => liveCell("network"),

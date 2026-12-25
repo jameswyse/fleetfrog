@@ -11,7 +11,7 @@ import {
   WatchedReadings,
   withLiveReading,
 } from "./liveReadings.ts";
-import { ReadingCell } from "./ReadingCell.ts";
+import { MachineReadingCell } from "./ReadingCell.ts";
 import { ChartedMetric } from "./readingSeries.ts";
 
 export const LiveReadingCell = Html.component({
@@ -49,7 +49,7 @@ export const LiveReadingCell = Html.component({
         });
       }
 
-      return ReadingCell(h, {
+      return MachineReadingCell(h, {
         ...describeLiveReading(h.queries.readings, machine, reading),
         reading,
         compact,

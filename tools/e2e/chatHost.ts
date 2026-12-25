@@ -12,6 +12,7 @@ const Page = Schema.Struct({
       csp: Schema.Struct({
         resourceDomains: Schema.Array(Schema.String),
         connectDomains: Schema.Array(Schema.String),
+        frameDomains: Schema.Array(Schema.String),
       }),
     }),
   }),
@@ -32,7 +33,7 @@ function sandboxed({ text: html, _meta: { ui } }: typeof Page.Type) {
     `font-src data: ${resources}`,
     `media-src data: blob: ${resources}`,
     `connect-src ${ui.csp.connectDomains.join(" ")}`,
-    "frame-src blob:",
+    `frame-src blob: ${ui.csp.frameDomains.join(" ")}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",

@@ -1,3 +1,4 @@
+import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 
@@ -22,6 +23,19 @@ export const previewNotice = <M>(
       h.p.attr("dir", "auto").class("text-base font-semibold wrap-anywhere").children(heading),
       h.p.class("max-w-sm text-ink-muted").children(text),
       action,
+    );
+
+export const previewFailure = <M>(
+  h: Html.H<M>,
+  { retrying, retry }: { readonly retrying: boolean; readonly retry: M },
+) =>
+  h.div
+    .class("grid size-full place-content-center justify-items-center gap-3 p-6 text-center")
+    .children(
+      h.p
+        .attr("role", "alert")
+        .children("Couldn’t load this file. Check your connection and try again."),
+      Button(h, { disabled: retrying, onPress: retry }).children("Try again"),
     );
 
 export const previewLoading = <M>(h: Html.H<M>) => paneLoadingMark(h, "size-full");

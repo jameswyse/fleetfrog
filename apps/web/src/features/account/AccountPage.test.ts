@@ -50,7 +50,8 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(PreferenceSettings, {
-        title: "Appearance",
+        title: "Preferences",
+        hasLibrary: true,
       });
 
       const toggle = HtmlLocator.role("switch", { name: "Blur emails and usernames" });
