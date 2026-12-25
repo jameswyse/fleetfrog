@@ -67,6 +67,9 @@ const isAmount = {
   cacheWrite: Schema.is(TokenPrices.fields.cacheWrite),
 };
 
+const decimalSeparator =
+  new Intl.NumberFormat().formatToParts(0.5).find(({ type }) => type === "decimal")?.value ?? ".";
+
 const amountProblem = `Enter a price from 0 to ${wholeNumber.format(highestPrice)}.`;
 const decodePrice = Schema.decodeUnknownOption(Price);
 
@@ -84,7 +87,7 @@ function readDraft(draft: Draft, prices: SetPrices) {
   const model = undatedModel(draft.model.trim());
 
   const amount = (name: (typeof amountNames)[number]) =>
-    draft[name].trim() === "" ? null : Number(draft[name]);
+    draft[name].trim() === "" ? null : Number(draft[name].replace(decimalSeparator, "."));
 
   const amounts = {
     input: amount("input"),
