@@ -88,6 +88,9 @@ test(
       yield* saved("1.2.0");
 
       yield* Queue.take(requests);
+      yield* TestClock.testClockWith((clock) =>
+        Effect.yieldNow.pipe(Effect.repeat({ until: () => clock.stateUnsafe().sleeps.length > 0 })),
+      );
 
       answer(Effect.sync(() => new Response("rate limited", { status: 403 })));
       yield* TestClock.adjust("24 hours");

@@ -30,6 +30,7 @@ import { sessionTitle } from "./sessionsView.ts";
 
 import type { View } from "effect/ui";
 
+import type { Hub } from "#/rpc/Hub.ts";
 import type { OwnerClient } from "#/rpc/OwnerClient.ts";
 import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 
@@ -198,7 +199,7 @@ export function sessionBranch<M>(
   h: Html.H<M>,
   item: ListedSession,
   branch: Branch<M>,
-): View.Content<M, MachineIcons | OwnerClient> {
+): View.Content<M, Hub | MachineIcons | OwnerClient> {
   const { owner, purges, filter, text, view, depth, date, opened, project, onToggle } = branch;
   const { conversation, started } = item;
   const listId = `started-${conversation}`;

@@ -21,11 +21,12 @@ import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { AuthenticationHandlers } from "./authenticationHandlers.ts";
+import { ChangeNotices } from "./changeNotices.ts";
 
 const services = Layer.merge(DashboardAuthenticationLive, AuthenticationHandlers).pipe(
   Layer.provideMerge(Layer.mock(OidcSignIn, { check: () => Effect.void })),
   Layer.provideMerge(ProviderIconStore.layer),
-  Layer.provideMerge(DashboardSessions.layer),
+  Layer.provideMerge(Layer.merge(DashboardSessions.layer, ChangeNotices.layer)),
   Layer.provideMerge(UserStore.layer),
   Layer.provideMerge(AuthSettingsStore.layer),
   Layer.provideMerge(configuredStore),
