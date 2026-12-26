@@ -206,6 +206,8 @@ test(
       yield* prepare;
       yield* sql`update history_sessions set project=${other} where coalesce(source_session,session) in (${original},${hidden})`;
       assert.deepEqual(yield* reader.client("SkillInsights", { ...period, project }), []);
+      const filters = yield* reader.client("Insights", { ...period, project, section: "skills" });
+      assert.deepEqual(filters.modelChoices, []);
       assert.equal(
         (yield* rpc(owner, {
           _tag: "Update",

@@ -23,6 +23,7 @@ import {
   maxSearchLength,
 } from "@fleetfrog/protocol/domain/history";
 import { ActivityKind } from "@fleetfrog/protocol/domain/hubEvent";
+import { InsightSection } from "@fleetfrog/protocol/domain/insights";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 import {
@@ -115,6 +116,12 @@ export const SessionOrigin = Schema.Struct({
   from: Schema.optionalKey(Schema.Literals(["usage", "library", "insights"])),
 });
 export type SessionOrigin = typeof SessionOrigin.Type;
+
+export const insightNames = {
+  turns: "Turns & models",
+  tools: "Tools",
+  skills: "Skills",
+} satisfies Record<InsightSection, string>;
 
 const reportFilters = {
   range: Schema.optionalKey(UsageRange),
@@ -231,6 +238,7 @@ export const AppRoute = Route.union({
   Insights: Route.make("/insights", {
     search: {
       ...reportFilters,
+      tab: Schema.optionalKey(InsightSection),
       by: Schema.optionalKey(Schema.Literal("week")),
       sort: Schema.optionalKey(Schema.Literals(["count", "failed"])),
       skillSort: Schema.optionalKey(Schema.Literals(["loads", "repeats", "latest"])),

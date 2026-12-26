@@ -18,7 +18,13 @@ import { readUsage } from "../usage/readUsage.ts";
 import { readActivity } from "./activity/readActivity.ts";
 import { readFailedCalls } from "./activity/readFailedCalls.ts";
 import { readEditedFiles } from "./edits/readEditedFiles.ts";
-import { readToolInsights, readTurnInsights, insightsReport } from "./insights/readInsights.ts";
+import { readInsightOverview } from "./insights/readInsightOverview.ts";
+import {
+  readInsightFilters,
+  readToolInsights,
+  readTurnInsights,
+  insightsReport,
+} from "./insights/readInsights.ts";
 import { readSkillInsights } from "./insights/readSkillInsights.ts";
 import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
@@ -139,15 +145,28 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
 
         return withPullRequests(report, yield* readableRepositories);
       }),
-      Insights: Effect.fnUntraced(function* (input) {
+      InsightOverview: (input) =>
+        knownTimeZone(input.timeZone).pipe(
+          Effect.flatMap((timeZone) =>
+            readSnapshot((reader) => readInsightOverview(reader, { ...input, timeZone })),
+          ),
+        ),
+      Insights: Effect.fnUntraced(function* ({ section, ...input }) {
         const timeZone = yield* knownTimeZone(input.timeZone);
         const scope = { ...input, timeZone };
 
         return insightsReport(
           yield* Effect.all(
             {
-              tools: read((reader) => readToolInsights(reader, scope)),
-              turns: read((reader) => readTurnInsights(reader, scope)),
+              tools:
+                section === undefined || section === "tools"
+                  ? read((reader) => readToolInsights(reader, scope))
+                  : Effect.succeed({ tools: [], modelChoices: [] }),
+              turns: read((reader) =>
+                section === undefined || section === "turns"
+                  ? readTurnInsights(reader, scope)
+                  : readInsightFilters(reader, scope, section === "skills"),
+              ),
             },
             { concurrency: 2 },
           ),

@@ -215,7 +215,11 @@ export function page<M>(
     Insights: (route) =>
       owner === null
         ? null
-        : InsightsPage(h, { fallback, key: `${revision}:insights`, props: { owner, route } }),
+        : InsightsPage(h, {
+            fallback,
+            key: `${revision}:insights:${route.search.tab ?? "overview"}`,
+            props: { owner, route },
+          }),
     Usage: (route) =>
       owner === null
         ? null

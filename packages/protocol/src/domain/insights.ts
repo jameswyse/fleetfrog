@@ -15,6 +15,34 @@ export function previousPeriod({ from, to }: Pick<InsightsRead, "from" | "to">) 
   return { from: addDays(from, -days), to: addDays(from, -1) };
 }
 
+export const InsightSection = Schema.Literals(["turns", "tools", "skills"]);
+export type InsightSection = typeof InsightSection.Type;
+
+const InsightTotals = Schema.Struct({
+  sessions: Count,
+  threads: Count,
+  worked: Amount,
+  tokens: Amount,
+  cost: Schema.NullOr(Amount),
+  unpriced: Amount,
+});
+
+export const InsightOverview = Schema.Struct({
+  current: InsightTotals,
+  previous: InsightTotals,
+  days: Schema.Array(
+    Schema.Struct({
+      start: Schema.String,
+      worked: Amount,
+      cost: Schema.NullOr(Amount),
+      unpriced: Amount,
+    }),
+  ),
+  uncounted: Count,
+  incomplete: Schema.Boolean,
+});
+export type InsightOverview = typeof InsightOverview.Type;
+
 const Example = Schema.NullOr(ActivityExample);
 
 export const SkillInsight = Schema.Struct({

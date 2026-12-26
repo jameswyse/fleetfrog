@@ -1,8 +1,8 @@
 import { plural } from "#/ui/plural.ts";
 
-import { agentName, percent, shortMoney, UsageAgentIcon } from "../usage/usageLabels.ts";
+import { agentName, shortMoney, UsageAgentIcon } from "../usage/usageLabels.ts";
 import { ComparisonTable } from "./ComparisonTable.ts";
-import { change, duration, example, missing, sampleSize } from "./measures.ts";
+import { change, duration, example, failureRate, missing, sampleSize } from "./measures.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -16,18 +16,6 @@ const points = new Intl.NumberFormat(undefined, {
   signDisplay: "exceptZero",
   maximumFractionDigits: 1,
 });
-
-function failures({ known, failed }: Row) {
-  if (known === 0) {
-    return missing;
-  }
-
-  if (known < sampleSize) {
-    return `${failed} of ${known}`;
-  }
-
-  return failed > 0 && failed / known < 0.001 ? "<0.1%" : percent.format(failed / known);
-}
 
 const nameOf = (row: Row) => ("tool" in row ? row.tool : (row.model ?? "Mixed or unknown"));
 const keyOf = (row: Row) => JSON.stringify([row.agent, nameOf(row)]);
@@ -47,6 +35,7 @@ function toolOrder(row: ToolInsight, by: Sort) {
 export function Comparisons<M>(
   h: Html.H<M>,
   model: {
+    section: Section;
     current: InsightPeriod;
     previous: InsightPeriod;
     tools: boolean;
@@ -88,7 +77,13 @@ export function Comparisons<M>(
   const priorModels = new Map(previous.models.map((item) => [keyOf(item), item]));
 
   function failureMetric(item: Row, prior: Row | undefined, label: string) {
-    const failed = example(h, failures(item), item.failure, `Open the latest failure for ${label}`);
+    const failed = example(
+      h,
+      failureRate(item),
+      item.failure,
+      `Open the latest failure for ${label}`,
+    );
+
     const enough = item.known >= sampleSize;
 
     const detail = enough
@@ -223,7 +218,7 @@ export function Comparisons<M>(
   function comparison(section: Section, rows: readonly Row[]) {
     const tool = section === "tools";
     const all = model[section];
-    const title = tool ? "Tool calls" : "Models";
+    const title = tool ? "Tools" : "Models";
 
     const sparse = rows.findIndex(
       (item) => "tool" in item && toolOrder(item, model.order) === null,
@@ -271,7 +266,5 @@ export function Comparisons<M>(
     });
   }
 
-  return h.div
-    .class("grid grid-cols-1 items-start gap-4 xl:grid-cols-2")
-    .children(comparison("tools", tools), comparison("models", models));
+  return model.section === "tools" ? comparison("tools", tools) : comparison("models", models);
 }

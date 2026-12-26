@@ -1,6 +1,10 @@
 # Insights
 
-To investigate a slowdown, choose a project and compare it with the previous period. Open a time or failure to see an example in [Sessions](sessions.md).
+Choose a period and narrow it to a project or provider. Each report keeps your selection, including when you follow the link to [Usage](usage.md). Changes compare the same number of days immediately before your selection.
+
+[Sessions](sessions.md) counts each conversation active in the period once, even if it has several copies. One T3 Code thread can span several sessions. Time worked adds up the time agents spent responding to prompts within the period. A model filter selects sessions with recorded usage for that model. Their working time can include other models.
+
+To investigate a slowdown, open a time or failure to see an example in Sessions.
 
 A turn runs from a prompt to the agent's reply or stop. FleetFrog adds up turns across agents, so two agents working together for a minute can contribute two minutes. Parallel tools count once within a turn, but each tool keeps its own time. Call times can include waiting for approval. FleetFrog leaves background calls out of timing because some logs only record when they launch.
 
@@ -8,6 +12,6 @@ Compare failures within one provider. A search with no matches can count as a fa
 
 Model times include tools. Compare similar work, since a longer task can make a model look slower. Cost per prompt uses [estimated API prices](usage.md) and only includes prompts with complete usage for one model.
 
-To find skills worth shortening, sort by total text. Filter by provider or machine if different skills share a name. A repeat can follow an earlier load outside the selected dates. Open one to check why the agent read it again.
+To find skills worth shortening, sort by total text. Filter by provider or machine if different skills share a name. Size changes compare the first and latest measured loads. Open a repeat to see why the agent read the skill again. The original load can predate the selected period.
 
 Logs can omit skill loads or include extra text around the instructions. A change in size alone can't tell you whether the file changed. A missing skill may still be installed and in use.
