@@ -19,6 +19,7 @@ import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 import type { RepositoryReading } from "./githubReadings.ts";
 import type { GithubConnection, GithubSettings } from "./githubStore.ts";
 
+const batchesPerPass = 3;
 const shortestInterval = Duration.minutes(1);
 const longestWhileOpen = Duration.minutes(2);
 
@@ -53,16 +54,30 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
   repositories: ReadonlyArray<KnownRepository>,
 ) {
   const answers = [];
+  let account: { readonly id: string; readonly readAt: DateTime.Utc } | undefined;
+  let requests = 0;
   let failure: ConnectionFailure | null = null;
   let nearLimit = false;
 
-  for (const batch of Array.chunksOf(repositories, repositoriesPerRequest)) {
+  for (const batch of repositories.length
+    ? Array.chunksOf(repositories, repositoriesPerRequest)
+    : [[]]) {
+    requests++;
     const outcome = yield* Effect.result(readPullRequests(token, batch));
 
     if (Result.isSuccess(outcome)) {
       const readAt = yield* DateTime.now;
       answers.push(...outcome.success.answers.map((answered) => ({ ...answered, readAt })));
       ({ nearLimit } = outcome.success);
+
+      if (outcome.success.viewer) {
+        account = { id: outcome.success.viewer.id, readAt };
+      }
+
+      if (nearLimit) {
+        break;
+      }
+
       continue;
     }
 
@@ -73,7 +88,7 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
     }
   }
 
-  return { answers, failure, nearLimit };
+  return { answers, failure, nearLimit, requests, account };
 });
 
 const longestWait = Order.mapInput(Duration.Order, ({ wait }: ConnectionFailure) => wait);
@@ -140,33 +155,95 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     }),
   );
 
-  const rejected: Array<GithubConnection> = [];
+  const byKey = new Map(known.map((repo) => [repo.key, repo]));
+  const queue = new Map(earlier.queue);
+
+  for (const key of queue.keys()) {
+    if (!byKey.has(key)) {
+      queue.delete(key);
+    }
+  }
+
+  for (const { key } of known) {
+    if (!queue.has(key)) {
+      queue.set(key, undefined);
+    }
+  }
+
+  const selected = [...queue.keys()].flatMap((key) => byKey.get(key) ?? []);
+
+  const accounts = new Map(earlier.accounts);
+  const oldestProof = DateTime.subtract(yield* DateTime.now, { hours: 1 });
+  const rejected = new Set(earlier.rejected);
   const answered: Array<GithubConnection> = [];
   let revealed: Pick<GithubConnection, "token" | "owner"> | null = null;
   let { checkedAt } = earlier;
   const failures: Array<ConnectionFailure> = [];
   let nearLimit = false;
 
-  let withoutToken = known.filter(
-    ({ owner }) => !connections.some((connection) => connection.owner === owner),
-  );
+  const owners = new Set(connections.map((connection) => connection.owner));
+  const readElsewhere = new Set<RepositoryKey>();
 
-  for (const connection of connections) {
+  let budget = batchesPerPass;
+  let next = earlier.next ?? 0;
+
+  for (const connection of [...connections.slice(next), ...connections.slice(0, next)]) {
     const { token } = connection;
-    const own = known.filter(({ owner }) => owner === connection.owner);
-    const result = yield* readWith(token, [...own, ...withoutToken]);
+
+    next = (next + 1) % connections.length;
+
+    const candidates = selected.filter(({ key, owner }) => {
+      const retry = queue.get(key);
+
+      return (
+        owner === connection.owner ||
+        (!owners.has(owner) &&
+          !readElsewhere.has(key) &&
+          (!retry || !owners.has(retry) || retry === connection.owner))
+      );
+    });
+
+    const proof = accounts.get(token);
+
+    if (!candidates.length && rejected.has(connection)) {
+      continue;
+    }
+
+    if (
+      !candidates.length &&
+      (!known.length || (proof && DateTime.isGreaterThan(proof.readAt, oldestProof)))
+    ) {
+      answered.push(connection);
+      continue;
+    }
+
+    const result = yield* readWith(token, candidates.slice(0, budget * repositoriesPerRequest));
+
+    for (const { key } of candidates.slice(0, result.requests * repositoriesPerRequest)) {
+      queue.delete(key);
+      queue.set(key, connections[next]?.owner);
+    }
+
+    budget -= result.requests;
+
+    if (result.account) {
+      rejected.delete(connection);
+      accounts.set(token, result.account);
+    }
 
     nearLimit ||= result.nearLimit;
-
-    const read = new Set<RepositoryKey>();
 
     for (const { repository, answer, readAt } of result.answers) {
       const { key, owner, path } = repository;
       const previous = repositories.get(key);
       checkedAt = readAt;
 
-      if (answer === null) {
+      if (
+        answer === null ||
+        (answer.details.incomplete && previous?.details && !previous.details.incomplete)
+      ) {
         repositories.set(key, {
+          ...previous,
           owner,
           path,
           token: previous?.token ?? token,
@@ -176,20 +253,25 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
         continue;
       }
 
-      read.add(key);
+      queue.set(key, undefined);
+      readElsewhere.add(key);
       repositories.set(key, {
         owner,
         path,
         token,
         readable: true,
-        pullRequests: { key, ...answer, readAt },
+        details: answer.details,
+        pullRequests: { key, onlyOwn: answer.onlyOwn, pullRequests: answer.pullRequests, readAt },
       });
     }
 
-    withoutToken = withoutToken.filter(({ key }) => !read.has(key));
-
     if (result.failure?.reason === "TokenRejected") {
-      rejected.push(connection);
+      rejected.add(connection);
+
+      if (!budget) {
+        break;
+      }
+
       continue;
     }
 
@@ -207,20 +289,29 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     if (owner !== connection.owner) {
       revealed = { token, owner };
     }
+
+    if (!budget || nearLimit) {
+      break;
+    }
   }
 
   const failure = Array.isArrayNonEmpty(failures) ? Array.max(failures, longestWait) : null;
 
   yield* SubscriptionRef.set(readings, {
     repositories,
-    rejected,
+    rejected: [...rejected],
+    accounts,
+    next,
+    queue,
     tokenExpiries: earlier.tokenExpiries,
-    checkedAt: failure === null && rejected.length === 0 ? yield* DateTime.now : checkedAt,
+    checkedAt: failure === null && rejected.size === 0 ? yield* DateTime.now : checkedAt,
     failure,
     nearLimit: nearLimit || (failure !== null && earlier.nearLimit),
   });
 
-  yield* Effect.forEach(answered, readMissingExpiry, { discard: true });
+  if (!nearLimit) {
+    yield* Effect.forEach(answered, readMissingExpiry, { discard: true });
+  }
 
   if (revealed !== null) {
     yield* store.save(withOwner(revealed), () => Effect.void);
@@ -247,9 +338,7 @@ export const keepReadingGithub = Effect.gen(function* () {
 
       return (yield* requestsToSpare) ? Duration.min(saved, longestWhileOpen) : saved;
     }),
-    freshFor: requestsToSpare.pipe(
-      Effect.map((toSpare) => (toSpare ? shortestInterval : Duration.infinity)),
-    ),
+    freshFor: Effect.succeed(Duration.infinity),
     task: "Reading pull requests from GitHub",
   });
 });

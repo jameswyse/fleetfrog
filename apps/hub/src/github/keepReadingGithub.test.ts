@@ -10,6 +10,7 @@ import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { laptop, testCheckout, testFleet, testMachine } from "@fleetfrog/protocol/domain/testFleet";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
@@ -19,6 +20,7 @@ import { GithubReadings } from "./githubReadings.ts";
 import { githubStatus } from "./githubStatus.ts";
 import { changeIgnoredOwners, GithubStore } from "./githubStore.ts";
 import { keepReadingGithub } from "./keepReadingGithub.ts";
+import { pullRequestPage } from "./pullRequestPage.ts";
 import { testGithub } from "./testGithub.ts";
 
 import type { GithubConnection, GithubSettings } from "./githubStore.ts";
@@ -28,6 +30,8 @@ const connected = (owner: string, token = `github_pat_${owner}`): GithubConnecti
   token,
   login: "gardener",
 });
+
+const user = UserId.make("45c6a138-eee9-4322-a4bd-b2ca28531175");
 
 const keyOf = (path: string) => RepositoryKey.make(`remote:github.com/${path}`);
 
@@ -116,6 +120,7 @@ const setUp = Effect.fnUntraced(function* (
 
     return {
       ...github,
+      fleet,
       connection,
       polling,
       readings,
@@ -172,7 +177,7 @@ test(
 );
 
 test(
-  "opening a dashboard reads GitHub again once the last reading is a minute old",
+  "another dashboard cannot accelerate the two minute polling interval",
   testEffect(() =>
     Effect.gen(function* () {
       const { open, requests, settled } = yield* setUp(["orchard/pump"]);
@@ -193,6 +198,9 @@ test(
 
       yield* TestClock.adjust("1 minute");
       yield* open;
+      yield* TestClock.adjust("59 seconds");
+      assert.equal(requests.length, 2);
+      yield* TestClock.adjust("1 second");
       yield* settled(3);
     }),
   ),
@@ -762,6 +770,457 @@ test(
       yield* expiryRead("github_pat_gardener");
       assert.deepEqual(new Set(expiryRequests), new Set(["gardener", "meadow", "orchard"]));
       assert.equal(expiryRequests.length, 3);
+    }),
+  ),
+);
+
+test(
+  "a thousand repos share a bounded rotation even with a dashboard open for an hour",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const paths = Array.from({ length: 1000 }, (_, index) => `orchard/tree-${index}`);
+      const { open, requests, settled, expiryRequests } = yield* setUp(paths);
+      yield* open;
+      yield* settled(3);
+      yield* TestClock.adjust("59 minutes");
+      assert.equal(requests.length, 90);
+      assert.equal(expiryRequests.length, 1);
+      assert.equal(new Set(requests.flatMap((request) => request.asked)).size, 1000);
+    }),
+  ),
+);
+
+test(
+  "a low allowance stops the remaining batches immediately",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, requests, settled, allowance } = yield* setUp(
+        Array.from({ length: 65 }, (_, index) => `orchard/tree-${index}`),
+      );
+
+      allowance.remaining = 998;
+      yield* open;
+      yield* settled(1);
+      assert.equal(requests.length, 1);
+    }),
+  ),
+);
+
+test(
+  "a sole user sees direct requests and the list limit with multiple existing tokens for one account",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, fleet, connection } = yield* setUp(
+        ["orchard/pump", "meadow/tree"],
+        [connected("orchard"), connected("meadow")],
+      );
+
+      repositories.set("orchard/pump", {
+        open: Array.from({ length: 101 }, (_, index) => ({
+          number: index + 1,
+          branch: "change",
+          mine: index === 0,
+          review: index === 1,
+        })),
+      });
+      yield* open;
+      const readings = yield* settled(1);
+
+      const configuration = yield* SubscriptionRef.get(connection);
+      const now = yield* DateTime.now;
+
+      const personal = (sole: boolean, settings = configuration) =>
+        pullRequestPage(
+          fleet,
+          { filter: "personal", query: "", page: 0, machine: null, repositories: null },
+          { user, id: null, login: null, sole },
+          settings,
+          readings,
+          now,
+          { demo: false },
+        );
+
+      const other = UserId.make("45c6a138-eee9-4322-a4bd-b2ca28531179");
+      assert.equal(
+        personal(true, {
+          connections: [{ ...connected("orchard"), verified: { user: other, id: "gardener-id" } }],
+          ignored: [],
+        }).identified,
+        false,
+      );
+      const remaining = personal(false);
+      assert.equal(remaining.identified, false);
+      assert.equal(remaining.rows.length, 50);
+      const page = personal(true);
+      assert.equal(page.partial, 1);
+      assert.equal(page.total, 100);
+      assert.deepEqual(
+        page.rows.map((row) => row.number),
+        [2, 1],
+      );
+    }),
+  ),
+);
+
+test(
+  "three failed batches leave a turn for the rest of a large fleet",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const paths = Array.from({ length: 80 }, (_, index) => `orchard/tree-${index}`);
+      const { answerReadsWith, open, requests, settled } = yield* setUp(paths);
+      answerReadsWith((asked) =>
+        asked.includes("orchard/tree-60") ? null : new Response("", { status: 502 }),
+      );
+      yield* open;
+      yield* settled(3);
+      yield* TestClock.adjust("3 minutes");
+      assert(requests.some(({ asked }) => asked.includes("orchard/tree-60")));
+    }),
+  ),
+);
+
+test(
+  "a failed review field keeps its previous reading while a sibling alias refreshes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, numbers, reading } = yield* setUp([
+        "orchard/tree",
+        "orchard/pump",
+      ]);
+
+      repositories.set("orchard/tree", { open: [{ number: 7, branch: "old", review: true }] });
+      yield* open;
+      yield* settled(1);
+      const before = yield* reading("orchard/tree");
+      repositories.set("orchard/tree", { open: [{ number: 8, branch: "new" }], fieldError: true });
+      repositories.set("orchard/pump", { open: [{ number: 9, branch: "new" }] });
+      yield* TestClock.adjust("2 minutes");
+      const latest = yield* settled(2);
+      assert.deepEqual(yield* reading("orchard/tree"), before);
+      assert.equal(latest.repositories.get(keyOf("orchard/tree"))?.readable, false);
+      assert.deepEqual(yield* numbers("orchard/pump"), [9]);
+    }),
+  ),
+);
+
+test(
+  "a transferred repository cannot publish a pull request under the old project key",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, numbers } = yield* setUp(["orchard/tree"]);
+      repositories.set("orchard/tree", {
+        canonical: "other/tree",
+        open: [{ number: 1, branch: "change" }],
+      });
+      yield* open;
+      yield* settled(1);
+      assert.equal(yield* numbers("orchard/tree"), undefined);
+    }),
+  ),
+);
+
+test(
+  "an access denial without throttling evidence is not a rate limit",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, answerReadsWith } = yield* setUp(["orchard/tree"]);
+      answerReadsWith(() => new Response("", { status: 403 }));
+      yield* open;
+      assert.equal((yield* settled(1)).failure?.reason, "Unavailable");
+    }),
+  ),
+);
+
+test(
+  "an idle connection still gets an expiry check",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, expiryRequests } = yield* setUp([]);
+      yield* open;
+      yield* TestClock.adjust("2 seconds");
+      assert.deepEqual(expiryRequests, ["orchard"]);
+    }),
+  ),
+);
+
+test(
+  "owners without a matching token get another turn after a full batch of denials",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const paths = Array.from({ length: 120 }, (_, index) =>
+        index === 0 ? "meadow/tree-0" : `hills/tree-${index}`,
+      );
+
+      const { open, requests, settled, numbers, repositories } = yield* setUp(paths, [
+        connected("gardener"),
+        connected("other", "github_pat_meadow"),
+      ]);
+
+      repositories.set("meadow/tree-0", { open: [{ number: 1, branch: "change" }] });
+      yield* open;
+      yield* settled(3);
+      yield* TestClock.adjust("10 minutes");
+      assert(
+        requests.some(
+          ({ tokenOwner, asked }) => tokenOwner === "meadow" && asked.includes("meadow/tree-0"),
+        ),
+      );
+      assert.deepEqual(yield* numbers("meadow/tree-0"), [1]);
+    }),
+  ),
+);
+
+test(
+  "a verified person's direct requests survive the public repo restriction without widening the fleet reading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, connection, fleet, repositories } = yield* setUp(["orchard/gate"]);
+      repositories.set("orchard/gate", {
+        private: false,
+        permission: "READ",
+        open: [
+          { number: 1, branch: "review", review: true },
+          { number: 2, branch: "unrelated" },
+        ],
+      });
+      yield* open;
+      const readings = yield* settled(1);
+      assert.deepEqual(
+        readings.repositories.get(keyOf("orchard/gate"))?.pullRequests?.pullRequests,
+        [],
+      );
+
+      const page = pullRequestPage(
+        fleet,
+        { filter: "all", query: "", page: 0, machine: null, repositories: null },
+        {
+          sole: false,
+          user,
+          id: "gardener-id",
+          login: "gardener",
+        },
+        yield* SubscriptionRef.get(connection),
+        readings,
+        yield* DateTime.now,
+        { demo: false },
+      );
+
+      assert.equal(page.partial, 1);
+      assert.deepEqual(
+        page.rows.map((row) => [row.number, row.section]),
+        [[1, "review"]],
+      );
+    }),
+  ),
+);
+
+test(
+  "a rejected token cannot strand an unassigned repo between working connections",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, requests, repositories, numbers } = yield* setUp(
+        ["meadow/gate"],
+        [connected("orchard"), connected("expired"), connected("other", "github_pat_meadow")],
+      );
+
+      repositories.set("meadow/gate", { open: [{ number: 4, branch: "fix" }] });
+      yield* open;
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(
+        requests.slice(0, 3).map(({ tokenOwner }) => tokenOwner),
+        ["orchard", undefined, "meadow"],
+      );
+      assert.deepEqual(yield* numbers("meadow/gate"), [4]);
+    }),
+  ),
+);
+
+test(
+  "repeated field errors still refresh a repo with no complete reading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, repositories, numbers, settled } = yield* setUp(["orchard/gate"]);
+
+      const partial = (number: number) =>
+        repositories.set("orchard/gate", { fieldError: true, open: [{ number, branch: "fix" }] });
+
+      partial(1);
+      yield* open;
+      yield* settled(1);
+      assert.deepEqual(yield* numbers("orchard/gate"), [1]);
+      partial(2);
+      yield* TestClock.adjust("2 minutes");
+      const current = yield* settled(2);
+      assert.deepEqual(yield* numbers("orchard/gate"), [2]);
+      assert.equal(current.repositories.get(keyOf("orchard/gate"))?.details?.partial, true);
+    }),
+  ),
+);
+
+test(
+  "an envelope denial without data or rate limit evidence reports access failure",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, answerReadsWith, settled } = yield* setUp(["orchard/gate"]);
+      answerReadsWith(() =>
+        Response.json({
+          data: null,
+          errors: [{ type: "FORBIDDEN", message: "Access restricted" }],
+        }),
+      );
+      yield* open;
+      assert.equal((yield* settled(1)).failure?.reason, "Unavailable");
+    }),
+  ),
+);
+
+test(
+  "an ignored owner does not need access even without a reading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { fleet, readings } = yield* setUp(["orchard/tree", "meadow/pump"]);
+
+      const page = pullRequestPage(
+        fleet,
+        { filter: "all", query: "", page: 0, machine: null, repositories: null },
+        null,
+        { connections: [connected("orchard")], ignored: [GithubOwner.make("meadow")] },
+        yield* SubscriptionRef.get(readings),
+        yield* DateTime.now,
+        { demo: false },
+      );
+
+      assert.equal(page.unavailable, 1);
+    }),
+  ),
+);
+
+test(
+  "a working token for another account prevents automatic identification even with no matching repositories",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const {
+        fleet,
+        connection,
+        open,
+        settled,
+        viewers,
+        requests,
+        tokenOwners,
+        tokenExpiries,
+        expiryRead,
+        readings,
+        answerReadsWith,
+      } = yield* setUp(["orchard/pump"], [connected("orchard"), connected("meadow")]);
+
+      viewers.set("meadow", "bee");
+      tokenExpiries.set("github_pat_meadow", "1970-01-01 01:30:00 +0000");
+      yield* open;
+      yield* settled(2);
+      yield* expiryRead("github_pat_meadow");
+      const configuration = yield* SubscriptionRef.get(connection);
+
+      const page = Effect.fnUntraced(function* (minutes: number = 0) {
+        return pullRequestPage(
+          fleet,
+          { filter: "personal", query: "", page: 0, machine: null, repositories: null },
+          { user, id: null, login: null, sole: true },
+          configuration,
+          yield* SubscriptionRef.get(readings),
+          DateTime.add(yield* DateTime.now, { minutes }),
+          { demo: false },
+        );
+      });
+
+      assert.equal((yield* page()).identified, false);
+      assert.equal((yield* page(90)).identified, true);
+      yield* TestClock.adjust("2 minutes");
+      assert.equal(requests.length, 3);
+      tokenOwners.delete("github_pat_meadow");
+      yield* TestClock.adjust("1 hour");
+      assert.equal((yield* page()).identified, true);
+      assert.equal(requests.filter(({ asked }) => !asked.length).length, 2);
+
+      tokenOwners.delete("github_pat_orchard");
+      yield* TestClock.adjust("2 minutes");
+      assert.equal((yield* page()).identified, false);
+      tokenOwners.set("github_pat_orchard", "orchard");
+      answerReadsWith(() => new Response("", { status: 502 }));
+      yield* TestClock.adjust("2 minutes");
+      assert.equal((yield* page()).identified, false);
+    }),
+  ),
+);
+
+test(
+  "a denied commit keeps new direct reviews visible and their checks unknown after a complete empty reading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, fleet, connection } = yield* setUp(["orchard/tree"]);
+      yield* open;
+      yield* settled(1);
+
+      for (const number of [3, 4]) {
+        repositories.set("orchard/tree", {
+          open: [{ number, branch: "new", review: true }],
+          commitError: number === 3 ? "node" : "nodes",
+        });
+        yield* TestClock.adjust("2 minutes");
+        const latest = yield* settled(number - 1);
+
+        const page = pullRequestPage(
+          fleet,
+          { filter: "personal", page: 0, query: "", repositories: null, machine: null },
+          { user, id: "gardener-id", login: "gardener", sole: false },
+          yield* SubscriptionRef.get(connection),
+          latest,
+          yield* DateTime.now,
+          { demo: false },
+        );
+
+        assert.deepEqual(
+          page.rows.map((row) => [row.number, row.section, row.checks]),
+          [[number, "review", null]],
+        );
+        assert.equal(page.partial, 1);
+      }
+    }),
+  ),
+);
+
+test(
+  "rejecting a former user's token cannot transfer their account through a legacy token",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { fleet, open, settled, tokenOwners, connection } = yield* setUp(
+        ["orchard/pump", "meadow/gate"],
+        [
+          connected("orchard"),
+          {
+            ...connected("meadow"),
+            verified: {
+              user: UserId.make("45c6a138-eee9-4322-a4bd-b2ca28531179"),
+              id: "gardener-id",
+            },
+          },
+        ],
+      );
+
+      tokenOwners.delete("github_pat_meadow");
+      yield* open;
+      const readings = yield* settled(2);
+
+      const page = pullRequestPage(
+        fleet,
+        { filter: "personal", page: 0, machine: null, query: "", repositories: null },
+        { user, id: null, login: null, sole: true },
+        yield* SubscriptionRef.get(connection),
+        readings,
+        yield* DateTime.now,
+        { demo: false },
+      );
+
+      assert.equal(page.identified, false);
     }),
   ),
 );

@@ -83,6 +83,8 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       { address: `${project}?tab=resources`, shows: "Lilypad" },
       { address: repo, shows: "web" },
       { address: `${hub.url}/repos/local-work`, shows: "Repos" },
+      { address: `${hub.url}/repos/pull-requests`, shows: "Your review" },
+      { address: `${hub.url}/repos/grid?sessions=true`, shows: "Repos" },
       { address: `${hub.url}/repos/grid`, shows: "Repos" },
       { address: `${hub.url}/library`, shows: "Library" },
       { address: session, shows: /^A customer's endpoint was down/ },
@@ -99,6 +101,21 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       for (const width of screenWidths) {
         await browser.setViewport({ width, height: 844 });
         await expect.poll(sidewaysScroll).toBe(0);
+
+        if (address.includes("/repos/")) {
+          await expect
+            .poll(() =>
+              browser.evaluate<boolean>(`(()=>{
+            const search=document.querySelector("input[type=search]");
+            if(!search) return false;
+            const style=getComputedStyle(search);
+            const rect=search.getBoundingClientRect();
+            const space=rect.width-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+            return space>=5*parseFloat(style.fontSize);
+          })()`),
+            )
+            .toBe(true);
+        }
       }
     }
 
@@ -186,4 +203,46 @@ test("[deterministic] a repo and the summary take focus when large text makes th
   await screen.getByRole("button", { name: "Close" }).click();
   await screen.getByRole("button", { name: "Summary" }).click();
   await expect(screen.getByRole("heading", { name: "Summary" })).toBeFocused();
+});
+
+test("[deterministic] compare a GitHub head with local work and return to the right copy", async ({
+  screen,
+  browser,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  try {
+    await browser.goto(`${hub.url}/repos/pull-requests`);
+    await expect(screen.getByRole("heading", { name: "Your review" })).toBeVisible();
+    await expect(screen.getByText("Some pull requests in 1 repo may be missing")).toBeVisible();
+    const list = screen.getByRole("list", { name: "Pull requests" });
+    const change = list.getByRole("listitem").filter({ hasText: "Run the hub with a demo fleet" });
+    await expect(change).toContainText("Checks passed");
+    await expect(change).toContainText("Local commit differs from GitHub");
+    const copy = change.getByRole("link", { name: /^MacBook Pro/ }).first();
+    await copy.click();
+    await expect(
+      screen.getByRole("button", { name: "More actions for this checkout" }),
+    ).toBeVisible();
+    await screen.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(copy).toBeFocused();
+    await screen.getByRole("link", { name: /All open/ }).click();
+    await expect(screen.getByRole("heading", { name: "Other pull requests" })).toBeVisible();
+    await screen.getByRole("searchbox", { name: "Search pull requests" }).fill("webhook");
+    await expect(list.getByRole("listitem")).toHaveCount(1);
+    await screen
+      .getByRole("navigation", { name: "Repos view" })
+      .getByRole("link", { name: "Grid" })
+      .click();
+    const view = screen.getByRole("button", { name: "View options" });
+    await view.click();
+    await screen.getByRole("radio", { name: "Sessions" }).check();
+    const table = screen.getByRole("table");
+    await expect(table).toContainText("Update the webhook guide");
+    await view.click();
+    await screen.getByRole("radio", { name: "Git", exact: true }).check();
+    await expect(table).toContainText("fix/webhook-retries");
+  } finally {
+    await hub.close();
+  }
 });

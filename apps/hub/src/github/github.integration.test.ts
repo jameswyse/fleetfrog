@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { DateTime, Effect, Option, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
@@ -8,7 +10,7 @@ import { testCheckout } from "@fleetfrog/protocol/domain/testFleet";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
-import { installationWithMachine } from "../client/testInstallation.ts";
+import { execute, installationWithMachine } from "../client/testInstallation.ts";
 import { testGithub } from "./testGithub.ts";
 
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
@@ -340,5 +342,102 @@ test(
       );
       assert(!JSON.stringify(entries).includes("github_pat"));
     }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+  }),
+);
+
+test(
+  "only a verified person gets a personal queue on a shared hub, including direct reviews without a copy",
+  liveEffect(() => {
+    const { fetch, repositories } = github();
+    repositories.set("orchard/pump", {
+      open: [
+        { number: 3, branch: "other" },
+        { number: 2, branch: "mine", mine: true },
+        { number: 1, branch: "review", review: true },
+      ],
+    });
+
+    return Effect.gen(function* () {
+      const { admin, user, dashboard, grant, machineId } = yield* setUp.pipe(
+        Effect.provideService(FetchHttpClient.Fetch, fetch),
+      );
+
+      const query = {
+        machine: null,
+        filter: "personal",
+        query: "",
+        page: 0,
+        repositories: null,
+      } as const;
+
+      yield* dashboard
+        .ConnectGithub({ owner: null, token }, { headers: admin })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+
+      const page = (headers: typeof user, machine: typeof machineId | null = null) =>
+        dashboard.WatchPullRequests({ ...query, machine }, { headers }).pipe(
+          Stream.filter((answer) => answer.total > 0),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+
+      const unknown = yield* page(admin);
+      assert.equal(unknown.identified, false);
+      assert.equal(unknown.rows.length, 3);
+      assert.equal((yield* page(admin, machineId)).rows.length, 3);
+      assert(unknown.rows.every((row) => row.section === "other"));
+      yield* dashboard
+        .LinkGithub({ token }, { headers: user })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+
+      const login = (headers: typeof user) =>
+        dashboard
+          .WatchGithubLogin(undefined, { headers })
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.deepEqual(yield* login(user), { login: "gardener" });
+      assert.deepEqual(yield* login(admin), { login: null });
+      const linked = yield* page(user);
+      assert.deepEqual(
+        linked.rows.map((row) => [row.number, row.section, row.checks]),
+        [
+          [1, "review", "SUCCESS"],
+          [2, "opened", "SUCCESS"],
+        ],
+      );
+      assert.equal(linked.total, 3);
+      assert.deepEqual(
+        (yield* page(user, machineId)).rows.map((row) => row.number),
+        [1],
+      );
+      assert.equal((yield* page(admin)).identified, false);
+      const { client } = yield* grant(user.cookie, "read");
+      const listed = yield* client("ReadPullRequests", { page: 0, machine: null });
+      assert.equal(listed.rows.length, 3);
+      assert(!("linked" in listed));
+      assert(!JSON.stringify(listed).includes("gardener-id"));
+      const { client: editor } = yield* grant(user.cookie, "edit");
+      const projectId = randomUUID();
+      yield* execute(editor, {
+        _tag: "Create",
+        projectId,
+        name: "Orchard",
+        commandId: randomUUID(),
+      });
+      const { client: limited } = yield* grant(user.cookie, "read", [projectId]);
+      assert.equal((yield* limited("ReadPullRequests", { page: 0, machine: null })).total, 0);
+      yield* execute(editor, {
+        _tag: "Link",
+        projectId,
+        linkId: randomUUID(),
+        key: "remote:github.com/orchard/pump",
+        purpose: "Irrigation",
+        commandId: randomUUID(),
+      });
+      assert.equal((yield* limited("ReadPullRequests", { page: 0, machine: null })).total, 3);
+      yield* dashboard.LinkGithub({ token: null }, { headers: user });
+      assert.deepEqual(yield* login(user), { login: null });
+      assert.equal((yield* page(user)).identified, false);
+    });
   }),
 );

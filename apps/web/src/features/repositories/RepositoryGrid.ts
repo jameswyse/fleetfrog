@@ -31,6 +31,7 @@ import {
   GridDialog,
   GridMessage as Message,
 } from "./gridMessages.ts";
+import { GridSessions, sessionByFolder } from "./GridSessions.ts";
 import { GroupDialog } from "./GroupDialog.ts";
 import { newGroupWith, RepositoryActionMenu } from "./RepositoryActionMenu.ts";
 import { RepositoryActionDialog } from "./RepositoryActions.ts";
@@ -94,6 +95,7 @@ export const RepositoryGrid = Html.component({
     ...GridOptions.fields,
     selection: Schema.NullOr(RepositorySelection),
     admin: Schema.Boolean,
+    sessionOwner: Schema.optionalKey(Schema.String),
   }),
   model: Schema.Struct({
     drag: Schema.NullOr(GroupDrag),
@@ -105,7 +107,13 @@ export const RepositoryGrid = Html.component({
   message: Message,
   events: Events,
   reads: { toasts: { provider: ToastProvider, optional: true } },
-  queries: { runs: { query: LiveRuns, args: () => ({}) } },
+  queries: {
+    sessions: {
+      query: GridSessions,
+      args: ({ props }) => (props.sessionOwner ? { owner: props.sessionOwner } : undefined),
+    },
+    runs: { query: LiveRuns, args: () => ({}) },
+  },
   children: ({ props: { fleet }, model: { dialog } }) => {
     const repositories = HashMap.fromIterable<string, Repository>(
       fleet.repositories.map((repository) => [repository.key, repository]),
@@ -265,6 +273,10 @@ export const RepositoryGrid = Html.component({
       const managed = dialog === null || dialog.action === "Choose" ? null : managedSection(dialog);
       const rows = visibleRows(arrangement);
 
+      const sessions = h.props.sessionOwner
+        ? sessionByFolder(AsyncResult.getOrElse(h.queries.sessions, () => null))
+        : null;
+
       const runs = AsyncResult.isSuccess(h.queries.runs)
         ? h.queries.runs.value
         : { active: [], activeBatches: [], latest: [] };
@@ -420,6 +432,7 @@ export const RepositoryGrid = Html.component({
                                         repository,
                                         selection,
                                         runs,
+                                        sessions,
                                         pinned: layout.pinned.includes(repository.key),
                                         area,
                                         drag,
@@ -472,6 +485,7 @@ export const RepositoryGrid = Html.component({
     },
   })
   .pipe(
+    Component.provide(GridSessions.layer),
     Component.provide(EditGrid.layer),
     Component.provide(StartBatch.layer),
     Component.provide(RescanFleet.layer),
