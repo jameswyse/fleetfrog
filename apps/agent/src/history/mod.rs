@@ -175,6 +175,10 @@ pub fn permitted_tools(configured: &watch::Receiver<Vec<HistoryTool>>) -> Vec<Hi
     }
 }
 
+fn are_all_in(tools: &[HistoryTool], collected: &[HistoryTool]) -> bool {
+    tools.iter().all(|tool| collected.contains(tool))
+}
+
 pub async fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     tokio::task::spawn_blocking(work)
         .await
@@ -308,17 +312,14 @@ impl Collector {
             .collect()
     }
 
-    async fn may_send_about_sessions(&mut self) -> bool {
+    async fn may_send(&mut self, about: &[HistoryTool]) -> bool {
         let tools = self.collected_tools();
         let stopping = self.client.stop_retries.clone();
         let private = &mut self.progress.private;
 
         are_still_shared(private, tools, &self.private_folders, stopping).await
             && private_folders::load().is_ok_and(|folders| folders == self.private_folders)
-    }
-
-    async fn may_send(&mut self, tool: HistoryTool) -> bool {
-        self.may_send_about_sessions().await && self.collected_tools().contains(&tool)
+            && are_all_in(about, &self.collected_tools())
     }
 
     async fn without_private(&mut self, listing: Listing) -> Option<Vec<SessionFile>> {
@@ -682,7 +683,7 @@ impl Collector {
                 break;
             };
 
-            if !self.may_send(file.key.tool).await {
+            if !self.may_send(&[file.key.tool]).await {
                 return Err(Interruption::TurnedOff);
             }
             if batch.from != resumed
@@ -762,7 +763,7 @@ impl Collector {
         let started = Instant::now();
 
         while let Some((tool, keys)) = self.next_unknown(sessions) {
-            if started.elapsed() > LOOKING_UP_PER_PASS || !self.may_send_about_sessions().await {
+            if started.elapsed() > LOOKING_UP_PER_PASS || !self.may_send(&[tool]).await {
                 return Ok(false);
             }
 
@@ -1040,7 +1041,7 @@ impl Collector {
                 break;
             };
 
-            if !self.may_send(file.key.tool).await {
+            if !self.may_send(&[file.key.tool]).await {
                 return Err(Interruption::TurnedOff);
             }
 
@@ -1124,7 +1125,9 @@ impl Collector {
 
         self.reported_at = Some(Instant::now());
 
-        if counts.is_empty() || counts == self.reported || !self.may_send_about_sessions().await {
+        let counted: Vec<HistoryTool> = counts.iter().map(|counts| counts.tool).collect();
+
+        if counts.is_empty() || counts == self.reported || !self.may_send(&counted).await {
             return;
         }
 
@@ -1175,7 +1178,7 @@ impl Collector {
                 .collect();
 
             for titles in changed.chunks(TITLES_PER_REQUEST) {
-                if !self.may_send(tool).await {
+                if !self.may_send(&[tool]).await {
                     break;
                 }
 

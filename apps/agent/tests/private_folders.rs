@@ -1,3 +1,5 @@
+#[path = "support/pipe.rs"]
+mod pipe;
 #[expect(dead_code, reason = "history tests use the rest")]
 mod support;
 
@@ -6,6 +8,7 @@ use std::io::Write;
 use std::os::unix::fs::symlink;
 use std::time::{Duration, SystemTime};
 
+use pipe::Pipe;
 use serde_json::{Value, json};
 use support::{World, key};
 
@@ -861,17 +864,9 @@ async fn choosing_a_folder_during_a_check_stops_the_next_batch() {
     let orchard = world.text_path("clients/orchard");
     let uploading = numbered(1);
     let slow_to_place = numbered(2);
-    let pipe = world.path("clients/acme/slow/.git");
+    let pipe = Pipe::new(world.path("clients/acme/slow/.git"));
 
-    fs::create_dir_all(pipe.parent().unwrap()).unwrap();
     fs::create_dir_all(&orchard).unwrap();
-    assert!(
-        std::process::Command::new("mkfifo")
-            .arg(&pipe)
-            .status()
-            .unwrap()
-            .success()
-    );
     world.write(
         &claude_path(&uploading),
         lines(
@@ -897,10 +892,7 @@ async fn choosing_a_folder_during_a_check_stops_the_next_batch() {
         0,
     );
 
-    let check_under_way =
-        tokio::task::spawn_blocking(move || fs::File::options().write(true).open(pipe).unwrap())
-            .await
-            .unwrap();
+    let check_under_way = pipe.until_read().await;
 
     run(&world, &["deny", "sessions", &orchard]).await;
 
@@ -921,6 +913,57 @@ async fn choosing_a_folder_during_a_check_stops_the_next_batch() {
             .all(|batch| batch["session"] == LATER),
         "a batch left after the folder was chosen"
     );
+}
+
+#[tokio::test]
+async fn turning_collection_off_during_a_check_stops_lookups_and_counts() {
+    for request in ["HistoryPositions", "ReportSessions"] {
+        let mut world = World::with_a_dashboard_open().await;
+        let private = world.text_path("clients/acme");
+        let elsewhere = world.text_path("work");
+        let slow_to_place = numbered(1);
+        let pipe = Pipe::new(world.path("clients/acme/slow/.git"));
+
+        fs::create_dir_all(&elsewhere).unwrap();
+        for id in [PUBLIC, LATER] {
+            world.write(&codex_path(id), codex(id, Some(&elsewhere), None), 20);
+        }
+        run(&world, &["deny", "sessions", &private]).await;
+        world.start();
+        world
+            .until("both sessions are counted", |state| {
+                state.counts[0]["collected"] == 2
+            })
+            .await;
+
+        let is_request = |sent: &&String| *sent == request;
+        let before = world.state().requests.iter().filter(is_request).count();
+
+        if request == "HistoryPositions" {
+            let new = numbered(2);
+
+            world.write(&codex_path(&new), codex(&new, Some(&elsewhere), None), 0);
+        } else {
+            fs::remove_file(world.path(&codex_path(LATER))).unwrap();
+        }
+        world.write(
+            &codex_path(&slow_to_place),
+            codex(&slow_to_place, Some(&format!("{private}/slow")), None),
+            0,
+        );
+
+        let check_under_way = pipe.until_read().await;
+
+        run(&world, &["deny", "sessions"]).await;
+        drop(check_under_way);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        assert_eq!(
+            world.state().requests.iter().filter(is_request).count(),
+            before,
+            "{request} was sent"
+        );
+    }
 }
 
 #[tokio::test]

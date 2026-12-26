@@ -1,11 +1,14 @@
+#[path = "support/pipe.rs"]
+mod pipe;
 #[expect(dead_code, reason = "history tests use the rest")]
 mod support;
 
 use std::fs;
 use std::time::Duration;
 
+use pipe::Pipe;
 use serde_json::{Value, json};
-use support::World;
+use support::{World, key};
 
 fn read(thread: &str, sessions: &[&str]) -> Value {
     let sessions: Vec<_> = sessions
@@ -199,4 +202,75 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
     assert!(state.t3_reports.iter().any(|report| {
         report["answer"]["_tag"] == "Missing" && report["answer"]["thread"] == "deleted"
     }));
+}
+
+#[tokio::test]
+async fn a_thread_stays_unnamed_when_one_of_its_tools_is_turned_off_during_the_check() {
+    const CODEX: &str = "11111111-1111-4111-8111-111111111111";
+    const CLAUDE: &str = "22222222-2222-4222-8222-222222222222";
+    const SLOW_TO_PLACE: &str = "33333333-3333-4333-8333-333333333333";
+
+    let mut world = World::new().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("work");
+    let pipe = Pipe::new(world.path("clients/acme/slow/.git"));
+
+    fs::create_dir_all(&elsewhere).unwrap();
+    codex(&world, CODEX, &elsewhere);
+    world.write(
+        &format!(".claude/projects/fruit/{CLAUDE}.jsonl"),
+        claude(CLAUDE, &elsewhere),
+        20,
+    );
+    world.program(
+        "t3",
+        r#"#!/bin/sh
+[ "$1" = --version ] && exec echo "t3 v0.1.17"
+until [ -e "$HOME/read-now" ]; do sleep 0.05; done
+echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
+"#,
+    );
+    let denied = world
+        .command(&["deny", "sessions", &private])
+        .status()
+        .await
+        .unwrap();
+    assert!(denied.success());
+    {
+        let mut state = world.state();
+        state.configuration["readsT3Threads"] = true.into();
+        state
+            .t3_threads
+            .push_back(json!({"_tag":"Read","thread":"both","sessions":[
+            {"tool":"codex","session":CODEX},{"tool":"claude-code","session":CLAUDE}]}));
+    }
+    world.start();
+    world
+        .until_collected(&[key("codex", CODEX, None), key("claude-code", CLAUDE, None)])
+        .await;
+    codex(&world, SLOW_TO_PLACE, &format!("{private}/slow"));
+    world.write("read-now", "", 0);
+
+    let check_under_way = pipe.until_read().await;
+
+    world.state().configuration["collectSessions"] = json!(["codex"]);
+    world.configure();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    drop(check_under_way);
+    world
+        .until("the thread is reported", |state| {
+            state
+                .t3_reports
+                .iter()
+                .any(|report| report["answer"]["thread"] == "both")
+        })
+        .await;
+
+    assert!(
+        world
+            .state()
+            .t3_reports
+            .iter()
+            .all(|report| report["answer"]["title"].is_null())
+    );
 }

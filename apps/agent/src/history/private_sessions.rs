@@ -5,15 +5,16 @@ use std::time::Duration;
 
 use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::antigravity;
 use super::folder_places::places_of;
-use super::in_background;
 use super::origin::read_origin;
 use super::record::state_folder;
 use super::sources::{self, Listing, SessionFile};
 use super::transcript::{open, read_line};
+use super::{are_all_in, in_background, permitted_tools};
 use crate::files::replace_private;
 use crate::paths;
 use crate::private_folders::{self, Boundaries, PrivateFolders};
@@ -473,7 +474,7 @@ pub async fn are_still_shared(
 
 pub async fn are_shared(
     sessions: Vec<ThreadSession>,
-    tools: Vec<HistoryTool>,
+    configured: &watch::Receiver<Vec<HistoryTool>>,
     stopping: Cancel,
 ) -> bool {
     let Ok(folders) = private_folders::load() else {
@@ -484,12 +485,17 @@ pub async fn are_shared(
         return true;
     }
 
-    if !sessions.iter().all(|named| tools.contains(&named.tool)) {
+    let tools: HashSet<HistoryTool> = sessions.iter().map(|named| named.tool).collect();
+    let tools = Vec::from_iter(tools);
+    let are_collected = || are_all_in(&tools, &permitted_tools(configured));
+
+    if !are_collected() {
         return false;
     }
 
+    let listed = tools.clone();
     let Ok((known, listing)) =
-        in_background(move || PrivateSessions::load().map(|known| (known, sources::list(&tools))))
+        in_background(move || PrivateSessions::load().map(|known| (known, sources::list(&listed))))
             .await
     else {
         return false;
@@ -515,4 +521,5 @@ pub async fn are_shared(
         })
         .await
         && private_folders::load().is_ok_and(|now| now == folders)
+        && are_collected()
 }
