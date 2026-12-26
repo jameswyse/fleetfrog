@@ -147,7 +147,9 @@ test("only a direct scripted result can establish the full size", () => {
   const edited =
     'const r=await tools.exec_command({cmd:"cat /skills/prune/SKILL.md"}); text({...r,output:r.output.slice(0,3)})';
 
-  assert.deepEqual(skillReads("codex", "exec", edited), []);
+  assert.deepEqual(skillReads("codex", "exec", edited), [
+    { skill: "prune", complete: false, measured: false },
+  ]);
 });
 
 test("a quoted script example cannot change the skill name or mark an excerpt as complete", () => {

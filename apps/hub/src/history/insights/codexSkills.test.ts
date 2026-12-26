@@ -17,6 +17,7 @@ function loads(script: string, result: string) {
 test("Codex scripts need both a read and the matching frontmatter", () => {
   for (const script of [
     single,
+    single.replace("cat ", "/usr/bin/cat "),
     'store("sh",`async(cmd,max_output_tokens=4000)=>text((await tools.exec_command({cmd,max_output_tokens})).output)`);await eval(load("sh"))("cat /skills/prune/SKILL.md")',
     'text((await tools.exec_command({cmd:"cat /skills/prune/SKILL.md",max_output_tokens:9000})).output)',
     'const r=await tools.exec_command({cmd:"cat /skills/prune/SKILL.md"});text(r.output);',
@@ -115,6 +116,8 @@ test("only read operands can supply a name, even alongside another command", () 
   );
 
   assert.deepEqual(loads(wc, "11 /skills/prune/SKILL.md\n" + prune), []);
+  assert.deepEqual(loads(wc.replace("wc -l", "/usr/bin/wc -l"), prune), []);
+  assert.deepEqual(loads('run("tee /skills/prune/SKILL.md <<EOF")', prune), []);
   const grep = single.replace("SKILL.md", "SKILL.md; grep -A3 name /skills/plant/SKILL.md");
   assert.deepEqual(loads(grep, prune + plant), [{ skill: "prune", text: null, complete: false }]);
   assert.deepEqual(loads(single, plant + "  ```yaml\n" + prune + "  ```\n"), []);
@@ -189,7 +192,9 @@ test("scripts with ambiguous sources cannot establish names or full sizes", () =
   const mapped =
     'const files=["/skills/prune/SKILL.md",...load("references")];const r=await Promise.all(files.map(f=>tools.exec_command({cmd:`cat ${f}`})))';
 
-  assert.deepEqual(loads(mapped, prune + "Extra"), []);
+  assert.deepEqual(loads(mapped, prune + "Extra"), [
+    { skill: "prune", text: null, complete: false },
+  ]);
   assert.deepEqual(
     loads(
       mapped
@@ -224,4 +229,64 @@ test("scripts with ambiguous sources cannot establish names or full sizes", () =
     loads(pair + "text(a);text(b)", structured).some(({ skill }) => skill === "prune"),
     false,
   );
+});
+
+test("Codex counts confirmed paths even when shell operators prevent measurement", () => {
+  for (const command of [
+    "cat /skills/prune/SKILL.md; cat README; git log | head -5",
+    "cat /skills/prune/SKILL.md | head -80",
+    "cat /skills/prune/SKILL.md 2>/dev/null",
+    "cat /skills/prune/SKILL.md </dev/null",
+    "cat < /skills/prune/SKILL.md",
+    "less /skills/prune/SKILL.md",
+  ]) {
+    const script = single.replace("cat /skills/prune/SKILL.md", command);
+    assert.deepEqual(loads(script, prune), [{ skill: "prune", complete: false, text: null }]);
+    assert.deepEqual(loads(script, plant), []);
+  }
+
+  const braces = single.replace("prune", "{prune,plant}");
+  assert.deepEqual(loads(braces, prune + plant), [
+    { skill: "prune", complete: false, text: null },
+    { skill: "plant", complete: false, text: null },
+  ]);
+  assert.deepEqual(loads(braces, prune), [{ skill: "prune", complete: false, text: null }]);
+});
+
+test("Codex can confirm a path mentioned in a variable, a template or a stored command", () => {
+  for (const source of [
+    'const file="/skills/prune/SKILL.md";await run(`cat ${file}`)',
+    'const cmd="cat /skills/prune/SKILL.md";await run(cmd)',
+    'store("cmd","cat /skills/prune/SKILL.md");await run(load("cmd"))',
+    "await run(`cat ${dir}/prune/SKILL.md`)",
+    'const r=await tools.exec_command({cmd:"cat /skills/prune/SKILL.md"});text(r.output.slice(0,1000))',
+    'const parts=(await read("/skills/prune/SKILL.md")).split("end");text(parts[0])',
+  ]) {
+    assert.deepEqual(
+      loads(source, prune).map(({ skill }) => skill),
+      ["prune"],
+    );
+    assert.deepEqual(loads(source, "---"), []);
+  }
+});
+
+test("a second printed result with an unknown source cannot inflate a size", () => {
+  assert.deepEqual(
+    loads(
+      single + ';await eval(load("run"))(load("referenceCommand"))',
+      prune + "\nReference notes.",
+    ),
+    [{ skill: "prune", complete: false, text: null }],
+  );
+  const read = 'text((await tools.exec_command({cmd:"cat /skills/prune/SKILL.md"})).output);';
+
+  for (const extra of [
+    'text((await tools.exec_command({cmd:load("referenceCommand")})).output)',
+    "text(reference)",
+    "await tools.exec_command({cmd:reference})",
+  ]) {
+    assert.deepEqual(loads(read + extra, prune + "\nReference notes."), [
+      { skill: "prune", complete: false, text: null },
+    ]);
+  }
 });

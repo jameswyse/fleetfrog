@@ -129,7 +129,7 @@ function unquoted(word: string) {
   return word.replace(/^(["'])([^]*)\1$/, "$2");
 }
 
-function programName(word = "") {
+export function programName(word = "") {
   return unquoted(word).replace(/^.*\//s, "");
 }
 

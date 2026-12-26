@@ -1,11 +1,11 @@
-import { commandsIn } from "../activity/shellPrograms.ts";
+import { commandsIn, programName } from "../activity/shellPrograms.ts";
 import { stringOrComment } from "../apps/sessionApps.ts";
-import { fileName } from "./skillFiles.ts";
+import { fileName, validSkill } from "./skillFiles.ts";
 
 function readOperands([program = "", ...words]: readonly string[]) {
   const args = words.map((word) => word.replace(/^(["'])([^]*)\1$/, "$2"));
 
-  switch (program) {
+  switch (programName(program)) {
     case "cat":
       return { complete: true, args };
     case "head":
@@ -24,8 +24,7 @@ function readOperands([program = "", ...words]: readonly string[]) {
   return null;
 }
 
-function mapsLiteralFiles(input: string) {
-  const code = input.replace(stringOrComment, "@");
+function mapsLiteralFiles(code: string) {
   const list = /(?:\b(\w+)\s*=\s*)?\[\s*@(?:\s*,\s*@)*(?:\s*,)?\s*\]\s*(\.map\s*\()?/.exec(code);
 
   return (
@@ -34,20 +33,40 @@ function mapsLiteralFiles(input: string) {
   );
 }
 
-export function scriptCandidates(input: string) {
-  if (/\.(?:slice|substr|substring|split)\s*\(/.test(input)) {
+const skillPath =
+  /(?:^|[\\/\s"'])(\{[^{}\\/\s]+\}|[\p{L}\p{N}_.:-]{1,128})[\\/]SKILL\.md(?![\w.-])/gu;
+
+function mentionedSkills(command: readonly string[]) {
+  const program = programName(command[0]);
+
+  if (
+    ["grep", "rg", "wc", "echo", "git", "tee"].includes(program) ||
+    (program === "sed" && command[1] !== "-n")
+  ) {
     return [];
   }
 
+  return [...command.join(" ").matchAll(skillPath)].flatMap(([, folder]) =>
+    folder
+      ? folder
+          .replace(/[{}]/g, "")
+          .split(",")
+          .filter((name) => validSkill.test(name))
+      : [],
+  );
+}
+
+export function scriptCandidates(input: string) {
+  const names = new Set<string>();
   const reads = [];
   const paths: string[] = [];
   const directories = new Set<string>();
   let arrays = 0;
   let results = 0;
-  let mixed = false;
+  let mixed = /\.(?:slice|substr|substring|split)\s*\(/.test(input);
 
   for (const { index, 0: literal } of input.matchAll(stringOrComment)) {
-    if (literal.startsWith("/")) {
+    if (literal.startsWith("/") || literal === input) {
       continue;
     }
 
@@ -64,9 +83,22 @@ export function scriptCandidates(input: string) {
       continue;
     }
 
-    const commands = /[|<>]/.test(value) ? [] : commandsIn(value).map(readOperands);
+    if (/\bjustification["']?\s*:$/.test(before)) {
+      continue;
+    }
 
-    if (commands.some(Boolean)) {
+    const clauses = commandsIn(value.replace(/(?<!<)<(?![<>&])/g, " "));
+    const commands = clauses.map(readOperands);
+    const hasRead = commands.some(Boolean);
+
+    if (!item || hasRead) {
+      for (const skill of clauses.flatMap(mentionedSkills)) {
+        names.add(skill);
+      }
+    }
+
+    if (hasRead) {
+      mixed ||= /[|<>]/.test(value);
       reads.push(...commands);
       results++;
     } else if (item) {
@@ -85,7 +117,8 @@ export function scriptCandidates(input: string) {
       ? directories.values().next().value
       : undefined;
 
-  const literalList = arrays === 1 && mapsLiteralFiles(input);
+  const code = input.replace(stringOrComment, "@");
+  const literalList = arrays === 1 && mapsLiteralFiles(code);
   const files = new Map<string, boolean>();
 
   for (const read of reads) {
@@ -111,16 +144,36 @@ export function scriptCandidates(input: string) {
       if (!skill || files.has(skill)) {
         mixed = true;
       } else {
+        names.add(skill);
         files.set(skill, read.complete);
       }
     }
   }
 
-  const separate = results === files.size && !/\+|\.join\s*\(/.test(input);
-  const measured = !mixed && paths.length === 0 && (results === 1 || separate);
+  if (arrays === 1 && !/\.filter\s*\(/.test(input)) {
+    for (const path of paths) {
+      const skill = fileName(path);
 
-  return [...files].map(([skill, complete]) => {
-    const file = { skill, complete: measured && complete, measured };
+      if (skill) {
+        names.add(skill);
+      }
+    }
+  }
+
+  const separate = results === files.size && !/\+|\.join\s*\(/.test(input);
+  const prints = code.match(/\btext\s*\(/g)?.length ?? 0;
+  const commands = code.match(/\b(?:exec_command|shell_command|shell|eval)\s*\(/g)?.length ?? 0;
+
+  const measured =
+    !mixed &&
+    prints <= results &&
+    commands <= results &&
+    paths.length === 0 &&
+    names.size === files.size &&
+    (results === 1 || separate);
+
+  return [...names].map((skill) => {
+    const file = { skill, complete: measured && files.get(skill) === true, measured };
 
     return results > 1 ? { ...file, separate: true } : file;
   });
