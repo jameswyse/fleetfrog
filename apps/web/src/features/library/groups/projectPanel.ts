@@ -80,7 +80,7 @@ export function projectPanel<M>(
         .key(key)
         .attrs(place === undefined ? {} : dropPlace({ shownIn: "panel", ...place }, drag))
         .class(
-          "rounded-md data-drop:outline-2 data-drop:-outline-offset-2 data-drop:outline-accent",
+          "rounded-md data-drop:bg-surface data-drop:outline-2 data-drop:-outline-offset-2 data-drop:outline-accent",
         )
         .children(area?.children(link) ?? link);
     };
@@ -94,6 +94,7 @@ export function projectPanel<M>(
       .attr("aria-label", "Library projects")
       .class(
         "hidden max-h-[calc(100dvh-var(--app-header-height)-2rem)] overflow-y-auto overscroll-contain lg:sticky lg:top-[calc(var(--app-header-height)+1rem)] lg:block",
+        drag && "z-20",
       )
       .children(
         h.ul.class(sidebarList.rows).children(

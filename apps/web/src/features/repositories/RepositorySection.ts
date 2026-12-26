@@ -82,9 +82,9 @@ export function SectionHeader(
     h.th
       .attrs({ colspan: String(fleet.machines.length + 1), scope: "rowgroup" })
       .class(
-        "top-[3.0625rem] border-b border-line p-0 text-start font-normal",
+        "border-b border-line p-0 text-start font-normal",
         landing ? landingClass : "section-heading",
-        dragged ? "static" : "sticky z-[2]",
+        dragged ? "relative z-10" : "sticky top-[3.0625rem] z-[2]",
       )
       .children(
         area(menuTarget.section(id)).children(

@@ -176,6 +176,6 @@ export const dropHeadings = (id: string, drag: GroupDrag | null) =>
 export const draggedClass =
   "z-10 translate-y-(--sortable-drag-y) cursor-grabbing bg-accent-soft! shadow-xl";
 
-export const draggedAcross = draggedClass + " translate-x-(--sortable-drag-x) opacity-75";
+export const draggedAcross = draggedClass + " translate-x-(--sortable-drag-x)";
 
 export const holdsLiftedRow = (drag: GroupDrag | null) => drag !== null && "overflow-y-clip";
