@@ -14,7 +14,6 @@ import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { UsageSummary } from "../usage/UsageSummary.ts";
 import { AgentUpdate } from "./AgentUpdate.ts";
 import { CodingAgents } from "./CodingAgents.ts";
-import { OverviewRoute } from "./FleetOverview.ts";
 import { describeMachine } from "./fleetView.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
 import { MachineDisks } from "./MachineDisks.ts";
@@ -26,16 +25,14 @@ import { MachineNotices } from "./MachineNotices.ts";
 import { MachinePerformance } from "./MachinePerformance.ts";
 import { MachineProjects } from "./MachineProjects.ts";
 import { MachineRepositories } from "./MachineRepositories.ts";
+import { MachineRequest } from "./machineRequests.ts";
 import { ActionsText } from "./MachineStatus.ts";
 import { machineTabs, shownTab } from "./machineTabs.ts";
-import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
 import { unpairedMachine } from "./unpairedMachine.ts";
-import { comparableMachines } from "./versionGroups.ts";
 
 const Message = UiSchema.TaggedEnum({
-  RequestedRemoval: { machine: Machine },
-  CancelledRemoval: {},
-  RemovedMachine: {},
+  Requested: { request: MachineRequest },
+  ComparedVersions: {},
 });
 
 export const MachinePage = Html.component({
@@ -43,10 +40,12 @@ export const MachinePage = Html.component({
   props: Schema.Struct({
     route: AppRoute.subset(["Machine"]),
     owner: Schema.NullOr(Schema.String),
-    overview: OverviewRoute,
+    rescanning: Schema.Boolean,
+    removing: Schema.NullOr(Machine),
   }),
-  model: Schema.Struct({ removing: Schema.NullOr(Machine) }),
+  model: Schema.Null,
   message: Message,
+  events: MachineRequest,
   queries: {
     fleet: fleetQuery,
     details: {
@@ -63,12 +62,15 @@ export const MachinePage = Html.component({
     },
   },
 }).make({
-  init: () => ({ removing: null }),
+  init: () => null,
   update: {
-    RequestedRemoval: ($, { machine }) => $.evolve({ removing: machine }),
-    CancelledRemoval: ($) => $.evolve({ removing: null }),
-    RemovedMachine: ($) =>
-      $.evolve({ removing: null }).run(Command.asNoop(Router.push(AppRoute, $.props.overview))),
+    Requested: ($, { request }) => $.emit(request),
+    ComparedVersions: ($) =>
+      $.run(
+        Router.patchSearch(AppRoute, $.props.route, { compare: true }, { history: "push" }).pipe(
+          Command.asNoop,
+        ),
+      ),
   },
   head: ({ props, queries }) => {
     const machine = currentSnapshot(queries.fleet)?.fleet.machines.find(
@@ -77,8 +79,8 @@ export const MachinePage = Html.component({
 
     return machine === undefined ? [] : [Head.title(machineLabel(machine) + " · FleetFrog")];
   },
-  view: (h, { removing }) => {
-    const { route, owner } = h.props;
+  view: (h) => {
+    const { route, owner, rescanning, removing } = h.props;
     const { machineId } = route.params;
     const details = currentSnapshot(h.queries.details);
     const snapshot = currentSnapshot(h.queries.fleet);
@@ -103,7 +105,10 @@ export const MachinePage = Html.component({
     const tab = shownTab(machine, requested);
     const described = describeMachine(snapshot, machine);
     const actions = ActionsText(h, { machine });
-    const requestRemoval = Message.RequestedRemoval({ machine });
+
+    const requestRemoval = Message.Requested({
+      request: MachineRequest.RequestedRemoval({ machine }),
+    });
 
     const content = {
       overview: () => [
@@ -121,12 +126,9 @@ export const MachinePage = Html.component({
             MachineFacts(h, {
               described,
               codingAgents: CodingAgents(h, {
-                key: "coding-agents",
-                props: {
-                  owner: features.sessions ? owner : null,
-                  machine,
-                  comparable: comparableMachines(fleet.machines).length > 1,
-                },
+                machine,
+                hubVersion: fleet.hubVersion,
+                compare: Message.ComparedVersions(),
               }),
             }),
           ),
@@ -182,8 +184,8 @@ export const MachinePage = Html.component({
       .children(
         MachineHeader(h, {
           key: "header",
-          props: { machine },
-          onEmit: () => requestRemoval,
+          props: { machine, rescanning },
+          onEmit: (request) => Message.Requested({ request }),
         }),
         h.div.class("border-b border-line").children(
           PageTabs(h, {
@@ -203,12 +205,6 @@ export const MachinePage = Html.component({
           .key(tab ?? "overview")
           .class("space-y-6")
           .children(content[tab ?? "overview"]()),
-        removing !== null &&
-          RemoveMachineDialog(h, {
-            key: "remove",
-            props: { machine: removing },
-            onEmit: (event) => event,
-          }),
       );
   },
 });

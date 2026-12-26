@@ -2,7 +2,7 @@ import { gzipSync } from "node:zlib";
 
 import type { Plugin } from "vite";
 
-const maxBytes = 460_000;
+const maxBytes = 464_000;
 
 export function dashboardSize(): Plugin {
   return {

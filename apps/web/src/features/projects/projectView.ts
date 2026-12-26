@@ -3,6 +3,7 @@ import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Dialog } from "#/ui/Dialog.ts";
+import { holdsPage } from "#/ui/isEditing.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
 
@@ -59,7 +60,7 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
   },
   children: Children<OverviewServices, SidebarServices, EditorServices>,
 ) {
-  const { edit, page } = model;
+  const { edit, page, target } = model;
   const projectId = namedProject(route);
   const denied = edit._tag === "Denied" || AsyncResult.isFailure(result);
   const snapshot = !denied && AsyncResult.isSuccess(result) ? result.value : null;
@@ -132,6 +133,7 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
     edit._tag === "Retryable" &&
       snapshot !== null &&
       h.button
+        .attr(holdsPage, "")
         .class(action)
         .on(
           "click",
@@ -148,23 +150,24 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
       .children(title, feedback, loading && pageLoadingMark(h));
   }
 
-  const deleting = page._tag === "Delete" && projectId !== null;
+  const deleting = page._tag === "Delete" && target !== null;
 
   const editor =
     dialog &&
     Dialog(h, {
-      key: deleting ? "delete-project" : "project",
+      key: "project",
       title: dialogTitle(page),
       open: true,
       onClose: Message.Cancelled(),
       dismissible: !locked(model) || edit._tag === "Waiting",
+      returnFocus: !model.inSidebar,
       content: [
         h.div
           .class("space-y-4 text-sm")
           .children(
             feedback,
             deleting
-              ? projectDeletion(h, model, snapshot, { projectId, revision: page.revision })
+              ? projectDeletion(h, model, snapshot, { projectId: target, revision: page.revision })
               : children.editor,
           ),
       ],

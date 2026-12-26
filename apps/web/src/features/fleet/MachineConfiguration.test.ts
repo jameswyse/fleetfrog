@@ -15,7 +15,8 @@ import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 const page = {
   route: AppRoute.Machine({ params: { machineId: machine.id }, search: { tab: "settings" } }),
   owner: null,
-  overview: AppRoute.Fleet(),
+  rescanning: false,
+  removing: null,
 };
 
 const nameField = HtmlLocator.role("textbox", { name: "Display name" });

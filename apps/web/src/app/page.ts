@@ -21,6 +21,10 @@ const ArchivePage = Component.lazy("ArchivePage", () =>
   import("#/features/archive/ArchivePage.ts").then((module) => module.ArchivePage),
 );
 
+const LimitsPage = Component.lazy("LimitsPage", () =>
+  import("#/features/limits/LimitsPage.ts").then((module) => module.LimitsPage),
+);
+
 const FleetPage = Component.lazy("FleetPage", () =>
   import("#/features/fleet/FleetPage.ts").then((module) => module.FleetPage),
 );
@@ -191,7 +195,6 @@ export function page<M>(
     Fleet: fleet,
     Machine: fleet,
     Pair: fleet,
-    Versions: fleet,
 
     Projects: projects,
     Project: projects,
@@ -204,10 +207,12 @@ export function page<M>(
     History: () => null,
     RetiredActivity: () => null,
     RetiredRunning: () => null,
+    RetiredVersions: () => null,
     Usage: (route) =>
       owner === null
         ? null
         : UsagePage(h, { fallback, key: `${revision}:usage`, props: { owner, route } }),
+    Limits: () => owner && LimitsPage(h, { fallback, key, props: { owner } }),
     Home: () => null,
     NotFound: () =>
       h.div

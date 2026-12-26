@@ -8,6 +8,7 @@ import { Pause } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
+import { Gauge } from "#/ui/Gauge.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
@@ -19,7 +20,6 @@ import { ChartedMetric, chartedMetrics } from "@fleetfrog/protocol/domain/prefer
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { currentValues } from "./fleetView.ts";
-import { Gauge } from "./Gauge.ts";
 import { liveReadingOf, WatchedReadings, withLiveReading } from "./liveReadings.ts";
 import { ReadMachineHistory, refreshMachineHistory } from "./machineHistory.ts";
 import { notUpdating } from "./ReadingCell.ts";

@@ -1,10 +1,10 @@
 import { Mount } from "effect/ui";
 
 import { followPointer } from "#/ui/followPointer.ts";
+import { seriesPaint } from "#/ui/seriesColors.ts";
 
 import { AmountFigure } from "./AmountFigure.ts";
 import { countLabelsThatFit } from "./countLabelsThatFit.ts";
-import { seriesPaint } from "./seriesColors.ts";
 import {
   amountText,
   axisText,

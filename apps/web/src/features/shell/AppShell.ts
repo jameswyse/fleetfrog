@@ -31,6 +31,7 @@ import { NameOptions } from "./NameOptions.ts";
 import { ReloadNotice } from "./ReloadNotice.ts";
 import { SettingsSidebar } from "./SettingsSidebar.ts";
 import { Toasts } from "./Toasts.ts";
+import { UpdateScreen } from "./UpdateScreen.ts";
 import { UserMenu } from "./UserMenu.ts";
 
 const Message = UiSchema.TaggedEnum({
@@ -175,13 +176,13 @@ export const AppShell = Html.component({
                 .children(
                   h.div
                     .class(
-                      "flex h-full items-center gap-x-2 px-4 max-xs:gap-x-0 max-xs:ps-1 max-xs:pe-2 sm:px-6 md:gap-x-4 lg:gap-x-6",
+                      "flex h-full items-center gap-x-2 px-4 max-xs:gap-x-0 max-xs:ps-1 max-xs:pe-2 sm:px-6 md:px-4 lg:gap-x-4 lg:px-6 xl:gap-x-6",
                     )
                     .children(
                       h.a
                         .attr("href", startPage(user?.role ?? "Open"))
                         .class(
-                          "flex shrink-0 items-center overflow-hidden rounded-md max-lg:w-[2.0625rem] @max-[22.5rem]/page:hidden",
+                          "flex shrink-0 items-center overflow-hidden rounded-md max-xl:w-[2.0625rem] @max-[22.5rem]/page:hidden",
                         )
                         .children(Logo(h, "h-7 w-auto max-w-none shrink-0")),
                       MainNavigation(h, {
@@ -193,7 +194,7 @@ export const AppShell = Html.component({
                       }),
                       h.div
                         .class(
-                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 @max-[26rem]/page:gap-x-0 lg:gap-x-4",
+                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 @max-[26rem]/page:gap-x-0 md:gap-x-0 lg:gap-x-2 xl:gap-x-4",
                         )
                         .children(
                           CommandPalette(h, {
@@ -219,7 +220,7 @@ export const AppShell = Html.component({
                             h.a
                               .attr("href", AppRoute.Running.href())
                               .class(
-                                "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync @max-[26rem]/page:px-1.5 hover:bg-surface-raised",
+                                "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync @max-[26rem]/page:px-1.5 md:max-lg:px-1.5 hover:bg-surface-raised",
                               )
                               .children(
                                 Spinner(h),
@@ -228,7 +229,7 @@ export const AppShell = Html.component({
                                   .children(
                                     h.span.class("sr-only").children("Actions: "),
                                     String(active),
-                                    h.span.class("max-lg:sr-only").children(" running"),
+                                    h.span.class("max-2xl:sr-only").children(" running"),
                                   ),
                               ),
                           UserMenu(h, {
@@ -280,6 +281,10 @@ export const AppShell = Html.component({
                 }),
               AdminOnlyNotice(h, { key: "admin-only", props: { denied: h.props.denied, route } }),
               ReloadNotice(h, { key: "reload-notice" }),
+              UpdateScreen(h, {
+                key: "update-screen",
+                props: { status: state?.status ?? "Connecting" },
+              }),
               Toasts(h, toasts, { route, onReload: Message.RequestedReload() }),
             );
         },

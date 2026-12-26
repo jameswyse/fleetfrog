@@ -10,6 +10,7 @@ import { MachineIcons } from "#/rpc/Hub.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
+import { changedMenu, ContextMenuChange, OpenContextMenu } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
@@ -90,6 +91,7 @@ const Message = UiSchema.TaggedEnum({
   Filtered: { patch: LibraryPatch },
   ShowedAll: {},
   ToggledView: { open: Schema.Boolean },
+  ChangedActions: { change: ContextMenuChange },
   ChangedView: { view: LibraryView },
   ToggledGroup: { opened: Schema.Array(Schema.NullOr(ProjectId)), older: Schema.Boolean },
   ToggledOlder: { older: Schema.Boolean },
@@ -130,6 +132,7 @@ export const LibraryOverview = Html.component({
   }),
   model: Schema.Struct({
     viewing: Schema.Boolean,
+    actions: Schema.NullOr(OpenContextMenu),
     refused: Schema.Boolean,
     refined: Schema.Boolean,
     adding: Schema.Boolean,
@@ -208,6 +211,7 @@ export const LibraryOverview = Html.component({
   .make({
     init: () => ({
       viewing: false,
+      actions: null,
       refused: false,
       refined: false,
       adding: false,
@@ -256,6 +260,7 @@ export const LibraryOverview = Html.component({
       Refined: ($) => $.evolve({ refined: true }),
       Retried: ($) => $.run(refreshLibrary.make({})),
       OpenedAdd: ($) => $.evolve({ adding: true, viewing: false }),
+      ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
       ClosedAdd: ($) => $.evolve({ adding: false }),
       Added: ($, { item }) =>
         $.evolve({ adding: false }).run(
@@ -270,7 +275,7 @@ export const LibraryOverview = Html.component({
         props.project === null &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { viewing, refused, refined, adding, older }) => {
+    view: (h, { viewing, actions, refused, refined, adding, older }) => {
       const { overview, text, project } = h.props;
       const { search } = overview;
       const { preferences, projects, status: checked } = h.queries;
@@ -634,7 +639,13 @@ export const LibraryOverview = Html.component({
               .key("panels")
               .class("lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6")
               .children(
-                projectPanel(h, { search, counted, places }),
+                projectPanel(h, {
+                  search,
+                  counted,
+                  places,
+                  menu: actions,
+                  onMenu: (change) => Message.ChangedActions({ change }),
+                }),
                 h.div.key("results").class("space-y-4").children(results),
               )
           : results,

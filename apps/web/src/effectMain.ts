@@ -9,6 +9,7 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { App } from "./app/App.ts";
 import { registerServiceWorker } from "./app/registerServiceWorker.ts";
 import { AppRoute, routing } from "./app/routes.ts";
+import { restorePlace } from "./app/scrollPlace.ts";
 import { FileUpload } from "./features/library/adding/FileUpload.ts";
 import { SaveText } from "./features/library/editing/SaveText.ts";
 import { TaskTicks } from "./features/library/editing/TaskTicks.ts";
@@ -27,6 +28,7 @@ import { Hub, LiveFleet, LiveRuns, MachineIcons } from "./rpc/Hub.ts";
 import { hubQueryCache } from "./rpc/hubQueryCache.ts";
 import { refreshOnChange } from "./rpc/refreshOnChange.ts";
 import { reportPresence } from "./rpc/reportPresence.ts";
+import { ServedDashboard } from "./rpc/ServedDashboard.ts";
 import { CurrentSession, SessionService } from "./rpc/SessionService.ts";
 
 import "./styles.css";
@@ -43,7 +45,7 @@ const dashboard = Layer.mergeAll(
   FileUpload.layer,
   OwnerClient.layer,
   CurrentSession.layer,
-  DashboardVersion.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+  DashboardVersion.layer.pipe(Layer.provideMerge(ServedDashboard.layer)),
   LiveFleet.layer,
   MachineIcons.layer,
   LiveRuns.layer,
@@ -82,7 +84,7 @@ BrowserHost.mount(
   root,
 ).pipe(
   Layer.provide([BrowserRouter.layer(routing), dashboard]),
-  Layer.merge(registerServiceWorker),
+  Layer.merge(Layer.merge(registerServiceWorker, restorePlace)),
   Layer.launch,
   Effect.withTracerEnabled(false),
   Effect.runFork,

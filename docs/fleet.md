@@ -6,6 +6,8 @@ While you have Fleet or a machine's page open, CPU, memory, network speed and te
 
 You can search, filter and sort the list, and organise machines into groups. **View** chooses which columns to show, and you can drag them into another order there.
 
+Open a machine to see the others beside it. Right-click a machine or group in that list for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**.
+
 ## Add a machine
 
 The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. The computer needs Git, curl and OpenSSH, and Linux needs systemd. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
@@ -30,7 +32,7 @@ On a Mac, `No route to host` in the log means macOS is blocking the agent from y
 
 ### Compare coding agent versions
 
-A machine's **Overview** shows the version of Claude Code, Codex, OpenCode and ZCode it last used in a session, and when. Choose **Compare versions** there, or **Compare coding agent versions** under Fleet, to see which machines are on which version. FleetFrog doesn't check for newer releases, and a version changes here only after the next session that uses it.
+A machine's **Overview** lists its coding agents and their versions, and which supported ones aren't installed. Choose **Compare versions** there to see which machines are behind the newest version you have. The FleetFrog agent checks every 10 minutes. FleetFrog doesn't check for new releases.
 
 ### Turn off what a machine doesn't need
 
@@ -74,12 +76,12 @@ FleetFrog recognises a machine by the device its agent reports, not by name, so 
 
 You decide what the hub can ask each computer's agent to do. Everything is allowed by default.
 
-| Permission | What it allows                                                                              |
-| ---------- | ------------------------------------------------------------------------------------------- |
-| `git`      | Fetch, pull, clone, switch branches and stash                                               |
-| `cleanup`  | Archive, move to the trash and delete                                                       |
-| `update`   | Update the agent to the hub's version                                                       |
-| `sessions` | Collect coding agent sessions, their T3 Code titles and [plan limits](usage.md#plan-limits) |
+| Permission | What it allows                                                                   |
+| ---------- | -------------------------------------------------------------------------------- |
+| `git`      | Fetch, pull, clone, switch branches and stash                                    |
+| `cleanup`  | Archive, move to the trash and delete                                            |
+| `update`   | Update the agent to the hub's version                                            |
+| `sessions` | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
 
 Change them on the computer itself:
 

@@ -3,6 +3,7 @@ const section = "px-2 py-1";
 export const sidebarList = {
   toolbar: "flex items-center gap-1 p-2 max-xs:gap-0",
   scroller: "space-y-2 overflow-y-auto overscroll-contain pt-1 pb-6",
+  sections: "space-y-2 overflow-y-clip",
   group: section + " group-band",
   ungrouped: section,
   heading:

@@ -108,7 +108,7 @@ See what your coding agents would cost at API prices, by project, machine, model
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.webp">
-  <img alt="The Usage page, with plan limits at the top and a chart of daily cost by project below." src="docs/images/usage-light.webp">
+  <img alt="The Usage page, with a chart of daily cost by project." src="docs/images/usage-light.webp">
 </picture>
 
 ## Settings

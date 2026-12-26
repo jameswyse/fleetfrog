@@ -1,9 +1,10 @@
-import { Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Router, UiSchema } from "effect/ui";
+import { Command, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
+import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { pageLoadingMark, settingsLoadingMark } from "#/ui/Loading.ts";
 
@@ -14,7 +15,26 @@ export function firstLoading<M>(h: Html.H<M>, route: AppRoute) {
   return besideSettingsMenu(route) ? settingsLoadingMark(h) : pageLoadingMark(h);
 }
 
-const Message = UiSchema.TaggedEnum({ RequestedReload: {}, DashboardReplaced: {} });
+const Message = UiSchema.TaggedEnum({
+  RequestedReload: {},
+  DashboardReplaced: {},
+  HubReturned: {},
+});
+
+const hubReturned = Subscription.make(
+  "hubReturned",
+  Stream.unwrap(
+    Effect.map(Hub, ({ fleet }) =>
+      fleet.pipe(
+        Stream.map(({ status }) => status),
+        Stream.dropWhile((status) => status !== "Restarting" && status !== "Reconnecting"),
+        Stream.filter((status) => status === "Live"),
+        Stream.take(1),
+        Stream.map(() => Message.HubReturned()),
+      ),
+    ),
+  ),
+);
 
 const CheckDashboardVersion = Command.make("web/CheckDashboardVersion", {}, () =>
   DashboardVersion.invalidate(),
@@ -43,8 +63,12 @@ export const PageFallback = Html.component({
   update: {
     RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
     DashboardReplaced: ($) => $.run(ReloadUnlessEditing.make({}).pipe(Command.asNoop)),
+    HubReturned: ($) => $.run(ReloadUnlessEditing.make({}).pipe(Command.asNoop)),
   },
-  subscriptions: ({ props }) => [props.status === "Initial" && Router.unsettled],
+  subscriptions: ({ props }) => [
+    props.status === "Initial" && Router.unsettled,
+    props.status === "Failure" && hubReturned,
+  ],
   view: (h) =>
     h.props.status === "Initial"
       ? firstLoading(h, h.props.route)

@@ -18,6 +18,8 @@ Open **Projects** and choose **Create project**. To start with several at once, 
 
 Then open the project and add its repos, services and folders. You can also organise projects into groups.
 
+In the list beside an open project, right-click a project or group for its actions, or hold it on a touchscreen. To move a project to another group, drag it there or choose **Move to group**.
+
 ## How sessions join a project
 
 When you link a repo, sessions that ran in any copy of it join the project. Sessions that ran in one of the project's folders join too. If FleetFrog gets one wrong, open the session and move it.

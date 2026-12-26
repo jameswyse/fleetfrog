@@ -82,8 +82,8 @@ test("an open hub sends people away from settings that need an admin to sign in"
   }
 });
 
-test("a signed-in owner can open projects, sessions and usage without administration access", () => {
-  for (const path of ["/sessions", "/usage", "/settings/clients", "/projects"]) {
+test("a signed-in owner can open projects, sessions, usage and limits without administration access", () => {
+  for (const path of ["/sessions", "/usage", "/limits", "/settings/clients", "/projects"]) {
     assert.equal(redirectFor(parse(path), "user"), null);
     assert.equal(redirectFor(parse(path), "Open"), "/fleet");
   }
@@ -212,11 +212,12 @@ test("links to the old history pages open the same session, project or settings"
   assert.equal(redirectFor(parse("/history"), "Open"), "/fleet");
 });
 
-test("links to the old Cleanup and Library trash pages open the page that replaced them", () => {
+test("links to the old Cleanup, Library trash and versions pages open the page that replaced them", () => {
   for (const [old, next] of [
     ["/cleanup", "/trash"],
     ["/cleanup/trash", "/trash"],
     ["/cleanup/archive", "/repos/archive"],
+    ["/fleet/versions", "/fleet?compare=true"],
     ["/library/trash", "/trash#library"],
   ] as const) {
     for (const access of ["admin", "user", "Open"] as const) {

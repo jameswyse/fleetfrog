@@ -1,192 +1,201 @@
 import { Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { ChevronDown } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
-import { loadedValue } from "#/rpc/keepLoaded.ts";
-import { Icon } from "#/ui/Icon.ts";
-import { PanelLoading } from "#/ui/Loading.ts";
-import { PageTabs } from "#/ui/PageTabs.ts";
-import { plural } from "#/ui/plural.ts";
-import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
+import { Chip } from "#/ui/Chip.ts";
+import { ClosePanel, closePanel } from "#/ui/closePanel.ts";
+import { Dialog } from "#/ui/Dialog.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { ReadSessionVersions } from "./readSessionVersions.ts";
-import { statusDot } from "./statusDot.ts";
-import { comparedToolNames, compareVersions } from "./versionGroups.ts";
+import {
+  comparedToolNames,
+  compareAgents,
+  compareVersionsTitle,
+  listAgents,
+} from "./agentVersions.ts";
 
-import type { ComparedTool, VersionGroup } from "./versionGroups.ts";
+import type { View } from "effect/ui";
 
-const mostUnfolded = 20;
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
-const Message = UiSchema.TaggedEnum({ ToggledGroup: { id: Schema.String } });
+import type { ComparedAgent } from "./agentVersions.ts";
+
+const mostNamed = 8;
+
+const Message = UiSchema.TaggedEnum({ Closed: {} });
 type Message = typeof Message.Type;
 
-function machineRow(
-  h: Html.H<Message>,
-  { machine, name, seenAt }: VersionGroup["machines"][number],
-) {
-  const online = machine.connection._tag === "Online";
+const nameList = (h: Html.H<Message>, machines: ReadonlyArray<Machine>) =>
+  h.ul.class("flex flex-wrap gap-x-1.5").children(
+    machines.map((machine, index) =>
+      h.li
+        .key(machine.id)
+        .class("min-w-0 wrap-anywhere")
+        .children(
+          machineLabel(machine),
+          machine.connection._tag === "Offline" &&
+            h.span.class("text-ink-muted").children(" (offline)"),
+          index < machines.length - 1 && ",",
+        ),
+    ),
+  );
 
-  return h.li.key(machine.id).children(
-    h.a
-      .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
-      .class(
-        "flex min-h-11 items-center gap-2.5 px-4 py-2 hover:bg-surface-raised focus-visible:-outline-offset-2 max-xs:flex-wrap",
-      )
+function machineNames(h: Html.H<Message>, machines: ReadonlyArray<Machine>) {
+  const named = machines.length <= mostNamed + 1 ? machines : machines.slice(0, mostNamed);
+  const rest = machines.slice(named.length);
+
+  return h.div
+    .class("min-w-0")
+    .children(
+      nameList(h, named),
+      rest.length > 0 &&
+        h.details.children(
+          h.summary
+            .class("w-fit cursor-pointer rounded py-1 font-medium text-accent-text hover:underline")
+            .children(`${rest.length} more`),
+          nameList(h, rest),
+        ),
+    );
+}
+
+function versionRow(
+  h: Html.H<Message>,
+  {
+    key,
+    label,
+    machines,
+  }: {
+    readonly key: string;
+    readonly label: View.Content<Message>;
+    readonly machines: ReadonlyArray<Machine>;
+  },
+) {
+  return h.div
+    .key(key)
+    .class("grid grid-cols-[11rem_minmax(0,1fr)] gap-x-4 py-2 max-sm:grid-cols-1")
+    .children(
+      h.dt.class("min-w-0").children(label),
+      h.dd.class("min-w-0").children(machineNames(h, machines)),
+    );
+}
+
+function differingAgent(h: Html.H<Message>, { tool, groups, behind }: ComparedAgent) {
+  return h.section.key(tool).children(
+    h.h3
+      .class("flex items-center gap-2 text-base font-semibold")
       .children(
-        statusDot(h, { running: online, className: "size-2.5" }),
-        h.span.class("min-w-0 truncate font-medium").children(name),
-        !online && h.span.class("shrink-0 text-ink-muted").children("Offline"),
-        seenAt !== null &&
-          h.span
-            .class("ms-auto shrink-0 text-ink-muted tabular-nums")
-            .children(RelativeTime(h, { key: machine.id, props: { at: seenAt } })),
+        comparedToolNames[tool],
+        behind > 0 && Chip(h, "changes").children(`${behind} behind`),
       ),
+    h.dl.class("mt-1 divide-y divide-line").children(
+      groups.map(({ version, machines }, index) =>
+        versionRow(h, {
+          key: `${tool}/${version ?? ""}`,
+          label: h.span.children(
+            h.span
+              .class(version === null ? "text-ink-muted" : "wrap-anywhere tabular-nums")
+              .children(version ?? "Version unknown"),
+            index === 0 && behind > 0 && h.span.class("text-ink-muted").children(" newest"),
+          ),
+          machines,
+        }),
+      ),
+    ),
   );
 }
 
-function versionGroup(
-  h: Html.H<Message>,
-  tool: ComparedTool,
-  { version, machines }: VersionGroup,
-  index: number,
-  open: (id: string) => boolean,
-) {
-  const id = `${tool}/${version ?? ""}`;
-  const listId = `machines-on-version-${index}`;
-  const shown = open(id);
-
-  return h.section.key(id).children(
-    h.h3.children(
-      h.button
-        .attrs({
-          type: "button",
-          "aria-expanded": shown ? "true" : "false",
-          "aria-controls": shown ? listId : undefined,
-        })
-        .on("click", Message.ToggledGroup({ id }))
-        .class(`${titleHeading} w-full text-start ` + (shown ? "" : "rounded-b-xl border-b pb-0.5"))
-        .children(
-          h.span
-            .class("min-w-0 text-base font-semibold wrap-anywhere tabular-nums")
-            .children(version ?? "No version seen"),
-          h.span
-            .class("shrink-0 text-ink-muted tabular-nums")
-            .children(plural(machines.length, "machine")),
-          Icon(h, ChevronDown, "ms-auto size-4.5 " + (shown ? "rotate-180" : "")),
+function matchingAgents(h: Html.H<Message>, agents: ReadonlyArray<ComparedAgent>) {
+  return h.section.key("matching").children(
+    h.h3.class("text-base font-semibold").children("No differences found"),
+    h.dl.class("mt-1 divide-y divide-line").children(
+      agents.flatMap(({ tool, groups }) =>
+        groups.map(({ version, machines }) =>
+          versionRow(h, {
+            key: tool,
+            label: h.span.children(
+              comparedToolNames[tool],
+              h.span
+                .class("wrap-anywhere text-ink-muted tabular-nums")
+                .children(` ${version ?? "version unknown"}`),
+            ),
+            machines,
+          }),
         ),
+      ),
     ),
-    shown &&
-      h.ul
-        .attr("id", listId)
-        .class(`${sectionBody} divide-y divide-line`)
-        .children(machines.map((machine) => machineRow(h, machine))),
   );
 }
 
 export const CompareVersions = Html.component({
   name: "CompareVersions",
-  props: Schema.Struct({
-    route: AppRoute.subset(["Versions"]),
-    owner: Schema.NullOr(Schema.String),
-  }),
-  model: Schema.Struct({ toggled: Schema.Array(Schema.String) }),
+  props: Schema.Struct({ closesTo: AppRoute }),
+  model: Schema.Null,
   message: Message,
-  queries: {
-    fleet: fleetQuery,
-    versions: {
-      query: ReadSessionVersions,
-      args: ({ props: { owner } }) => (owner === null ? undefined : { owner }),
-    },
-  },
+  queries: { fleet: fleetQuery },
 })
   .make({
-    init: () => ({ toggled: [] }),
+    init: () => null,
     update: {
-      ToggledGroup: ($, { id }) =>
-        $.evolve({
-          toggled: (toggled) =>
-            toggled.includes(id) ? toggled.filter((other) => other !== id) : [...toggled, id],
-        }),
+      Closed: ($) => $.run(closePanel($.props.closesTo)),
     },
-    view: (h, { toggled }) => {
-      const { route, owner } = h.props;
-      const { versions } = h.queries;
+    view: (h) => {
       const fleet = currentFleet(h.queries.fleet);
 
-      if (fleet === null) {
-        return waitingForHub(h, h.queries.fleet, "page");
-      }
+      const content = () => {
+        if (fleet === null) {
+          return [waitingForHub(h, h.queries.fleet, "pane")];
+        }
 
-      const page = h.div.class("mx-auto w-full max-w-3xl space-y-5");
+        const { differing, matching, missing, unreported } = compareAgents(fleet.machines);
 
-      const heading = h.h2
-        .attrs({ tabindex: "-1", autofocus: "" })
-        .class("text-2xl font-semibold tracking-tight")
-        .children("Compare versions");
+        return [
+          h.p
+            .class("text-ink-muted")
+            .children(
+              differing.length + matching.length === 0
+                ? "No coding agents found on your machines yet."
+                : "The versions installed on your machines. FleetFrog doesn’t check for new releases.",
+            ),
+          ...differing.map((agent) => differingAgent(h, agent)),
+          matching.length > 0 && matchingAgents(h, matching),
+          missing.length > 0 &&
+            h.section
+              .key("missing")
+              .children(
+                h.h3
+                  .class("text-base font-semibold")
+                  .children(
+                    unreported.length === 0
+                      ? "Not installed on any machine"
+                      : "Not installed on the machines checked so far",
+                  ),
+                h.p.class("mt-1 text-ink-muted").children(listAgents(missing)),
+              ),
+          unreported.length > 0 &&
+            h.section
+              .key("unreported")
+              .children(
+                h.h3.class("text-base font-semibold").children("Not known yet"),
+                h.p
+                  .class("mt-1 mb-1 text-ink-muted")
+                  .children(
+                    "The FleetFrog agent on these machines needs an update, or hasn’t finished its first check.",
+                  ),
+                machineNames(h, unreported),
+              ),
+        ];
+      };
 
-      if (owner !== null && AsyncResult.isInitial(versions)) {
-        return page.children(heading, PanelLoading(h, "Loading versions…"));
-      }
-
-      const { tools, groupsOf } = compareVersions(fleet.machines, loadedValue(versions) ?? []);
-      const { tool: requested } = route.search;
-      const tool = requested !== undefined && tools.includes(requested) ? requested : tools[0];
-      const failed = AsyncResult.isFailure(versions);
-
-      const refusal =
-        failed &&
-        h.p
-          .attr("role", "status")
-          .class("text-ink-muted")
-          .children("Couldn't load versions from sessions. FleetFrog will try again.");
-
-      if (tool === undefined) {
-        return page.children(
-          heading,
-          failed
-            ? refusal
-            : h.p
-                .class("text-ink-muted")
-                .children(
-                  "No versions yet. They appear after someone uses Claude Code, Codex, OpenCode or ZCode on a machine that sends its sessions.",
-                ),
-        );
-      }
-
-      const groups = groupsOf(tool);
-      const compared = groups.reduce((sum, { machines }) => sum + machines.length, 0);
-      const open = (id: string) => compared <= mostUnfolded !== toggled.includes(id);
-
-      return page.children(
-        heading,
-        h.div.class("border-b border-line").children(
-          PageTabs(h, {
-            label: "Coding agent",
-            tabs: tools.map((name) => ({
-              label: comparedToolNames[name],
-              href: AppRoute.Versions.href({ search: { tool: name } }),
-              current: name === tool,
-            })),
-          }),
-        ),
-        refusal,
-        h.p
-          .class("text-ink-muted")
-          .children(
-            tool === "t3-code"
-              ? "The version installed on each machine."
-              : "The version each machine last used in a session. It may have been updated since.",
-          ),
-        h.div
-          .class("space-y-3")
-          .children(groups.map((group, index) => versionGroup(h, tool, group, index, open))),
-      );
+      return Dialog(h, {
+        key: "versions",
+        title: compareVersionsTitle,
+        open: true,
+        onClose: Message.Closed(),
+        content: [h.div.class("space-y-6 text-sm").children(...content())],
+      });
     },
   })
-  .pipe(Component.provide(ReadSessionVersions.layer));
+  .pipe(Component.provide(ClosePanel.layer));

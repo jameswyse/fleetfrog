@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
+import { holdsPage } from "#/ui/isEditing.ts";
 import { FrogMark } from "#/ui/Logo.ts";
 import {
   ClientSignIn,
@@ -201,6 +202,7 @@ export const ClientSignInPage = Html.component({
               "Only allow access if you just started this connection yourself. If someone sent you this link, close the page so you don't give them access.",
             ),
           h.fieldset
+            .attr(holdsPage, "")
             .class("min-w-0")
             .disabled(model.stage !== "Choosing")
             .children(

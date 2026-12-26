@@ -16,6 +16,7 @@ import { ProjectEditor } from "./ProjectEditor.ts";
 import { ProjectResources } from "./ProjectResources.ts";
 import { Projects } from "./Projects.ts";
 import { ProjectsRoute } from "./projectSelection.ts";
+import { ProjectSidebar } from "./ProjectSidebar.ts";
 import { ProjectsOverview } from "./ProjectsOverview.ts";
 import { RepositoryPicker } from "./RepositoryPicker.ts";
 import { snapshot, other, projectId } from "./testProjects.ts";
@@ -276,6 +277,41 @@ test("a new project waits for its group and icon before opening", () => {
   assert.equal(scene.model.page._tag, "Browse");
 });
 
+test("a project created from a group's menu opens when the list updates before the reply", () => {
+  const group = { id: other, revision: 1, name: "Garden", color: null, icon: null };
+  const directory = { revision: 1, groups: [group], appearances: [] };
+
+  const scene = HtmlScene.start(Projects, at(projectId))
+    .loaded("projects", { ...snapshot, directory })
+    .resolve(HtmlCommand.Focus, { found: true })
+    .childEmit(ProjectSidebar, { _tag: "Opened", page: Page.Create({ groupId: group.id }) })
+    .childEmit(ProjectEditor, "Create", details("Seedlings", "leaf", group.id));
+
+  const { commandId, projectId: created } = pendingChange(scene);
+
+  scene
+    .loaded("projects", {
+      ...snapshot,
+      projects: [
+        ...snapshot.projects,
+        { projectId: created, name: "Seedlings", revision: 1, links: [], references: [] },
+      ],
+      directory: {
+        revision: 2,
+        groups: [group],
+        appearances: [{ projectId: created, groupId: group.id, revision: 1, icon: "leaf" }],
+      },
+    })
+    .resolve(
+      Save,
+      Message.SavedDirectory({
+        revision: 2,
+        receipt: { projectId: created, commandId, revision: 1, status: "Saved" },
+      }),
+    );
+  assert.deepEqual(land(scene).current.props, at(created));
+});
+
 for (const rename of [false, true]) {
   test(
     rename
@@ -465,6 +501,42 @@ for (const refused of [false, true]) {
     },
   );
 }
+
+test("a project's dialogs open over the page they were chosen on, and act on that project", () => {
+  const scene = HtmlScene.start(Projects, at(projectId))
+    .loaded("projects", snapshot)
+    .resolve(HtmlCommand.Focus, { found: true })
+    .childEmit(ProjectSidebar, {
+      _tag: "Opened",
+      page: detailsPage(snapshot, orchard),
+      projectId: other,
+    });
+
+  assert.deepEqual(scene.pending, []);
+  scene
+    .childEmit(ProjectEditor, "Details", { _tag: "RequestedDelete" })
+    .click(HtmlLocator.role("button", { name: "Delete project" }));
+  assert.match(pendingChange(scene), { _tag: "Delete", projectId: other });
+});
+
+test("Back to another tab of the open project dismisses another project's dialog", () => {
+  const scene = HtmlScene.start(Projects, {
+    ...at(projectId),
+    route: AppRoute.Project({ params: { projectId }, search: { tab: "resources" } }),
+  })
+    .loaded("projects", snapshot)
+    .resolve(HtmlCommand.Focus, { found: true })
+    .childEmit(ProjectSidebar, {
+      _tag: "Opened",
+      page: Page.Delete({ revision: orchard.revision }),
+      projectId: other,
+    });
+
+  const dialog = HtmlLocator.role("dialog", { name: "Delete project?" });
+  assert(scene.query(dialog));
+  scene.props(at(projectId));
+  assert(!scene.query(dialog));
+});
 
 for (const leftFirst of [false, true]) {
   test(

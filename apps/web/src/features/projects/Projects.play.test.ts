@@ -176,16 +176,23 @@ test(
           }).pipe(Stream.concat(Stream.never)),
       });
 
-      const { play } = yield* openPage(services);
+      const { play } = yield* openPage(services, AppRoute.Projects());
 
-      yield* play.keydown(HtmlLocator.role("button", { name: /^Garden/ }), "F10", { shift: true });
-      yield* play.click(button("Edit group"));
+      yield* play.click(button("Manage groups"));
+      yield* play.click(button("Edit Garden"));
       yield* play.click(button("Delete group"));
       yield* play
         .expect(Locator.text("Its 1 project will stay in Projects without a group."))
         .toExist();
       yield* play.click(button("Cancel"));
-      assert.equal(play.root.all(Locator.attr("src", group.icon)).length, 2);
+      assert(
+        play.root.query(
+          Locator.inside(
+            HtmlLocator.role("dialog", { name: "Edit Garden" }),
+            Locator.attr("src", group.icon),
+          ),
+        ),
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -265,6 +272,49 @@ test(
         group: { ...group, name: "Allotment" },
         projects: [other, projectId],
       });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a project moved from its menu is in its new group, with the focus still on it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const group = {
+        id: "3f1c9a52-7d0e-4b8a-9c36-5e2b7f4d1a60",
+        name: "Garden",
+        color: null,
+        icon: null,
+      };
+
+      const state = yield* SubscriptionRef.make<Snapshot>({
+        ...snapshot,
+        directory: { revision: 1, groups: [group], appearances: [] },
+      });
+
+      const services = projectLayer({
+        watch: () => SubscriptionRef.changes(state),
+        arrange: () =>
+          SubscriptionRef.update(state, (data) => ({
+            ...data,
+            directory: {
+              revision: 2,
+              groups: [group],
+              appearances: [{ projectId, groupId: group.id, icon: null, revision: 1 }],
+            },
+          })).pipe(Effect.as({ revision: 2 })),
+      });
+
+      const { play } = yield* openPage(services);
+      const row = orchard(projectId);
+      yield* play.focus(row);
+      yield* play.press("ContextMenu");
+      yield* play.focus(HtmlLocator.role("menuitem", { name: "Move to group" }));
+      yield* play.press("ArrowRight");
+      yield* play.click(HtmlLocator.role("menuitemradio", { name: "Garden" }));
+
+      assert(play.root.query(Locator.inside(Locator.attr("data-sortable-list", group.id), row)));
+      yield* play.expect(row).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

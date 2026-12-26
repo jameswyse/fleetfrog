@@ -29,6 +29,7 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "LibraryVersion",
   "LibraryCompare",
   "Usage",
+  "Limits",
   "ClientSettings",
 ];
 
@@ -77,6 +78,7 @@ const movedPages: ReadonlyMap<AppRoute["_tag"], string> = new Map([
   ["CleanupTrash", AppRoute.Trash.href()],
   ["CleanupArchive", AppRoute.Archive.href()],
   ["LibraryTrash", libraryTrashHref],
+  ["RetiredVersions", AppRoute.Fleet.href({ search: { compare: true } })],
 ]);
 
 export function redirectFor(

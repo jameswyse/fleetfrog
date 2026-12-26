@@ -1,9 +1,9 @@
 import { Pause, TriangleAlert } from "lucide";
 
+import { Gauge } from "#/ui/Gauge.ts";
 import { Icon } from "#/ui/Icon.ts";
 
 import { overviewCell } from "../overview/OverviewTable.ts";
-import { Gauge } from "./Gauge.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { describeReadingAmount, percent } from "./systemFormat.ts";
 

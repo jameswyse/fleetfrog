@@ -2038,6 +2038,12 @@ test(
             files: [savedFile("a.md")],
             folder: "Drawings",
           }),
+          savedItem(6, {
+            title: "Old fence",
+            kind: "document",
+            files: [savedFile("fence.md")],
+            project: ProjectId.make("0196f1de-0000-7000-8000-00000000dead"),
+          }),
         ],
       });
 
@@ -2058,6 +2064,16 @@ test(
       yield* play.expect(link("Pump report")).toBeAbsent();
       yield* follow(entry(/^All projects/u));
       assert.equal(address(), "/library");
+
+      yield* play.focus(entry(/^Unknown project/u));
+      yield* play.press("ContextMenu");
+      yield* play.expectIgnored();
+      yield* play.focus(entry(/^Orchard/u));
+      yield* play.press("ContextMenu");
+      assert.equal(
+        play.root.get(HtmlLocator.role("menuitem", { name: "Open in new tab" })).attrs?.href,
+        play.root.get(entry(/^Orchard/u)).attrs?.href,
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
