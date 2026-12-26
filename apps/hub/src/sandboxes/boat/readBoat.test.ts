@@ -1,4 +1,4 @@
-import { DateTime, Effect, SubscriptionRef } from "effect";
+import { DateTime, Effect, Fiber, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
@@ -321,6 +321,8 @@ test(
         dollarsThisMonth: 0.144,
         lifetime: { ranSeconds: 14_400 },
       });
+      assert(!deleted.reading?.ended[0]?.estimatedEnd);
+      assert.equal(deleted.reading?.ended[1]?.estimatedEnd, true);
       assert.deepEqual(endings(yield* nextReading(boat)), endings(deleted));
     }),
   ),
@@ -344,12 +346,65 @@ test(
       yield* nextReading(boat);
 
       boat.answerAgain();
-      const { reading } = yield* nextReading(boat);
-      assert.match(reading?.ended[0], {
+      const recovered = yield* nextReading(boat);
+      assert.deepEqual(endings(recovered), [["greenhouse", "2026-12-05T09:30:14.000Z"]]);
+      assert(!recovered.reading?.ended[0]?.estimatedEnd);
+      assert.match(recovered.reading?.ended[0], {
         name: "greenhouse",
         lifetime: { ranSeconds: 14_400 },
         disk: measuredDisk,
       });
+    }),
+  ),
+);
+
+test(
+  "deletion confirms the stop of an archiving sandbox with known usage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const boat = yield* setUp();
+      const [greenhouse] = boat.sandboxes;
+      assert(greenhouse);
+      yield* TestClock.setTime(Date.parse("2026-12-05T09:30:00Z"));
+      const dashboard = yield* boat.open;
+      yield* boat.until(({ reading }) => reading !== null);
+      boat.sandboxes[0] = { ...greenhouse, state: "archiving" };
+      const stopping = yield* nextReading(boat);
+      assert(stopping.reading?.ended[0]?.lifetime);
+      assert(stopping.reading.ended[0].estimatedEnd);
+
+      const requests = () =>
+        boat.requests.filter(({ url }) => url.pathname === "/api/v1/sandboxes/bx_greenhouse/usage")
+          .length;
+
+      const before = requests();
+      yield* nextReading(boat);
+      assert.equal(requests(), before);
+
+      const metrics = () =>
+        boat.requests.filter(
+          ({ url }) => url.pathname === "/api/v1/sandboxes/bx_greenhouse/metrics",
+        ).length;
+
+      const measured = metrics();
+      yield* Fiber.interrupt(dashboard);
+      yield* TestClock.adjust("24 hours");
+      const deletedAt = "2026-12-05T09:30:24.000Z";
+      boat.remove("greenhouse", { deletedAt, dollars: 2.5 });
+      yield* boat.open;
+
+      const deleted = yield* boat.until(
+        ({ reading }) =>
+          reading !== null &&
+          DateTime.toEpochMillis(reading.readAt) >= Date.parse("2026-12-06T09:30:20Z"),
+      );
+
+      assert.deepEqual(endings(deleted), [["greenhouse", deletedAt]]);
+      assert(!deleted.reading?.ended[0]?.estimatedEnd);
+      assert.equal(deleted.reading?.ended[0]?.dollarsThisMonth, 2.5);
+      assert.equal(metrics(), measured);
+      yield* nextReading(boat);
+      assert.equal(requests(), before + 1);
     }),
   ),
 );
