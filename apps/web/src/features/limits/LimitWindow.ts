@@ -51,13 +51,15 @@ export function WindowReading<M>(
               h.span.class("sr-only").children(`${remaining} left`),
               h.span
                 .attr("aria-hidden", "true")
-                .class("flex items-baseline gap-1.5 text-base")
+                .class(
+                  "flex min-w-32 items-baseline gap-1.5 text-base @min-[30rem]/window:min-w-36",
+                )
                 .children(
                   h.span
                     .class(
-                      "grid text-3xl leading-tight font-semibold tracking-tight @min-[30rem]/window:text-4xl",
+                      "limit-number text-3xl leading-tight font-semibold tracking-tight @min-[30rem]/window:text-4xl",
                     )
-                    .children(h.span.class("limit-number").children(remaining)),
+                    .children(h.span.children(remaining)),
                   "left",
                 ),
             ),
@@ -82,8 +84,11 @@ export function WindowReading<M>(
         .children(
           near &&
             h.span
-              .class("flex items-center gap-1.5 text-danger")
-              .children(Icon(h, TriangleAlert, "size-4"), full ? "Limit reached" : "Near limit"),
+              .class("flex items-baseline gap-1.5 text-danger")
+              .children(
+                Icon(h, TriangleAlert, "size-4 self-center"),
+                full ? "Limit reached" : "Near limit",
+              ),
           pace &&
             h.span
               .class("sr-only")

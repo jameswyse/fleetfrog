@@ -915,18 +915,16 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 
   @supports (counter-reset: remaining calc(round(down, 1.5, 1) + sign(1.5) - 1)) {
     .limit-number {
-      position: relative;
-      min-width: 3.25ch;
-      visibility: hidden;
       counter-reset: remaining calc(round(down, var(--limit-left), 1) + sign(var(--limit-left)) - 1);
+    }
+
+    .limit-number > span {
+      display: none;
     }
 
     .limit-number::after {
       content: counter(remaining, limit-percentage) "%";
-      position: absolute;
-      inset: 0 0 0 auto;
       white-space: nowrap;
-      visibility: visible;
     }
   }
 }
