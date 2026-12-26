@@ -1,6 +1,6 @@
 import { conversationSessions, isEarlierCopy } from "./copies/conversationCopies.ts";
 import { excerptLength } from "./sessionSummary.ts";
-import { canSeePlace, readableBy } from "./visibleHistory.ts";
+import { canSeePlace, readableBy, visibleTitle } from "./visibleHistory.ts";
 
 import type { SqlClient, Statement } from "effect/sql";
 
@@ -28,7 +28,7 @@ export function promptBody(sql: SqlClient.SqlClient) {
 export function startedBy(sql: SqlClient.SqlClient, reader: HistoryReader) {
   return sql`case when s.parent is not null or s.sender is not null then (
     select json_build_object('kind',case when s.parent is null then 'app' else 'subagent' end,
-      'session',p.session,'title',p.title)
+      'session',p.session,'title',${visibleTitle(sql, reader, "p")})
     from (select s.starter) known left join retained_history_sessions p
       on p.session=known.starter and ${readableBy(sql, reader, "p")}
   ) end as "startedBy"`;
@@ -64,6 +64,6 @@ export function sessionsListedUnder(
 
 export function sessionHeader(sql: SqlClient.SqlClient, reader: HistoryReader) {
   return sql`${isoTime(sql, sql`s.started_at`)} as "startedAt",
-    ${isoTime(sql, sql`s.active_at`)} as "activeAt",s.folder,s.title,s.reply,s.subagent,
+    ${isoTime(sql, sql`s.active_at`)} as "activeAt",s.folder,${visibleTitle(sql, reader, "s")} as title,s.reply,s.subagent,
     ${startedBy(sql, reader)}`;
 }

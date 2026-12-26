@@ -1,0 +1,155 @@
+import { createHash } from "node:crypto";
+
+import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { SessionId } from "@fleetfrog/protocol/domain/history";
+
+import { placeThreads } from "./currentThreads.ts";
+import { startersInThread } from "./startersInThread.ts";
+import { groupThreads } from "./threadGroups.ts";
+
+import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+type Session = typeof SessionId.Type;
+
+export type ThreadEvidence = { readonly session: Session; readonly ordinal: number } & (
+  | { readonly thread: string; readonly call: string; readonly message?: never }
+  | { readonly thread: string; readonly message: string }
+  | { readonly call: string; readonly message: string; readonly sent: string }
+);
+
+export function messageKey(text: string) {
+  const message = text.trim();
+
+  return message.length < 64 ? null : createHash("sha256").update(message).digest("hex");
+}
+
+const decodePlaced = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId })),
+);
+
+const placeSessions = Effect.fnUntraced(function* (
+  owner: UserId,
+  sessions: readonly (typeof SessionId.Type)[],
+  threads: readonly string[],
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const starters = startersInThread(sql, {
+    owner: sql`c.owner`,
+    thread: sql`c.sender`,
+    at: sql`c.started_at`,
+  });
+
+  const placed = yield* sql`update history_sessions h
+    set started_by=placed.known,possible_starters=placed.possible
+    from (
+      select c.session,starters.* from history_sessions c cross join lateral ${starters} starters
+      where c.owner=${owner}
+        and (c.session=any(${sessions}::uuid[]) or c.sender=any(${threads}::text[]))
+    ) placed
+    where h.owner=${owner} and h.session=placed.session
+      and (h.started_by,h.possible_starters) is distinct from (placed.known,placed.possible)
+    returning h.session`.pipe(Effect.flatMap(decodePlaced));
+
+  return placed.map(({ session }) => session);
+});
+
+const decodeMessages = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ message: Schema.NullOr(Schema.String) })),
+);
+
+const decodeThreads = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ thread: Schema.String })),
+);
+
+export const updateThreads = Effect.fnUntraced(function* (
+  owner: UserId,
+  {
+    changed,
+    reread,
+    evidence,
+  }: {
+    readonly changed: readonly Session[];
+    readonly reread: readonly Session[];
+    readonly evidence: readonly ThreadEvidence[];
+  },
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const removed = yield* sql`delete from history_thread_evidence
+    where owner=${owner} and (session=any(${reread}::uuid[])
+      or session=any(${changed}::uuid[]) and call is null)
+    returning message`.pipe(Effect.flatMap(decodeMessages));
+
+  yield* sql`insert into history_thread_evidence(owner,session,ordinal,thread,call,message,sent_at)
+    select ${owner},session,ordinal,thread,call,message,sent
+    from jsonb_to_recordset(${JSON.stringify(evidence)}::jsonb)
+      as e(session uuid,ordinal integer,thread text,call text,message text,sent timestamptz)`;
+
+  const messages = [...removed, ...evidence].flatMap(({ message }) => (message ? [message] : []));
+
+  const affected = yield* sql`select distinct session from history_thread_evidence
+    where owner=${owner} and message=any(${messages}::text[]) and sent_at is not null`.pipe(
+    Effect.flatMap(decodePlaced),
+  );
+
+  const sessions = [...changed, ...affected.map(({ session }) => session)];
+
+  yield* sql`update history_sessions h set responded_at=sent.first_sent
+    from (select session,min(sent_at) as first_sent from history_thread_sends
+      where owner=${owner} and session=any(${changed}::uuid[]) group by session) sent
+    where h.owner=${owner} and h.session=sent.session and (h.responded_at is null or h.responded_at>sent.first_sent)`;
+
+  const known = yield* sql`with senders as materialized (
+      select e.*,s.machine,s.source_tool,s.started_at,s.fork_seen_at
+      from history_thread_sends e join history_sessions s using(owner,session)
+      where e.owner=${owner} and e.message in (
+        select message from history_thread_evidence where owner=${owner} and session=any(${sessions}::uuid[]) and sent_at is not null
+      )
+    ), matches as (
+      select distinct on (r.session,s.machine,s.source_tool,s.started_at,s.call)
+        r.session as child,r.thread,s.session,s.ordinal,s.call
+      from senders s join history_thread_evidence r using(owner,message)
+      join history_sessions h on h.owner=r.owner and h.session=r.session
+      where r.call is null and s.sent_at<h.started_at and s.session<>r.session
+        and not exists(select 1 from history_thread_evidence other
+          where other.owner=r.owner and other.message=r.message and other.thread<>r.thread)
+      order by r.session,s.machine,s.source_tool,s.started_at,s.call,s.fork_seen_at nulls first,s.session,s.ordinal desc
+    ), unique_matches as (
+      select child from matches group by child having count(distinct session)=1
+    ), proofs as (
+      select thread,session,call,ordinal,false as inferred from history_thread_evidence
+      where owner=${owner} and session=any(${sessions}::uuid[]) and message is null
+      union all
+      select thread,session,call,ordinal,true from matches join unique_matches using(child) where session=any(${sessions}::uuid[])
+    ), held as materialized (
+      select thread,session,array_agg(distinct call) as calls,max(ordinal) as named_at,bool_and(inferred) as inferred
+      from proofs group by thread,session
+    ), replaced as (
+      delete from history_threads t where t.owner=${owner} and t.session=any(${sessions}::uuid[])
+        and not exists(select 1 from held h where h.thread=t.thread and h.session=t.session)
+      returning thread
+    ), saved as (
+      insert into history_threads as t(owner,thread,session,calls,named_at,inferred)
+      select ${owner},thread,session,calls,named_at,inferred from held
+      on conflict(owner,thread,session) do update set calls=excluded.calls,named_at=excluded.named_at,inferred=excluded.inferred
+      returning thread
+    )
+    select thread from replaced union select thread from saved`.pipe(Effect.flatMap(decodeThreads));
+
+  const threads = known.map(({ thread }) => thread);
+
+  const moved = yield* placeThreads(owner, sessions, threads);
+
+  const placed = yield* placeSessions(owner, sessions, [
+    ...threads,
+    ...moved.map(({ thread }) => thread),
+  ]);
+
+  yield* groupThreads(owner, {
+    sessions: [...sessions, ...moved.map(({ session }) => session), ...placed],
+    threads,
+  });
+});

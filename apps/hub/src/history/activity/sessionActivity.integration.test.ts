@@ -7,8 +7,12 @@ import { assert, test } from "ubqtest";
 import { HistoryTool, NativeSessionId } from "@fleetfrog/protocol/domain/history";
 import { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
 import recorded from "@fleetfrog/protocol/domain/sessionActivity.recorded.json" with { type: "json" };
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { overlapWrites } from "../../persistence/testDatabase.ts";
+import { sentFromThread } from "../apps/testT3Prompts.ts";
+import { lockHistory } from "../lockHistory.ts";
 import { hubSessionId } from "../recordingId.ts";
 import { common, header, line, origin, setup } from "../testHistory.ts";
 
@@ -519,6 +523,99 @@ test(
       }
 
       assert.equal((yield* stored).length, facts.size);
+    }),
+  ),
+);
+
+test(
+  "a late denial waits for the describer and withdraws the match without losing working time",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, claude, position, describer, reader, database } =
+        yield* setup;
+
+      const task = "Inspect the north orchard's water supply and find the blocked sprinkler.";
+
+      const requests = [
+        header,
+        line({ ...common, kind: "user", at: "2026-09-01T09:59:00.000Z", body: "Check the garden" }),
+        line({
+          ...common,
+          kind: "call",
+          at,
+          name: "delegate_task",
+          call: "inspect",
+          body: JSON.stringify({ task }),
+        }),
+        line({ ...common, kind: "result", at, call: "inspect", body: "No action taken" }),
+      ];
+
+      const saved = yield* history.append(machineId, {
+        ...claude,
+        position,
+        target: requests.length,
+        pieces: requests,
+      });
+
+      assert(saved._tag === "Position");
+
+      yield* history.append(machineId, {
+        ...key,
+        position,
+        target: 2,
+        pieces: [
+          header,
+          line({
+            ...common,
+            kind: "user",
+            at: "2026-09-01T10:01:00.000Z",
+            body: sentFromThread("orchard", task),
+          }),
+        ],
+      });
+
+      const starter = () =>
+        reader
+          .client("Outline", { session: key.session })
+          .pipe(Effect.map(({ session }) => session.startedBy));
+
+      yield* describer.describeUnread;
+      const linked = yield* starter();
+      assert(linked?.session);
+
+      const denial = history.activity(machineId, {
+        ...claude,
+        transcript: saved.position,
+        rows: [{ kind: "tool", event: 2, key: "inspect", outcome: "denied" }],
+      });
+
+      const session = linked.session;
+      yield* SqlClient.SqlClient.use((sql) =>
+        Effect.gen(function* () {
+          const [{ owner }] =
+            yield* sql`select owner from history_sessions where session=${session}`.pipe(
+              Effect.flatMap(
+                Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ owner: UserId })])),
+              ),
+            );
+
+          yield* overlapWrites(
+            lockHistory(owner),
+            denial,
+            Effect.gen(function* () {
+              const [held] =
+                yield* sql`select read_events from history_sessions where session=${session}`;
+
+              assert.equal(held?.read_events, requests.length);
+            }),
+          );
+        }),
+      ).pipe(Effect.provide(database));
+
+      yield* describer.describeUnread;
+      assert.match(yield* starter(), { session: null });
+      const { sessions } = yield* reader.client("Sessions", {});
+      assert.equal(sessions.find((item) => item.session === session)?.worked, 60_000);
     }),
   ),
 );

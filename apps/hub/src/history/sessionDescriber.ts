@@ -18,16 +18,15 @@ import {
   scriptTool,
   withoutPlaceholder,
 } from "./apps/sessionApps.ts";
-import { placeThreads } from "./currentThreads.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { markWritersIn } from "./saveWriters.ts";
 import { promptBody } from "./sessionHeader.ts";
 import { readTime } from "./sessionSummary.ts";
 import { givenTitle, readOpening } from "./sessionTitle.ts";
-import { startersInThread } from "./startersInThread.ts";
-import { groupThreads } from "./threadGroups.ts";
+import { messageKey, updateThreads } from "./threadEvidence.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
+import type { ThreadEvidence } from "./threadEvidence.ts";
 
 const sessionsPerPass = 100;
 const openingPrompts = 3;
@@ -61,16 +60,14 @@ const decodeCalls = Schema.decodeUnknownEffect(
       name: Schema.String,
       input: Schema.String,
       result: Schema.String,
+      at: text,
+      called: Count,
     }),
   ),
 );
 
 const decodePrompts = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: SessionId, ordinal: Count, body: Schema.String })),
-);
-
-const decodeThreads = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ thread: Schema.String })),
 );
 
 const readUnread = Effect.fnUntraced(function* (owner: UserId) {
@@ -88,7 +85,7 @@ const readUnread = Effect.fnUntraced(function* (owner: UserId) {
         select e.details::json->>'sourceTitle' from history_events e
         where e.owner=s.owner and e.session=s.session and e.ordinal=0 and e.kind='session'
       )) end as title,
-      array(select ${promptBody(sql)} from history_events e
+      array(select left(e.body,${maxCallLength + 1}::integer) from history_events e
         where e.owner=s.owner and e.session=s.session and e.prompt and e.ordinal<s.events
         order by e.ordinal limit ${openingPrompts}) as prompts,
       (select e.details::json->>'at' from history_events e
@@ -143,75 +140,37 @@ const readHandoffs = Effect.fnUntraced(function* (owner: UserId, unread: readonl
 const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly Unread[]) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`with results as materialized (
-      select s.session,r.call,r.ordinal
+  return yield* sql`with recent as materialized (
+      select s.session,s.read,e.ordinal,e.kind,e.call,
+        max(e.ordinal) filter (where e.kind='call') over calls as called
       from jsonb_to_recordset(${newEvents(unread)}::jsonb) as s(session uuid,read integer,events integer)
       cross join lateral (
-        select ordinal,details::json->>'call' as call from history_events
-        where owner=${owner} and session=s.session and kind='result'
+        select ordinal,kind,details::json->>'call' as call from history_events
+        where owner=${owner} and session=s.session and kind in ('call','result')
           and ordinal>=s.read and ordinal<s.events offset 0
-      ) r
-    ), calls as materialized (
-      select named.session,named.call,c.ordinal
-      from (select distinct session,call from results) named
-      cross join lateral (
-        select ordinal from history_events
-        where owner=${owner} and session=named.session and kind='call'
-          and details::json->>'call'=named.call offset 0
-      ) c
-    ), matched as materialized (
-      select session,call,ordinal,added,max(ordinal) filter (where not added)
-        over (partition by session,call order by ordinal) as called
-      from (
-        select session,call,ordinal,true as added from results
-        union all select session,call,ordinal,false from calls
-      ) both_kinds
+      ) e
+      window calls as (partition by s.session,e.call order by e.ordinal)
+    ), matched as (
+      select session,call,ordinal,coalesce(called,(
+        select max(e.ordinal) from history_events e
+        where e.owner=${owner} and e.session=r.session and e.kind='call'
+          and e.details::json->>'call'=r.call and e.ordinal<r.read
+      )) as called from recent r where kind='result'
     )
-    select m.session,m.call,m.ordinal,c.details::json->>'name' as name,
-      left(c.body,${maxCallLength}::integer) as input,left(r.body,${maxCallLength}::integer) as result
+    select m.session,m.call,m.ordinal,c.ordinal as called,c.details::json->>'at' as at,
+      c.details::json->>'name' as name,left(c.body,${maxCallLength + 1}::integer) as input,
+      (
+        select left(body,${maxCallLength}::integer) from history_events
+        where owner=${owner} and session=m.session and ordinal=m.ordinal
+      ) as result
     from matched m
     cross join lateral (
-      select details,body from history_events
+      select ordinal,details,body from history_events
       where owner=${owner} and session=m.session and ordinal=m.called offset 0
     ) c
-    cross join lateral (
-      select body from history_events
-      where owner=${owner} and session=m.session and ordinal=m.ordinal offset 0
-    ) r
-    where m.added and m.called is not null and (c.details::json->>'name'=any(${appToolNames}::text[])
-      or c.details::json->>'name'=${scriptTool} and c.body ~ ${scriptedAppCall})
+    where c.details::json->>'name'=any(${appToolNames}::text[])
+      or c.details::json->>'name'=${scriptTool} and c.body ~ ${scriptedAppCall}
     order by m.session,m.ordinal`.pipe(Effect.flatMap(decodeCalls));
-});
-
-const decodePlaced = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ session: SessionId })),
-);
-
-const placeSessions = Effect.fnUntraced(function* (
-  owner: UserId,
-  sessions: readonly (typeof SessionId.Type)[],
-  threads: readonly string[],
-) {
-  const sql = yield* SqlClient.SqlClient;
-
-  const starters = startersInThread(sql, {
-    owner: sql`c.owner`,
-    thread: sql`c.sender`,
-    at: sql`c.started_at`,
-  });
-
-  const placed = yield* sql`update history_sessions h
-    set started_by=placed.known,possible_starters=placed.possible
-    from (
-      select c.session,starters.* from history_sessions c cross join lateral ${starters} starters
-      where c.owner=${owner}
-        and (c.session=any(${sessions}::uuid[]) or c.sender=any(${threads}::text[]))
-    ) placed
-    where h.owner=${owner} and h.session=placed.session
-      and (h.started_by,h.possible_starters) is distinct from (placed.known,placed.possible)
-    returning h.session`.pipe(Effect.flatMap(decodePlaced));
-
-  return placed.map(({ session }) => session);
 });
 
 const decodeUpdated = Schema.decodeUnknownEffect(
@@ -226,15 +185,60 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
   const handoffs = Map.groupBy(yield* readHandoffs(owner, unread), ({ session }) => session);
   const worked = yield* addedWorkingTime(owner, unread);
 
+  const evidence: ThreadEvidence[] = [];
+
   const described = unread.map(
     ({ session, read, events, subagent, title, prompts, respondedAt }) => {
-      const called = (calls.get(session) ?? []).flatMap((recorded) =>
-        readAppCalls(recorded).map((fact) => ({ ...fact, ...recorded })),
-      );
+      const called = (calls.get(session) ?? []).flatMap((recorded) => {
+        if (recorded.input.length > maxCallLength) {
+          return [];
+        }
+
+        const facts = readAppCalls(recorded);
+
+        const sent = readTime(recorded.at);
+
+        if (sent !== null) {
+          for (const body of facts.flatMap((fact) => fact.messages ?? [])) {
+            const message = messageKey(body);
+
+            if (message !== null) {
+              evidence.push({
+                session,
+                ordinal: recorded.called,
+                call: recorded.call,
+                message,
+                sent,
+              });
+            }
+          }
+        }
+
+        return facts.map((fact) => ({ ...fact, ...recorded }));
+      });
 
       const facts = [...(handoffs.get(session) ?? []), ...called];
-
       const opening = readOpening(prompts);
+
+      if (
+        !subagent &&
+        opening.sender &&
+        opening.message &&
+        (prompts[0]?.length ?? 0) <= maxCallLength
+      ) {
+        const message = messageKey(opening.message);
+
+        if (message !== null) {
+          evidence.push({ session, thread: opening.sender, message, ordinal: 0 });
+        }
+      }
+
+      for (const { thread, call, ordinal } of facts) {
+        if (thread !== null) {
+          evidence.push({ session, thread, call, ordinal });
+        }
+      }
+
       const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
 
       return {
@@ -245,17 +249,8 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
         sender: subagent ? null : opening.sender,
         responded: readTime(respondedAt),
         worked: worked.get(session) ?? 0,
-        threads: [...Map.groupBy(facts, ({ thread }) => thread)].flatMap(([thread, naming]) =>
-          thread === null
-            ? []
-            : [
-                {
-                  thread,
-                  calls: naming.map(({ call }) => call),
-                  named: naming.reduce((latest, { ordinal }) => Math.max(latest, ordinal), 0),
-                  retitled: read > 0 && naming.some((fact) => fact.title !== null),
-                },
-              ],
+        retitled: facts.flatMap(({ thread, title: renamed }) =>
+          read > 0 && thread !== null && renamed !== null ? [thread] : [],
         ),
       };
     },
@@ -263,28 +258,6 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
 
   const sessions = unread.map(({ session }) => session);
   const reread = unread.flatMap(({ session, read }) => (read === 0 ? [session] : []));
-
-  const held = JSON.stringify(
-    described.flatMap(({ session, threads }) => threads.map((thread) => ({ session, ...thread }))),
-  );
-
-  const replaced = yield* sql`delete from history_threads t
-    where t.owner=${owner} and t.session=any(${reread}::uuid[]) and not exists(
-      select 1 from jsonb_to_recordset(${held}::jsonb) as h(thread text,session uuid)
-      where h.thread=t.thread and h.session=t.session
-    ) returning thread`.pipe(Effect.flatMap(decodeThreads));
-
-  yield* sql`insert into history_threads as t (owner,thread,session,calls,named_at)
-    select ${owner},thread,session,calls,named
-    from jsonb_to_recordset(${held}::jsonb) as h(thread text,session uuid,calls text[],named integer)
-    on conflict (owner,thread,session) do update set named_at=excluded.named_at,
-      calls=case when excluded.session=any(${reread}::uuid[]) then excluded.calls
-        else t.calls||excluded.calls end`;
-
-  yield* sql`update history_threads set asked_at=null
-    where owner=${owner} and thread=any(${described.flatMap(({ threads }) =>
-      threads.flatMap(({ thread, retitled }) => (retitled ? [thread] : [])),
-    )}::text[])`;
 
   yield* markWritersIn(owner, unread);
 
@@ -298,22 +271,10 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
       where e.owner=h.owner and e.session=h.session and e.ordinal>=d.read
         and e.record_receipts is not null) as linked`.pipe(Effect.flatMap(decodeUpdated));
 
-  const current = yield* sql`select distinct thread from history_threads
-    where owner=${owner} and session=any(${sessions}::uuid[])`.pipe(Effect.flatMap(decodeThreads));
+  yield* updateThreads(owner, { changed: sessions, reread, evidence });
 
-  const threads = [...replaced, ...current].map(({ thread }) => thread);
-
-  const moved = yield* placeThreads(owner, sessions, threads);
-
-  const placed = yield* placeSessions(owner, sessions, [
-    ...threads,
-    ...moved.map(({ thread }) => thread),
-  ]);
-
-  yield* groupThreads(owner, {
-    sessions: [...sessions, ...moved.map(({ session }) => session), ...placed],
-    threads,
-  });
+  yield* sql`update history_threads set asked_at=null
+    where owner=${owner} and thread=any(${described.flatMap(({ retitled }) => retitled)}::text[])`;
 
   return updated.some(({ linked }) => linked)
     ? (["sessions", "saves"] as const)

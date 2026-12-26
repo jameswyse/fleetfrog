@@ -7,6 +7,7 @@ import { ToolFailure } from "@fleetfrog/protocol/domain/history";
 import { callSummary, mainArgument } from "../callSummary.ts";
 import { hasPhrase, matchedText } from "../searchText.ts";
 import { isoTime } from "../sessionHeader.ts";
+import { visibleTitle } from "../visibleHistory.ts";
 import { chosenCalls } from "./chosenCalls.ts";
 import { failureDetails } from "./failureDetails.ts";
 
@@ -76,7 +77,7 @@ export const readFailedCalls = Effect.fnUntraced(function* (
       select * from failures c where ${older} and ${mentioned}
       order by ${newestFirst} limit ${limit + 1}
     ), described as (
-      select c.session,s.title,s.tool as agent,s.project,s.machine,s.numbering,c.ordinal,
+      select c.session,${visibleTitle(sql, reader, "s")} as title,s.tool as agent,s.project,s.machine,s.numbering,c.ordinal,
         ${isoTime(sql, sql`c.at`)} as at,c.model,c.tool,c.programs,${input} as input,
         c.outcome,recorded."exitCode",recorded.error,result.output,c.reason
       from page c join retained_history_sessions s using(owner,session)

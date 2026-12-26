@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { fields, literal } from "./appArguments.ts";
 
 import type { SessionApp } from "./sessionApp.ts";
 
@@ -19,7 +19,11 @@ const ownNotice =
 const scheduleNote =
   /^\[T3 Code: scheduled task "[^"\n]*" sent this prompt, not the user typing in this chat\.\]\s*/;
 
-const delegatedRole = /^Act as the [a-z_-]{1,40} sub-agent for this task\.\n\n\s*/;
+const delegatedRole = /^(?:Act as the [a-z_-]{1,40} sub-agent for this task\.\n\n\s*)+/;
+
+function withoutRole(message: string) {
+  return message.replace(delegatedRole, "");
+}
 
 const handoffOpening = "Provider context handoff. Thread: ";
 
@@ -42,21 +46,7 @@ const threadIn = new Map([
 
 const takesThread = new Set(["t3_thread_update", "t3_thread_configure"]);
 
-const ownThreadArguments =
-  /^\s*\{\s*(?:(["']?)(?!threadId\b)\w+\1\s*:\s*(?:"(?:[^"\\\n]|\\.)*"|'[^'\\\n]*'|`[^`\\$]*`|[\w.]+)\s*(?:,\s*|(?=\})))*\}\s*$/;
-
-const givenTitle = /\btitle["']?\s*:\s*(?:"((?:[^"\\\n]|\\.)*)"|'([^'\\\n]*)'|`([^`\\$]*)`)/;
-
-const decodeQuoted = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
-
-function readTitle(input: string) {
-  const found = givenTitle.exec(input);
-  const quoted = found?.[1];
-
-  return quoted === undefined
-    ? (found?.[2] ?? found?.[3] ?? null)
-    : Option.getOrNull(decodeQuoted(`"${quoted}"`));
-}
+const sends = ["delegate_task", "t3_thread_send", "t3_thread_launch", "create_threads"];
 
 function withoutWrapper(prompt: string) {
   const request = prompt.replace(wrapper.before, "");
@@ -77,7 +67,9 @@ function onlyThread(tool: string, result: string) {
 export const t3Code: SessionApp = {
   name: "T3 Code",
   server: "t3-code",
+  helper: "t3",
   tools: [...threadIn.keys()],
+  sends,
   wrapper,
   placeholderTitle,
   notes: [agentNote, delegatedRole, scheduleNote],
@@ -87,7 +79,7 @@ export const t3Code: SessionApp = {
     const request = withoutWrapper(prompt);
     const [note = "", thread = null] = agentNote.exec(request) ?? [];
     const message = request.slice(note.length);
-    const text = message.replace(delegatedRole, "");
+    const text = withoutRole(message);
 
     if (text !== request) {
       return { text, sentBy: "agent", thread };
@@ -97,14 +89,51 @@ export const t3Code: SessionApp = {
 
     return typed === prompt ? null : { text: typed, sentBy: "person", thread: null };
   },
-  readCall: ({ tool, input, result }) => {
-    if (!takesThread.has(tool)) {
-      return { thread: onlyThread(tool, result), title: null };
+  readCall: ({ tool, args, result, repeated }) => {
+    if (sends.includes(tool)) {
+      if (/^tool call error:|"isError":\s*true/.test(result)) {
+        return { thread: null, title: null };
+      }
+
+      if (tool === "t3_thread_send") {
+        const fresh = args?.get("freshContext");
+
+        if (
+          literal(args?.get("mode")) === "steer" ||
+          !(
+            (!repeated && /"delivery":\s*"started"/.test(result)) ||
+            (fresh?.type === "Literal" && fresh.value === true)
+          )
+        ) {
+          return { thread: null, title: null };
+        }
+      }
+
+      const threads = args?.get("threads");
+
+      const messages =
+        tool === "create_threads"
+          ? threads?.type === "ArrayExpression"
+            ? threads.elements.map((entry) => literal(fields(entry ?? undefined)?.get("prompt")))
+            : []
+          : [literal(args?.get(tool === "delegate_task" ? "task" : "message"))];
+
+      return {
+        thread: null,
+        title: null,
+        messages: messages
+          .filter((message) => message !== null)
+          .map((message) => withoutRole(message.trimStart())),
+      };
     }
 
-    return ownThreadArguments.test(input)
-      ? { thread: onlyThread(tool, result), title: readTitle(input) }
-      : { thread: null, title: null };
+    if (takesThread.has(tool)) {
+      return args === null || args.has("threadId")
+        ? { thread: null, title: null }
+        : { thread: onlyThread(tool, result), title: literal(args.get("title")) };
+    }
+
+    return { thread: onlyThread(tool, result), title: null };
   },
   handoffOpening,
   readHandoff: (prompt) => {

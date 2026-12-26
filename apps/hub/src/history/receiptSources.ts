@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { LibraryArchiveReceipt, LibrarySaveReceipt } from "@fleetfrog/protocol/library/libraryItem";
 import { RecordReceipt } from "@fleetfrog/protocol/projects";
 
-import { readableBy } from "./visibleHistory.ts";
+import { readableBy, visibleTitle } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -70,7 +70,7 @@ export function readableSource(
   const preferred = sql`session is not distinct from ${opened}::uuid desc,held_before desc,
     fork_seen_at nulls first,active_at nulls first,session`;
 
-  return sql`(select json_build_object('session',s.session,'title',s.title,'tool',s.tool,'machine',s.machine,'from',saved.ordinal,
+  return sql`(select json_build_object('session',s.session,'title',${visibleTitle(sql, reader, "s")},'tool',s.tool,'machine',s.machine,'from',saved.ordinal,
       'numbering',s.numbering)
     from (
       select (array_agg(session order by ${preferred}))[1] as session,

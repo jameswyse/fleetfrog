@@ -46,6 +46,7 @@ export function givenTitle(title: string | null) {
 interface Opening {
   readonly title: string | null;
   readonly sender: string | null;
+  readonly message: string | null;
 }
 
 export function readOpening(prompts: readonly string[]): Opening {
@@ -53,6 +54,7 @@ export function readOpening(prompts: readonly string[]): Opening {
 
   return {
     sender: requests[0]?.sender ?? null,
+    message: requests[0]?.message ?? null,
     title: requests.map(({ text }) => titleOf(text)).find((title) => title !== null) ?? null,
   };
 }

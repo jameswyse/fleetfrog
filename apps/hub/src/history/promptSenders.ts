@@ -5,7 +5,7 @@ import { PromptSender } from "@fleetfrog/protocol/domain/history";
 
 import { promptSender, readTime } from "./sessionSummary.ts";
 import { startersInThread } from "./startersInThread.ts";
-import { readableBy } from "./visibleHistory.ts";
+import { readableBy, visibleTitle } from "./visibleHistory.ts";
 
 import type { HistoryReader } from "./visibleHistory.ts";
 
@@ -38,7 +38,7 @@ const findSessions = Effect.fnUntraced(function* (
   });
 
   return yield* sql`select sent.ordinal,
-      json_build_object('session',s.session,'title',s.title,'tool',s.tool) as session
+      json_build_object('session',s.session,'title',${visibleTitle(sql, reader, "s")},'tool',s.tool) as session
     from jsonb_to_recordset(${JSON.stringify(threads)}::jsonb)
       as sent(ordinal integer,thread text,at timestamptz)
     cross join lateral ${starters} starters

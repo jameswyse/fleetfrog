@@ -23,7 +23,7 @@ const selectSessions = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select s.session,s.title,s.project,s.tool
+  return yield* sql`select s.session,s.full_title as title,s.project,s.tool
     from retained_history_sessions s
     where ${readableBy(sql, { owner, projects: "all" }, "s")} and ${chosen}
     order by ${order} limit ${mostNamesRead}`.pipe(Effect.flatMap(decodeSessions));
@@ -52,10 +52,10 @@ export const findSessions = Effect.fnUntraced(function* (
     : titled;
 
   return yield* selectSessions(owner, {
-    chosen: sql`s.copy_of is null and ${isMainSession(sql, { owner, projects: "all" })} and ${matches(sql`s.title`)} and s.session=any(array(
+    chosen: sql`s.copy_of is null and ${isMainSession(sql, { owner, projects: "all" })} and ${matches(sql`s.full_title`)} and s.session=any(array(
       select t.session from (${compared}) t where ${matches(sql`t.title`)}
       order by ${closestFirst(sql`t.title`)},t.active_at desc nulls last limit ${mostChecked}))`,
-    order: sql`${closestFirst(sql`s.title`)},s.active_at desc nulls last`,
+    order: sql`${closestFirst(sql`s.full_title`)},s.active_at desc nulls last`,
   });
 });
 

@@ -14,6 +14,10 @@ export interface HistoryReader {
   readonly projects: ProjectSelection;
 }
 
+export function visibleTitle(sql: SqlClient.SqlClient, reader: HistoryReader, session: string) {
+  return reader.projects === "all" ? sql`${sql(session)}.full_title` : sql`${sql(session)}.title`;
+}
+
 export function readableBy(
   sql: SqlClient.SqlClient,
   { owner, projects }: HistoryReader,

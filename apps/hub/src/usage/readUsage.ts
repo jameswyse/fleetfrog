@@ -9,6 +9,7 @@ import {
   chosenSessions,
   readableBy,
   visibleHistory,
+  visibleTitle,
   type HistoryReader,
 } from "../history/visibleHistory.ts";
 import { pricedUsage } from "./pricedUsage.ts";
@@ -146,7 +147,7 @@ const usageReport = Effect.fnUntraced(function* (
           then row_number() over (order by subagents_cost desc nulls last,session) end as by_subagents
       from conversations
     ), top as (
-      select r.*,s.title,s.project,s.machine,s.tool as agent
+      select r.*,${visibleTitle(sql, reader, "s")} as title,s.project,s.machine,s.tool as agent
       from ranked r join retained_history_sessions s on s.owner=${reader.owner} and s.session=r.session
       where least(by_cost,by_tokens,by_subagents)<=${topSessionCount}
     )

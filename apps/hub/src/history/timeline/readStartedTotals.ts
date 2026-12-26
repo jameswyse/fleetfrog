@@ -12,7 +12,7 @@ import { conversations, familyTotals } from "../../usage/sessionTotals.ts";
 import { conversationSessions, isEarlierCopy } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
 import { isoTime } from "../sessionHeader.ts";
-import { readableBy } from "../visibleHistory.ts";
+import { readableBy, visibleTitle } from "../visibleHistory.ts";
 import { costOf } from "./runTotals.ts";
 import { workingPeriods } from "./workingPeriods.ts";
 
@@ -70,7 +70,7 @@ export const readStartedSessions = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select s.session,s.title,s.tool,s.machine,
+  return yield* sql`select s.session,${visibleTitle(sql, reader, "s")} as title,s.tool,s.machine,
       case when s.parent is null then 'app' else 'subagent' end as kind,s.starter,
       ${isoTime(sql, sql`beneath.started_at`)} as "startedAt",${isoTime(sql, sql`s.active_at`)} as "activeAt",
       t.known,t.complete,t.tokens
