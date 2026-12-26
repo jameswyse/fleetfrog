@@ -165,10 +165,23 @@ function describeUser(
   };
 }
 
+const GithubViewer = Schema.Struct({
+  user: UserId,
+  id: Schema.NullOr(Schema.String),
+  login: Schema.NullOr(Schema.String),
+  sole: Schema.Boolean,
+});
+export type GithubViewer = typeof GithubViewer.Type;
+
 export class UserStore extends Context.Service<
   UserStore,
   {
     readonly watch: Stream.Stream<ReadonlyArray<User>, StorageError>;
+    readonly githubViewer: (user: UserId) => Stream.Stream<GithubViewer | null, StorageError>;
+    readonly linkGithub: (
+      user: UserId,
+      account: { readonly id: string; readonly login: string } | null,
+    ) => Effect.Effect<void, StorageError>;
     readonly describe: (record: UserRecord) => Effect.Effect<User, StorageError>;
     readonly find: (id: UserId) => Effect.Effect<UserRecord, StorageError | UserNotFound>;
     readonly passwordIsCurrent: (verified: UserRecord) => Effect.Effect<boolean, StorageError>;
@@ -423,6 +436,22 @@ export class UserStore extends Context.Service<
         describeUser(record, settings, { providerInUse: !auth.overridden && settings.provider });
 
       return {
+        githubViewer: (user) =>
+          SubscriptionRef.changes(changed).pipe(
+            Stream.mapEffect(() =>
+              sql`select id as "user",github_id as id,github_login as login,
+          not exists (select from users where id <> ${user}) as sole from users where id=${user}`.pipe(
+                Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(GithubViewer))),
+                Effect.map((rows) => rows[0] ?? null),
+              ),
+            ),
+            Stream.withSpan("UserStore.githubViewer"),
+          ),
+        linkGithub: Effect.fn("UserStore.linkGithub")((user, account) =>
+          write(
+            sql`update users set github_id=${account?.id ?? null},github_login=${account?.login ?? null} where id=${user}`,
+          ).pipe(Effect.asVoid),
+        ),
         watch: Stream.zipLatest(
           SubscriptionRef.changes(changed).pipe(Stream.mapEffect(() => records)),
           SubscriptionRef.changes(auth.settings),

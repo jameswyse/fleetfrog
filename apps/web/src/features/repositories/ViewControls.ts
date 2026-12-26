@@ -47,9 +47,13 @@ const Props = Schema.Struct({
   repositories: Schema.Array(Repository),
   layout: RepositoryLayout,
   archived: Schema.Int,
+  sessions: Schema.optionalKey(Schema.Boolean),
 });
 
+const Events = UiSchema.TaggedEnum({ ToggledSessions: {} });
+
 const Message = UiSchema.TaggedEnum({
+  ToggledSessions: {},
   ChangedMenu: { open: Schema.Boolean },
   ChoseSort: { sort: RepositorySort },
   ToggledGroupByOwner: { groupByOwner: Schema.Boolean },
@@ -129,11 +133,13 @@ export const ViewControls = Html.component({
     groupId: Schema.NullOr(RepositoryGroupId),
   }),
   message: Message,
+  events: Events,
   reads: { toasts: { provider: ToastProvider, optional: true } },
 })
   .make({
     init: () => ({ open: false, groupId: null }),
     update: {
+      ToggledSessions: ($) => $.evolve({ open: false }).emit(Events.ToggledSessions()),
       ChangedMenu: ($, { open }) => $.evolve({ open }),
       ChoseSort: ($, { sort }) =>
         $.evolve({ open: false })
@@ -160,6 +166,27 @@ export const ViewControls = Html.component({
           extra: !open
             ? []
             : [
+                h.props.sessions !== undefined &&
+                  h.fieldset.class(menuDivider).children(
+                    h.legend.class(menuLegend).children("Show in cells"),
+                    h.div.class("flex").children(
+                      ["Git", "Sessions"].map((label) =>
+                        h.label
+                          .key(label)
+                          .class(
+                            "flex flex-1 cursor-pointer items-center gap-2 rounded px-3 py-2 text-sm hover:bg-surface-raised has-focus-visible:outline-2 has-focus-visible:outline-accent",
+                          )
+                          .children(
+                            h.input
+                              .attrs({ type: "radio", name: "repository-cells", value: label })
+                              .checked(h.props.sessions === (label === "Sessions"))
+                              .on("change", Message.ToggledSessions())
+                              .class("size-4 shrink-0 accent-accent"),
+                            label,
+                          ),
+                      ),
+                    ),
+                  ),
                 h.div.class(menuDivider).children(
                   h.div.class("flex items-start justify-between gap-3 px-3 py-2").children(
                     h.label

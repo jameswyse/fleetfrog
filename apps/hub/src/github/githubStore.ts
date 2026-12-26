@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Schema } from "effect";
 
 import { GithubOwner, GithubToken } from "@fleetfrog/protocol/domain/github";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { makeConnectionStore } from "../connections/connectionStore.ts";
 
@@ -13,6 +14,7 @@ const GithubConnection = Schema.Struct({
   owner: GithubOwner,
   token: GithubToken,
   login: Schema.String,
+  verified: Schema.optionalKey(Schema.Struct({ user: UserId, id: Schema.String })),
 });
 export type GithubConnection = typeof GithubConnection.Type;
 

@@ -25,7 +25,10 @@ const nothingChosen = { usage: {}, machine: {}, repositoryView: "local-work" } a
 
 const parse = (address: string) => Option.getOrThrow(AppRoute.parse(address));
 
-function opened(address: string, preferences: typeof chosen | typeof nothingChosen) {
+function opened(
+  address: string,
+  preferences: Pick<Preferences, "usage" | "machine" | "repositoryView">,
+) {
   const route = parse(address);
 
   return isLeavingOptionsOut(route) ? withRememberedOptions(route, preferences) : null;
@@ -72,6 +75,10 @@ for (const address of [
 test("the first visit opens local work, and only a bare Repos link uses the saved view", () => {
   assert.deepEqual(opened("/repos", nothingChosen), AppRoute.LocalWork());
   assert.deepEqual(opened("/repos", chosen), AppRoute.RepositoryGrid());
+  assert.deepEqual(
+    opened("/repos", { ...chosen, repositoryView: "pull-requests" }),
+    AppRoute.PullRequests(),
+  );
 
   for (const search of ["?filter=changes", "?q=api", "?repo=shop"]) {
     assert.deepEqual<AppRoute | null>(
@@ -80,7 +87,12 @@ test("the first visit opens local work, and only a bare Repos link uses the save
     );
   }
 
-  for (const address of ["/repos/archive", "/repos/grid", "/repos/local-work"]) {
+  for (const address of [
+    "/repos/archive",
+    "/repos/grid",
+    "/repos/local-work",
+    "/repos/pull-requests",
+  ]) {
     assert.equal(opened(address, nothingChosen), null);
   }
 });
