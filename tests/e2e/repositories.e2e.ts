@@ -6,13 +6,20 @@ import { expect } from "e2e";
 
 import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
 import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositories.ts";
-import { actionResult, cleanupEntry, selectedWorkingTree, switchBranch } from "./testFleet.ts";
+import {
+  actionResult,
+  cleanupEntry,
+  selectedWorkingTree,
+  stateFilter,
+  switchBranch,
+} from "./testFleet.ts";
 
 const fixtures = fixturePaths(fleetDirectory());
 
 test("[deterministic] search and changes filters show the matching repositories", async ({
   app,
   screen,
+  browser,
 }) => {
   await app.open("/repos");
   const table = screen.getByRole("table");
@@ -23,8 +30,19 @@ test("[deterministic] search and changes filters show the matching repositories"
   await expect(table.getByRole("row")).toHaveCount(2);
   await expect(table.getByRole("row", { name: /dirty-project/ })).toBeVisible();
   await screen.getByRole("button", { name: "Clear the search" }).click();
-  await screen.getByRole("radio", { name: /Has changes/ }).press("Space");
-  await expect(screen.getByRole("radio", { name: /Has changes/ })).toBeChecked();
+
+  const hasChanges = await stateFilter(screen, "Has changes");
+  await screen.getByRole("button", { name: "View options" }).click();
+  await expect(screen.getByRole("dialog", { name: "View options" })).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(screen.getByRole("dialog", { name: "View options" })).toBeHidden();
+  await expect(screen.getByRole("button", { name: "Filters", expanded: true })).toBeVisible();
+  await hasChanges.press("Space");
+  await expect(hasChanges).toHaveAttribute("aria-pressed", "true");
+  await browser.keyboard.press("Escape");
+  await expect(
+    screen.getByRole("button", { name: "Filters, 1 active", expanded: false }),
+  ).toBeFocused();
   await expect(table.getByRole("row", { name: /dirty-project/ })).toBeVisible();
   await expect(table.getByRole("row", { name: /^archive-project / })).toBeVisible();
   await expect(table.getByRole("row", { name: /clean-project/ })).toHaveCount(0);
@@ -59,6 +77,28 @@ test("[deterministic] closing a repo's panel keeps the latest search, and Back d
   await screen.getByRole("button", { name: "Close", exact: true }).click();
   await browser.back();
   await expect(screen.getByRole("heading", { name: "Fleet", exact: true })).toBeVisible();
+});
+
+test("[deterministic] Escape in a repo's panel closes the panel and leaves the filters open", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1440, height: 900 });
+  await app.open("/repos");
+  await stateFilter(screen, "Has changes");
+  await screen
+    .getByRole("row", { name: /clean-project/ })
+    .getByRole("button", { name: /main/ })
+    .click();
+  await screen.getByRole("button", { name: "Close", exact: true }).press("Escape");
+  await expect(screen.getByRole("button", { name: "Close", exact: true })).toBeHidden();
+
+  const filters = screen.getByRole("button", { name: "Filters", exact: true });
+
+  await expect(filters).toHaveAttribute("aria-expanded", "true");
+  await filters.press("Escape");
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
 });
 
 test("[deterministic] switch a clean checkout through the dashboard", async ({ app, screen }) => {
@@ -147,6 +187,7 @@ test("[deterministic] pull fast-forwards from a local bare remote", async ({ app
 
 test("[deterministic] archive and unarchive preserve files and repair linked worktrees", async ({
   app,
+  browser,
   screen,
 }) => {
   await app.open("/repos");
@@ -162,7 +203,11 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
   await dialog.getByRole("button", { name: "Archive", exact: true }).click();
   await app.open("/repos");
   await expect(screen.getByRole("table")).toBeVisible();
-  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
+
+  if (await browser.evaluate<boolean>("window.innerWidth < 640")) {
+    await screen.getByRole("button", { name: "View options" }).click();
+  }
+
   await screen.getByRole("link", { name: /^Archived/ }).click();
   const entry = cleanupEntry(screen, "archive-project");
 

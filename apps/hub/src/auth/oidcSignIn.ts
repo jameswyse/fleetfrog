@@ -28,6 +28,7 @@ export class OidcFailure extends Schema.TaggedError<
   kind: SignInFailure,
   detail: Schema.String,
   intent: OidcIntent,
+  redirect: Schema.optionalKey(Schema.String),
 }) {}
 
 const pendingLifetime = Duration.minutes(10);
@@ -86,10 +87,10 @@ function failure(kind: SignInFailure, detail: string) {
   return new OidcFailure({ kind, detail, intent: "SignIn" });
 }
 
-function during(intent: OidcIntent) {
+function during({ intent, redirect }: OidcStart) {
   return Effect.mapError((error: OidcFailure | StorageError) =>
     error._tag === "OidcFailure"
-      ? new OidcFailure({ kind: error.kind, detail: error.detail, intent })
+      ? new OidcFailure({ kind: error.kind, detail: error.detail, intent, redirect })
       : error,
   );
 }
@@ -208,7 +209,7 @@ export class OidcSignIn extends Context.Service<
               state,
             };
           },
-          (effect, { intent }) => effect.pipe(during(intent)),
+          (effect, request) => effect.pipe(during(request)),
         ),
         finish: Effect.fn("OidcSignIn.finish")(function* ({ url, state, viewer }) {
           const started = pending.get(state);
@@ -481,7 +482,7 @@ export class OidcSignIn extends Context.Service<
                 ] as const;
               }),
             );
-          }).pipe(during(started.intent));
+          }).pipe(during(started));
         }),
       };
     }),

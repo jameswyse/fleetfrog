@@ -15,10 +15,9 @@ import { ViewControls } from "./ViewControls.ts";
 import type { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 const layout = defaultRepositoryLayout;
-const props = { repositories: [repository], layout };
+const props = { repositories: [repository], layout, archived: 0 };
 
-const sortTrigger = HtmlLocator.role("button", { name: "Sort: Name" });
-const groupsTrigger = HtmlLocator.role("button", { name: "Groups" });
+const trigger = HtmlLocator.role("button", { name: "View options" });
 const nameRadio = HtmlLocator.role("radio", { name: /^Name/ });
 const updatedRadio = HtmlLocator.role("radio", { name: /^Recently updated/ });
 const attentionRadio = HtmlLocator.role("radio", { name: /^Needs attention/ });
@@ -56,35 +55,24 @@ function testLayer(changes: RepositoryLayout[], failure: () => string | null = (
 }
 
 test(
-  "the view controls keep focus on their triggers, expose sort and grouping controls and close a menu on Escape",
+  "the view controls keep focus on their button, expose sort and grouping controls and close on Escape",
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(ViewControls, props);
 
-      yield* play.click(sortTrigger);
+      yield* play.click(trigger);
       yield* play.expect(nameRadio).toExist();
       yield* play.expect(Locator.text("Sort by")).toExist();
       yield* play.expect(Locator.text("Recently updated")).toExist();
       yield* play.expect(Locator.text("Newest commit on any machine first")).toExist();
       yield* play.expect(Locator.text("Needs attention")).toExist();
       yield* play.expect(Locator.text("Problems, then changes, then out of sync")).toExist();
-      yield* play.expect(sortTrigger).toBeFocused();
+      yield* play.expect(trigger).toBeFocused();
       assert.equal(HtmlLocator.checked(play.root.get(nameRadio)), true);
       assert.equal(HtmlLocator.checked(play.root.get(updatedRadio)), false);
 
       const { host } = yield* TestHost.TestHost;
 
-      const sortMenu = host
-        .mounts()
-        .find(({ mount }) => isMatch(mount.args, { open: true, initialFocus: false }));
-
-      assert(sortMenu);
-      sortMenu.answer({ _tag: "PressedEscape" });
-      yield* TestHost.settle;
-      yield* play.expect(nameRadio).toBeAbsent();
-      yield* play.expect(sortTrigger).toBeFocused();
-
-      yield* play.click(groupsTrigger);
       yield* play.expect(newGroup).toExist();
       yield* play.expect(groupByOwner).toExist();
       const describedBy = play.root.get(groupByOwner).attrs?.["aria-describedby"];
@@ -93,17 +81,16 @@ test(
         Locator.textOf(play.root.get(Locator.attr("id", describedBy))),
         "A section for each user or organisation, after your own groups",
       );
-      yield* play.expect(groupsTrigger).toBeFocused();
 
-      const groupsMenu = host
+      const menu = host
         .mounts()
         .find(({ mount }) => isMatch(mount.args, { open: true, initialFocus: false }));
 
-      assert(groupsMenu);
-      groupsMenu.answer({ _tag: "PressedEscape" });
+      assert(menu);
+      menu.answer({ _tag: "PressedEscape" });
       yield* TestHost.settle;
       yield* play.expect(groupByOwner).toBeAbsent();
-      yield* play.expect(groupsTrigger).toBeFocused();
+      yield* play.expect(trigger).toBeFocused();
     }).pipe(Effect.provide(testLayer([]))),
   ),
 );
@@ -116,7 +103,7 @@ test(
     return Effect.gen(function* () {
       const play = yield* HtmlPlay.make(ViewControls, props);
 
-      yield* play.click(sortTrigger);
+      yield* play.click(trigger);
       yield* play.click(updatedRadio);
       yield* play.expect(updatedRadio).toBeAbsent();
       assert.deepEqual(changes, [{ ...layout, sort: "updated" }]);
@@ -124,8 +111,9 @@ test(
       play.root.setProps({
         repositories: [repository],
         layout: { ...layout, sort: "updated" },
+        archived: 0,
       });
-      yield* play.click(HtmlLocator.role("button", { name: "Sort: Recently updated" }));
+      yield* play.click(trigger);
       assert.equal(HtmlLocator.checked(play.root.get(updatedRadio)), true);
     }).pipe(Effect.provide(testLayer(changes)));
   }),
@@ -139,7 +127,7 @@ test(
     return Effect.gen(function* () {
       const play = yield* HtmlPlay.make(ViewControls, props);
 
-      yield* play.click(groupsTrigger);
+      yield* play.click(trigger);
       yield* play.click(groupByOwner);
       assert.deepEqual(changes, [{ ...layout, groupByOwner: true }]);
       yield* play.expect(groupByOwner).toExist();
@@ -147,6 +135,7 @@ test(
       play.root.setProps({
         repositories: [repository],
         layout: { ...layout, groupByOwner: true },
+        archived: 0,
       });
       yield* TestHost.settle;
       assert.equal(HtmlLocator.checked(play.root.get(groupByOwner)), true);
@@ -171,12 +160,12 @@ test(
     return Effect.gen(function* () {
       const play = yield* playWithToasts((h) => ViewControls(h, { props }));
 
-      yield* play.click(sortTrigger);
+      yield* play.click(trigger);
       yield* play.click(attentionRadio);
       yield* play.expect(attentionRadio).toBeAbsent();
       yield* play.expect(Locator.text("Check your connection")).toExist();
 
-      yield* play.click(groupsTrigger);
+      yield* play.click(trigger);
       yield* play.click(groupByOwner);
       yield* play
         .expect(Locator.text("You switched accounts before this change was saved."))
@@ -197,14 +186,14 @@ test(
 );
 
 test(
-  "creating a group from the menu saves it and returns focus to the groups trigger",
+  "creating a group from the menu saves it and returns focus to the view button",
   testEffect(() => {
     const changes: RepositoryLayout[] = [];
 
     return Effect.gen(function* () {
       const play = yield* HtmlPlay.make(ViewControls, props);
 
-      yield* play.click(groupsTrigger);
+      yield* play.click(trigger);
       yield* play.click(newGroup);
       yield* play.expect(dialog).toExist();
       yield* play.expect(groupByOwner).toBeAbsent();
@@ -221,18 +210,18 @@ test(
       assert(created);
       assert.equal(created.name, "Work");
       assert.deepEqual(created.repositories, [repository.key]);
-      yield* play.expect(groupsTrigger).toBeFocused();
+      yield* play.expect(trigger).toBeFocused();
     }).pipe(Effect.provide(testLayer(changes)));
   }),
 );
 
 test(
-  "Escape closes the new group dialog and returns focus to the groups trigger",
+  "Escape closes the new group dialog and returns focus to the view button",
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(ViewControls, props);
 
-      yield* play.click(groupsTrigger);
+      yield* play.click(trigger);
       yield* play.click(newGroup);
       yield* play.expect(dialog).toExist();
 
@@ -246,7 +235,7 @@ test(
       groupDialog.answer({ _tag: "PressedEscape" });
       yield* TestHost.settle;
       yield* play.expect(dialog).toBeAbsent();
-      yield* play.expect(groupsTrigger).toBeFocused();
+      yield* play.expect(trigger).toBeFocused();
     }).pipe(Effect.provide(testLayer([]))),
   ),
 );

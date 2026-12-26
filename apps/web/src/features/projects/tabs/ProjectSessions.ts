@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 
-import { loadFailed } from "../../overview/overviewFeedback.ts";
+import { LoadFailed } from "../../overview/LoadFailed.ts";
 import { describeFailure, failureOf } from "../../sessions/sessionFailure.ts";
 import { SessionsPatch } from "../../sessions/sessionFilters.ts";
 import { Purges, refreshSessions, SearchText } from "../../sessions/sessionQueries.ts";
@@ -41,7 +41,14 @@ export const ProjectSessions = Html.component({
       const failure = purges === null ? failureOf(h.queries.purges) : undefined;
 
       if (failure !== undefined) {
-        return loadFailed(h, describeFailure(failure, "load sessions"), Message.Retried());
+        return LoadFailed(h, {
+          key: "failure",
+          props: {
+            message: describeFailure(failure, "load sessions"),
+            waiting: h.queries.purges.waiting,
+          },
+          onEmit: () => Message.Retried(),
+        });
       }
 
       return SessionsOverview(h, {

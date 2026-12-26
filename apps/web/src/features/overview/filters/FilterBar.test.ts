@@ -19,7 +19,11 @@ const Message = UiSchema.TaggedEnum({
 
 const Page = Html.component({
   name: "Page",
-  props: Schema.Struct({ boats: Schema.Array(Schema.String) }),
+  props: Schema.Struct({
+    boats: Schema.Array(Schema.String),
+    dated: Schema.Boolean,
+    onlyWhileChosen: Schema.optionalKey(Schema.Boolean),
+  }),
   model: Schema.Array(Schema.String),
   message: Message,
 }).make({
@@ -36,12 +40,15 @@ const Page = Html.component({
       filters: [
         choiceFilter({
           id: "machine",
-          options: boats.map((value) => ({ value, label: value, count: 1 })),
+          options:
+            h.props.onlyWhileChosen && chosen.length === 0
+              ? []
+              : boats.map((value) => ({ value, label: value, count: 1 })),
           active: chosen,
           label: (value) => (boats.includes(value) ? value : "Unknown machine"),
           onChange: (next = []) => Message.ChoseBoats({ boats: next }),
         }),
-        dateFilter({ id: "active", dates: {}, onChange: () => Message.Cleared() }),
+        h.props.dated && dateFilter({ id: "active", dates: {}, onChange: () => Message.Cleared() }),
       ],
       search: h.div,
       actions: [],
@@ -57,7 +64,7 @@ test(
   "a long list is searched from the row, and Enter chooses the first match",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(Page, { boats: [] });
+      const play = yield* HtmlPlay.make(Page, { boats: [], dated: true });
       yield* play.click(button("Filters"));
       yield* play.expect(button("Machine")).toBeFocused();
       yield* play.click(button("Machine"));
@@ -88,7 +95,7 @@ test(
   "a filter from a link that names nothing known can be removed on its own",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(Page, { boats: ["Gone", "Elm"] });
+      const play = yield* HtmlPlay.make(Page, { boats: ["Gone", "Elm"], dated: true });
       yield* play.click(button("Remove filter: Unknown machine"));
       yield* play.expect(button("Remove filter: Unknown machine")).toBeAbsent();
       yield* play.expect(button("Remove filter: Elm")).toExist();
@@ -102,7 +109,7 @@ test(
   "a filter's name opens its choices, and going back returns to its place in the row",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(Page, { boats: ["Elm"] });
+      const play = yield* HtmlPlay.make(Page, { boats: ["Elm"], dated: true });
       yield* play.click(button("Elm, change machine filter"));
       yield* play.expect(finder).toBeFocused();
       yield* play.click(button("Machine, back to all filters"));
@@ -111,6 +118,40 @@ test(
       yield* play.expect(button("Machine")).toBeAbsent();
       yield* play.expect(button("Filters")).toBeFocused();
       assert.equal(Locator.textOf(play.root.get(status)), "0 chosen");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a filter that goes away while its choices are open leaves the others in the row",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(Page, {
+        boats: ["Elm"],
+        dated: true,
+        onlyWhileChosen: true,
+      });
+
+      yield* play.click(button("Elm, change machine filter"));
+      yield* play.click(button(/^Elm/u));
+      yield* play.expect(finder).toBeAbsent();
+      yield* play.expect(button("Active")).toBeFocused();
+      assert.equal(Locator.textOf(play.root.get(status)), "0 chosen");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a page with a single filter opens straight on its choices, with no step back",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(Page, { boats: ["Elm"], dated: false });
+      yield* play.click(button("Filters, 1 active"));
+      yield* play.expect(finder).toBeFocused();
+      yield* play.expect(button("Machine, back to all filters")).toBeAbsent();
+      yield* play.click(button("Done"));
+      yield* play.expect(button("Filters, 1 active")).toBeFocused();
+      assert(play.root.query(button("Remove filter: Elm")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

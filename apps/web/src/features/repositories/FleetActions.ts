@@ -26,6 +26,7 @@ import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { canPull, machineBlocker } from "../actions/actionAvailability.ts";
 import { PullDialog } from "../actions/PullDialog.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { toolClass } from "../overview/overviewMenus.ts";
 import { focusRing } from "./gridMessages.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
 
@@ -147,7 +148,7 @@ export const FleetActions = Html.component({
 
       const triggerClass =
         machine === null
-          ? "inline-flex min-h-9 @max-[65rem]:px-2 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised"
+          ? toolClass(false) + " @max-[65rem]:px-2.5"
           : "group relative flex min-h-12 w-52 max-sm:w-40 max-sm:px-2 max-sm:gap-1 min-w-full items-center justify-center gap-2 px-7 hover:bg-surface-raised " +
             focusRing;
 

@@ -420,24 +420,19 @@ export const ProjectProblems = Html.component({
             .class("sr-only scroll-mt-20")
             .children("Problems"),
           OverviewToolbar(h, {
-            groups: {
-              label: "Show problems",
-              choices: Struct.keys(lists).map((selection) => ({
-                selection,
-                label: lists[selection],
-                count:
-                  loadedValue(query) === null
-                    ? null
-                    : problems.filter((problem) => problem.status === selection).length,
-              })),
-              saved: true,
-              shown: true,
-              selection: list,
-              folded: model.folded,
-              onFold: (folded) => Message.Folded({ folded }),
-              onChoose: (selection) => Message.ChoseList({ list: selection ?? "open" }),
-            },
-            find: null,
+            label: "Show problems",
+            choices: Struct.keys(lists).map((selection) => ({
+              selection,
+              label: lists[selection],
+              count:
+                loadedValue(query) === null
+                  ? null
+                  : problems.filter((problem) => problem.status === selection).length,
+            })),
+            selection: list,
+            folded: model.folded,
+            onFold: (folded) => Message.Folded({ folded }),
+            onChoose: (selection) => Message.ChoseList({ list: selection ?? "open" }),
             add: addTo(h, {
               label: "Add problem",
               disabled: loading,

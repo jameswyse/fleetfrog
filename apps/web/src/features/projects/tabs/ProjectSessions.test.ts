@@ -64,6 +64,29 @@ test(
   ),
 );
 
+test(
+  "trying again after the hub refused the projects asks for them again, then shows the sessions",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const hub = yield* testSessionHub;
+      yield* hub.refuseProjects;
+      const { play } = yield* open(hub);
+      assert(play.root.query(Locator.text("The hub refused this request.")));
+
+      yield* hub.recover;
+      const { release } = yield* hub.hold("WatchProjects");
+      yield* play.click(HtmlLocator.role("button", { name: "Try again" }));
+      yield* TestClock.adjust("5 seconds");
+      yield* TestHost.settle;
+      assert(play.root.query(HtmlLocator.role("button", { name: "Trying again…" })));
+
+      yield* release;
+      yield* play.expect(HtmlLocator.role("link", { name: /Which pump/u })).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 for (const { reason, change, message, kept } of [
   {
     reason: "a session list that can't refresh stays and says it may be out of date",
