@@ -295,15 +295,14 @@ export const RepositoryGrid = Html.component({
               .attr("tabindex", "-1")
               .class("text-lg font-semibold")
               .children(searching ? "Waiting for the first scan" : "No repositories found"),
-            h.p
-              .class("mt-2 text-sm text-ink-muted")
-              .children(
-                searching
-                  ? "Repositories appear when a machine finishes its first scan."
-                  : admin
+            !searching &&
+              h.p
+                .class("mt-2 text-sm text-ink-muted")
+                .children(
+                  admin
                     ? "Check which folders each machine scans."
                     : "Ask an admin to choose other folders in Fleet.",
-              ),
+                ),
             !searching &&
               admin &&
               h.ul.class("mt-4 space-y-2 text-sm").children(

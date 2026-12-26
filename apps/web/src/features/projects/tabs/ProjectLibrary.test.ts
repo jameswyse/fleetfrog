@@ -66,11 +66,12 @@ test(
 );
 
 test(
-  "a project without Library items says how to add one",
+  "a project without Library items offers to save one",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* open([workshop]);
-      assert(play.root.query(Locator.text("You can also ask an agent to save files.")));
+      assert(play.root.query(Locator.text("No items yet")));
+      assert.equal(play.root.all(HtmlLocator.role("button", { name: "Save item" })).length, 2);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -30,7 +30,6 @@ import {
 import { Snapshot } from "../projects/directoryModel.ts";
 import { machineNameIn } from "../projects/machineNameIn.ts";
 import { projectTitleById } from "../projects/projectLabels.ts";
-import { formatDate } from "../sessions/sessionDates.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -135,17 +134,11 @@ export function describeCost(
 }
 
 export function describeUnpriced(tokens: number) {
-  return `Cost leaves out ${compactNumber.format(tokens)} tokens with no known price.`;
-}
-
-export const plusMeaning = "Costs with a + are at least that much.";
-
-export function describeCoverage(before: string) {
-  return `Claude Code usage before ${formatDate(before)} may be incomplete. By default, Claude Code deletes sessions after 30 days of inactivity. FleetFrog keeps what it collects.`;
+  return tokens === 1 ? "1 unpriced token." : `${compactNumber.format(tokens)} unpriced tokens.`;
 }
 
 export function countingText(sessions: number) {
-  return `Usage for ${plural(sessions, "session")} may be incomplete.`;
+  return `Still counting usage for ${plural(sessions, "session")}.`;
 }
 
 export const refreshFailureText =

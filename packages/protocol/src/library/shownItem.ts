@@ -13,8 +13,8 @@ import {
 export const chatPath = "/chat";
 export const chatViewerPath = `${chatPath}/viewer.js`;
 
-export const showTool = "library-show";
-export const showFilesTool = "library-show-files";
+export const showTool = "library-display";
+export const showFilesTool = "library-display-files";
 export const shownFilesKey = "fleetfrog.dev/library-files";
 
 export const Link = Schema.String.check(Schema.isPattern(/^https?:\/\//u));

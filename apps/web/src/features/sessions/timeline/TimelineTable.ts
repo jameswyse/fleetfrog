@@ -42,7 +42,7 @@ export function promptLength([{ end }]: PromptSteps["runs"]) {
   return end === 0 ? null : end;
 }
 
-export const promptScale = Function.memoize(({ runs }: PromptSteps) => {
+const promptScale = Function.memoize(({ runs }: PromptSteps) => {
   const length = promptLength(runs);
 
   return length === null

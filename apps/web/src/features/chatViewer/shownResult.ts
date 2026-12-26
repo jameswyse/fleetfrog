@@ -81,5 +81,8 @@ export function readFiles(result: unknown) {
   };
 }
 
-export const filesToolBeside = (tool: string | null) =>
-  tool?.endsWith(showTool) ? tool.slice(0, -showTool.length) + showFilesTool : showFilesTool;
+export function filesToolBeside(tool: string | null) {
+  const suffix = [showTool, "library-show"].find((name) => tool?.endsWith(name));
+
+  return tool && suffix ? tool.slice(0, -suffix.length) + showFilesTool : showFilesTool;
+}

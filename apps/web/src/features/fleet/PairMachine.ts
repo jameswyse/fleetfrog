@@ -254,9 +254,7 @@ function pairedStatus(h: Html.H<typeof PairMessage.Type>, machine: Machine) {
   return [
     h.span.class("font-semibold").children(machineLabel(machine)),
     machine.connection._tag === "Online"
-      ? machine.features.repositories
-        ? " is connected. The repositories it finds appear on the Repos page."
-        : " is connected."
+      ? " is connected."
       : " is paired and connects when its agent starts. If it stays offline, run ~/.local/bin/fleetfrog status on it to see where the agent's log is.",
   ];
 }

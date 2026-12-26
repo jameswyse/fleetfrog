@@ -5,4 +5,9 @@ linux.svg comes from Simple Icons, https://simpleicons.org, under CC0 1.0.
 
 boat.svg comes from https://boat.dev/icon.svg.
 
+The GitHub, Fly.io and Tailscale marks in integrationIcons.ts come from Simple Icons,
+https://github.com/simple-icons/simple-icons/tree/develop/icons, under CC0 1.0.
+The Boat mark uses the path from boat.svg. The exe.dev mark uses the face and
+pupil paths from the header logo at https://exe.dev/. All five use currentColor.
+
 Each logo is a trademark of its owner.

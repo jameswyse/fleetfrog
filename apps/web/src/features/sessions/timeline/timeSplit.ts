@@ -34,12 +34,9 @@ export function splitTime({ runs: [prompt, ...subagents] }: PromptSteps, length:
   const recorded = covered(all);
 
   return {
-    parts: {
-      replies: replying,
-      subagents: delegating,
-      tools: recorded - replying - delegating,
-      unrecorded: Math.max(0, length - recorded),
-    } satisfies Record<SplitPart, number>,
-    overlaps: all.reduce((sum, span) => sum + covered([span]), 0) > recorded,
-  };
+    replies: replying,
+    subagents: delegating,
+    tools: recorded - replying - delegating,
+    unrecorded: Math.max(0, length - recorded),
+  } satisfies Record<SplitPart, number>;
 }

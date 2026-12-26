@@ -22,6 +22,8 @@ Right-click a session to see the files it edited, move it to another project or 
 - **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them was working, and the sessions they started open in place.
 - **Saved** lists the Library versions, decisions, results and problems the agent saved, with a link to each one and to the step that saved it. It appears once the session has saved something.
 
+Each group on the timeline has its own scale. Breaks in a line mark long waits. Tool times include waits for approval.
+
 When a message settles something, choose **Record a decision** beside its **Copy** button. The [record](projects.md#records) links back to that message, and only people who can open the session can follow the link.
 
 The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.

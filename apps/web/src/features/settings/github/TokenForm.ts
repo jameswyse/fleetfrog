@@ -16,8 +16,8 @@ export const githubPermissions = (owner: "personal" | "organisation" | "unknown"
   },
   {
     name: "actions",
-    label: "Show running GitHub Actions jobs",
-    hint: "Adds read-only access to Actions for private repositories. Public jobs can already appear.",
+    label: "Show running GitHub Actions jobs for private repositories",
+    hint: "Adds read-only access to Actions.",
   },
 ];
 
@@ -50,11 +50,7 @@ export const { Connect: ConnectGithub, Form: TokenForm } = connectionForm({
       : null,
   explain: ({ account }) =>
     account === null
-      ? [
-          "See open pull requests for all branches, even when your machines are offline.",
-          "Connect your account first to see which organisations need separate tokens.",
-          access,
-        ]
+      ? ["Connect your account first to see which organisations need separate tokens.", access]
       : [
           access,
           `If ${account} is an organisation, one of its owners may need to approve the token.`,

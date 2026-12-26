@@ -35,13 +35,7 @@ import { ReadUsage, refreshUsage } from "./readUsage.ts";
 import { TopSessions } from "./TopSessions.ts";
 import { usageCsv } from "./usageCsv.ts";
 import { usageFilters, usagePeriodFilter } from "./usageFilters.ts";
-import {
-  countingText,
-  describeCoverage,
-  describeDates,
-  describeDays,
-  extraColumns,
-} from "./usageLabels.ts";
+import { countingText, describeDates, extraColumns } from "./usageLabels.ts";
 import { UsagePanel } from "./UsagePanel.ts";
 import { UsageTable } from "./UsageTable.ts";
 import { ColumnArrangement, UsageToolbar } from "./UsageToolbar.ts";
@@ -419,16 +413,13 @@ export const UsageView = Html.component({
       return page.children(refined ? PanelLoading(h, "Loading usage…") : pageLoadingMark(h));
     }
 
-    const { total, uncounted, claudeUsageMayBeIncompleteBefore } = period;
+    const { total, uncounted } = period;
     const measure = shownMeasure(period, route.search.measure);
     const colors = chartedColors(period.by === colored ? held : {}, period, measure);
     const sorting = sortOf(route, measure);
 
     const drillable =
       period.by === "day" ? period.from !== period.to : filters[period.by] === undefined;
-
-    const coverage =
-      claudeUsageMayBeIncompleteBefore && describeCoverage(claudeUsageMayBeIncompleteBefore);
 
     const counting = uncounted > 0 ? countingText(uncounted) : null;
 
@@ -445,15 +436,13 @@ export const UsageView = Html.component({
               Icon(h, ChartNoAxesColumn, "size-8 text-ink-muted"),
               h.h2
                 .class("text-lg font-semibold")
-                .children(filtering ? "No usage matches these filters" : "No usage in this period"),
-              h.p
-                .class("text-ink-muted")
                 .children(
-                  coverage ??
-                    (filtering
-                      ? `Nothing was recorded for ${describeDays(period)}.`
-                      : "Try another period or check that your sessions report usage."),
+                  filtering ? "No usage matches these filters" : "No usage recorded in this period",
                 ),
+              !filtering &&
+                h.p
+                  .class("text-ink-muted")
+                  .children("Try another period or check that your sessions report usage."),
               filtering &&
                 Button(h, { onPress: Message.ClearedFilters({ refocus: true }) }).children(
                   "Clear filters",

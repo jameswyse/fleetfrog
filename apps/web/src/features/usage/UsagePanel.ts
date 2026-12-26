@@ -93,7 +93,7 @@ export const UsagePanel = Html.component({
                         .children(
                           h.span
                             .class("text-[0.9375rem] font-semibold")
-                            .children(option === "cost" ? "Estimated cost" : "Tokens"),
+                            .children(option === "cost" ? "Estimated API cost" : "Tokens"),
                           h.span
                             .class(
                               "ms-auto text-2xl font-semibold tracking-tight tabular-nums @max-[14rem]:text-lg",

@@ -9,6 +9,7 @@ import { CurrentSession } from "#/rpc/SessionService.ts";
 import { playWithToasts } from "#/ui/testToasts.ts";
 import { BatchId, RunId, type ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -175,3 +176,18 @@ test(
     ),
   ),
 );
+
+test("a linked worktree cannot cancel a replacement repo’s fetch at its old main path", () => {
+  const replacement = {
+    ...active,
+    repositoryKey: RepositoryKey.make("remote:github.com/acme/other"),
+  };
+
+  const scene = HtmlScene.start(CheckoutActions, { ...props, checkout: featureCheckout })
+    .loaded("session", { _tag: "Loading" })
+    .loaded("runs", { ...runs, active: [replacement] });
+
+  assert.equal(scene.query(button("Cancel")), undefined);
+  scene.loaded("runs", { ...runs, active: [active] });
+  assert(scene.query(button("Cancel")));
+});

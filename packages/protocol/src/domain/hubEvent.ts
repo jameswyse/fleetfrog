@@ -55,6 +55,8 @@ const accountRole = {
 const credentialReplaced = { replaced: Schema.optionalKey(Schema.Literal(true)) };
 
 export const HubEvent = Schema.TaggedUnion({
+  RescanRequested: { machineId: MachineId, machineName: Schema.String },
+  CancellationRequested: { batchId: Schema.String, runId: Schema.optionalKey(Schema.String) },
   MachinePaired: { machineId: MachineId, machineName: Schema.String },
   MachineRemoved: { machineId: MachineId, machineName: Schema.String },
   MachineRenamed: { machineId: MachineId, from: Schema.String, to: Schema.String },
@@ -191,11 +193,14 @@ export const OwnerDetail = Schema.Struct({
   pinned: Schema.optionalKey(Schema.Boolean),
   sessionAccess: Schema.optionalKey(Schema.Boolean),
   settingsAccess: Schema.optionalKey(Schema.Boolean),
+  fleetAccess: Schema.optionalKey(Schema.Boolean),
   viaClient: Schema.optionalKey(Schema.String),
 });
 export type OwnerDetail = typeof OwnerDetail.Type;
 
 const eventRules = {
+  RescanRequested: { kind: "Machines", audience: "Everyone" },
+  CancellationRequested: { kind: "Machines", audience: "Owner" },
   MachinePaired: { kind: "Machines", audience: "Everyone" },
   MachineRemoved: { kind: "Machines", audience: "Everyone" },
   MachineRenamed: { kind: "Machines", audience: "Everyone" },

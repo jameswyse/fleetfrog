@@ -71,19 +71,10 @@ export function TopSessions<M>(
     .attr("aria-labelledby", "top-sessions")
     .class("@container pt-2")
     .children(
-      h.div
-        .class(
-          `${titleHeading} justify-between max-sm:px-3 @max-[44rem]:flex-col @max-[44rem]:items-start @max-[44rem]:py-1.5`,
-        )
-        .children(
-          heading
-            .attr("id", "top-sessions")
-            .class("text-base font-semibold @max-[21rem]/page:text-sm")
-            .children(headings[measure]),
-          h.p
-            .class("text-[0.8125rem] text-ink-muted")
-            .children("Each one includes its subagents and earlier copies."),
-        ),
+      heading
+        .attr("id", "top-sessions")
+        .class(`${titleHeading} text-base font-semibold max-sm:px-3 @max-[21rem]/page:text-sm`)
+        .children(headings[measure]),
       h.ol.class(`${sectionBody} divide-y divide-line`).children(
         period.topSessions[measure].map((item) => {
           const { session, project, machine, agent } = item;

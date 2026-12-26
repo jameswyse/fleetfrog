@@ -750,7 +750,7 @@ test(
       const { release } = yield* hub.hold("Usage");
       yield* play.click(button("Clear filters"));
       yield* play
-        .expect(Locator.text("No usage in this period").pipe(Locator.inside(outdated)))
+        .expect(Locator.text("No usage recorded in this period").pipe(Locator.inside(outdated)))
         .toExist();
 
       yield* release;
@@ -866,7 +866,7 @@ test(
       );
 
       yield* play.expect(HtmlLocator.role("figure", { name: "Daily tokens" })).toExist();
-      assert(play.root.query(button(/^Estimated cost.*Unpriced$/)));
+      assert(play.root.query(button(/^Estimated API cost.*Unpriced$/)));
       assert.deepEqual(play.root.all(button(/^Show only/)).map(Locator.textOf), [
         "Orchard",
         "No project",

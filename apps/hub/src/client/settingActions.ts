@@ -148,7 +148,7 @@ export function runnerSettings(prices: RunnerPrices) {
   return { builtIn, custom: prices.filter(({ runner }) => runner._tag === "Label") };
 }
 
-export function revisionOf(area: Area, current: unknown) {
+export function revisionOf(area: string, current: unknown) {
   return createHash("sha256")
     .update(JSON.stringify([area, current]))
     .digest("hex");

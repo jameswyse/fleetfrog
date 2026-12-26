@@ -13,7 +13,7 @@ import type { Schema } from "effect";
 
 const program = (text: string) =>
   JSON.stringify({
-    code: `const saved = await tools.fleetfrog.record({ kind: "result", title: ${JSON.stringify(text)} });\nreturn saved.status;`,
+    code: `const saved = await tools.fleetfrog["projects-record"]({ kind: "result", title: ${JSON.stringify(text)} });\nreturn saved.status;`,
   });
 
 const script = (fields: Schema.JsonObject) =>
@@ -247,8 +247,8 @@ test(
         problem: recordId,
       });
 
-      yield* upload([start, called(-1, JSON.stringify({ problem: recordId }), "problems")]);
-      const again = JSON.stringify({ code: `report_problem({ problem: "${recordId}" })` });
+      yield* upload([start, called(-1, JSON.stringify({ problem: recordId }), "problems-list")]);
+      const again = JSON.stringify({ code: `problems_report({ problem: "${recordId}" })` });
       const third = yield* upload([start, called(0, again)]);
       assert.match(yield* linkedTo, [{ reports: 3, source: { session: third } }]);
     }),
@@ -272,7 +272,7 @@ test(
       yield* dashboard("EditLibraryItem", { item, title: "Lid drawing" });
 
       yield* save({ "lid.md": "Two" }, { to: { _tag: "Version", item, expectedVersion: 1 } });
-      yield* upload([start, called(-1, JSON.stringify({ item, version: 1 }), "library-read")]);
+      yield* upload([start, called(-1, JSON.stringify({ item, version: 1 }), "library-show")]);
       assert.deepEqual(yield* versions, [null, made]);
       const changed = yield* upload([start, called(-4, script({ item, expectedVersion: 1 }))]);
       assert.deepEqual(yield* versions, [changed, made]);
@@ -308,6 +308,70 @@ test(
           ),
         ),
       );
+    }),
+  ),
+);
+
+for (const [source, name, scripted] of [
+  ["a direct MCP call", "mcp__fleetfrog__problems-report", false],
+  ["an earlier MCP call", "mcp__fleetfrog__report-problem", false],
+  ["an Executor script", "exec", true],
+] as const) {
+  test(
+    `a repeat without a receipt links to ${source} but a list call does not`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { start, called, upload, settle, editor, reader, project } = yield* recording;
+
+        const { recordId } = yield* editor.client("ReportProblem", {
+          projectId: project,
+          commandId: randomUUID(),
+          title: "The build needs a local fixture",
+        });
+
+        const input = { problem: recordId };
+        yield* editor.client("ReportProblem", {
+          projectId: project,
+          commandId: randomUUID(),
+          ...input,
+        });
+
+        const linked = Effect.andThen(
+          settle,
+          reader.client("ReadProblems", { projectId: project }),
+        );
+
+        yield* upload([start, called(-2, JSON.stringify(input), "mcp__fleetfrog__problems-list")]);
+        assert.match(yield* linked, [{ source: null }]);
+
+        const body = scripted
+          ? { code: `tools.fleetfrog["problems-report"](${JSON.stringify(input)})` }
+          : input;
+
+        const session = yield* upload([start, called(0, JSON.stringify(body), name)]);
+        assert.match(yield* linked, [{ reports: 2, source: { session } }]);
+      }),
+    ),
+  );
+}
+
+test(
+  "a prefixed display or read does not claim the session that archived an item",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { start, called, upload, settle, editor, dashboard, save } = yield* recording;
+      const { item } = yield* save({ "lid.md": "Drawing" });
+      yield* editor.client("ArchiveLibraryItem", { item });
+      const found = Effect.andThen(settle, dashboard("LibraryItem", { item }));
+      const input = JSON.stringify({ item });
+      yield* upload([
+        start,
+        called(-3, input, "fleetfrog.library-display"),
+        called(-2, input, "mcp__fleetfrog__library-show"),
+      ]);
+      assert.match(yield* found, { archived: { source: null } });
+      const session = yield* upload([start, called(0, input, "mcp__fleetfrog__library-archive")]);
+      assert.match(yield* found, { archived: { source: { session } } });
     }),
   ),
 );

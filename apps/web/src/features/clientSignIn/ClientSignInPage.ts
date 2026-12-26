@@ -18,13 +18,14 @@ import {
 import { User } from "@fleetfrog/protocol/domain/user";
 
 import { choice, control } from "../settings/clients/accessStyles.ts";
-import { settingsChoice } from "../settings/clients/settingsChoice.ts";
+import { fleetChoice, settingsChoice } from "../settings/clients/settingsChoice.ts";
 
 const href = Schema.Redacted(Schema.String);
 
 export const ClientSignInMessage = UiSchema.TaggedEnum({
   Retried: {},
   CheckedSettings: { checked: Schema.Boolean },
+  CheckedFleetActions: { checked: Schema.Boolean },
   CheckedHistory: { checked: Schema.Boolean },
   CheckedEditing: { checked: Schema.Boolean },
   Allowed: {},
@@ -119,6 +120,7 @@ export const ClientSignInPage = Html.component({
     attempt: Schema.Int,
     historyRead: Schema.Boolean,
     settingsWrite: Schema.Boolean,
+    fleetActions: Schema.Boolean,
     editing: Schema.Boolean,
     stage: Schema.Literals(["Choosing", "Approving", "Leaving"]),
     failure: Schema.NullOr(ClientFailure),
@@ -141,12 +143,14 @@ export const ClientSignInPage = Html.component({
         historyRead: false,
         editing: false,
         settingsWrite: false,
+        fleetActions: false,
         stage: "Choosing",
         failure: null,
       }).run(focusHeading),
     update: {
       Retried: ($) => $.evolve({ attempt: $.model.attempt + 1 }),
       CheckedSettings: ($, { checked }) => $.evolve({ settingsWrite: checked }),
+      CheckedFleetActions: ($, { checked }) => $.evolve({ fleetActions: checked }),
       CheckedHistory: ($, { checked }) => $.evolve({ historyRead: checked }),
       CheckedEditing: ($, { checked }) => $.evolve({ editing: checked }),
       Allowed: ($) => {
@@ -163,6 +167,7 @@ export const ClientSignInPage = Html.component({
                   access: editing ? "edit" : "read",
                   historyRead,
                   ...($.model.settingsWrite && { settingsWrite: true }),
+                  ...($.model.fleetActions && { fleetActions: true }),
                 },
               }),
             );
@@ -255,6 +260,7 @@ export const ClientSignInPage = Html.component({
                   "Includes creating projects, saving new versions of items and archiving them.",
                 ),
               settingsChoice(h, model, ClientSignInMessage.CheckedSettings),
+              fleetChoice(h, model, ClientSignInMessage.CheckedFleetActions),
             ),
           h.p
             .class("text-ink-muted")

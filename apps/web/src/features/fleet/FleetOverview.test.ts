@@ -576,20 +576,20 @@ test(
 );
 
 test(
-  "costs that couldn't be refreshed keep their figures and say they may be out of date",
+  "a failed cost refresh keeps the previous figures and reports the error",
   testEffect(() =>
     withFleet(
       ({ play, sessions }) =>
         Effect.gen(function* () {
-          const outOfDate = Locator.text("This may be out of date.");
+          const refreshError = Locator.text("Couldn’t refresh costs.");
 
           yield* play.expect(Locator.text("$20.00", { exact: true })).toExist();
-          assert.equal(play.root.query(outOfDate), undefined);
+          assert.equal(play.root.query(refreshError), undefined);
 
           yield* sessions.interruptOnly("Usage");
           yield* TestClock.adjust("5 minutes");
           yield* TestHost.settle;
-          assert.equal(play.root.all(outOfDate).length, 2);
+          assert.equal(play.root.all(refreshError).length, 2);
           yield* play.expect(Locator.text("$20.00", { exact: true })).toExist();
         }),
       { costs },

@@ -727,7 +727,7 @@ export const SessionReader = Html.component({
                   props: {
                     message:
                       failure?._tag === "Denied"
-                        ? "This session isn’t available. It may have been deleted, or it belongs to another account."
+                        ? "This session isn’t available."
                         : describeFailure(failure, "load this session"),
                     waiting: h.queries.outline.waiting || h.queries.conversation.waiting,
                   },
@@ -1083,11 +1083,6 @@ export const SessionReader = Html.component({
                   .attrs({ tabindex: "-1", dir: "auto" })
                   .class("line-clamp-2 max-w-prose scroll-mt-32 font-semibold")
                   .children(current?.text ?? openingText(prompts)),
-                session.latest !== null &&
-                  h.p
-                    .key("copies")
-                    .class("text-[0.8125rem] text-ink-muted")
-                    .children("Tokens and costs by prompt count what this copy used."),
                 SessionTimeline(h, {
                   key: String(current?.ordinal ?? 0),
                   props: {

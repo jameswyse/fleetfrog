@@ -1,10 +1,11 @@
 import { Component } from "effect/ui";
-import { Server } from "lucide";
+import { Server, type IconNode } from "lucide";
 
 import { HostIcon, Icon } from "../Icon.ts";
 import { devices } from "./devices.ts";
 import { shownIcon, type ShownIcon } from "./shownIcon.ts";
 
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -69,11 +70,18 @@ export function IconArt<M>(
     key,
     icon,
     className,
-  }: { key: string; icon: ShownIcon | { _tag: "Host"; host: GitHost }; className: string },
+  }: {
+    key: string;
+    icon: ShownIcon | { _tag: "Host"; host: GitHost } | { _tag: "Integration"; node: IconNode };
+    className: string;
+  },
 ) {
   const frame = h.span
     .attr("aria-hidden", "true")
     .class("block aspect-5/4 shrink-0 select-none " + className);
+
+  const logoTile = (mark: View.Content<M>) =>
+    frame.children(h.span.class(tile + " border border-line bg-logo-tile").children(mark));
 
   switch (icon._tag) {
     case "Device":
@@ -85,16 +93,11 @@ export function IconArt<M>(
           .children(LucideSymbol(h, { key, name: icon.name, className: "size-[58%]" })),
       );
     case "Host":
+      return logoTile(HostIcon(h, icon.host, "size-[70%]"));
+    case "Integration":
+      return logoTile(Icon(h, icon.node, "size-[70%] text-(color:--neutral-18)"));
     case "Logo":
-      return frame.children(
-        h.span
-          .class(tile + " border border-line bg-logo-tile")
-          .children(
-            icon._tag === "Host"
-              ? HostIcon(h, icon.host, "size-[70%]")
-              : Picture(h, `/icons/logos/${icon.name}.svg`, "size-[70%]"),
-          ),
-      );
+      return logoTile(Picture(h, `/icons/logos/${icon.name}.svg`, "size-[70%]"));
     case "Image":
       return frame.children(
         Picture(h, `/machine-icons/${icon.id}`, "mx-auto aspect-square h-full rounded-[18%]"),

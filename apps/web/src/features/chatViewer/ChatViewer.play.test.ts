@@ -125,7 +125,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, send, calls } = yield* openChat({});
-      yield* send(inline("library-show"), gave(directResult));
+      yield* send(inline("library-display"), gave(directResult));
 
       yield* play.expect(Locator.text("Read from /library-downloads/first/costs.txt")).toExist();
       yield* play.expect(Locator.text("Version 2 · 1 of 3 · costs.txt")).toExist();
@@ -142,17 +142,19 @@ test(
 );
 
 test(
-  "through Executor, the page asks for its files with the prefix of the tool that opened it",
+  "an earlier Executor result asks for files with the current tool and the original prefix",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, send, calls } = yield* openChat({
-        answers: { "fleetfrog.library-show-files": openedAgain },
+        answers: { "fleetfrog.library-display-files": openedAgain },
       });
 
       yield* send(inline("fleetfrog.library-show"), gave(executorResult));
 
       yield* play.expect(Locator.text("Read from /library-downloads/second/costs.txt")).toExist();
-      assert.deepEqual(yield* calls, [{ name: "fleetfrog.library-show-files", item, version: 2 }]);
+      assert.deepEqual(yield* calls, [
+        { name: "fleetfrog.library-display-files", item, version: 2 },
+      ]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -162,7 +164,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, send, calls } = yield* openChat({
-        answers: { "fleetfrog.library-show-files": openedAgain },
+        answers: { "fleetfrog.library-display-files": openedAgain },
       });
 
       yield* send(inline(null), gave(executorResult));
@@ -170,11 +172,11 @@ test(
       yield* play.expect(itemLink).toHaveAttribute("href", link);
       yield* play.expect(button("Try again")).toExist();
 
-      yield* send(inline("fleetfrog.library-show"));
+      yield* send(inline("fleetfrog.library-display"));
       yield* play.expect(Locator.text("Read from /library-downloads/second/costs.txt")).toExist();
       assert.deepEqual(yield* calls, [
-        { name: "library-show-files", item, version: 2 },
-        { name: "fleetfrog.library-show-files", item, version: 2 },
+        { name: "library-display-files", item, version: 2 },
+        { name: "fleetfrog.library-display-files", item, version: 2 },
       ]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -185,11 +187,11 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, send, calls } = yield* openChat({
-        answers: { "library-show-files": openedAgain },
+        answers: { "library-display-files": openedAgain },
         readable: [second],
       });
 
-      yield* send(inline("library-show"), gave(directResult));
+      yield* send(inline("library-display"), gave(directResult));
       yield* play.expect(Locator.text("Read from /library-downloads/second/costs.txt")).toExist();
       assert.equal((yield* calls).length, 1);
     }).pipe(Effect.provide(TestHost.layer())),
@@ -201,12 +203,12 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, send, answering, calls } = yield* openChat({
-        answers: { "library-show-files": openedAgain },
+        answers: { "library-display-files": openedAgain },
         readable: [second],
       });
 
       yield* answering.close;
-      yield* send(inline("library-show"), gave(directResult));
+      yield* send(inline("library-display"), gave(directResult));
       yield* play.click(button("Next file"));
       yield* answering.open;
       yield* TestHost.settle;
@@ -222,11 +224,11 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, send, calls } = yield* openChat({
-        answers: { "library-show-files": openedAgain },
+        answers: { "library-display-files": openedAgain },
         readable: [],
       });
 
-      yield* send(inline("library-show"), gave(directResult));
+      yield* send(inline("library-display"), gave(directResult));
       yield* play.expect(button("Try again")).toExist();
       yield* play.expect(itemLink).toExist();
       assert.equal((yield* calls).length, 1);
@@ -244,7 +246,7 @@ test(
     Effect.gen(function* () {
       const readable: Array<string> = [];
       const { play, send, calls } = yield* openChat({ readable });
-      yield* send(inline("library-show"), gave(directResult));
+      yield* send(inline("library-display"), gave(directResult));
       yield* play.expect(button("Try again")).toExist();
 
       readable.push(first);
@@ -261,7 +263,7 @@ test(
     Effect.gen(function* () {
       const { play, send, calls } = yield* openChat({});
       const later = { title: "Pump tour", link, scenes: [{ name: "Shed" }] };
-      yield* send(inline("library-show"), gave({ structuredContent: later }));
+      yield* send(inline("library-display"), gave({ structuredContent: later }));
 
       yield* play.expect(Locator.text("Pump tour")).toExist();
       yield* play.expect(itemLink).toHaveAttribute("href", link);
@@ -278,7 +280,7 @@ test(
       const refusal = { reason: "LibraryItemMissing", message: "That item isn’t in the Library." };
 
       yield* send(
-        inline("library-show"),
+        inline("library-display"),
         gave({ isError: true, content: [{ type: "text", text: JSON.stringify(refusal) }] }),
       );
 
@@ -293,7 +295,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, send, calls } = yield* openChat({});
-      yield* send(inline("library-show"), gave(directResult));
+      yield* send(inline("library-display"), gave(directResult));
       yield* play.click(button("Fill the screen"));
       yield* play.click(button("Leave full screen"));
       yield* play.expect(button("Fill the screen")).toExist();
@@ -332,7 +334,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, send, heights } = yield* openChat({});
-      yield* send(inline("library-show"), gave(webPageResult));
+      yield* send(inline("library-display"), gave(webPageResult));
 
       const frame = Locator.tag("iframe");
       const { attrs } = play.root.get(frame);
@@ -353,14 +355,14 @@ test(
     Effect.gen(function* () {
       const { play, send } = yield* openChat({
         answers: {
-          "library-show-files": {
+          "library-display-files": {
             structuredContent: { ...webPageResult._meta["fleetfrog.dev/library-files"] },
           },
         },
         pagesOpen: false,
       });
 
-      yield* send(inline("library-show"), gave(webPageResult));
+      yield* send(inline("library-display"), gave(webPageResult));
       yield* play.expect(button("Try again")).toExist();
       yield* play.click(button("Show the source"));
       yield* play.expect(Locator.text("Read from /library-downloads/first/report.html")).toExist();
@@ -378,7 +380,7 @@ test(
         [900, 480],
       ] as const) {
         const { play, send, heights } = yield* openChat({});
-        yield* send(inline("library-show"), gave(oneFile));
+        yield* send(inline("library-display"), gave(oneFile));
         yield* play.mounted(measureHeight, content);
         assert.deepEqual(yield* heights, [height]);
       }

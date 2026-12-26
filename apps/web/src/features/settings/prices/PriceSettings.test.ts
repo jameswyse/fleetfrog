@@ -73,9 +73,7 @@ test(
     Effect.gen(function* () {
       const { play, saveWith } = yield* openSettings;
 
-      yield* play
-        .expect(Locator.text("2K tokens in the last 90 days aren’t in your costs."))
-        .toExist();
+      yield* play.expect(Locator.text("2K tokens in the last 90 days")).toExist();
       yield* play.expect(button("Set price of claude-opus-4-8")).toBeAbsent();
 
       yield* play.click(button("Set price of acme/large"));

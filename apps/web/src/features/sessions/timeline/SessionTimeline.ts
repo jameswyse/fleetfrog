@@ -20,13 +20,7 @@ import { ReadPromptSteps, refreshReader } from "../sessionQueries.ts";
 import { StepDetails } from "./StepDetails.ts";
 import { splitParts } from "./timelineLabels.ts";
 import { isWithin, openedRows, rowKey, RowPlace, type TimelineRow } from "./timelineRows.ts";
-import {
-  promptLength,
-  promptScale,
-  rowButton,
-  RowKeyName,
-  timelineTable,
-} from "./TimelineTable.ts";
+import { promptLength, rowButton, RowKeyName, timelineTable } from "./TimelineTable.ts";
 import { splitTime } from "./timeSplit.ts";
 
 import type { PromptSteps } from "@fleetfrog/protocol/domain/history";
@@ -109,7 +103,7 @@ function focusRow(key: string) {
 }
 
 function splitBar<M>(h: Html.H<M>, steps: PromptSteps, length: number) {
-  const { parts, overlaps } = splitTime(steps, length);
+  const parts = splitTime(steps, length);
   const shown = splitParts.filter(({ part }) => parts[part] > 0);
   let from = 0;
 
@@ -150,13 +144,6 @@ function splitBar<M>(h: Html.H<M>, steps: PromptSteps, length: number) {
                 h.span.class("font-medium tabular-nums").children(formatShortDuration(parts[part])),
               ),
           ),
-        ),
-      h.p
-        .class("max-w-prose text-xs text-pretty text-ink-muted")
-        .children(
-          "Reply times are estimates from the end of the previous step. Tool times include approval waits.",
-          overlaps &&
-            " Time when several steps ran at once counts once: as a reply, then a subagent, then a tool.",
         ),
     );
 }
@@ -345,7 +332,7 @@ export const SessionTimeline = Html.component({
             h.p
               .key("outdated")
               .class("text-ink-muted")
-              .children("This timeline couldn’t be refreshed. It may be out of date."),
+              .children("This timeline couldn’t be refreshed."),
           steps !== null &&
             rows.length === 0 &&
             h.p.key("empty").class("text-ink-muted").children("Nothing ran here."),
@@ -370,12 +357,6 @@ export const SessionTimeline = Html.component({
             Button(h, { onPress: Message.RequestedMore() })
               .key("more")
               .children(`Show more, ${plural(rows.length - shown.length, "step")} left`),
-          steps !== null &&
-            (promptScale(steps)?.waits.length ?? 0) > 0 &&
-            h.p
-              .key("waits")
-              .class("text-xs text-ink-muted")
-              .children("Breaks in the lines are long waits, drawn shorter."),
           selected !== undefined &&
             StepDetails(h, {
               row: selected,

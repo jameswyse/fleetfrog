@@ -31,6 +31,7 @@ import {
 } from "../tailscale/tailscaleReadings.ts";
 import { tailscaleStatus } from "../tailscale/tailscaleStatus.ts";
 import { changeIgnoredDevices, TailscaleStore } from "../tailscale/tailscaleStore.ts";
+import { FleetAction, fleetActions, fleetAreas } from "./fleetActions.ts";
 import {
   areaOf,
   areas,
@@ -53,6 +54,10 @@ const decodeAction = Schema.decodeUnknownEffect(Schema.toCodecJson(SettingAction
   onExcessProperty: "error",
 });
 
+const decodeFleetAction = Schema.decodeUnknownEffect(Schema.toCodecJson(FleetAction), {
+  onExcessProperty: "error",
+});
+
 const invalid = (reason: string) => new InvalidAction({ reason });
 
 const inputIssues = SchemaIssue.makeFormatterStandardSchemaV1({
@@ -66,7 +71,7 @@ function invalidInput({ issue }: Schema.SchemaError) {
 
   if (path[0] !== "input") {
     return invalid(
-      "Choose an action from actions or ask your person to open Settings in the dashboard.",
+      "Choose an available action or ask your person to open Settings in the dashboard.",
     );
   }
 
@@ -88,7 +93,7 @@ function invalidInput({ issue }: Schema.SchemaError) {
     return invalid(`Check ${field}. ${machineLinkRequirements}`);
   }
 
-  return invalid(`Check ${field} against the schema from actions.`);
+  return invalid(`Check ${field} against the input schema for this action.`);
 }
 
 const changed = () => new ActionChanged();
@@ -128,6 +133,7 @@ const member = (machine: MachineRecord) => ({
 
 export const ActionHandlers = ActionRpcs.toLayer(
   Effect.gen(function* () {
+    const operations = yield* fleetActions;
     const sql = yield* SqlClient.SqlClient;
     const audit = yield* AuditLog;
     const notices = yield* ChangeNotices;
@@ -539,8 +545,35 @@ export const ActionHandlers = ActionRpcs.toLayer(
     return {
       Actions: ({ area: requested, target }) =>
         Effect.gen(function* () {
-          const caller = yield* requireSettings;
-          const available = caller.role === "admin" ? areas : ["repos"];
+          const caller = yield* CurrentCaller;
+
+          if (caller._tag !== "Grant") {
+            return yield* new Denied();
+          }
+
+          const allowed = (check: typeof caller.settings) =>
+            check.pipe(
+              Effect.as(true),
+              Effect.catchTag("Denied", () => Effect.succeed(false)),
+            );
+
+          const canChangeSettings = yield* allowed(caller.settings);
+          const fleet = yield* allowed(caller.fleetActions);
+
+          if (!canChangeSettings && !fleet) {
+            return yield* new Denied();
+          }
+
+          const available = [
+            ...(canChangeSettings ? (caller.role === "admin" ? areas : ["repos"]) : []),
+            ...(fleet ? fleetAreas : []),
+          ];
+
+          const operation = fleetAreas.find((value) => value === requested);
+
+          if (operation) {
+            return { areas: available, ...(yield* operations.read(caller, operation, target)) };
+          }
 
           if (requested === undefined && target === undefined) {
             return { areas: available };
@@ -550,7 +583,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
           if (!area) {
             return yield* invalid(
-              "Choose an area from actions or ask your person to open Settings in the dashboard.",
+              "Choose an available area or ask your person to open Settings in the dashboard.",
             );
           }
 
@@ -561,24 +594,42 @@ export const ActionHandlers = ActionRpcs.toLayer(
           return { areas: available, ...(yield* read(area, caller.owner, target)) };
         }).pipe(rpcStorage),
       Act: ({ action, revision, input }) =>
-        decodeAction({ _tag: action, input }).pipe(
-          Effect.mapError(invalidInput),
-          Effect.flatMap((change) => apply(change, revision)),
-          Effect.catchTags({
-            RepositoryLayoutChanged: () => Effect.fail(changed()),
-            MachineNotFound: () =>
-              Effect.fail(invalid("Choose a machine ID from the machines area.")),
-            MachineGroupChanged: () => Effect.fail(changed()),
-            MachineGroupNameTaken: () =>
-              Effect.fail(invalid("Choose a different name for this machine group.")),
-            InvalidImage: () =>
-              Effect.fail(
-                invalid("Use a PNG, JPEG or WebP icon up to 512 KiB with the matching media type."),
-              ),
-          }),
-          Effect.as({ applied: action }),
-          rpcStorage,
-        ),
+        Object.hasOwn(FleetAction.cases, action)
+          ? decodeFleetAction({ _tag: action, input }).pipe(
+              Effect.mapError(invalidInput),
+              Effect.flatMap((change) => operations.run(change, revision)),
+              Effect.catchTags({
+                Forbidden: () => Effect.fail(new Denied()),
+                MachineNotFound: () => Effect.fail(changed()),
+                RepositoryNotFound: () => Effect.fail(changed()),
+                NothingToRun: () =>
+                  Effect.fail(
+                    invalid("No checkout can run this action. Check the selection and rescan."),
+                  ),
+                NoCloneSource: () => Effect.fail(changed()),
+              }),
+              rpcStorage,
+            )
+          : decodeAction({ _tag: action, input }).pipe(
+              Effect.mapError(invalidInput),
+              Effect.flatMap((change) => apply(change, revision)),
+              Effect.catchTags({
+                RepositoryLayoutChanged: () => Effect.fail(changed()),
+                MachineNotFound: () =>
+                  Effect.fail(invalid("Choose a machine ID from the machines area.")),
+                MachineGroupChanged: () => Effect.fail(changed()),
+                MachineGroupNameTaken: () =>
+                  Effect.fail(invalid("Choose a different name for this machine group.")),
+                InvalidImage: () =>
+                  Effect.fail(
+                    invalid(
+                      "Use a PNG, JPEG or WebP icon up to 512 KiB with the matching media type.",
+                    ),
+                  ),
+              }),
+              Effect.as({ applied: action }),
+              rpcStorage,
+            ),
     };
   }),
 );

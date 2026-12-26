@@ -181,9 +181,7 @@ export const LibraryGroup = Html.component({
                 (grid ? "" : "border-t border-line px-4 py-2"),
             )
             .children(
-              h.p
-                .attr("role", "alert")
-                .children("Couldn’t refresh these items. They may be out of date."),
+              h.p.attr("role", "alert").children("Couldn’t refresh these items."),
               Button(h, {
                 size: "compact",
                 disabled: h.queries.items.waiting,

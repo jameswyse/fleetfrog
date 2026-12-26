@@ -292,9 +292,7 @@ export const PriceSettingsView = Html.component({
                 .children(
                   h.p
                     .class("text-sm text-ink-muted")
-                    .children(
-                      "For unpriced models, enter US dollars per million tokens. Prices apply to past usage too.",
-                    ),
+                    .children("US dollars per million tokens. Prices apply to past usage too."),
                   field("model", "Model"),
                   h.div
                     .class("grid gap-4 sm:grid-cols-2")
@@ -324,7 +322,7 @@ export const PriceSettingsView = Html.component({
                         h.div.key(model).children(
                           SettingsRow(h, {
                             title: modelTitle(model),
-                            description: `${compactNumber.format(tokens)} tokens in the last 90 days aren’t in your costs.`,
+                            description: `${compactNumber.format(tokens)} tokens in the last 90 days`,
                             control: Button(h, {
                               size: "compact",
                               onPress: Message.Chose({ draft: { ...blank, model } }),

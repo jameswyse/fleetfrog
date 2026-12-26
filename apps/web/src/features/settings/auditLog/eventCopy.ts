@@ -11,7 +11,7 @@ import {
 import { purposeLabels } from "../../fleet/PurposeSelect.ts";
 import { priceText } from "../prices/priceText.ts";
 
-import type { ActivityEntry } from "@fleetfrog/protocol/domain/activity";
+import type { ActionBatch, ActivityEntry } from "@fleetfrog/protocol/domain/activity";
 import type { BackupField } from "@fleetfrog/protocol/domain/backup";
 import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 
@@ -176,6 +176,7 @@ function describeClientChange({
   projectsChanged,
   sessionAccess,
   settingsAccess,
+  fleetAccess,
 }: OwnerDetail) {
   const changes: Array<(client: string) => string> = [];
 
@@ -192,6 +193,14 @@ function describeClientChange({
       sessionAccess
         ? `Allowed ${client} to read sessions`
         : `Stopped ${client} from reading sessions`,
+    );
+  }
+
+  if (fleetAccess !== undefined) {
+    changes.push((client) =>
+      fleetAccess
+        ? `Allowed ${client} to act on repos and machines`
+        : `Stopped ${client} from acting on repos and machines`,
     );
   }
 
@@ -221,6 +230,9 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
   const client = name ?? "a client";
 
   return HubEvent.match(event, {
+    RescanRequested: ({ machineName }) => `Requested a rescan of ${machineName}`,
+    CancellationRequested: ({ runId }) =>
+      runId ? "Asked to cancel a run" : "Asked to cancel the rest of a batch",
     MachinePaired: ({ machineName }) => `Paired ${machineName}`,
     MachineRemoved: ({ machineName }) => `Removed ${machineName}`,
     MachineRenamed: ({ from, to }) => `Renamed ${from} to ${to}`,
@@ -357,6 +369,12 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
           : `Moved a session from ${previousName} to ${name}`,
     SessionDeleted: () => "Deleted a session’s history",
   });
+}
+
+export function describeRequester({ requestedBy, clientLabel }: ActionBatch) {
+  return requestedBy && "viaClient" in requestedBy
+    ? `${clientLabel ?? "a client"} for ${requestedBy.name}`
+    : requestedBy?.name;
 }
 
 export function describeActor({ by, detail }: Pick<EventEntry, "by" | "detail">): string | null {

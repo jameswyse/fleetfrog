@@ -47,7 +47,7 @@ const markWriters = Effect.fnUntraced(function* ({ owner, calls, saves }: Search
       from client_saves s where s.owner=${owner} and ${saves}
         and char_length(${withoutEscapes(sql, sql`s.text`)})>=${shortestText}
     ), calls as materialized (
-      select e.session,e.ordinal,e.body,${recordedAt(sql, "e")} as at
+      select e.session,e.ordinal,e.body,e.details::json->>'name' as tool,${recordedAt(sql, "e")} as at
       from history_sessions h join history_events e using(owner,session)
       where h.owner=${owner} and e.kind='call' and e.ordinal<h.events and ${calls}
         and exists(select 1 from saves)
@@ -55,7 +55,7 @@ const markWriters = Effect.fnUntraced(function* ({ owner, calls, saves }: Search
       select c.session,c.ordinal,array_agg(s.key) as keys
       from calls c join saves s on ${madeBetween(sql, sql`c.at`, sql`c.at`)}
         and strpos(${withoutEscapes(sql, sql`c.body`)},s.text)>0
-        and (s.required_pattern is null or c.body ~* s.required_pattern)
+        and (s.required_pattern is null or c.body ~* s.required_pattern or c.tool ~* s.required_pattern)
       group by c.session,c.ordinal
     )
     update history_events e set record_receipts=array(
