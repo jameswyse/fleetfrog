@@ -2,7 +2,9 @@ import { amountFigure, isMinimum } from "./usageLabels.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { Amount, UsageMeasure } from "./usageView.ts";
+import type { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
+
+import type { Amount } from "./usageView.ts";
 
 export function MinimumFigure<M>(h: Html.H<M>, figure: string) {
   return h.span

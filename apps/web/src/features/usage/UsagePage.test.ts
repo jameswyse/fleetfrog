@@ -21,7 +21,6 @@ import { live as liveFleet, testPreferences } from "../fleet/testFleet.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
-import { formatDate } from "../sessions/sessionDates.ts";
 import { Today } from "../sessions/sessionQueries.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
@@ -165,42 +164,14 @@ const showTokens = button(/^Tokens/).pipe(
 const column = (name: string) => HtmlLocator.role("columnheader", { name });
 
 test(
-  "the overview dates the gap in Claude usage and clears it when the project has no gap",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play } = yield* openPage(({ by, project }) =>
-        Effect.succeed({
-          ...report(by),
-          claudeUsageMayBeIncompleteBefore: project === projectId ? null : "2026-04-01",
-        }),
-      );
-
-      const warning = button("Usage may be incomplete");
-      yield* play.click(warning);
-      yield* play
-        .expect(Locator.text(`Claude Code usage before ${formatDate("2026-04-01")}`))
-        .toExist();
-      yield* play.click(button("Show only Orchard"));
-      yield* play.expect(button("Show only swift")).toExist();
-      assert.equal(play.root.query(warning), undefined);
-      assert(play.root.query(button("How cost is estimated")));
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
-
-test(
   "choosing a project shows its models, and Back returns to every project",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, history } = yield* openPage(({ by, project }) =>
-        Effect.succeed({ ...report(by), uncounted: project === projectId ? 0 : 3 }),
-      );
+      const { play, history } = yield* openPage(({ by }) => Effect.succeed(report(by)));
 
-      yield* play.expect(Locator.text("Usage for 3 sessions may be incomplete.")).toExist();
       yield* play.click(button("Show only Orchard"));
       yield* play.expect(button("Show only swift")).toExist();
       yield* play.expect(button("Remove project filter, Orchard")).toExist();
-      yield* play.expect(Locator.text("Usage for 3 sessions may be incomplete.")).toBeAbsent();
       yield* play.expect(button(/^Filter/)).toBeFocused();
 
       history.go(-1);
@@ -305,7 +276,7 @@ test(
       yield* play.click(button("Show only No repository"));
       yield* play.expect(button("Remove repository filter, No repository")).toExist();
       yield* play.expect(button("Show only swift")).toExist();
-      assert.equal(history.entries().at(-1), "/usage?by=model&repository=none");
+      assert.equal(history.entries().at(-1), "/usage?by=model&range=month&repository=none");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -461,6 +432,54 @@ for (const { reason, error, tables, notices } of [
     ),
   );
 }
+
+test(
+  "each option chosen is saved on its own, and choosing a row or a custom range isn't",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, history, saves } = yield* openPage(({ by }) => Effect.succeed(report(by)));
+
+      yield* play.click(button(/^Time range/));
+      yield* play.click(button("Last 7 days"));
+      assert.deepEqual(yield* Queue.take(saves), { usage: { range: "week" } });
+
+      yield* play.click(showTokens);
+      assert.deepEqual(yield* Queue.take(saves), { usage: { measure: "tokens" } });
+
+      yield* play.click(button("Output"));
+      assert.deepEqual(yield* Queue.take(saves), {
+        usage: { sort: { by: "output", descending: true } },
+      });
+
+      yield* play.click(button("Provider"));
+      assert.deepEqual(yield* Queue.take(saves), { usage: { by: "agent", sort: null } });
+      assert.equal(history.entries().at(-1), "/usage?by=agent&measure=tokens&range=week");
+
+      yield* play.click(button("Show only Codex"));
+      yield* play.expect(button("Remove provider filter, Codex")).toExist();
+      yield* play.click(button(/^Time range/));
+      yield* play.change(HtmlLocator.label("From"), "2026-01-20");
+      yield* play.expect(button(/^Time range, .*2026/)).toExist();
+      assert.equal(yield* Queue.size(saves), 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "removing the only filter from a link keeps the 30 days it showed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, history } = yield* openRoute(
+        AppRoute.Usage({ search: { agent: "codex" } }),
+        ReadUsage.toLayer(({ owner: _, by, ...scope }) => Effect.succeed({ ...report(by), scope })),
+      );
+
+      yield* play.click(button("Remove provider filter, Codex"));
+      yield* play.expect(button("Remove provider filter, Codex")).toBeAbsent();
+      assert.deepEqual(history.entries(), ["/usage?range=month"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "every token column starts shown, and changing them saves the whole choice, even an empty one",
@@ -637,70 +656,49 @@ test(
       yield* play.click(showTokens);
       yield* play.expect(chart("Daily tokens")).toExist();
       yield* play.expect(HtmlLocator.role("cell", { name: percent.format(0.8) })).toBeAbsent();
-      assert.equal(history.entries().at(-1), "/usage?measure=tokens");
+      assert.equal(history.entries().at(-1), "/usage?measure=tokens&range=month");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "the note on cost names each model without a price and each set price, and takes an admin to both",
+  "providers are listed by the measure on show, highest first, and equal ones by name",
   testEffect(() =>
     Effect.gen(function* () {
-      const group = (id: string, cost: number | null, unpriced: number) => ({
-        ...counts,
-        id,
-        cost,
-        unpriced,
-      });
-
-      const { play } = yield* openRoute(
-        AppRoute.Usage(),
-        ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
-          Effect.succeed({
-            ...report(by),
-            total: { ...counts, unpriced: 75 },
-            groups:
-              by === "model"
-                ? [
-                    group("heron-20260101", null, 20),
-                    group("heron", null, 30),
-                    group("grok-4.7", 2, 25),
-                    group("swift", 4, 0),
-                    group("claude-opus-4-8", 6.5, 0),
-                  ]
-                : report(by).groups,
-            scope,
-          }),
-        ),
-        orchard,
-        Stream.make(
-          liveFleet({
-            ...fleet,
-            prices: ["swift", "claude-opus-4-8", "unused"].map((model) => ({
-              model,
-              input: 1,
-              output: 2,
-              cacheRead: null,
-              cacheWrite: null,
-            })),
-          }),
-        ).pipe(Stream.concat(Stream.never)),
+      const { play } = yield* openPage(({ by }) =>
+        Effect.succeed({
+          ...report(by),
+          agents: [
+            { ...counts, id: "codex", cost: 1, input: 500 },
+            { ...counts, id: "claude-code", cost: 8, input: 10 },
+            { ...counts, id: "antigravity", cost: 1, input: 900 },
+          ],
+        }),
       );
 
-      yield* play.click(button("Some tokens have no price"));
-      const note = Locator.textOf(play.root.get(HtmlLocator.role("dialog")));
+      const names = ["Antigravity", "Claude Code", "Codex"];
 
-      assert.contains(note, "An admin set the price of swift and claude-opus-4-8.");
-      assert.contains(note, "FleetFrog has its own price for claude-opus-4-8, which isn’t used.");
-      assert.contains(note, "heron50");
-      assert.contains(note, "grok-4.7 (some tokens)25");
-      yield* play.expect(HtmlLocator.role("link", { name: "Set prices" })).toExist();
+      const providers = () =>
+        play.root
+          .all(
+            HtmlLocator.role("listitem").pipe(
+              Locator.inside(HtmlLocator.role("region", { name: "Usage overview" })),
+            ),
+          )
+          .flatMap((row) => names.find((name) => Locator.textOf(row).startsWith(name)) ?? []);
+
+      yield* play.expect(HtmlLocator.role("figure", { name: "Daily cost" })).toExist();
+      assert.deepEqual(providers(), ["Claude Code", "Antigravity", "Codex"]);
+
+      yield* play.click(showTokens);
+      yield* play.expect(HtmlLocator.role("figure", { name: "Daily tokens" })).toExist();
+      assert.deepEqual(providers(), ["Antigravity", "Codex", "Claude Code"]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "a model without a price is unpriced rather than free, and the total says what it leaves out",
+  "a model without a price is unpriced rather than free, and a cost that leaves it out is a minimum",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openPage(({ by }) =>
@@ -721,14 +719,6 @@ test(
       yield* play.expect(HtmlLocator.role("cell", { name: `At least ${money(3.55)}` })).toExist();
       yield* play.expect(HtmlLocator.role("cell", { name: "Unpriced" })).toExist();
       assert.equal(play.root.query(Locator.text("0.0%", { exact: true })), undefined);
-      yield* play.click(button("Some tokens have no price"));
-      yield* play
-        .expect(
-          Locator.text("Cost leaves out 30 tokens with no known price.").pipe(
-            Locator.inside(HtmlLocator.role("dialog")),
-          ),
-        )
-        .toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -57,13 +57,17 @@ function repositoriesCell<M>(
   h: Html.H<M>,
   { project, repositories }: OverviewProject,
   compact: boolean,
+  span: string,
 ) {
+  const { length } = project.links;
+
   const className =
     overviewCell +
-    "col-span-2 @max-machines:grid @max-machines:justify-items-end max-xs:justify-items-start " +
+    span +
+    "@max-machines:grid @max-machines:justify-items-end max-xs:justify-items-start " +
+    "@max-machines:*:max-w-full @max-machines:*:flex-wrap @max-machines:*:justify-end " +
+    (length > 0 ? "@max-machines:min-h-9.5 @max-machines:content-start " : "") +
     (compact ? "@machines:flex @machines:flex-wrap @machines:items-center @machines:gap-x-3" : "");
-
-  const { length } = project.links;
 
   return repositories === null || length === 0
     ? h.span
@@ -73,21 +77,31 @@ function repositoriesCell<M>(
     : RepositoryTallies(h, repositories, className);
 }
 
-function machinesCell<M>(h: Html.H<M>, { project, machines }: OverviewProject) {
+function machinesCell<M>(
+  h: Html.H<M>,
+  { project, machines, services }: OverviewProject,
+  view: ProjectsView,
+) {
   if (machines.length === 0) {
     return emptyCell(h, { column: "machines", label: "No machines" });
   }
 
   const rest = machines.length - shownMachines;
+  const besideServices = services.length > 0 && !view.hiddenColumns.includes("services");
 
   return h.span
     .key("machines")
-    .class(secondaryCell + "flex flex-wrap items-center gap-1.5")
+    .class(
+      overviewCell +
+        "flex flex-wrap items-center gap-1.5 " +
+        (besideServices ? "col-span-2" : "col-span-4"),
+    )
     .children(
       machines.slice(0, shownMachines).map(({ id, label, machine }) =>
         h.span
           .key(id)
           .attr("title", label)
+          .class("grid h-5 w-6 place-items-center")
           .children(
             machine === null
               ? icon(h, "machine")
@@ -134,7 +148,19 @@ function activityCell<M>(
   { project, lastCommit, repositories }: OverviewProject,
   compact: boolean,
 ) {
+  const className =
+    secondaryCell +
+    "@max-machines:-col-end-1 @max-machines:text-end " +
+    (compact ? "@max-machines:min-h-5" : "@max-machines:min-h-9.5 max-xs:min-h-23");
+
   if (lastCommit === null) {
+    if (
+      repositories === null &&
+      project.links.some(({ copies }) => copies.some(({ archived }) => !archived))
+    ) {
+      return h.span.key("activity").class(className).children();
+    }
+
     return emptyCell(h, {
       column: "activity",
       label: repositories === null ? null : "No commits seen",
@@ -145,7 +171,7 @@ function activityCell<M>(
 
   return h.span
     .key("activity")
-    .class(secondaryCell + "@max-machines:-col-end-1 @max-machines:text-end")
+    .class(className)
     .children(
       h.span
         .class("block truncate " + (compact ? "text-ink-muted" : "font-medium"))
@@ -171,9 +197,20 @@ export function projectRow<M>(
   const { projectId } = item.project;
   const { compact, hiddenColumns } = view;
 
+  const spans =
+    item.project.links.length >= 10
+      ? {
+          name: "col-span-3 @min-[27rem]:col-span-4",
+          repositories: "col-span-3 @min-[27rem]:col-span-2 ",
+        }
+      : {
+          name: "col-span-3 @min-[22rem]:col-span-4",
+          repositories: "col-span-3 @min-[22rem]:col-span-2 ",
+        };
+
   const cells = {
-    repositories: () => repositoriesCell(h, item, compact),
-    machines: () => machinesCell(h, item),
+    repositories: () => repositoriesCell(h, item, compact, spans.repositories),
+    machines: () => machinesCell(h, item, view),
     services: () => servicesCell(h, item),
     activity: () => activityCell(h, item, compact),
     cost: () => CostCell(h, { costs, id: projectId, compact }),
@@ -184,7 +221,9 @@ export function projectRow<M>(
     href: AppRoute.Project.href({ params: { projectId } }),
     label: item.name,
     compact,
-    identity: h.span.class(overviewCell + "col-span-4").children(projectIdentity(h, item, compact)),
+    identity: h.span
+      .class(overviewCell + (hiddenColumns.includes("repositories") ? "col-span-4" : spans.name))
+      .children(projectIdentity(h, item, compact)),
     cells: projectColumns
       .filter((column) => !hiddenColumns.includes(column))
       .map((column) => cells[column]()),

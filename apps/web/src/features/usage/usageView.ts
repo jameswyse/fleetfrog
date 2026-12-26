@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { addDays } from "@fleetfrog/protocol/domain/calendarDay";
-import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
+import { UsageRange } from "@fleetfrog/protocol/domain/preferences";
 import {
   totalTokens,
   UsageDay,
@@ -12,10 +12,8 @@ import {
 
 import { colorsFor, SeriesColor, totalColor } from "./seriesColors.ts";
 
+import type { UsageMeasure, UsageSort } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageGroup, UsageTotal } from "@fleetfrog/protocol/domain/usage";
-
-export const UsageRange = Schema.Literals(["today", "week", "month", "quarter"]);
-export type UsageRange = typeof UsageRange.Type;
 
 export const defaultRange = "month";
 export const defaultGrouping = "project";
@@ -46,17 +44,7 @@ export function daysIn(range: UsageRange, today: string): UsageDays {
   return { from: addDays(today, 1 - rangeDays[range]), to: today };
 }
 
-export const UsageMeasure = Schema.Literals(["cost", "tokens"]);
-export type UsageMeasure = typeof UsageMeasure.Type;
 export const defaultMeasure = "cost";
-
-export const UsageSort = Schema.Literals([
-  "name",
-  ...UsageMeasure.literals,
-  "sessions",
-  ...usageColumns,
-]);
-export type UsageSort = typeof UsageSort.Type;
 
 export const UsageScope = Schema.Struct({
   range: UsageRange,
@@ -127,15 +115,19 @@ export function groupKey(id: GroupId) {
 export const SeriesColors = Schema.Record(Schema.String, SeriesColor);
 export type SeriesColors = typeof SeriesColors.Type;
 
-function chartedKeys({ by, groups }: Pick<UsagePeriod, "by" | "groups">, measure: UsageMeasure) {
-  const largestFirst = groups.toSorted(
-    (left, right) => amountOf(measure, right).value - amountOf(measure, left).value,
+export function largestFirst(groups: ReadonlyArray<UsageGroup>, measure: UsageMeasure) {
+  return groups.toSorted(
+    (left, right) =>
+      amountOf(measure, right).value - amountOf(measure, left).value ||
+      groupKey(left.id).localeCompare(groupKey(right.id)),
   );
+}
 
+function chartedKeys({ by, groups }: Pick<UsagePeriod, "by" | "groups">, measure: UsageMeasure) {
   const most = groups.length === chartedGroups + 1 ? groups.length : chartedGroups;
   const charted = new Map<string, ReadonlyArray<SeriesColor>>();
 
-  for (const { id } of largestFirst) {
+  for (const { id } of largestFirst(groups, measure)) {
     const choices = colorsFor(by, id);
     const sharing = [...charted.values()].filter(([first]) => first === choices[0]).length;
 
@@ -273,6 +265,13 @@ export function chartUsage(
         : charted;
 
   return { series, ...usageSlots(period, { measure, series: series.map(({ ids }) => ids) }) };
+}
+
+export function labelledSlots(count: number, labelsThatFit: number) {
+  const every = Math.min(count, Math.ceil(count / labelsThatFit));
+  const first = Math.floor(((count - 1) % every) / 2);
+
+  return Array.from({ length: Math.ceil(count / every) }, (_, index) => first + index * every);
 }
 
 export function axisTop(peak: number) {

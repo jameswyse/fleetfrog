@@ -118,6 +118,7 @@ export const FileView = Html.component({
             props: {
               source,
               format: type,
+              mediaType: file.mediaType,
               label: images > 1 ? `${title}: ${file.path}` : title,
               fileName: name,
               kind,

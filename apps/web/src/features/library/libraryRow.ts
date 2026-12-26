@@ -1,5 +1,6 @@
 import { AppRoute } from "#/app/routes.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
+import { MachineCell } from "#/ui/machineIcons/MachineCell.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionHeading } from "#/ui/sectionBand.ts";
@@ -36,6 +37,7 @@ import { kinds } from "./libraryTypes.ts";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 import type { LibraryColumn, LibraryView } from "@fleetfrog/protocol/domain/preferences";
 import type { LibraryListing, LibrarySort } from "@fleetfrog/protocol/library/libraryItem";
@@ -56,7 +58,7 @@ const nameWidth = "@machines:min-w-64 @machines:grow @machines:basis-120 ";
 const columnWidths = {
   project: "@machines:basis-44 ",
   version: "@machines:basis-40 ",
-  machine: "@machines:basis-32 ",
+  machine: "@machines:basis-40 ",
   files: "@machines:basis-18 @machines:shrink-0 ",
   size: "@machines:basis-20 @machines:shrink-0 ",
   saved: "@machines:basis-28 @machines:shrink-0 ",
@@ -127,6 +129,7 @@ export function libraryHeader<M>(
 
 interface ItemRowOptions {
   readonly places: SessionPlaces;
+  readonly icons: ReadonlyArray<PicturedMachine>;
   readonly view: LibraryView;
   readonly available: boolean;
   readonly project: typeof ProjectId.Type | null;
@@ -136,7 +139,7 @@ interface ItemRowOptions {
 export function libraryRow<M>(
   h: Html.H<M>,
   item: LibraryListing,
-  { places, view: { compact, hiddenColumns }, available, project, typed }: ItemRowOptions,
+  { places, icons, view: { compact, hiddenColumns }, available, project, typed }: ItemRowOptions,
 ) {
   const result = latestResults(item).find(({ confirmed }) => confirmed || !compact);
   const decision = latestDecision(item);
@@ -156,10 +159,17 @@ export function libraryRow<M>(
       ),
     machine: () =>
       cell("machine", "text-ink-muted").children(
-        makerName(places, item),
-        item.savedBy !== null &&
-          item.source === null &&
-          h.span.class("@machines:sr-only").children(" machine"),
+        MachineCell(h, {
+          key: item.item,
+          id: item.source?.machine ?? null,
+          name: [
+            makerName(places, item),
+            item.savedBy !== null &&
+              item.source === null &&
+              h.span.class("@machines:sr-only").children(" machine"),
+          ],
+          machines: icons,
+        }),
       ),
     files: () => cell("files", "text-ink-muted tabular-nums").children(plural(item.files, "file")),
     size: () => cell("size", "text-ink-muted tabular-nums").children(formatBytes(item.size)),

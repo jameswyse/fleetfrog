@@ -7,7 +7,7 @@ import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
 import { formatMinutes } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
+import { MachineCell } from "#/ui/machineIcons/MachineCell.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -45,15 +45,15 @@ import type { Day, SearchText } from "./sessionQueries.ts";
 import type { SessionPlaces, SessionProject } from "./sessionsView.ts";
 
 export const sessionTableColumns = [
-  { column: "project", label: "Project" },
-  { column: "machine", label: "Machine" },
-  { column: "agent", label: "Provider" },
-  { column: "prompts", label: "Prompts" },
-  { column: "active", label: "Last active" },
-  { column: "started", label: "Started" },
-  { column: "duration", label: "Duration" },
-  { column: "working", label: "Working time" },
-] as const satisfies ReadonlyArray<OverviewColumn<SessionColumn>>;
+  { column: "project", label: "Project", minimumRem: 5 },
+  { column: "machine", label: "Machine", minimumRem: 5 },
+  { column: "agent", label: "Provider", minimumRem: 9 },
+  { column: "prompts", label: "Prompts", minimumRem: 3.5 },
+  { column: "active", label: "Last active", minimumRem: 6.5 },
+  { column: "started", label: "Started", minimumRem: 5 },
+  { column: "duration", label: "Duration", minimumRem: 5.5 },
+  { column: "working", label: "Working time", minimumRem: 6 },
+] as const satisfies ReadonlyArray<OverviewColumn<SessionColumn> & { readonly minimumRem: number }>;
 
 export const sessionNameWidth = "@machines:min-w-53 @machines:grow @machines:basis-120 ";
 
@@ -243,14 +243,19 @@ function identity<M>(
   );
 
   return h.span
-    .class(
-      overviewCell +
-        sessionNameWidth +
-        "col-span-6 flex gap-1.5 max-xs:block " +
-        (oneLine ? "items-center " : "items-start ") +
-        nestingAt(depth).row,
-    )
-    .children(marksProviders && providerMarks(h, item, { id: providersId(session) }), described);
+    .class(overviewCell + sessionNameWidth + "col-span-6")
+    .children(
+      h.span
+        .class(
+          "flex gap-1.5 max-xs:block " +
+            (oneLine ? "items-center " : "items-start ") +
+            nestingAt(depth).row,
+        )
+        .children(
+          marksProviders && providerMarks(h, item, { id: providersId(session) }),
+          described,
+        ),
+    );
 }
 
 export function sessionLink<M>(
@@ -272,12 +277,11 @@ export function sessionLink<M>(
   const { session, match, startedBy, latest } = item;
   const nested = depth > 0;
   const marksProviders = hiddenColumns.includes("agent");
-  const icon = icons.find(({ id }) => id === item.machine);
   const started = instant(item.startedAt);
   const startedOn = dayOf(item.startedAt, zone);
   const active = instant(item.activeAt);
   const cellClass = "min-w-0 truncate ";
-  const wideOnly = nested ? "@max-machines:hidden " : "";
+  const wideOnly = nested ? "@max-machines/list:hidden " : "";
 
   const cells = {
     project: () =>
@@ -290,13 +294,12 @@ export function sessionLink<M>(
         .key("machine")
         .class(cellClass + wideOnly + sessionColumnWidths.machine + "text-ink-muted")
         .children(
-          h.span
-            .class("flex items-center gap-2")
-            .children(
-              icon !== undefined &&
-                MachineArt(h, { key: item.session, machine: icon, className: "w-6" }),
-              h.span.class("truncate").children(machineName(places, item.machine)),
-            ),
+          MachineCell(h, {
+            key: item.session,
+            id: item.machine,
+            name: [machineName(places, item.machine)],
+            machines: icons,
+          }),
         ),
     agent: () =>
       h.span
@@ -403,7 +406,7 @@ export function sessionLink<M>(
               .class(
                 "contents @max-machines:col-span-6 @max-machines:flex @max-machines:gap-x-3 @max-machines:text-[0.8125rem] " +
                   (nested
-                    ? "@max-machines:whitespace-nowrap max-xs:flex-wrap "
+                    ? "@max-machines:whitespace-nowrap @machines/list:flex-wrap max-xs:flex-wrap "
                     : "@max-machines:flex-wrap ") +
                   nestingAt(depth).row,
               )

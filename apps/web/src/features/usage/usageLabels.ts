@@ -29,10 +29,10 @@ import { formatDate } from "../sessions/sessionDates.ts";
 import type { Html } from "effect/ui/html";
 
 import type { SessionCost } from "@fleetfrog/protocol/domain/history";
-import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
+import type { UsageColumn, UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
-import type { Amount, UsageDays, UsageMeasure } from "./usageView.ts";
+import type { Amount, UsageDays } from "./usageView.ts";
 
 export const groupingLabels = {
   project: { label: "Project", others: "Other projects", icon: FolderKanban },
@@ -143,12 +143,6 @@ export const refreshFailureText =
 
 export function isMinimum({ value, unpriced }: Amount) {
   return value > 0 && unpriced > 0;
-}
-
-export function explainUnpriced(cost: Amount) {
-  const leftOut = describeUnpriced(cost.unpriced);
-
-  return isMinimum(cost) ? `${leftOut} ${plusMeaning}` : leftOut;
 }
 
 export function amountFigure(measure: UsageMeasure, amount: Amount, size: "compact" | "whole") {

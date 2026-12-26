@@ -1,3 +1,5 @@
+#[path = "support/pipe.rs"]
+mod pipe;
 #[expect(dead_code, reason = "history tests use the rest")]
 mod support;
 
@@ -6,10 +8,12 @@ use std::io::Write;
 use std::os::unix::fs::symlink;
 use std::time::{Duration, SystemTime};
 
+use pipe::Pipe;
 use serde_json::{Value, json};
 use support::{World, key};
 
 const PUBLIC: &str = "11111111-1111-4111-8111-111111111111";
+const LONGEST_TIME_BETWEEN_CHECKS: Duration = Duration::from_secs(1);
 const CODEX_NAMES: &str = ".codex/session_index.jsonl";
 const LATER: &str = "22222222-2222-4222-8222-222222222222";
 const KIMI: &str = include_str!("fixtures/activity/kimi-code.jsonl");
@@ -660,6 +664,306 @@ async fn choosing_a_folder_stops_an_upload_under_way() {
     world.until_collected(&[key("codex", PUBLIC, None)]).await;
 
     never_received(&world, last);
+}
+
+fn codex_meta(id: &str, folder: &str, related: Value) -> Value {
+    let mut payload = json!({"id":id,"cwd":folder});
+
+    payload
+        .as_object_mut()
+        .unwrap()
+        .extend(related.as_object().unwrap().clone());
+    json!({"timestamp":"2026-12-20T00:00:00Z","type":"session_meta","payload":payload})
+}
+
+fn codex_prompt(text: &str) -> Value {
+    json!({"timestamp":"2026-12-20T00:00:01Z","type":"response_item","payload":{
+        "type":"message","role":"user","content":[{"type":"input_text","text":text}]}})
+}
+
+fn codex_moves_to(folder: &str) -> Value {
+    json!({"timestamp":"2026-12-20T00:00:02Z","type":"turn_context","payload":{"cwd":folder}})
+}
+
+async fn upload_stops_once(case: &str) {
+    let uploading = numbered(1);
+    let related = numbered(2);
+    let subagent = format!(".claude/projects/fruit/{uploading}/subagents/agent-a1.jsonl");
+    let last = "the last thing said";
+
+    let mut world = World::with_a_dashboard_open().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("work");
+    let is_claude = case.contains("Claude");
+    let is_fork = case.contains("fork");
+    let related_path = if is_claude {
+        subagent.clone()
+    } else {
+        codex_path(&related)
+    };
+    let related_starts_in = |folder: &str| {
+        if is_claude {
+            claude_row(&uploading, folder, "Help")
+        } else if is_fork {
+            codex_meta(&related, folder, json!({}))
+        } else {
+            codex_meta(&related, folder, json!({"parent_thread_id":uploading}))
+        }
+    };
+
+    fs::create_dir_all(&private).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    if case.ends_with("moves") {
+        world.write(
+            &related_path,
+            lines(&[related_starts_in(&elsewhere), codex_prompt("Help")]),
+            20,
+        );
+    }
+
+    let texts = (0..40).map(noise).chain([last.to_owned()]);
+
+    if is_claude {
+        world.write(
+            &claude_path(&uploading),
+            lines(
+                &texts
+                    .map(|text| claude_row(&uploading, &elsewhere, &text))
+                    .collect::<Vec<_>>(),
+            ),
+            5,
+        );
+    } else {
+        let origin = if is_fork {
+            json!({"forked_from_id":related})
+        } else {
+            json!({})
+        };
+
+        world.write(
+            &codex_path(&uploading),
+            lines(
+                &std::iter::once(codex_meta(&uploading, &elsewhere, origin))
+                    .chain(texts.map(|text| codex_prompt(&text)))
+                    .collect::<Vec<_>>(),
+            ),
+            5,
+        );
+    }
+    run(&world, &["deny", "sessions", &private]).await;
+    world.state().bytes_per_second = Some(200_000);
+    world.start();
+
+    let tool = if is_claude { "claude-code" } else { "codex" };
+
+    world
+        .until("part of the session arrives", |state| {
+            state.stored.contains_key(&key(tool, &uploading, None))
+        })
+        .await;
+    if case.ends_with("starts") {
+        world.write(&related_path, lines(&[related_starts_in(&private)]), 0);
+    } else if is_claude {
+        append(&world, &related_path, &related_starts_in(&private));
+    } else {
+        append(&world, &related_path, &codex_moves_to(&private));
+    }
+    tokio::time::sleep(LONGEST_TIME_BETWEEN_CHECKS).await;
+    world.state().bytes_per_second = None;
+    world.write(&codex_path(LATER), codex(LATER, Some(&elsewhere), None), 0);
+    world.until_collected(&[key("codex", LATER, None)]).await;
+
+    assert!(
+        !world
+            .state()
+            .received
+            .iter()
+            .any(|message| message.contains(last)),
+        "the upload continued after {case}"
+    );
+}
+
+#[tokio::test]
+async fn an_upload_stops_once_a_related_session_works_in_a_private_folder() {
+    tokio::join!(
+        upload_stops_once("a Claude Code subagent starts"),
+        upload_stops_once("a Claude Code subagent moves"),
+        upload_stops_once("a Codex subagent starts"),
+        upload_stops_once("a Codex subagent moves"),
+        upload_stops_once("the original of a fork moves"),
+    );
+}
+
+#[tokio::test]
+async fn activity_and_titles_stay_here_once_a_subagent_works_in_a_private_folder() {
+    let mut world = World::with_a_dashboard_open().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("work");
+    let [first, parent] = [1, 2].map(numbered);
+
+    fs::create_dir_all(&private).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    {
+        let mut state = world.state();
+        state.takes_activity = true;
+        state.configuration["savesSessionTitles"] = json!(true);
+        state.bytes_per_second = Some(300);
+    }
+    world.write(
+        &codex_path(&first),
+        codex(&first, Some(&elsewhere), None),
+        1,
+    );
+    world.write(
+        &codex_path(&parent),
+        codex(&parent, Some(&elsewhere), None),
+        2,
+    );
+    world.write(
+        CODEX_NAMES,
+        lines(&[codex_name(&parent, "Named after the client")]),
+        0,
+    );
+    run(&world, &["deny", "sessions", &private]).await;
+    world.start();
+    world
+        .until("the first session is counted", |state| {
+            state.counts[0]["collected"] == 1
+        })
+        .await;
+    tokio::time::sleep(LONGEST_TIME_BETWEEN_CHECKS).await;
+    world.write(
+        &codex_path(&numbered(3)),
+        codex(&numbered(3), Some(&private), Some(&parent)),
+        0,
+    );
+    world.until_collected(&[key("codex", &parent, None)]).await;
+    world.state().bytes_per_second = None;
+    world.write(&codex_path(LATER), codex(LATER, Some(&elsewhere), None), 0);
+    world
+        .until("the later session is described", |state| {
+            state.activity.iter().any(|sent| sent["session"] == LATER)
+        })
+        .await;
+
+    assert!(
+        !world
+            .state()
+            .activity
+            .iter()
+            .any(|sent| sent["session"] == parent.as_str()),
+        "the parent's activity was sent"
+    );
+    never_received(&world, "Named after the client");
+}
+
+#[tokio::test]
+async fn choosing_a_folder_during_a_check_stops_the_next_batch() {
+    let mut world = World::with_a_dashboard_open().await;
+    let acme = world.text_path("clients/acme");
+    let orchard = world.text_path("clients/orchard");
+    let uploading = numbered(1);
+    let slow_to_place = numbered(2);
+    let pipe = Pipe::new(world.path("clients/acme/slow/.git"));
+
+    fs::create_dir_all(&orchard).unwrap();
+    world.write(
+        &claude_path(&uploading),
+        lines(
+            &(0..40)
+                .map(|row| claude_row(&uploading, &orchard, &noise(row)))
+                .collect::<Vec<_>>(),
+        ),
+        5,
+    );
+    world.state().bytes_per_second = Some(200_000);
+    run(&world, &["deny", "sessions", &acme]).await;
+    world.start();
+    world
+        .until("part of the session arrives", |state| {
+            state
+                .stored
+                .contains_key(&key("claude-code", &uploading, None))
+        })
+        .await;
+    world.write(
+        &codex_path(&slow_to_place),
+        codex(&slow_to_place, Some(&format!("{acme}/slow")), None),
+        0,
+    );
+
+    let check_under_way = pipe.until_read().await;
+
+    run(&world, &["deny", "sessions", &orchard]).await;
+
+    let sent = world.state().batches.len();
+
+    world.state().bytes_per_second = None;
+    drop(check_under_way);
+    world.write(
+        &codex_path(LATER),
+        codex(LATER, Some(&world.text_path("work")), None),
+        0,
+    );
+    world.until_collected(&[key("codex", LATER, None)]).await;
+
+    assert!(
+        world.state().batches[sent..]
+            .iter()
+            .all(|batch| batch["session"] == LATER),
+        "a batch left after the folder was chosen"
+    );
+}
+
+#[tokio::test]
+async fn turning_collection_off_during_a_check_stops_lookups_and_counts() {
+    for request in ["HistoryPositions", "ReportSessions"] {
+        let mut world = World::with_a_dashboard_open().await;
+        let private = world.text_path("clients/acme");
+        let elsewhere = world.text_path("work");
+        let slow_to_place = numbered(1);
+        let pipe = Pipe::new(world.path("clients/acme/slow/.git"));
+
+        fs::create_dir_all(&elsewhere).unwrap();
+        for id in [PUBLIC, LATER] {
+            world.write(&codex_path(id), codex(id, Some(&elsewhere), None), 20);
+        }
+        run(&world, &["deny", "sessions", &private]).await;
+        world.start();
+        world
+            .until("both sessions are counted", |state| {
+                state.counts[0]["collected"] == 2
+            })
+            .await;
+
+        let is_request = |sent: &&String| *sent == request;
+        let before = world.state().requests.iter().filter(is_request).count();
+
+        if request == "HistoryPositions" {
+            let new = numbered(2);
+
+            world.write(&codex_path(&new), codex(&new, Some(&elsewhere), None), 0);
+        } else {
+            fs::remove_file(world.path(&codex_path(LATER))).unwrap();
+        }
+        world.write(
+            &codex_path(&slow_to_place),
+            codex(&slow_to_place, Some(&format!("{private}/slow")), None),
+            0,
+        );
+
+        let check_under_way = pipe.until_read().await;
+
+        run(&world, &["deny", "sessions"]).await;
+        drop(check_under_way);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        assert_eq!(
+            world.state().requests.iter().filter(is_request).count(),
+            before,
+            "{request} was sent"
+        );
+    }
 }
 
 #[tokio::test]

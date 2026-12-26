@@ -19,9 +19,10 @@ import { amountOf, measuredAmount } from "./usageView.ts";
 import type { Html } from "effect/ui/html";
 
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
+import type { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
 
 import type { UsageNames } from "./usageLabels.ts";
-import type { UsageMeasure, UsagePeriod } from "./usageView.ts";
+import type { UsagePeriod } from "./usageView.ts";
 
 const headings = {
   cost: "Sessions that cost the most",

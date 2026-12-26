@@ -104,6 +104,29 @@ test(
 );
 
 test(
+  "two Usage options chosen quickly both show, and each is sent on its own",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { service, requests } = yield* openPreferences({ usage: { columns: ["output"] } });
+      yield* TestHost.settle;
+
+      yield* service.change({ usage: { range: "week" } }).pipe(Effect.forkChild);
+      yield* service.change({ usage: { by: "model" } }).pipe(Effect.forkChild);
+      yield* TestHost.settle;
+
+      assert.deepEqual((yield* service.current).usage, {
+        columns: ["output"],
+        range: "week",
+        by: "model",
+      });
+      assert.deepEqual((yield* Queue.take(requests)).payload, {
+        patch: { usage: { range: "week" } },
+      });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a change the hub refuses is dropped without undoing the one made after it",
   testEffect(() =>
     Effect.gen(function* () {

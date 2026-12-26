@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-use super::sources::{ACTIVE_FOR, SessionFile, SessionKey, Source, hashed_key};
+use super::sources::{ACTIVE_FOR, Listing, SessionFile, SessionKey, Source, hashed_key};
 use super::sqlite::{self, Readings};
 use crate::protocol::{HistoryOrigin, HistoryTool, Recording};
 use crate::time::Utc;
@@ -130,11 +130,12 @@ fn sessions(db: &Connection, database: &Path) -> rusqlite::Result<Vec<Arc<Sessio
         .collect()
 }
 
-fn sessions_in(database: &Path) -> Vec<SessionFile> {
+fn sessions_in(database: &Path) -> Listing {
     static SESSIONS: LazyLock<Readings<Vec<Arc<Session>>>> = LazyLock::new(Readings::default);
     let now = Utc::now().millis();
-    SESSIONS
-        .read_or_last(database, |db| sessions(db, database))
+    let last = SESSIONS.read_or_last(database, |db| sessions(db, database));
+    let files = last
+        .contents
         .iter()
         .flat_map(|sessions| sessions.iter())
         .map(|session| {
@@ -156,10 +157,18 @@ fn sessions_in(database: &Path) -> Vec<SessionFile> {
                 source: Source::Zcode(session.clone()),
             }
         })
-        .collect()
+        .collect();
+
+    Listing {
+        files,
+        out_of_date: (!last.is_current)
+            .then_some(HistoryTool::Zcode)
+            .into_iter()
+            .collect(),
+    }
 }
 
-pub(super) fn list() -> Vec<SessionFile> {
+pub(super) fn list() -> Listing {
     let home = paths::home();
     let configured = ["ZCODE_SESSION_DB_PATH", "ZCODE_SESSION_DB"]
         .into_iter()
@@ -170,10 +179,7 @@ pub(super) fn list() -> Vec<SessionFile> {
         .chain([PathBuf::from(&home).join(".zcode/cli/db/db.sqlite")])
         .filter(|path| path.is_file())
         .collect();
-    databases
-        .iter()
-        .flat_map(|path| sessions_in(path))
-        .collect()
+    databases.iter().map(|path| sessions_in(path)).collect()
 }
 
 pub(super) struct Messages<'a> {
@@ -329,6 +335,7 @@ pub(super) fn example(home: &crate::test_support::Sandbox) -> SessionFile {
         .execute_batch(include_str!("../../tests/fixtures/activity/zcode.sql"))
         .unwrap();
     sessions_in(&database)
+        .files
         .into_iter()
         .find(|file| file.key.recording.session == session_key("orchard"))
         .unwrap()

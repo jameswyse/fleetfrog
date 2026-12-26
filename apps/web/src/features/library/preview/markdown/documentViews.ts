@@ -35,9 +35,9 @@ function picture<M>(
   const shown = h.img.attrs({ src: source, alt, loading: "lazy", decoding: "async" });
 
   return size === undefined
-    ? shown.class("inline-block h-64 w-full rounded-md object-contain")
+    ? shown.class("inline-block h-64 w-full rounded-md object-scale-down")
     : shown.class("inline-block rounded-md").style({
-        width: `min(100%, ${size.width}px, calc(70dvh * ${size.width / size.height}))`,
+        width: `min(100%, ${size.scalable ? "" : `${size.width}px, `}calc(70dvh * ${size.width / size.height}))`,
         aspectRatio: `${size.width} / ${size.height}`,
       });
 }

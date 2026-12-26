@@ -64,11 +64,12 @@ export function savedItem(
     Partial<Pick<TestItem, "project" | "excerpt" | "decisions" | "folder" | "pinned">> & {
       readonly versions?: number;
       readonly byHand?: boolean;
+      readonly machine?: string;
       readonly result?: Omit<LibraryListing["results"][number], "filesMissing">;
     },
 ): TestItem {
   const { title, kind, files, project = orchard, excerpt = null, byHand = false, result } = changes;
-  const { decisions = [], folder = null, pinned = false } = changes;
+  const { decisions = [], folder = null, pinned = false, machine = studio } = changes;
   const count = changes.versions ?? 1;
   const size = files.reduce((total, file) => total + file.size, 0);
 
@@ -85,7 +86,7 @@ export function savedItem(
           session: pumpSession,
           title: "Which pump suits the orchard?",
           tool: "codex",
-          machine: studio,
+          machine,
           from: 501,
         },
     size,

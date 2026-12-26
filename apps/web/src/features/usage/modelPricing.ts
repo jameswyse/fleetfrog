@@ -1,4 +1,4 @@
-import { undatedModel, type SetPrices } from "@fleetfrog/protocol/domain/modelPrices";
+import { undatedModel } from "@fleetfrog/protocol/domain/modelPrices";
 
 import type { UsageGroup } from "@fleetfrog/protocol/domain/usage";
 
@@ -17,10 +17,4 @@ export function unpricedModels(models: ReadonlyArray<ModelUsage>) {
   return [...found]
     .flatMap(([model, usage]) => (usage.tokens > 0 ? [{ model, ...usage }] : []))
     .toSorted((left, right) => right.tokens - left.tokens);
-}
-
-export function modelsAtSetPrices(models: ReadonlyArray<ModelUsage>, prices: SetPrices) {
-  const used = new Set(models.flatMap(({ id }) => (id === null ? [] : [undatedModel(id)])));
-
-  return prices.map(({ model }) => model).filter((model) => used.has(model));
 }

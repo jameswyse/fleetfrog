@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
 
 import { AmountFigure } from "./AmountFigure.ts";
 import { seriesPaint } from "./seriesColors.ts";
@@ -21,15 +22,15 @@ import {
   shortMoney,
   wholeNumber,
 } from "./usageLabels.ts";
-import { amountOf, dayColor, groupKey, sortGroups, UsageMeasure } from "./usageView.ts";
+import { amountOf, dayColor, groupKey, sortGroups } from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
+import type { UsageColumn, UsageSort } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageTotal } from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageNames } from "./usageLabels.ts";
-import type { SeriesColors, UsagePeriod, UsageSort } from "./usageView.ts";
+import type { SeriesColors, UsagePeriod } from "./usageView.ts";
 
 const cell =
   "px-1.5 sm:px-3 py-2 text-end whitespace-nowrap tabular-nums last:pe-3 sm:last:pe-4 sm:ps-4 2xl:ps-8 ";

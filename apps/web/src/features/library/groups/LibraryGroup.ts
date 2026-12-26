@@ -4,6 +4,7 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { isOutdated, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { sectionBody, unclippedBody } from "#/ui/sectionBand.ts";
@@ -42,6 +43,7 @@ export const LibraryGroup = Html.component({
   message: Message,
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
+    icons: { query: MachineIcons, args: () => ({}) },
     day: { query: Today, args: () => ({}) },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     status: { query: ReadStatus, args: ({ props }) => ({ owner: props.owner }) },
@@ -107,6 +109,7 @@ export const LibraryGroup = Html.component({
         {
           ...heading,
           places: loadedPlaces(h.queries.projects) ?? noPlaces,
+          icons: loadedValue(h.queries.icons) ?? [],
           view: { ...view, hiddenColumns: [...view.hiddenColumns, "project"] },
           available: (loadedValue(h.queries.status)?.unavailable ?? null) === null,
           project: null,

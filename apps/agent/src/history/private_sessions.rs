@@ -1,23 +1,29 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
+use std::time::Duration;
 
 use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
+use tokio::time::Instant;
 
 use super::antigravity;
 use super::folder_places::places_of;
-use super::in_background;
 use super::origin::read_origin;
 use super::record::state_folder;
-use super::sources::SessionFile;
+use super::sources::{self, Listing, SessionFile};
 use super::transcript::{open, read_line};
+use super::{are_all_in, in_background, permitted_tools};
 use crate::files::replace_private;
 use crate::paths;
 use crate::private_folders::{self, Boundaries, PrivateFolders};
 use crate::process::Cancel;
 use crate::protocol::{HistoryTool, ThreadSession};
 use crate::silent_drives::{PLACES_ASKED_AT_ONCE, ask};
+
+const TIME_BETWEEN_CHECKS_PER_CHECK_TIME: u32 = 10;
+const LONGEST_TIME_BETWEEN_CHECKS: Duration = Duration::from_secs(1);
 
 type SessionId = (HistoryTool, String);
 
@@ -94,6 +100,9 @@ pub struct PrivateSessions {
     unsaved: bool,
     saved_unplaced: BTreeSet<String>,
     unread: HashSet<SessionId>,
+    out_of_date: HashSet<HistoryTool>,
+    shared: HashSet<SessionId>,
+    check_again_at: Option<Instant>,
 }
 
 pub struct Screened {
@@ -237,10 +246,11 @@ impl PrivateSessions {
         Ok(())
     }
 
-    fn visit_all(&mut self, files: &[SessionFile], stopping: &Cancel) -> io::Result<()> {
+    fn visit_all(&mut self, listing: Listing, stopping: &Cancel) -> io::Result<Vec<SessionFile>> {
         self.unread.clear();
+        self.out_of_date = listing.out_of_date;
 
-        for file in files {
+        for file in &listing.files {
             if stopping.is_cancelled() {
                 return Err(io::ErrorKind::Interrupted.into());
             }
@@ -249,7 +259,7 @@ impl PrivateSessions {
             }
         }
 
-        Ok(())
+        Ok(listing.files)
     }
 
     async fn find_places(&mut self) {
@@ -314,7 +324,9 @@ impl PrivateSessions {
         let mut spreading: Vec<SessionId> = folders
             .iter()
             .filter(|(session, named)| {
-                if named.is_empty() {
+                if self.out_of_date.contains(&session.0) {
+                    true
+                } else if named.is_empty() {
                     !parents
                         .get(session)
                         .is_some_and(|parents| parents.iter().any(|id| folders.contains_key(id)))
@@ -344,17 +356,23 @@ impl PrivateSessions {
         private
     }
 
-    fn split(&self, files: Vec<SessionFile>, boundaries: &Boundaries) -> Screened {
-        let private = self.private(boundaries);
+    fn share(&mut self, files: Vec<SessionFile>, private: &HashSet<SessionId>) -> Screened {
         let (kept, shared): (Vec<_>, Vec<_>) = files
             .into_iter()
             .partition(|file| private.contains(&session_of(file)));
         let kept: HashSet<_> = kept.into_iter().map(|file| file.key).collect();
 
+        self.shared = shared.iter().map(session_of).collect();
+        self.check_again_at = None;
+
         Screened {
             shared,
             kept: kept.len(),
         }
+    }
+
+    fn were_just_checked(&self) -> bool {
+        self.check_again_at.is_some_and(|at| Instant::now() < at)
     }
 
     pub fn last_visit(&self, file: &SessionFile) -> Option<Visited> {
@@ -367,46 +385,98 @@ impl PrivateSessions {
                 .files
                 .insert(file.path.clone(), visited.rewound());
         }
+        self.check_again_at = None;
     }
+}
+
+async fn visit(
+    mut sessions: PrivateSessions,
+    listing: Listing,
+    stopping: Cancel,
+) -> (PrivateSessions, io::Result<Vec<SessionFile>>) {
+    let (mut sessions, visited) = in_background(move || {
+        let visited = sessions.visit_all(listing, &stopping);
+
+        (sessions, visited)
+    })
+    .await;
+
+    if visited.is_ok() {
+        sessions.find_places().await;
+    }
+
+    (sessions, visited)
+}
+
+async fn find_private(
+    sessions: PrivateSessions,
+    listing: Listing,
+    folders: &PrivateFolders,
+    stopping: Cancel,
+) -> (
+    PrivateSessions,
+    io::Result<(Vec<SessionFile>, HashSet<SessionId>)>,
+) {
+    let (mut sessions, visited) = visit(sessions, listing, stopping).await;
+    let files = match visited {
+        Ok(files) => files,
+        Err(stopped) => return (sessions, Err(stopped)),
+    };
+    let boundaries = folders.boundaries().await;
+
+    in_background(move || {
+        let found = sessions
+            .save()
+            .map(|()| (files, sessions.private(&boundaries)));
+
+        (sessions, found)
+    })
+    .await
 }
 
 pub async fn screen(
     slot: &mut Option<PrivateSessions>,
-    files: Vec<SessionFile>,
+    listing: Listing,
     folders: &PrivateFolders,
     stopping: Cancel,
 ) -> io::Result<Screened> {
-    let mut sessions = match slot.take() {
+    let sessions = match slot.take() {
         Some(sessions) => sessions,
         None => in_background(PrivateSessions::load).await?,
     };
-    let (mut sessions, files, visited) = in_background(move || {
-        let visited = sessions.visit_all(&files, &stopping);
-
-        (sessions, files, visited)
-    })
-    .await;
-
-    if let Err(stopped) = visited {
-        *slot = Some(sessions);
-        return Err(stopped);
-    }
-
-    sessions.find_places().await;
-
-    let boundaries = folders.boundaries().await;
-    let (sessions, screened) = in_background(move || {
-        let screened = sessions.save().map(|()| sessions.split(files, &boundaries));
-
-        (sessions, screened)
-    })
-    .await;
+    let (mut sessions, found) = find_private(sessions, listing, folders, stopping).await;
+    let screened = found.map(|(files, private)| sessions.share(files, &private));
 
     *slot = Some(sessions);
     screened
 }
 
-pub async fn are_shared(sessions: Vec<ThreadSession>) -> bool {
+pub async fn are_still_shared(
+    slot: &mut Option<PrivateSessions>,
+    tools: Vec<HistoryTool>,
+    folders: &PrivateFolders,
+    stopping: Cancel,
+) -> bool {
+    let Some(sessions) = slot.take_if(|sessions| !sessions.were_just_checked()) else {
+        return true;
+    };
+    let begun = Instant::now();
+    let listing = in_background(move || sources::list(&tools)).await;
+    let (mut sessions, found) = find_private(sessions, listing, folders, stopping).await;
+    let are_shared = found.is_ok_and(|(_, private)| private.is_disjoint(&sessions.shared));
+    let pause = begun.elapsed() * TIME_BETWEEN_CHECKS_PER_CHECK_TIME;
+
+    sessions.check_again_at =
+        are_shared.then(|| Instant::now() + pause.min(LONGEST_TIME_BETWEEN_CHECKS));
+    *slot = Some(sessions);
+    are_shared
+}
+
+pub async fn are_shared(
+    sessions: Vec<ThreadSession>,
+    configured: &watch::Receiver<Vec<HistoryTool>>,
+    stopping: Cancel,
+) -> bool {
     let Ok(folders) = private_folders::load() else {
         return false;
     };
@@ -415,10 +485,26 @@ pub async fn are_shared(sessions: Vec<ThreadSession>) -> bool {
         return true;
     }
 
+    let tools: HashSet<HistoryTool> = sessions.iter().map(|named| named.tool).collect();
+    let tools = Vec::from_iter(tools);
+    let are_collected = || are_all_in(&tools, &permitted_tools(configured));
+
+    if !are_collected() {
+        return false;
+    }
+
+    let listed = tools.clone();
+    let Ok((known, listing)) =
+        in_background(move || PrivateSessions::load().map(|known| (known, sources::list(&listed))))
+            .await
+    else {
+        return false;
+    };
+    let (known, visited) = visit(known, listing, stopping).await;
     let boundaries = folders.boundaries().await;
 
-    in_background(move || {
-        PrivateSessions::load().is_ok_and(|known| {
+    visited.is_ok()
+        && in_background(move || {
             let private = known.private(&boundaries);
             let shared: HashSet<SessionId> = known
                 .facts
@@ -433,6 +519,7 @@ pub async fn are_shared(sessions: Vec<ThreadSession>) -> bool {
                     .into_iter()
                     .all(|named| shared.contains(&(named.tool, named.session)))
         })
-    })
-    .await
+        .await
+        && private_folders::load().is_ok_and(|now| now == folders)
+        && are_collected()
 }
