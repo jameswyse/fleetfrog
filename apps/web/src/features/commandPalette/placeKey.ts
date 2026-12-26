@@ -10,6 +10,7 @@ export function placeKey(route: AppRoute) {
   }
 
   if (
+    route._tag === "PullRequests" ||
     route._tag === "LocalWork" ||
     (route._tag === "RepositoryGrid" && route.search.repo === undefined)
   ) {

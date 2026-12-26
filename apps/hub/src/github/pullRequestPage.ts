@@ -1,0 +1,267 @@
+import { localWorkPageSize } from "@fleetfrog/protocol/dashboard/localWork";
+import { clonePath } from "@fleetfrog/protocol/domain/checkout";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { openPullRequests } from "@fleetfrog/protocol/domain/github";
+
+import { demoPullRequest } from "../demo/demoPullRequest.ts";
+import { readingsFrom } from "./githubReadings.ts";
+
+import type { DateTime } from "effect";
+
+import type {
+  PullRequestCopy,
+  PullRequestPage,
+  PullRequestQuery,
+  PullRequestRow,
+} from "@fleetfrog/protocol/dashboard/pullRequests";
+import type { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
+
+import type { GithubViewer } from "../auth/userStore.ts";
+import type { Readings } from "./githubReadings.ts";
+import type { GithubSettings } from "./githubStore.ts";
+
+function branchCopies(
+  repository: Repository,
+  machines: Map<string, Fleet["machines"][number]>,
+  branch: string,
+  sha: string | undefined,
+) {
+  const copies: PullRequestCopy[] = [];
+  const parked = new Map<string, PullRequestCopy>();
+  const active = new Set<string>();
+
+  for (const { machineId, checkout } of repository.checkouts) {
+    const machine = machines.get(machineId);
+
+    if (!machine || checkout.status._tag !== "Read") {
+      continue;
+    }
+
+    const { git } = checkout.status;
+    const current = git.head._tag === "Branch" && git.head.name === branch;
+    const local = git.branches.items.find((item) => item.name === branch);
+
+    if (!current && !local) {
+      continue;
+    }
+
+    const commit = current ? git.lastCommit?.sha : local?.tip?.sha;
+
+    const copy = {
+      repository: repository.key,
+      machine: machineId,
+      name: machineLabel(machine),
+      path: checkout.path,
+      online: machine.connection._tag === "Online",
+      scannedAt: checkout.scannedAt,
+      branchVerified: sha !== undefined,
+      matches: sha && commit ? sha === commit : null,
+      parked: !current,
+    };
+
+    const clone = JSON.stringify([machineId, clonePath(checkout)]);
+
+    if (current) {
+      copies.push(copy);
+      active.add(clone);
+    } else if (!parked.has(clone) || checkout.worktree._tag === "Main") {
+      parked.set(clone, copy);
+    }
+  }
+
+  for (const [clone, copy] of parked) {
+    if (!active.has(clone)) {
+      copies.push(copy);
+    }
+  }
+
+  return copies;
+}
+
+export function pullRequestPage(
+  fleet: Fleet,
+  input: PullRequestQuery,
+  viewer: GithubViewer | null,
+  settings: GithubSettings | null,
+  latest: Readings,
+  now: DateTime.Utc,
+  { demo, allowed }: { readonly demo: boolean; readonly allowed?: ReadonlySet<string> | undefined },
+): PullRequestPage {
+  const connections = settings?.connections ?? [];
+  const connected = demo || connections.length > 0;
+  const verified = viewer?.sole && connections.length === 1 ? connections[0]?.verified : undefined;
+
+  const account =
+    viewer?.id ?? (verified && verified.user === viewer?.user ? verified.id : undefined);
+
+  const id = demo ? "visitor" : account;
+  const identified = demo || (connected && Boolean(id));
+  const selected = input.repositories && new Set(input.repositories);
+
+  const machines = new Map<string, Fleet["machines"][number]>(
+    fleet.machines.map((machine) => [machine.id, machine]),
+  );
+
+  const visible = fleet.repositories.filter((repo) => !allowed || allowed.has(repo.key));
+
+  const byPath = new Map(
+    visible.flatMap((repo) =>
+      repo.identity._tag === "Remote" && repo.identity.host === "github.com"
+        ? [[repo.identity.path.toLowerCase(), repo] as const]
+        : [],
+    ),
+  );
+
+  const { repositories, rejected } = readingsFrom(settings, latest);
+  const query = input.query.trim().toLowerCase();
+
+  const sections: Record<PullRequestRow["section"], PullRequestRow[]> = {
+    review: [],
+    opened: [],
+    other: [],
+  };
+
+  let unavailable = 0,
+    partial = 0,
+    stale = 0;
+
+  for (const [path, repo] of byPath) {
+    if (selected && !selected.has(repo.key)) {
+      continue;
+    }
+
+    const reading = repositories.get(repo.key);
+    const hub = reading?.pullRequests;
+    const details = reading?.details;
+
+    const personalExtras =
+      id && details
+        ? details.restricted.filter(({ number }) => {
+            const detail = details.byNumber.get(number);
+
+            return detail?.authorId === id || detail?.reviewers.includes(id);
+          })
+        : [];
+
+    const summary = openPullRequests(
+      hub && personalExtras.length
+        ? { ...hub, pullRequests: [...hub.pullRequests, ...personalExtras] }
+        : (hub ?? undefined),
+      repo.checkouts,
+    );
+
+    if (!demo && !reading?.readable) {
+      unavailable++;
+    }
+
+    if (hub?.onlyOwn || reading?.details?.partial) {
+      partial++;
+    }
+
+    const old = (at: DateTime.Utc) =>
+      now.epochMilliseconds - at.epochMilliseconds >
+      Math.max(300, fleet.polling.githubSeconds * 2) * 1000;
+
+    if (
+      (summary.checkedAt && old(summary.checkedAt)) ||
+      summary.pullRequests.some(({ readAt }) => old(readAt))
+    ) {
+      stale++;
+    }
+
+    for (const { pull: pr, readAt } of summary.pullRequests) {
+      const url = `https://github.com/${path}/pull/${pr.number}`;
+
+      if (pr.url.toLowerCase() !== url) {
+        continue;
+      }
+
+      const detail = demo ? demoPullRequest(path, pr) : details?.byNumber.get(pr.number);
+
+      const section =
+        id && detail?.reviewers.includes(id)
+          ? "review"
+          : id && detail?.authorId === id
+            ? "opened"
+            : "other";
+
+      const head = detail
+        ? detail.path && byPath.get(detail.path)
+        : {
+            ...repo,
+            checkouts: repo.checkouts.filter(({ checkout }) =>
+              checkout.github?.pullRequests.some(
+                (pull) =>
+                  pull.number === pr.number &&
+                  pull.branch === pr.branch &&
+                  pull.url.toLowerCase() === url,
+              ),
+            ),
+          };
+
+      const copies = head
+        ? branchCopies(head, machines, detail?.branch ?? pr.branch, detail?.sha)
+        : [];
+
+      if (
+        input.machine &&
+        !copies.some((copy) => copy.machine === input.machine) &&
+        (copies.length || (identified && section !== "review"))
+      ) {
+        continue;
+      }
+
+      const author = detail?.author ?? null;
+
+      if (
+        query &&
+        ![
+          path,
+          repo.label,
+          pr.title,
+          `#${pr.number}`,
+          pr.branch,
+          author,
+          ...copies.map((copy) => copy.name),
+        ].some((text) => text?.toLowerCase().includes(query))
+      ) {
+        continue;
+      }
+
+      sections[section].push({
+        ...pr,
+        url,
+        repository: repo.key,
+        label: path,
+        section,
+        author,
+        checks: detail?.checks ?? null,
+        readAt: detail && hub ? hub.readAt : readAt,
+        copies,
+      });
+    }
+  }
+
+  const personal = sections.review.length + sections.opened.length;
+  const start = input.page * localWorkPageSize;
+
+  const rows = [
+    ...sections.review,
+    ...sections.opened,
+    ...(input.filter === "all" || !identified ? sections.other : []),
+  ];
+
+  return {
+    rows: rows.slice(start, start + localWorkPageSize),
+    total: personal + sections.other.length,
+    personal,
+    identified,
+    linked: viewer?.login ?? null,
+    connected,
+    limited: latest.nearLimit || latest.failure?.reason === "RateLimited",
+    unavailable,
+    partial,
+    stale,
+    failed: latest.failure?.reason === "Unavailable" || rejected.length > 0,
+  };
+}

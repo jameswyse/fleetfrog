@@ -1,22 +1,35 @@
-import { Effect, Stream, SubscriptionRef } from "effect";
+import { DateTime, Effect, Stream, SubscriptionRef } from "effect";
 
-import { GithubRejected, GithubRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import {
+  CurrentViewer,
+  Forbidden,
+  isSignedInAdmin,
+  viewerRole,
+  NotSignedIn,
+  GithubRejected,
+  GithubRpcs,
+} from "@fleetfrog/protocol/dashboard/rpcs";
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { sameSecret } from "../auth/sameSecret.ts";
+import { UserStore } from "../auth/userStore.ts";
+import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { HubConfig } from "../hubConfig.ts";
-import { rpcStorage } from "../persistence/storageFailure.ts";
-import { readLogin } from "./githubApi.ts";
+import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
+import { readAccount } from "./githubApi.ts";
 import { GithubReadings } from "./githubReadings.ts";
 import { githubStatus } from "./githubStatus.ts";
 import { GithubStore, saveIgnoredOwners } from "./githubStore.ts";
+import { pullRequestPage } from "./pullRequestPage.ts";
 
 export const GithubHandlers = GithubRpcs.toLayer(
   Effect.gen(function* () {
+    const users = yield* UserStore;
+    const feed = yield* FleetFeed;
     const store = yield* GithubStore;
     const readings = yield* GithubReadings;
     const sessions = yield* DashboardSessions;
@@ -24,6 +37,46 @@ export const GithubHandlers = GithubRpcs.toLayer(
     const { demo } = yield* HubConfig;
 
     return {
+      LinkGithub: ({ token }) =>
+        Effect.gen(function* () {
+          const viewer = yield* CurrentViewer;
+
+          if (viewer._tag === "Anyone") {
+            return yield* new NotSignedIn();
+          }
+
+          if (demo) {
+            return yield* new GithubRejected({ message: "The demo can't connect to GitHub." });
+          }
+
+          const account =
+            token === null
+              ? null
+              : yield* readAccount(token).pipe(
+                  Effect.mapError(({ message }) => new GithubRejected({ message })),
+                );
+
+          return yield* users.linkGithub(viewer.userId, account);
+        }).pipe(rpcStorage),
+      WatchPullRequests: (input) =>
+        Stream.unwrap(
+          CurrentViewer.useSync((viewer) =>
+            Stream.zipLatestAll(
+              feed.watch(viewerRole(viewer)),
+              viewer._tag === "Anyone" ? Stream.make(null) : users.githubViewer(viewer.userId),
+              SubscriptionRef.changes(store.connection),
+              SubscriptionRef.changes(readings),
+              Stream.tick("1 minute"),
+            ).pipe(
+              Stream.mapEffect(([fleet, account, settings, latest]) =>
+                Effect.map(DateTime.now, (now) =>
+                  pullRequestPage(fleet, input, account, settings, latest, now, { demo }),
+                ),
+              ),
+              Stream.changes,
+            ),
+          ),
+        ).pipe(streamStorage),
       WatchGithub: () =>
         Stream.zipLatest(
           SubscriptionRef.changes(store.connection),
@@ -41,7 +94,13 @@ export const GithubHandlers = GithubRpcs.toLayer(
             return yield* new GithubRejected({ message: "The demo can't connect to GitHub." });
           }
 
-          const login = yield* readLogin(token).pipe(
+          const viewer = yield* CurrentViewer;
+
+          if (!isSignedInAdmin(viewer)) {
+            return yield* new Forbidden();
+          }
+
+          const { login, id } = yield* readAccount(token).pipe(
             Effect.mapError(({ message }) => new GithubRejected({ message })),
           );
 
@@ -49,6 +108,7 @@ export const GithubHandlers = GithubRpcs.toLayer(
             owner: chosen ?? GithubOwner.make(login.toLowerCase()),
             token,
             login,
+            verified: { user: viewer.userId, id },
           };
 
           const { owner } = connection;

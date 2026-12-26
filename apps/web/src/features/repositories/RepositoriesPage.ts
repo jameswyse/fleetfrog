@@ -162,6 +162,12 @@ export const RepositoriesPage = Html.component({
             filter: filter === "all" ? undefined : filter,
           }).pipe(Command.asNoop),
         ),
+      ToggledSessions: ($) =>
+        $.run(
+          Router.patchSearch(AppRoute, $.props.route, {
+            sessions: $.props.route.search.sessions ? undefined : true,
+          }).pipe(Command.asNoop),
+        ),
       ShowedAll: ($) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, { q: undefined, filter: undefined }).pipe(
@@ -209,13 +215,14 @@ export const RepositoriesPage = Html.component({
           ),
         ),
       Closed: ($) => {
-        const { filter, q, repo, summary } = $.props.route.search;
+        const { filter, q, repo, summary, sessions } = $.props.route.search;
 
         return $.run(
           closePanel(
             AppRoute.RepositoryGrid({
               search: {
                 ...(filter && { filter }),
+                ...(sessions && { sessions }),
                 ...(q !== undefined && { q }),
                 ...(repo !== undefined && summary && { summary }),
               },
@@ -299,6 +306,11 @@ export const RepositoriesPage = Html.component({
         return h.div(h.div(heading, pageLoadingMark(h)));
       }
 
+      const owner =
+        AsyncResult.isSuccess(session) && session.value._tag === "SignedIn"
+          ? session.value.user.id
+          : null;
+
       const props = {
         fleet,
         layout: layout.value,
@@ -333,10 +345,12 @@ export const RepositoriesPage = Html.component({
               key: "toolbar",
               props: {
                 ...props,
+                ...(owner && { sessions: Boolean(search.sessions) }),
                 archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
                 covered: narrow && (selection !== null || summary),
               },
               onEmit: {
+                ToggledSessions: () => Message.ToggledSessions(),
                 Searched: Message.Searched,
                 Filtered: Message.Filtered,
                 OpenedSummary: () => Message.OpenedSummary(),
@@ -344,7 +358,12 @@ export const RepositoriesPage = Html.component({
             }),
             RepositoryGrid(h, {
               key: "grid",
-              props: { ...props, selection, admin: isAdmin(session) },
+              props: {
+                ...props,
+                selection,
+                admin: isAdmin(session),
+                ...(owner && search.sessions && { sessionOwner: owner }),
+              },
               onEmit: {
                 Selected: (event) =>
                   Message.Opened({ selection: event.selection, summarySection: null }),

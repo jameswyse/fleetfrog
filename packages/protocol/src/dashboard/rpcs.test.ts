@@ -11,6 +11,7 @@ test("opens only the agreed RPCs to users, leaving every other one to admins", (
   assert.deepEqual(forUsers, [
     "Cancel",
     "ChangePassword",
+    "LinkGithub",
     "ReadDiskReadings",
     "ReadMachineReadings",
     "Refresh",
@@ -24,9 +25,11 @@ test("opens only the agreed RPCs to users, leaving every other one to admins", (
     "WatchBatch",
     "WatchChanges",
     "WatchFleet",
+    "WatchGridSessions",
     "WatchLiveReadings",
     "WatchLocalWork",
     "WatchProjects",
+    "WatchPullRequests",
     "WatchRuns",
   ]);
 });

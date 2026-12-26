@@ -4,7 +4,7 @@ Open **Repos** before switching machines. **Local work** shows edits, commits to
 
 A parked branch isn't checked out in a folder. Stashes belong to the whole clone. The last session in a folder may have used a different branch. Check the scan times before relying on an offline machine's results.
 
-Choose **Grid** to find a clean copy or compare machines. Each cell is the copy of that repo on that machine.
+Choose **Grid** to find a clean copy or compare machines. Switch to **Sessions** to see the last session in each checkout folder, including linked worktrees.
 
 | Symbol        | Meaning                                             |
 | ------------- | --------------------------------------------------- |
@@ -21,6 +21,10 @@ Right-click a repo, group or machine for its actions, or hold it on a touchscree
 
 ## Show pull requests from GitHub
 
+**Pull requests** puts direct review requests first, including those without a local branch. A machine filter keeps those requests visible. Checks apply to the commit on GitHub. If the local commit differs, open the pull request to compare before relying on the checks.
+
+If you're the only person on the hub and you connect its only GitHub token, FleetFrog uses the account you verified. Otherwise, choose **Link GitHub** and verify your account with a fine-grained token. Public read-only access is enough. You can revoke the token afterwards.
+
 Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. While FleetFrog is on screen, it checks repos that changed in the last hour more often than the rest. To also see open pull requests for branches no machine has, and while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
 
 It needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=FleetFrog&expires_in=366&pull_requests=read) with read access to pull requests. Start with one for your own account. GitHub tokens cover one owner each, so every organisation with private repos needs its own. **Settings › GitHub** then lists the owners it can't read yet, with a link that creates the right token for each. An organisation may have to approve its token before it works. FleetFrog warns admins 14 days before a token expires.
@@ -33,7 +37,9 @@ To include [GitHub Actions costs](fleet.md#see-cloud-sandboxes), give the token 
 
 You can't create a token for an organisation that you aren't a member of, or one that doesn't allow them. Machines signed in to the GitHub CLI still find the pull requests for their branches there.
 
-Everyone who can see a repo in FleetFrog then sees its open pull requests, even if they can't open it on GitHub.
+Everyone who can see a repo in FleetFrog can see the pull requests the hub reads, even if they can't open the repo on GitHub. The hub checks up to 100 recently updated pull requests per repo and 20 review requests per pull request. On public repos with limited access, the hub shows the token owner's pull requests. The Pull requests view also includes yours and your direct reviews when GitHub returns them.
+
+Use `fleetfrog-cli repos --pull-requests` or set `pullRequests` on the `repos` tool to read the list. Pages start at 0.
 
 ## Fetch, pull and clone
 
@@ -66,6 +72,6 @@ When an action finishes, its result appears in the corner. **See details** shows
 
 While the dashboard is on screen, a saved file, commit or new branch shows within about 10 seconds, and a new clone within about 30. A machine with many copies can take longer to show changes in the ones that have been quiet.
 
-Admins can change how often machines check for changes in **Settings › Scanning**. While someone is looking at the dashboard, the hub usually checks a connected GitHub every two minutes. To check now, choose **Rescan** on a machine's page.
+Admins can change how often machines check for changes in **Settings › Scanning**. While someone is looking at the dashboard, the hub usually checks GitHub every two minutes in batches of up to 60 repos. Larger collections take several rounds. To check now, choose **Rescan** on a machine's page.
 
 If a repo is missing, make sure it's inside one of the machine's repository folders.

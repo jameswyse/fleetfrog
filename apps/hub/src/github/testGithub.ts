@@ -12,9 +12,14 @@ interface TestPullRequest {
   readonly branch: string;
   readonly fork?: string;
   readonly mine?: boolean;
+  readonly review?: boolean;
+  readonly sha?: string;
+  readonly checks?: string;
 }
 
 interface TestRepository {
+  readonly canonical?: string;
+  readonly fieldError?: boolean;
   readonly permission?: "READ" | "WRITE" | "ADMIN";
   readonly private?: boolean;
   readonly open: ReadonlyArray<TestPullRequest>;
@@ -22,21 +27,35 @@ interface TestRepository {
 
 const answerFor = (
   path: string,
-  { permission = "ADMIN", private: isPrivate = true, open }: TestRepository,
+  { permission = "ADMIN", private: isPrivate = true, open, canonical, fieldError }: TestRepository,
 ) => ({
+  nameWithOwner: canonical ?? path,
   isPrivate,
   viewerPermission: permission,
   pullRequests: {
-    nodes: open.map(({ number, branch, fork, mine = false }) => ({
-      number,
-      title: `Pull request ${number}`,
-      url: `https://github.com/${path}/pull/${number}`,
-      headRefName: branch,
-      isDraft: false,
-      isCrossRepository: fork !== undefined,
-      viewerDidAuthor: mine,
-      headRepositoryOwner: { login: fork ?? "orchard" },
-    })),
+    pageInfo: { hasNextPage: open.length > 100 },
+    nodes: open
+      .slice(0, 100)
+      .map(({ number, branch, fork, mine = false, review, sha = "tip", checks = "SUCCESS" }) => ({
+        author: mine ? { login: "gardener", id: "gardener-id" } : { login: "bee", id: "bee-id" },
+        headRefOid: sha,
+        headRepository: { nameWithOwner: fork ? path.replace(/^[^/]+/u, fork) : path },
+        reviewRequests: fieldError
+          ? null
+          : {
+              pageInfo: { hasNextPage: false },
+              nodes: review ? [{ requestedReviewer: { id: "gardener-id" } }] : [],
+            },
+        commits: { nodes: [{ commit: { oid: sha, statusCheckRollup: { state: checks } } }] },
+        number,
+        title: `Pull request ${number}`,
+        url: `https://github.com/${path}/pull/${number}`,
+        headRefName: branch,
+        isDraft: false,
+        isCrossRepository: fork !== undefined,
+        viewerDidAuthor: mine,
+        headRepositoryOwner: { login: fork ?? "orchard" },
+      })),
   },
 });
 
@@ -114,7 +133,7 @@ export function testGithub(
     }
 
     if (asked.length === 0) {
-      return Response.json({ data: { viewer: { login: "gardener" } } });
+      return Response.json({ data: { viewer: { id: "gardener-id", login: "gardener" } } });
     }
 
     const refusal = await refuse?.(asked);
@@ -132,20 +151,31 @@ export function testGithub(
     };
 
     const missing = asked.flatMap((path, index) =>
-      readable(path)
-        ? []
-        : [{ type: "NOT_FOUND", path: [`repository${index}`], message: "Could not resolve" }],
+      readable(path)?.fieldError
+        ? [
+            {
+              type: "FORBIDDEN",
+              path: [`repository${index}`, "pullRequests", "nodes", "0", "reviewRequests"],
+              message: "Unavailable",
+            },
+          ]
+        : readable(path)
+          ? []
+          : [{ type: "NOT_FOUND", path: [`repository${index}`], message: "Could not resolve" }],
     );
 
     return Response.json(
       {
-        data: Object.fromEntries(
-          asked.map((path, index) => {
-            const repository = readable(path);
+        data: {
+          viewer: { id: "gardener-id" },
+          ...Object.fromEntries(
+            asked.map((path, index) => {
+              const repository = readable(path);
 
-            return [`repository${index}`, repository ? answerFor(path, repository) : null];
-          }),
-        ),
+              return [`repository${index}`, repository ? answerFor(path, repository) : null];
+            }),
+          ),
+        },
         ...(missing.length > 0 && { errors: missing }),
       },
       {

@@ -62,7 +62,8 @@ import {
 import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
 import { ChangeTopic } from "./changeTopic.ts";
 import { ClientAuthentication, ProjectsUnavailable, WatchProjects } from "./clientRpcs.ts";
-import { LocalWorkPage, LocalWorkQuery } from "./localWork.ts";
+import { GridSession, LocalWorkPage, LocalWorkQuery } from "./localWork.ts";
+import { PullRequestQuery, PullRequestPage } from "./pullRequests.ts";
 
 export const Access = Context.Reference<Role | "signedInAdmin">("fleetfrog/Access", {
   defaultValue: () => "admin",
@@ -291,6 +292,10 @@ export const machineInputs = {
 
 export const FleetRpcs = RpcGroup.make(
   Rpc.make("WatchFleet", { success: FleetChange, stream: true }).annotate(Access, "user"),
+  Rpc.make("WatchGridSessions", { success: Schema.Array(GridSession), stream: true }).annotate(
+    Access,
+    "user",
+  ),
   Rpc.make("WatchLocalWork", {
     payload: LocalWorkQuery.fields,
     success: LocalWorkPage,
@@ -568,6 +573,17 @@ export const GithubRpcs = RpcGroup.make(
   Rpc.make("ChangeIgnoredGithubOwners", { payload: IgnoredGithubOwnerChange }),
 )
   .annotateRpcs(Access, "signedInAdmin")
+  .add(
+    Rpc.make("WatchPullRequests", {
+      payload: PullRequestQuery.fields,
+      success: PullRequestPage,
+      stream: true,
+    }).annotate(Access, "user"),
+    Rpc.make("LinkGithub", {
+      payload: { token: Schema.NullOr(GithubToken) },
+      error: Schema.Union([NotSignedIn, GithubRejected]),
+    }).annotate(Access, "user"),
+  )
   .middleware(DashboardAuthentication);
 
 export class SandboxKeyRejected extends Schema.TaggedError<

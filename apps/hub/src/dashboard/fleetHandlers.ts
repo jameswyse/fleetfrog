@@ -20,7 +20,7 @@ import { FolderRequests } from "../agents/folderRequests.ts";
 import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { localWork } from "../catalogue/localWork.ts";
-import { withFolderSessions } from "../history/folderSessions.ts";
+import { folderSessions, withFolderSessions } from "../history/folderSessions.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -107,6 +107,37 @@ export const FleetHandlers = FleetRpcs.toLayer(
           }),
         ).pipe(streamStorage),
       StayPresent: () => presence.watch,
+      WatchGridSessions: () =>
+        Stream.unwrap(
+          CurrentViewer.useSync((viewer) => {
+            if (viewer._tag === "Anyone") {
+              return Stream.make([]);
+            }
+
+            const paths = feed.watch(viewer.role).pipe(
+              Stream.map((fleet) =>
+                fleet.repositories.flatMap(({ checkouts }) =>
+                  checkouts.map(({ machineId, checkout }) => ({
+                    machine: machineId,
+                    path: checkout.path,
+                  })),
+                ),
+              ),
+              Stream.changesWith((left, right) => Equal.equals(left, right)),
+            );
+
+            const changes = notices.watch(viewer.userId).pipe(
+              Stream.filter((topics) => topics.includes("sessions")),
+              Stream.as(undefined),
+              Stream.prepend([undefined]),
+            );
+
+            return Stream.zipLatest(paths, changes).pipe(
+              Stream.mapEffect(([copies]) => folderSessions(sql, viewer.userId, copies)),
+              Stream.changes,
+            );
+          }),
+        ).pipe(streamStorage),
       WatchLocalWork: (input) =>
         Stream.unwrap(
           CurrentViewer.useSync((viewer) => {

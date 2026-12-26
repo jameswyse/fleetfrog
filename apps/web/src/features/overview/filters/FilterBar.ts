@@ -427,11 +427,13 @@ const Bar = Html.component({
               clearAll("max-xs:hidden"),
             ];
 
+    const minimum = h.props.navigation ? "min-w-[min(100%,12rem)]" : "min-w-32";
+
     const lead = h.div
       .key("lead")
       .attr("data-filter-part", "")
       .class(
-        `@container/lead relative flex flex-1 items-center gap-2 ${searchable && !h.props.navigation ? "min-w-32" : "min-w-0"} ${grouped ? "max-md:basis-full" : period === null ? "" : "max-xs:basis-full"}`,
+        `@container/lead relative flex flex-1 items-center gap-2 ${searchable ? minimum : "min-w-0"} ${grouped ? "max-md:basis-full" : period === null ? "" : "max-xs:basis-full"}`,
       )
       .children(
         period !== null && periodPicker(h, period, draft),
@@ -493,7 +495,7 @@ const Bar = Html.component({
       .class(
         "relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:h-auto max-xs:min-h-15 max-xs:basis-full" +
           (listed ? " max-xs:flex-wrap" : ""),
-        h.props.navigation && "@max-[18rem]/filters:col-span-full min-[80rem]:col-span-full",
+        h.props.navigation && "@max-[25rem]/filters:col-span-full min-[80rem]:col-span-full",
         h.props.navigation && (open || active.length > 0) && "max-sm:col-span-full",
       )
       .children(

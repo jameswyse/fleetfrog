@@ -37,6 +37,12 @@ const Projects = Component.lazy("Projects", () =>
   import("#/features/projects/Projects.ts").then((module) => module.Projects),
 );
 
+const PullRequestsPage = Component.lazy("PullRequestsPage", () =>
+  import("#/features/repositories/pulls/PullRequestsPage.ts").then(
+    (module) => module.PullRequestsPage,
+  ),
+);
+
 const LocalWorkPage = Component.lazy("LocalWorkPage", () =>
   import("#/features/repositories/local/LocalWorkPage.ts").then((module) => module.LocalWorkPage),
 );
@@ -184,6 +190,7 @@ export function page<M>(
         props: { route: AppRoute.RepositoryGrid({ search: route.search }) },
       }),
     RepositoryGrid: (route) => RepositoriesPage(h, { fallback, key, props: { route } }),
+    PullRequests: (route) => PullRequestsPage(h, { fallback, key, props: { route, owner } }),
     LocalWork: (route) => LocalWorkPage(h, { fallback, key, props: { route, owner } }),
     Account: (route) => AccountPage(h, { fallback, key, props: { route } }),
     AuditLog: (route) =>

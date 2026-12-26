@@ -1,4 +1,4 @@
-import { Effect, Option, PubSub, Schema, Stream } from "effect";
+import { DateTime, SubscriptionRef, Effect, Option, PubSub, Schema, Stream } from "effect";
 import { HttpServerRequest } from "effect/http";
 
 import {
@@ -10,8 +10,13 @@ import {
   ProjectsUnavailable,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
+import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { GithubReadings } from "../github/githubReadings.ts";
+import { GithubStore } from "../github/githubStore.ts";
+import { pullRequestPage } from "../github/pullRequestPage.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
+import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
 import {
@@ -79,6 +84,10 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* ProjectStore;
     const feed = yield* FleetFeed;
+    const users = yield* UserStore;
+    const github = yield* GithubStore;
+    const readings = yield* GithubReadings;
+    const { demo } = yield* HubConfig;
     const changes = yield* PubSub.unbounded<UserId>();
     const notify = (owner: UserId) => PubSub.publish(changes, owner);
 
@@ -125,6 +134,30 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       ReadProblems: (input) => readProblems(input),
       OpenProblems: () => countOpenProblems(),
       ReadProjects: () => read.pipe(Effect.map(({ snapshot }) => snapshot)),
+      ReadPullRequests: ({ machine, page }) =>
+        Effect.gen(function* () {
+          const caller = yield* CurrentCaller;
+          const { fleet, selection, snapshot } = yield* read;
+
+          const allowed =
+            selection === "all"
+              ? undefined
+              : new Set(snapshot.repositories.map((repo) => repo.key));
+
+          const account = yield* Stream.runHead(users.githubViewer(caller.owner));
+
+          const result = pullRequestPage(
+            fleet,
+            { query: "", filter: "all", machine, page, repositories: null },
+            Option.getOrNull(account),
+            yield* SubscriptionRef.get(github.connection),
+            yield* SubscriptionRef.get(readings),
+            yield* DateTime.now,
+            { demo, allowed },
+          );
+
+          return { ...result, linked: null };
+        }).pipe(rpcStorage),
       ReadRepositories: () =>
         read.pipe(
           Effect.map(({ fleet, selection, snapshot }) =>

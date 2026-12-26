@@ -1,11 +1,11 @@
-import { Duration, Effect, Result, Schema } from "effect";
+import { Duration, Effect, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { callService, giveUpAfter20Seconds } from "../connections/callService.ts";
 import { rateLimited, unavailable } from "../connections/connectionFailure.ts";
-import { ask, isNearLimit, refusedToken, waitAskedFor } from "./githubApi.ts";
+import { ask, deniedAccess, isNearLimit, refusedToken, waitAskedFor } from "./githubApi.ts";
 
 const RepositoryPage = Schema.Struct({
   nodes: Schema.Array(
@@ -123,12 +123,8 @@ const getPage = Effect.fn("GithubJobs.getPage")(function* <S extends Schema.Cons
     return yield* unavailable("GitHub couldn't return the job report.");
   }
 
-  if (response.status === 403) {
-    const body = yield* Effect.result(response.text.pipe(Effect.timeout("2 seconds")));
-
-    if (Result.isSuccess(body) && /secondary rate limit/i.test(body.success)) {
-      return yield* rateLimited("GitHub", Duration.minutes(5));
-    }
+  if (response.status === 403 && !(yield* deniedAccess(response))) {
+    return yield* rateLimited("GitHub", Duration.minutes(5));
   }
 
   return { page: undefined, nearLimit };

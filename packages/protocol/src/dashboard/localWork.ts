@@ -26,6 +26,13 @@ export const FolderSession = Schema.Struct({
 });
 export type FolderSession = typeof FolderSession.Type;
 
+export const GridSession = Schema.Struct({
+  ...FolderSession.fields,
+  machine: MachineId,
+  folder: Schema.String,
+});
+export type GridSession = typeof GridSession.Type;
+
 export const LocalWorkRow = Schema.Struct({
   repository: RepositoryKey,
   label: Schema.String,
