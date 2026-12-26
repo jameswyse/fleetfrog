@@ -6,32 +6,58 @@ import { machineInputs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { AutomationPatch } from "@fleetfrog/protocol/domain/automation";
 import { CleanupChange } from "@fleetfrog/protocol/domain/cleanup";
 import { IgnoredGithubOwnerChange } from "@fleetfrog/protocol/domain/github";
-import { PriceChange } from "@fleetfrog/protocol/domain/modelPrices";
+import {
+  PriceChange,
+  listedPrice,
+  undatedModel,
+  type SetPrices,
+} from "@fleetfrog/protocol/domain/modelPrices";
 import { PollingPatch } from "@fleetfrog/protocol/domain/polling";
 import { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
+import {
+  RunnerPriceChange,
+  RunnerType,
+  runnerRates,
+  sameRunner,
+  type RunnerPrices,
+} from "@fleetfrog/protocol/domain/runnerPrices";
 import { IgnoredTailscaleDeviceChange } from "@fleetfrog/protocol/domain/tailscale";
 import { LibrarySettings } from "@fleetfrog/protocol/library/libraryItem";
 
 const unique = (items: readonly string[]) => new Set(items).size === items.length;
 
-const layout = RepositoryLayout.check(
-  Schema.makeFilter(
-    ({ groups, pinned, collapsed }) =>
-      unique(groups.map(({ id }) => id)) &&
-      unique(groups.map(({ name }) => name.toLowerCase())) &&
-      unique(groups.flatMap(({ repositories }) => repositories)) &&
-      unique(pinned) &&
-      unique(collapsed),
-  ),
-);
+export function layoutProblem({ groups, pinned, collapsed }: RepositoryLayout) {
+  if (!unique(groups.map(({ id }) => id))) {
+    return "Give each repo group a different ID.";
+  }
+
+  if (!unique(groups.map(({ name }) => name.toLowerCase()))) {
+    return "Give each repo group a different name.";
+  }
+
+  if (!unique(groups.flatMap(({ repositories }) => repositories))) {
+    return "List each repo only once across all groups.";
+  }
+
+  if (!unique(pinned)) {
+    return "List each repo only once in pinned.";
+  }
+
+  if (!unique(collapsed)) {
+    return "List each entry only once in collapsed.";
+  }
+
+  return undefined;
+}
 
 export const SettingAction = Schema.TaggedUnion({
   UpdatePolling: { input: PollingPatch },
   UpdatePrice: { input: PriceChange },
+  UpdateRunnerPrice: { input: RunnerPriceChange },
   UpdateCleanup: { input: CleanupChange },
   UpdateAutomation: { input: AutomationPatch },
   SetLibrarySettings: { input: LibrarySettings },
-  SetRepositoryLayout: { input: layout },
+  SetRepositoryLayout: { input: RepositoryLayout },
   ChangeIgnoredGithubOwners: { input: IgnoredGithubOwnerChange },
   ChangeIgnoredTailscaleDevices: { input: IgnoredTailscaleDeviceChange },
   RenameMachine: { input: machineInputs.RenameMachine },
@@ -49,6 +75,7 @@ export type SettingAction = typeof SettingAction.Type;
 export const areaOf = {
   UpdatePolling: "scanning",
   UpdatePrice: "prices",
+  UpdateRunnerPrice: "prices",
   UpdateCleanup: "cleanup",
   UpdateAutomation: "automation",
   SetLibrarySettings: "library",
@@ -72,7 +99,7 @@ export const areas = [...new Set(Object.values(areaOf))];
 const help: Record<Area, string> = {
   scanning: "Set only the intervals to change, in seconds.",
   prices:
-    "Overrides in US dollars per million tokens. Give a model as target to see its listed price and override. You can edit existing overrides but cannot add one for a listed model. Set price to null to remove an override. Prices apply to past sessions too.",
+    "Model prices are in USD per million tokens and apply to past sessions too. Give a model as target to read and edit just that model. Omit target for all overrides and runners. You can edit existing overrides but cannot add one for a listed model. GitHub Actions runner prices are in USD per minute. Use BuiltIn for a runner type or Label for a custom label. Set price to null to reset an override or remove a custom label.",
   cleanup: "Ignore a branch when looking for branches to clean up, or stop ignoring it.",
   automation:
     "Set only fields to change. Set emptyTrashDays to null to stop emptying trash, or increase it. Use Settings > Automation to start or shorten it.",
@@ -82,7 +109,7 @@ const help: Record<Area, string> = {
   github: "Ignore or show an unconnected GitHub owner. Manage tokens in Settings > GitHub.",
   tailscale: "Ignore or show a device by node ID. Manage credentials in Settings > Tailscale.",
   machines:
-    "Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. Use origins only, such as https://example.com. If links is null, edit links in the dashboard.",
+    "Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list.",
   "machine-groups":
     "Save a group with its complete membership. Use a new UUID for a new group. Arrange all groups by ID. Deleting a group keeps the machines.",
 };
@@ -102,19 +129,45 @@ const inputs = Struct.keys(SettingAction.cases).map((action) => {
   };
 });
 
+export function modelSettings(models: SetPrices, target: string) {
+  const model = undatedModel(target);
+  const override = models.find((entry) => entry.model === model) ?? null;
+
+  return { model, override, listed: listedPrice(model) ?? null };
+}
+
+export function runnerSettings(prices: RunnerPrices) {
+  const builtIn = RunnerType.literals.map((name) => {
+    const runner = { _tag: "BuiltIn", name } as const;
+    const { price, labels } = runnerRates[name];
+    const override = prices.find((entry) => sameRunner(entry.runner, runner))?.price ?? null;
+
+    return { runner, labels, default: price, override };
+  });
+
+  return { builtIn, custom: prices.filter(({ runner }) => runner._tag === "Label") };
+}
+
 export function revisionOf(area: Area, current: unknown) {
   return createHash("sha256")
     .update(JSON.stringify([area, current]))
     .digest("hex");
 }
 
-export function settingsPage(area: Area, current: unknown, revision = revisionOf(area, current)) {
+export function settingsPage(
+  area: Area,
+  current: unknown,
+  revision = revisionOf(area, current),
+  only?: SettingAction["_tag"],
+) {
   return {
     current,
     help: help[area],
     revision,
     inputs: Object.fromEntries(
-      inputs.filter((entry) => entry.area === area).map(({ action, input }) => [action, input]),
+      inputs
+        .filter((entry) => entry.area === area && (!only || entry.action === only))
+        .map(({ action, input }) => [action, input]),
     ),
   };
 }

@@ -1,25 +1,21 @@
-import { Effect, Schema, SubscriptionRef } from "effect";
+import { Effect, Schema, SchemaIssue, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { ActionRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import {
-  hasBuiltInPriceOnly,
-  listedPrice,
-  undatedModel,
-} from "@fleetfrog/protocol/domain/modelPrices";
+import { machineLinkRequirements } from "@fleetfrog/protocol/domain/machineLink";
+import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { readingsFrom as githubReadingsFrom, GithubReadings } from "../github/githubReadings.ts";
 import { githubStatus } from "../github/githubStatus.ts";
-import { GithubStore, saveIgnoredOwners } from "../github/githubStore.ts";
+import { GithubStore, saveIgnoredOwners, type GithubSettings } from "../github/githubStore.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
-import { privateLink } from "../projects/visibleMachines.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
 import { changeMachineSettings } from "../settings/changeMachineSettings.ts";
 import { changeSettings } from "../settings/changeSettings.ts";
@@ -28,6 +24,7 @@ import { LibrarySettingsStore, saveLibrarySettings } from "../settings/librarySe
 import { PollingStore } from "../settings/pollingStore.ts";
 import { PriceStore } from "../settings/priceStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
+import { RunnerPriceStore, saveRunnerPrice } from "../settings/runnerPriceStore.ts";
 import {
   readingsFrom as tailscaleReadingsFrom,
   TailscaleReadings,
@@ -37,7 +34,10 @@ import { changeIgnoredDevices, TailscaleStore } from "../tailscale/tailscaleStor
 import {
   areaOf,
   areas,
+  layoutProblem,
+  modelSettings,
   revisionOf,
+  runnerSettings,
   SettingAction,
   settingsPage,
   type Area,
@@ -53,7 +53,44 @@ const decodeAction = Schema.decodeUnknownEffect(Schema.toCodecJson(SettingAction
   onExcessProperty: "error",
 });
 
-const invalid = () => new InvalidAction();
+const invalid = (reason: string) => new InvalidAction({ reason });
+
+const inputIssues = SchemaIssue.makeFormatterStandardSchemaV1({
+  leafHook: (issue) => issue._tag,
+  checkHook: () => "Invalid",
+});
+
+function invalidInput({ issue }: Schema.SchemaError) {
+  const [first] = inputIssues(issue).issues;
+  const path = first?.path?.map(String) ?? [];
+
+  if (path[0] !== "input") {
+    return invalid(
+      "Choose an action from actions or ask your person to open Settings in the dashboard.",
+    );
+  }
+
+  if (first?.message === "UnexpectedKey") {
+    return invalid(`Remove the unexpected field from ${path.slice(0, -1).join(".")}.`);
+  }
+
+  const field = path.join(".");
+
+  if (first?.message === "MissingKey") {
+    return invalid(`Provide ${field}.`);
+  }
+
+  if (field === "input.runner") {
+    return invalid("Set input.runner._tag to BuiltIn or Label.");
+  }
+
+  if (path[1] === "links") {
+    return invalid(`Check ${field}. ${machineLinkRequirements}`);
+  }
+
+  return invalid(`Check ${field} against the schema from actions.`);
+}
+
 const changed = () => new ActionChanged();
 
 const requireSettings = Effect.gen(function* () {
@@ -77,7 +114,7 @@ function machineSettings(machine: MachineRecord) {
     customName,
     customIcon,
     purpose,
-    links: links.some(privateLink) ? null : links,
+    links,
     diskFigure,
     groupId,
   };
@@ -106,10 +143,21 @@ export const ActionHandlers = ActionRpcs.toLayer(
     const settings = yield* changeSettings;
     const machineChanges = yield* changeMachineSettings;
 
+    const runnerPrices = yield* RunnerPriceStore;
+    const modelPrices = yield* PriceStore;
+
+    const availableOwners = Effect.fnUntraced(function* (saved: GithubSettings) {
+      const { owners } = githubStatus(
+        saved,
+        githubReadingsFrom(saved, yield* SubscriptionRef.get(githubReadings)),
+      );
+
+      return owners.filter(({ token }) => token === null).map((entry) => entry.owner);
+    });
+
     const values = {
       scanning: SubscriptionRef.get((yield* PollingStore).settings),
       cleanup: SubscriptionRef.get((yield* CleanupStore).settings),
-      prices: SubscriptionRef.get((yield* PriceStore).settings),
       automation: SubscriptionRef.get((yield* AutomationStore).settings),
       library: SubscriptionRef.get(library.settings),
     };
@@ -120,7 +168,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
     const read = Effect.fnUntraced(function* (area: Area, owner: UserId, target?: string) {
       if (target !== undefined && area !== "machines" && area !== "prices") {
-        return yield* invalid();
+        return yield* invalid("Only machines and prices take a target.");
       }
 
       switch (area) {
@@ -143,7 +191,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
           const found = all.find(({ id }) => id === target);
 
           if (!found) {
-            return yield* invalid();
+            return yield* invalid("Choose a machine ID from the machines area.");
           }
 
           return settingsPage(area, machineSettings(found));
@@ -159,17 +207,9 @@ export const ActionHandlers = ActionRpcs.toLayer(
             return { current: null, help: "Connect GitHub in Settings > GitHub." };
           }
 
-          const { owners } = githubStatus(
-            saved,
-            githubReadingsFrom(saved, yield* SubscriptionRef.get(githubReadings)),
-          );
-
           return settingsPage(
             area,
-            {
-              ignored: saved.ignored,
-              owners: owners.filter(({ token }) => token === null).map((entry) => entry.owner),
-            },
+            { ignored: saved.ignored, owners: yield* availableOwners(saved) },
             revisionOf(area, saved.ignored),
           );
         }
@@ -198,19 +238,20 @@ export const ActionHandlers = ActionRpcs.toLayer(
         }
 
         case "prices": {
-          const overrides = yield* values.prices;
+          if (target !== undefined) {
+            const models = yield* modelPrices.readForUpdate;
 
-          if (target === undefined) {
-            return settingsPage(area, overrides);
+            return settingsPage(area, modelSettings(models, target), undefined, "UpdatePrice");
           }
 
-          const model = undatedModel(target);
-          const override = overrides.find((entry) => entry.model === model) ?? null;
+          const { models, rates } = yield* sql.withTransaction(
+            Effect.all({ models: modelPrices.readForUpdate, rates: runnerPrices.readForUpdate }),
+          );
 
           return settingsPage(
             area,
-            { model, override, listed: listedPrice(model) ?? null },
-            revisionOf(area, overrides),
+            { models, runners: runnerSettings(rates) },
+            revisionOf(area, { models, rates }),
           );
         }
 
@@ -271,7 +312,11 @@ export const ActionHandlers = ActionRpcs.toLayer(
           days !== undefined &&
           (current.emptyTrashDays === null || days < current.emptyTrashDays)
         ) {
-          return yield* invalid();
+          return yield* invalid(
+            current.emptyTrashDays === null
+              ? "Ask your person to open Settings > Automation to start emptying trash automatically."
+              : "Ask your person to open Settings > Automation to shorten the time before trash is emptied.",
+          );
         }
 
         return undefined;
@@ -285,15 +330,27 @@ export const ActionHandlers = ActionRpcs.toLayer(
           return yield* update.UpdatePrice(
             action.input,
             Effect.fnUntraced(function* (current) {
-              yield* check(current);
               const { model, price } = action.input;
+              const selected = modelSettings(current, model);
+
+              if (revision === revisionOf(area, selected)) {
+                yield* caller.settings;
+              } else {
+                yield* check({ models: current, rates: yield* runnerPrices.readForUpdate });
+              }
 
               if (price !== null && hasBuiltInPriceOnly(model, current)) {
-                return yield* invalid();
+                return yield* invalid(
+                  "This model already has a listed price and no override to edit.",
+                );
               }
 
               return undefined;
             }),
+          );
+        case "UpdateRunnerPrice":
+          return yield* saveRunnerPrice(runnerPrices, action.input, record, (rates) =>
+            modelPrices.readForUpdate.pipe(Effect.flatMap((models) => check({ models, rates }))),
           );
         case "UpdatePolling":
           return yield* update.UpdatePolling(action.input, check);
@@ -311,25 +368,17 @@ export const ActionHandlers = ActionRpcs.toLayer(
             action.input,
             record,
             Effect.fnUntraced(function* (previous) {
-              if (
-                !previous ||
-                previous.connections.some((connection) => connection.owner === action.input.owner)
-              ) {
-                return yield* invalid();
+              if (!previous) {
+                return yield* invalid("Ask your person to connect GitHub in Settings > GitHub.");
               }
 
               yield* check(previous.ignored);
 
-              const { owners } = githubStatus(
-                previous,
-                githubReadingsFrom(previous, yield* SubscriptionRef.get(githubReadings)),
-              );
-
               if (
                 !previous.ignored.includes(action.input.owner) &&
-                !owners.some((entry) => entry.owner === action.input.owner)
+                !(yield* availableOwners(previous)).includes(action.input.owner)
               ) {
-                return yield* invalid();
+                return yield* invalid("Choose an owner from the GitHub area.");
               }
 
               return undefined;
@@ -340,7 +389,9 @@ export const ActionHandlers = ActionRpcs.toLayer(
             (previous) => changeIgnoredDevices(previous, action.input),
             Effect.fnUntraced(function* (previous) {
               if (!previous) {
-                return yield* invalid();
+                return yield* invalid(
+                  "Ask your person to connect Tailscale in Settings > Tailscale.",
+                );
               }
 
               yield* check(previous.ignored);
@@ -355,7 +406,9 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 !previous.ignored.includes(action.input.nodeId) &&
                 !unpaired.some(({ nodeId }) => nodeId === action.input.nodeId)
               ) {
-                return yield* invalid();
+                return yield* invalid(
+                  "Choose an ignored or unpaired device from the Tailscale area.",
+                );
               }
 
               if (changeIgnoredDevices(previous, action.input) !== previous) {
@@ -365,7 +418,14 @@ export const ActionHandlers = ActionRpcs.toLayer(
               return undefined;
             }),
           );
-        case "SetRepositoryLayout":
+
+        case "SetRepositoryLayout": {
+          const problem = layoutProblem(action.input);
+
+          if (problem) {
+            return yield* invalid(problem);
+          }
+
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               yield* sql`select id from users where id=${owner} for no key update`;
@@ -382,6 +442,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
               return yield* sql.afterCommit(notices.publish(owner, ["repositoryLayout"]));
             }),
           );
+        }
 
         case "RenameMachine":
         case "SetMachineLinks":
@@ -398,18 +459,13 @@ export const ActionHandlers = ActionRpcs.toLayer(
               yield* check(machineSettings(machine));
 
               if (
-                action._tag === "SetMachineLinks" &&
-                (machine.links.some(privateLink) || action.input.links.some(privateLink))
-              ) {
-                return yield* invalid();
-              }
-
-              if (
                 action._tag === "SetMachineGroup" &&
                 action.input.groupId !== null &&
                 !(yield* groups.all).some(({ id }) => id === action.input.groupId)
               ) {
-                return yield* invalid();
+                return yield* invalid(
+                  "Choose a group ID from the machine-groups area or use null to ungroup the machine.",
+                );
               }
             } else {
               yield* sql`lock table machine_groups in share row exclusive mode`;
@@ -425,18 +481,18 @@ export const ActionHandlers = ActionRpcs.toLayer(
                   action.input.groupIds.length !== ids.size ||
                   action.input.groupIds.some((id) => !ids.has(id)))
               ) {
-                return yield* invalid();
+                return yield* invalid("Include each machine group ID exactly once in groupIds.");
               }
 
               if (action._tag === "DeleteMachineGroup" && !ids.has(action.input.groupId)) {
-                return yield* invalid();
+                return yield* invalid("Choose a group ID from the machine-groups area.");
               }
 
               if (
                 action._tag === "SaveMachineGroup" &&
                 action.input.machines.some((id) => !known.has(id))
               ) {
-                return yield* invalid();
+                return yield* invalid("Use only machine IDs listed in the machine-groups area.");
               }
             }
 
@@ -493,7 +549,9 @@ export const ActionHandlers = ActionRpcs.toLayer(
           const area = areas.find((value) => value === requested);
 
           if (!area) {
-            return yield* invalid();
+            return yield* invalid(
+              "Choose an area from actions or ask your person to open Settings in the dashboard.",
+            );
           }
 
           if (!available.includes(area)) {
@@ -504,14 +562,19 @@ export const ActionHandlers = ActionRpcs.toLayer(
         }).pipe(rpcStorage),
       Act: ({ action, revision, input }) =>
         decodeAction({ _tag: action, input }).pipe(
-          Effect.mapError(invalid),
+          Effect.mapError(invalidInput),
           Effect.flatMap((change) => apply(change, revision)),
           Effect.catchTags({
             RepositoryLayoutChanged: () => Effect.fail(changed()),
-            MachineNotFound: () => Effect.fail(invalid()),
+            MachineNotFound: () =>
+              Effect.fail(invalid("Choose a machine ID from the machines area.")),
             MachineGroupChanged: () => Effect.fail(changed()),
-            MachineGroupNameTaken: () => Effect.fail(invalid()),
-            InvalidImage: () => Effect.fail(invalid()),
+            MachineGroupNameTaken: () =>
+              Effect.fail(invalid("Choose a different name for this machine group.")),
+            InvalidImage: () =>
+              Effect.fail(
+                invalid("Use a PNG, JPEG or WebP icon up to 512 KiB with the matching media type."),
+              ),
           }),
           Effect.as({ applied: action }),
           rpcStorage,

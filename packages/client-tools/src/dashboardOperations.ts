@@ -23,12 +23,19 @@ export const dashboardOperations = [
       const { to, timeZone } = yield* chosenDays({});
       const from = addDays(to, -89);
 
-      const usage = yield* client("Usage", { by: "model", timeZone, from, to }).pipe(
+      return yield* client("Usage", { by: "model", timeZone, from, to }).pipe(
         requestResult,
-        Effect.catchTag("Denied", () => Effect.succeed(null)),
+        Effect.match({
+          onSuccess: ({ groups }) => ({ ...page, from, to, unpriced: unpricedModels(groups) }),
+          onFailure: (error) => ({
+            ...page,
+            unpricedUnavailable:
+              error._tag === "Denied"
+                ? "Checking for models without prices requires access to sessions."
+                : "Couldn't check session usage for models without prices.",
+          }),
+        }),
       );
-
-      return usage ? { ...page, from, to, unpriced: unpricedModels(usage.groups) } : page;
     }),
   ),
   operation(

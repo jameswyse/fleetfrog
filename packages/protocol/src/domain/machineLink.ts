@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 export const maximumLinkNameLength = 100;
+export const machineLinkRequirements = `Give each link a unique name of 1 to ${maximumLinkNameLength} characters and an HTTP or HTTPS URL.`;
 
 const webAddressStart = /^https?:\/\//iu;
 
@@ -16,11 +17,13 @@ export const MachineLink = Schema.Struct({
 });
 export type MachineLink = typeof MachineLink.Type;
 
-export const MachineLinks = Schema.Array(MachineLink).check(
-  Schema.makeFilter(
-    (links) =>
-      new Set(links.map(({ name }) => name)).size === links.length ||
-      "must give each link a different name",
-  ),
-);
+export const MachineLinks = Schema.Array(MachineLink)
+  .annotate({ description: machineLinkRequirements })
+  .check(
+    Schema.makeFilter(
+      (links) =>
+        new Set(links.map(({ name }) => name)).size === links.length ||
+        "must give each link a different name",
+    ),
+  );
 export type MachineLinks = typeof MachineLinks.Type;

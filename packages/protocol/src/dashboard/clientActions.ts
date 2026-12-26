@@ -26,4 +26,4 @@ export class ActionChanged extends Schema.TaggedError<
 export class InvalidAction extends Schema.TaggedError<
   InvalidAction,
   { readonly brand: unique symbol }
->()("InvalidAction", {}) {}
+>()("InvalidAction", { reason: Schema.String }) {}

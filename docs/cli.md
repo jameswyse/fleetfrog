@@ -51,7 +51,7 @@ fleetfrog-cli actions --area scanning
 fleetfrog-cli act --action UpdatePolling --revision "$revision" --input '{"githubSeconds":1800}'
 ```
 
-If someone changed the settings, read them again before retrying.
+If someone changed the settings, read them again before retrying. Use `actions --area prices` for model prices per million tokens and GitHub Actions runner prices per minute, both in US dollars.
 
 ## Projects
 

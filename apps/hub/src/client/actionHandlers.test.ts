@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Predicate } from "effect";
+import { Effect, Option, Predicate, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
+import { RunnerType, runnerRates } from "@fleetfrog/protocol/domain/runnerPrices";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { installationWithMachine } from "./testInstallation.ts";
@@ -85,7 +86,10 @@ test(
         }),
       );
 
-      assert.equal(duplicate._tag, "InvalidAction");
+      assert.match(duplicate, {
+        _tag: "InvalidAction",
+        reason: "Give each repo group a different ID.",
+      });
       const page = yield* hub.openPage(user);
       yield* page.hears(
         "repositoryLayout",
@@ -162,12 +166,21 @@ test(
       const { hub, owner, grant, revision, change, read } = yield* setup;
       const scanning = yield* revision("scanning");
 
-      for (const input of [{ githubSeconds: 1 }, { githubSeconds: 15, unknown: true }, {}]) {
-        assert.equal(
-          (yield* Effect.flip(change("UpdatePolling", scanning, input)))._tag,
-          "InvalidAction",
-        );
+      for (const [input, reason] of [
+        [{ githubSeconds: 1 }, "Check input.githubSeconds against the schema from actions."],
+        [{ githubSeconds: 15, unknown: true }, "Remove the unexpected field from input."],
+        [{}, "Check input against the schema from actions."],
+      ] as const) {
+        assert.match(yield* Effect.flip(change("UpdatePolling", scanning, input)), {
+          _tag: "InvalidAction",
+          reason,
+        });
       }
+
+      assert.match(yield* Effect.flip(change("UpdatePrice", scanning, { model: "orchard" })), {
+        _tag: "InvalidAction",
+        reason: "Provide input.price.",
+      });
 
       assert.equal(yield* revision("scanning"), scanning);
       assert.equal((yield* Effect.flip(change("SetBackups", scanning, {})))._tag, "InvalidAction");
@@ -184,15 +197,33 @@ test(
         { headers: { cookie: owner } },
       );
       const current = yield* revision("automation");
-      assert.equal(
-        (yield* Effect.flip(change("UpdateAutomation", current, { emptyTrashDays: 7 })))._tag,
-        "InvalidAction",
-      );
+      assert.match(yield* Effect.flip(change("UpdateAutomation", current, { emptyTrashDays: 7 })), {
+        _tag: "InvalidAction",
+        reason:
+          "Ask your person to open Settings > Automation to shorten the time before trash is emptied.",
+      });
       yield* change("UpdateAutomation", current, { emptyTrashDays: 90 });
       assert.match((yield* read("automation")).current, { emptyTrashDays: 90 });
       const { call } = yield* connect(grant.env);
+
+      const refused = yield* call("act", {
+        action: "UpdatePrice",
+        revision: yield* revision("prices"),
+        input: { model: "orchard", price: { input: "wrong value" } },
+      });
+
+      assert.equal(refused.isError, true);
+      assert.match(reply(refused), {
+        reason: "InvalidAction",
+        message: "Check input.price.input against the schema from actions.",
+      });
       const prices = reply(yield* call("actions", { area: "prices" }));
       assert(!("unpriced" in prices));
+      assert.equal(
+        prices.unpricedUnavailable,
+        "Checking for models without prices requires access to sessions.",
+      );
+      assert.equal(prices.revision, yield* revision("prices"));
       yield* hub.setSessionAccess(owner, grant.id, true);
       assert.deepEqual(reply(yield* call("actions", { area: "prices" })).unpriced, []);
     }),
@@ -218,14 +249,58 @@ test(
         (yield* Effect.flip(change("DeleteMachineGroup", groups, { groupId: group.id })))._tag,
         "ActionChanged",
       );
-      yield* hub.dashboard.SetMachineLinks(
-        { machineId, links: [{ name: "Private", address: "https://example.test/?private" }] },
-        { headers: { cookie: owner } },
+      assert.match(
+        yield* Effect.flip(
+          change("SaveMachineGroup", yield* revision("machine-groups"), {
+            group: { ...group, id: randomUUID() },
+            machines: [],
+          }),
+        ),
+        { _tag: "InvalidAction", reason: "Choose a different name for this machine group." },
       );
-      assert.match((yield* read("machines", machineId)).current, { links: null });
+      const links = [{ name: "Runbook", address: "https://example.test/guides/setup#start" }];
+
+      const requirements =
+        "Give each link a unique name of 1 to 100 characters and an HTTP or HTTPS URL.";
+
+      const { inputs } = yield* read("machines", machineId);
+      assert.match(inputs?.SetMachineLinks, {
+        properties: { links: { description: requirements } },
+      });
+
+      const setLinks = (values: typeof links) =>
+        change("SetMachineLinks", stale, { machineId, links: values });
+
+      for (const name of ["  ", "x".repeat(101)]) {
+        assert.match(yield* Effect.flip(setLinks([{ name, address: "https://example.test" }])), {
+          _tag: "InvalidAction",
+          reason: `Check input.links.0.name. ${requirements}`,
+        });
+      }
+
+      assert.match(yield* Effect.flip(setLinks([...links, ...links])), {
+        _tag: "InvalidAction",
+        reason: `Check input.links. ${requirements}`,
+      });
+      assert.match(yield* Effect.flip(setLinks([{ name: "Guide", address: "file:///guide" }])), {
+        _tag: "InvalidAction",
+        reason: `Check input.links.0.address. ${requirements}`,
+      });
+      yield* hub.dashboard.SetMachineLinks({ machineId, links }, { headers: { cookie: owner } });
+      assert.match((yield* read("machines", machineId)).current, { links });
+
+      const updated = [
+        ...links,
+        { name: "Monitoring", address: "https://example.test/metrics?view=daily" },
+      ];
+
+      yield* change("SetMachineLinks", yield* revision("machines", machineId), {
+        machineId,
+        links: updated,
+      });
       const { call } = yield* connect(grant.env);
       assert.match(reply(yield* call("machines", { machine: machineId })), {
-        machines: [{ links: [] }],
+        machines: [{ links: updated }],
       });
       yield* change("RenameMachine", yield* revision("machines", machineId), {
         machineId,
@@ -249,11 +324,22 @@ test(
       const original = yield* revision("prices", model);
       const price = { input: 1, output: 3, cacheRead: null, cacheWrite: null };
 
-      const builtIn = yield* Effect.flip(
-        change("UpdatePrice", original, { model: "claude-opus-4-8-20260101", price }),
+      assert.equal(
+        (yield* Effect.flip(change("UpdatePrice", original, { model: "other", price })))._tag,
+        "ActionChanged",
       );
 
-      assert.equal(builtIn._tag, "InvalidAction");
+      const builtIn = yield* Effect.flip(
+        change("UpdatePrice", yield* revision("prices"), {
+          model: "claude-opus-4-8-20260101",
+          price,
+        }),
+      );
+
+      assert.match(builtIn, {
+        _tag: "InvalidAction",
+        reason: "This model already has a listed price and no override to edit.",
+      });
 
       const compete = Effect.forEach(
         [1, 2],
@@ -266,9 +352,9 @@ test(
 
       const results = yield* compete;
       assert.deepEqual(results.toSorted(), ["ActionChanged", "Saved"]);
-      assert.deepEqual((yield* read("prices")).current, [
-        { model, ...price, input: results.indexOf("Saved") + 1 },
-      ]);
+      assert.match((yield* read("prices")).current, {
+        models: [{ model, ...price, input: results.indexOf("Saved") + 1 }],
+      });
       assert.match((yield* read("prices", model)).current, {
         model,
         override: { model, output: 3 },
@@ -278,7 +364,138 @@ test(
         "sessions",
         change("UpdatePrice", yield* revision("prices"), { model, price: null }),
       );
-      assert.deepEqual((yield* read("prices")).current, []);
+      assert.match((yield* read("prices")).current, { models: [] });
+    }),
+  ),
+);
+
+test(
+  "a price list includes committed changes before dashboard subscriptions refresh",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        hub: { sql },
+        change,
+        read,
+        revision,
+      } = yield* setup;
+
+      const initial = yield* revision("prices");
+      const model = "orchard";
+      const price = { input: 1, output: 2, cacheRead: null, cacheWrite: null };
+      const models = [{ model, ...price }];
+      const runner = { _tag: "Label", name: "orchard-large" };
+      const rate = { runner, price: 0.02 };
+      yield* sql`insert into settings(id, prices_json) values(1, ${JSON.stringify(models)})
+        on conflict(id) do update set prices_json = excluded.prices_json`;
+      assert.equal(
+        (yield* Effect.flip(change("UpdateRunnerPrice", initial, rate)))._tag,
+        "ActionChanged",
+      );
+      const saved = yield* read("prices");
+      assert.match(saved.current, { models });
+      assert(saved.revision);
+      const single = yield* revision("prices", model);
+      yield* sql`update settings set runner_prices_json = ${JSON.stringify([rate])} where id = 1`;
+      assert.equal(
+        (yield* Effect.flip(change("UpdatePrice", saved.revision, { model, price: null })))._tag,
+        "ActionChanged",
+      );
+      yield* change("UpdatePrice", single, { model, price: null });
+      assert.match((yield* read("prices")).current, { models: [], runners: { custom: [rate] } });
+    }),
+  ),
+);
+
+test(
+  "runner edits use the full price list, keep dashboard changes and record the client",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, owner, grant, change, read, revision } = yield* setup;
+      const admin = { headers: { cookie: owner } };
+
+      const dashboardPrices = hub.dashboard
+        .WatchRunnerPrices(undefined, admin)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      const { call } = yield* connect(grant.env);
+      const page = reply(yield* call("actions", { area: "prices" }));
+
+      const builtIn = RunnerType.literals.map((name) => ({
+        runner: { _tag: "BuiltIn", name },
+        default: runnerRates[name].price,
+        override: null,
+      }));
+
+      assert.match(page, { current: { runners: { builtIn, custom: [] } } });
+      assert(Predicate.isString(page.revision));
+      assert(
+        Predicate.isString(page.help) &&
+          page.help.includes("per minute") &&
+          page.help.includes("per million tokens"),
+      );
+      const runner = { _tag: "BuiltIn", name: "Linux x64" } as const;
+      const rate = { runner, price: 0.012 };
+      assert.match(
+        yield* Effect.flip(
+          change("UpdateRunnerPrice", page.revision, {
+            runner: { _tag: "Other", name: "sample" },
+            price: 1,
+          }),
+        ),
+        {
+          _tag: "InvalidAction",
+          reason: "Set input.runner._tag to BuiltIn or Label.",
+        },
+      );
+      const model = yield* read("prices", "orchard");
+      assert.deepEqual(Object.keys(model.inputs ?? {}), ["UpdatePrice"]);
+      assert(model.revision);
+      assert.equal(
+        (yield* Effect.flip(change("UpdateRunnerPrice", model.revision, rate)))._tag,
+        "ActionChanged",
+      );
+
+      const updated = yield* call("act", {
+        action: "UpdateRunnerPrice",
+        revision: page.revision,
+        input: rate,
+      });
+
+      assert.match(reply(updated), { applied: "UpdateRunnerPrice" });
+      assert.deepEqual(yield* dashboardPrices, [rate]);
+      assert.match((yield* hub.readActivity(owner)).entries[0], {
+        event: { _tag: "RunnerPriceChanged", ...rate },
+        detail: { viaClient: "Workshop" },
+      });
+
+      const current = yield* read("prices");
+      assert.match(current.current, {
+        runners: {
+          builtIn: builtIn.map((entry) =>
+            entry.runner.name === runner.name ? { ...entry, override: rate.price } : entry,
+          ),
+        },
+      });
+      assert(current.revision);
+      const later = { runner, price: 0.009 };
+      yield* hub.dashboard.UpdateRunnerPrice({ change: later }, admin);
+      const reset = { runner, price: null };
+      assert.equal(
+        (yield* Effect.flip(change("UpdateRunnerPrice", current.revision, reset)))._tag,
+        "ActionChanged",
+      );
+      assert.deepEqual(yield* dashboardPrices, [later]);
+      yield* change("UpdateRunnerPrice", yield* revision("prices"), reset);
+
+      const custom = { runner: { _tag: "Label", name: "orchard-large" }, price: 0.037 };
+      yield* change("UpdateRunnerPrice", yield* revision("prices"), custom);
+      assert.match((yield* read("prices")).current, { runners: { builtIn, custom: [custom] } });
+      yield* change("UpdateRunnerPrice", yield* revision("prices"), {
+        runner: custom.runner,
+        price: null,
+      });
+      assert.deepEqual(yield* dashboardPrices, []);
     }),
   ),
 );

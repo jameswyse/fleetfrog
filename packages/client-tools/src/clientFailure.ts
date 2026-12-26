@@ -159,8 +159,6 @@ export type ClientFailure =
 const messages = {
   ActionChanged:
     "This changed since you read it. Call actions again and review the difference before trying again.",
-  InvalidAction:
-    "Check the action and its input with actions. For other settings, ask your person to open Settings in the dashboard.",
   Invalid: "Check the arguments against the command or tool description.",
   Configuration:
     "Set FLEETFROG_HUB_URL to your hub's address, such as https://hub.example.com, and FLEETFROG_PROJECTS_TOKEN to a token you create in Settings › Clients.",
@@ -259,6 +257,10 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
     );
 
     return { reason: reason._tag, message: `${problems.join(". ")}.` };
+  }
+
+  if (reason._tag === "InvalidAction") {
+    return { reason: reason._tag, message: reason.reason };
   }
 
   if (reason._tag === "NoAnswer") {

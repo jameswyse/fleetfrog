@@ -5,6 +5,7 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 
 export interface StoredSettings<A, Change> {
   readonly settings: SubscriptionRef.SubscriptionRef<A>;
+  readonly readForUpdate: Effect.Effect<A, StorageError>;
   readonly update: <R = never, E = never>(
     change: Change,
     recordChange?: (change: Change) => Effect.Effect<void, StorageError, R>,
@@ -71,5 +72,5 @@ export const storedSettings = Effect.fnUntraced(function* <A, Change>(
     Effect.uninterruptible,
   );
 
-  return { settings, update };
+  return { settings, readForUpdate: read, update };
 });
