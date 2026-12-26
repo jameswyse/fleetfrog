@@ -13,7 +13,7 @@ import { saveAdmin } from "./saveAdmin.ts";
 import { acceptsSetUpCode } from "./setUpCode.ts";
 
 const wrongCode = refuse(
-  "That code is wrong, already used or more than an hour old. To get another, run docker compose exec hub fleetfrog-hub set-up-code on the hub's machine.",
+  "Check the code or get a new one. Codes work once and expire after an hour.",
 );
 
 export const setUp = HttpRouter.add(

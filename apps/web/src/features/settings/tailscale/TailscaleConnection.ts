@@ -11,10 +11,8 @@ export const TailscaleConnection = connectionSection({
   explain: ({ connected }) => [
     ...(connected
       ? []
-      : [
-          "Fleet can then warn admins before a machine's Tailscale key expires, and show each machine's Tailscale address and version.",
-        ]),
-    "On Tailscale, create an OAuth credential with only Read for Core, under Devices. It can list your devices, but can't change anything.",
+      : ["Admins see each machine's Tailscale address, version and key expiry warnings."]),
+    "Under Devices, give the OAuth credential only Read access to Core. It can list devices but can't change them.",
   ],
   create: () => ({
     text: "Create an OAuth credential on Tailscale",

@@ -70,13 +70,13 @@ export const Chores = Html.component({
       const now = AsyncResult.isSuccess(h.queries.now) ? h.queries.now.value : null;
 
       return SettingsSection(h, {
-        title: "What FleetFrog does by itself",
+        title: "On each machine",
         status: SaveStatus(h, { state: h.isRunning(SaveAutomation) ? SaveState.Saving() : state }),
         children: [
           SettingsRow(h, {
             title: "Update agents",
             description:
-              "Once the hub is updated, agents that allow updates follow, one machine at a time. If one doesn't come back, the others wait.",
+              "After a hub update, agents that allow updates follow one at a time. If one stays offline, the rest wait.",
             htmlFor: "update-agents",
             control: Switch(h, {
               id: "update-agents",
@@ -89,7 +89,7 @@ export const Chores = Html.component({
           SettingsRow(h, {
             title: "Empty the repos trash",
             description:
-              "Permanently deletes old checkouts from the trash on each machine that allows it. Branches and stashes you deleted on their own stay.",
+              "Permanently deletes old checkouts from the trash on machines that allow it. Branches and stashes deleted separately stay.",
             htmlFor: "empty-trash",
             control: Select(h, {
               element: h.select

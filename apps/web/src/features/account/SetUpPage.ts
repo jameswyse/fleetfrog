@@ -141,8 +141,8 @@ export const SetUpPage = Html.component({
           h.div.class("space-y-3 text-sm text-ink-muted").children(
             h.p(
               h.props.newHub
-                ? "Nobody can sign in to this hub yet. A set-up code creates the first admin account. To get one, run this on the hub's machine, in the folder with compose.yaml:"
-                : "A set-up code makes you an admin and sets your password. To get one, run this on the hub's machine, in the folder with compose.yaml:",
+                ? "To create the first admin account, get a set-up code. Run this on the hub's machine in the folder with compose.yaml."
+                : "Submitting this form makes you an admin and sets your password. Get a code on the hub's machine in the folder with compose.yaml.",
             ),
             h.div
               .class(
@@ -159,7 +159,7 @@ export const SetUpPage = Html.component({
                 }),
               ),
             h.p(
-              "In a tool such as Portainer, run ",
+              "In Portainer or similar tools, run ",
               h.code
                 .attrs({ dir: "ltr", translate: "no" })
                 .class("font-mono text-xs text-ink")

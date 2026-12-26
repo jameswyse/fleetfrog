@@ -118,7 +118,7 @@ export const Collection = Html.component({
           machines.length > 0 &&
             h.p
               .class("px-5 py-3 max-xs:px-3 text-sm text-ink-muted")
-              .children("Turning one off keeps the sessions already collected."),
+              .children("Turning off collection keeps existing sessions."),
           machines.length === 0
             ? h.p
                 .class("px-5 py-4 max-xs:px-3 text-sm text-ink-muted")
