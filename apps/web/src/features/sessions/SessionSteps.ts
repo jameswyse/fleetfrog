@@ -1,9 +1,8 @@
 import { Equal, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { ChevronRight } from "lucide";
 
-import { Icon } from "#/ui/Icon.ts";
+import { chevron, disclosureRow } from "#/ui/disclosureRow.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { ConversationEntry } from "@fleetfrog/protocol/domain/history";
@@ -33,17 +32,6 @@ function targeted(
   return target === null
     ? undefined
     : steps.filter(isStep).find((step) => shows(step, target.ordinal))?.ordinal;
-}
-
-export const disclosureRow =
-  "flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-sm max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-1 hover:bg-surface-raised";
-
-export function chevron<M>(h: Html.H<M>, open: boolean) {
-  return Icon(
-    h,
-    ChevronRight,
-    "size-4 shrink-0 text-ink-muted " + (open ? "rotate-90" : "rtl:-scale-x-100"),
-  );
 }
 
 function stepName(step: Step) {
@@ -134,7 +122,7 @@ export const SessionSteps = Html.component({
         .on("click", Message.Toggled())
         .class("-ms-2 text-ink-muted " + disclosureRow)
         .children(
-          chevron(h, open),
+          chevron(h, { open }),
           h.span
             .class("shrink-0")
             .children(steps[0]?.kind === "setup" ? "Setup" : plural(steps.length, "tool call")),
@@ -160,7 +148,7 @@ export const SessionSteps = Html.component({
                   .on("click", Message.ToggledStep({ ordinal }))
                   .class(disclosureRow)
                   .children(
-                    chevron(h, expanded),
+                    chevron(h, { open: expanded }),
                     h.span.class("shrink-0 font-medium").children(stepName(step)),
                     step.kind === "call" &&
                       step.failure !== null &&
