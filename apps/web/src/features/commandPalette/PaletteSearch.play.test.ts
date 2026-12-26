@@ -144,6 +144,24 @@ test(
 );
 
 test(
+  "the version comparison opens over Fleet, not plain Fleet",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const palette = yield* openPalette();
+      yield* palette.type("compare coding");
+      yield* palette.play.keydown(input, "Enter");
+
+      assert.deepEqual(
+        palette.play.root.emitted.map((event) =>
+          event._tag === "Went" ? AppRoute.print(event.route) : event,
+        ),
+        ["/fleet?compare=true"],
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a recent session holds its place until the hub names it",
   testEffect(() =>
     Effect.gen(function* () {

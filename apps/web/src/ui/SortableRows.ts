@@ -65,6 +65,25 @@ const limitDragToList = Mount.make(
     ),
 );
 
+const holdPageStill = Mount.make("HoldPageStill", {}, (list: HTMLElement) => {
+  const page = list.ownerDocument.documentElement;
+  const stayStill = () => undefined;
+
+  return Effect.sync(() => {
+    Object.defineProperty(page, "scrollBy", { configurable: true, value: stayStill });
+  }).pipe(
+    Effect.andThen(Effect.never),
+    Effect.ensuring(
+      Effect.sync(() => {
+        if (page.scrollBy === stayStill) {
+          Reflect.deleteProperty(page, "scrollBy");
+        }
+      }),
+    ),
+    Effect.as(Component.noop),
+  );
+});
+
 export interface SortableRow<Id extends string, M, R> {
   readonly id: Id;
   readonly name: string;
@@ -98,6 +117,7 @@ export function SortableRows<Id extends string, M, R = never>(
         ...heading(moving !== undefined && !dragging ? nameOf(moving.id) : null),
         sortable
           .list(h.ul)
+          .onMount(holdPageStill())
           .class(
             listClass +
               (dragging
@@ -115,7 +135,7 @@ export function SortableRows<Id extends string, M, R = never>(
                 .item({ element: h.li, id })
                 .onMount(limitDragToList({ above: index, below: rows.length - 1 - index }))
                 .class(
-                  "group/row relative data-dragging:z-10 data-dragging:translate-y-[clamp(-100%*var(--rows-above),var(--sortable-drag-y),100%*var(--rows-below))] " +
+                  "group/row relative has-focus-visible:z-10 data-dragging:z-10 data-dragging:translate-y-[clamp(-100%*var(--rows-above),var(--sortable-drag-y),100%*var(--rows-below))] " +
                     (dragging
                       ? layout.row
                       : "data-drop-position:before:absolute data-drop-position:before:inset-x-0 data-drop-position:before:z-20 data-drop-position:before:h-0.5 data-drop-position:before:bg-accent data-[drop-position=after]:before:-bottom-px data-[drop-position=before]:before:-top-px"),

@@ -20,6 +20,7 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
+import { shownColumns } from "../overview/columnOrder.ts";
 import { overviewFilterMenu, overviewViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup, groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
@@ -324,9 +325,7 @@ export const ProjectsOverview = Html.component({
                   section.group?.name ??
                   chosenGroup?.label ??
                   (view.grouped && choices.length > 0 ? "Other projects" : "Projects"),
-                columns: overviewColumns.filter(
-                  ({ column }) => !view.hiddenColumns.includes(column),
-                ),
+                columns: shownColumns(overviewColumns, view),
                 sort: view.sort,
                 defaultSort: defaultProjectsView.sort,
                 row: (item) => projectRow(h, item, { view, costs }),

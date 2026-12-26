@@ -44,19 +44,27 @@ const isSessionsPage = (route: AppRoute) => route._tag === "Sessions" || route._
 
 const args = () => ({});
 
-const DeniedPage = Html.component({
-  name: "DeniedPage",
-  props: Schema.Struct({ route: AppRoute }),
+const adminOnly = notice("admin-only");
+
+const AdminOnlyNotice = Html.component({
+  name: "AdminOnlyNotice",
+  props: Schema.Struct({ denied: Schema.Boolean, route: AppRoute }),
   model: Schema.Null,
-  message: Schema.Literal("Denied"),
+  message: Schema.Literals(["Denied", "Left"]),
   reads: { toasts: ToastProvider },
 }).make({
   init: () => null,
-  subscriptions: () => [Subscription.make("denied", Stream.make("Denied" as const))],
-  update: ($) =>
-    $.send(ToastProvider, notice("admin-only").failed("Only admins can open that page.")).run(
-      Router.replace(AppRoute, $.props.route).pipe(Command.asNoop),
-    ),
+  subscriptions: ({ props: { denied } }) => [
+    denied && Subscription.make("denied", Stream.make("Denied" as const)),
+  ],
+  onPropsChange: ({ denied, route }, previous) =>
+    !denied && AppRoute.print(route) !== AppRoute.print(previous.route) ? "Left" : undefined,
+  update: ($, message) =>
+    message === "Left"
+      ? $.send(ToastProvider, adminOnly.cleared)
+      : $.send(ToastProvider, adminOnly.failed("Only admins can open that page.")).run(
+          Router.replace(AppRoute, $.props.route).pipe(Command.asNoop),
+        ),
   view: (h) => h.text(""),
 });
 
@@ -270,7 +278,7 @@ export const AppShell = Html.component({
                   key: AppRoute.print(remembering),
                   props: { address: remembering, opened: remembered },
                 }),
-              h.props.denied && DeniedPage(h, { props: { route } }),
+              AdminOnlyNotice(h, { key: "admin-only", props: { denied: h.props.denied, route } }),
               ReloadNotice(h, { key: "reload-notice" }),
               Toasts(h, toasts, { route, onReload: Message.RequestedReload() }),
             );

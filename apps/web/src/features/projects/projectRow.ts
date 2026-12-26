@@ -2,12 +2,14 @@ import { AppRoute } from "#/app/routes.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { projectColumns } from "@fleetfrog/protocol/domain/preferences";
 
+import { shownColumns } from "../overview/columnOrder.ts";
 import {
+  besideStackedName,
   detailNote,
   overviewCell,
   OverviewRow,
+  stackedNameCell,
   type OverviewColumn,
 } from "../overview/OverviewTable.ts";
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
@@ -63,6 +65,7 @@ function repositoriesCell<M>(
 
   const className =
     overviewCell +
+    besideStackedName +
     span +
     "@max-machines:grid @max-machines:justify-items-end max-xs:justify-items-start " +
     "@max-machines:*:max-w-full @max-machines:*:flex-wrap @max-machines:*:justify-end " +
@@ -222,10 +225,8 @@ export function projectRow<M>(
     label: item.name,
     compact,
     identity: h.span
-      .class(overviewCell + (hiddenColumns.includes("repositories") ? "col-span-4" : spans.name))
+      .class(stackedNameCell + (hiddenColumns.includes("repositories") ? "col-span-4" : spans.name))
       .children(projectIdentity(h, item, compact)),
-    cells: projectColumns
-      .filter((column) => !hiddenColumns.includes(column))
-      .map((column) => cells[column]()),
+    cells: shownColumns(overviewColumns, view).map(({ column }) => cells[column]()),
   });
 }

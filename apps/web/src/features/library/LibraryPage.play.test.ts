@@ -1207,6 +1207,44 @@ test(
   ),
 );
 
+test(
+  "moving a column in one project's list keeps the place of the Project column it leaves out",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences } = yield* openPage(
+        AppRoute.Library({ search: { projects: [orchard] } }),
+      );
+
+      const files = button("Move Files");
+
+      yield* SubscriptionRef.update(preferences.state, (saved) => ({
+        ...saved,
+        library: {
+          ...saved.library,
+          columnOrder: ["version", "project", "machine", "files", "size", "saved"] as const,
+        },
+      }));
+      yield* TestHost.settle;
+
+      yield* play.click(button("View options"));
+      yield* play.expect(button("Move Project")).toBeAbsent();
+      yield* play.click(files);
+      yield* play.keydown(files, "Home");
+      yield* play.click(files);
+      yield* TestHost.settle;
+
+      assert.deepEqual((yield* SubscriptionRef.get(preferences.state)).library.columnOrder, [
+        "files",
+        "project",
+        "version",
+        "machine",
+        "size",
+        "saved",
+      ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 const inDialog = (name: string) => Locator.inside(HtmlLocator.role("dialog", { name }));
 const adding = inDialog("Save item");
 const addForm = Locator.tag("form").pipe(adding);

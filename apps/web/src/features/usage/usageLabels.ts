@@ -21,6 +21,11 @@ import { plural } from "#/ui/plural.ts";
 import { BranchKey, branchOf } from "@fleetfrog/protocol/domain/branchKey";
 import { Fleet, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
+import {
+  usageColumns,
+  type UsageColumn,
+  type UsageMeasure,
+} from "@fleetfrog/protocol/domain/preferences";
 
 import { Snapshot } from "../projects/directoryModel.ts";
 import { projectTitleById } from "../projects/projectLabels.ts";
@@ -29,7 +34,6 @@ import { formatDate } from "../sessions/sessionDates.ts";
 import type { Html } from "effect/ui/html";
 
 import type { SessionCost } from "@fleetfrog/protocol/domain/history";
-import type { UsageColumn, UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import type { Amount, UsageDays } from "./usageView.ts";
@@ -52,6 +56,11 @@ export const columnLabels = {
   reasoning: "Reasoning",
   cacheSaving: "Cache savings",
 } satisfies Record<UsageColumn, string>;
+
+export const extraColumns = usageColumns.map((column) => ({
+  column,
+  label: columnLabels[column],
+}));
 
 export const measureLabels = {
   cost: "Cost",

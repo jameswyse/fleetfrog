@@ -26,7 +26,6 @@ import {
 } from "../domain/history.ts";
 import { AccountLimits, PlanLimits } from "../domain/limits.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
-import { SessionVersion } from "../domain/sessionVersion.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { UsageRead, UsageReport } from "../domain/usage.ts";
 import {
@@ -370,10 +369,6 @@ export const HistoryRpcs = RpcGroup.make(
   }),
   Rpc.make("Activity", { payload: ActivityRead, success: ActivityReport }),
   Rpc.make("FailedCalls", { payload: FailedCallsRead, success: FailedCalls }),
-  Rpc.make("SessionVersions", {
-    payload: { machine: Schema.optionalKey(SessionVersion.fields.machine) },
-    success: Schema.Array(SessionVersion),
-  }),
   Rpc.make("Session", { payload: HistoryRead.Session, success: SessionPage }),
   Rpc.make("Move", {
     payload: HistoryChange.Move,

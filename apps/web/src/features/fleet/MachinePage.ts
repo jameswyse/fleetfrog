@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Head } from "effect/ui";
+import { Command, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -29,7 +29,11 @@ import { MachineRequest } from "./machineRequests.ts";
 import { ActionsText } from "./MachineStatus.ts";
 import { machineTabs, shownTab } from "./machineTabs.ts";
 import { unpairedMachine } from "./unpairedMachine.ts";
-import { comparableMachines } from "./versionGroups.ts";
+
+const Message = UiSchema.TaggedEnum({
+  Requested: { request: MachineRequest },
+  ComparedVersions: {},
+});
 
 export const MachinePage = Html.component({
   name: "MachinePage",
@@ -40,7 +44,7 @@ export const MachinePage = Html.component({
     removing: Schema.NullOr(Machine),
   }),
   model: Schema.Null,
-  message: MachineRequest,
+  message: Message,
   events: MachineRequest,
   queries: {
     fleet: fleetQuery,
@@ -59,7 +63,15 @@ export const MachinePage = Html.component({
   },
 }).make({
   init: () => null,
-  update: ($, request) => $.emit(request),
+  update: {
+    Requested: ($, { request }) => $.emit(request),
+    ComparedVersions: ($) =>
+      $.run(
+        Router.patchSearch(AppRoute, $.props.route, { compare: true }, { history: "push" }).pipe(
+          Command.asNoop,
+        ),
+      ),
+  },
   head: ({ props, queries }) => {
     const machine = currentSnapshot(queries.fleet)?.fleet.machines.find(
       ({ id }) => id === props.route.params.machineId,
@@ -93,7 +105,10 @@ export const MachinePage = Html.component({
     const tab = shownTab(machine, requested);
     const described = describeMachine(snapshot, machine);
     const actions = ActionsText(h, { machine });
-    const requestRemoval = MachineRequest.RequestedRemoval({ machine });
+
+    const requestRemoval = Message.Requested({
+      request: MachineRequest.RequestedRemoval({ machine }),
+    });
 
     const content = {
       overview: () => [
@@ -111,12 +126,9 @@ export const MachinePage = Html.component({
             MachineFacts(h, {
               described,
               codingAgents: CodingAgents(h, {
-                key: "coding-agents",
-                props: {
-                  owner: features.sessions ? owner : null,
-                  machine,
-                  comparable: comparableMachines(fleet.machines).length > 1,
-                },
+                machine,
+                hubVersion: fleet.hubVersion,
+                compare: Message.ComparedVersions(),
               }),
             }),
           ),
@@ -173,7 +185,7 @@ export const MachinePage = Html.component({
         MachineHeader(h, {
           key: "header",
           props: { machine, rescanning },
-          onEmit: (request) => request,
+          onEmit: (request) => Message.Requested({ request }),
         }),
         h.div.class("border-b border-line").children(
           PageTabs(h, {

@@ -1,4 +1,4 @@
-import { Equal, Schema } from "effect";
+import { Equal, Schema, Struct } from "effect";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
@@ -17,7 +17,7 @@ import { MachineSidebar } from "./MachineSidebar.ts";
 import { PairMachine } from "./PairMachine.ts";
 import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
 
-export const FleetRoute = AppRoute.subset(["Fleet", "Machine", "Pair", "Versions"]);
+export const FleetRoute = AppRoute.subset(["Fleet", "Machine", "Pair"]);
 
 const Message = UiSchema.TaggedEnum({
   ChangedRoute: { previous: FleetRoute },
@@ -29,6 +29,17 @@ const Message = UiSchema.TaggedEnum({
 
 const rescan = notice("rescan");
 const sshCopy = notice("ssh-copy");
+
+const overviewWithoutComparison = ({ search }: OverviewRoute) =>
+  AppRoute.Fleet({ search: Struct.omit(search, ["compare"]) });
+
+const withoutComparison = (route: Exclude<typeof FleetRoute.Type, { readonly _tag: "Pair" }>) =>
+  route._tag === "Fleet"
+    ? overviewWithoutComparison(route)
+    : AppRoute.Machine({
+        params: route.params,
+        search: Struct.omit(route.search, ["compare"]),
+      });
 
 function overviewRoute({ overview }: { overview: OverviewRoute }, route: typeof FleetRoute.Type) {
   return route._tag === "Fleet" ? route : overview;
@@ -57,7 +68,10 @@ export const FleetPage = Html.component({
         : Message.ChangedRoute({ previous: previous.route }),
     update: {
       ChangedRoute: ($, { previous }) =>
-        $.evolve({ overview: overviewRoute($.model, previous), removing: null }),
+        $.evolve({
+          overview: overviewWithoutComparison(overviewRoute($.model, previous)),
+          removing: null,
+        }),
       Requested: ($, { request }) =>
         MachineRequest.match(request, {
           RequestedRescan: ({ machineId }) =>
@@ -94,8 +108,15 @@ export const FleetPage = Html.component({
         .class("sr-only")
         .children("Fleet");
 
+      const comparison =
+        current._tag !== "Pair" &&
+        current.search.compare === true &&
+        CompareVersions(h, { key: "compare", props: { closesTo: withoutComparison(current) } });
+
       if (current._tag === "Fleet") {
-        return h.div.class("flex flex-1 flex-col").children(heading, h.children.overview());
+        return h.div
+          .class("flex flex-1 flex-col")
+          .children(heading, h.children.overview(), comparison);
       }
 
       return ListPanelLayout(h, {
@@ -117,12 +138,11 @@ export const FleetPage = Html.component({
                 props: { route: current, owner, rescanning, removing },
                 onEmit: (request) => Message.Requested({ request }),
               })
-            : current._tag === "Versions"
-              ? CompareVersions(h, { key: "versions", props: { route: current, owner } })
-              : PairMachine(h, {
-                  key: current.search.machine ?? "new",
-                  props: { route: current },
-                }),
+            : PairMachine(h, {
+                key: current.search.machine ?? "new",
+                props: { route: current },
+              }),
+          comparison,
           removing !== null &&
             RemoveMachineDialog(h, {
               key: "remove",

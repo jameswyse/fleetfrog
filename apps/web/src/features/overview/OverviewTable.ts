@@ -24,7 +24,7 @@ export interface OverviewColumn<Column extends string> {
 }
 
 const grid =
-  "grid grid-cols-6 gap-x-3 ps-4 pe-8 max-xs:ps-3 max-xs:pe-4 @md:gap-x-4 @md:pe-10 @min-[68rem]:gap-x-7 @min-[68rem]:ps-6 @min-[68rem]:pe-12 ";
+  "grid grid-cols-6 gap-x-3 @max-machines:grid-flow-dense ps-4 pe-8 max-xs:ps-3 max-xs:pe-4 @md:gap-x-4 @md:pe-10 @min-[68rem]:gap-x-7 @min-[68rem]:ps-6 @min-[68rem]:pe-12 ";
 
 export const overviewGrids = {
   even:
@@ -34,6 +34,9 @@ export const overviewGrids = {
 };
 
 export const overviewCell = "min-w-0 max-xs:col-span-full max-xs:text-start @machines:col-span-1 ";
+
+export const stackedNameCell = overviewCell + "@max-machines:-order-2 ";
+export const besideStackedName = "@max-machines:-order-1 ";
 
 export function detailNote(compact: boolean) {
   return (

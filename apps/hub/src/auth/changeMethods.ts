@@ -12,7 +12,7 @@ import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
 import { lockoutReason } from "./lockoutReason.ts";
 import { hashPassword } from "./passwords.ts";
-import { saveAdmin } from "./saveAdmin.ts";
+import { type NoAccount, saveAdmin } from "./saveAdmin.ts";
 import { tailnetIdentity } from "./tailnetIdentity.ts";
 import { UserStore } from "./userStore.ts";
 
@@ -76,6 +76,7 @@ export const changeMethods = HttpRouter.add(
         | LinkedToAnotherTailscaleLogin
         | StorageError
         | EmailTaken
+        | NoAccount
         | LastAdmin
         | RoleManagedByGroup
         | CannotChangeOwnRole

@@ -1,4 +1,3 @@
-import { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 
 import { withBuiltInGroup } from "../groups/builtInGroup.ts";
@@ -96,16 +95,6 @@ export function choicesWithSandboxes(
     count: awake,
   });
 }
-
-export const sandboxColumns = (
-  hidden: ReadonlyArray<FleetColumn>,
-  offered: ReadonlyArray<{ readonly column: FleetColumn }>,
-) =>
-  FleetColumn.literals.filter(
-    (column) =>
-      !hidden.includes(column) &&
-      (column !== "repositories" || offered.some((other) => other.column === column)),
-  );
 
 export interface Listed<Sandbox> {
   readonly from: ConnectedSandboxProvider;
