@@ -175,10 +175,17 @@ test(
       yield* play.expect(Locator.text("Couldn’t check")).toExist();
       lastKnown();
 
-      reading = { ...reading, check: "reading" };
+      const failedReading = reading;
+
+      reading = { ...recent, readAt: DateTime.makeUnsafe(1_080_000) };
       yield* TestClock.adjust("1 minute");
-      yield* play.expect(Locator.text("Couldn’t check")).toExist();
+      yield* play.expect(Locator.text("Older reading")).toExist();
       lastKnown();
+
+      reading = { ...failedReading, check: "reading" };
+      yield* TestClock.adjust("1 minute");
+      lastKnown();
+      yield* play.expect(Locator.text("Couldn’t check")).toExist();
 
       reading = { ...reading, check: "machine-offline" };
       yield* TestClock.adjust("2 seconds");
@@ -588,6 +595,11 @@ test(
       yield* TestClock.adjust("1 minute");
       yield* play.expect(failed).toBeAbsent();
       assert(play.root.query(Locator.text("Checked 1 minute ago")));
+
+      reading = { ...current, check: "reading" };
+      yield* TestClock.adjust("1 minute");
+      yield* play.expect(Locator.text("Checking…")).toExist();
+      yield* play.expect(failed).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

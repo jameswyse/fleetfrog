@@ -199,7 +199,8 @@ export function accountRows(limits: readonly AccountLimits[], previous: readonly
     const earlier = byKey.get(key);
     const fellBack = earlier !== undefined && DateTime.isGreaterThan(earlier.readAt, readAt);
 
-    const failed = check === "failed" || (check !== "ready" && earlier?.failed === true);
+    const recovered = check === "ready" && !fellBack;
+    const failed = check === "failed" || (!recovered && earlier?.failed === true);
 
     const state = {
       key,
