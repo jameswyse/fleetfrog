@@ -407,7 +407,7 @@ export const SessionsOverview = Html.component({
           h.div
             .key("sessions")
             .attr("aria-busy", answersEarlierRequest ? "true" : undefined)
-            .class("@container space-y-5 transition-opacity aria-busy:opacity-50")
+            .class("@container/list space-y-5 transition-opacity aria-busy:opacity-50")
             .children(
               sections.map((section, index) =>
                 sessionDaySection(h, section, {
