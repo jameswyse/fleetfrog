@@ -57,17 +57,25 @@ for (const [name, at] of [
   );
 }
 
-test(
-  "a link to a prompt in the timeline puts the keyboard at that prompt",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play } = yield* openPage(timelineOf(500));
-      const prompt = HtmlLocator.role("heading", { name: /Order the spare valves/ });
-      assert(play.root.query(prompt));
-      yield* play.expect(prompt).toBeFocused();
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
+for (const [view, name] of [
+  ["timeline", /Order the spare valves/],
+  ["saved", "Saved in this session"],
+] as const) {
+  test(
+    `a link to a prompt in the ${view} view puts the keyboard at that view's heading`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play } = yield* openPage(
+          AppRoute.Session({ params: { session: pumpSession }, search: { at: 500, view } }),
+        );
+
+        const heading = HtmlLocator.role("heading", { name });
+        assert(play.root.query(heading));
+        yield* play.expect(heading).toBeFocused();
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
 
 test(
   "a failed tool call found in the timeline opens at the same place in the conversation",

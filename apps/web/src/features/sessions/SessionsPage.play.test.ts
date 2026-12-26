@@ -627,7 +627,7 @@ test(
   "a session the hub refuses to continue stays hidden while it's tried again",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub } = yield* openPage(reader());
+      const { play, hub, pass } = yield* openPage(reader());
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
       yield* hub.purge(pumpSession);
       yield* play.click(button("Show more"));
@@ -635,6 +635,8 @@ test(
 
       const { release } = yield* hub.hold("Conversation");
       yield* play.click(button("Try again"));
+      yield* pass("5 seconds");
+      yield* play.expect(button("Trying again…")).toExist();
       assert.equal(play.root.query(Locator.text("The diaphragm pump.")), undefined);
 
       yield* release;
