@@ -109,8 +109,6 @@ export const threadGroups = Effect.gen(function* () {
     on conflict(owner,session) do update set purged=true,project=null,machine=null,
       pieces=0,chain='',events=0,target=0,pending=0;
     update history_sessions set started_by=null where owner=account and started_by=any(doomed);
-    update history_sessions set possible_starters=null
-      where owner=account and possible_starters && doomed;
     update history_sessions set placed_under=null
       where owner=account and listed_under=any(doomed) and thread_role is not null;
     update history_sessions set read_events=0

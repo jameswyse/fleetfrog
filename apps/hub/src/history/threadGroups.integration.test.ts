@@ -342,24 +342,61 @@ test(
   ),
 );
 
+const purge = (
+  { database, describer, account }: Effect.Success<typeof sessionLibrary>,
+  session: string,
+) =>
+  SqlClient.SqlClient.use(
+    (sql) => sql`select purge_codex_session(${account},${session}::uuid)`,
+  ).pipe(Effect.provide(database), Effect.andThen(describer.describeUnread));
+
+test(
+  "a launched thread gets its own row when deleting a session leaves no certain place for it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* sessionLibrary;
+      const { client } = library.reader;
+      const between = ran(handedOver("orchard", 3), [30, 50]);
+
+      const [resumed, deleted, moved, , after] = yield* library.record([
+        ran("Plan it all", [0, 90], namesThread("orchard")),
+        between,
+        { ...between, events: [...(between.events ?? []), ...namesThread("meadow")] },
+        ran(sentFromThread("orchard", "Drain the pond"), [40, 45], namesThread("pond")),
+        ran(handedOver("pond", 3), [60, 70]),
+      ]);
+
+      assert(deleted && moved && after);
+      assert.deepEqual(yield* topLevel(client), [
+        { session: moved, started: 0 },
+        { session: resumed, started: 2 },
+      ]);
+
+      yield* purge(library, deleted);
+      assert.deepEqual(yield* topLevel(client), [
+        { session: after, started: 1 },
+        { session: moved, started: 0 },
+        { session: resumed, started: 0 },
+      ]);
+    }),
+  ),
+);
+
 test(
   "deleting the latest session of a thread puts the next one in front",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, record, database, describer, account } = yield* sessionLibrary;
-      const { client } = reader;
+      const library = yield* sessionLibrary;
+      const { client } = library.reader;
 
-      const [first, second, third] = yield* record([
+      const [first, second, third] = yield* library.record([
         ran("Plan the orchard", [0, 20], namesThread("orchard")),
         ran(handedOver("orchard", 3), [30, 50]),
         ran(handedOver("orchard", 7), [60, 90]),
       ]);
 
       assert(second && third);
-      yield* SqlClient.SqlClient.use(
-        (sql) => sql`select purge_codex_session(${account},${third}::uuid)`,
-      ).pipe(Effect.provide(database));
-      yield* describer.describeUnread;
+      yield* purge(library, third);
 
       assert.deepEqual(yield* topLevel(client), [{ session: second, started: 1 }]);
       assert.deepEqual(yield* listed(client, { startedBy: second }), [
