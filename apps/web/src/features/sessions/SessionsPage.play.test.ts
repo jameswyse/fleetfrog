@@ -587,6 +587,20 @@ test(
 );
 
 test(
+  "Sessions that can't load the first time offers another try",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(list, ({ interrupt }) => interrupt);
+      assert(play.root.query(Locator.text("Couldn’t load sessions.")));
+      yield* hub.recover;
+      yield* play.click(button("Try again"));
+      yield* play.expect(link(/Print a lid/)).toExist();
+      assert.equal(play.root.query(button("Try again")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a session the hub refuses to continue stays hidden while it's tried again",
   testEffect(() =>
     Effect.gen(function* () {

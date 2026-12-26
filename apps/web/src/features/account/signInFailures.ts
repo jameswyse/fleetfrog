@@ -81,6 +81,7 @@ export function sessionFailure(error: SessionError, action: "login" | "changeMet
         StorageUnavailable: storageUnavailable,
         MissingCredentials: "Enter your email address and password.",
         PasswordsOff: "Password sign-in is off. Reload the page.",
+        NoAccount: "No account has this email address. Check it, or enter a name to create one.",
         Unconfirmed:
           "The hub didn't confirm the change. Reload and check the sign-in methods before you try again.",
         StorageUnconfirmed:

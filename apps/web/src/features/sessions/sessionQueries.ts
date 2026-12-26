@@ -341,6 +341,7 @@ export class ReadEvent extends Query.InfiniteService<ReadEvent>()("Sessions/even
 
 export const refreshSessions = Command.make("Sessions/refresh", {}, () =>
   Effect.all([
+    Purges.invalidate(),
     ListSessions.invalidate(),
     ListStarted.invalidate(),
     CountSessions.invalidate(),

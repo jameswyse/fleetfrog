@@ -44,7 +44,7 @@ On the hub's machine, in the folder with `compose.yaml`, get a new set-up code:
 docker compose exec hub fleetfrog-hub set-up-code
 ```
 
-Add `/set-up` to the address you open the dashboard with, such as `https://fleetfrog.example.com/set-up`. Enter the code with your email address and a new password. That account becomes an admin, and password sign-in turns on.
+Add `/set-up` to the address you open the dashboard with, such as `https://fleetfrog.example.com/set-up`. Enter the code with your account's email address and a new password. That account becomes an admin, and password sign-in turns on.
 
 ## Turn sign-in off
 
@@ -54,7 +54,7 @@ On a network that only you use, you can run the hub without sign-in. Add this to
 FLEETFROG_AUTH_MODE: none
 ```
 
-Anyone who can open the dashboard is then an admin. Projects, sessions, the Library and plan limits need an account, so they're off. The hub won't start this way if it already holds any of them.
+Anyone who can open the dashboard is then an admin. Projects, sessions, the Library and plan limits need an account, so they're off. The hub won't start this way if it already holds any of them. Automatic bucket backups are off too, so [back up with a command](backups.md#back-up).
 
 ## Profile pictures
 

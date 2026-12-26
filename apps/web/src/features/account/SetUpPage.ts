@@ -28,7 +28,7 @@ const FieldError = Schema.Struct({ field: Field, message: Schema.String });
 
 const request = {
   code: Schema.String,
-  displayName: DisplayName,
+  displayName: Schema.optionalKey(DisplayName),
   email: Email,
   password: Schema.Redacted(Schema.String),
 };
@@ -49,7 +49,15 @@ class SetUp extends Command.Service<SetUp>()("web/SetUp", { args: request, succe
             onSuccess: () => Message.SignedIn(),
             onFailure: (error) =>
               Message.InvalidFields({
-                errors: [{ field: "code", message: sessionFailure(error, "login") }],
+                errors: [
+                  {
+                    field:
+                      error._tag === "SessionFailure" && error.reason === "NoAccount"
+                        ? "email"
+                        : "code",
+                    message: sessionFailure(error, "login"),
+                  },
+                ],
               }),
           }),
         ),
@@ -67,16 +75,23 @@ const refs = {
 
 const focus = (field: Field) => HtmlCommand.focus(refs[field], () => Component.noop);
 
-function submit({ entries, fields }: Html.SubmitPayload) {
+function submit(newHub: boolean, { entries, fields }: Html.SubmitPayload) {
   const values = new FormData();
 
   for (const [name, value] of entries) {
     values.append(name, value);
   }
 
+  const displayName = (fields.displayName ?? "").trim();
+
+  const asked =
+    newHub || displayName !== ""
+      ? UserField.literals
+      : UserField.literals.filter((field) => field !== "displayName");
+
   const errors = [
     ...(fields.code?.trim() ? [] : [{ field: "code" as const, message: "Enter the set-up code." }]),
-    ...validateFields(values, UserField.literals, { passwordOptional: false }),
+    ...validateFields(values, asked, { passwordOptional: false }),
   ];
 
   if (Array.isArrayNonEmpty(errors)) {
@@ -85,7 +100,7 @@ function submit({ entries, fields }: Html.SubmitPayload) {
 
   return Message.Submitted({
     code: fields.code ?? "",
-    displayName: (fields.displayName ?? "").trim(),
+    ...(displayName !== "" && { displayName }),
     email: Option.getOrThrow(decodeEmail(fields.email)),
     password: Redacted.make(fields.password ?? ""),
   });
@@ -159,14 +174,19 @@ export const SetUpPage = Html.component({
           h.form
             .attrs({ novalidate: "", method: "post" })
             .class("space-y-4")
-            .on("submit", submit)
+            .on("submit", (payload) => submit(h.props.newHub, payload))
             .children(
               field("code", "Set-up code", {
                 autocomplete: "off",
                 autocapitalize: "characters",
                 spellcheck: "false",
               }),
-              field("displayName", "Your name", { autocomplete: "name" }),
+              field(
+                "displayName",
+                "Your name",
+                { autocomplete: "name" },
+                h.props.newHub ? undefined : "Only needed for a new account.",
+              ),
               field(
                 "email",
                 "Your email",

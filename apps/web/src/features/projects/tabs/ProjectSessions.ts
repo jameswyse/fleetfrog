@@ -5,15 +5,17 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 
+import { loadFailed } from "../../overview/overviewFeedback.ts";
 import { describeFailure, failureOf } from "../../sessions/sessionFailure.ts";
 import { SessionsPatch } from "../../sessions/sessionFilterMenu.ts";
-import { Purges, SearchText } from "../../sessions/sessionQueries.ts";
+import { Purges, refreshSessions, SearchText } from "../../sessions/sessionQueries.ts";
 import { SessionsOverview } from "../../sessions/SessionsOverview.ts";
 import { listedIn, OpenProjectList, projectSessions, Searched } from "../OpenProjectList.ts";
 
 const Message = UiSchema.TaggedEnum({
   Searched: { text: SearchText },
   Narrowed: { search: SessionsPatch },
+  Retried: {},
 });
 
 export const ProjectSessions = Html.component({
@@ -30,6 +32,7 @@ export const ProjectSessions = Html.component({
       Searched: ($, { text }) => $.send(OpenProjectList, Searched({ text })),
       Narrowed: ($, { search: { projects: _projects, group: _group, ...search } }) =>
         $.run(Router.patchSearch(AppRoute, $.props.route, search).pipe(Command.asNoop)),
+      Retried: ($) => $.run(refreshSessions.make({})),
     },
     view: (h) => {
       const { owner, route } = h.props;
@@ -38,11 +41,7 @@ export const ProjectSessions = Html.component({
       const failure = purges === null ? failureOf(h.queries.purges) : undefined;
 
       if (failure !== undefined) {
-        return h.p
-          .key("failure")
-          .attr("role", "alert")
-          .class("text-danger")
-          .children(describeFailure(failure, "load sessions"));
+        return loadFailed(h, describeFailure(failure, "load sessions"), Message.Retried());
       }
 
       return SessionsOverview(h, {

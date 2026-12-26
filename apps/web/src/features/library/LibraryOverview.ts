@@ -26,7 +26,13 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 import { itemsPerPage, LibraryTarget, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
-import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
+import {
+  emptyPanel,
+  facetChips,
+  loadFailed,
+  searchingStatus,
+  showMore,
+} from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, sortControl, toggled, ViewMenu } from "../overview/overviewMenus.ts";
 import { addButtonClass, OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
@@ -323,16 +329,7 @@ export const LibraryOverview = Html.component({
 
       const failed =
         failure !== undefined &&
-        h.div
-          .key("failure")
-          .class(emptyPanel)
-          .children(
-            h.p
-              .attr("role", "alert")
-              .class("max-w-lg text-ink")
-              .children(describeFailure(failure, "load the Library")),
-            Button(h, { onPress: Message.Retried() }).children("Try again"),
-          );
+        loadFailed(h, describeFailure(failure, "load the Library"), Message.Retried());
 
       if (failure?._tag === "Denied") {
         return page.children(failed);

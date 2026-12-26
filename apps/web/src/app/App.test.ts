@@ -188,6 +188,28 @@ test(
 );
 
 test(
+  "the notice about an admin's page stays where it leads and goes on the next page",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, router, settle } = yield* dashboard(AppRoute.Users(), signedIn("user"));
+      const refusal = Locator.text("Only admins can open that page.");
+      const closing = Locator.attr("data-ending-style", "");
+      const visit = (address: string) => router.navigate(address).pipe(Effect.andThen(settle));
+      yield* settle;
+      assert.equal(router.location().url, "/repos");
+      yield* visit("/repos?q=pond");
+      yield* play.expect(refusal).toExist();
+      yield* play.expect(closing).toBeAbsent();
+      yield* visit(AppRoute.Account.href());
+      yield* play.expect(closing).toExist();
+      yield* visit(AppRoute.Users.href());
+      yield* play.expect(refusal).toExist();
+      assert.equal(play.root.query(closing), undefined);
+    }),
+  ),
+);
+
+test(
   "the logo opens the first page in the navigation without a redirect",
   testEffect(() =>
     Effect.gen(function* () {

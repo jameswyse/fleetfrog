@@ -14,7 +14,7 @@ Keep the file on another machine, with copies of `compose.yaml` and `.env`. It h
 
 ### Back up to a bucket automatically
 
-An admin can choose a bucket on any S3-compatible storage in **Settings › Backups**. The hub saves the same file there straight away, then on the schedule you choose.
+An admin can choose a bucket on any S3-compatible storage in **Settings › Backups**. The hub saves the same file there straight away, then on the schedule you choose. This needs sign-in, so if you [turned it off](accounts.md#turn-sign-in-off), use the command above.
 
 After each backup, the hub deletes the older ones it made, except those that a number under **Backups to keep** covers. **Latest** counts the newest backups, whenever they were made. **Daily**, **Weekly**, **Monthly** and **Yearly** keep the last backup from each of that many days, weeks, months or years. One backup can count towards several.
 

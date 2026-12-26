@@ -128,6 +128,26 @@ test(
 );
 
 test(
+  "a set-up code recovers an account without its name, and a new account needs one",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { post, users } = yield* hub;
+      const { id } = yield* users.create({ ...ada, role: "admin", passwordHash: null });
+      const code = yield* createSetUpCode();
+      const password = randomUUID();
+      const mistyped = Email.make("ada@example.tset");
+
+      assert.equal(yield* post("set-up", { email: mistyped, password, code }), 422);
+      assert(Option.isNone(yield* users.findByEmail(mistyped)));
+
+      assert.equal(yield* post("set-up", { email: ada.email, password, code }), 200);
+      assert.equal((yield* users.find(id)).displayName, "Ada");
+      assert.equal(yield* post("login", { email: ada.email, password }), 200);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
   "a set-up code stops working after an hour or when a newer one replaces it",
   testEffect(() =>
     Effect.gen(function* () {
