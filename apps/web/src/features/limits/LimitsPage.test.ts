@@ -411,7 +411,7 @@ test(
 );
 
 test(
-  "an account that falls back to another computer's older reading says it couldn't be checked",
+  "an older reading from another home stays muted without reporting a failed check",
   testEffect(() =>
     Effect.gen(function* () {
       const [{ machine }] = account.homes;
@@ -450,8 +450,9 @@ test(
       yield* play.expect(Locator.text("Runs out")).toBeAbsent();
       limits = [fallback, { ...pending, check: "ready" }];
       yield* TestClock.adjust("2 seconds");
-      yield* play.expect(Locator.text("Couldn’t check", { exact: true })).toExist();
-      assert(play.root.query(Locator.text("Couldn’t check Claude Code.")));
+      yield* play.expect(Locator.text("Older reading", { exact: true })).toExist();
+      assert(play.root.query(Locator.text("Showing an older reading for Claude Code.")));
+      yield* play.expect(Locator.text("Couldn’t check")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

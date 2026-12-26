@@ -149,10 +149,14 @@ export function describeAvailableResets(resets: readonly LimitReset[], now: numb
   };
 }
 
-export function describeCheck(check: LimitsCheck, agent: string) {
+type ReadingCheck = LimitsCheck | "older";
+
+export function describeCheck(check: ReadingCheck, agent: string) {
   switch (check) {
     case "ready":
       return null;
+    case "older":
+      return { short: "Older reading", full: `Showing an older reading for ${agent}.` };
     case "reading":
       return { short: "Checking…", full: `Checking ${agent}.` };
     case "failed":
@@ -195,8 +199,7 @@ export function accountRows(limits: readonly AccountLimits[], previous: readonly
     const earlier = byKey.get(key);
     const fellBack = earlier !== undefined && DateTime.isGreaterThan(earlier.readAt, readAt);
 
-    const failed =
-      fellBack || check === "failed" || (check !== "ready" && earlier?.failed === true);
+    const failed = check === "failed" || (check !== "ready" && earlier?.failed === true);
 
     const state = {
       key,
@@ -205,21 +208,35 @@ export function accountRows(limits: readonly AccountLimits[], previous: readonly
       open: earlier?.open ?? false,
     };
 
-    const current: AccountLimits = {
-      ...account,
-      homes: Array.sort(account.homes, homeOrder),
-      check: failed && (check === "reading" || check === "ready") ? "failed" : check,
-    };
+    const outcome: ReadingCheck =
+      failed && check === "reading"
+        ? "failed"
+        : fellBack && (check === "ready" || check === "reading")
+          ? "older"
+          : check;
 
-    return { account: current, state, index: earlier?.index ?? previous.length };
+    return {
+      account: { ...account, homes: Array.sort(account.homes, homeOrder) },
+      outcome,
+      state,
+      index: earlier?.index ?? previous.length,
+    };
   });
 
   return rows.toSorted((a, b) => a.index - b.index);
 }
 
 export function readingStatus(
-  { check, readAt, tool }: AccountLimits,
-  { now, hubUnavailable }: { readonly now: number; readonly hubUnavailable: boolean },
+  { readAt, tool }: AccountLimits,
+  {
+    now,
+    hubUnavailable,
+    outcome,
+  }: {
+    readonly now: number;
+    readonly hubUnavailable: boolean;
+    readonly outcome: ReadingCheck;
+  },
 ) {
   if (hubUnavailable) {
     return { muted: true, note: "Hub unavailable" };
@@ -229,8 +246,8 @@ export function readingStatus(
   const old = now - DateTime.toEpochMillis(readAt) >= maxAge;
 
   return {
-    muted: old || (check !== "ready" && check !== "reading"),
-    note: describeCheck(check, agentNames[tool])?.short ?? (old ? "Old reading" : null),
+    muted: old || (outcome !== "ready" && outcome !== "reading"),
+    note: describeCheck(outcome, agentNames[tool])?.short ?? (old ? "Old reading" : null),
   };
 }
 
@@ -275,11 +292,15 @@ export function tellApart(
 
   return account.homes
     .map(({ machine, home }) => {
+      const label = machineName(machine);
+
       const others = ambiguous.flatMap((other) =>
-        other.homes.filter((place) => place.machine === machine).map((place) => place.home),
+        other.homes
+          .filter((place) => machineName(place.machine) === label)
+          .map((place) => place.home),
       );
 
-      return `${machineName(machine)} ${distinctFolder(home, others)}`;
+      return `${label} ${distinctFolder(home, others)}`;
     })
     .join(", ");
 }

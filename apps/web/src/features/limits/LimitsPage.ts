@@ -173,10 +173,11 @@ export const LimitsView = Html.component({
       const hubUnavailable = isOutdated([h.queries.limits]);
       const machineName = (id: string) => machineNameIn(names, id);
 
-      const rows = accountRows(limits, previous).map(({ account, state }) => ({
+      const rows = accountRows(limits, previous).map(({ account, state, outcome }) => ({
         account,
         state,
-        status: readingStatus(account, { now: now.value, hubUnavailable }),
+        outcome,
+        status: readingStatus(account, { now: now.value, hubUnavailable, outcome }),
       }));
 
       const accounts = rows.map(({ account }) => account);
@@ -189,11 +190,11 @@ export const LimitsView = Html.component({
           ),
       );
 
-      const describe = ({ account }: (typeof rows)[number]) => {
+      const describe = ({ account, outcome }: (typeof rows)[number]) => {
         const place = tellApart(account, accounts, machineName);
         const agent = agentNames[account.tool];
 
-        return describeCheck(account.check, place === null ? agent : `${agent} on ${place}`);
+        return describeCheck(outcome, place === null ? agent : `${agent} on ${place}`);
       };
 
       const announcement = Refresh.match({
