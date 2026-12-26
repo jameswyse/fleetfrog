@@ -6,7 +6,9 @@ While you have Fleet or a machine's page open, CPU, memory, network speed and te
 
 You can search, filter and sort the list, and organise machines into groups. **View** chooses which columns to show, and you can drag them into another order there.
 
-Open a machine to see the others beside it. Right-click a machine or group in that list for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**.
+Right-click a machine or group for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**. Drag a group's heading to change the order of your groups.
+
+Open a machine to see the others beside it, where the same menus and dragging work.
 
 ## Add a machine
 

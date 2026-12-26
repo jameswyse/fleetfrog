@@ -608,6 +608,22 @@ test(
 );
 
 test(
+  "one try brings Sessions back after the hub refused both the sessions and the projects",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(list, ({ refuse, refuseProjects }) =>
+        Effect.andThen(refuse, refuseProjects),
+      );
+
+      assert(play.root.query(Locator.text("The hub refused this request.")));
+      yield* hub.recover;
+      yield* play.click(button("Try again"));
+      yield* play.expect(link(/Print a lid/)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a session the hub refuses to continue stays hidden while it's tried again",
   testEffect(() =>
     Effect.gen(function* () {

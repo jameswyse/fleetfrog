@@ -13,6 +13,8 @@ Repos shows every Git repo down the side and every machine across the top. Each 
 
 Choose a cell to see its branches, worktrees, stashes and pull requests. You can pin repos to the top, put them in groups and filter them by state.
 
+Right-click a repo, group or machine for its actions, or hold it on a touchscreen. To move a repo to another group, drag its name there or choose **Move to group**. To pin it, drag it to the top. Drag a group's heading to change the order of your groups.
+
 ## Show pull requests from GitHub
 
 Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. While FleetFrog is on screen, it checks repos that changed in the last hour more often than the rest. To also see open pull requests for branches no machine has, and while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.

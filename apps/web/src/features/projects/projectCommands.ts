@@ -1,5 +1,6 @@
 import { Effect, Function, Predicate, Schema, Stream } from "effect";
-import { Command, Query } from "effect/ui";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Query } from "effect/ui";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -110,6 +111,13 @@ function save(client: OwnerConnection, write: ProjectWrite): Effect.Effect<Messa
     }),
   );
 }
+
+const reopen = Command.make("Projects/reopen", {}, () =>
+  LiveProjects.invalidate().pipe(Effect.as(Component.noop)),
+);
+
+export const reopenRefused = (projects: AsyncResult.AsyncResult<unknown, unknown>) =>
+  AsyncResult.isFailure(projects) ? [reopen.make({})] : [];
 
 export class Save extends Command.Service<Save>()("Projects/save", {
   args: { owner: Schema.String, ...ProjectWrite.fields },

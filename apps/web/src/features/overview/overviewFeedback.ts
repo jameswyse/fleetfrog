@@ -10,15 +10,6 @@ import type { Html } from "effect/ui/html";
 export const emptyPanel =
   "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-center text-sm wrap-anywhere text-ink-muted";
 
-export const loadFailed = <M>(h: Html.H<M>, message: string, onRetry: M) =>
-  h.div
-    .key("failure")
-    .class(emptyPanel)
-    .children(
-      h.p.attr("role", "alert").class("max-w-lg text-ink").children(message),
-      Button(h, { onPress: onRetry }).children("Try again"),
-    );
-
 export interface ActiveFacet<Patch> {
   readonly id: string;
   readonly label: string;

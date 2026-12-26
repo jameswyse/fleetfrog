@@ -27,14 +27,18 @@ export function failed({
   intent,
   kind,
   detail,
-}: Pick<OidcFailure, "intent" | "kind"> & Partial<Pick<OidcFailure, "detail">>) {
+  redirect,
+}: Pick<OidcFailure, "intent" | "kind" | "redirect"> & Partial<Pick<OidcFailure, "detail">>) {
   const page = returnsTo[intent];
+
+  const search = new URLSearchParams({
+    failure: kind,
+    ...(intent === "SignIn" && redirect !== undefined && { redirect }),
+  });
 
   return Effect.logWarning("Signing in or linking an account didn't work").pipe(
     Effect.annotateLogs({ intent, kind, ...(detail !== undefined && { detail }) }),
-    Effect.as(
-      HttpServerResponse.redirect(`${page}?${new URLSearchParams({ failure: kind }).toString()}`),
-    ),
+    Effect.as(HttpServerResponse.redirect(`${page}?${search.toString()}`)),
   );
 }
 
@@ -68,18 +72,17 @@ const start = HttpRouter.add(
   "/auth/oidc/start",
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
+    const redirect = localPath(new URL(request.url, "http://hub").searchParams.get("redirect"));
 
     if (!(yield* AuthSettingsStore.use((auth) => auth.methods)).provider) {
       return yield* failed({
         intent: "SignIn",
         kind: "ProviderOff",
+        redirect,
       });
     }
 
-    return yield* toProvider({
-      intent: "SignIn",
-      redirect: localPath(new URL(request.url, "http://hub").searchParams.get("redirect")),
-    });
+    return yield* toProvider({ intent: "SignIn", redirect });
   }).pipe(authResponse),
 );
 
