@@ -351,36 +351,38 @@ export const MachineSidebar = Html.component({
 
       const sandboxes = connectedSandboxes(h.queries.sandboxes);
 
-      return h.div
-        .onMount(
-          followDrag<Message>({
-            disabled: !grouped,
-            onDrag: (event) => Message.Dragged({ event }),
-            onMove: (machineId, groupId) => Message.Moved({ machineId, groupId }),
-          }),
-        )
-        .children(
-          ContextMenu(h, {
-            key: "machines",
-            label:
-              "Actions for " +
-              (openedGroup?.name ?? (openedMachine ? machineLabel(openedMachine) : "machine")),
-            open: menu,
-            sections: menuSections,
-            onChange: (change) => Message.ChangedMenu({ change }),
-            view: list,
-          }),
-          fleet !== null &&
-            GroupDialogs(h, {
-              dialog,
-              kind: "machine",
-              groups,
-              builtIn: sandboxes === null ? undefined : describeSandboxGroup(sandboxes),
-              members: groupedMachines(fleet),
-              finished: Message.ClosedDialog(),
-              closedEditor: Message.ClosedDialog(),
+      return h.div.children(
+        h.div
+          .onMount(
+            followDrag<Message>({
+              disabled: !grouped,
+              onDrag: (event) => Message.Dragged({ event }),
+              onMove: (machineId, groupId) => Message.Moved({ machineId, groupId }),
             }),
-        );
+          )
+          .children(
+            ContextMenu(h, {
+              key: "machines",
+              label:
+                "Actions for " +
+                (openedGroup?.name ?? (openedMachine ? machineLabel(openedMachine) : "machine")),
+              open: menu,
+              sections: menuSections,
+              onChange: (change) => Message.ChangedMenu({ change }),
+              view: list,
+            }),
+          ),
+        fleet !== null &&
+          GroupDialogs(h, {
+            dialog,
+            kind: "machine",
+            groups,
+            builtIn: sandboxes === null ? undefined : describeSandboxGroup(sandboxes),
+            members: groupedMachines(fleet),
+            finished: Message.ClosedDialog(),
+            closedEditor: Message.ClosedDialog(),
+          }),
+      );
     },
   })
   .pipe(

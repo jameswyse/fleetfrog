@@ -346,33 +346,35 @@ export const ProjectSidebar = Html.component({
         });
       };
 
-      return h.div
-        .onMount(
-          followDrag<Message>({
-            disabled: blocked || !grouped,
-            onDrag: (event) => Message.Dragged({ event }),
-            onMove: (id, groupId) => Message.Moved({ projectId: id, groupId }),
-          }),
-        )
-        .children(
-          ContextMenu(h, {
-            key: "projects",
-            label: "Actions for " + (openedGroup?.name ?? openedProject?.name ?? "project"),
-            open: menu,
-            sections: menuSections,
-            disabled: blocked,
-            onChange: (change) => Message.ChangedMenu({ change }),
-            view: list,
-          }),
-          GroupDialogs(h, {
-            dialog,
-            kind: "project",
-            groups,
-            members: groupedProjects(snapshot),
-            finished: Message.ClosedDialog(),
-            closedEditor: Message.ClosedDialog(),
-          }),
-        );
+      return h.div.children(
+        h.div
+          .onMount(
+            followDrag<Message>({
+              disabled: blocked || !grouped,
+              onDrag: (event) => Message.Dragged({ event }),
+              onMove: (id, groupId) => Message.Moved({ projectId: id, groupId }),
+            }),
+          )
+          .children(
+            ContextMenu(h, {
+              key: "projects",
+              label: "Actions for " + (openedGroup?.name ?? openedProject?.name ?? "project"),
+              open: menu,
+              sections: menuSections,
+              disabled: blocked,
+              onChange: (change) => Message.ChangedMenu({ change }),
+              view: list,
+            }),
+          ),
+        GroupDialogs(h, {
+          dialog,
+          kind: "project",
+          groups,
+          members: groupedProjects(snapshot),
+          finished: Message.ClosedDialog(),
+          closedEditor: Message.ClosedDialog(),
+        }),
+      );
     },
   })
   .pipe(Component.provide(ReadUsage.layer));

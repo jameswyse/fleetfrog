@@ -3,6 +3,7 @@ import { Component, Mount } from "effect/ui";
 import { SortableList } from "effect/ui/kit";
 import { GripVertical } from "lucide";
 
+import { holdPageStill } from "./holdPageStill.ts";
 import { Icon } from "./Icon.ts";
 
 import type { View } from "effect/ui";
@@ -65,24 +66,13 @@ const limitDragToList = Mount.make(
     ),
 );
 
-const holdPageStill = Mount.make("HoldPageStill", {}, (list: HTMLElement) => {
-  const page = list.ownerDocument.documentElement;
-  const stayStill = () => undefined;
-
-  return Effect.sync(() => {
-    Object.defineProperty(page, "scrollBy", { configurable: true, value: stayStill });
-  }).pipe(
-    Effect.andThen(Effect.never),
-    Effect.ensuring(
-      Effect.sync(() => {
-        if (page.scrollBy === stayStill) {
-          Reflect.deleteProperty(page, "scrollBy");
-        }
-      }),
-    ),
-    Effect.as(Component.noop),
-  );
-});
+const keepPageStill = Mount.make("KeepPageStill", {}, () =>
+  Effect.acquireUseRelease(
+    Effect.sync(holdPageStill),
+    () => Effect.never,
+    (release) => Effect.sync(release),
+  ).pipe(Effect.as(Component.noop)),
+);
 
 export interface SortableRow<Id extends string, M, R> {
   readonly id: Id;
@@ -117,7 +107,7 @@ export function SortableRows<Id extends string, M, R = never>(
         ...heading(moving !== undefined && !dragging ? nameOf(moving.id) : null),
         sortable
           .list(h.ul)
-          .onMount(holdPageStill())
+          .onMount(keepPageStill())
           .class(
             listClass +
               (dragging

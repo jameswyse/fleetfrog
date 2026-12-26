@@ -2,6 +2,8 @@ import { Effect, Schema, Stream } from "effect";
 import { Mount } from "effect/ui";
 import { Sortable } from "effect/ui/kit";
 
+import { holdPageStill } from "#/ui/holdPageStill.ts";
+
 import { ungrouped, type OverviewSection } from "../overview/overviewSections.ts";
 
 import type { Group } from "./groupCommands.ts";
@@ -36,14 +38,21 @@ const keepAltForSelecting = (lists: HTMLElement) =>
     (listening) => Effect.sync(() => listening.abort()),
   );
 
-const releasePage = () => Reflect.deleteProperty(document.documentElement, "scrollBy");
+function holdPageWhileDragging<E, R>(events: Stream.Stream<DragEvent, E, R>) {
+  let release = () => {};
 
-function holdPage({ _tag }: DragEvent) {
-  if (_tag === "Started") {
-    document.documentElement.scrollBy = () => undefined;
-  } else if (_tag === "Dropped" || _tag === "Cancelled") {
-    releasePage();
-  }
+  return events.pipe(
+    Stream.tap(({ _tag }) =>
+      Effect.sync(() => {
+        if (_tag === "Started") {
+          release = holdPageStill();
+        } else if (_tag === "Dropped" || _tag === "Cancelled") {
+          release();
+        }
+      }),
+    ),
+    Stream.ensuring(Effect.sync(() => release())),
+  );
 }
 
 export const TrackGroupDrag = Mount.makeStream(
@@ -53,10 +62,7 @@ export const TrackGroupDrag = Mount.makeStream(
     Stream.unwrap(
       Effect.as(
         keepAltForSelecting(lists),
-        Sortable.trackDrag(lists, args, changes).pipe(
-          Stream.tap((event) => Effect.sync(() => holdPage(event))),
-          Stream.ensuring(Effect.sync(releasePage)),
-        ),
+        holdPageWhileDragging(Sortable.trackDrag(lists, args, changes)),
       ),
     ),
 );

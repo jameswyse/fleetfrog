@@ -48,7 +48,7 @@ test("[deterministic] a group let go outside the list in Manage groups moves to 
   }
 });
 
-test("[deterministic] a machine dragged to another group stays there, and closing a dialog from its menu returns to it", async ({
+test("[deterministic] groups reordered from the machine list stay in order, a machine dragged to another group stays there, and closing a dialog from its menu returns to it", async ({
   app,
   screen,
 }) => {
@@ -70,6 +70,8 @@ test("[deterministic] a machine dragged to another group stays there, and closin
     ]),
   );
 
+  const groupOrder = async () => (await fleetSnapshot()).groups.map(({ name }) => name);
+
   const groupOf = async () =>
     (await fleetSnapshot()).machines.find(({ id }) => id === dragged.id)?.groupId;
 
@@ -85,6 +87,18 @@ test("[deterministic] a machine dragged to another group stays there, and closin
 
     const row = sidebar.getByRole("link", { name: "E2E clone machine", exact: true });
     await expect(sidebar.getByRole("button", { name: /^Homelab/ })).toBeVisible();
+
+    await sidebar.getByRole("button", { name: /^Cloud/ }).press("Shift+F10");
+    await screen.getByRole("menuitem", { name: "Manage groups" }).click();
+    const groupsDialog = screen.getByRole("dialog", { name: "Manage groups" });
+
+    await groupsDialog
+      .getByRole("button", { name: "Move Homelab" })
+      .dragTo(groupsDialog.getByRole("heading", { name: "Manage groups" }));
+    await expect(groupsDialog.getByRole("listitem").first()).toContainText("Homelab");
+    await expect.poll(groupOrder).toEqual(["Homelab", "Cloud"]);
+    await groupsDialog.press("Escape");
+    await expect(groupsDialog).toBeHidden();
 
     await row.dragTo(sidebar.getByRole("button", { name: /^Cloud/ }));
     await expect(sidebar.getByRole("button", { name: /^Homelab/ })).toBeHidden();
