@@ -1330,6 +1330,28 @@ test(
 );
 
 test(
+  "Reset view is available only while the view differs from the default",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(list);
+      const started = HtmlLocator.role("checkbox", { name: "Started" });
+      const disabled = () => play.root.get(button("Reset view")).attrs?.["aria-disabled"];
+
+      yield* play.click(button("View options"));
+      assert.equal(disabled(), "true");
+
+      yield* play.click(started);
+      yield* TestHost.settle;
+      assert.notEqual(disabled(), "true");
+
+      yield* play.click(started);
+      yield* TestHost.settle;
+      assert.equal(disabled(), "true");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "the view options list started sessions as rows of their own, and by when sessions started",
   testEffect(() =>
     Effect.gen(function* () {

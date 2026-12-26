@@ -67,12 +67,19 @@ const limitDragToList = Mount.make(
 
 const holdPageStill = Mount.make("HoldPageStill", {}, (list: HTMLElement) => {
   const page = list.ownerDocument.documentElement;
+  const stayStill = () => undefined;
 
   return Effect.sync(() => {
-    Object.defineProperty(page, "scrollBy", { configurable: true, value: () => undefined });
+    Object.defineProperty(page, "scrollBy", { configurable: true, value: stayStill });
   }).pipe(
     Effect.andThen(Effect.never),
-    Effect.ensuring(Effect.sync(() => Reflect.deleteProperty(page, "scrollBy"))),
+    Effect.ensuring(
+      Effect.sync(() => {
+        if (page.scrollBy === stayStill) {
+          Reflect.deleteProperty(page, "scrollBy");
+        }
+      }),
+    ),
     Effect.as(Component.noop),
   );
 });

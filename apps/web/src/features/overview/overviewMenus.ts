@@ -288,6 +288,11 @@ export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>,
 
   const { compact, hiddenColumns, columnOrder } = view;
 
+  const comparable = (compared: V) => ({
+    ...compared,
+    hiddenColumns: compared.hiddenColumns.toSorted(),
+  });
+
   return Menu(h, {
     key: "view",
     label: "View options",
@@ -318,7 +323,10 @@ export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>,
             onOrder: (next) => onChange({ ...view, columnOrder: next }),
           }),
         ),
-      resetView(h, { changed: !Equal.equals(view, defaultView), onPress: onChange(defaultView) }),
+      resetView(h, {
+        changed: !Equal.equals(comparable(view), comparable(defaultView)),
+        onPress: onChange(defaultView),
+      }),
     ],
   });
 }
