@@ -232,7 +232,7 @@ export function FleetOverview<M>(
             ShortList(h, {
               items: problems,
               total: problems.length,
-              noun: "problems",
+              noun: "problem",
               listClassName,
               render: (item) =>
                 CellRow(h, {
@@ -260,7 +260,8 @@ export function FleetOverview<M>(
             ShortList(h, {
               items: changed,
               total: changed.length,
-              noun: "repositories",
+              noun: "repository",
+              pluralNoun: "repositories",
               listClassName,
               render: (item) =>
                 CellRow(h, {
@@ -289,7 +290,8 @@ export function FleetOverview<M>(
             ShortList(h, {
               items: toPush,
               total: toPush.length,
-              noun: "repositories",
+              noun: "repository",
+              pluralNoun: "repositories",
               listClassName,
               render: (item) =>
                 CellRow(h, {
@@ -318,7 +320,8 @@ export function FleetOverview<M>(
             ShortList(h, {
               items: toPull,
               total: toPull.length,
-              noun: "repositories",
+              noun: "repository",
+              pluralNoun: "repositories",
               listClassName,
               render: (item) =>
                 CellRow(h, {
@@ -353,7 +356,7 @@ export function FleetOverview<M>(
             ShortList(h, {
               items: pullRequests,
               total: pullRequests.length,
-              noun: "pull requests",
+              noun: "pull request",
               listClassName,
               render: ({ repository, pull }) =>
                 h.li.key(`${repository.key}#${pull.number}`).children(

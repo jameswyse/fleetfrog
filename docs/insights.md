@@ -2,7 +2,7 @@
 
 Choose a period and narrow it to a project or provider. Each report keeps your selection, including when you follow the link to [Usage](usage.md). Changes compare the same number of days immediately before your selection.
 
-[Sessions](sessions.md) counts each conversation active in the period once, even if it has several copies. One T3 Code thread can span several sessions. Time worked adds up the time agents spent responding to prompts within the period. A model filter selects sessions with recorded usage for that model. Their working time can include other models.
+[Sessions](sessions.md) counts each conversation active in the period once, even if it has several copies. Time worked adds up the time agents spent responding to prompts within the period. A model filter selects sessions with recorded usage for that model. Their working time can include other models.
 
 To investigate a slowdown, open a time or failure to see an example in Sessions.
 

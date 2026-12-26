@@ -19,7 +19,7 @@ const orders = button(/^Bash Failed order valves/);
 const supplier = button(/^Subagent Compare the suppliers/);
 const comparing = button(/Reply Comparing/);
 const catalogue = button(/open catalogue/);
-const ordered = button("Reply Ordered.");
+const ordered = button(/^Reply Ordered\. \(step \d+\)$/);
 
 const timelineOf = (
   at: number,
@@ -118,7 +118,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, address, pass } = yield* openPage(timelineOf(500));
-      const first = button("Reply");
+      const first = button("Reply (step 1)");
       yield* play.expect(comparing).toBeAbsent();
 
       yield* play.keydown(first, "ArrowDown");

@@ -108,3 +108,49 @@ test("[deterministic] Usage keeps the chosen period for the next visit and other
     await hub.close();
   }
 });
+
+test("[deterministic] Back restores the dates in an open Custom filter", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+  const custom = screen.getByRole("button", { name: "Custom", exact: true });
+  const from = screen.getByLabel("From", { exact: true });
+  const to = screen.getByLabel("To", { exact: true });
+
+  const branch = screen.getByRole("button", {
+    name: "Show only fix/sticky-header · fleetfrog",
+    exact: true,
+  });
+
+  const dates = () =>
+    browser.evaluate<readonly [string, string]>(
+      `Array.from(document.querySelectorAll('form[aria-label="Custom dates"] input'), (input) => input.value)`,
+    );
+
+  try {
+    await browser.goto(`${hub.url}/usage?by=branch&range=month`);
+    await expect(branch).toBeVisible();
+    await custom.click();
+
+    const [initialFrom, initialTo] = await dates();
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    await branch.click();
+    await custom.click();
+    await from.fill("2026-11-02");
+    await to.fill("2026-11-20");
+    await screen.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(browser).toHaveURL(/from=2026-11-02/);
+    await screen.getByRole("button", { name: /custom dates$/ }).click();
+    await expect(from).toHaveValue("2026-11-02");
+    await browser.back();
+
+    await expect(browser).toHaveURL(/by=branch/);
+    await expect(from).toBeFocused();
+    await expect(from).toHaveValue(initialFrom);
+    await expect(to).toHaveValue(initialTo);
+  } finally {
+    await hub.close();
+  }
+});

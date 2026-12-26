@@ -22,6 +22,7 @@ export const Message = UiSchema.TaggedEnum({
   TypedPath: { path: Schema.String },
   EnteredPath: { field: FieldId, path: Schema.String },
   ToggledDates: { field: FieldId },
+  RebasedDates: { fields: Schema.Array(FieldId) },
   LeftDates: {},
   TypedDay: { end: Schema.Literals(["from", "to"]), day: Schema.String },
   AppliedDates: {},

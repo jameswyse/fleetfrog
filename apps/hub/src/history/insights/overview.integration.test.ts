@@ -26,13 +26,10 @@ test(
   "working time splits at local midnight and both periods count the active conversation once",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { record, reader, project, otherProject, usageCounter, sql, account } =
-        yield* sessionLibrary;
+      const { record, reader, project, otherProject, usageCounter, sql } = yield* sessionLibrary;
 
       const [first, copy] = yield* record([session, session]);
       yield* sql`update history_sessions set copy_of=${copy} where session=${first}`;
-      yield* sql`insert into history_threads(owner,session,thread,current)
-        values (${account},${first},'t3-code:orchard',true)`;
       yield* usageCounter.countStale;
       const { current, previous, days } = yield* reader.client("InsightOverview", period);
 
@@ -46,8 +43,8 @@ test(
         current.sessions,
         active.reduce((sum, row) => sum + row.sessions, 0),
       );
-      assert.match(current, { sessions: 1, threads: 1, worked: 120000 });
-      assert.match(previous, { sessions: 1, threads: 1, worked: 60000, tokens: 0, cost: null });
+      assert.match(current, { sessions: 1, worked: 120000 });
+      assert.match(previous, { sessions: 1, worked: 60000, tokens: 0, cost: null });
       assert.match(days, [{ start: period.from, worked: 120000 }]);
       yield* record([
         { ...session, project: otherProject },
@@ -97,7 +94,7 @@ test(
       assert.equal(overview.current.sessions, 1);
       assert.equal(overview.previous.worked, 0);
       const none = yield* reader.client("InsightOverview", { ...selected, model: "absent" });
-      assert.match(none.current, { sessions: 0, threads: 0, worked: 0, tokens: 0, cost: null });
+      assert.match(none.current, { sessions: 0, worked: 0, tokens: 0, cost: null });
     }),
   ),
 );
@@ -134,11 +131,10 @@ test(
 );
 
 test(
-  "an inaccessible copy cannot hide work or supply evidence of a T3 thread",
+  "an inaccessible copy cannot hide work",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { record, reader, limitReader, project, otherProject, sql, account } =
-        yield* sessionLibrary;
+      const { record, reader, limitReader, project, otherProject, sql } = yield* sessionLibrary;
 
       const [visible, hidden] = yield* record([
         { ...session, at: midnight, events: session.events.slice(1) },
@@ -146,19 +142,10 @@ test(
       ]);
 
       yield* sql`update history_sessions set copy_of=${hidden} where session=${visible}`;
-      yield* sql`insert into history_threads(owner,session,thread,current)
-        values (${account},${hidden},'t3-code:other',true)`;
       yield* limitReader([project]);
       const report = yield* reader.client("InsightOverview", period);
-      assert.match(report.current, { sessions: 1, threads: 0, worked: 120000 });
+      assert.match(report.current, { sessions: 1, worked: 120000 });
       assert.equal(report.previous.sessions, 0);
-      yield* sql`insert into history_threads(owner,session,thread,current)
-        values (${account},${visible},'t3-code:visible',true)`;
-      const own = yield* reader.client("InsightOverview", period);
-      assert.equal(own.current.threads, 1);
-      yield* sql`update history_threads set inferred=true where session=${visible}`;
-      const inferred = yield* reader.client("InsightOverview", period);
-      assert.equal(inferred.current.threads, 0);
       const forbidden = reader.client("InsightOverview", { ...period, project: otherProject });
       assert.equal((yield* Effect.flip(forbidden))._tag, "Denied");
     }),

@@ -40,7 +40,15 @@ export function wholeSession({ step: _, subagent: __, ...place }: SessionPlace):
 export function SessionViewSwitch<M>(
   h: Html.H<M>,
   route: SessionRoute,
-  { started, saves }: { readonly started: number; readonly saves: number },
+  {
+    started,
+    saves,
+    onTimeline,
+  }: {
+    readonly started: number;
+    readonly saves: number;
+    readonly onTimeline: (view: "timeline" | "sessions") => M;
+  },
 ) {
   const { params, search } = route;
   const shown = viewOf(route);
@@ -58,11 +66,15 @@ export function SessionViewSwitch<M>(
     label: "Session view",
     views: [
       view("Conversation", shown === "conversation", inConversation(search)),
-      view(
-        "Timeline",
-        isTimed(shown),
-        opensWhole ? wholeSession(search) : { ...search, view: "timeline" },
-      ),
+      {
+        ...view(
+          "Timeline",
+          isTimed(shown),
+          opensWhole ? wholeSession(search) : { ...search, view: "timeline" },
+        ),
+        onFollow:
+          shown === "conversation" ? onTimeline(opensWhole ? "sessions" : "timeline") : undefined,
+      },
       ...(saves > 0 || shown === "saved"
         ? [
             {

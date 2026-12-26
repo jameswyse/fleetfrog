@@ -65,6 +65,9 @@ test("clone validates the chosen machine and focuses its invalid folder, then re
     .type(name, "copy")
     .click(mini)
     .click(mini);
+  assert(
+    scene.all(Locator.attr("aria-hidden", "true")).some((node) => Locator.textOf(node) === "/src"),
+  );
   assert.equal(HtmlLocator.value(scene.get(name)), "copy");
   scene
     .click(clone)

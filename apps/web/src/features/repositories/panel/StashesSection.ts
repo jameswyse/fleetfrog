@@ -115,7 +115,8 @@ export const StashesSection = Html.component({
         ShortList(h, {
           items: git.stashes.items,
           total: git.stashes.total,
-          noun: "stashes",
+          noun: "stash",
+          pluralNoun: "stashes",
           ...shortListInCard,
           render: (stash) =>
             h.li
