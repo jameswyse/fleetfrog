@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { CallPreparer } from "../../history/activity/callPreparer.ts";
 import { readSkillInsights } from "../../history/insights/readSkillInsights.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
@@ -23,40 +24,61 @@ const upgrade = upgradedTestDatabase(
     yield* sql`insert into history_sessions ${sql.insert({
       owner,
       session,
-      source_tool: "claude-code",
+      source_tool: "codex",
       source_session: randomUUID(),
       chain: "a".repeat(64),
-      events: 1,
-      target: 1,
+      events: 2,
+      target: 2,
       started_at: at,
       active_at: at,
       activity_reader: 3,
-      activity_events: 1,
+      activity_events: 2,
       activity_chain: "b".repeat(32),
-      calls_prepared_from: "a".repeat(64) + "/1/" + "b".repeat(32),
+      calls_prepared_from: "a".repeat(64) + "/2/" + "b".repeat(32),
     })}`;
-    yield* sql`insert into history_events(owner,session,ordinal,kind,body,details)
-      values (${owner},${session},0,'call','{}','{}')`;
-    yield* sql`insert into history_skill_loads(owner,session,ordinal,at,skill,complete,linkable)
-      values (${owner},${session},0,${at},'prune',false,true)`;
+
+    const events = [
+      { kind: "call", name: "exec_command", body: '{"cmd":"head -c 4 /skills/prune/SKILL.md"}' },
+      { kind: "result", body: "Cut." },
+    ];
+
+    for (const [ordinal, { body, ...details }] of events.entries()) {
+      yield* sql`insert into history_events ${sql.insert({
+        owner,
+        session,
+        ordinal,
+        body,
+        kind: details.kind,
+        details: JSON.stringify({ ...details, at, call: "load", model: null, turn: null }),
+      })}`;
+    }
+
+    yield* sql`insert into history_skill_loads(owner,session,ordinal,at,skill,characters,complete,linkable)
+      values (${owner},${session},0,${at},'prune',4,false,true)`;
   }),
 );
 
 test(
-  "existing loads stay visible with unknown sizes without preparing old sessions again",
+  "existing Codex excerpts count towards the average after the preparer rereads them",
   liveEffect(() =>
     Effect.gen(function* () {
-      const rows = yield* readSkillInsights(
+      const read = readSkillInsights(
         { owner, projects: "all" },
         { from: "2026-12-20", to: "2026-12-20", timeZone: "UTC" },
       );
 
-      assert.match(rows, [
+      assert.deepEqual(yield* read, []);
+      yield* CallPreparer.use(({ prepareStale }) => prepareStale).pipe(
+        Effect.provide(CallPreparer.layer),
+      );
+      assert.match(yield* read, [
         {
           skill: "prune",
           loads: 1,
-          measured: 0,
-          characters: null,
+          measured: 1,
+          characters: 4,
+          latest: null,
+          average: 4,
           additions: 0,
           addedCharacters: 0,
         },

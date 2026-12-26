@@ -214,7 +214,7 @@ impl State {
         Answer::Reply(json!({"_tag":"Position","position":stored.activity.position}))
     }
 
-    pub fn append(&mut self, batch: &Value) -> Answer {
+    fn append(&mut self, batch: &Value) -> Answer {
         let most_pieces = match self.decompressed_message_limit() {
             Some(_) => 2048,
             None => 64,

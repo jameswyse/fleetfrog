@@ -22,7 +22,8 @@ use crate::protocol::{ActivityPosition, HistoryTool};
 use crate::sha256_hex;
 use crate::time::Utc;
 
-pub const READER: u32 = 3;
+const READER: u32 = 4;
+const BASE_READER: u32 = 3;
 
 const TARGET_CHARACTERS: usize = 200;
 const CALL_CHARACTERS: usize = 8_000;
@@ -357,9 +358,17 @@ enum Reader {
     Antigravity(antigravity::Reader),
 }
 
-pub fn beginning() -> ActivityPosition {
+pub fn version(tool: HistoryTool, events: Option<u32>) -> u32 {
+    if tool == HistoryTool::ClaudeCode && events >= Some(3) {
+        READER
+    } else {
+        BASE_READER
+    }
+}
+
+pub fn beginning(reader: u32) -> ActivityPosition {
     ActivityPosition {
-        reader: READER,
+        reader,
         events: 0,
         rows: 0,
         chain: String::new(),
@@ -373,9 +382,9 @@ pub struct Progress {
 }
 
 impl Progress {
-    pub(super) fn start(tool: HistoryTool) -> Self {
+    pub(super) fn start(tool: HistoryTool, events: Option<u32>) -> Self {
         Self {
-            position: beginning(),
+            position: beginning(version(tool, events)),
             reader: match tool {
                 HistoryTool::Codex => Reader::Codex(Default::default()),
                 HistoryTool::ClaudeCode => Reader::ClaudeCode(Default::default()),
@@ -390,21 +399,18 @@ impl Progress {
         }
     }
 
-    pub(super) fn is_current(&self) -> bool {
-        self.position.reader == READER
-    }
-
     pub(super) fn visit(
         &mut self,
         row: &Value,
         main: bool,
         emitted: &Emitted,
-        measure: bool,
         facts: &mut Vec<Value>,
     ) {
         match &mut self.reader {
             Reader::Codex(reader) => reader.visit(row, emitted, facts),
-            Reader::ClaudeCode(reader) => reader.visit(row, main, emitted, measure, facts),
+            Reader::ClaudeCode(reader) => {
+                reader.visit(row, main, emitted, self.position.reader, facts)
+            }
             Reader::Deepseek(reader) => reader.visit(row, emitted, facts),
             Reader::Pi(reader) => reader.visit(row, emitted, facts),
             Reader::Zcode(reader) => reader.visit(row, emitted, facts),

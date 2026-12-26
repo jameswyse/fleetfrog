@@ -4,4 +4,4 @@
 "@fleetfrog/web": minor
 ---
 
-Measure new Claude Code skill loads in Insights and show how much text Claude Code adds again as conversations continue.
+Measure Claude Code skill loads and added copies in Insights, including earlier sessions whose logs are still available.

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::grok::Session;
 use super::sources::SessionFile;
-use super::transcript::{Checkpoint, EventForm, SkillCoverage};
+use super::transcript::{Checkpoint, EventForm};
 use crate::config::AgentConfig;
 use crate::files::replace_private;
 use crate::protocol::{HistoryPosition, HistoryTool, Recording};
@@ -13,7 +13,6 @@ use crate::{instance, paths};
 
 const PARSER_VERSION: u32 = 3;
 const LAST_PARSER_OF_ORIGINAL_EVENTS: u32 = 2;
-const SKILL_EVENTS: u32 = 3;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Entry {
@@ -29,8 +28,6 @@ pub struct Entry {
     described: Option<Box<Checkpoint>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     unchecked: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    restore_skill_sizes: bool,
 }
 
 pub struct Scan {
@@ -76,24 +73,14 @@ fn recording_key(recording: &Recording) -> String {
     )
 }
 
-fn skill_key(recording: &Recording) -> String {
-    crate::sha256_hex(recording_key(recording).as_bytes())
-}
-
 #[derive(Serialize, Deserialize)]
 pub struct Record {
     pairing: Pairing,
     files: HashMap<String, Entry>,
     #[serde(default)]
     grok_uploads: HashMap<String, GrokUpload>,
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    skill_coverages: HashMap<String, SkillCoverage>,
     #[serde(skip)]
-    pub form: EventForm,
-    #[serde(skip)]
-    skill_sizes: bool,
-    #[serde(skip)]
-    pub unsaved_coverage: bool,
+    pub event_version: Option<u32>,
 }
 
 pub fn state_folder() -> String {
@@ -132,32 +119,8 @@ impl Record {
                 pairing,
                 files: HashMap::new(),
                 grok_uploads: HashMap::new(),
-                skill_coverages: HashMap::new(),
-                form: EventForm::default(),
-                skill_sizes: false,
-                unsaved_coverage: false,
+                event_version: None,
             })
-    }
-
-    pub fn read_by(&mut self, events: Option<u32>) {
-        self.form = EventForm::read_by(events);
-        self.skill_sizes = events >= Some(SKILL_EVENTS);
-    }
-
-    pub fn skill_coverage(&self, file: &SessionFile, held: u64) -> Option<SkillCoverage> {
-        if !self.skill_sizes || file.key.tool != HistoryTool::ClaudeCode {
-            return None;
-        }
-
-        if let Some(coverage) = self.skill_coverages.get(&skill_key(&file.key.recording)) {
-            return Some(coverage.clone());
-        }
-        let entry = self.files.get(&file.path);
-        Some(SkillCoverage {
-            through: entry.map_or(0, |entry| entry.end.offset),
-            held_pieces: if entry.is_none() { held } else { 0 },
-            ..Default::default()
-        })
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -176,13 +139,11 @@ impl Record {
     }
 
     fn is_read_as_now(&self, entry: &Entry) -> bool {
-        if self.skill_sizes && entry.restore_skill_sizes {
-            return false;
-        }
+        let form = EventForm::read_by(self.event_version);
         let is_settled =
-            self.form == EventForm::Original && entry.parser == LAST_PARSER_OF_ORIGINAL_EVENTS;
+            form == EventForm::Original && entry.parser == LAST_PARSER_OF_ORIGINAL_EVENTS;
 
-        (entry.parser == PARSER_VERSION || is_settled) && entry.end.is_in(self.form)
+        (entry.parser == PARSER_VERSION || is_settled) && entry.end.is_in(form)
     }
 
     fn unchanged(&self, file: &SessionFile) -> Option<&Entry> {
@@ -217,29 +178,16 @@ impl Record {
     }
 
     pub fn describe(&mut self, file: &SessionFile, checkpoint: Checkpoint) {
-        let restore_skill_sizes = self.needs_skill_replay(file);
         if let Some(entry) = self.files.get_mut(&file.path) {
-            entry.restore_skill_sizes = restore_skill_sizes;
             entry.described = Some(Box::new(checkpoint));
         }
     }
 
     pub fn finish_describing(&mut self, file: &SessionFile, end: Checkpoint) {
-        let restore_skill_sizes = self.needs_skill_replay(file);
         if let Some(entry) = self.files.get_mut(&file.path) {
             entry.end.activity = end.activity;
-            entry.restore_skill_sizes = restore_skill_sizes;
             entry.described = None;
         }
-    }
-
-    fn needs_skill_replay(&self, file: &SessionFile) -> bool {
-        !self.skill_sizes
-            && file.key.tool == HistoryTool::ClaudeCode
-            && self
-                .skill_coverages
-                .get(&skill_key(&file.key.recording))
-                .is_some_and(|coverage| !coverage.measured.is_empty())
     }
 
     fn grok_upload(&self, file: &SessionFile) -> Option<&GrokUpload> {
@@ -302,14 +250,6 @@ impl Record {
     }
 
     pub fn earlier(&self, file: &SessionFile) -> Option<&Checkpoint> {
-        if self.skill_sizes
-            && file.key.tool == HistoryTool::ClaudeCode
-            && !self
-                .skill_coverages
-                .contains_key(&skill_key(&file.key.recording))
-        {
-            return None;
-        }
         self.files
             .get(&file.path)
             .filter(|entry| {
@@ -321,22 +261,7 @@ impl Record {
             .map(|entry| &entry.end)
     }
 
-    pub fn insert(&mut self, file: &SessionFile, mut scan: Scan) {
-        if file.key.tool == HistoryTool::ClaudeCode {
-            let key = skill_key(&file.key.recording);
-            if let Some(mut coverage) = scan.end.skill_coverage.take() {
-                coverage.held_pieces = 0;
-                let previous = self.skill_coverages.get(&key);
-                self.unsaved_coverage |=
-                    previous.is_none_or(|p| p.measured.len() != coverage.measured.len());
-                self.skill_coverages.insert(key, coverage);
-            } else if let Some(coverage) = self.skill_coverages.get_mut(&key)
-                && scan.end.offset > coverage.through
-            {
-                coverage.through = scan.end.offset;
-                self.unsaved_coverage = true;
-            }
-        }
+    pub fn insert(&mut self, file: &SessionFile, scan: Scan) {
         let earlier = self
             .files
             .remove(&file.path)
@@ -361,7 +286,6 @@ impl Record {
             file.path.clone(),
             Entry {
                 parser: PARSER_VERSION,
-                restore_skill_sizes: self.needs_skill_replay(file),
                 size: file.size,
                 modified: file.modified,
                 inode: file.inode,
@@ -386,22 +310,7 @@ impl Record {
         let present: std::collections::HashSet<&str> =
             files.iter().map(|file| file.path.as_str()).collect();
 
-        self.files.retain(|path, entry| {
-            if present.contains(path.as_str()) {
-                return true;
-            }
-            if entry.end.is_claude()
-                && let Some(recording) = super::sources::saved_claude_recording(path)
-            {
-                self.skill_coverages
-                    .entry(skill_key(&recording))
-                    .or_insert_with(|| SkillCoverage {
-                        through: entry.end.offset,
-                        ..Default::default()
-                    });
-            }
-            false
-        });
+        self.files.retain(|path, _| present.contains(path.as_str()));
 
         let mut recordings = std::collections::HashSet::new();
         for file in files {

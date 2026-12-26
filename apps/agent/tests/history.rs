@@ -456,140 +456,99 @@ async fn an_updated_agent_replaces_only_the_sessions_its_filter_reads_differentl
 }
 
 #[tokio::test]
-async fn claude_sizes_follow_the_hub_version_without_resending_old_loads() {
+async fn claude_sizes_reread_only_claude_activity_when_the_hub_upgrades() {
     let mut world = World::new().await;
-    let id = key("claude-code", ONE, None);
     let path = format!(".claude/projects/orchard/{ONE}.jsonl");
-    let activation = |source: &str, text: &str| {
-        let row = json!({
-            "type":"user","sessionId":ONE,"isMeta":true,"sourceToolUseID":source,
-            "message":{"role":"user","content":[{"type":"text","text":
-                format!("Base directory for this skill: /example/prune\n\n{text}")}]}
-        });
-        format!("{row}\n")
-    };
-    let sizes = |session: &Stored| {
-        session
-            .activity
-            .rows
-            .iter()
-            .filter(|row| row["kind"] == "skill")
-            .map(|row| row["characters"].as_u64().unwrap())
-            .collect::<Vec<_>>()
-    };
-    world.write(&path, claude(ONE) + &activation("first", "Old."), 2);
+    let id = key("claude-code", ONE, None);
+    let other = key("codex", TWO, None);
+    let text = "Base directory for this skill: /example/prune\n\nCut here. 🪴";
+    let load = json!({"type":"user","sessionId":ONE,"isMeta":true,"sourceToolUseID":"load",
+        "message":{"role":"user","content":text}});
+    world.write(&path, claude(ONE) + &format!("{load}\n"), 60);
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        60,
+    );
     world.state().event_version = Some(2);
     world.state().takes_activity = true;
     world.start();
     world
-        .until("the older hub holds the recording", |state| {
-            state.stored.get(&id).is_some_and(covers_everything)
-        })
-        .await;
-    saved_record(&world, ONE).await;
-    world.stop().await;
-    assert!(sizes(&world.stored(&id)).is_empty());
-
-    let relocated = format!(".claude/projects/tree/{ONE}.jsonl");
-    fs::create_dir_all(world.path(".claude/projects/tree")).unwrap();
-    fs::rename(world.path(&path), world.path(&relocated)).unwrap();
-    let path = relocated;
-    let added = json!({"type":"attachment","uuid":"more","attachment":{
-        "type":"invoked_skills","skills":[{"name":"prune","content":"Trim."}]
-    }});
-    append(&world, &path, &format!("{added}\n"));
-    append(&world, &path, &activation("second", "Trim here."));
-    world.write(
-        &format!(".claude/projects/orchard/{TWO}.jsonl"),
-        claude(TWO),
-        1,
-    );
-    let other = key("claude-code", TWO, None);
-    world.state().event_version = Some(3);
-    world.start();
-    world
-        .until("both the append and the new session arrive", |state| {
-            state.stored.get(&other).is_some_and(covers_everything)
-                && !sizes(&state.stored[&id]).is_empty()
-        })
-        .await;
-    saved_record(&world, TWO).await;
-    world.stop().await;
-    let length = "Base directory for this skill: /example/prune\n\nTrim here.".len() as u64;
-    assert_eq!(sizes(&world.stored(&id)), [5, length]);
-
-    let moved = format!(".claude/projects/garden/{ONE}.jsonl");
-    fs::create_dir_all(world.path(".claude/projects/garden")).unwrap();
-    fs::rename(world.path(&path), world.path(&moved)).unwrap();
-    append(&world, &moved, &activation("third", "Trim again."));
-    world.start();
-    world
-        .until("the moved session includes its append", |state| {
-            let stored = &state.stored[&id];
-            covers_everything(stored) && sizes(stored).len() == 3
+        .until("the older hub holds both recordings", |state| {
+            [&id, &other]
+                .iter()
+                .all(|key| state.stored.get(*key).is_some_and(covers_everything))
         })
         .await;
     world.stop_as_a_service_does().await;
-    assert_eq!(sizes(&world.stored(&id)), [5, length, length + 1]);
+    let old = world.stored(&id).activity;
+    assert_eq!(old.position["reader"], 3);
+    assert!(old.rows.iter().all(|row| row["kind"] != "skill"));
+    {
+        let mut state = world.state();
+        state.batches.clear();
+        state.activity.clear();
+        state.event_version = Some(3);
+    }
+    world.start();
+    world
+        .until("the unchanged log gains its measurements", |state| {
+            state.stored[&id].activity.position["reader"] == 4
+        })
+        .await;
+    world.stop_as_a_service_does().await;
+    let measured = world.stored(&id).activity;
+    let sizes = measured
+        .rows
+        .iter()
+        .filter(|row| row["kind"] == "skill")
+        .collect::<Vec<_>>();
+    assert_eq!(sizes.len(), 1);
+    assert_eq!(sizes[0]["characters"], text.chars().count());
+    assert!(
+        !json!(world.state().activity)
+            .to_string()
+            .contains("Cut here.")
+    );
+    assert_eq!(world.stored(&other).activity.position["reader"], 3);
+    assert!(
+        world
+            .state()
+            .activity
+            .iter()
+            .all(|request| request["tool"] == "claude-code")
+    );
+    assert!(world.state().batches.is_empty());
 
     world.state().event_version = Some(2);
     world.state().stored.get_mut(&id).unwrap().activity = Default::default();
-    append(&world, &moved, &activation("fourth", "During rollback."));
     world.start();
     world
-        .until(
-            "the rolled-back hub receives compatible activity",
-            |state| covers_everything(&state.stored[&id]),
-        )
+        .until("an older hub gets the original rows", |state| {
+            covers_everything(&state.stored[&id])
+        })
         .await;
-    assert!(sizes(&world.stored(&id)).is_empty());
     world.stop_as_a_service_does().await;
+    assert_eq!(world.stored(&id).activity, old);
     world.state().event_version = Some(3);
     world.start();
     world
-        .until("measurements return without another append", |state| {
-            sizes(&state.stored[&id]).len() == 3
+        .until("the reader restores the same activity", |state| {
+            state.stored[&id].activity == measured
         })
         .await;
-    world.stop().await;
-    fs::rename(world.path(&moved), world.path(&path)).unwrap();
-    append(&world, &path, &activation("fifth", "After rollback."));
-    world.state().event_version = Some(3);
-    world.start();
-    world
-        .until("the new hub sees the last load", |state| {
-            sizes(&state.stored[&id]).last() == Some(&(length + 5))
-        })
-        .await;
-    assert_eq!(
-        sizes(&world.stored(&id)),
-        [5, length, length + 1, length + 5]
-    );
+    assert!(world.state().batches.is_empty());
 }
 
 #[tokio::test]
-async fn claude_sizes_survive_an_abrupt_restart_between_scheduled_saves() {
-    let mut world = World::with_a_dashboard_open().await;
-    world.state().event_version = Some(3);
-    world.state().takes_activity = true;
-    world.write(
-        &format!(".claude/projects/tree/{ONE}.jsonl"),
-        claude(ONE),
-        1,
-    );
-    world.start();
-    let earlier = key("claude-code", ONE, None);
-    world
-        .until("the first pass has finished", |state| {
-            state.stored.get(&earlier).is_some_and(covers_everything)
-        })
-        .await;
-
-    let path = format!(".claude/projects/tree/{TWO}.jsonl");
-    let id = key("claude-code", TWO, None);
-    let added = |uuid: &str| {
+async fn claude_sizes_resume_an_interrupted_reread_without_resending_the_transcript() {
+    let mut world = World::new().await;
+    let path = format!(".claude/projects/orchard/{ONE}.jsonl");
+    let id = key("claude-code", ONE, None);
+    let added = |uuid: &str, count| {
+        let skills = vec![json!({"name":"prune","content":"Trim."}); count];
         let row = json!({"type":"attachment","uuid":uuid,"attachment":{
-            "type":"invoked_skills","skills":[{"name":"prune","content":"Trim."}]
+            "type":"invoked_skills","skills":skills
         }});
         format!("{row}\n")
     };
@@ -601,64 +560,59 @@ async fn claude_sizes_survive_an_abrupt_restart_between_scheduled_saves() {
             .filter(|row| row["kind"] == "skill")
             .count()
     };
-    world.write(&path, claude(TWO) + &added("first"), 0);
-    world.state().batch_answers.push_back(Some(Answer::Silence));
-    world.check_again();
-    world
-        .until("the second session arrives", |state| {
-            state
-                .batches
-                .last()
-                .is_some_and(|batch| batch["session"] == TWO)
-        })
-        .await;
-    let batch = world.state().batches.last().unwrap().clone();
-    assert!(matches!(world.state().append(&batch), Answer::Reply(_)));
-    world.stop().await;
-    world.start();
-    world
-        .until("the first attachment arrives", |state| {
-            state
-                .stored
-                .get(&id)
-                .is_some_and(|stored| count(stored) == 1)
-        })
-        .await;
-    world.stop().await;
-    let before = world.stored(&id).activity.position;
-    append(&world, &path, &added("second"));
-    world.start();
-    world
-        .until("the appended activity arrives", |state| {
-            state.stored[&id].activity.position != before
-        })
-        .await;
-    assert_eq!(count(&world.stored(&id)), 2);
-    append(&world, &path, &added("third"));
-    world.check_again();
-    world
-        .until("the new size arrives between saves", |state| {
-            count(&state.stored[&id]) == 3
-        })
-        .await;
-    world.stop().await;
+    world.write(&path, claude(ONE) + &added("first", 2100), 60);
     world.state().event_version = Some(2);
-    world.state().stored.get_mut(&id).unwrap().activity = Default::default();
+    world.state().takes_activity = true;
     world.start();
     world
-        .until("the older hub receives the restored file", |state| {
+        .until("the transcript arrives", |state| {
+            state.stored.get(&id).is_some_and(covers_everything)
+        })
+        .await;
+    world.stop_as_a_service_does().await;
+    {
+        let mut state = world.state();
+        state.batches.clear();
+        state.activity.clear();
+        state.event_version = Some(3);
+        state.activity_answers.push_back(None);
+        state
+            .activity_answers
+            .extend((0..20).map(|_| Some(Answer::Drop)));
+    }
+    world.start();
+    world
+        .until("the second activity batch is interrupted", |state| {
+            state.activity.len() >= 2
+        })
+        .await;
+    world.stop().await;
+    let reached = world.stored(&id);
+    assert_eq!(reached.activity.position["reader"], 4);
+    assert!((1..2100).contains(&count(&reached)));
+    world.state().activity_answers.clear();
+    world.state().activity.clear();
+    world.start();
+    world
+        .until("the remaining copies arrive", |state| {
             covers_everything(&state.stored[&id])
         })
         .await;
     world.stop_as_a_service_does().await;
-    world.state().event_version = Some(3);
+    assert_eq!(world.state().activity[0]["from"], reached.activity.position);
+    assert_eq!(count(&world.stored(&id)), 2100);
+
+    let moved = format!(".claude/projects/garden/{ONE}.jsonl");
+    fs::create_dir_all(world.path(".claude/projects/garden")).unwrap();
+    fs::rename(world.path(&path), world.path(&moved)).unwrap();
+    append(&world, &moved, &added("last", 1));
     world.start();
     world
-        .until("the compatible hub receives the measurements", |state| {
-            count(&state.stored[&id]) > 0
+        .until("a new attachment arrives after a move", |state| {
+            count(&state.stored[&id]) == 2101
         })
         .await;
-    assert_eq!(count(&world.stored(&id)), 3);
+    assert!(world.state().batches.is_empty());
 }
 
 #[tokio::test]
@@ -720,7 +674,12 @@ async fn claude_sizes_in_a_subagent_include_the_notice_without_the_instructions(
     assert!(rows[0].get("notice").is_none());
     assert_eq!(rows[1]["characters"], note.chars().count());
     assert_eq!(rows[1]["notice"], true);
-    for private in [note, instructions, "Other context."] {
+    for private in [
+        note,
+        "/garden/prune",
+        "Trim the branches.",
+        "Other context.",
+    ] {
         assert!(!stored.text.contains(private));
         assert!(!json!(stored.activity.rows).to_string().contains(private));
     }

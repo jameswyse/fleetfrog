@@ -4,9 +4,8 @@ use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
-use super::super::record::{Record, Scan};
 use super::super::sources::{SessionFile, Source, session_file};
-use super::super::transcript::{Checkpoint, EventForm, Reading, SkillCoverage, read};
+use super::super::transcript::{Checkpoint, Reading, read};
 use super::super::upload::Ended;
 use super::super::{antigravity, grok, opencode_database, zcode_database};
 use super::upload::{ActivityUpload, Batch};
@@ -120,10 +119,7 @@ fn readers_record_the_activity_the_hub_is_tested_with() {
         .into_iter()
         .map(|tool| {
             let file = file(tool, &home);
-            let mut from = Checkpoint::start(tool, EventForm::Extended);
-            if tool == HistoryTool::ClaudeCode {
-                from.skill_coverage = Some(SkillCoverage::default());
-            }
+            let from = Checkpoint::start(tool, Some(3));
             let (facts, _) = facts_from(&file, &from, None);
 
             (name(tool), Value::Array(facts))
@@ -153,7 +149,7 @@ fn a_credential_that_ends_far_past_the_preview_never_shows() {
 
 fn row_ends(file: &SessionFile) -> Vec<u64> {
     let mut ends = Vec::new();
-    let start = Checkpoint::start(file.key.tool, EventForm::Extended);
+    let start = Checkpoint::start(file.key.tool, Some(3));
 
     read(
         file,
@@ -187,14 +183,11 @@ fn stopping_after_any_row_and_saving_the_checkpoint_changes_nothing() {
         HistoryTool::Zcode,
     ] {
         let file = file(tool, &home);
-        let (whole, end) = facts_from(&file, &Checkpoint::start(tool, EventForm::Extended), None);
+        let (whole, end) = facts_from(&file, &Checkpoint::start(tool, Some(3)), None);
 
         for offset in row_ends(&file) {
-            let (mut facts, stopped) = facts_from(
-                &file,
-                &Checkpoint::start(tool, EventForm::Extended),
-                Some(offset),
-            );
+            let (mut facts, stopped) =
+                facts_from(&file, &Checkpoint::start(tool, Some(3)), Some(offset));
             let saved = serde_json::from_str(&serde_json::to_string(&stopped).unwrap()).unwrap();
             let (rest, resumed) = facts_from(&file, &saved, None);
 
@@ -268,8 +261,7 @@ fn claude_counts_the_recorded_attachment_even_when_it_ends_mid_instruction() {
         .map(|row| format!("{row}\n"))
         .collect::<String>();
     let file = log_file(tool, &home, &log);
-    let mut start = Checkpoint::start(tool, EventForm::Extended);
-    start.skill_coverage = Some(SkillCoverage::default());
+    let start = Checkpoint::start(tool, Some(3));
     let (rows, _) = facts_from(&file, &start, None);
     let sizes = rows
         .iter()
@@ -288,201 +280,45 @@ fn claude_counts_the_recorded_attachment_even_when_it_ends_mid_instruction() {
 }
 
 #[test]
-fn a_recovered_transcript_can_gain_an_attachment_without_more_events() {
+fn claude_sizes_match_when_a_checkpoint_separates_a_reminder_and_the_full_instructions() {
     let home = Sandbox::new();
     let tool = HistoryTool::ClaudeCode;
-    let mut start = Checkpoint::start(tool, EventForm::Extended);
-    let old = fixture("claude-code.jsonl");
-    let file = log_file(tool, &home, &old);
-    let (_, transcript) = facts_from(&file, &start, None);
-    let mut record: Record = serde_json::from_value(json!({
-        "pairing":{"hub":"orchard","machine":"test"}, "files":{}
-    }))
-    .unwrap();
-    record.read_by(Some(3));
-    start.skill_coverage = record.skill_coverage(&file, transcript.position.pieces);
-    let (prior, end) = facts_from(&file, &start, None);
-    assert!(prior.iter().all(|fact| fact["kind"] != "skill"));
-    record.insert(
-        &file,
-        Scan {
-            end,
-            continued: false,
-        },
-    );
-    let added = json!({"type":"attachment","uuid":"new","attachment":{
-        "type":"invoked_skills","skills":[{"name":"prune","content":"Cut."}]
-    }});
-    let file = log_file(tool, &home, &format!("{old}{added}\n"));
-    start.skill_coverage = record.skill_coverage(&file, transcript.position.pieces);
-    let (rows, end) = facts_from(&file, &start, None);
-    assert_eq!(end.position, transcript.position);
-    let sizes = rows
-        .iter()
-        .filter(|row| row["kind"] == "skill")
-        .collect::<Vec<_>>();
-    assert_eq!(sizes.len(), 1);
-    assert_eq!(sizes[0]["characters"], 4);
-}
-
-#[test]
-fn claude_sizes_recognize_a_reminder_split_by_an_agent_upgrade() {
-    let home = Sandbox::new();
-    let tool = HistoryTool::ClaudeCode;
+    let start = Checkpoint::start(tool, Some(3));
     let call = json!({"type":"assistant","message":{"role":"assistant","content":[
         {"type":"tool_use","id":"repeat","name":"Skill","input":{"skill":"prune"}}
     ]}});
     let result = json!({"type":"user","message":{"role":"user","content":[
         {"type":"tool_result","tool_use_id":"repeat","content":"Launching skill: prune"}
     ]}});
-    let note = json!({"type":"user","isMeta":true,"sourceToolUseID":"repeat",
-        "message":{"role":"user","content":"Use the previously loaded skill."}});
-    let log = format!("{call}\n{result}\n");
-    let old = log_file(tool, &home, &log);
-    let start = Checkpoint::start(tool, EventForm::Extended);
-    let mut legacy = json!(facts_from(&old, &start, None).1);
-    legacy["activity"]["reader"]["ClaudeCode"]
-        .as_object_mut()
-        .unwrap()
-        .remove("skill_calls");
-    let mut record: Record = serde_json::from_value(json!({
-        "pairing":{"hub":"orchard","machine":"test"}, "files":{}
-    }))
-    .unwrap();
-    record.read_by(Some(2));
-    record.insert(
-        &old,
-        Scan {
-            end: serde_json::from_value(legacy).unwrap(),
-            continued: false,
-        },
-    );
-    record.read_by(Some(3));
-    assert!(record.current(&old).is_some());
-    let file = log_file(tool, &home, &format!("{log}{note}\n"));
-    let mut from = record.earlier(&file).cloned().unwrap_or(start);
-    from.skill_coverage = record.skill_coverage(&file, 0);
-    let (facts, _) = facts_from(&file, &from, None);
-    assert!(facts.iter().any(|row| row["notice"] == true));
-}
-
-#[test]
-fn skill_sizes_start_at_the_upgrade_and_replay_without_sending_the_text() {
-    let home = Sandbox::new();
-    let tool = HistoryTool::ClaudeCode;
+    let meta = |text: &str| {
+        json!({"type":"user","isMeta":true,"sourceToolUseID":"repeat",
+        "message":{"role":"user","content":text}})
+    };
     let text = "Base directory for this skill: /example/prune\n\nCut 🪴";
-    let meta = |id: &str| {
-        json!({
-            "type":"user", "isMeta":true, "sourceToolUseID":id,
-            "message":{"role":"user","content":[{"type":"text","text":text}]}
-        })
-    };
-    let first = format!("{}\n", meta("old"));
-    let previous = log_file(tool, &home, &first);
-    let mut copy = meta("copy");
-    copy["forkedFrom"] = json!("prior");
-    let mut slash = meta("unused");
-    slash["uuid"] = json!("activation");
-    slash["sourceToolUseID"] = Value::Null;
-    let mut log = first.clone();
-    for row in [
-        meta("new"),
-        copy,
-        json!({"type":"user","message":{"role":"user","content":"<command-message>prune</command-message>\n<command-name>/prune</command-name>"}}),
-        slash,
-        meta("/example/secret"),
-        json!({"type":"attachment","uuid":"added","attachment":{"type":"invoked_skills","skills":[
-            {"name":"prune","content":"Cut."},{"name":"plant","content":"Sow. 🪴"},
-            {"name":"/example/secret","content":"Hidden."},{"name":"dry","content":""}
-        ]}}),
-    ] {
-        log.push_str(&format!("{row}\n"));
-    }
-    let file = log_file(tool, &home, &log);
-    let start = Checkpoint::start(tool, EventForm::Extended);
-    let (old, original) = facts_from(&file, &start, None);
-    assert!(old.iter().all(|fact| fact["kind"] != "skill"));
-    let mut record: Record = serde_json::from_value(json!({
-        "pairing":{"hub":"orchard","machine":"test"}, "files":{}
-    }))
-    .unwrap();
-    record.read_by(Some(2));
-    assert_eq!(record.skill_coverage(&previous, 0), None);
-    record.insert(
-        &previous,
-        Scan {
-            end: facts_from(&file, &start, Some(first.len() as u64)).1,
-            continued: false,
-        },
-    );
-    let encoded = serde_json::to_string(&record).unwrap();
-    assert!(!encoded.contains("skill_coverages"));
-    record = serde_json::from_str(&encoded).unwrap();
-    record.read_by(Some(3));
-    let mut saved = record.last_read(&previous).unwrap().clone();
-    saved.skill_coverage = record.skill_coverage(&file, 0);
-    let (facts, end) = facts_from(&file, &saved, None);
-    assert_eq!(end.position, original.position);
-    let skills = |facts: Vec<Value>| {
-        facts
-            .into_iter()
-            .filter(|fact| fact["kind"] == "skill")
-            .collect::<Vec<_>>()
-    };
-    let measured = skills(facts);
-    assert_eq!(measured.len(), 4);
+    let notice = meta("Use the previously loaded skill.");
+    let first = format!("{call}\n{result}\n{notice}\n");
+    let file = log_file(tool, &home, &format!("{first}{}\n", meta(text)));
+    let (mut rows, checkpoint) = facts_from(&file, &start, Some(first.len() as u64));
+    let (later, end) = facts_from(&file, &checkpoint, None);
+    rows.extend(later);
+    let (whole, full_end) = facts_from(&file, &start, None);
+    assert_eq!(end, full_end);
+    assert_eq!(rows, whole);
+    let skills = rows
+        .iter()
+        .filter(|row| row["kind"] == "skill")
+        .collect::<Vec<_>>();
+    assert_eq!(skills.len(), 2);
+    assert_eq!(skills[0]["notice"], true);
+    assert_eq!(skills[0]["key"], skills[1]["key"]);
     assert_eq!(
-        measured[0],
-        json!({"kind":"skill","key":crate::sha256_hex(b"new"),"characters":text.chars().count()})
+        skills[1],
+        &json!({"kind":"skill","key":crate::sha256_hex(b"repeat"),"characters":text.chars().count()})
     );
-    assert_eq!(measured[1]["key"], crate::sha256_hex(b"activation"));
-    assert_eq!(measured[1]["event"], 4);
-    assert_eq!(measured[2]["reattached"], "prune");
-    assert_eq!(measured[2]["characters"], 4);
-    assert_eq!(measured[3]["reattached"], "plant");
-    assert_eq!(measured[3]["characters"], 6);
-    assert!(!json!(measured).to_string().contains("example"));
-    record.insert(
-        &file,
-        Scan {
-            end: end.clone(),
-            continued: true,
-        },
-    );
-    let mut idle = file.clone();
-    idle.active = false;
-    assert!(record.current(&idle).is_none());
-    let mut reread = record
-        .earlier(&idle)
-        .cloned()
-        .unwrap_or_else(|| start.clone());
-    reread.skill_coverage = record.skill_coverage(&idle, 0);
-    assert_eq!(skills(facts_from(&idle, &reread, None).0), measured);
-    record.read_by(Some(2));
-    let partial = facts_from(&file, &start, Some(first.len() as u64)).1;
-    record.describe(&file, partial);
-    let mut resumed: Record = serde_json::from_slice(&record.encode()).unwrap();
-    resumed.read_by(Some(3));
-    assert!(resumed.described(&file).is_none());
-    assert!(resumed.current(&file).is_none());
-    record.keep_only(&[]);
-    record = serde_json::from_slice(&record.encode()).unwrap();
-    record.read_by(Some(3));
-    reread.skill_coverage = record.skill_coverage(&idle, end.position.pieces);
-    assert_eq!(skills(facts_from(&idle, &reread, None).0), measured);
-    record.read_by(Some(2));
-    assert_eq!(record.skill_coverage(&idle, 0), None);
-    let (batches, status) = uploaded(ActivityUpload {
-        file,
-        from: start,
-        resume: beginning(),
-        end,
-    });
-    assert_eq!(status, Ended::Complete);
-    assert_eq!(
-        skills(batches.into_iter().flat_map(|batch| batch.rows).collect()),
-        measured
-    );
+    let legacy = Checkpoint::start(tool, Some(2));
+    let (older, old_end) = facts_from(&file, &legacy, None);
+    assert_eq!(old_end.position, end.position);
+    assert!(older.iter().all(|row| row["kind"] != "skill"));
 }
 
 #[test]
@@ -491,7 +327,7 @@ fn an_upload_resumed_after_any_batch_sends_exactly_the_rest() {
 
     for tool in TOOLS {
         let file = file(tool, &home);
-        let start = Checkpoint::start(tool, EventForm::Extended);
+        let start = Checkpoint::start(tool, Some(3));
         let (facts, end) = facts_from(&file, &start, None);
         let upload = |from: &Checkpoint, resume| {
             uploaded(ActivityUpload {
@@ -501,7 +337,7 @@ fn an_upload_resumed_after_any_batch_sends_exactly_the_rest() {
                 end: end.clone(),
             })
         };
-        let (batches, ended) = upload(&start, beginning());
+        let (batches, ended) = upload(&start, beginning(super::version(tool, Some(3))));
         let rows = |batches: &[Batch]| -> Vec<Value> {
             batches
                 .iter()

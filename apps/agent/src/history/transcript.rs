@@ -145,30 +145,11 @@ impl EventForm {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SkillCoverage {
-    pub through: u64,
-    pub measured: Vec<u64>,
-    #[serde(skip)]
-    pub held_pieces: u64,
-}
-
-impl SkillCoverage {
-    fn measure(&self, end: u64, pieces: u64) -> bool {
-        if end <= self.through {
-            return self.measured.binary_search(&end).is_ok();
-        }
-        self.held_pieces == 0 || pieces > self.held_pieces
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Checkpoint {
     #[serde(default)]
     form: EventForm,
     pub offset: u64,
-    #[serde(skip)]
-    pub skill_coverage: Option<SkillCoverage>,
     pub events: u64,
     pub position: HistoryPosition,
     transcript: Transcript,
@@ -180,11 +161,10 @@ pub struct Checkpoint {
 }
 
 impl Checkpoint {
-    pub fn start(tool: HistoryTool, form: EventForm) -> Self {
+    pub fn start(tool: HistoryTool, events: Option<u32>) -> Self {
         Self {
-            form,
+            form: EventForm::read_by(events),
             offset: 0,
-            skill_coverage: None,
             events: 0,
             position: HistoryPosition::default(),
             transcript: match tool {
@@ -199,27 +179,18 @@ impl Checkpoint {
                 HistoryTool::ClaudeCode => Transcript::ClaudeCode(Default::default()),
             },
             tail: String::new(),
-            activity: Some(activity::Progress::start(tool)),
+            activity: Some(activity::Progress::start(tool, events)),
             title: None,
         }
-    }
-
-    pub fn beginning(&self, tool: HistoryTool) -> Self {
-        Self::start(tool, self.form)
     }
 
     pub fn is_in(&self, form: EventForm) -> bool {
         self.form == form
     }
 
-    pub fn is_claude(&self) -> bool {
-        matches!(self.transcript, Transcript::ClaudeCode(_))
-    }
-
     pub fn without_activity(self) -> Self {
         Self {
             activity: None,
-            skill_coverage: None,
             ..self
         }
     }
@@ -473,8 +444,6 @@ pub fn read(
         _ => Default::default(),
     };
 
-    end.activity = end.activity.filter(activity::Progress::is_current);
-
     while until.is_none_or(|until| end.offset < until) {
         if stopped() {
             return Err(io::ErrorKind::Interrupted.into());
@@ -531,19 +500,7 @@ pub fn read(
             if let Some((_, _, reader)) = &mut grok {
                 reader.visit(&emitted);
             }
-            let measure = end
-                .skill_coverage
-                .as_ref()
-                .is_some_and(|coverage| coverage.measure(offset, end.position.pieces));
-            activity.visit(row, main, &emitted, measure, &mut facts);
-            if let Some(coverage) = &mut end.skill_coverage
-                && offset > coverage.through
-            {
-                coverage.through = offset;
-                if facts.iter().any(|fact| fact["kind"] == "skill") {
-                    coverage.measured.push(offset);
-                }
-            }
+            activity.visit(row, main, &emitted, &mut facts);
             record_activity(&mut facts, &emitted, activity, &mut visit)?;
         }
 
@@ -680,7 +637,7 @@ mod resuming_tests {
 
                     read(&file.unwrap(), from, None, || false, |_| Ok(())).ok()
                 };
-                let start = Checkpoint::start(tool, EventForm::read_by(Some(2)));
+                let start = Checkpoint::start(tool, Some(2));
                 let whole = read_from(&start, &contents);
 
                 assert!(

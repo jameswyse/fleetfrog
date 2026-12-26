@@ -16,4 +16,6 @@ To find skills worth shortening, sort by total text. Filter by provider or machi
 
 Logs can omit skill loads or include extra text around the instructions. A change in size alone can't tell you whether the file changed. A missing skill may still be installed and in use.
 
+After you update the hub and agent, the agent rereads the Claude Code logs still on that machine. Sizes for earlier sessions appear as it works. If the log is gone, the hub keeps what it already knows.
+
 Claude Code can add a shorter copy of a skill or send a brief reminder when you invoke it again. Both contribute to the text total. Compare full loads to see whether the instructions got shorter.

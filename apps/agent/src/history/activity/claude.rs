@@ -215,7 +215,7 @@ impl Reader {
         row: &Value,
         main: bool,
         emitted: &Emitted,
-        measure: bool,
+        version: u32,
         facts: &mut Vec<Value>,
     ) {
         if main && row["isSidechain"] == true && row["agentId"].is_string() {
@@ -225,7 +225,7 @@ impl Reader {
         let at = row["timestamp"].as_str().and_then(Utc::parse);
         let copied = !row["forkedFrom"].is_null();
 
-        if measure && !copied {
+        if version >= super::READER && !copied {
             skills::record(
                 row,
                 at,

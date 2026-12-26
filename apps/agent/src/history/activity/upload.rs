@@ -44,11 +44,10 @@ impl ActivityUpload {
     ) -> io::Result<(Ended, Checkpoint)> {
         let Self {
             file,
-            mut from,
+            from,
             resume,
             end,
         } = self;
-        from.skill_coverage.clone_from(&end.skill_coverage);
         let started = from.activity.as_ref().map(|activity| &activity.position);
         let mut reached = started.is_some_and(|start| start.rows == resume.rows);
         let mut diverged = reached && started.is_some_and(|start| start.chain != resume.chain);
