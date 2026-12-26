@@ -632,6 +632,70 @@ for (const tool of [
 }
 
 test(
+  "a readable Codex original outside the period hides its copies only for outcomes it matches",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, editor, create, owner, rpc, project } = yield* countedHub;
+      const other = randomUUID();
+      yield* create(other, editor.client, "remote:example.test/other");
+      const earlier = "2026-05-31T22:00:00.000Z";
+
+      const events = (at: string) => [
+        line({ ...common, kind: "user", at, body: "Check the pond." }),
+        ...ran("both", "pnpm test", at),
+        ...ran("changed", "git status", at),
+      ];
+
+      yield* upload({
+        tool: "codex",
+        events: events(earlier),
+        place: { repository: { _tag: "Remote", host: "example.test", path: "other" } },
+        rows: [
+          { kind: "turn", key: "turn", at: earlier, event: 1, outcome: "finished" },
+          failed("both", 2),
+          { kind: "tool", key: "changed", event: 4, outcome: "ok" },
+        ],
+      });
+
+      const copy = yield* upload({
+        tool: "codex",
+        events: events(minute(1)),
+        rows: [
+          { kind: "turn", key: "turn", at: minute(1), event: 1, outcome: "failed" },
+          failed("both", 2),
+          failed("changed", 4),
+        ],
+      });
+
+      yield* prepare;
+      assert.equal((yield* countCalls(reader.client, { project })).total.calls, 0);
+      assert.equal((yield* countTurns(reader.client, { project })).total.turns, 0);
+      assert.match((yield* listFailures(reader.client, { project })).calls, [
+        { session: copy.session, ordinal: 4 },
+      ]);
+      assert.equal((yield* countCalls(reader.client, { by: "reason", project })).total.calls, 1);
+
+      const update = {
+        _tag: "Update",
+        id: reader.id,
+        label: "Reports",
+        historyRead: true,
+        projects: [project],
+        revision: 2,
+      } as const;
+
+      assert.equal((yield* rpc(owner, update)).outcome, "Success");
+      assert.match(yield* countCalls(reader.client), { total: { calls: 2, failed: 2 } });
+      assert.match(yield* countTurns(reader.client), { total: { turns: 1, failed: 1 } });
+      assert.match((yield* listFailures(reader.client)).calls, [
+        { session: copy.session, ordinal: 4 },
+        { session: copy.session, ordinal: 2 },
+      ]);
+    }),
+  ),
+);
+
+test(
   "a session moved from a project a client can't read stays out of its counts, and so does one it loses access to",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -1047,7 +1111,8 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { upload, reader, editor, create, owner, rpc, project } = yield* countedHub;
-      yield* create(randomUUID(), editor.client, "remote:example.test/hidden");
+      const hidden = randomUUID();
+      yield* create(hidden, editor.client, "remote:example.test/hidden");
 
       const events = [
         said("user", 0),
@@ -1073,6 +1138,9 @@ test(
       assert.match(yield* countTurns(reader.client), {
         total: { compactions: { count: 1, next: { finished: 1, none: 0 } } },
       });
+      assert.match(yield* countTurns(reader.client, { project: hidden }), {
+        total: { compactions: { count: 0 } },
+      });
 
       const narrow = { _tag: "Update", id: reader.id, label: "Planner", historyRead: true };
       const change = { ...narrow, revision: 2, projects: [project] };
@@ -1080,6 +1148,40 @@ test(
 
       assert.match(yield* countTurns(reader.client), {
         total: { turns: 0, compactions: { count: 1, next: { finished: 0, none: 1 } } },
+      });
+    }),
+  ),
+);
+
+test(
+  "a later Codex copy can explain a compaction in a previous period without counting it again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, reader } = yield* countedHub;
+      const earlier = "2026-05-31T23:00:00.000Z";
+      const compaction = { kind: "compaction", key: "shared", event: 1 } as const;
+
+      const original = yield* upload({
+        tool: "codex",
+        events: [line({ ...common, kind: "user", at: earlier, body: "Continue." })],
+        rows: [{ ...compaction, at: earlier }],
+      });
+
+      yield* upload({
+        tool: "codex",
+        events: [said("user", 1), said("user", 2), said("assistant", 3)],
+        rows: [
+          { ...compaction, at: minute(1) },
+          { kind: "turn", key: "after", event: 2, at: minute(2), outcome: "finished" },
+        ],
+        place: { forkedFrom: original.native },
+      });
+
+      assert.match(yield* countTurns(reader.client, { from: "2026-05-31", to: "2026-05-31" }), {
+        total: { compactions: { count: 1, next: { finished: 1 } } },
+      });
+      assert.match(yield* countTurns(reader.client), {
+        total: { turns: 1, compactions: { count: 0 } },
       });
     }),
   ),

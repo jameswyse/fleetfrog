@@ -55,7 +55,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
   const { by, split } = read;
   const visible = yield* visibleHistory(reader, read.project ? [read.project] : undefined);
   const period = periodOf(sql, read);
-  const chosen = chosenSessions(sql, read);
+  const chosen = sql.and([visible, period.overlaps, ...chosenSessions(sql, read)]);
   const conversation = sql`coalesce(${latestCopy(sql, reader, "s")},s.session)`;
 
   const placed = (localTime: Statement.Fragment) => {
@@ -80,7 +80,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
       ) then 'unknown' else coalesce(t.outcome,'unknown') end
       from (
         select n.event,n.until as ended,n.details->>'outcome' as outcome,
-          coalesce(lead(n.event) over (order by n.event),p.events) as until
+          coalesce(lead(n.event) over (order by n.event),s.events) as until
         from history_activity n where n.owner=c.owner and n.session=c.session and n.source='log'
           and n.kind='turn' and n.reader>0 and n.event is not null
       ) t
@@ -103,14 +103,8 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
   ) =>
     sql`select a.kind,${placed(period.localTime(sql`a.happened`))},a.outcome,a.trigger,
         ${counted} as conversation,a.happened as at,a.session,a.event,s.numbering
-      from ${activityCopies(sql, reader, kind, outcome, period.holds)} a join retained_history_sessions s using(owner,session)
-      where ${sql.and([
-        sql`a.original`,
-        period.holds(sql`a.happened`),
-        period.overlaps,
-        visible,
-        ...chosen,
-      ])}`;
+      from ${activityCopies(sql, reader, kind, outcome, period.holds, chosen)} a join retained_history_sessions s using(owner,session)
+      where ${sql.and([sql`a.original`, period.holds(sql`a.happened`), chosen])}`;
 
   const facts = sql`${originals("turn", sql`c.details->>'outcome'`, sql`null::uuid`)}
     union all ${originals("compaction", outcomeAfterCompaction, conversation)}
@@ -121,7 +115,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
       groupsByPeriod(read) ? period.daysOverlapped : sql`(values(null::timestamp))`
     } as days(day)
     where s.has_activity and s.tool=any(${compactingAgents}::text[])
-      and ${sql.and([visible, period.overlaps, ...chosen])}`;
+      and ${chosen}`;
 
   const count = (name: string, matches: Statement.Fragment) =>
     sql`(count(*) filter (where ${matches}))::int as ${sql(name)}`;
@@ -147,7 +141,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
       latestExample(sql, sql`kind='turn'`),
     ]),
     sql`turns desc,compactions desc`,
-    sql.and([visible, period.overlaps, sql`not s.has_activity`, ...chosen]),
+    sql`${chosen} and not s.has_activity`,
   ).pipe(Effect.flatMap(decodeGroups));
 
   const report = nestGroups(
