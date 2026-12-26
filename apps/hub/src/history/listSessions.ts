@@ -31,7 +31,7 @@ import {
 import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
 import { matchedText, planForValues, runSearch, withoutWorkers } from "./searchText.ts";
-import { isoTime, sessionHeader, startedSessions } from "./sessionHeader.ts";
+import { isoTime, sessionHeader, sessionsListedUnder } from "./sessionHeader.ts";
 import { isMainSession, readableBy, visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
@@ -161,7 +161,7 @@ const beneath = Effect.fnUntraced(function* (
   session: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const starter = sql`${sql(session)}.starter`;
+  const listedUnder = sql`${sql(session)}.listed_under`;
   const { startedBy } = input;
 
   if (startedBy === undefined) {
@@ -171,7 +171,7 @@ const beneath = Effect.fnUntraced(function* (
   if (startedBy !== null) {
     yield* openSession(reader, startedBy);
 
-    return sql`and ${starter}=any((
+    return sql`and ${listedUnder}=any((
       select ${conversationSessions(sql, reader, "x")} from retained_history_sessions x
       where x.session=${startedBy} and ${readableBy(sql, reader, "x")}
     )::uuid[])`;
@@ -183,7 +183,7 @@ const beneath = Effect.fnUntraced(function* (
   return sql`and not exists(select 1 from retained_history_sessions k
       join retained_history_sessions p
         on ${sharesConversation(sql, reader, { member: "p", session: "k" })}
-      where k.session=${starter} and ${readableBy(sql, reader, "k")} and ${listed})`;
+      where k.session=${listedUnder} and ${readableBy(sql, reader, "k")} and ${listed})`;
 });
 
 const listedSessions = Effect.fnUntraced(function* (
@@ -221,7 +221,7 @@ const selectSessions = Effect.fnUntraced(function* (
       s.prompts,s.worked::double precision as worked,${firstCopy(sql, reader, "s")} as conversation,
       ${latestCopy(sql, reader, "s")} as latest,
       ${sessionHeader(sql, reader)},started_sessions.* ${match ?? sql``}
-    from page s cross join ${startedSessions(sql, reader, counted)} order by ${order}`.pipe(
+    from page s cross join ${sessionsListedUnder(sql, reader, counted)} order by ${order}`.pipe(
     Effect.map((rows) =>
       rows.map(({ match: found, ...row }) => (found ? { ...row, match: found } : row)),
     ),

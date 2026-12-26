@@ -1,8 +1,13 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import type { SessionId } from "@fleetfrog/protocol/domain/history";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
+
 import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+const decodePlaced = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId })),
+);
 
 export const placeThreads = Effect.fnUntraced(function* (
   owner: UserId,
@@ -11,7 +16,8 @@ export const placeThreads = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`update history_threads t set current=t.thread is not distinct from placed.thread
+  const placed =
+    yield* sql`update history_threads t set current=t.thread is not distinct from placed.thread
     from (
       select h.session,own.thread
       from history_sessions h
@@ -36,5 +42,8 @@ export const placeThreads = Effect.fnUntraced(function* (
       ))
     ) placed
     where t.owner=${owner} and t.session=placed.session
-      and t.current<>(t.thread is not distinct from placed.thread)`;
+      and t.current<>(t.thread is not distinct from placed.thread)
+    returning t.session`.pipe(Effect.flatMap(decodePlaced));
+
+  return placed.map(({ session }) => session);
 });

@@ -9,7 +9,7 @@ import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { sentFromThread, wrappedForDeepSeek } from "./apps/testT3Prompts.ts";
+import { handedOver, sentFromThread, wrappedForDeepSeek } from "./apps/testT3Prompts.ts";
 import { hubSessionId } from "./recordingId.ts";
 import { common, header, line, origin, setup } from "./testHistory.ts";
 import { sessionLibrary, workshop } from "./testSessions.ts";
@@ -72,13 +72,10 @@ const sentFrom = (thread: string, at: number, request = "Drain the pond"): Recor
   ],
 });
 
-const handoff = (thread: string, strategy = "full_thread_summary") =>
-  `Context handoff (${strategy}):\nProvider context handoff. Thread: ${thread}. Covered app runs: 1-12.\nSource item range: first through last.\n\nUser message:\nCarry on`;
-
 const takesOver = (thread: string, from: number, until: number): RecordedSession => ({
   at: time(from),
   events: [
-    prompt(handoff(thread)),
+    prompt(handedOver(thread, 12)),
     response(from + 1),
     { kind: "assistant", body: "Carried on.", at: time(until) },
   ],
@@ -464,7 +461,7 @@ test(
       assert.deepEqual(yield* startedBy(client, child), unknownStarter);
 
       const { sessions } = yield* client("Sessions", { startedBy: null });
-      assert.equal(sessions.length, 4);
+      assert.equal(sessions.length, 3);
     }),
   ),
 );
@@ -910,7 +907,7 @@ test(
           tool: "deepseek",
           at: time(30),
           events: [
-            prompt(wrappedForDeepSeek(handoff("meadow"))),
+            prompt(wrappedForDeepSeek(handedOver("meadow", 12))),
             response(31),
             { kind: "assistant", body: "Carried on.", at: time(60) },
           ],
@@ -942,9 +939,9 @@ test(
       const { reader, record } = yield* sessionLibrary;
 
       const messages = [
-        handoff("orchard", "merge_back / fork_delta_summary"),
-        `Why does this appear?\n\n${handoff("orchard")}`,
-        sentFromThread("orchard", handoff("orchard")),
+        handedOver("orchard", 12, "merge_back / fork_delta_summary"),
+        `Why does this appear?\n\n${handedOver("orchard", 12)}`,
+        sentFromThread("orchard", handedOver("orchard", 12)),
       ];
 
       const [child] = yield* record([

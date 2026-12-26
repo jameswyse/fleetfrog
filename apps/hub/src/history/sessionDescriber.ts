@@ -25,6 +25,7 @@ import { promptBody } from "./sessionHeader.ts";
 import { sessionInThread } from "./sessionInThread.ts";
 import { readTime } from "./sessionSummary.ts";
 import { givenTitle, readOpening } from "./sessionTitle.ts";
+import { groupThreads } from "./threadGroups.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -182,6 +183,10 @@ const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly U
     order by m.session,m.ordinal`.pipe(Effect.flatMap(decodeCalls));
 });
 
+const decodePlaced = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId })),
+);
+
 const placeSessions = Effect.fnUntraced(function* (
   owner: UserId,
   sessions: readonly (typeof SessionId.Type)[],
@@ -195,14 +200,17 @@ const placeSessions = Effect.fnUntraced(function* (
     at: sql`c.started_at`,
   });
 
-  yield* sql`update history_sessions h set started_by=placed.starter
+  const placed = yield* sql`update history_sessions h set started_by=placed.starter
     from (
       select c.session,${starter} as starter from history_sessions c
       where c.owner=${owner}
         and (c.session=any(${sessions}::uuid[]) or c.sender=any(${threads}::text[]))
     ) placed
     where h.owner=${owner} and h.session=placed.session
-      and h.started_by is distinct from placed.starter`;
+      and h.started_by is distinct from placed.starter
+    returning h.session`.pipe(Effect.flatMap(decodePlaced));
+
+  return placed.map(({ session }) => session);
 });
 
 const decodeUpdated = Schema.decodeUnknownEffect(
@@ -294,8 +302,12 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
 
   const threads = [...replaced, ...current].map(({ thread }) => thread);
 
-  yield* placeSessions(owner, sessions, threads);
-  yield* placeThreads(owner, sessions, threads);
+  const placed = [
+    ...(yield* placeSessions(owner, sessions, threads)),
+    ...(yield* placeThreads(owner, sessions, threads)),
+  ];
+
+  yield* groupThreads(owner, { sessions: [...sessions, ...placed], threads });
 
   return updated.some(({ linked }) => linked)
     ? (["sessions", "saves"] as const)
