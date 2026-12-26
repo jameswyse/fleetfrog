@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { Dismissal } from "effect/ui/kit";
 import { ChevronLeft, ListFilter } from "lucide";
 
 import { Spinner } from "#/ui/Button.ts";
@@ -9,7 +10,7 @@ import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { FilePath } from "@fleetfrog/protocol/domain/history";
 
 import { toolClass } from "../overviewMenus.ts";
-import { choiceEditor } from "./choiceEditor.ts";
+import { choiceEditor, isLong } from "./choiceEditor.ts";
 import { dateEditor } from "./dateEditor.ts";
 import { fileEditor } from "./fileEditor.ts";
 import { filterChip } from "./filterChip.ts";
@@ -175,6 +176,7 @@ const Bar = Html.component({
     const shortcuts = fields.find(hasShortcuts);
     const offered = offeredFields(fields, folded);
     const only = onlyField(offered);
+    const dropsDown = field?.kind === "choices" && field.problem === null && !isLong(field);
 
     const clearAll = (className = "") =>
       active.length > 0 &&
@@ -189,7 +191,7 @@ const Bar = Html.component({
       .key("done")
       .attr("type", "button")
       .on("click", Message.Closed())
-      .class(`${lineLink} ms-auto ${searchable ? "max-xs:hidden" : "max-md:hidden"}`)
+      .class(`${lineLink} ms-auto ${searchable ? "@max-[27rem]/page:hidden" : "max-md:hidden"}`)
       .children("Done");
 
     const fieldChoice = (candidate: FilterField) => {
@@ -243,7 +245,13 @@ const Bar = Html.component({
                 .class(lineLink + " ps-1")
                 .children(
                   Icon(h, ChevronLeft, "rtl:-scale-x-100"),
-                  h.span.class("max-xs:sr-only").children(fieldNames[field.id].label),
+                  h.span
+                    .class(
+                      dropsDown
+                        ? "@min-[19rem]/page:@max-[24rem]/page:sr-only"
+                        : "@max-[24rem]/page:sr-only",
+                    )
+                    .children(fieldNames[field.id].label),
                 ),
             ...editor(h, field, model),
             field.kind !== "file" && done,
@@ -322,8 +330,19 @@ const Bar = Html.component({
 
     const row = h.div
       .key("line")
-      .class("relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1")
+      .class(
+        "relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:basis-full",
+      )
       .children(
+        open &&
+          h.span
+            .key("dismissal")
+            .attr("hidden", "")
+            .onMount(
+              Dismissal.TrackDismissal({ reasons: ["escape-key"] }).pipe(
+                Mount.map(() => Message.Closed()),
+              ),
+            ),
         h.p
           .key("status")
           .attr("role", "status")
@@ -346,14 +365,7 @@ const Bar = Html.component({
         line,
       );
 
-    const bar = h.div
-      .attr("data-filter-bar", "")
-      .on(
-        "keydown",
-        ({ key, composing }) =>
-          open && key === "Escape" && !composing ? Message.Closed() : undefined,
-        { preventDefault: true },
-      );
+    const bar = h.div.attr("data-filter-bar", "");
 
     return searchable
       ? bar
@@ -362,7 +374,7 @@ const Bar = Html.component({
             h.div.key("toolbar").class("flex flex-wrap items-center gap-2").children(lead, tools),
             row,
           )
-      : bar.class("flex items-center gap-2").children(row, tools);
+      : bar.class("flex items-center gap-2 max-xs:flex-wrap").children(row, tools);
   },
 });
 

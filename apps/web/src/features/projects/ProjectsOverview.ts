@@ -21,6 +21,7 @@ import {
 
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
 import { manageGroupsButton, manageGroupsRef } from "../groups/manageGroupsButton.ts";
+import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { overviewViewMenu } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
@@ -302,9 +303,7 @@ export const ProjectsOverview = Html.component({
                   section.group?.name ??
                   chosenGroup?.label ??
                   (view.grouped && choices.length > 0 ? "Other projects" : "Projects"),
-                columns: overviewColumns.filter(
-                  ({ column }) => !view.hiddenColumns.includes(column),
-                ),
+                columns: shownColumns(overviewColumns, view),
                 sort: view.sort,
                 defaultSort: defaultProjectsView.sort,
                 row: (item) => projectRow(h, item, { view, costs }),

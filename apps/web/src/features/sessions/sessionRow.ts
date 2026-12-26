@@ -11,8 +11,8 @@ import { MachineCell } from "#/ui/machineIcons/MachineCell.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { sessionColumns } from "@fleetfrog/protocol/domain/preferences";
 
+import { shownColumns } from "../overview/columnOrder.ts";
 import {
   detailNote,
   overviewCell,
@@ -369,7 +369,13 @@ export function sessionLink<M>(
     working: () =>
       h.span
         .key("working")
-        .class(cellClass + wideOnly + sessionColumnWidths.working + "text-ink-muted tabular-nums")
+        .class(
+          cellClass +
+            wideOnly +
+            (item.worked === 0 ? "@max-machines:sr-only " : "") +
+            sessionColumnWidths.working +
+            "text-ink-muted tabular-nums",
+        )
         .children(
           item.worked === 0
             ? h.span.class("sr-only").children("Working time unknown")
@@ -377,7 +383,7 @@ export function sessionLink<M>(
         ),
   } satisfies Record<SessionColumn, () => View.Content<M>>;
 
-  const shown = sessionColumns.filter((column) => !hiddenColumns.includes(column));
+  const shown = shownColumns(sessionTableColumns, view);
 
   const describedBy = [
     ...(marksProviders ? [providersId(session)] : []),
@@ -411,7 +417,7 @@ export function sessionLink<M>(
                   nestingAt(depth).row,
               )
               .children(
-                shown.map((column) => cells[column]()),
+                shown.map(({ column }) => cells[column]()),
                 nested &&
                   item.started > 0 &&
                   h.span

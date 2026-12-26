@@ -30,7 +30,7 @@ import {
 
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { isFiltered } from "../overview/filters/pageFilters.ts";
-import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
+import { emptyPanel, loadFailed, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, ViewMenu } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
@@ -258,15 +258,7 @@ export const SessionsOverview = Html.component({
 
       if (failure?._tag === "Denied") {
         return page.children(
-          h.div
-            .class(emptyPanel)
-            .children(
-              h.p
-                .attr("role", "alert")
-                .class("max-w-lg text-ink")
-                .children(describeFailure(failure, "load sessions")),
-              Button(h, { onPress: Message.Retried() }).children("Try again"),
-            ),
+          loadFailed(h, describeFailure(failure, "load sessions"), Message.Retried()),
         );
       }
 
@@ -352,7 +344,8 @@ export const SessionsOverview = Html.component({
             ViewMenu(h, {
               view,
               defaultView: defaultSessionsView,
-              columns: sessionTableColumns.filter(({ column }) => offers(column)),
+              columns: sessionTableColumns,
+              offers,
               order: [
                 menuChoice(h, {
                   legend: "Order",
@@ -384,13 +377,7 @@ export const SessionsOverview = Html.component({
           onRetry: Message.Retried(),
         }),
         failure !== undefined &&
-          h.div
-            .key("failure")
-            .class(emptyPanel)
-            .children(
-              h.p.attr("role", "alert").children(describeFailure(failure, "load sessions")),
-              Button(h, { onPress: Message.Retried() }).children("Try again"),
-            ),
+          loadFailed(h, describeFailure(failure, "load sessions"), Message.Retried()),
         failure === undefined &&
           awaitsRows &&
           (list === null || sessions.waiting) &&

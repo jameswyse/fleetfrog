@@ -4,7 +4,7 @@ Fleet lists your computers and shows whether they're online, how busy and full t
 
 While you have Fleet or a machine's page open, CPU, memory, network speed and temperature update every two seconds. If a machine's figures stop arriving, they turn grey with a pause icon. Sorting by them uses the last minute's figures, so rows don't jump around. Agents older than the hub may update once a minute.
 
-You can search and sort the list, choose which columns to show, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**.
+You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**. **View** chooses which columns to show, and you can drag them into another order there.
 
 ## Add a machine
 
@@ -30,7 +30,7 @@ On a Mac, `No route to host` in the log means macOS is blocking the agent from y
 
 ### Compare coding agent versions
 
-A machine's **Overview** shows the version of Claude Code, Codex, OpenCode and ZCode it last used in a session, and when. Choose **Compare versions** there, or **Compare coding agent versions** under Fleet, to see which machines are on which version. FleetFrog doesn't check for newer releases, and a version changes here only after the next session that uses it.
+A machine's **Overview** lists its coding agents and their versions, and which supported ones aren't installed. Choose **Compare versions** there to see which machines are behind the newest version you have. The FleetFrog agent checks every 10 minutes. FleetFrog doesn't check for new releases.
 
 ### Turn off what a machine doesn't need
 

@@ -26,6 +26,7 @@ import type {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
+import type { NoAccount } from "./saveAdmin.ts";
 import type { TailscaleRejected } from "./tailnetIdentity.ts";
 import type { LinkedToAnotherTailscaleLogin, TailscaleLoginTaken } from "./userStore.ts";
 
@@ -64,6 +65,7 @@ export function authResponse<R>(
     | LinkedToAnotherTailscaleLogin
     | UserNotFound
     | EmailTaken
+    | NoAccount
     | LastAdmin
     | RoleManagedByGroup
     | CannotChangeOwnRole
@@ -75,6 +77,10 @@ export function authResponse<R>(
   return effect.pipe(
     httpStorage,
     Effect.catchTags({
+      NoAccount: () =>
+        Effect.succeed(
+          HttpServerResponse.text("No account has that email address.", { status: 422 }),
+        ),
       TailscaleRejected: ({ reason }) => Effect.succeed(refuse(tailscaleMessages[reason])),
       TailscaleLoginTaken: ({ email }) =>
         Effect.succeed(

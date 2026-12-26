@@ -116,22 +116,6 @@ test(
 );
 
 test(
-  "Escape on the Filters button closes a long list",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(Page, { boats: [], dated: true });
-      yield* play.click(button("Filters"));
-      yield* play.click(button("Machine"));
-      yield* play.expect(finder).toBeFocused();
-      yield* play.keydown(button("Filters"), "Escape");
-      yield* play.expect(finder).toBeAbsent();
-      yield* play.expect(button("Filters")).toBeFocused();
-      assert.equal(Locator.textOf(play.root.get(status)), "0 chosen");
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
-
-test(
   "a page with a single filter opens straight on its choices, with no step back",
   testEffect(() =>
     Effect.gen(function* () {

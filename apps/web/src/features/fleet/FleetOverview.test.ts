@@ -193,6 +193,44 @@ test(
 );
 
 test(
+  "a column moved with the keyboard moves in the headings and the rows, and the order is saved",
+  testEffect(() =>
+    withFleet(({ play, preferences: { saves } }) =>
+      Effect.gen(function* () {
+        const network = button("Move Network");
+
+        yield* play.click(button("View options"));
+        yield* play.click(network);
+        yield* play.keydown(network, "Home");
+        yield* play.keydown(network, "ArrowDown");
+        yield* play.click(network);
+
+        assert.deepEqual((yield* Queue.take(saves)).fleet?.columnOrder, [
+          "status",
+          "network",
+          "cpu",
+          "memory",
+          "disk",
+          "temperature",
+          "repositories",
+          "cost",
+        ]);
+
+        const headings = play.root
+          .all(button(/^Sort by (Status|CPU|Memory|Network)$/))
+          .map(Locator.textOf);
+
+        assert.deepEqual(headings.slice(0, 4), ["Status", "Network", "CPU", "Memory"]);
+        assert.match(
+          Locator.textOf(play.root.get(HtmlLocator.role("link", { name: "nas" }))),
+          /Network.*CPU.*Memory/s,
+        );
+      }),
+    ),
+  ),
+);
+
+test(
   "the group, search and filters replace the URL, and return from a machine by its link and by Back",
   testEffect(() =>
     withFleet(({ play, history, router }) =>
@@ -758,6 +796,41 @@ test(
         }),
       { sandboxes: onlyBoat },
     ),
+  ),
+);
+
+const hidesTheCostOfSandboxes = (shown: Fleet) =>
+  withFleet(
+    ({ play, preferences: { saves } }) =>
+      Effect.gen(function* () {
+        const group = HtmlLocator.role("region", { name: /Cloud sandboxes/ });
+        assert.contains(Locator.textOf(play.root.get(group)), "Cost");
+
+        yield* play.click(button("View options"));
+        yield* play.click(HtmlLocator.role("checkbox", { name: "Cost" }));
+
+        assert.deepEqual((yield* Queue.take(saves)).fleet?.hiddenColumns, [
+          "network",
+          "temperature",
+          "cost",
+        ]);
+        assert.notContains(Locator.textOf(play.root.get(group)), "Cost");
+      }),
+    { shown, hiddenColumns: ["network", "temperature"], sandboxes: onlyBoat },
+  );
+
+test(
+  "the cost of sandboxes can be hidden before any machine is paired",
+  testEffect(() => hidesTheCostOfSandboxes({ ...grouped, machines: [] })),
+);
+
+test(
+  "the cost of sandboxes can be hidden when no machine reports a cost",
+  testEffect(() =>
+    hidesTheCostOfSandboxes({
+      ...grouped,
+      machines: grouped.machines.map((paired) => ({ ...paired, features: noFeatures })),
+    }),
   ),
 );
 

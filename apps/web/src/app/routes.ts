@@ -2,7 +2,6 @@ import { Option, Predicate, Schema, SchemaGetter } from "effect";
 import { Route } from "effect/ui";
 
 import { MachineFilter } from "#/features/fleet/fleetView.ts";
-import { ComparedTool } from "#/features/fleet/versionGroups.ts";
 import { LibraryType } from "#/features/library/libraryTypes.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
@@ -63,6 +62,7 @@ const retiredHistory = {
 };
 
 const retired = Schema.optionalKey(Schema.Never);
+const compare = Schema.optionalKey(Schema.Literal(true));
 
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
@@ -267,14 +267,16 @@ export const AppRoute = Route.union({
       group: Schema.optionalKey(ChosenGroup),
       q: Schema.optionalKey(searchText),
       filters: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineFilter))),
+      compare,
     },
   }),
   Pair: Route.make("/fleet/pair", { search: { machine: Schema.optionalKey(MachineId) } }),
-  Versions: Route.make("/fleet/versions", { search: { tool: Schema.optionalKey(ComparedTool) } }),
+  RetiredVersions: Route.make("/fleet/versions"),
   Machine: Route.make("/fleet/:machineId", {
     params: { machineId: MachineId },
     search: {
       tab: Schema.optionalKey(MachineTab),
+      compare,
       metric: Schema.optionalKey(ChartedMetric),
       range: Schema.optionalKey(ReadingRange),
       measure: Schema.optionalKey(UsageMeasure),
@@ -316,7 +318,7 @@ export const titles = {
   Fleet: "Fleet",
   Machine: "Machine",
   Pair: "Add a machine",
-  Versions: "Compare versions",
+  RetiredVersions: "Fleet",
 
   Login: "Sign in",
   SetUp: "Set up your account",

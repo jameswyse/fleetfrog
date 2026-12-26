@@ -7,7 +7,7 @@ import { SearchBox } from "#/ui/SearchBox.ts";
 
 import { fieldNames } from "./filterFields.ts";
 import { fieldInput, firstChoice, Message, problemText } from "./filterMessages.ts";
-import { countText, lineButton, panelClass, symbolText } from "./lineControls.ts";
+import { countText, lineButton, panelClass, panelWhenNarrow, symbolText } from "./lineControls.ts";
 import { shelf } from "./shelf.ts";
 
 import type { Html } from "effect/ui/html";
@@ -53,7 +53,7 @@ function choiceButton(
     );
 }
 
-const isLong = ({ options }: ChoicesField) => options.length > manyOptions;
+export const isLong = ({ options }: ChoicesField) => options.length > manyOptions;
 
 function matching({ options, chosen }: ChoicesField, find: string) {
   const wanted = find.trim().toLowerCase();
@@ -84,12 +84,12 @@ export function choiceEditor(h: Html.H<Message>, field: ChoicesField, find: stri
       shelf(h, {
         key: "choices",
         label,
-        className: "flex-1",
+        className: `flex-1 ${panelWhenNarrow}`,
         children: options.map((option, index) => {
           const button = choiceButton(h, {
             field,
             option,
-            className: lineButton,
+            className: `${lineButton} max-xs:text-start max-xs:whitespace-normal`,
           });
 
           return index === 0 ? button.ref(firstChoice) : button;

@@ -13,6 +13,7 @@ const fixtures = fixturePaths(fleetDirectory());
 test("[deterministic] search and changes filters show the matching repositories", async ({
   app,
   screen,
+  browser,
 }) => {
   await app.open("/repos");
   const table = screen.getByRole("table");
@@ -28,6 +29,14 @@ test("[deterministic] search and changes filters show the matching repositories"
     name: /^Has changes/,
   });
 
+  await screen.getByRole("button", { name: "Filters", exact: true }).click();
+  await screen.getByRole("button", { name: "View options" }).click();
+  await expect(screen.getByRole("dialog", { name: "View options" })).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(screen.getByRole("dialog", { name: "View options" })).toBeHidden();
+  await expect(screen.getByRole("button", { name: "Filters", expanded: true })).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(screen.getByRole("button", { name: "Filters", expanded: false })).toBeFocused();
   await hasChanges.press("Space");
   await expect(hasChanges).toHaveAttribute("aria-pressed", "true");
   await expect(table.getByRole("row", { name: /dirty-project/ })).toBeVisible();

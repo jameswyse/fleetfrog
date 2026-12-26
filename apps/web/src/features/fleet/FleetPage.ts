@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -11,9 +11,20 @@ import { MachinePage } from "./MachinePage.ts";
 import { MachineSidebar } from "./MachineSidebar.ts";
 import { PairMachine } from "./PairMachine.ts";
 
-export const FleetRoute = AppRoute.subset(["Fleet", "Machine", "Pair", "Versions"]);
+export const FleetRoute = AppRoute.subset(["Fleet", "Machine", "Pair"]);
 
 const Message = UiSchema.TaggedEnum({ LeftOverview: { overview: OverviewRoute } });
+
+const overviewWithoutComparison = ({ search }: OverviewRoute) =>
+  AppRoute.Fleet({ search: Struct.omit(search, ["compare"]) });
+
+const withoutComparison = (route: Exclude<typeof FleetRoute.Type, { readonly _tag: "Pair" }>) =>
+  route._tag === "Fleet"
+    ? overviewWithoutComparison(route)
+    : AppRoute.Machine({
+        params: route.params,
+        search: Struct.omit(route.search, ["compare"]),
+      });
 
 function overviewRoute({ overview }: { overview: OverviewRoute }, route: typeof FleetRoute.Type) {
   return route._tag === "Fleet" ? route : overview;
@@ -33,7 +44,7 @@ export const FleetPage = Html.component({
   init: ({ props }) => ({ overview: overviewRoute({ overview: AppRoute.Fleet() }, props.route) }),
   onPropsChange: ({ route }, previous) =>
     route._tag !== "Fleet" && previous.route._tag === "Fleet"
-      ? Message.LeftOverview({ overview: previous.route })
+      ? Message.LeftOverview({ overview: overviewWithoutComparison(previous.route) })
       : undefined,
   update: { LeftOverview: ($, { overview }) => $.set({ overview }) },
   view: (h, model) => {
@@ -44,8 +55,15 @@ export const FleetPage = Html.component({
       .class("sr-only")
       .children("Fleet");
 
+    const comparison =
+      current._tag !== "Pair" &&
+      current.search.compare === true &&
+      CompareVersions(h, { key: "compare", props: { closesTo: withoutComparison(current) } });
+
     if (current._tag === "Fleet") {
-      return h.div.class("flex flex-1 flex-col").children(heading, h.children.overview());
+      return h.div
+        .class("flex flex-1 flex-col")
+        .children(heading, h.children.overview(), comparison);
     }
 
     return ListPanelLayout(h, {
@@ -65,12 +83,11 @@ export const FleetPage = Html.component({
               key: current.params.machineId,
               props: { route: current, owner, overview: model.overview },
             })
-          : current._tag === "Versions"
-            ? CompareVersions(h, { key: "versions", props: { route: current, owner } })
-            : PairMachine(h, {
-                key: current.search.machine ?? "new",
-                props: { route: current },
-              }),
+          : PairMachine(h, {
+              key: current.search.machine ?? "new",
+              props: { route: current },
+            }),
+        comparison,
       ],
     });
   },

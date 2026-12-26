@@ -9,6 +9,7 @@ import { assert, test } from "ubqtest";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
+import { recordedEntries } from "../activity/testAuditLog.ts";
 import { openInstallation } from "../client/testInstallation.ts";
 import { StoredServices } from "../hubServices.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
@@ -123,6 +124,52 @@ test(
       assert.equal(yield* post("login", { email: ada.email, password }), 200);
       assert((yield* auth.methods).provider);
       assert(Option.isNone(yield* sessions.optionalViewer(Headers.fromInput({ cookie }))));
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "a set-up code recovers an account without its name, and a new account needs one",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { post, auth, users, sql } = yield* hub;
+      const { id } = yield* users.create({ ...ada, role: "admin", passwordHash: null });
+
+      yield* auth.update((settings) => ({ ...settings, passwords: true, provider: true }));
+      yield* users.signInFromProvider({
+        issuer: "https://issuer.example.test",
+        subject: "ada-at-provider",
+        email: ada.email,
+        name: "Ada from the provider",
+        picture: null,
+        emailVerified: true,
+        groupRole: null,
+        activating: false,
+      });
+      yield* sql`delete from hub_events`;
+
+      const code = yield* createSetUpCode();
+      const password = randomUUID();
+      const mistyped = Email.make("ada@example.tset");
+
+      assert.equal(yield* post("set-up", { email: mistyped, password, code }), 422);
+      assert(Option.isNone(yield* users.findByEmail(mistyped)));
+
+      assert.equal(yield* post("set-up", { email: ada.email, password, code }), 200);
+      assert.equal((yield* users.find(id)).displayName, "Ada");
+      assert.deepEqual(
+        (yield* recordedEntries(sql, ["Accounts"])).map(({ event }) => event),
+        [
+          {
+            _tag: "AccountChanged",
+            userId: id,
+            name: "Ada from the provider",
+            role: "admin",
+            fields: ["Password"],
+          },
+        ],
+      );
+      assert.equal(yield* post("login", { email: ada.email, password }), 200);
     }).pipe(Effect.provide(services)),
   ),
 );

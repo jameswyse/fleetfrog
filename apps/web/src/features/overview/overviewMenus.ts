@@ -7,6 +7,8 @@ import { Menu } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
 import { Switch } from "#/ui/TextField.ts";
 
+import { ColumnList } from "./ColumnList.ts";
+
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
@@ -164,9 +166,25 @@ export function sortControl<M, By extends string>(
   );
 }
 
+export function resetView<M>(h: Html.H<M>, { changed, onPress }: { changed: boolean; onPress: M }) {
+  return h.div
+    .key("reset")
+    .class(menuDivider)
+    .children(
+      Button(h, {
+        tone: "quiet",
+        className: "w-full",
+        disabled: !changed,
+        focusableWhenDisabled: true,
+        onPress,
+      }).children("Reset view"),
+    );
+}
+
 interface ViewBasics<Column extends string> {
   readonly compact: boolean;
   readonly hiddenColumns: ReadonlyArray<Column>;
+  readonly columnOrder: ReadonlyArray<Column>;
 }
 
 export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>, R = never>(
@@ -175,13 +193,28 @@ export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>,
     readonly view: V;
     readonly defaultView: V;
     readonly columns: ReadonlyArray<OverviewColumn<Column>> | null;
+    readonly offers?: (column: Column) => boolean;
     readonly order?: View.Children<M, R>;
     readonly grouping?: View.Children<M, R>;
     readonly onChange: (view: V) => M;
   },
 ) {
-  const { view, defaultView, columns: rows, order = [], grouping = [], onChange } = options;
-  const { compact, hiddenColumns } = view;
+  const {
+    view,
+    defaultView,
+    columns: rows,
+    offers = () => true,
+    order = [],
+    grouping = [],
+    onChange,
+  } = options;
+
+  const { compact, hiddenColumns, columnOrder } = view;
+
+  const comparable = (compared: V) => ({
+    ...compared,
+    hiddenColumns: compared.hiddenColumns.toSorted(),
+  });
 
   return Menu(h, {
     key: "view",
@@ -201,28 +234,22 @@ export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>,
         }),
       ...grouping,
       rows !== null &&
-        h.fieldset.class(menuDivider).children(
-          h.legend.class("float-start w-full " + menuLegend).children("Columns"),
-          h.div.class("clear-both grid grid-cols-2 max-xs:grid-cols-1").children(
-            rows.map(({ column, label }) =>
-              menuCheck(h, {
-                id: column,
-                label,
-                checked: !hiddenColumns.includes(column),
-                onChange: (checked) =>
-                  onChange({ ...view, hiddenColumns: toggled(hiddenColumns, column, !checked) }),
-              }),
-            ),
-          ),
-        ),
-      !Equal.equals(view, defaultView) &&
         h.div.class(menuDivider).children(
-          Button(h, {
-            tone: "quiet",
-            className: "w-full",
-            onPress: onChange(defaultView),
-          }).children("Reset view"),
+          ColumnList(h, {
+            title: "Columns",
+            columns: rows,
+            offers,
+            order: columnOrder,
+            shows: (column) => !hiddenColumns.includes(column),
+            onToggle: (column, shown) =>
+              onChange({ ...view, hiddenColumns: toggled(hiddenColumns, column, !shown) }),
+            onOrder: (next) => onChange({ ...view, columnOrder: next }),
+          }),
         ),
+      resetView(h, {
+        changed: !Equal.equals(comparable(view), comparable(defaultView)),
+        onPress: onChange(defaultView),
+      }),
     ],
   });
 }
@@ -233,16 +260,17 @@ export function overviewViewMenu<M, Column extends string>(
     readonly view: OverviewView<Column>;
     readonly defaultView: OverviewView<Column>;
     readonly columns: ReadonlyArray<OverviewColumn<Column>>;
+    readonly offers?: (column: Column) => boolean;
     readonly hasGroups: boolean;
     readonly onChange: (view: OverviewView<Column>) => M;
   },
 ) {
-  const { view, defaultView, columns, hasGroups, onChange } = options;
+  const { view, defaultView, columns, offers = () => true, hasGroups, onChange } = options;
   const { sort, grouped, hideEmptyGroups } = view;
 
   const sorts = [
     { by: "name" as const, label: "Name" },
-    ...columns.map(({ column, label }) => ({ by: column, label })),
+    ...columns.flatMap(({ column, label }) => (offers(column) ? [{ by: column, label }] : [])),
   ];
 
   return ViewMenu(h, {

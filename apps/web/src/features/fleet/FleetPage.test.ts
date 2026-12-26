@@ -1,4 +1,5 @@
 import { Effect, Stream, SubscriptionRef } from "effect";
+import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -96,5 +97,24 @@ test(
         assert.equal(play.root.query(link), undefined);
       }).pipe(Effect.provide(unconfirmedHub(SubscriptionRef.changes(state))));
     }),
+  ),
+);
+
+test(
+  "closing the comparison returns to the machine it was opened from",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const router = yield* Router.Router;
+      const opened = { params: { machineId: machine.id }, search: { range: "week" } } as const;
+
+      const play = yield* HtmlPlay.make(FleetPage, {
+        route: AppRoute.Machine({ ...opened, search: { ...opened.search, compare: true } }),
+        owner: null,
+      });
+
+      yield* play.expect(HtmlLocator.role("heading", { name: "FleetFrog agent" })).toExist();
+      yield* play.click(HtmlLocator.role("button", { name: "Close" }));
+      assert.equal(router.location().url, AppRoute.Machine.href(opened));
+    }).pipe(Effect.provide(unconfirmedHub())),
   ),
 );

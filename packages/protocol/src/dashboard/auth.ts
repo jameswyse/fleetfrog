@@ -91,7 +91,11 @@ export const NewAdmin = Schema.Struct({
 });
 export type NewAdmin = typeof NewAdmin.Type;
 
-export const SetUpRequest = Schema.Struct({ ...NewAdmin.fields, code: Schema.String });
+export const SetUpRequest = Schema.Struct({
+  ...NewAdmin.fields,
+  displayName: Schema.optionalKey(DisplayName),
+  code: Schema.String,
+});
 export type SetUpRequest = typeof SetUpRequest.Type;
 
 export const MethodChange = Schema.TaggedUnion({

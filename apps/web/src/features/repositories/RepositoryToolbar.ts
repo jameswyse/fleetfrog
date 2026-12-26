@@ -110,27 +110,27 @@ export const RepositoryToolbar = Html.component({
           onClear: Message.Cleared(),
         }),
         actions: [
-          archived > 0 &&
-            h.a
-              .key("archive")
-              .attrs({ href: AppRoute.Archive.href(), title: "Archived" })
-              .class(toolClass(false) + " px-2.5 max-md:hidden")
-              .children(
-                Icon(h, Archive),
-                h.span.class("sr-only").children("Archived"),
-                h.span.class("tabular-nums").children(String(archived)),
-              ),
-          h.button
-            .key("summary")
-            .attrs({ type: "button", id: summaryButtonId, title: "Summary" })
-            .on("click", Message.OpenedSummary())
-            .class(toolClass(false) + " lg:hidden")
-            .children(Icon(h, ClipboardList), h.span.class("max-md:sr-only").children("Summary")),
           h.div
-            .key("menus")
+            .key("actions")
             .class("contents")
             .children(
               ViewControls(h, { key: "views", props: { repositories, layout, archived } }),
+              archived > 0 &&
+                h.a
+                  .key("archive")
+                  .attrs({ href: AppRoute.Archive.href(), title: "Archived" })
+                  .class(toolClass(false) + " px-2.5 @max-[44rem]:hidden")
+                  .children(
+                    Icon(h, Archive),
+                    h.span.class("sr-only").children("Archived"),
+                    h.span.class("tabular-nums").children(String(archived)),
+                  ),
+              h.button
+                .key("summary")
+                .attrs({ type: "button", id: summaryButtonId, title: "Summary" })
+                .on("click", Message.OpenedSummary())
+                .class(toolClass(false) + " lg:hidden")
+                .children(Icon(h, ClipboardList), h.span.class("sr-only").children("Summary")),
               FleetActions(h, { key: "fleet", props: { fleet, machine: null, live } }),
             ),
         ],

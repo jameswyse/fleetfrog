@@ -164,7 +164,7 @@ export const ViewControls = Html.component({
                   ),
                 ),
                 archived > 0 &&
-                  h.div.class(menuDivider + " md:hidden").children(
+                  h.div.class(menuDivider + " @min-[44rem]:hidden").children(
                     h.a
                       .attr("href", AppRoute.Archive.href())
                       .class(menuItemClass)

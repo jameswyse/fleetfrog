@@ -63,8 +63,9 @@ test("[deterministic] audit log repository search and machine filter persist in 
     .fill("dirty-project");
   await expect(choice(screen, "dirty-project")).toBeVisible();
   await expect(choice(screen, "clean-project")).toHaveCount(0);
-  await choice(screen, "Repository, back to all filters").click();
-  await choice(screen, "Machine").click();
+  await choice(screen, "Filters").press("Escape");
+  await expect(choice(screen, "dirty-project")).toHaveCount(0);
+  await openFilter(screen, "Machine");
   await choice(screen, "E2E machine").press("Space");
   await browser.reload();
   await openFilter(screen, "Machine, 1 active");

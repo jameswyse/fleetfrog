@@ -35,6 +35,12 @@ export function fleetFilters<M>(options: {
     onChange({ filters: listOrNothing(filters) });
 
   return [
+    switchFilter({
+      id: "attention",
+      on: active.includes("attention"),
+      count: count("attention"),
+      onChange: (on) => filtered(toggled(active, "attention", on)),
+    }),
     groupFilter({
       choices: groups,
       selection,
@@ -51,12 +57,6 @@ export function fleetFilters<M>(options: {
       label: (value) => connectionLabels[value],
       onChange: (next = []) =>
         filtered([...next, ...active.filter((filter) => filter === "attention")]),
-    }),
-    switchFilter({
-      id: "attention",
-      on: active.includes("attention"),
-      count: count("attention"),
-      onChange: (on) => filtered(toggled(active, "attention", on)),
     }),
   ];
 }
