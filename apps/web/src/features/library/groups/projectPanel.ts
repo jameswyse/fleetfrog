@@ -82,11 +82,17 @@ export function projectPanel<M>(
         h.ul.class(sidebarList.rows).children(
           entry("all", projects.length === 0, { count: null }, {})("All projects"),
           counted.projects.flatMap(({ value, label, count }) => {
+            const isChosen = projects.some((id) => id === value);
+
+            if (count === null && !isChosen) {
+              return [];
+            }
+
             const { icon, group } = projectOf(places, value);
 
             const project = entry(
               groupKey(value),
-              projects.some((id) => id === value) && folders.length === 0,
+              isChosen && folders.length === 0,
               { count },
               { projects: [value] },
             )(

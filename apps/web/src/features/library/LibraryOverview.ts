@@ -27,9 +27,12 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 import { itemsPerPage, LibraryTarget, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
-import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
+import { FilterBar } from "../overview/filters/FilterBar.ts";
+import { isFiltered } from "../overview/filters/pageFilters.ts";
+import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, sortControl, toggled, ViewMenu } from "../overview/overviewMenus.ts";
-import { addButtonClass, OverviewToolbar } from "../overview/OverviewToolbar.ts";
+import { overviewSearch } from "../overview/overviewSearch.ts";
+import { addButtonClass } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -54,7 +57,7 @@ import {
 } from "./groups/libraryGroups.ts";
 import { projectPanel } from "./groups/projectPanel.ts";
 import { describeFailure } from "./libraryFailure.ts";
-import { libraryFilterMenu } from "./libraryFilterMenu.ts";
+import { libraryFilters, LibraryPatch, noFilters } from "./libraryFilters.ts";
 import {
   countArgs,
   isGrouped,
@@ -66,16 +69,8 @@ import {
 } from "./libraryListing.ts";
 import { CountItems, ListItems, ReadStatus, refreshLibrary, typedText } from "./libraryQueries.ts";
 import { libraryHeader, libraryTableColumns, sortable } from "./libraryRow.ts";
-import { LibraryType, typeNames } from "./libraryTypes.ts";
-import {
-  activeFacets,
-  describeCounts,
-  FacetPatch,
-  foundRows,
-  LibraryPatch,
-  noFacets,
-  onlyProject,
-} from "./libraryView.ts";
+import { typeNames } from "./libraryTypes.ts";
+import { describeCounts, foundRows, onlyProject } from "./libraryView.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 
 import type { Day } from "../sessions/sessionQueries.ts";
@@ -83,29 +78,23 @@ import type { ProjectGroup } from "./groups/libraryGroups.ts";
 
 const LibraryRoute = AppRoute.subset(["Library"]);
 
-const OpenMenu = Schema.Literals(["filter", "view"]);
-
 const Events = UiSchema.TaggedEnum({
   Searched: { text: SearchText },
   Narrowed: { search: LibraryPatch },
 });
 
 const Message = UiSchema.TaggedEnum({
-  ChoseType: { selection: Schema.NullOr(LibraryType) },
   Searched: { text: SearchText },
   RequestedSearch: {},
   ClearedSearch: {},
-  Filtered: { patch: FacetPatch },
-  RemovedFilter: { patch: FacetPatch },
-  FoundProject: { find: Schema.String },
+  Filtered: { patch: LibraryPatch },
   ShowedAll: {},
-  ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
+  ToggledView: { open: Schema.Boolean },
   ChangedActions: { change: ContextMenuChange },
   ChangedView: { view: LibraryView },
   ToggledGroup: { opened: Schema.Array(Schema.NullOr(ProjectId)), older: Schema.Boolean },
   ToggledOlder: { older: Schema.Boolean },
   FinishedSave: { state: SaveState },
-  Folded: { folded: Schema.Boolean },
   RequestedMore: {},
   Read: { refused: Schema.Boolean },
   Refined: {},
@@ -117,9 +106,8 @@ const Message = UiSchema.TaggedEnum({
 
 const searchRef = Html.ref("Library search", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop);
-const filterButton = Html.ref("Library filter", "button");
 
-const narrowTo = (search: typeof LibraryPatch.Type) => Events.Narrowed({ search });
+const narrowTo = (search: LibraryPatch) => Events.Narrowed({ search });
 
 const sectionings = [
   { value: "folder", label: "Folder" },
@@ -142,10 +130,8 @@ export const LibraryOverview = Html.component({
     project: Schema.NullOr(ProjectId),
   }),
   model: Schema.Struct({
-    menu: Schema.NullOr(OpenMenu),
+    viewing: Schema.Boolean,
     actions: Schema.NullOr(OpenContextMenu),
-    folded: Schema.Boolean,
-    find: Schema.String,
     refused: Schema.Boolean,
     refined: Schema.Boolean,
     adding: Schema.Boolean,
@@ -223,10 +209,8 @@ export const LibraryOverview = Html.component({
 })
   .make({
     init: () => ({
-      menu: null,
+      viewing: false,
       actions: null,
-      folded: false,
-      find: "",
       refused: false,
       refined: false,
       adding: false,
@@ -246,24 +230,16 @@ export const LibraryOverview = Html.component({
         : Message.Refined();
     },
     update: {
-      ChoseType: ($, { selection }) => $.emit(narrowTo({ type: selection ?? undefined })),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
       RequestedSearch: ($) =>
         $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
       ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })).run(focusSearch),
       Filtered: ($, { patch }) => $.emit(narrowTo(patch)),
-      RemovedFilter: ($, { patch }) =>
-        $.emit(narrowTo(patch)).run(HtmlCommand.focus(filterButton, () => Component.noop)),
-      FoundProject: ($, { find }) => $.evolve({ find }),
       ShowedAll: ($) =>
         $.emit(Events.Searched({ text: noText }))
-          .emit(narrowTo({ type: undefined, ...noFacets }))
+          .emit(narrowTo(noFilters))
           .run(focusSearch),
-      ToggledMenu: ($, { menu, open }) =>
-        $.evolve({
-          menu: (current) => (open ? menu : current === menu ? null : current),
-          find: "",
-        }),
+      ToggledView: ($, { open }) => $.evolve({ viewing: open }),
       ChangedView: ($, { view }) =>
         $.run(
           Command.map(SavePreference.make({ patch: { library: view } }), (state) =>
@@ -278,12 +254,11 @@ export const LibraryOverview = Html.component({
         ),
       ToggledOlder: ($, { older }) => $.evolve({ older }),
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("library", state)),
-      Folded: ($, { folded }) => $.evolve({ folded }),
       RequestedMore: ($) => $.loadMore("items"),
       Read: ($, { refused }) => $.evolve({ refused }),
       Refined: ($) => $.evolve({ refined: true }),
       Retried: ($) => $.run(refreshLibrary.make({})),
-      OpenedAdd: ($) => $.evolve({ adding: true, menu: null }),
+      OpenedAdd: ($) => $.evolve({ adding: true, viewing: false }),
       ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
       ClosedAdd: ($) => $.evolve({ adding: false }),
       Added: ($, { item }) =>
@@ -299,7 +274,7 @@ export const LibraryOverview = Html.component({
         props.project === null &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, actions, folded, find, refused, refined, adding, older }) => {
+    view: (h, { viewing, actions, refused, refined, adding, older }) => {
       const { overview, text, project } = h.props;
       const { search } = overview;
       const { preferences, projects, status: checked } = h.queries;
@@ -346,8 +321,6 @@ export const LibraryOverview = Html.component({
       const counts = loadedValue(h.queries.counts);
       const day = loadedValue(h.queries.day);
       const counted = describeCounts(counts, search, places, project);
-      const facets = activeFacets(search, places);
-      const narrowed = typed !== "" || facets.length > 0;
       const list = AsyncResult.isSuccess(items) ? items.value : null;
 
       const shownList =
@@ -360,24 +333,32 @@ export const LibraryOverview = Html.component({
       const empty =
         loaded && (grouped ? counted.groups.length === 0 : shownList?.items.length === 0);
 
-      const archived =
-        (grouped
-          ? countItems(foundRows(loadedValue(h.queries.archived), search, project))
-          : list?.pages[0]?.archived) || null;
+      const archivedRows = loadedValue(h.queries.archived);
+
+      const archived = grouped
+        ? archivedRows && countItems(foundRows(archivedRows, search, project))
+        : (list?.pages[0]?.archived ?? null);
+
+      const filters = libraryFilters({
+        search,
+        counts: counted,
+        archived,
+        places,
+        project,
+        onChange: (patch) => Message.Filtered({ patch }),
+      });
+
+      const narrowed = typed !== "" || isFiltered(filters);
 
       const more = shownList?.more ?? { _tag: "End" as const };
       const searching = typed !== "" && (h.queries.typed.waiting || items.waiting);
       const within = search.type === undefined ? "" : ` in ${typeNames[search.type]}`;
 
-      const found =
-        counted.found === null || searching ? null : plural(counted.found, "item") + within;
+      const found = counted.found === null || searching ? null : plural(counted.found, "item");
 
       const status = loadedValue(checked);
       const unavailable = status?.unavailable ?? null;
       const available = unavailable === null;
-
-      const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
-        Message.ToggledMenu({ menu: name, open });
 
       const changeView = (next: LibraryView) => Message.ChangedView({ view: next });
 
@@ -504,7 +485,6 @@ export const LibraryOverview = Html.component({
                 .class("@container")
                 .children(
                   libraryHeader(h, {
-                    found: counted.found,
                     view: shownView,
                     heading,
                     defaultSort: defaultLibraryView.sort,
@@ -513,7 +493,7 @@ export const LibraryOverview = Html.component({
                   h.div.class(sectionBody).children(listed),
                 )),
         empty &&
-          (narrowed || search.type !== undefined
+          (narrowed
             ? h.div
                 .key("none")
                 .class(emptyPanel)
@@ -539,6 +519,7 @@ export const LibraryOverview = Html.component({
                   addButton.children(Icon(h, Plus), "Save item"),
                 )),
         archived !== null &&
+          archived > 0 &&
           (narrowed || empty) &&
           h.div
             .key("archived")
@@ -571,18 +552,13 @@ export const LibraryOverview = Html.component({
       ];
 
       return page.children(
-        OverviewToolbar(h, {
-          groups: {
-            label: "Show type",
-            choices: counted.types,
-            saved: true,
-            shown: true,
-            selection: search.type ?? null,
-            folded,
-            onFold: (value) => Message.Folded({ folded: value }),
-            onChoose: (selection) => Message.ChoseType({ selection }),
-          },
-          find: {
+        FilterBar(h, {
+          key: "filters",
+          shown: h.props.shown,
+          status: { text: found, hint: null, note: null, searching },
+          filters,
+          onClear: Message.Filtered({ patch: noFilters }),
+          search: overviewSearch(h, {
             shortcut: project === null,
             inputRef: searchRef,
             label: "Search the Library",
@@ -590,94 +566,71 @@ export const LibraryOverview = Html.component({
             maxLength: longestTitle,
             onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
             onClear: Message.ClearedSearch(),
-            filterMenu: libraryFilterMenu(h, {
-              active: facets.length,
-              search,
-              counts: counted,
-              archived,
-              find,
-              triggerRef: filterButton,
-              open: menu === "filter",
-              onOpenChange: toggleMenu("filter"),
-              onFind: (value) => Message.FoundProject({ find: value }),
-              onChange: (patch) => Message.Filtered({ patch }),
-            }),
-          },
-          viewMenu: ViewMenu(h, {
-            view,
-            defaultView: defaultLibraryView,
-            columns:
-              view.layout === "list"
-                ? libraryTableColumns.filter(({ column }) => offers(column))
-                : null,
-            order: [
-              menuChoice(h, {
-                legend: "Layout",
-                choices: layouts,
-                value: view.layout,
-                onChange: (layout) => changeView({ ...view, layout }),
-              }),
-              typed === "" &&
-                sortControl(h, {
-                  sorts: sortable,
-                  sort: view.sort,
-                  startsAscending: "title",
-                  onChange: (sort) =>
-                    changeView({ ...view, sort: sort ?? defaultLibraryView.sort }),
-                }),
-            ],
-            grouping: [
-              typed === "" &&
+          }),
+          actions: [
+            ViewMenu(h, {
+              view,
+              defaultView: defaultLibraryView,
+              columns:
+                view.layout === "list"
+                  ? libraryTableColumns.filter(({ column }) => offers(column))
+                  : null,
+              order: [
                 menuChoice(h, {
-                  legend: "Group by",
-                  choices: sectionings.filter(
-                    ({ value }) => value !== "folder" || counted.hasFolders,
-                  ),
-                  value: shownSections(view, counted.hasFolders),
-                  onChange: (sections) =>
-                    changeView({
-                      ...view,
-                      sections,
-                      sort:
-                        sections === "date" && view.sort.by !== "saved" ? newestFirst : view.sort,
-                    }),
+                  legend: "Layout",
+                  choices: layouts,
+                  value: view.layout,
+                  onChange: (layout) => changeView({ ...view, layout }),
                 }),
-              typed === "" &&
-                h.p
-                  .key("date-order")
-                  .class("max-w-64 px-3 pb-1 text-xs text-ink-muted")
-                  .children("Date groups need items sorted by Saved."),
-              project === null &&
-                h.div.class(menuRow + " max-lg:hidden").children(
-                  h.span.attr("aria-hidden", "true").children("Project panel"),
-                  Switch(h, {
-                    label: "Project panel",
-                    checked: view.sidebar,
-                    onToggle: (sidebar) => changeView({ ...view, sidebar }),
+                typed === "" &&
+                  sortControl(h, {
+                    sorts: sortable,
+                    sort: view.sort,
+                    startsAscending: "title",
+                    onChange: (sort) =>
+                      changeView({ ...view, sort: sort ?? defaultLibraryView.sort }),
                   }),
-                ),
-            ],
-            open: menu === "view",
-            onOpenChange: toggleMenu("view"),
-            onChange: changeView,
-          }),
-          add: addButton
-            .key("add")
-            .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Save item")),
+              ],
+              grouping: [
+                typed === "" &&
+                  menuChoice(h, {
+                    legend: "Group by",
+                    choices: sectionings.filter(
+                      ({ value }) => value !== "folder" || counted.hasFolders,
+                    ),
+                    value: shownSections(view, counted.hasFolders),
+                    onChange: (sections) =>
+                      changeView({
+                        ...view,
+                        sections,
+                        sort:
+                          sections === "date" && view.sort.by !== "saved" ? newestFirst : view.sort,
+                      }),
+                  }),
+                typed === "" &&
+                  h.p
+                    .key("date-order")
+                    .class("max-w-64 px-3 pb-1 text-xs text-ink-muted")
+                    .children("Date groups need items sorted by Saved."),
+                project === null &&
+                  h.div.class(menuRow + " max-lg:hidden").children(
+                    h.span.attr("aria-hidden", "true").children("Project panel"),
+                    Switch(h, {
+                      label: "Project panel",
+                      checked: view.sidebar,
+                      onToggle: (sidebar) => changeView({ ...view, sidebar }),
+                    }),
+                  ),
+              ],
+              open: viewing,
+              onOpenChange: (open) => Message.ToggledView({ open }),
+              onChange: changeView,
+            }),
+            addButton
+              .key("add")
+              .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Save item")),
+          ],
         }),
-        h.p
-          .attr("role", "status")
-          .class("sr-only")
-          .children(
-            searching ? searchingStatus(h) : narrowed && found !== null && `Found ${found}`,
-          ),
-        narrowed &&
-          facetChips(h, {
-            facets,
-            searching,
-            status: found,
-            onRemove: (patch) => Message.RemovedFilter({ patch }),
-          }),
         unavailable !== null && unavailableNotice(h, unavailable),
         RefreshNotice(h, {
           subject: "the Library",

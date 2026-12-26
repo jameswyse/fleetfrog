@@ -1,0 +1,29 @@
+import type { Html } from "effect/ui/html";
+
+export const lineButton =
+  "inline-flex min-h-8.5 shrink-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-sm whitespace-nowrap max-md:min-h-11 not-aria-pressed:hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft";
+
+export const lineLink =
+  "inline-flex min-h-8.5 shrink-0 items-center gap-1 rounded-md px-2 text-sm font-medium whitespace-nowrap text-accent-text hover:bg-surface-raised max-md:min-h-11";
+
+export const lineInput =
+  "h-8.5 rounded-md border border-line bg-surface text-sm text-ink max-md:h-11 aria-invalid:border-danger";
+
+export const panelClass =
+  "absolute inset-x-0 top-full z-10 mt-1 overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface shadow-lg";
+
+export const badge = <M>(h: Html.H<M>, count: number, className = "") =>
+  h.span
+    .key("badge")
+    .class(
+      "grid min-w-4.5 place-items-center rounded-full bg-accent px-1 text-xs leading-4.5 font-medium text-accent-ink tabular-nums " +
+        className,
+    )
+    .children(String(count));
+
+export const countText = <M>(h: Html.H<M>, count: number | null) =>
+  count !== null &&
+  h.span
+    .key("count")
+    .class("ms-auto font-normal text-ink-muted tabular-nums")
+    .children(count.toLocaleString());

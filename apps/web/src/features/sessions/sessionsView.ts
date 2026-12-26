@@ -102,21 +102,6 @@ function chosen<Item>(items: ReadonlyArray<Item> | undefined) {
   return items !== undefined && Array.isReadonlyArrayNonEmpty(items) ? items : undefined;
 }
 
-export function filterCount(search: SessionSearch) {
-  const { projects, machines, agents, period, from, to, edited, folder } = search;
-
-  return [
-    ...(projects ?? []),
-    ...(machines ?? []),
-    ...(agents ?? []),
-    period,
-    period === undefined ? from : undefined,
-    period === undefined ? to : undefined,
-    edited,
-    folder,
-  ].filter((value) => value !== undefined).length;
-}
-
 export function worked(search: SessionSearch, day: Day) {
   const { edited, folder } = search;
   const { from, to } = chosenDays(search, day);
@@ -195,7 +180,14 @@ export function describeCounts(
     rows?.filter((row) => facets.every((facet) => passes[facet](row))) ?? [];
 
   const byGroup = tally(rows ?? [], ({ project }) => groupOf(places, project), sessionsIn);
-  const byProject = tally(kept("machines", "agents"), ({ project }) => project, sessionsIn);
+  const offered = (project: string | null) => inGroup(places, project, group);
+
+  const byProject = tally(
+    kept("machines", "agents").filter(({ project }) => offered(project)),
+    ({ project }) => project,
+    sessionsIn,
+  );
+
   const byMachine = tally(kept("projects", "agents"), ({ machine }) => machine, sessionsIn);
   const byAgent = tally(kept("projects", "machines"), ({ tool }) => tool, sessionsIn);
 
@@ -225,8 +217,9 @@ export function describeCounts(
             [
               ...places.projects.keys(),
               ...(rows === null ? [null] : rows.map(({ project }) => project)),
-              ...(projects ?? []),
-            ].filter((project) => inGroup(places, project, group)),
+            ]
+              .filter(offered)
+              .concat(projects ?? []),
             (id) => projectOf(places, id).name,
           ),
     machines: facetOptions(

@@ -1,11 +1,6 @@
-import { Select } from "#/ui/Select.ts";
-
-import { formatDate, SessionPeriod } from "../sessions/sessionDates.ts";
-import { menuCheck, menuDivider, menuLegend, menuRow, toggled } from "./overviewMenus.ts";
+import { menuCheck, menuDivider, menuLegend, toggled } from "./overviewMenus.ts";
 
 import type { Html } from "effect/ui/html";
-
-import type { ActiveFacet } from "./overviewFeedback.ts";
 
 export interface FacetOption<Value> {
   readonly value: Value;
@@ -39,18 +34,6 @@ export function facetOptions<Value extends string | null>(
     .map((value) => ({ value, label: label(value), count: counts && (counts.get(value) ?? 0) }))
     .toSorted(byLabel);
 }
-
-interface ChosenDates {
-  readonly period?: SessionPeriod | undefined;
-  readonly from?: string | undefined;
-  readonly to?: string | undefined;
-}
-
-const periodNames = {
-  today: "Today",
-  week: "Last 7 days",
-  month: "Last 30 days",
-} satisfies Record<SessionPeriod, string>;
 
 const searchableOptions = 8;
 
@@ -149,53 +132,6 @@ export function checkFacet<M, Value extends string | null>(
   );
 }
 
-export function textFacet<M>(
-  h: Html.H<M>,
-  options: {
-    readonly id: string;
-    readonly legend: string;
-    readonly example: string;
-    readonly value: string;
-    readonly error: string | null;
-    readonly onType: (value: string) => M;
-    readonly onEnter: (value: string) => M;
-  },
-) {
-  const { id, legend, example, value, error, onType, onEnter } = options;
-  const errorId = `${id}-error`;
-
-  return h.div
-    .key(id)
-    .class(menuDivider)
-    .children(
-      h.label
-        .attr("for", id)
-        .class("block " + menuLegend)
-        .children(legend),
-      h.div.class("px-3 pb-3").children(
-        h.input
-          .attrs({
-            id,
-            type: "text",
-            placeholder: example,
-            autocomplete: "off",
-            autocapitalize: "off",
-            spellcheck: "false",
-            "aria-invalid": error === null ? undefined : "true",
-            "aria-describedby": error === null ? undefined : errorId,
-          })
-          .class(fieldInput + " aria-invalid:border-danger")
-          .value(value)
-          .on("input", (event) => onType(event.value))
-          .on("change", (event) => onEnter(event.value)),
-        h.div
-          .attrs({ id: errorId, role: "status" })
-          .class("text-xs text-danger")
-          .children(error !== null && h.p.class("mt-1").children(error)),
-      ),
-    );
-}
-
 export function dateField<M>(
   h: Html.H<M>,
   options: {
@@ -219,80 +155,4 @@ export function dateField<M>(
         .value(value)
         .on("change", (event) => onChange(event.value || undefined)),
     );
-}
-
-export function dateFacet<M>(
-  h: Html.H<M>,
-  options: {
-    readonly id: string;
-    readonly legend: string;
-    readonly dates: ChosenDates;
-    readonly onChange: (patch: ChosenDates) => M;
-  },
-) {
-  const { id, legend, dates, onChange } = options;
-  const { period, from, to } = dates;
-
-  return h.fieldset
-    .key(id)
-    .class(facetClass)
-    .children(
-      h.legend.class("float-start w-full " + menuLegend).children(legend),
-      h.div.class(menuRow + " w-full text-sm").children(
-        h.label.attr("for", id).children("Period"),
-        Select(h, {
-          tone: "soft",
-          className: "w-40 max-xs:w-full",
-          element: h.select
-            .attr("id", id)
-            .value(period ?? "")
-            .on("change", ({ value }) =>
-              onChange({
-                period: SessionPeriod.literals.find((name) => name === value),
-                from: undefined,
-                to: undefined,
-              }),
-            ),
-          children: [
-            h.option.attr("value", "").children("Any time"),
-            ...SessionPeriod.literals.map((name) =>
-              h.option.key(name).attr("value", name).children(periodNames[name]),
-            ),
-          ],
-        }),
-      ),
-      h.div.class("grid gap-2 px-3 pb-3 sm:grid-cols-2").children(
-        dateField(h, {
-          label: "From",
-          value: period === undefined ? from : undefined,
-          max: to,
-          onChange: (day) => onChange({ from: day, period: undefined }),
-        }),
-        dateField(h, {
-          label: "To",
-          value: period === undefined ? to : undefined,
-          min: from,
-          onChange: (day) => onChange({ to: day, period: undefined }),
-        }),
-      ),
-    );
-}
-
-export function dateFacets({
-  period,
-  from,
-  to,
-}: ChosenDates): ReadonlyArray<ActiveFacet<ChosenDates>> {
-  if (period !== undefined) {
-    return [{ id: "period", label: periodNames[period], patch: { period: undefined } }];
-  }
-
-  return [
-    ...(from === undefined
-      ? []
-      : [{ id: "from", label: `From ${formatDate(from)}`, patch: { from: undefined } }]),
-    ...(to === undefined
-      ? []
-      : [{ id: "to", label: `To ${formatDate(to)}`, patch: { to: undefined } }]),
-  ];
 }
