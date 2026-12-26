@@ -7,22 +7,32 @@ import { Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { escapeRegion, pageEscape } from "#/ui/pageEscape.ts";
 import { watchOverflow } from "#/ui/watchOverflow.ts";
+import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { FilePath } from "@fleetfrog/protocol/domain/history";
 
 import { toolClass } from "../overviewMenus.ts";
 import { choiceEditor, isLong } from "./choiceEditor.ts";
-import { dateEditor } from "./dateEditor.ts";
+import { dateEditor, dateRangeForm, periodPicker } from "./dateEditor.ts";
 import { fileEditor } from "./fileEditor.ts";
 import { filterChip } from "./filterChip.ts";
 import {
   activeFilters,
+  DatesField,
   FieldId,
   fieldNames,
   FilterChange,
   FilterField,
   type ChoicesField,
 } from "./filterFields.ts";
-import { fieldInput, firstChoice, Message, problemText } from "./filterMessages.ts";
+import {
+  customButton,
+  DateDraft,
+  fieldInput,
+  firstChoice,
+  lastDayInput,
+  Message,
+  problemText,
+} from "./filterMessages.ts";
 import { badge, countText, lineButton, lineLink } from "./lineControls.ts";
 import { shelf } from "./shelf.ts";
 import { shortcutButtons } from "./shortcutButtons.ts";
@@ -34,6 +44,7 @@ import type { PageFilter } from "./pageFilters.ts";
 const Events = UiSchema.TaggedEnum({
   Changed: { field: FieldId, change: FilterChange },
   Cleared: {},
+  Opened: { field: Schema.NullOr(FieldId) },
 });
 
 const Status = Schema.Struct({
@@ -52,8 +63,35 @@ const focus = <Element extends HTMLElement>(ref: Renderer.Ref<Element>) =>
 const focusInput = HtmlCommand.focus(fieldInput, () => Component.noop, { preventScroll: true });
 
 const isFilePath = Schema.is(FilePath);
+const isDay = Schema.is(CalendarDay);
 
-const closed = { open: false, field: null, find: "", path: null, refused: false } as const;
+const dayOrNothing = (typed: string) => (isDay(typed) ? typed : undefined);
+
+const closed = {
+  open: false,
+  field: null,
+  find: "",
+  path: null,
+  draft: null,
+  refused: false,
+} as const;
+
+const closedEditor = Events.Opened({ field: null });
+
+function datesField(
+  {
+    fields,
+    period,
+  }: {
+    readonly fields: ReadonlyArray<FilterField>;
+    readonly period: DatesField | null;
+  },
+  id: FieldId | undefined,
+) {
+  const field = [...fields, ...(period === null ? [] : [period])].find((other) => other.id === id);
+
+  return field?.kind === "dates" ? field : undefined;
+}
 
 function editor(
   h: Html.H<Message>,
@@ -61,6 +99,7 @@ function editor(
   model: {
     readonly find: string;
     readonly path: string | null;
+    readonly draft: DateDraft | null;
     readonly refused: boolean;
   },
 ) {
@@ -68,7 +107,7 @@ function editor(
     case "choices":
       return choiceEditor(h, field, model.find);
     case "dates":
-      return dateEditor(h, field);
+      return dateEditor(h, field, model.draft);
     case "file":
       return fileEditor(h, field, model);
     case "switch":
@@ -101,7 +140,7 @@ function onlyField(offered: ReadonlyArray<FilterField>) {
 
 const focusEditor = [focus(firstChoice), focusInput, focus(problemText)];
 
-const EscapeRow = pageEscape("FilterBar/escapeRow", Message.Closed(), () => true);
+const EscapeRow = pageEscape("FilterBar/escapeRow", Message.Escaped(), () => true);
 
 const Bar = Html.component({
   name: "FilterBar",
@@ -111,13 +150,15 @@ const Bar = Html.component({
     oneLine: Schema.Boolean,
     status: Status,
     fields: Schema.Array(FilterField),
+    period: Schema.NullOr(DatesField),
   }),
-  slots: ["search", "actions"],
+  slots: ["search", "grouping", "actions"],
   model: Schema.Struct({
     open: Schema.Boolean,
     field: Schema.NullOr(FieldId),
     find: Schema.String,
     path: Schema.NullOr(Schema.String),
+    draft: Schema.NullOr(DateDraft),
     refused: Schema.Boolean,
     folded: Schema.Boolean,
   }),
@@ -141,15 +182,28 @@ const Bar = Html.component({
       const only = onlyField(offered);
 
       if ($.model.open || first === undefined) {
-        return $.evolve(closed);
+        return $.evolve(closed).emit(closedEditor);
       }
 
       return only === undefined
         ? $.evolve({ ...closed, open: true }).run(focus(fieldButton.at(first.id)))
-        : $.evolve({ ...closed, open: true, field: only.id }).run(...focusEditor);
+        : $.evolve({ ...closed, open: true, field: only.id })
+            .emit(Events.Opened({ field: only.id }))
+            .run(...focusEditor);
     },
-    Closed: ($) => ($.props.shown ? $.evolve(closed).run(focus(filterButton)) : $.evolve(closed)),
-    OpenedField: ($, { field }) => $.evolve({ ...closed, open: true, field }).run(...focusEditor),
+    Closed: ($) => {
+      const next = $.evolve(closed).emit(closedEditor);
+
+      return $.props.shown ? next.run(focus(filterButton)) : next;
+    },
+    Escaped: ($) =>
+      $.model.draft === null
+        ? $.evolve(closed).emit(closedEditor).run(focus(filterButton))
+        : $.evolve({ draft: null, refused: false }).run(focus(customButton)),
+    OpenedField: ($, { field }) =>
+      $.evolve({ ...closed, open: true, field })
+        .emit(Events.Opened({ field }))
+        .run(...focusEditor),
     LeftField: ($, { field: left }) => {
       if ($.model.field !== left) {
         return $.model;
@@ -159,13 +213,16 @@ const Bar = Html.component({
       const next = offered.find(({ id }) => id === left) ?? offered[0];
 
       return next === undefined
-        ? $.evolve(closed).run(focus(filterButton))
-        : $.evolve({ ...closed, open: true }).run(focus(fieldButton.at(next.id)));
+        ? $.evolve(closed).emit(closedEditor).run(focus(filterButton))
+        : $.evolve({ ...closed, open: true })
+            .emit(closedEditor)
+            .run(focus(fieldButton.at(next.id)));
     },
-    LeftPanel: ($) => $.evolve(closed),
-    Changed: ($, event) => $.emit(Events.Changed(event)),
+    LeftPanel: ($) => $.evolve(closed).emit(closedEditor),
+    Changed: ($, event) => $.evolve({ draft: null, refused: false }).emit(Events.Changed(event)),
     Removed: ($, event) => $.emit(Events.Changed(event)).run(focus(filterButton)),
-    Cleared: ($) => $.evolve(closed).emit(Events.Cleared()).run(focus(filterButton)),
+    Cleared: ($) =>
+      $.evolve(closed).emit(closedEditor).emit(Events.Cleared()).run(focus(filterButton)),
     Found: ($, { find }) => $.evolve({ find }),
     ClearedFind: ($) => $.evolve({ find: "" }).run(focusInput),
     TypedPath: ($, { path }) => $.evolve({ path, refused: false }),
@@ -174,19 +231,62 @@ const Bar = Html.component({
 
       return path === null || isFilePath(path)
         ? $.evolve(closed)
+            .emit(closedEditor)
             .emit(Events.Changed({ field, change: { kind: "filed", path } }))
             .run(focus(filterButton))
         : $.evolve({ refused: true }).run(focusInput);
     },
+    ToggledDates: ($, { field: id }) => {
+      const field = datesField($.props, id);
+
+      if ($.model.draft !== null || field === undefined) {
+        return $.evolve({ draft: null, refused: false });
+      }
+
+      const { from = "", to = "" } = field.daysShown;
+      const draft = { field: id, from, to };
+
+      return $.model.field === id
+        ? $.evolve({ draft, refused: false }).run(focusInput)
+        : $.evolve({ ...closed, draft })
+            .emit(closedEditor)
+            .run(focusInput);
+    },
+    LeftDates: ($) => $.evolve({ draft: null, refused: false }).run(focus(customButton)),
+    TypedDay: ($, { end, day }) =>
+      $.model.draft === null
+        ? $.model
+        : $.evolve({ draft: { ...$.model.draft, [end]: day }, refused: false }),
+    AppliedDates: ($) => {
+      const { draft } = $.model;
+
+      if (draft === null) {
+        return $.model;
+      }
+
+      const { field, from, to } = draft;
+
+      if (from !== "" && to !== "" && from > to) {
+        return $.evolve({ refused: true }).run(focus(lastDayInput));
+      }
+
+      const dates = { from: dayOrNothing(from), to: dayOrNothing(to) };
+
+      return $.evolve({ draft: null, refused: false })
+        .emit(Events.Changed({ field, change: { kind: "dated", dates } }))
+        .run(focus(customButton));
+    },
     Folded: ($, { folded }) => $.evolve({ folded }),
   },
   view: (h, model) => {
-    const { status, fields, searchable, oneLine } = h.props;
-    const { open, folded } = model;
+    const { status, fields, period, searchable, oneLine } = h.props;
+    const { open, folded, draft, refused } = model;
     const active = fields.flatMap(activeFilters);
     const field = fields.find(({ id }) => id === model.field);
 
-    const besideTools = status.hint === null ? "@max-[24rem]/page:sr-only" : "max-md:sr-only";
+    const besideTools =
+      status.hint === null && period === null ? "@max-[24rem]/page:sr-only" : "max-md:sr-only";
+
     const spaceForChips = oneLine ? "max-lg:sr-only" : besideTools;
     const shortcuts = fields.find(hasShortcuts);
     const offered = offeredFields(fields, folded);
@@ -297,8 +397,11 @@ const Bar = Html.component({
 
     const lead = h.div
       .key("lead")
-      .class(`relative flex flex-1 items-center gap-2 ${searchable ? "min-w-32" : "min-w-0"}`)
+      .class(
+        `relative flex flex-1 items-center gap-2 ${searchable ? "min-w-32" : "min-w-0"} ${period === null ? "" : "max-md:basis-full"}`,
+      )
       .children(
+        period !== null && periodPicker(h, period, draft),
         shortcuts !== undefined &&
           h.div
             .key("shortcuts")
@@ -323,8 +426,9 @@ const Bar = Html.component({
 
     const tools = h.div
       .key("tools")
-      .class("flex items-center gap-2 max-xs:flex-wrap")
+      .class("flex items-center gap-2 max-xs:flex-wrap" + (period === null ? "" : " max-md:w-full"))
       .children(
+        h.slots.grouping,
         fields.length > 0 &&
           h.button
             .key("filters")
@@ -371,6 +475,12 @@ const Bar = Html.component({
                 ],
           ),
         line,
+        draft !== null &&
+          dateRangeForm(h, {
+            draft,
+            required: datesField(h.props, draft.field)?.needsBothDays === true,
+            refused,
+          }),
       );
 
     const root = h.div.attr("data-filter-bar", "");
@@ -384,7 +494,7 @@ const Bar = Html.component({
             row,
           );
 
-    return open ? bar.attr(escapeRegion, "").onMount(EscapeRow({})) : bar;
+    return open || draft !== null ? bar.attr(escapeRegion, "").onMount(EscapeRow({})) : bar;
   },
 });
 
@@ -395,18 +505,22 @@ export function FilterBar<M, R = never>(
     readonly shown: boolean;
     readonly status: typeof Status.Type;
     readonly filters: ReadonlyArray<PageFilter<M> | false>;
+    readonly period?: PageFilter<M, DatesField>;
     readonly search: View.Content<M, R> | null;
+    readonly grouping?: View.Children<M, R>;
     readonly actions: View.Children<M, R> | null;
     readonly onClear: M;
+    readonly onOpened?: (field: FieldId | null) => M;
   },
 ) {
-  const { key, shown, status, search, actions, onClear } = options;
+  const { key, shown, status, period, search, grouping = [], actions, onClear, onOpened } = options;
 
   const filters = options.filters
     .filter((filter) => filter !== false)
     .filter(
       ({ field }) =>
         field.kind !== "choices" ||
+        field.finder ||
         field.options.length > 0 ||
         field.chosen.length > 0 ||
         field.problem !== null,
@@ -420,12 +534,16 @@ export function FilterBar<M, R = never>(
       oneLine: search === null && actions === null,
       status,
       fields: filters.map(({ field }) => field),
+      period: period?.field ?? null,
     },
-    slots: { search, actions: actions ?? [] },
+    slots: { search, grouping, actions: actions ?? [] },
     onEmit: {
       Changed: ({ field, change }) =>
-        filters.find((filter) => filter.field.id === field)?.onChange(change),
+        [...filters, ...(period ? [period] : [])]
+          .find((filter) => filter.field.id === field)
+          ?.onChange(change),
       Cleared: () => onClear,
+      Opened: ({ field }) => onOpened?.(field),
     },
   });
 }

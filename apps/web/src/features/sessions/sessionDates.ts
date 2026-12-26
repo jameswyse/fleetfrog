@@ -63,6 +63,10 @@ export function shortDate(date: string) {
   return short.format(Date.parse(date));
 }
 
+export function shortDates(from: string, to: string) {
+  return short.formatRange(Date.parse(from), Date.parse(to));
+}
+
 export function formatDate(date: string) {
   return chosen.format(Date.parse(date));
 }

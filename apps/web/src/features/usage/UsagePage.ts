@@ -12,10 +12,9 @@ import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
+import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
-import { HistoryTool } from "@fleetfrog/protocol/domain/history";
-import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 import {
   UsageMeasure,
   UsageRange,
@@ -26,6 +25,7 @@ import {
 import { totalTokens, UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { inColumnOrder } from "../overview/columnOrder.ts";
+import { FieldId } from "../overview/filters/filterFields.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -34,7 +34,14 @@ import { Today } from "../sessions/sessionQueries.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
 import { TopSessions } from "./TopSessions.ts";
 import { usageCsv } from "./usageCsv.ts";
-import { countingText, describeCoverage, describeDays, extraColumns } from "./usageLabels.ts";
+import { usageFilters, usagePeriodFilter } from "./usageFilters.ts";
+import {
+  countingText,
+  describeCoverage,
+  describeDates,
+  describeDays,
+  extraColumns,
+} from "./usageLabels.ts";
 import { UsagePanel } from "./UsagePanel.ts";
 import { UsageTable } from "./UsageTable.ts";
 import { ColumnArrangement, UsageToolbar } from "./UsageToolbar.ts";
@@ -58,7 +65,6 @@ import type { UsageScope } from "./usageView.ts";
 
 const UsageRoute = AppRoute.subset(["Usage"]);
 type UsageRoute = typeof UsageRoute.Type;
-const OpenMenu = Schema.Literals(["range", "filter", "view"]);
 const FilterName = Schema.Literals(filterNames);
 const GroupId = Schema.NullOr(Schema.String);
 
@@ -68,24 +74,21 @@ const Message = UiSchema.TaggedEnum({
   Grouped: { by: UsageGrouping },
   Measured: { measure: UsageMeasure },
   Filtered: { name: FilterName, id: Schema.UndefinedOr(GroupId) },
-  ClearedFilters: {},
+  ClearedFilters: { refocus: Schema.Boolean },
   Drilled: { by: UsageGrouping, id: GroupId },
   Sorted: { sort: UsageSort, ascending: Schema.Boolean },
   Received: { period: UsagePeriod },
   Refined: {},
   ShowedMore: {},
-  ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
+  ToggledView: { open: Schema.Boolean },
+  OpenedFilter: { field: Schema.NullOr(FieldId) },
   ArrangedColumns: { arrangement: ColumnArrangement },
   FinishedSave: { state: SaveState },
   Retried: {},
 });
 
-const filterRef = Html.ref("Filter usage", "button");
-const focusFilter = HtmlCommand.focus(filterRef, () => Component.noop, { preventScroll: true });
-
-const showFilter = HtmlCommand.scrollIntoView(filterRef, () => Component.noop, {
-  block: "nearest",
-});
+const headingRef = Html.ref("Usage heading", "h1");
+const focusHeading = HtmlCommand.focus(headingRef, () => Component.noop);
 
 const pageClass = `${clearsAppHeader} w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6`;
 
@@ -161,23 +164,12 @@ function filterPatch(name: typeof FilterName.Type, id: string | null | undefined
   return { [name]: decoded._tag === "Some" ? decoded.value[name] : undefined };
 }
 
-function usedIds(
-  usage: AsyncResult.AsyncResult<UsagePeriod, unknown>,
-  chosen: string | null | undefined,
-) {
-  return [
-    ...new Set([
-      ...(AsyncResult.isSuccess(usage) ? usage.value.groups.map(({ id }) => id) : []),
-      ...(chosen === undefined ? [] : [chosen]),
-    ]),
-  ];
-}
-
 export const UsageView = Html.component({
   name: "UsagePage",
   props: Schema.Struct({ route: UsageRoute, owner: Schema.String }),
   model: Schema.Struct({
-    menu: Schema.NullOr(OpenMenu),
+    viewing: Schema.Boolean,
+    field: Schema.NullOr(FieldId),
     colored: Schema.NullOr(UsageGrouping),
     colors: SeriesColors,
     refined: Schema.Boolean,
@@ -189,10 +181,10 @@ export const UsageView = Html.component({
     fleet: fleetQuery,
     details: {
       ...repositoryQuery,
-      args: ({ props: { route }, model: { menu } }) => {
+      args: ({ props: { route }, model: { field } }) => {
         const { by, repository, branch } = route.search;
 
-        return menu === "filter" ||
+        return field === "repository" ||
           by === "repository" ||
           by === "branch" ||
           Predicate.isNotNullish(repository) ||
@@ -218,23 +210,26 @@ export const UsageView = Html.component({
     },
     repositories: {
       query: ReadUsage,
-      args: ({ props: { owner, route }, model: { menu } }) =>
-        menu === "filter" ? { owner, ...periodOf(route), by: "repository" as const } : undefined,
+      args: ({ props: { owner, route }, model: { field } }) =>
+        field === "repository"
+          ? { owner, ...periodOf(route), by: "repository" as const }
+          : undefined,
     },
     models: {
       query: ReadUsage,
-      args: ({ props: { owner, route }, model: { menu } }) =>
-        menu === "filter" ? { owner, ...periodOf(route), by: "model" as const } : undefined,
+      args: ({ props: { owner, route }, model: { field } }) =>
+        field === "model" ? { owner, ...periodOf(route), by: "model" as const } : undefined,
     },
     machines: {
       query: ReadUsage,
-      args: ({ props: { owner, route }, model: { menu } }) =>
-        menu === "filter" ? { owner, ...periodOf(route), by: "machine" as const } : undefined,
+      args: ({ props: { owner, route }, model: { field } }) =>
+        field === "machine" ? { owner, ...periodOf(route), by: "machine" as const } : undefined,
     },
   },
 }).make({
   init: () => ({
-    menu: null,
+    viewing: false,
+    field: null,
     colored: null,
     colors: {},
     refined: false,
@@ -244,10 +239,7 @@ export const UsageView = Html.component({
     Equal.equals(route, previous.route) ? undefined : Message.Refined(),
   update: {
     ChoseRange: ($, { range }) =>
-      $.evolve({ menu: null }).run(
-        patch($.props.route, { range, from: undefined, to: undefined }),
-        remember({ range }),
-      ),
+      $.run(patch($.props.route, { range, from: undefined, to: undefined }), remember({ range })),
     ChoseDays: ($, { from, to }) => $.run(patch($.props.route, { range: undefined, from, to })),
     Grouped: ($, { by }) =>
       $.run(
@@ -264,11 +256,9 @@ export const UsageView = Html.component({
         remember({ measure }),
       );
     },
-    Filtered: ($, { name, id }) =>
-      $.model.menu === null
-        ? $.run(patch($.props.route, filterPatch(name, id)), focusFilter, showFilter)
-        : $.run(patch($.props.route, filterPatch(name, id))),
-    ClearedFilters: ($) => $.run(patch($.props.route, nothingFiltered), focusFilter, showFilter),
+    Filtered: ($, { name, id }) => $.run(patch($.props.route, filterPatch(name, id))),
+    ClearedFilters: ($, { refocus }) =>
+      $.run(patch($.props.route, nothingFiltered), ...(refocus ? [focusHeading] : [])),
     Drilled: ($, { by, id }) => {
       const { route } = $.props;
       const next = groupingAfter(by, filtersOf(route));
@@ -286,8 +276,7 @@ export const UsageView = Html.component({
           },
           "push",
         ),
-        focusFilter,
-        showFilter,
+        focusHeading,
       );
     },
     Sorted: ($, { sort, ascending }) =>
@@ -306,13 +295,13 @@ export const UsageView = Html.component({
       }),
     Refined: ($) => $.evolve({ refined: true, rows: rowsAtOnce }),
     ShowedMore: ($) => $.evolve({ rows: (rows) => rows + rowsAtOnce }),
-    ToggledMenu: ($, { menu, open }) =>
-      $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
+    ToggledView: ($, { open }) => $.evolve({ viewing: open }),
+    OpenedFilter: ($, { field }) => $.evolve({ field }),
     ArrangedColumns: ($, { arrangement }) => $.run(remember(arrangement)),
     FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("usage", state)),
     Retried: ($) => $.run(refreshUsage.make({})),
   },
-  view: (h, { menu, colored, colors: held, refined, rows }) => {
+  view: (h, { viewing, colored, colors: held, refined, rows }) => {
     const { route } = h.props;
     const { by = defaultGrouping, range = defaultRange } = route.search;
     const { projects, repositories, models, machines, preferences } = h.queries;
@@ -331,58 +320,39 @@ export const UsageView = Html.component({
       ? preferences.value.usage
       : defaultUsageView;
 
-    const toggle = (name: typeof OpenMenu.Type) => (open: boolean) =>
-      Message.ToggledMenu({ menu: name, open });
-
     const isCurrent =
       period !== null && period.by === by && isSameScope(period.scope, scopeOf(route));
 
     const page = h.div.class(pageClass).children(
-      h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Usage"),
+      h.h1
+        .ref(headingRef)
+        .attrs({ tabindex: "-1", autofocus: "" })
+        .class("sr-only")
+        .children("Usage"),
       UsageToolbar(h, {
-        range: {
+        summary: period && `${plural(period.total.sessions, "session")} · ${describeDates(period)}`,
+        period: usagePeriodFilter<typeof Message.Type>({
           range,
-          chosen: chosenDays(route),
+          days: chosenDays(route),
           today: loadedValue(h.queries.day)?.today ?? null,
-          open: menu === "range",
-          onOpenChange: toggle("range"),
           onRange: (next) => Message.ChoseRange({ range: next }),
           onDays: (days) => Message.ChoseDays(days),
-        },
-        by,
-        filter: {
-          triggerRef: filterRef,
+        }),
+        filters: usageFilters({
           filters,
-          choices: {
-            project: [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null],
-            repository: usedIds(repositories, filters.repository),
-            machine: [
-              ...new Set([
-                ...machinesWith(snapshot?.machines ?? [], "sessions").map(
-                  ({ machineId }) => machineId,
-                ),
-                ...(AsyncResult.isSuccess(machines)
-                  ? machines.value.groups.flatMap(({ id }) => id ?? [])
-                  : []),
-                ...(filters.machine === undefined ? [] : [filters.machine]),
-              ]),
-            ],
-            model: usedIds(models, filters.model),
-            agent: HistoryTool.literals,
-          },
           names,
-          open: menu === "filter",
-          onOpenChange: toggle("filter"),
+          reads: { model: models, repository: repositories, machine: machines },
           onFilter: (name, id) => Message.Filtered({ name, id }),
-        },
+        }),
+        by,
         view: {
           columns,
           columnOrder,
-          open: menu === "view",
-          onOpenChange: toggle("view"),
+          open: viewing,
+          onOpenChange: (open) => Message.ToggledView({ open }),
           onChange: (arrangement) => Message.ArrangedColumns({ arrangement }),
           csv:
-            menu === "view" && period !== null && isCurrent && period.groups.length > 0
+            viewing && period !== null && isCurrent && period.groups.length > 0
               ? usageCsv(period, {
                   names,
                   ...sortOf(route, shownMeasure(period, route.search.measure)),
@@ -390,6 +360,8 @@ export const UsageView = Html.component({
               : null,
         },
         onGroup: (next) => Message.Grouped({ by: next }),
+        onClear: Message.ClearedFilters({ refocus: false }),
+        onOpened: (field) => Message.OpenedFilter({ field }),
       }),
       RefreshNotice(h, {
         subject: "usage",
@@ -451,7 +423,9 @@ export const UsageView = Html.component({
                       : "Tokens appear here once FleetFrog collects a session that reports usage."),
                 ),
               filtering &&
-                Button(h, { onPress: Message.ClearedFilters() }).children("Clear filters"),
+                Button(h, { onPress: Message.ClearedFilters({ refocus: true }) }).children(
+                  "Clear filters",
+                ),
               h.p
                 .attr("role", "status")
                 .class("text-[0.8125rem] text-ink-muted empty:hidden")

@@ -6,15 +6,17 @@ import type { FilePath } from "@fleetfrog/protocol/domain/history";
 
 import type { OverviewChoice } from "../overviewSections.ts";
 import type {
+  DatesField,
   FieldId,
   FilterChange,
   FilterDates,
   FilterField,
+  FilterPeriod,
   FilterSymbol,
 } from "./filterFields.ts";
 
-export interface PageFilter<M> {
-  readonly field: FilterField;
+export interface PageFilter<M, Field extends FilterField = FilterField> {
+  readonly field: Field;
   readonly onChange: (change: FilterChange) => M | undefined;
 }
 
@@ -43,6 +45,8 @@ export function choiceFilter<M, Value extends string | null>(options: {
         count: option.count,
       })),
       chosen: active.map((value) => ({ key: keyOf(value), label: label(value) })),
+      finder: false,
+      loading: false,
       problem,
       single: false,
       shortcuts: null,
@@ -62,59 +66,78 @@ export function choiceFilter<M, Value extends string | null>(options: {
   };
 }
 
-export function singleFilter<M, Value extends string>(options: {
+export function singleFilter<M, Value extends string | null>(options: {
   readonly id: FieldId;
   readonly options: ReadonlyArray<FacetOption<Value> & { readonly symbol?: FilterSymbol }>;
   readonly active: Value | undefined;
   readonly label: (value: Value) => string;
   readonly shortcuts?: { readonly allCount: number | null };
+  readonly fetched?: { readonly loading: boolean; readonly problem: string | null };
   readonly onChange: (next: Value | undefined) => M;
 }): PageFilter<M> {
-  const { id, options: offered, active, label, shortcuts = null, onChange } = options;
+  const { id, options: offered, active, label, shortcuts = null, fetched, onChange } = options;
 
   return {
     field: {
       kind: "choices",
       id,
       options: offered.map((option) => ({
-        key: option.value,
+        key: keyOf(option.value),
         label: option.label,
         count: option.count,
         ...(option.symbol && { symbol: option.symbol }),
       })),
-      chosen: active === undefined ? [] : [{ key: active, label: label(active) }],
-      problem: null,
+      chosen: active === undefined ? [] : [{ key: keyOf(active), label: label(active) }],
+      finder: fetched !== undefined,
+      loading: fetched?.loading ?? false,
+      problem: fetched?.problem ?? null,
       single: true,
       shortcuts,
     },
     onChange: (change) =>
       change.kind === "chose"
         ? onChange(
-            change.key === active
+            active !== undefined && change.key === keyOf(active)
               ? undefined
-              : offered.find(({ value }) => value === change.key)?.value,
+              : offered.find(({ value }) => keyOf(value) === change.key)?.value,
           )
         : undefined,
   };
 }
 
-export function dateFilter<M>(options: {
+type Days = Pick<FilterDates, "from" | "to">;
+
+export function dateFilter<M, Period extends FilterPeriod>(options: {
   readonly id: FieldId;
-  readonly dates: FilterDates;
+  readonly periods: ReadonlyArray<Period>;
+  readonly dates: Days & { readonly period?: Period | undefined };
+  readonly required?: { readonly daysShown: Days };
   readonly onChange: (dates: {
-    readonly period: FilterDates["period"];
-    readonly from: FilterDates["from"];
-    readonly to: FilterDates["to"];
-  }) => M;
-}): PageFilter<M> {
-  const { id, dates, onChange } = options;
+    readonly period: Period | undefined;
+    readonly from: Days["from"];
+    readonly to: Days["to"];
+  }) => M | undefined;
+}): PageFilter<M, DatesField> {
+  const { id, periods, dates, required, onChange } = options;
   const { period, from, to } = dates;
+  const days = period === undefined ? { from, to } : {};
 
   return {
-    field: { kind: "dates", id, dates: period === undefined ? { from, to } : { period } },
+    field: {
+      kind: "dates",
+      id,
+      periods,
+      dates: period === undefined ? days : { period },
+      daysShown: required?.daysShown ?? days,
+      needsBothDays: required !== undefined,
+    },
     onChange: (change) =>
       change.kind === "dated"
-        ? onChange({ period: change.dates.period, from: change.dates.from, to: change.dates.to })
+        ? onChange({
+            period: periods.find((name) => name === change.dates.period),
+            from: change.dates.from,
+            to: change.dates.to,
+          })
         : undefined,
   };
 }
@@ -149,13 +172,14 @@ export function switchFilter<M>(options: {
 
 export function linkedFilter<M>(options: {
   readonly id: FieldId;
-  readonly path: string;
+  readonly label: string;
+  readonly name: string;
   readonly onRemove: M;
 }): PageFilter<M> {
-  const { id, path, onRemove } = options;
+  const { id, label, name, onRemove } = options;
 
   return {
-    field: { kind: "linked", id, path },
+    field: { kind: "linked", id, label, name },
     onChange: (change) => (change.kind === "switched" ? onRemove : undefined),
   };
 }

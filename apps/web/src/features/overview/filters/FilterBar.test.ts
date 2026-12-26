@@ -48,7 +48,13 @@ const Page = Html.component({
           label: (value) => (boats.includes(value) ? value : "Unknown machine"),
           onChange: (next = []) => Message.ChoseBoats({ boats: next }),
         }),
-        h.props.dated && dateFilter({ id: "active", dates: {}, onChange: () => Message.Cleared() }),
+        h.props.dated &&
+          dateFilter({
+            id: "active",
+            periods: ["today", "week"],
+            dates: {},
+            onChange: () => Message.Cleared(),
+          }),
       ],
       search: h.div,
       actions: [],

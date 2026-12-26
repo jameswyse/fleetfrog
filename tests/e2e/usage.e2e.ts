@@ -54,21 +54,25 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await expect.poll(sidewaysScroll).toBe(0);
     await expect.poll(overlappingDates).toBe(0);
 
-    for (const name of [/^Time range/, /^Filter/, "View options"]) {
-      await screen.getByRole("button", { name }).click();
-      await expect(screen.getByRole("dialog")).toBeVisible();
+    for (const [name, opened] of [
+      ["Custom", screen.getByRole("form", { name: "Custom dates" })],
+      ["Filters", screen.getByRole("group", { name: "Filter by" })],
+      ["View options", screen.getByRole("dialog")],
+    ] as const) {
+      await screen.getByRole("button", { name, exact: true }).click();
+      await expect(opened).toBeVisible();
       await expect.poll(sidewaysScroll).toBe(0);
       await browser.keyboard.press("Escape");
-      await expect(screen.getByRole("dialog")).toBeHidden();
+      await expect(opened).toBeHidden();
     }
 
     await screen.getByRole("combobox", { name: "Group by" }).selectOption("Model");
     await screen.getByRole("button", { name: /^Show only accounts\/fireworks/ }).click();
-    await expect(screen.getByRole("button", { name: /^Remove model filter/ })).toBeVisible();
+    await expect(screen.getByRole("button", { name: /^Remove filter: accounts/ })).toBeVisible();
     await expect.poll(sidewaysScroll).toBe(0);
 
     await browser.goto(`${hub.url}/usage?from=2026-11-20&to=2026-12-20`);
-    await expect(screen.getByRole("button", { name: /^Time range, / })).toBeVisible();
+    await expect(screen.getByRole("button", { name: /custom dates$/ })).toBeVisible();
     await enlargeText("200%");
     await expect.poll(sidewaysScroll).toBe(0);
   } finally {
@@ -81,13 +85,16 @@ test("[deterministic] Usage keeps the chosen period for the next visit and other
   screen,
 }) => {
   const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
-  const period = (name: string) => screen.getByRole("button", { name: `Time range, ${name}` });
+
+  const period = (name: string) =>
+    screen.getByRole("group", { name: "Period" }).getByRole("button", { name, pressed: true });
+
   const savedSession = async () => (await fetch(`${hub.url}/auth/session`)).text();
 
   try {
     await browser.goto(`${hub.url}/usage`);
-    await period("Last 30 days").click();
-    await screen.getByRole("button", { name: "Last 7 days", exact: true }).click();
+    await expect(period("Last 30 days")).toBeVisible();
+    await screen.getByRole("button", { name: "7d, Last 7 days" }).click();
     await expect(period("Last 7 days")).toBeVisible();
     await expect.poll(savedSession).toContain('"range":"week"');
 

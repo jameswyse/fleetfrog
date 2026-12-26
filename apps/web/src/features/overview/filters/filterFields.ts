@@ -1,7 +1,8 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import {
   Archive,
   Bot,
+  Box,
   CalendarDays,
   CircleAlert,
   CircleCheck,
@@ -23,12 +24,13 @@ import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { FilePath } from "@fleetfrog/protocol/domain/history";
 
-import { formatDate, SessionPeriod } from "../../sessions/sessionDates.ts";
+import { formatDate, SessionPeriod, shortDate, shortDates } from "../../sessions/sessionDates.ts";
 
 export const FieldId = Schema.Literals([
   "active",
   "archived",
   "attention",
+  "branch",
   "condition",
   "connection",
   "file",
@@ -36,7 +38,9 @@ export const FieldId = Schema.Literals([
   "group",
   "kind",
   "machine",
+  "model",
   "outcome",
+  "period",
   "person",
   "project",
   "provider",
@@ -51,6 +55,7 @@ export const fieldNames = {
   active: { label: "Active", icon: CalendarDays },
   archived: { label: "Archived", icon: Archive },
   attention: { label: "Needs attention", icon: TriangleAlert },
+  branch: { label: "Branch", icon: GitBranch },
   condition: { label: "Condition", icon: CircleAlert },
   connection: { label: "Connection", icon: Server },
   file: { label: "Edited file", icon: FilePen },
@@ -58,7 +63,9 @@ export const fieldNames = {
   group: { label: "Group", icon: Layers },
   kind: { label: "Kind", icon: Shapes },
   machine: { label: "Machine", icon: Monitor },
+  model: { label: "Model", icon: Box },
   outcome: { label: "Outcome", icon: CircleCheck },
+  period: { label: "Period", icon: CalendarDays },
   person: { label: "Person", icon: Users },
   project: { label: "Project", icon: FolderKanban },
   provider: { label: "Provider", icon: Bot },
@@ -68,11 +75,15 @@ export const fieldNames = {
   type: { label: "Type", icon: Shapes },
 } satisfies Record<FieldId, { readonly label: string; readonly icon: IconNode }>;
 
+const FilterPeriod = Schema.Literals([...SessionPeriod.literals, "quarter"]);
+export type FilterPeriod = typeof FilterPeriod.Type;
+
 export const periodNames = {
   today: "Today",
   week: "Last 7 days",
   month: "Last 30 days",
-} satisfies Record<SessionPeriod, string>;
+  quarter: "Last 90 days",
+} satisfies Record<FilterPeriod, string>;
 
 const Named = Schema.Struct({ key: Schema.String, label: Schema.String });
 const Counted = Schema.NullOr(Count);
@@ -88,7 +99,7 @@ export const FilterOption = Schema.Struct({
 export type FilterOption = typeof FilterOption.Type;
 
 export const FilterDates = Schema.Struct({
-  period: Schema.optional(SessionPeriod),
+  period: Schema.optional(FilterPeriod),
   from: Schema.optional(CalendarDay),
   to: Schema.optional(CalendarDay),
 });
@@ -99,16 +110,21 @@ const ChoicesField = Schema.Struct({
   id: FieldId,
   options: Schema.Array(FilterOption),
   chosen: Schema.Array(Named),
+  finder: Schema.Boolean,
+  loading: Schema.Boolean,
   problem: Schema.NullOr(Schema.String),
   single: Schema.Boolean,
   shortcuts: Schema.NullOr(Schema.Struct({ allCount: Counted })),
 });
 export type ChoicesField = typeof ChoicesField.Type;
 
-const DatesField = Schema.Struct({
+export const DatesField = Schema.Struct({
   kind: Schema.tag("dates"),
   id: FieldId,
+  periods: Schema.Array(FilterPeriod),
   dates: FilterDates,
+  daysShown: Schema.Struct(Struct.pick(FilterDates.fields, ["from", "to"])),
+  needsBothDays: Schema.Boolean,
 });
 export type DatesField = typeof DatesField.Type;
 
@@ -130,7 +146,8 @@ export type SwitchField = typeof SwitchField.Type;
 const LinkedField = Schema.Struct({
   kind: Schema.tag("linked"),
   id: FieldId,
-  path: Schema.String,
+  label: Schema.String,
+  name: Schema.String,
 });
 
 export const FilterField = Schema.Union([
@@ -161,10 +178,22 @@ export interface ActiveFilter {
 
 const shownParts = 3;
 
-function endOf(path: string) {
+export function endOf(path: string) {
   const parts = path.split("/");
 
   return parts.length > shownParts ? `…/${parts.slice(-2).join("/")}` : path;
+}
+
+export function customLabel({ from, to }: FilterDates) {
+  if (from === undefined && to === undefined) {
+    return null;
+  }
+
+  if (from === undefined || to === undefined) {
+    return from === undefined ? `To ${shortDate(to ?? "")}` : `From ${shortDate(from)}`;
+  }
+
+  return shortDates(from, to);
 }
 
 function chosenDates({ period, from, to }: FilterDates) {
@@ -233,8 +262,8 @@ export function activeFilters(filter: FilterField): ReadonlyArray<ActiveFilter> 
         {
           key: field,
           field,
-          label: `${fieldNames[field].label} ${endOf(filter.path)}`,
-          name: `${fieldNames[field].label} ${filter.path}`,
+          label: filter.label,
+          name: filter.name,
           editable: false,
           removal: { kind: "switched", on: false },
         },

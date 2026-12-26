@@ -5,6 +5,7 @@ import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { FilePath, FolderPath, HistoryTool, ProjectId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import { endOf } from "../overview/filters/filterFields.ts";
 import {
   choiceFilter,
   dateFilter,
@@ -81,7 +82,7 @@ export function sessionFilters<M>(options: {
         label: (id) => projectOf(places, id).name,
         onChange: (projects) => onChange({ projects }),
       }),
-    dateFilter({ id: "active", dates: search, onChange }),
+    dateFilter({ id: "active", periods: SessionPeriod.literals, dates: search, onChange }),
     fileFilter({
       id: "file",
       path: search.edited,
@@ -90,7 +91,8 @@ export function sessionFilters<M>(options: {
     search.folder !== undefined &&
       linkedFilter({
         id: "folder",
-        path: search.folder,
+        label: `Folder ${endOf(search.folder)}`,
+        name: `Folder ${search.folder}`,
         onRemove: onChange({ folder: undefined }),
       }),
   ];
