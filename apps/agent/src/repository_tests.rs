@@ -2493,8 +2493,42 @@ async fn lists_linked_worktrees_after_the_git_directory_moves() {
     assert_eq!(listed(&main).await, [linked.path.as_str()]);
 
     let separate = crate::git::locate_checkout(&main.path).await.unwrap();
-    move_to("metadata-again").await;
+    move_to("metadata-again ").await;
     assert_eq!(listed(&separate).await, [linked.path.as_str()]);
+    let current = locate_checkout(&main.path).await.unwrap();
+    assert_eq!(current.worktree, Worktree::Main);
+    assert_eq!(listed(&current).await, [linked.path.as_str()]);
+}
+
+#[tokio::test]
+async fn a_stalled_git_file_does_not_mark_the_shared_metadata_as_silent() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    let metadata = home.path("metadata");
+    git(&main.path, &["init", "-q", "--separate-git-dir", &metadata]).await;
+    let main = locate_checkout(&main.path).await.unwrap();
+    let linked = locate_checkout(&linked.path).await.unwrap();
+    let file = home.path("main/.git");
+    fs::rename(&file, home.path("pointer")).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .arg(&file)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let read = read_git_status(&main).await;
+    let silent = crate::silent_drives::is_silent(&linked.common_directory);
+    let writer = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&file)
+        .unwrap();
+    drop(writer);
+    fs::rename(home.path("pointer"), file).unwrap();
+    assert!(read.is_err());
+    assert!(!silent);
+    assert!(read_git_status(&linked).await.is_ok());
 }
 
 #[tokio::test]

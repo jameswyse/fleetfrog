@@ -381,7 +381,13 @@ async fn check_remotes(
 
     let fetching = GitAction::quiet(
         &location.path,
-        &["fetch", "--all", "--prune", "--no-prune-tags"],
+        &[
+            "fetch",
+            "--all",
+            "--prune",
+            "--no-prune-tags",
+            "--no-auto-maintenance",
+        ],
     );
 
     if let Err(message) = reach_remote(fetching, stop).await {
@@ -654,6 +660,20 @@ pub async fn checkout_contents(
     worktrees: &[crate::protocol::LinkedWorktree],
 ) -> Result<CheckoutContents, CommandFailed> {
     git::check_broken_worktrees(&location.path, worktrees)?;
+    let inventory = crate::checkout_disks::Inventory::load()
+        .await
+        .map_err(|message| CommandFailed {
+            unavailable: true,
+            message,
+        })?;
+    if let Some(tips) = inventory.detached_tips.get(&location.common_directory)
+        && !git::detached_tips_accounted_for(&location.path, tips).await
+    {
+        return Err(CommandFailed {
+            unavailable: false,
+            message: "Removing this checkout could lose commits from a detached worktree. Check the worktree history and save any commits you need on a branch.".into(),
+        });
+    }
     let git = git_fingerprint(location, worktrees).await?;
     let mut ignored = read_ignored(&location.path).await?;
     let deletion_problem = match checkout_repositories(&location.path, worktrees).await {
@@ -887,7 +907,7 @@ pub async fn inspect_worktree(
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
         )
         .await.map_err(|_| GitError::Failed("Git couldn't verify which repository owns this worktree. Check its .git file and repair the link from the owning repository first.".into()))?;
-        if current.trim_end() != common_directory {
+        if current.trim_end_matches(['\r', '\n']) != common_directory {
             return Err(GitError::Failed("This worktree path now belongs to another repository. Refresh the fleet before removing it.".into()));
         }
         if git::count_linked_worktrees(&trees, WorktreeState::Broken) > 1 {

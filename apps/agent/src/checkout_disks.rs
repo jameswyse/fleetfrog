@@ -14,6 +14,7 @@ use crate::silent_drives::ask;
 pub struct Mounts {
     entries: BTreeMap<String, String>,
     volumes: BTreeMap<String, String>,
+    subtrees: BTreeMap<String, String>,
 }
 
 #[cfg(target_os = "macos")]
@@ -66,7 +67,7 @@ fn read_mounts() -> Option<Mounts> {
         }
         return Some(Mounts {
             entries: mounts,
-            volumes: BTreeMap::new(),
+            ..Mounts::default()
         });
     }
 }
@@ -119,12 +120,14 @@ fn parse_table(text: &str, devices: &Path) -> Mounts {
                 uuids.get(&device).cloned()
             }),
         };
-        match identity {
-            Some(id) => mounts
-                .volumes
-                .insert(mount.point.clone(), format!("{id}\0{}", mount.subtree)),
-            None => mounts.volumes.remove(&mount.point),
-        };
+        if let Some(id) = identity {
+            mounts.volumes.insert(mount.point.clone(), id);
+        }
+        if mount.subtree != "/" {
+            mounts
+                .subtrees
+                .insert(mount.point.clone(), mount.subtree.clone());
+        }
         mounts.entries.insert(mount.point.clone(), mount.id.clone());
     }
     mounts
@@ -167,6 +170,21 @@ impl Mounts {
         self
     }
 
+    fn owner(&self, path: &str) -> Option<(&str, &str, Option<&String>, Option<&String>)> {
+        let point = self.holding(path)?;
+        let volume = if cfg!(target_os = "macos") {
+            None
+        } else {
+            self.volumes.get(point)
+        };
+        Some((
+            point,
+            &self.entries[point],
+            self.subtrees.get(point),
+            volume,
+        ))
+    }
+
     fn holding(&self, path: &str) -> Option<&str> {
         Path::new(path).ancestors().find_map(|parent| {
             self.entries
@@ -180,6 +198,8 @@ impl Mounts {
 struct Disk {
     point: String,
     volume: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    subtree: Option<String>,
 }
 
 impl Disk {
@@ -188,11 +208,37 @@ impl Disk {
         Self {
             point: point.to_owned(),
             volume: mounts.volumes.get(point).cloned(),
+            subtree: mounts.subtrees.get(point).cloned(),
         }
+    }
+
+    fn remounted_paths<'a>(
+        &'a self,
+        path: &'a str,
+        mounts: &'a Mounts,
+    ) -> impl Iterator<Item = (String, bool)> + 'a {
+        mounts.entries.keys().filter_map(move |other| {
+            let identities = self.volume.as_ref().zip(mounts.volumes.get(other));
+            if identities.is_some_and(|(old, new)| old != new)
+                || &self.point == other
+                || self.subtree.as_ref() != mounts.subtrees.get(other)
+            {
+                return None;
+            }
+            let relative = Path::new(path).strip_prefix(&self.point).ok()?;
+            let candidate = Path::new(other)
+                .join(relative)
+                .to_str()?
+                .trim_end_matches('/')
+                .to_string();
+            (mounts.holding(&candidate) == Some(other.as_str()))
+                .then_some((candidate, identities.is_some()))
+        })
     }
 
     fn away(&self, path: &str, mounts: &Mounts) -> bool {
         mounts.holding(path) != Some(self.point.as_str())
+            || mounts.subtrees.get(&self.point) != self.subtree.as_ref()
             || self.volume.is_some() && mounts.volumes.get(&self.point) != self.volume.as_ref()
     }
 }
@@ -406,23 +452,47 @@ impl Inventory {
             .collect();
     }
 
+    pub fn carry_detached_history(&mut self, mounts: &Mounts, locations: &[CheckoutLocation]) {
+        if self.detached_tips.is_empty() {
+            return;
+        }
+        let mut moved = BTreeMap::<String, BTreeSet<String>>::new();
+        for (path, saved) in self.saved_checkouts() {
+            let Some(tips) = self.detached_tips.get(saved.common()) else {
+                continue;
+            };
+            for (candidate, _) in saved.disk.remounted_paths(path, mounts) {
+                if let Some(found) = locations.iter().find(|location| location.path == candidate) {
+                    moved
+                        .entry(found.common_directory.clone())
+                        .or_default()
+                        .extend(tips.clone());
+                }
+            }
+            for (candidate, _) in saved.git.disk.remounted_paths(saved.common(), mounts) {
+                if locations
+                    .iter()
+                    .any(|location| location.common_directory == candidate)
+                {
+                    moved.entry(candidate).or_default().extend(tips.clone());
+                }
+            }
+        }
+        for (common, tips) in moved {
+            self.detached_tips.entry(common).or_default().extend(tips);
+        }
+    }
+
     pub fn replaced_at(&self, path: &str, mounts: &Mounts, read: &HashSet<&str>) -> bool {
-        let Some(disk) = self.checkouts.get(path).map(|checkout| &checkout.disk) else {
-            return false;
-        };
-        let Some(suffix) = path.strip_prefix(&disk.point) else {
+        let Some(saved) = self.checkouts.get(path) else {
             return false;
         };
         !self.pending.contains_key(path)
-            && disk.away(path, mounts)
-            && mounts.volumes.iter().any(|(other, id)| {
-                if disk.volume.as_ref() != Some(id) || &disk.point == other {
-                    return false;
-                }
-                let candidate = format!("{other}{suffix}");
-                read.contains(candidate.as_str())
-                    && mounts.holding(&candidate) == Some(other.as_str())
-            })
+            && saved.disk.away(path, mounts)
+            && saved
+                .disk
+                .remounted_paths(path, mounts)
+                .any(|(candidate, confirmed)| confirmed && read.contains(candidate.as_str()))
     }
 
     pub fn resolved_folder(&self, name: &str) -> Option<&String> {
@@ -460,15 +530,12 @@ impl Inventory {
     }
 
     pub fn changed(&self, before: &Mounts, after: &Mounts) -> bool {
-        before.entries != after.entries
+        (before.entries != after.entries
+            || before.subtrees != after.subtrees
+            || !cfg!(target_os = "macos") && before.volumes != after.volumes)
             && (!self.missing.is_empty()
                 || self.places().any(|(path, disk)| {
-                    let owner = |table: &Mounts| {
-                        table
-                            .holding(path)
-                            .map(|point| (point.to_string(), table.entries[point].clone()))
-                    };
-                    disk.away(path, before) || owner(before) != owner(after)
+                    disk.away(path, before) || before.owner(path) != after.owner(path)
                 }))
     }
 
@@ -534,6 +601,7 @@ mod tests {
                 .iter()
                 .map(|(point, id)| (point.to_string(), id.to_string()))
                 .collect(),
+            subtrees: BTreeMap::new(),
             volumes: points
                 .iter()
                 .map(|(point, id)| (point.to_string(), id.to_string()))
@@ -616,6 +684,68 @@ mod tests {
             ["/disk/extra", "/disk/main"]
         );
     }
+    #[tokio::test]
+    async fn a_remounted_repository_keeps_the_detached_commits_of_pruned_worktrees() {
+        let home = crate::test_support::Sandbox::new();
+        let (mut main, _) = crate::test_support::worktree_pair(&home).await;
+        main.path = "/new/main".into();
+        main.common_directory = "/new/main/.git".into();
+        let attached = mounted(&[("/", "local"), ("/old", "disk")]);
+        let moved = mounted(&[("/", "local"), ("/new", "disk")]);
+        let mut known = Inventory::default();
+        known.remember("/old/main", "/old/main/.git", &attached);
+        let tips = BTreeSet::from(["a".repeat(40)]);
+        known
+            .detached_tips
+            .insert("/old/main/.git".into(), tips.clone());
+        known.check_mounts(&moved);
+        known.carry_detached_history(&moved, &[main]);
+        known.remember("/new/main", "/new/main/.git", &moved);
+        assert!(known.replaced_at("/old/main", &moved, &HashSet::from(["/new/main"])));
+        known.remove("/old/main");
+        known.prune(&["/new".into()]);
+        assert_eq!(known.detached_tips.get("/new/main/.git"), Some(&tips));
+    }
+
+    #[tokio::test]
+    async fn a_remount_missed_on_the_first_walk_still_protects_the_pruned_commit() {
+        use crate::test_support::{Sandbox, git, worktree_pair};
+        let home = Sandbox::new();
+        let (main, linked) = worktree_pair(&home).await;
+        git(&linked.path, &["switch", "--detach"]).await;
+        git(&linked.path, &["commit", "--allow-empty", "-m", "detached"]).await;
+        let tip = git(&linked.path, &["rev-parse", "HEAD"]).await;
+        std::fs::rename(&linked.path, home.path("retired")).unwrap();
+        git(&main.path, &["worktree", "prune", "--expire=now"]).await;
+
+        let attached = mounted(&[("/", "local"), ("/old", "disk")]);
+        let moved = mounted(&[
+            ("/", "local"),
+            (home.path("").trim_end_matches('/'), "disk"),
+        ]);
+        let mut known = Inventory::default();
+        known.remember("/old/main", "/old/main/.git", &attached);
+        known
+            .detached_tips
+            .insert("/old/main/.git".into(), BTreeSet::from([tip]));
+        known.check_mounts(&moved);
+        known.carry_detached_history(&moved, &[]);
+        assert!(!known.detached_tips.contains_key(&main.common_directory));
+        let mut unidentified = moved.clone();
+        unidentified.volumes.clear();
+        known.carry_detached_history(&unidentified, std::slice::from_ref(&main));
+        let read = HashSet::from([main.path.as_str()]);
+        assert!(!known.replaced_at("/old/main", &unidentified, &read));
+        known.follow([&main], &[], &moved);
+        assert!(known.replaced_at("/old/main", &moved, &read));
+        let saved = known
+            .detached_tips
+            .get(&main.common_directory)
+            .cloned()
+            .unwrap_or_default();
+        assert!(!crate::git::detached_tips_accounted_for(&main.path, &saved).await);
+    }
+
     #[cfg(target_os = "linux")]
     fn mapped_device() -> crate::test_support::Sandbox {
         let dev = crate::test_support::Sandbox::new();
@@ -644,6 +774,34 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
+    fn a_bind_mount_without_a_uuid_can_still_hide_the_previous_subtree() {
+        let dev = crate::test_support::Sandbox::new();
+        let table = |id, point: &str, subtree: &str| {
+            parse_table(
+                &format!("{id} 1 8:17 {subtree} {point} rw - ext4 /dev/a rw"),
+                Path::new(&dev.path("")),
+            )
+        };
+        for (first, replacement) in [
+            ("/projects", "/empty"),
+            ("/", "/projects"),
+            ("/projects", "/"),
+        ] {
+            let mut known = Inventory::default();
+            known.remember("/data/shop", "/data/shop/.git", &table(42, "/data", first));
+            assert!(!known.away("/data/shop", &table(76, "/data", first)));
+            assert!(known.away("/data/shop", &table(76, "/data", replacement)));
+            assert!(known.changed(&table(42, "/data", first), &table(42, "/data", replacement)));
+            assert!(!known.replaced_at(
+                "/data/shop",
+                &table(76, "/other", first),
+                &HashSet::from(["/other/shop"])
+            ));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
     fn a_mapped_device_keeps_its_uuid_across_a_restart() {
         let dev = mapped_device();
         let table = |id| {
@@ -658,7 +816,7 @@ mod tests {
             serde_json::from_slice(&serde_json::to_vec(&known).unwrap()).unwrap();
         assert!(!restarted.folder_away("/home", &table(76)));
         assert!(restarted.destination_available("/home/new", &table(76)));
-        assert_eq!(table(76).volumes["/home"], "uuid\0/");
+        assert_eq!(table(76).volumes["/home"], "uuid");
     }
 
     #[cfg(target_os = "linux")]

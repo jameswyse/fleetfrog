@@ -1326,3 +1326,62 @@ async fn a_detached_commit_does_not_block_inspecting_a_separate_worktree() {
         );
     }
 }
+
+#[tokio::test]
+async fn inspection_rechecks_detached_history_after_fetch_prunes_the_last_ref() {
+    let mut world = World::new().await;
+    world.repository("remote", None);
+    let main = world.text_path("Projects/main");
+    let tree = world.text_path("External/sale");
+    world.git("remote", &["clone", "-q", ".", &main]);
+    world.git(
+        "Projects/main",
+        &["worktree", "add", "-q", "--detach", &tree],
+    );
+    world.git(
+        "External/sale",
+        &["commit", "--allow-empty", "-m", "detached"],
+    );
+    world.git(
+        "External/sale",
+        &["push", "-q", "origin", "HEAD:refs/heads/temp"],
+    );
+    world.start();
+    world
+        .until("the detached worktree", |s| {
+            latest_status(s, &tree).is_some()
+        })
+        .await;
+    std::fs::rename(&tree, world.path("retired")).unwrap();
+    world.git("Projects/main", &["worktree", "prune", "--expire=now"]);
+    world.send(json!({"_tag":"Inspect", "requestId":"protected", "path":main, "worktree":null}));
+    world
+        .until("the protected commit", |s| !s.inspections.is_empty())
+        .await;
+    let fingerprint = world.state().inspections[0]["inspection"]["fingerprint"].clone();
+    world.git("remote", &["branch", "-D", "temp"]);
+    world.send(json!({"_tag":"RunAction", "runId":"delete", "request":{
+        "_tag":"Delete", "path":main, "fingerprint":fingerprint, "discardUniqueWork":false
+    }}));
+    world
+        .until("the deletion decision", |s| !s.outcomes.is_empty())
+        .await;
+    assert!(world.path("Projects/main/.git").is_dir());
+    assert_eq!(world.state().outcomes[0]["_tag"], "Failed");
+    assert!(
+        world.state().outcomes[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("detached worktree")
+    );
+    world.send(json!({"_tag":"Inspect", "requestId":"unprotected", "path":main, "worktree":null}));
+    world
+        .until("fetch pruned the remote branch", |s| {
+            s.inspections.len() == 2
+        })
+        .await;
+    world.stop().await;
+    let state = world.state();
+    assert_eq!(state.inspections[0]["_tag"], "Inspected");
+    assert_eq!(state.inspections[1]["_tag"], "Failed");
+}

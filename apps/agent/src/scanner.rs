@@ -737,9 +737,14 @@ impl Scanner {
             !inventory.under_missing_mount(&location.path)
                 && !inventory.under_missing_mount(&location.common_directory)
         });
-        let previous = inventory.clone();
+        let mut previous = inventory.clone();
         let reported_roots = inspect_roots(folders, &mut inventory, &mounts, &mut found.silent);
         recheck_omissions(&mut found, &inventory, &mounts, &configured, archive_folder).await;
+        inventory.carry_detached_history(&mounts, &found.locations);
+        if inventory.detached_tips != previous.detached_tips {
+            previous.detached_tips.clone_from(&inventory.detached_tips);
+            previous.save().await?;
+        }
         {
             let mut state = self.state.lock().unwrap();
             state.inventory = previous;
@@ -887,7 +892,27 @@ impl Scanner {
         state.unusable_checkouts.clear();
     }
 
-    async fn find_arrived_repositories(&self) -> Vec<CheckoutLocation> {
+    async fn protect_arrivals(&self, found: &[CheckoutLocation]) -> Result<(), String> {
+        if found.is_empty() {
+            return Ok(());
+        }
+        let _writing = self.inventory_write.lock().await;
+        let (mut inventory, mounts) = {
+            let state = self.state.lock().unwrap();
+            if state.inventory.detached_tips.is_empty() {
+                return Ok(());
+            }
+            (state.inventory.clone(), state.mounts.clone())
+        };
+        #[cfg(target_os = "macos")]
+        let mounts = inventory
+            .identify(mounts.clone(), found, &[], Some((&mounts, &[])))
+            .await;
+        inventory.carry_detached_history(&mounts, found);
+        self.save_inventory(inventory).await
+    }
+
+    async fn find_arrived_repositories(&self) -> Result<Vec<CheckoutLocation>, String> {
         let known = self.state.lock().unwrap().locations.clone();
         let folders = self.folders.lock().unwrap().clone();
         let started = Instant::now();
@@ -928,17 +953,20 @@ impl Scanner {
             arrived.extend(found);
         }
 
+        {
+            let state = self.state.lock().unwrap();
+            arrived.retain(|location| !state.inventory.under_missing_mount(&location.path));
+        }
+        self.protect_arrivals(&arrived).await?;
         let mut state = self.state.lock().unwrap();
-
-        arrived.retain(|location| !state.inventory.under_missing_mount(&location.path));
         state.follow(&arrived);
         state.searched = Some(Finished::now(cost));
-        state
+        Ok(state
             .locations
             .iter()
             .filter(|known| arrived.iter().any(|location| location.path == known.path))
             .cloned()
-            .collect()
+            .collect())
     }
 
     fn until_in_use_are_due(&self, interval: Duration) -> Duration {
@@ -995,7 +1023,7 @@ impl Scanner {
     }
 
     async fn report_arrived(&self, github_maximum_age: Duration) -> Result<(), String> {
-        let mut arrived = self.find_arrived_repositories().await;
+        let mut arrived = self.find_arrived_repositories().await?;
 
         arrived.retain(|location| location.placement == Placement::Repositories);
 
@@ -1289,21 +1317,6 @@ impl Scanner {
         !trees.iter().any(|tree| blocked.contains(&tree.path))
     }
 
-    pub async fn checkout_history_accounted_for(&self, location: &CheckoutLocation) -> bool {
-        let tips = self
-            .state
-            .lock()
-            .unwrap()
-            .inventory
-            .detached_tips
-            .get(&location.common_directory)
-            .cloned();
-        match tips {
-            Some(tips) => git::detached_tips_accounted_for(&location.path, &tips).await,
-            None => true,
-        }
-    }
-
     pub fn worktree_repository(&self, path: &str, worktree: &str) -> Option<CheckoutLocation> {
         self.locate(path).or_else(|| {
             let linked = self.locate(worktree)?;
@@ -1355,6 +1368,7 @@ impl Scanner {
                 repository_checkouts(main, folders.resolve().await.archive.as_deref()).await?
             }
         };
+        self.protect_arrivals(&found).await?;
         if let (Some(previous), Some(current)) = (left, found.first())
             && previous != current.common_directory
         {

@@ -83,6 +83,7 @@ pub struct State {
     pub target_version: Option<&'static str>,
     pub reports: Vec<Value>,
     pub inspections: Vec<Value>,
+    pub outcomes: Vec<Value>,
     pub unanswered_report: Option<String>,
     pub limits: Option<Value>,
     pub limits_answers: VecDeque<Answer>,
@@ -271,6 +272,10 @@ impl State {
             "HistoryPositions" => self.positions(payload),
             "HistoryBatch" => self.append(payload),
             "HistoryActivity" => self.save_activity(payload),
+            "ReportAction" if payload["update"]["_tag"] == "Finished" => {
+                self.outcomes.push(payload["update"]["outcome"].clone());
+                Answer::Reply(Value::Null)
+            }
             "ReportInspection" => {
                 self.inspections.push(payload["result"].clone());
                 Answer::Reply(Value::Null)

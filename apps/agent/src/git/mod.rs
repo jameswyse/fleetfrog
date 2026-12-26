@@ -105,7 +105,7 @@ pub async fn discover_checkout(directory: &str) -> Result<Option<CheckoutLocatio
     else {
         return Ok(None);
     };
-    let mut lines = located.trim().split('\n');
+    let mut lines = located.lines();
     let toplevel = lines.next().unwrap_or("").to_string();
     let git_directory = lines.next().unwrap_or("").to_string();
     let common_directory = lines.next().unwrap_or("").to_string();
@@ -328,20 +328,21 @@ fn read_operation(git_directory: &str) -> Option<Operation> {
         .map(|(_, operation)| *operation)
 }
 
-#[derive(Clone, Copy)]
 struct FilesInGit {
     last_fetched_at: Option<Utc>,
     operation: Option<Operation>,
-    never_linked: bool,
+    worktree_owner: Option<String>,
 }
 
 fn read_files_in_git(location: &CheckoutLocation) -> FilesInGit {
-    let common_directory = std::path::Path::new(&location.common_directory);
-
+    let common = Path::new(&location.common_directory);
+    let worktree_owner = (location.worktree == Worktree::Main
+        && !matches!(common.join("worktrees").try_exists(), Ok(false)))
+    .then(|| location.common_directory.clone());
     FilesInGit {
         last_fetched_at: read_last_fetch(&location.common_directory),
         operation: read_operation(&location.git_directory),
-        never_linked: common_directory.is_dir() && !common_directory.join("worktrees").exists(),
+        worktree_owner,
     }
 }
 
@@ -628,14 +629,17 @@ pub async fn registered_worktrees(
 
 pub fn git_file_target(worktree: &str) -> Option<std::path::PathBuf> {
     let link = std::fs::read_to_string(paths::join(worktree, ".git")).ok()?;
-    let target = std::path::Path::new(link.trim_end().strip_prefix("gitdir: ")?);
+    let target = std::path::Path::new(
+        link.trim_end_matches(['\r', '\n'])
+            .strip_prefix("gitdir: ")?,
+    );
     Some(std::path::Path::new(worktree).join(target))
 }
 
 pub fn linked_git_file(git_directory: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
     let link = std::fs::read_to_string(git_directory.join("gitdir"))?;
 
-    Ok(git_directory.join(link.trim_end()))
+    Ok(git_directory.join(link.trim_end_matches(['\r', '\n'])))
 }
 
 pub fn links_back(worktree: &str, common_directory: &str) -> bool {
@@ -864,8 +868,15 @@ async fn read_status_from_git(
     check: LinkCheck,
 ) -> Result<GitStatus, CommandFailed> {
     let files = {
-        let location = location.clone();
-
+        let mut location = location.clone();
+        if location.worktree == Worktree::Main {
+            let directory = location.path.clone();
+            let pointer = paths::join(&directory, ".git");
+            let target = silent_drives::ask(&pointer, move || git_file_target(&directory)).await?;
+            let common = target.map_or(pointer, |target| target.to_string_lossy().into_owned());
+            location.git_directory.clone_from(&common);
+            location.common_directory = common;
+        }
         silent_drives::ask(&location.common_directory.clone(), move || {
             read_files_in_git(&location)
         })
@@ -886,16 +897,15 @@ async fn read_status_from_git(
         repository.get_or_try_init(|| read_repository_refs(location)),
     )?;
     let status = parse::parse_status(&status_output);
-    let worktrees = if location.worktree == Worktree::Main
-        && !files.never_linked
+    let worktrees = if let Some(common) = &files.worktree_owner
         && !matches!(check, LinkCheck::Skip)
     {
         let records = shared
             .worktrees
-            .get_or_try_init(|| registered_worktrees(&location.path, &location.common_directory))
+            .get_or_try_init(|| registered_worktrees(&location.path, common))
             .await?;
 
-        check_links(records.clone(), &location.common_directory, check).await?
+        check_links(records.clone(), common, check).await?
     } else {
         Vec::new()
     };

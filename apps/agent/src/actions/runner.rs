@@ -44,7 +44,6 @@ const NETWORK_CONCURRENCY: usize = 4;
 /// busy machine can take a while over. It stays under the hub's wait for an inspection.
 const DISCOVERY_WAIT: Duration = Duration::from_secs(120);
 const NOT_DISCOVERED: &str = "This machine's agent hasn't finished finding its checkouts since it started. Try again once it has.";
-const DETACHED_HISTORY: &str = "Removing this checkout could lose commits from a detached worktree. Check the worktree history and save any commits you need on a branch.";
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(1);
 
 /// An action resolved against this machine.
@@ -770,23 +769,10 @@ impl ActionRunner {
             | Work::RestoreCheckout(_)
             | Work::PurgeCheckout(_) => self.0.scanner.action_available(&lock_key, None).await,
         };
-        let problem = if !available {
-            Some(NOT_ANSWERING)
-        } else if let Work::Trash { location, .. } | Work::Delete { location, .. } = &work
-            && !self
-                .0
-                .scanner
-                .checkout_history_accounted_for(location)
-                .await
-        {
-            Some(DETACHED_HISTORY)
-        } else {
-            None
-        };
-        if let Some(message) = problem {
+        if !available {
             drop((slot, repository));
             return self
-                .refuse(run_id, request, message.into(), failed(message))
+                .refuse(run_id, request, NOT_ANSWERING.into(), failed(NOT_ANSWERING))
                 .await;
         }
 
@@ -979,14 +965,6 @@ impl ActionRunner {
             return failed(NOT_ANSWERING.into());
         }
 
-        if !self
-            .0
-            .scanner
-            .checkout_history_accounted_for(&location)
-            .await
-        {
-            return failed(DETACHED_HISTORY.into());
-        }
         let fetch = inspection_fetch();
         let lock = self.lock_for(&location.common_directory);
         let Some(_repository) = unless_cancelled(stop, lock.lock()).await else {
