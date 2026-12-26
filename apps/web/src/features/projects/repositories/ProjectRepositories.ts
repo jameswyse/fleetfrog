@@ -201,17 +201,12 @@ export const ProjectRepositories = Html.component({
       actions?: View.Content<Message, Hub>,
     ) =>
       OverviewToolbar(h, {
-        groups: {
-          label: "Show repos",
-          choices,
-          saved: true,
-          shown: true,
-          selection: filter ?? "all",
-          folded,
-          onFold: (next) => Message.Folded({ folded: next }),
-          onChoose: (value) => Message.Filtered({ filter: value ?? "all" }),
-        },
-        find: null,
+        label: "Show repos",
+        choices,
+        selection: filter ?? "all",
+        folded,
+        onFold: (next) => Message.Folded({ folded: next }),
+        onChoose: (value) => Message.Filtered({ filter: value ?? "all" }),
         ...(actions && { actions }),
         add: addTo(h, {
           label: "Link repos",

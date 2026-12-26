@@ -19,6 +19,15 @@ function startingWith(text: string) {
   return new RegExp(`^${RegExp.escape(text)}(?: |$)`);
 }
 
+export async function stateFilter(screen: Screen, name: string) {
+  await screen.getByRole("button", { name: /^Filters/, expanded: false }).click();
+
+  return screen
+    .getByRole("group", { name: "State" })
+    .last()
+    .getByRole("button", { name: startingWith(name) });
+}
+
 export const actionResult = (screen: Screen, action: string) =>
   screen.getByRole("dialog", { name: startingWith(action) });
 

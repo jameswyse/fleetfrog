@@ -1,5 +1,7 @@
 import type { Html } from "effect/ui/html";
 
+import type { FilterSymbol } from "./filterFields.ts";
+
 export const lineButton =
   "inline-flex min-h-8.5 shrink-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-sm whitespace-nowrap max-md:min-h-11 not-aria-pressed:hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft";
 
@@ -11,6 +13,10 @@ export const lineInput =
 
 export const panelClass =
   "absolute inset-x-0 top-full z-10 mt-1 overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface shadow-lg";
+
+export const listWhenNarrow =
+  "max-xs:basis-full max-xs:**:data-rail:flex-1 max-xs:**:data-rail:mask-none " +
+  "max-xs:[&_[role=group]]:w-full max-xs:[&_[role=group]]:flex-col max-xs:[&_[role=group]]:items-stretch";
 
 export const badge = <M>(h: Html.H<M>, count: number, className = "") =>
   h.span
@@ -27,3 +33,7 @@ export const countText = <M>(h: Html.H<M>, count: number | null) =>
     .key("count")
     .class("ms-auto font-normal text-ink-muted tabular-nums")
     .children(count.toLocaleString());
+
+export const symbolText = <M>(h: Html.H<M>, symbol: FilterSymbol | undefined) =>
+  symbol !== undefined &&
+  h.span.key("symbol").attr("aria-hidden", "true").class(symbol.className).children(symbol.text);

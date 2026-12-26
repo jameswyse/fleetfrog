@@ -318,24 +318,19 @@ export const ProjectRecords = Html.component({
             .class("sr-only scroll-mt-20")
             .children("Records"),
           OverviewToolbar(h, {
-            groups: {
-              label: "Show records",
-              choices: kinds.map(({ selection, label }) => ({
-                selection,
-                label,
-                count:
-                  loadedValue(query) === null
-                    ? null
-                    : current.filter(({ kind }) => selection === null || kind === selection).length,
-              })),
-              saved: true,
-              shown: true,
-              selection: chosenKind,
-              folded,
-              onFold: (next) => Message.Folded({ folded: next }),
-              onChoose: (kind) => Message.ChoseKind({ kind }),
-            },
-            find: null,
+            label: "Show records",
+            choices: kinds.map(({ selection, label }) => ({
+              selection,
+              label,
+              count:
+                loadedValue(query) === null
+                  ? null
+                  : current.filter(({ kind }) => selection === null || kind === selection).length,
+            })),
+            selection: chosenKind,
+            folded,
+            onFold: (next) => Message.Folded({ folded: next }),
+            onChoose: (kind) => Message.ChoseKind({ kind }),
             add: addTo(h, {
               label: "Add record",
               disabled: loading,
