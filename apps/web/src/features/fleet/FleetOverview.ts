@@ -23,6 +23,8 @@ import {
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 
+import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
+import { withBuiltInGroup } from "../groups/builtInGroup.ts";
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
 import {
   afterDrag,
@@ -94,6 +96,8 @@ const Message = UiSchema.TaggedEnum({
   ReturnedToToolbar: {},
   ChangedActions: { change: ContextMenuChange },
   Dragged: { event: DragEvent },
+  Arranged: { groupId: Schema.String, target: Schema.String },
+  FinishedArranging: { state: SaveState },
   Moved: { machineId: Schema.String, groupId: Schema.NullOr(Schema.String) },
   FailedMove: { machine: Machine, error: HubRequestError },
   Requested: { request: MachineRequest },
@@ -120,6 +124,18 @@ function narrow(route: OverviewRoute, search: Router.SearchPatch<OverviewRoute>)
 
 function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
   return AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
+}
+
+function arrangedGroups(queries: {
+  readonly fleet: Parameters<typeof currentFleet>[0];
+  readonly sandboxes: Parameters<typeof connectedSandboxes>[0];
+}) {
+  const groups = currentFleet(queries.fleet)?.groups ?? [];
+  const status = connectedSandboxes(queries.sandboxes);
+
+  return status === null
+    ? groups
+    : withBuiltInGroup(groups, { group: sandboxGroup, before: status.before });
 }
 
 const usualColumns = 6;
@@ -219,6 +235,11 @@ export const FleetOverview = Html.component({
         $.evolve({ dialog: null }).run(HtmlCommand.focus(manageGroupsRef, () => Component.noop)),
       ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
       Dragged: ($, { event }) => $.evolve({ drag: afterDrag(event) }),
+      Arranged: ($, move) =>
+        $.evolve({ drag: null }).run(
+          ...arrangeGroups(arrangedGroups($.queries), move, Message.FinishedArranging),
+        ),
+      FinishedArranging: ($, { state }) => $.send(ToastProvider, orderNotice(state)),
       Moved: ($, { machineId, groupId }) => {
         const machine = currentFleet($.queries.fleet)?.machines.find(({ id }) => id === machineId);
         const next = $.evolve({ drag: null });
@@ -478,6 +499,7 @@ export const FleetOverview = Html.component({
               holdsPage: false,
               onDrag: (event) => Message.Dragged({ event }),
               onMove: (machineId, groupId) => Message.Moved({ machineId, groupId }),
+              onArrange: (groupId, target) => Message.Arranged({ groupId, target }),
             }),
           )
           .children(
@@ -520,7 +542,12 @@ export const FleetOverview = Html.component({
                       0,
                       ...(shownSandboxes === null
                         ? []
-                        : [CloudSandboxes(h, { key: "sandboxes", props: shownSandboxes })]),
+                        : [
+                            CloudSandboxes(h, {
+                              key: "sandboxes",
+                              props: { ...shownSandboxes, ...(grouped && { drag }) },
+                            }),
+                          ]),
                     ),
                   sections.length === 0 &&
                     shownSandboxes === null &&

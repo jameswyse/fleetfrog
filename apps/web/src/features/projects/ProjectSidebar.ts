@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
@@ -12,9 +13,11 @@ import {
   OpenContextMenu,
   type MenuArea,
 } from "#/ui/ContextMenu.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { defaultProjectsView } from "@fleetfrog/protocol/domain/preferences";
 
+import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { GroupDialog, GroupDialogs } from "../groups/GroupDialogs.ts";
 import {
   afterDrag,
@@ -51,6 +54,8 @@ export const Message = UiSchema.TaggedEnum({
   Opened: openedFromList,
   ChangedMenu: { change: ContextMenuChange },
   Dragged: { event: DragEvent },
+  Arranged: { groupId: Schema.String, target: Schema.String },
+  FinishedArranging: { state: SaveState },
   Moved: projectMove,
   FinishedChange: {},
   ToggledList: {},
@@ -129,6 +134,7 @@ export const ProjectSidebar = Html.component({
   }),
   message: Message,
   events: ListEvents,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: {
       ...repositoryQuery,
@@ -181,6 +187,15 @@ export const ProjectSidebar = Html.component({
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog, menu: null }),
       ClosedDialog: ($) => $.evolve({ dialog: null }),
       Dragged: ($, { event }) => $.evolve({ drag: afterDrag(event) }),
+      Arranged: ($, move) =>
+        $.evolve({ drag: null }).run(
+          ...arrangeGroups(
+            $.props.snapshot?.directory.groups ?? [],
+            move,
+            Message.FinishedArranging,
+          ),
+        ),
+      FinishedArranging: ($, { state }) => $.send(ToastProvider, orderNotice(state)),
       Moved: ($, { projectId, groupId }) => {
         const { snapshot, blocked } = $.props;
 
@@ -333,6 +348,7 @@ export const ProjectSidebar = Html.component({
               holdsPage: true,
               onDrag: (event) => Message.Dragged({ event }),
               onMove: (id, groupId) => Message.Moved({ projectId: id, groupId }),
+              onArrange: (groupId, target) => Message.Arranged({ groupId, target }),
             }),
           )
           .children(

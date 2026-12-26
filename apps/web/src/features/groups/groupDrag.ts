@@ -15,6 +15,13 @@ export const GroupDrag = Schema.Struct({
 });
 export type GroupDrag = typeof GroupDrag.Type;
 
+const headingPrefix = "heading:";
+
+const groupOfHeading = (id: string) =>
+  id.startsWith(headingPrefix) ? id.slice(headingPrefix.length) : null;
+
+const dragsHeading = (drag: GroupDrag | null) => drag !== null && groupOfHeading(drag.id) !== null;
+
 export const DragEvent = Sortable.Event;
 export type DragEvent = typeof DragEvent.Type;
 
@@ -72,13 +79,23 @@ export const followDrag = <M>(options: {
   readonly holdsPage: boolean;
   readonly onDrag: (event: DragEvent) => M;
   readonly onMove: (id: string, groupId: string | null) => M;
+  readonly onArrange: (groupId: string, target: string) => M;
 }) =>
   TrackGroupDrag({ disabled: options.disabled, holdsPage: options.holdsPage }).pipe(
-    Mount.map((event) =>
-      event._tag === "Dropped" && event.to.list !== event.from.list
-        ? options.onMove(event.id, event.to.list === ungrouped ? null : event.to.list)
-        : options.onDrag(event),
-    ),
+    Mount.map((event) => {
+      if (event._tag !== "Dropped" || event.to.list === event.from.list) {
+        return options.onDrag(event);
+      }
+
+      const target = event.to.list;
+      const heading = groupOfHeading(event.id);
+
+      if (heading === null) {
+        return options.onMove(event.id, target === ungrouped ? null : target);
+      }
+
+      return target === ungrouped ? options.onDrag(event) : options.onArrange(heading, target);
+    }),
   );
 
 export const afterDrag =
@@ -89,7 +106,15 @@ export const afterDrag =
         return { id: event.id, from: event.from.list, over: null };
 
       case "Over":
-        return drag && { ...drag, over: event.to.list === drag.from ? null : event.to.list };
+        return (
+          drag && {
+            ...drag,
+            over:
+              event.to.list === drag.from || (dragsHeading(drag) && event.to.list === ungrouped)
+                ? null
+                : event.to.list,
+          }
+        );
 
       case "Out":
         return drag && { ...drag, over: null };
@@ -111,7 +136,7 @@ export function withDropTargets<Item>(
   groups: ReadonlyArray<Group>,
   drag: GroupDrag | null,
 ): ReadonlyArray<OverviewSection<Item>> {
-  return drag === null
+  return drag === null || dragsHeading(drag)
     ? sections
     : [
         ...sections,
@@ -123,10 +148,18 @@ export function withDropTargets<Item>(
 
 export const draggedItem = (id: string) => ({ [Sortable.item]: id });
 
+export const draggedHeading = (groupId: string) => draggedItem(headingPrefix + groupId);
+
+export const isDraggedHeading = (groupId: string, drag: GroupDrag | null) =>
+  drag?.id === headingPrefix + groupId;
+
 export const dropGroup = (id: string, drag: GroupDrag | null) => ({
   [Sortable.list]: id,
   "data-drop": drag?.over === id ? "" : undefined,
 });
+
+export const dropHeadings = (id: string, drag: GroupDrag | null) =>
+  drag === null || dragsHeading(drag) ? dropGroup(id, drag) : {};
 
 export const draggedClass =
   "z-10 translate-y-(--sortable-drag-y) cursor-grabbing bg-accent-soft! shadow-xl";

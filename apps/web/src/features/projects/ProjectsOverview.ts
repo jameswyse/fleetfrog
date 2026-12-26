@@ -20,6 +20,7 @@ import {
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 
+import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
 import {
   afterDrag,
@@ -87,6 +88,8 @@ const Message = UiSchema.TaggedEnum({
   Opened: openedFromList,
   ChangedActions: { change: ContextMenuChange },
   Dragged: { event: DragEvent },
+  Arranged: { groupId: Schema.String, target: Schema.String },
+  FinishedArranging: { state: SaveState },
   Moved: projectMove,
   FinishedChange: {},
 });
@@ -210,6 +213,15 @@ export const ProjectsOverview = Html.component({
         $.evolve({ actions: null, changing: changeInDialog(event) }).emit(event),
       ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
       Dragged: ($, { event }) => $.evolve({ drag: afterDrag(event) }),
+      Arranged: ($, move) =>
+        $.evolve({ drag: null }).run(
+          ...arrangeGroups(
+            $.props.snapshot?.directory.groups ?? [],
+            move,
+            Message.FinishedArranging,
+          ),
+        ),
+      FinishedArranging: ($, { state }) => $.send(ToastProvider, orderNotice(state)),
       Moved: ($, { projectId, groupId }) => {
         const { snapshot, busy } = $.props;
         const next = $.evolve({ drag: null });
@@ -419,6 +431,7 @@ export const ProjectsOverview = Html.component({
                 holdsPage: false,
                 onDrag: (event) => Message.Dragged({ event }),
                 onMove: (projectId, to) => Message.Moved({ projectId, groupId: to }),
+                onArrange: (from, target) => Message.Arranged({ groupId: from, target }),
               }),
             )
             .children(

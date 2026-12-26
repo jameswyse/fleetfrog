@@ -9,7 +9,7 @@ import { SearchBox } from "#/ui/SearchBox.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 
-import { dropGroup } from "../groups/groupDrag.ts";
+import { draggedClass, draggedHeading, dropGroup, isDraggedHeading } from "../groups/groupDrag.ts";
 import { groupIcon } from "../groups/groupIcon.ts";
 import { memberWords, type MemberKind } from "../groups/groupMembers.ts";
 import { ungrouped } from "./overviewSections.ts";
@@ -145,12 +145,13 @@ export function SidebarGroup<M, R>(
 
   const heading = h.button
     .attrs({
+      ...(group && draggedHeading(group.id)),
       type: "button",
       "aria-expanded": open ? "true" : "false",
       "aria-controls": open ? listId : undefined,
     })
     .on("click", onToggle)
-    .class(sidebarList.heading)
+    .class(sidebarList.heading, group && isDraggedHeading(group.id, drag) && draggedClass)
     .children(
       groupIcon(h, group ?? { id, icon: null }, "size-4"),
       h.span

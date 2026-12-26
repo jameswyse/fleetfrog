@@ -4,7 +4,13 @@ import { Icon } from "#/ui/Icon.ts";
 import { sectionBody, sectionHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 
-import { draggedClass, draggedItem, dropGroup } from "../groups/groupDrag.ts";
+import {
+  draggedClass,
+  draggedHeading,
+  draggedItem,
+  dropGroup,
+  isDraggedHeading,
+} from "../groups/groupDrag.ts";
 import { groupIcon } from "../groups/groupIcon.ts";
 import { memberWords, type MemberKind } from "../groups/groupMembers.ts";
 import { ungrouped, type OverviewSection } from "./overviewSections.ts";
@@ -250,26 +256,35 @@ export function overviewGroup<M, R = never>(
     readonly count: number;
     readonly headings: ReadonlyArray<View.Content<M>>;
     readonly content: View.Content<M, R>;
-    readonly menu?: Omit<RowMenu<M>, "link">;
+    readonly area?: MenuArea<M>;
+    readonly drag?: GroupDrag | null | undefined;
+    readonly dropAttributes?: (
+      id: string,
+      drag: GroupDrag | null,
+    ) => Partial<ReturnType<typeof dropGroup>>;
   },
 ) {
-  const { headings, content, menu, ...heading } = options;
+  const { headings, content, area, drag, dropAttributes = dropGroup, ...heading } = options;
   const { group } = heading;
 
   const columns = h.div
-    .class(`${overviewGrids.even} ${sectionHeading}`)
+    .attrs(group !== null && drag !== undefined ? draggedHeading(group.id) : {})
+    .class(
+      `${overviewGrids.even} ${sectionHeading}`,
+      group !== null && drag && isDraggedHeading(group.id, drag) && draggedClass,
+    )
     .children(groupHeading(h, heading), ...headings);
 
   return h.section
     .key(heading.id)
     .attrs({
-      ...(menu?.drag !== undefined && dropGroup(group?.id ?? ungrouped, menu.drag)),
+      ...(drag !== undefined && dropAttributes(group?.id ?? ungrouped, drag)),
       "aria-labelledby": heading.id,
       "data-color": group?.color ?? "none",
     })
     .class("rounded-xl data-drop:shadow-none data-drop:outline-2 data-drop:outline-accent")
     .children(
-      group !== null && menu !== undefined ? menu.area(group.id).children(columns) : columns,
+      group !== null && area !== undefined ? area(group.id).children(columns) : columns,
       content,
     );
 }
@@ -319,7 +334,7 @@ export function OverviewTable<
     group,
     title,
     count: items.length,
-    menu,
+    ...menu,
     headings:
       items.length === 0
         ? []

@@ -16,10 +16,12 @@ import {
   type MenuArea,
 } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 
+import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { GroupDialog, GroupDialogs } from "../groups/GroupDialogs.ts";
 import {
   afterDrag,
@@ -58,6 +60,8 @@ const Message = UiSchema.TaggedEnum({
   OpenedMachine: {},
   ChangedMenu: { change: ContextMenuChange },
   Dragged: { event: DragEvent },
+  Arranged: { groupId: Schema.String, target: Schema.String },
+  FinishedArranging: { state: SaveState },
   Moved: { machineId: Schema.String, groupId: Schema.NullOr(Schema.String) },
   FailedMove: { machine: Machine, error: HubRequestError },
   Requested: { request: MachineRequest },
@@ -215,6 +219,15 @@ export const MachineSidebar = Html.component({
       },
       ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
       Dragged: ($, { event }) => $.evolve({ drag: afterDrag(event) }),
+      Arranged: ($, move) =>
+        $.evolve({ drag: null }).run(
+          ...arrangeGroups(
+            currentFleet($.queries.fleet)?.groups ?? [],
+            move,
+            Message.FinishedArranging,
+          ),
+        ),
+      FinishedArranging: ($, { state }) => $.send(ToastProvider, orderNotice(state)),
       Moved: ($, { machineId, groupId }) => {
         const machine = currentFleet($.queries.fleet)?.machines.find(({ id }) => id === machineId);
 
@@ -343,6 +356,7 @@ export const MachineSidebar = Html.component({
               holdsPage: true,
               onDrag: (event) => Message.Dragged({ event }),
               onMove: (machineId, groupId) => Message.Moved({ machineId, groupId }),
+              onArrange: (groupId, target) => Message.Arranged({ groupId, target }),
             }),
           )
           .children(
