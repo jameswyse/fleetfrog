@@ -659,21 +659,12 @@ pub async fn checkout_contents(
     location: &CheckoutLocation,
     worktrees: &[crate::protocol::LinkedWorktree],
 ) -> Result<CheckoutContents, CommandFailed> {
+    let registration_problem = if location.worktree == crate::protocol::Worktree::Main {
+        git::registration_problem(&location.common_directory, worktrees.len()).await?
+    } else {
+        None
+    };
     git::check_broken_worktrees(&location.path, worktrees)?;
-    let inventory = crate::checkout_disks::Inventory::load()
-        .await
-        .map_err(|message| CommandFailed {
-            unavailable: true,
-            message,
-        })?;
-    if let Some(tips) = inventory.detached_tips.get(&location.common_directory)
-        && !git::detached_tips_accounted_for(&location.path, tips).await
-    {
-        return Err(CommandFailed {
-            unavailable: false,
-            message: "Removing this checkout could lose commits from a detached worktree. Check the worktree history and save any commits you need on a branch.".into(),
-        });
-    }
     let git = git_fingerprint(location, worktrees).await?;
     let mut ignored = read_ignored(&location.path).await?;
     let deletion_problem = match checkout_repositories(&location.path, worktrees).await {
@@ -709,7 +700,7 @@ pub async fn checkout_contents(
     Ok(CheckoutContents {
         fingerprint: digest(&parts),
         ignored,
-        deletion_problem,
+        deletion_problem: registration_problem.or(deletion_problem),
     })
 }
 

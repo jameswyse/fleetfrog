@@ -1059,95 +1059,7 @@ async fn a_retired_worktree_stops_blocking_inspection_when_git_unregisters_it() 
 }
 
 #[tokio::test]
-async fn a_detached_commit_remains_protected_when_git_forgets_its_worktree() {
-    use std::os::unix::fs::PermissionsExt;
-    let mut world = World::new().await;
-    world.repository("Projects/main", None);
-    let main = world.text_path("Projects/main");
-    let tree = world.text_path("External/sale");
-    world.git(
-        "Projects/main",
-        &["worktree", "add", "-q", "--detach", &tree],
-    );
-    world.git(
-        "External/sale",
-        &["commit", "--allow-empty", "-m", "unsent"],
-    );
-    let admin = world.path("Projects/main/.git/worktrees/sale");
-    let tip = std::fs::read_to_string(admin.join("HEAD")).unwrap();
-    world.start();
-    world
-        .until("the detached worktree", |s| {
-            latest_status(s, &tree).is_some()
-        })
-        .await;
-    world.stop().await;
-    world.state().reports.clear();
-    let folder = world.path("External");
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
-    world.start();
-    world
-        .until("the saved link", |s| {
-            s.reports
-                .iter()
-                .any(|r| r["unavailablePaths"] == json!([tree]))
-        })
-        .await;
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
-    std::fs::rename(folder, world.path("Retired")).unwrap();
-    let inspect = async |world: &World, index: usize| {
-        world.send(json!({"_tag":"Inspect", "requestId":format!("inspection-{index}"), "path":main, "worktree":null}));
-        world
-            .until("the inspection", |s| s.inspections.len() == index)
-            .await;
-        world.state().inspections[index - 1]["_tag"].clone()
-    };
-    let link = admin.join("gitdir");
-    std::fs::rename(&link, world.path("saved-link")).unwrap();
-    let missing = inspect(&world, 1).await;
-    std::fs::write(&link, "").unwrap();
-    let empty = inspect(&world, 2).await;
-    std::fs::rename(world.path("saved-link"), &link).unwrap();
-    world.git("Projects/main", &["worktree", "prune", "--expire=now"]);
-    assert!(!admin.exists());
-    world.stop().await;
-    world.configure();
-    world.state().reports.clear();
-    world.start();
-    world
-        .until("discovery after pruning", |s| {
-            latest_status(s, &main).is_some()
-        })
-        .await;
-    let pruned = inspect(&world, 3).await;
-    world.stop().await;
-    world.configure();
-    world.state().reports.clear();
-    std::fs::rename(world.path("Retired"), world.path("External")).unwrap();
-    world.start();
-    world
-        .until("discovery after the folder returns", |s| {
-            latest_status(s, &main).is_some()
-        })
-        .await;
-    let returned = inspect(&world, 4).await;
-    world.git("Projects/main", &["branch", "rescued", tip.trim()]);
-    let safe = inspect(&world, 5).await;
-    world.stop().await;
-    assert_eq!(
-        [missing, empty, pruned, returned, safe],
-        [
-            json!("Failed"),
-            json!("Failed"),
-            json!("Failed"),
-            json!("Failed"),
-            json!("Inspected")
-        ]
-    );
-}
-
-#[tokio::test]
-async fn a_hidden_worktree_index_blocks_inspection_after_discovery() {
+async fn a_hidden_worktree_index_blocks_permanent_deletion_after_discovery() {
     let mut world = World::new().await;
     world.repository("Projects/main", None);
     let main = world.text_path("Projects/main");
@@ -1177,110 +1089,21 @@ async fn a_hidden_worktree_index_blocks_inspection_after_discovery() {
         .await;
     world.stop().await;
     let state = world.state();
-    assert_eq!(state.inspections[0]["_tag"], "Failed");
-    assert!(state.reports.iter().any(|report| {
-        report["unavailablePaths"]
-            .as_array()
-            .is_some_and(|paths| paths.contains(&json!(tree)))
-    }));
-}
-
-#[tokio::test]
-async fn checks_detached_history_against_the_current_clone_and_its_live_refs() {
-    use std::os::unix::fs::PermissionsExt;
-    let mut world = World::new().await;
-    world.repository("Projects/main", None);
-    let main = world.text_path("Projects/main");
-    let tree = world.text_path("External/sale");
-    world.git(
-        "Projects/main",
-        &["worktree", "add", "-q", "--detach", &tree],
-    );
-    world.git(
-        "External/sale",
-        &["commit", "--allow-empty", "-m", "unsent"],
-    );
-    world.git("External/sale", &["branch", "temporary"]);
-    let tip =
-        std::fs::read_to_string(world.path("Projects/main/.git/worktrees/sale/HEAD")).unwrap();
-    let tip = tip.trim();
-    let object = world.path(&format!(
-        "Projects/main/.git/objects/{}/{}",
-        &tip[..2],
-        &tip[2..]
-    ));
-    let discover = async |world: &mut World| {
-        world.configure();
-        world.state().reports.clear();
-        world.start();
-        world
-            .until("the main checkout", |s| latest_status(s, &main).is_some())
-            .await;
-    };
-    let inspect = async |world: &World| {
-        let index = world.state().inspections.len();
-        world.send(json!({"_tag":"Inspect", "requestId":format!("inspection-{index}"), "path":main, "worktree":null}));
-        world
-            .until("the inspection", |s| s.inspections.len() > index)
-            .await;
-        world.state().inspections[index]["_tag"].clone()
-    };
-    discover(&mut world).await;
-    assert!(latest_status(&world.state(), &tree).is_some());
-    world.git("External/sale", &["branch", "-D", "temporary"]);
-    std::fs::rename(&tree, world.path("old")).unwrap();
-    world.git("Projects/main", &["worktree", "prune", "--expire=now"]);
-    let between_scans = inspect(&world).await;
-    world.stop().await;
-
-    world.git("Projects/main", &["worktree", "add", "-q", &tree]);
-    discover(&mut world).await;
-    assert!(latest_status(&world.state(), &tree).is_some());
-    let recreated = inspect(&world).await;
-    world.stop().await;
-
-    std::fs::rename(&tree, world.path("new")).unwrap();
-    world.git("Projects/main", &["worktree", "prune", "--expire=now"]);
-    discover(&mut world).await;
-    let retired = inspect(&world).await;
-    world.stop().await;
-
-    std::fs::rename(&main, world.path("original")).unwrap();
-    world.repository("Projects/main", None);
-    discover(&mut world).await;
-    let replacement = inspect(&world).await;
-    world.stop().await;
-
-    std::fs::rename(&main, world.path("replacement")).unwrap();
-    std::fs::rename(world.path("original"), &main).unwrap();
-    discover(&mut world).await;
-    let restored = inspect(&world).await;
-    std::fs::set_permissions(&object, std::fs::Permissions::from_mode(0o000)).unwrap();
-    let unreadable = inspect(&world).await;
-    std::fs::set_permissions(&object, std::fs::Permissions::from_mode(0o444)).unwrap();
-    std::fs::rename(&object, world.path("collected")).unwrap();
-    let collected = inspect(&world).await;
-    world.stop().await;
     assert_eq!(
-        [
-            between_scans,
-            recreated,
-            retired,
-            replacement,
-            restored,
-            unreadable,
-            collected
-        ],
-        [
-            json!("Failed"),
-            json!("Failed"),
-            json!("Failed"),
-            json!("Inspected"),
-            json!("Failed"),
-            json!("Failed"),
-            json!("Inspected")
-        ]
+        state.inspections[0]["_tag"], "Inspected",
+        "{}",
+        state.inspections[0]
     );
+    let message = state.inspections[0]["inspection"]["deletionProblem"]
+        .as_str()
+        .unwrap();
+    assert!(
+        message.contains("sale") && message.contains("git worktree repair"),
+        "{message}"
+    );
+    assert!(latest_status(&state, &main).is_some_and(Value::is_object));
+    assert!(latest_status(&state, &tree).is_some_and(Value::is_object));
+    assert!(state.reports[0].get("unavailablePaths").is_none());
 }
 
 #[tokio::test]
@@ -1325,65 +1148,6 @@ async fn a_detached_commit_does_not_block_inspecting_a_separate_worktree() {
             "bare={bare}"
         );
     }
-}
-
-#[tokio::test]
-async fn inspection_rechecks_detached_history_after_fetch_prunes_the_last_ref() {
-    let mut world = World::new().await;
-    world.repository("remote", None);
-    let main = world.text_path("Projects/main");
-    let tree = world.text_path("External/sale");
-    world.git("remote", &["clone", "-q", ".", &main]);
-    world.git(
-        "Projects/main",
-        &["worktree", "add", "-q", "--detach", &tree],
-    );
-    world.git(
-        "External/sale",
-        &["commit", "--allow-empty", "-m", "detached"],
-    );
-    world.git(
-        "External/sale",
-        &["push", "-q", "origin", "HEAD:refs/heads/temp"],
-    );
-    world.start();
-    world
-        .until("the detached worktree", |s| {
-            latest_status(s, &tree).is_some()
-        })
-        .await;
-    std::fs::rename(&tree, world.path("retired")).unwrap();
-    world.git("Projects/main", &["worktree", "prune", "--expire=now"]);
-    world.send(json!({"_tag":"Inspect", "requestId":"protected", "path":main, "worktree":null}));
-    world
-        .until("the protected commit", |s| !s.inspections.is_empty())
-        .await;
-    let fingerprint = world.state().inspections[0]["inspection"]["fingerprint"].clone();
-    world.git("remote", &["branch", "-D", "temp"]);
-    world.send(json!({"_tag":"RunAction", "runId":"delete", "request":{
-        "_tag":"Delete", "path":main, "fingerprint":fingerprint, "discardUniqueWork":false
-    }}));
-    world
-        .until("the deletion decision", |s| !s.outcomes.is_empty())
-        .await;
-    assert!(world.path("Projects/main/.git").is_dir());
-    assert_eq!(world.state().outcomes[0]["_tag"], "Failed");
-    assert!(
-        world.state().outcomes[0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("detached worktree")
-    );
-    world.send(json!({"_tag":"Inspect", "requestId":"unprotected", "path":main, "worktree":null}));
-    world
-        .until("fetch pruned the remote branch", |s| {
-            s.inspections.len() == 2
-        })
-        .await;
-    world.stop().await;
-    let state = world.state();
-    assert_eq!(state.inspections[0]["_tag"], "Inspected");
-    assert_eq!(state.inspections[1]["_tag"], "Failed");
 }
 
 #[tokio::test]
@@ -1577,76 +1341,135 @@ PATH="${PATH#*:}" exec git "$@"
 }
 
 #[tokio::test]
-async fn a_detached_commit_remains_protected_when_the_git_directory_moves_back_inside() {
+async fn leftover_worktree_registration_allows_readings_but_blocks_deletion() {
     let mut world = World::new().await;
+    world.repository("Projects/main", None);
     let main = world.text_path("Projects/main");
+    let leftover = world.path("Projects/main/.git/worktrees/leftover");
+    std::fs::create_dir_all(&leftover).unwrap();
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+    world.until("first scan", |s| !s.reports.is_empty()).await;
+    assert!(latest_status(&world.state(), &main).is_some_and(Value::is_object));
+    world.write("Projects/main/new", "changes", 0);
+    world
+        .until("the next reading", |s| {
+            latest_status(s, &main).is_some_and(|git| git["untracked"]["total"] == 1)
+        })
+        .await;
+    world.send(json!({"_tag":"RunAction","runId":"delete","request":{"_tag":"Delete","path":main,"fingerprint":"old","discardUniqueWork":true}}));
+    world.until("the refusal", |s| !s.outcomes.is_empty()).await;
+    let failure = world.state().outcomes[0].clone();
+    assert_eq!(failure["_tag"], "Failed", "{failure}");
+    let message = failure["message"].as_str().unwrap();
+    assert!(
+        message.contains("leftover") && message.contains("git worktree prune"),
+        "{message}"
+    );
+    assert!(world.path("Projects/main/new").exists());
+    std::fs::rename(leftover, world.path("old")).unwrap();
+    world.write("Projects/main/.git/worktrees/.DS_Store", "data", 0);
+    world.send(json!({"_tag":"Inspect","requestId":"file","path":main,"worktree":null}));
+    world
+        .until("inspection with a plain file", |s| {
+            !s.inspections.is_empty()
+        })
+        .await;
+    let inspected = world.state().inspections[0].clone();
+    assert_eq!(inspected["_tag"], "Inspected", "{inspected}");
+    assert_eq!(inspected["inspection"]["deletionProblem"], Value::Null);
+    std::fs::rename(
+        world.path("old"),
+        world.path("Projects/main/.git/worktrees/leftover"),
+    )
+    .unwrap();
+    world.send(json!({"_tag":"Inspect","requestId":"leftover","path":main,"worktree":null}));
+    world
+        .until("inspection before moving to Trash", |s| {
+            s.inspections.len() == 2
+        })
+        .await;
+    let result = world.state().inspections[1].clone();
+    assert_eq!(result["_tag"], "Inspected", "{result}");
+    assert_eq!(result["inspection"]["deletionProblem"], message);
+    world.send(json!({"_tag":"RunAction","runId":"trash","request":{"_tag":"Trash","path":main,"fingerprint":result["inspection"]["fingerprint"],"removeCaches":false}}));
+    world
+        .until("the checkout in Trash", |s| s.outcomes.len() == 2)
+        .await;
+    assert_eq!(world.state().outcomes[1]["result"]["_tag"], "Trashed");
+    let item = |s: &support::State| {
+        s.reports
+            .iter()
+            .find_map(|r| r["items"][0]["id"].as_str().map(str::to_owned))
+    };
+    world.until("the Trash item", |s| item(s).is_some()).await;
+    let id = item(&world.state()).unwrap();
+    world.send(json!({"_tag":"RunAction","runId":"purge","request":{"_tag":"Purge","target":{"_tag":"Checkout","id":id}}}));
+    world
+        .until("the purge refusal", |s| s.outcomes.len() == 3)
+        .await;
+    world.stop().await;
+    let purge = world.state().outcomes[2].clone();
+    assert_eq!(purge["_tag"], "Failed", "{purge}");
+    assert!(
+        purge["message"].as_str().unwrap().contains("leftover"),
+        "{purge}"
+    );
+}
+
+#[tokio::test]
+async fn a_completed_worktree_rebase_and_squash_do_not_block_trash() {
+    let mut world = World::new().await;
+    let repo = "Projects/main";
+    let main = world.text_path(repo);
     let tree = world.text_path("External/sale");
-    let metadata = world.text_path("metadata");
-    world.repository("remote", None);
+    world.repository(repo, None);
+    world.git(repo, &["worktree", "add", "-q", &tree]);
+    world.write("External/sale/item", "feature", 0);
+    world.git(&tree, &["add", "item"]);
+    world.git(&tree, &["commit", "-qm", "feature"]);
+    world.git(repo, &["commit", "--allow-empty", "-qm", "base"]);
     world.git(
-        "remote",
-        &["clone", "-q", "--separate-git-dir", &metadata, ".", &main],
-    );
-    world.git(
-        "Projects/main",
-        &["worktree", "add", "-q", "--detach", &tree],
-    );
-    world.git(
-        "External/sale",
-        &["commit", "--allow-empty", "-m", "detached"],
+        &tree,
+        &[
+            "-c",
+            "sequence.editor=sed -i.bak -e '1s/^pick /edit /'",
+            "rebase",
+            "-i",
+            "main",
+        ],
     );
     world.start();
     world
-        .until("the detached worktree", |s| {
-            latest_status(s, &tree).is_some()
+        .until("the paused rebase", |s| {
+            latest_status(s, &tree).is_some_and(|git| git["head"]["_tag"] == "Detached")
         })
         .await;
     world.stop().await;
+    world.git(&tree, &["rebase", "--continue"]);
+    world.git(repo, &["merge", "--squash", "sale"]);
+    world.git(repo, &["commit", "-qm", "squashed"]);
+    world.git(repo, &["worktree", "remove", &tree]);
+    world.git(repo, &["branch", "-D", "sale"]);
     world.state().reports.clear();
-    std::fs::rename(&tree, world.path("retired")).unwrap();
-    world.git("Projects/main", &["worktree", "prune", "--expire=now"]);
-    let pointer = world.path("Projects/main/.git");
-    std::fs::rename(&pointer, world.path("old-pointer")).unwrap();
-    std::fs::rename(metadata, pointer).unwrap();
-    world.program(
-        "git",
-        r#"#!/bin/sh
-case "$*" in
-  *"status "*)
-    if [ ! -e "$HOME/readable" ]; then
-      echo "fatal: main: Permission denied" >&2
-      exit 1
-    fi ;;
-esac
-PATH="${PATH#*:}" exec git "$@"
-"#,
-    );
-    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.configure();
     world.start();
     world
-        .until("the failed first reading", |s| {
-            s.reports
-                .iter()
-                .any(|r| r["unavailablePaths"] == json!([main]))
-        })
-        .await;
-    world.write("readable", "", 0);
-    world
-        .until("the moved repository", |s| {
+        .until("the remaining main checkout", |s| {
             latest_status(s, &main).is_some()
         })
         .await;
-    world.send(json!({"_tag":"Inspect", "requestId":"check", "path":main, "worktree":null}));
+    world.send(json!({"_tag":"Inspect","requestId":"cleanup","path":main,"worktree":null}));
     world
-        .until("the inspection", |s| !s.inspections.is_empty())
+        .until("the checkout inspection", |s| !s.inspections.is_empty())
+        .await;
+    let result = world.state().inspections[0].clone();
+    assert_eq!(result["_tag"], "Inspected", "{result}");
+    world.send(json!({"_tag":"RunAction","runId":"trash","request":{"_tag":"Trash","path":main,"fingerprint":result["inspection"]["fingerprint"],"removeCaches":false}}));
+    world
+        .until("the checkout in Trash", |s| !s.outcomes.is_empty())
         .await;
     world.stop().await;
-    let state = world.state();
-    assert_eq!(state.inspections[0]["_tag"], "Failed");
-    assert!(
-        state.inspections[0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("detached worktree")
-    );
+    let outcome = world.state().outcomes[0].clone();
+    assert_eq!(outcome["result"]["_tag"], "Trashed", "{outcome}");
 }

@@ -262,34 +262,29 @@ async fn recheck_omissions(
     if accessible.is_empty() {
         return;
     }
-    let mut sources: HashMap<&str, HashSet<String>> = HashMap::new();
+    let mut sources: HashSet<_> = found
+        .locations
+        .iter()
+        .map(|location| location.common_directory.as_str())
+        .collect();
     for path in inventory.unavailable(mounts, &found.silent) {
         if configured
             .iter()
             .filter_map(|root| inventory.resolved_folder(root))
             .any(|folder| paths::is_within(&path, folder))
         {
-            sources
-                .entry(inventory.checkouts[&path].common())
-                .or_default()
-                .insert(path);
+            sources.insert(inventory.checkouts[&path].common());
         }
     }
     let mut candidates = Vec::new();
     let mut checked = stream::iter(accessible)
         .map(|path| {
             let common = inventory.checkouts[&path].common();
-            let linked = sources.get(common);
+            let tracked = sources.contains(common);
             async move {
                 match git::registered_worktrees(&path, common).await {
-                    Ok(records)
-                        if linked.is_some_and(|paths| {
-                            records.iter().any(|entry| paths.contains(&entry.path))
-                        }) =>
-                    {
-                        Some(Ok(path))
-                    }
                     Err(error) if error.unavailable => Some(Err(path)),
+                    _ if tracked => Some(Ok(path)),
                     _ => None,
                 }
             }
@@ -302,6 +297,7 @@ async fn recheck_omissions(
             Err(path) => found.silent.push(path),
         }
     }
+    drop(checked);
     if candidates.is_empty() {
         return;
     }
@@ -594,7 +590,6 @@ impl Scanner {
             locations
                 .iter()
                 .filter(|location| unavailable_paths.binary_search(&location.path).is_err()),
-            &changed,
             &mounts,
         );
         self.save_inventory(inventory).await?;
@@ -743,14 +738,9 @@ impl Scanner {
             !inventory.under_missing_mount(&location.path)
                 && !inventory.under_missing_mount(&location.common_directory)
         });
-        let mut previous = inventory.clone();
+        let previous = inventory.clone();
         let reported_roots = inspect_roots(folders, &mut inventory, &mounts, &mut found.silent);
         recheck_omissions(&mut found, &inventory, &mounts, &configured, archive_folder).await;
-        inventory.carry_detached_history(&mounts, &found.locations);
-        if inventory.detached_tips != previous.detached_tips {
-            previous.detached_tips.clone_from(&inventory.detached_tips);
-            previous.save().await?;
-        }
         {
             let mut state = self.state.lock().unwrap();
             state.inventory = previous;
@@ -784,7 +774,6 @@ impl Scanner {
                 .locations
                 .iter()
                 .filter(|location| read.contains(&location.path)),
-            &checkouts,
             &mounts,
         );
         let silent: Vec<String> = found
@@ -843,7 +832,7 @@ impl Scanner {
             for path in removed_paths {
                 inventory.remove(&path);
             }
-            inventory.prune(&configured, &found.locations);
+            inventory.prune(&configured);
             self.save_inventory(inventory).await?;
         }
         {
@@ -898,26 +887,6 @@ impl Scanner {
         state.unusable_checkouts.clear();
     }
 
-    async fn protect_arrivals(&self, found: &[CheckoutLocation]) -> Result<(), String> {
-        if found.is_empty() {
-            return Ok(());
-        }
-        let _writing = self.inventory_write.lock().await;
-        let (mut inventory, mounts) = {
-            let state = self.state.lock().unwrap();
-            if state.inventory.detached_tips.is_empty() {
-                return Ok(());
-            }
-            (state.inventory.clone(), state.mounts.clone())
-        };
-        #[cfg(target_os = "macos")]
-        let mounts = inventory
-            .identify(mounts.clone(), found, &[], Some((&mounts, &[])))
-            .await;
-        inventory.carry_detached_history(&mounts, found);
-        self.save_inventory(inventory).await
-    }
-
     async fn find_arrived_repositories(&self) -> Result<Vec<CheckoutLocation>, String> {
         let known = self.state.lock().unwrap().locations.clone();
         let folders = self.folders.lock().unwrap().clone();
@@ -963,7 +932,6 @@ impl Scanner {
             let state = self.state.lock().unwrap();
             arrived.retain(|location| !state.inventory.under_missing_mount(&location.path));
         }
-        self.protect_arrivals(&arrived).await?;
         let mut state = self.state.lock().unwrap();
         state.follow(&arrived);
         state.searched = Some(Finished::now(cost));
@@ -1455,21 +1423,6 @@ impl Scanner {
                 repository_checkouts(main, folders.resolve().await.archive.as_deref()).await?
             }
         };
-        self.protect_arrivals(&found).await?;
-        if let (Some(previous), Some(current)) = (left, found.first())
-            && previous != current.common_directory
-        {
-            let _writing = self.inventory_write.lock().await;
-            let mut inventory = self.state.lock().unwrap().inventory.clone();
-            if let Some(tips) = inventory.detached_tips.remove(previous) {
-                inventory
-                    .detached_tips
-                    .entry(current.common_directory.clone())
-                    .or_default()
-                    .extend(tips);
-                self.save_inventory(inventory).await?;
-            }
-        }
         let removed_paths: Vec<String> = {
             let mut state = self.state.lock().unwrap();
             let removed_paths = state

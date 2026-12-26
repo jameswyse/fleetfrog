@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -7,7 +7,6 @@ use crate::config::config_directory;
 use crate::files::replace_private;
 use crate::git::CheckoutLocation;
 use crate::paths;
-use crate::protocol::{Checkout, CheckoutStatus, Head, Worktree};
 use crate::silent_drives::ask;
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
@@ -273,8 +272,6 @@ pub struct Inventory {
     pub checkouts: BTreeMap<String, SavedCheckout>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pending: BTreeMap<String, Vec<SavedCheckout>>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub detached_tips: BTreeMap<String, BTreeSet<String>>,
     folders: BTreeMap<String, Folder>,
     #[serde(skip)]
     missing: HashSet<String>,
@@ -312,7 +309,6 @@ impl Inventory {
     }
 
     pub fn before_report(mut self, next: &Self) -> Self {
-        self.detached_tips.clone_from(&next.detached_tips);
         for (path, checkout) in &next.checkouts {
             match self.checkouts.get(path) {
                 None => {
@@ -333,24 +329,10 @@ impl Inventory {
     pub fn follow<'a>(
         &mut self,
         locations: impl IntoIterator<Item = &'a CheckoutLocation>,
-        readings: &[Checkout],
         mounts: &Mounts,
     ) {
         for location in locations {
             self.remember(&location.path, &location.common_directory, mounts);
-        }
-        for reading in readings {
-            if let Worktree::Linked { .. } = reading.worktree
-                && let CheckoutStatus::Read { git } = &reading.status
-                && matches!(git.head, Head::Detached { .. })
-                && let Some(commit) = &git.last_commit
-                && let Some(saved) = self.checkouts.get(&reading.path)
-            {
-                self.detached_tips
-                    .entry(saved.common().to_string())
-                    .or_default()
-                    .insert(commit.sha.clone());
-            }
         }
     }
 
@@ -387,20 +369,8 @@ impl Inventory {
             .any(|(path, _)| paths::is_within(path, directory))
     }
 
-    pub fn prune(&mut self, roots: &[String], discovered: &[CheckoutLocation]) {
+    pub fn prune(&mut self, roots: &[String]) {
         self.folders.retain(|name, _| roots.contains(name));
-        let active: HashSet<_> = self
-            .checkouts
-            .values()
-            .map(SavedCheckout::common)
-            .chain(
-                discovered
-                    .iter()
-                    .map(|location| location.common_directory.as_str()),
-            )
-            .collect();
-        self.detached_tips
-            .retain(|common, _| active.contains(common.as_str()));
     }
 
     pub fn saved_checkouts(&self) -> impl Iterator<Item = (&String, &SavedCheckout)> {
@@ -457,45 +427,6 @@ impl Inventory {
             .filter(|(_, disk)| !mounts.entries.contains_key(&disk.point))
             .map(|(_, disk)| disk.point.clone())
             .collect();
-    }
-
-    pub fn carry_detached_history(&mut self, mounts: &Mounts, locations: &[CheckoutLocation]) {
-        if self.detached_tips.is_empty() {
-            return;
-        }
-        let mut moved = BTreeMap::<String, BTreeSet<String>>::new();
-        for (path, saved) in self.saved_checkouts() {
-            let Some(tips) = self.detached_tips.get(saved.common()) else {
-                continue;
-            };
-            let destinations = std::iter::once(path.clone()).chain(
-                saved
-                    .disk
-                    .remounted_paths(path, mounts)
-                    .map(|(path, _)| path),
-            );
-            for candidate in destinations {
-                if let Some(found) = locations.iter().find(|location| {
-                    location.path == candidate && location.common_directory != saved.common()
-                }) {
-                    moved
-                        .entry(found.common_directory.clone())
-                        .or_default()
-                        .extend(tips.clone());
-                }
-            }
-            for (candidate, _) in saved.git.disk.remounted_paths(saved.common(), mounts) {
-                if locations
-                    .iter()
-                    .any(|location| location.common_directory == candidate)
-                {
-                    moved.entry(candidate).or_default().extend(tips.clone());
-                }
-            }
-        }
-        for (common, tips) in moved {
-            self.detached_tips.entry(common).or_default().extend(tips);
-        }
     }
 
     pub fn replaced_at(&self, path: &str, mounts: &Mounts, read: &HashSet<&str>) -> bool {
@@ -618,6 +549,7 @@ pub async fn destinations_available(destinations: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     fn mounted(points: &[(&str, &str)]) -> Mounts {
         Mounts {
@@ -736,74 +668,6 @@ mod tests {
             ["/disk/extra", "/disk/main"]
         );
     }
-    #[tokio::test]
-    async fn a_remounted_repository_keeps_the_detached_commits_of_pruned_worktrees() {
-        let home = crate::test_support::Sandbox::new();
-        let (mut main, _) = crate::test_support::worktree_pair(&home).await;
-        main.path = "/new/main".into();
-        main.common_directory = "/new/main/.git".into();
-        let attached = mounted(&[("/", "local"), ("/old", "disk")]);
-        let moved = mounted(&[("/", "local"), ("/new", "disk")]);
-        let mut known = Inventory::default();
-        known.remember("/old/main", "/old/main/.git", &attached);
-        let tips = BTreeSet::from(["a".repeat(40)]);
-        known
-            .detached_tips
-            .insert("/old/main/.git".into(), tips.clone());
-        known.check_mounts(&moved);
-        known.carry_detached_history(&moved, &[main]);
-        known.remember("/new/main", "/new/main/.git", &moved);
-        assert!(known.replaced_at("/old/main", &moved, &HashSet::from(["/new/main"])));
-        known.remove("/old/main");
-        known.prune(&["/new".into()], &[]);
-        assert_eq!(known.detached_tips.get("/new/main/.git"), Some(&tips));
-    }
-
-    #[tokio::test]
-    async fn a_remount_missed_on_the_first_walk_still_protects_the_pruned_commit() {
-        use crate::test_support::{Sandbox, git, worktree_pair};
-        let home = Sandbox::new();
-        let (main, linked) = worktree_pair(&home).await;
-        git(&linked.path, &["switch", "--detach"]).await;
-        git(&linked.path, &["commit", "--allow-empty", "-m", "detached"]).await;
-        let tip = git(&linked.path, &["rev-parse", "HEAD"]).await;
-        std::fs::rename(&linked.path, home.path("retired")).unwrap();
-        git(&main.path, &["worktree", "prune", "--expire=now"]).await;
-
-        let mut attached = mounted(&[("/", "local"), ("/old", "disk")]);
-        let folder = home.path("");
-        let root = Path::new(&folder);
-        let moved = mounted(&[
-            ("/", "local"),
-            (root.parent().unwrap().to_str().unwrap(), "disk"),
-        ]);
-        attached.subtrees.insert(
-            "/old".into(),
-            format!("/{}", root.file_name().unwrap().to_str().unwrap()),
-        );
-        let mut known = Inventory::default();
-        known.remember("/old/main", "/old/main/.git", &attached);
-        known
-            .detached_tips
-            .insert("/old/main/.git".into(), BTreeSet::from([tip]));
-        known.check_mounts(&moved);
-        known.carry_detached_history(&moved, &[]);
-        assert!(!known.detached_tips.contains_key(&main.common_directory));
-        let mut unidentified = moved.clone();
-        unidentified.volumes.clear();
-        known.carry_detached_history(&unidentified, std::slice::from_ref(&main));
-        let read = HashSet::from([main.path.as_str()]);
-        assert!(!known.replaced_at("/old/main", &unidentified, &read));
-        known.follow([&main], &[], &moved);
-        assert!(known.replaced_at("/old/main", &moved, &read));
-        let saved = known
-            .detached_tips
-            .get(&main.common_directory)
-            .cloned()
-            .unwrap_or_default();
-        assert!(!crate::git::detached_tips_accounted_for(&main.path, &saved).await);
-    }
-
     #[cfg(target_os = "linux")]
     fn mapped_device() -> crate::test_support::Sandbox {
         let dev = crate::test_support::Sandbox::new();

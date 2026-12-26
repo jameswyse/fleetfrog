@@ -4,7 +4,7 @@ pub mod fingerprint;
 pub mod parse;
 pub mod remote;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
@@ -587,55 +587,54 @@ pub async fn list_worktrees(directory: &str) -> Result<Vec<WorktreeRecord>, Comm
     ))
 }
 
-pub async fn detached_tips_accounted_for(directory: &str, tips: &BTreeSet<String>) -> bool {
-    let revisions: Vec<_> = tips.iter().map(String::as_str).collect();
-    for batch in revisions.chunks(256) {
-        if batch.iter().any(|sha| {
-            !matches!(sha.len(), 40 | 64) || !sha.bytes().all(|byte| byte.is_ascii_hexdigit())
-        }) {
-            return false;
-        }
-        let args = [
-            &["rev-list", "--ignore-missing", "--count"],
-            batch,
-            &["--not", "--exclude=refs/stash", "--all", "--"],
-        ]
-        .concat();
-        if !matches!(run_git(directory, &args).await, Ok(count) if count.trim() == "0") {
-            return false;
-        }
-    }
-    true
-}
-
 pub async fn registered_worktrees(
     directory: &str,
     common: &str,
 ) -> Result<Vec<WorktreeRecord>, CommandFailed> {
     let records = list_worktrees(directory).await?;
+    registration_problem(common, records.len().saturating_sub(1)).await?;
+    Ok(records)
+}
+
+pub async fn registration_problem(
+    common: &str,
+    expected: usize,
+) -> Result<Option<String>, CommandFailed> {
     let folder = Path::new(common).join("worktrees");
-    let registered = silent_drives::ask_in_steps(common, move |steps| {
-        let entries = match std::fs::read_dir(folder) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-            result => result.map_err(|_| Silent)?,
+    let problem = silent_drives::ask_in_steps(common, move |steps| {
+        let entries = match std::fs::read_dir(&folder) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && expected == 0 => {
+                return Ok(None);
+            }
+            result => answered(result)?,
+        };
+        let Some(entries) = entries else {
+            return Ok(Some(folder));
         };
         let mut count = 0;
+        let mut problem = None;
         for entry in entries {
             steps.advance();
-            let path = entry.map_err(|_| Silent)?.path();
-            let file = linked_git_file(&path).map_err(|_| Silent)?;
-            if !file.ends_with(".git") {
-                return Err(Silent);
+            let Some(entry) = answered(entry)? else {
+                problem = Some(folder.clone());
+                continue;
+            };
+            if answered(entry.file_type())?.is_some_and(|kind| kind.is_file()) {
+                continue;
+            }
+            let path = entry.path();
+            if !answered(linked_git_file(&path))?.is_some_and(|file| file.ends_with(".git")) {
+                problem = Some(path);
             }
             count += 1;
         }
-        Ok(count)
+        Ok::<_, Silent>(problem.or_else(|| (count != expected).then_some(folder)))
     })
     .await??;
-    if records.len() != registered + 1 {
-        return Err(Silent.into());
-    }
-    Ok(records)
+    Ok(problem.map(|path| format!(
+        "Check the worktree registration at {}. Run `git worktree repair` for a worktree you still use, or `git worktree prune` if you removed it.",
+        path.display()
+    )))
 }
 
 pub fn git_file_target(worktree: &str) -> Option<std::path::PathBuf> {
