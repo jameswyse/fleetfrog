@@ -113,6 +113,25 @@ describe("preferencesStore", () => {
   );
 
   test(
+    "choosing cost or tokens keeps a saved Usage order, unless it orders by either",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const preferences = yield* PreferencesStore;
+        const output = { by: "output", descending: true } as const;
+        const cheapest = { by: "cost", descending: false } as const;
+
+        yield* preferences.update(ada, { usage: { sort: output } });
+        const kept = yield* preferences.update(ada, { usage: { measure: "tokens" } });
+        assert.deepEqual(kept.usage, { sort: output, measure: "tokens" });
+
+        yield* preferences.update(ada, { usage: { sort: cheapest } });
+        const cleared = yield* preferences.update(ada, { usage: { measure: "cost" } });
+        assert.deepEqual(cleared.usage, { sort: null, measure: "cost" });
+      }).pipe(Effect.provide(WithUser)),
+    ),
+  );
+
+  test(
     "saves the open dashboard's preferences on a hub that hasn't saved settings",
     testEffect(() =>
       Effect.gen(function* () {

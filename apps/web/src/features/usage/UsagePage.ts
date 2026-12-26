@@ -262,7 +262,7 @@ export const UsageView = Html.component({
 
       return $.run(
         patch(route, { measure, ...(sortsByAmount && { sort: undefined, order: undefined }) }),
-        remember({ measure, ...(sortsByAmount && { sort: null }) }),
+        remember({ measure }),
       );
     },
     Filtered: ($, { name, id }) =>

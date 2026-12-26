@@ -214,14 +214,24 @@ export const defaultPreferences: Preferences = {
   libraryScripts: false,
 };
 
+function changeUsage(saved: UsageView, patch: UsageView): UsageView {
+  const sortsByAmount = saved.sort?.by === "cost" || saved.sort?.by === "tokens";
+
+  return {
+    ...saved,
+    ...(patch.measure !== undefined && sortsByAmount && { sort: null }),
+    ...patch,
+  };
+}
+
 export function changePreferences(
   saved: Preferences,
-  { usage, machine, ...replaced }: PreferencesPatch,
+  { usage = {}, machine, ...replaced }: PreferencesPatch,
 ): Preferences {
   return {
     ...saved,
     ...replaced,
-    usage: { ...saved.usage, ...usage },
+    usage: changeUsage(saved.usage, usage),
     machine: { ...saved.machine, ...machine },
   };
 }

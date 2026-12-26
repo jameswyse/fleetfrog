@@ -19,7 +19,7 @@ import { User } from "@fleetfrog/protocol/domain/user";
 
 import { CommandPalette } from "../commandPalette/CommandPalette.ts";
 import { OpenLibraryList } from "../library/OpenLibraryList.ts";
-import { CurrentPreferences, LoadedPreferences } from "../preferences/PreferencesService.ts";
+import { LoadedPreferences } from "../preferences/PreferencesService.ts";
 import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { AskedSearch } from "../sessions/askedSearch.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
@@ -74,8 +74,7 @@ export const AppShell = Html.component({
   queries: {
     hub: { query: LiveFleet, args },
     runs: { query: LiveRuns, args },
-    preferences: { query: CurrentPreferences, args },
-    loaded: { query: LoadedPreferences, args },
+    preferences: { query: LoadedPreferences, args },
   },
 })
   .make({
@@ -131,16 +130,13 @@ export const AppShell = Html.component({
       const user = account === "Open" ? null : account;
       const fleet = state?.snapshot?.fleet ?? null;
       const active = AsyncResult.isSuccess(runs) ? runs.value.active.length : 0;
-      const prefs = AsyncResult.isSuccess(preferences) ? preferences.value : null;
+      const loaded = AsyncResult.isSuccess(preferences) ? preferences.value : null;
 
       const remembering = isLeavingOptionsOut(route) ? route : null;
-      const { loaded } = h.queries;
 
       const remembered =
-        remembering !== null &&
-        AsyncResult.isSuccess(loaded) &&
-        loaded.value.owner === (user?.id ?? "open")
-          ? withRememberedOptions(remembering, loaded.value.preferences)
+        remembering !== null && loaded?.owner === (user?.id ?? "open")
+          ? withRememberedOptions(remembering, loaded.preferences)
           : null;
 
       const withSidebar = besideSettingsMenu(route);
@@ -233,7 +229,7 @@ export const AppShell = Html.component({
                               user,
                               version: fleet?.hubVersion ?? null,
                               commit: fleet?.hubCommit ?? null,
-                              colorScheme: prefs?.colorScheme ?? "system",
+                              colorScheme: loaded?.preferences.colorScheme ?? "system",
                             },
                           }),
                         ),
