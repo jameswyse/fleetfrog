@@ -28,7 +28,7 @@ import { itemsPerPage, LibraryTarget, longestTitle } from "@fleetfrog/protocol/l
 
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { isFiltered } from "../overview/filters/pageFilters.ts";
-import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
+import { emptyPanel, loadFailed, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, sortControl, toggled, ViewMenu } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { addButtonClass } from "../overview/OverviewToolbar.ts";
@@ -298,16 +298,7 @@ export const LibraryOverview = Html.component({
 
       const failed =
         failure !== undefined &&
-        h.div
-          .key("failure")
-          .class(emptyPanel)
-          .children(
-            h.p
-              .attr("role", "alert")
-              .class("max-w-lg text-ink")
-              .children(describeFailure(failure, "load the Library")),
-            Button(h, { onPress: Message.Retried() }).children("Try again"),
-          );
+        loadFailed(h, describeFailure(failure, "load the Library"), Message.Retried());
 
       if (failure?._tag === "Denied") {
         return page.children(failed);

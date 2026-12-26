@@ -66,7 +66,7 @@ export function connection(client: Client, checkSession: Effect.Effect<void>) {
       call(client).pipe(
         Effect.timeout("15 seconds"),
         Effect.mapError(connectionError),
-        Effect.tapErrorTag("Denied", () => checkSession.pipe(Effect.timeoutOption("15 seconds"))),
+        Effect.tapErrorTag("Denied", () => checkSession),
       ),
   );
 
