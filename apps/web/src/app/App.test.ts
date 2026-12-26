@@ -20,6 +20,7 @@ import { SaveText } from "#/features/library/editing/SaveText.ts";
 import { TaskTicks } from "#/features/library/editing/TaskTicks.ts";
 import {
   CurrentPreferences,
+  LoadedPreferences,
   PreferencesService,
 } from "#/features/preferences/PreferencesService.ts";
 import {
@@ -52,6 +53,8 @@ import { AppRoute, routing } from "./routes.ts";
 import type { RpcMessage } from "effect/rpc";
 
 import type { FolderOutcome } from "@fleetfrog/protocol/domain/fleet";
+import type { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
+import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 const open = { preferences: defaultPreferences, repositoryLayout: unsavedRepositoryLayout };
 
@@ -67,7 +70,12 @@ function signedIn(role: Role, id = admin.id): SessionState {
 const dashboard = Effect.fnUntraced(function* (
   route: AppRoute,
   viewer: SessionState = { ...open, _tag: "Open" },
+  remembered: { readonly owner: string; readonly preferences: Preferences } = {
+    owner: viewer._tag === "SignedIn" ? viewer.user.id : "open",
+    preferences: defaultPreferences,
+  },
 ) {
+  const preferences = yield* SubscriptionRef.make(remembered);
   const session = yield* SubscriptionRef.make(viewer);
   const { requests, hub, write } = yield* testDashboard;
 
@@ -103,6 +111,7 @@ const dashboard = Effect.fnUntraced(function* (
     }),
     CurrentSession.toLayer(() => SubscriptionRef.changes(session)),
     CurrentPreferences.toLayer(() => Stream.make(defaultPreferences)),
+    LoadedPreferences.toLayer(() => SubscriptionRef.changes(preferences)),
     LiveFleet.toLayer(() => SubscriptionRef.changes(hubState)),
     MachineIcons.toLayer(() => Stream.never),
     LiveRuns.toLayer(() => SubscriptionRef.changes(runs)),
@@ -132,6 +141,7 @@ const dashboard = Effect.fnUntraced(function* (
   return {
     play,
     session,
+    preferences,
     hubState,
     runs,
     requests,
@@ -208,6 +218,75 @@ test(
       yield* play.expect(HtmlLocator.role("heading", { name: "Repos" })).toExist();
       yield* play.expect(create).toBeAbsent();
       assert.equal(play.root.query(fleetLink), undefined);
+    }),
+  ),
+);
+
+test(
+  "a machine waits for its viewer's chart options, then keeps them when another tab chooses others",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const charting = (range: ReadingRange, owner = "open") => ({
+        owner,
+        preferences: { ...defaultPreferences, machine: { range } },
+      });
+
+      const address = `/fleet/${machine.id}`;
+
+      const { hubState, preferences, requests, router, settle } = yield* dashboard(
+        AppRoute.Machine({ params: { machineId: machine.id } }),
+        undefined,
+        charting("week", "someone-else"),
+      );
+
+      const chartsRead = Effect.map(Queue.clear(requests), (sent) =>
+        sent.filter(({ tag }) => tag === "ReadMachineReadings").map(({ payload }) => payload),
+      );
+
+      const chartOf = (range: ReadingRange) => ({ machineId: machine.id, range });
+
+      const measured = {
+        ...machine,
+        usage: {
+          cpuUsedShare: 0.42,
+          memoryUsedBytes: null,
+          disks: [],
+          loadAverage: [1, 2, 3] as const,
+          sampledAt: machine.pairedAt,
+        },
+      };
+
+      yield* SubscriptionRef.update(hubState, (hub) => ({
+        ...hub,
+        snapshot: { fleet: { ...fleet, machines: [measured] }, receivedAt: machine.pairedAt },
+      }));
+      yield* settle;
+      assert.deepEqual(yield* chartsRead, []);
+      assert.equal(router.location().url, address);
+
+      yield* SubscriptionRef.set(preferences, charting("day"));
+      yield* settle;
+      assert.deepEqual(yield* chartsRead, [chartOf("day")]);
+      assert.equal(router.location().url, `${address}?range=day`);
+
+      yield* SubscriptionRef.set(preferences, charting("week"));
+      yield* settle;
+      assert.deepEqual(yield* chartsRead, []);
+      assert.equal(router.location().url, `${address}?range=day`);
+
+      yield* router.navigate(`${address}?metric=memory`);
+      yield* settle;
+      assert.deepEqual(yield* chartsRead, [chartOf("hour")]);
+      assert.equal(router.location().url, `${address}?metric=memory`);
+
+      yield* router.navigate(address);
+      yield* settle;
+      assert.deepEqual(yield* chartsRead, [chartOf("week")]);
+
+      yield* router.back;
+      yield* router.back;
+      yield* settle;
+      assert.equal(router.location().url, `${address}?range=day`);
     }),
   ),
 );

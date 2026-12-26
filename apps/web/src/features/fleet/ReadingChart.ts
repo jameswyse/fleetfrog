@@ -10,10 +10,11 @@ import { pointNear, readingSeries, unbrokenRuns, valuesByLine } from "./readingS
 import type { Html } from "effect/ui/html";
 
 import type { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
+import type { ChartedMetric } from "@fleetfrog/protocol/domain/preferences";
 
 import type { MachineHistory } from "./machineHistory.ts";
 import type { ReadingScale } from "./readingScale.ts";
-import type { ChartedMetric, ReadingPoint } from "./readingSeries.ts";
+import type { ReadingPoint } from "./readingSeries.ts";
 
 const width = 600;
 const height = 140;

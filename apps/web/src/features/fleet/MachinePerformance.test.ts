@@ -94,7 +94,9 @@ test(
         yield* play.expect(pressed(/^Memory/)).toExist();
         yield* play.click(button(/^CPU/));
         yield* play.expect(pressed(/^CPU/)).toExist();
-        assert.deepEqual(history.entries(), [AppRoute.Machine.href({ params })]);
+        assert.deepEqual(history.entries(), [
+          AppRoute.Machine.href({ params, search: { metric: "cpu" } }),
+        ]);
         yield* play.click(button(/^Memory/));
 
         assert.deepEqual(yield* reply(null), { machineId: machine.id, range: "hour" });

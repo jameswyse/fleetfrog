@@ -3,10 +3,11 @@ import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 import { groupingLabels, groupName } from "./usageLabels.ts";
 import { groupKey, sortGroups } from "./usageView.ts";
 
+import type { UsageSort } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageTotal } from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageNames } from "./usageLabels.ts";
-import type { UsagePeriod, UsageSort } from "./usageView.ts";
+import type { UsagePeriod } from "./usageView.ts";
 
 const amounts = {
   Sessions: ({ sessions }) => sessions,

@@ -59,6 +59,7 @@ test(
         colorScheme: "dark",
         blurPersonal: true,
         fleet: upgradedFleetView,
+        machine: {},
         projects: upgradedProjectsView,
         sessions: defaultSessionsView,
         library: defaultLibraryView,

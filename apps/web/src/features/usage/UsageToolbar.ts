@@ -4,13 +4,13 @@ import { CalendarRange, Check, ChevronDown, Download, ListFilter, Settings2, X }
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
-import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
+import { UsageRange, usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { dateField } from "../overview/facetFields.ts";
 import { menuDivider, menuLegend } from "../overview/overviewMenus.ts";
 import { describeDates, groupingLabels, groupName, columnLabels } from "./usageLabels.ts";
-import { daysIn, filterNames, groupKey, UsageRange } from "./usageView.ts";
+import { daysIn, filterNames, groupKey } from "./usageView.ts";
 
 import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";
