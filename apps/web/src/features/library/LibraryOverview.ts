@@ -6,6 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 import { Archive, ChevronDown, LibraryBig, Plus, Trash2 } from "lucide";
 
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
@@ -152,6 +153,7 @@ export const LibraryOverview = Html.component({
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
+    icons: { query: MachineIcons, args: () => ({}) },
     day: { query: Today, args: () => ({}) },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     status: { query: ReadStatus, args: ({ props }) => ({ owner: props.owner }) },
@@ -411,6 +413,7 @@ export const LibraryOverview = Html.component({
               {
                 ...frame,
                 places,
+                icons: loadedValue(h.queries.icons) ?? [],
                 view: shownView,
                 available,
                 project,

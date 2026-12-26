@@ -6,6 +6,7 @@ import { paneLoadingMark } from "#/ui/Loading.ts";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 
 import { kinds } from "../libraryTypes.ts";
+import { pictureFit } from "../pictureFit.ts";
 import { previewNotice } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
 
@@ -19,6 +20,7 @@ export const MediaPreview = Html.component({
   props: Schema.Struct({
     source: Schema.String,
     format: Schema.Literals(["image", "video"]),
+    mediaType: Schema.String,
     label: Schema.String,
     fileName: Schema.String,
     kind: LibraryKind,
@@ -34,7 +36,7 @@ export const MediaPreview = Html.component({
     Failed: ($) => $.evolve({ state: "Failed" }).emit(Events.Failed()),
   },
   view: (h, { state }) => {
-    const { source, format, label, fileName, kind, place } = h.props;
+    const { source, format, mediaType, label, fileName, kind, place } = h.props;
 
     if (state === "Failed") {
       return previewNotice(
@@ -52,7 +54,7 @@ export const MediaPreview = Html.component({
             .attrs({ src: source, alt: label, decoding: "async" })
             .on("load", Message.Loaded())
             .on("error", Message.Failed())
-            .class("size-full object-contain" + (state === "Loading" ? " invisible" : "")),
+            .class(pictureFit({ mediaType }) + (state === "Loading" ? " invisible" : "")),
         )
       : h.video
           .attrs({

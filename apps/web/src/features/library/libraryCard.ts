@@ -19,6 +19,7 @@ import {
 } from "./libraryLabels.ts";
 import { libraryPicture } from "./libraryPicture.ts";
 import { kinds } from "./libraryTypes.ts";
+import { pictureFrame } from "./pictureFit.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -68,7 +69,7 @@ export function libraryCard<M>(
       .children(
         h.span
           .class(
-            "relative grid aspect-5/3 place-items-center overflow-hidden border-b border-line bg-canvas text-ink-muted",
+            pictureFrame + " relative aspect-5/3 border-b border-line bg-canvas text-ink-muted",
           )
           .children(
             libraryPicture(h, item, { available, iconClass: "size-10" }),

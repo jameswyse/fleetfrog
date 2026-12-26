@@ -1,6 +1,13 @@
 import { assert, test } from "ubqtest";
 
-import { assignColors, axisTop, chartedColors, chartUsage, sortGroups } from "./usageView.ts";
+import {
+  assignColors,
+  axisTop,
+  chartedColors,
+  chartUsage,
+  labelledSlots,
+  sortGroups,
+} from "./usageView.ts";
 
 import type { UsageGroup } from "@fleetfrog/protocol/domain/usage";
 
@@ -303,4 +310,14 @@ test("a cost chart keeps tokens without a price apart from tokens that cost noth
 
 test("a day that cost cents still fills the chart", () => {
   assert.equal(axisTop(0.38), 0.4);
+});
+
+test("a chart labels every bar that has room, and evenly spaced ones when they don't all fit", () => {
+  assert.deepEqual(labelledSlots(7, 7), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(
+    labelledSlots(30, 29.5),
+    [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28],
+  );
+  assert.deepEqual(labelledSlots(7, 3.4), [0, 3, 6]);
+  assert.deepEqual(labelledSlots(30, 0.5), [14]);
 });
