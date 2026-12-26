@@ -191,7 +191,6 @@ export function page<M>(
     Fleet: fleet,
     Machine: fleet,
     Pair: fleet,
-    Versions: fleet,
 
     Projects: projects,
     Project: projects,
@@ -204,6 +203,7 @@ export function page<M>(
     History: () => null,
     RetiredActivity: () => null,
     RetiredRunning: () => null,
+    RetiredVersions: () => null,
     Usage: (route) =>
       owner === null
         ? null

@@ -1,42 +1,66 @@
 import { Effect, Stream } from "effect";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlPlay } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { CodingAgentProgram } from "@fleetfrog/protocol/domain/codingAgent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { CompareVersions } from "./CompareVersions.ts";
 import { fleet, live, machine, unconfirmedHub } from "./testFleet.ts";
 
-const machines = Array.from({ length: 100 }, (_, index) => ({
+import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+
+const pond = (index: number, t3CodeVersion: string) => ({
   ...machine,
   id: MachineId.make(`aaaaaaaa-0000-4000-8000-${String(index).padStart(12, "0")}`),
   customName: `Pond ${index}`,
-  t3CodeVersion: index < 90 ? "0.9.1" : index < 99 ? "0.9.0" : null,
-}));
+  t3CodeVersion,
+});
 
-const comparing = Stream.make(live({ ...fleet, machines }));
+const compare = (machines: Fleet["machines"]) =>
+  HtmlPlay.make(CompareVersions, { closesTo: AppRoute.Fleet() }).pipe(
+    Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines })))),
+  );
 
 test(
-  "a hundred machines start folded into their versions, and opening one lists only its machines",
+  "a hundred machines show who is behind, and fold the rest of the names away",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(CompareVersions, {
-        route: AppRoute.Versions(),
-        owner: null,
-      });
+      const play = yield* compare(
+        Array.from({ length: 100 }, (_, index) => pond(index, index < 90 ? "0.9.1" : "0.9.0")),
+      );
 
-      const listed = () => play.root.all(HtmlLocator.role("link", { name: /^Pond/ })).length;
+      yield* play.expect(Locator.text("10 behind")).toExist();
 
-      yield* play.expect(HtmlLocator.role("button", { name: /^0\.9\.1.*90 machines/ })).toExist();
-      yield* play
-        .expect(HtmlLocator.role("button", { name: /^No version seen.*1 machine/ }))
-        .toExist();
-      assert.equal(listed(), 0);
+      const [folded = ""] = play.root.all(Locator.tag("details")).map(Locator.textOf);
 
-      yield* play.click(HtmlLocator.role("button", { name: /^0\.9\.0.*9 machines/ }));
-      assert.equal(listed(), 9);
-    }).pipe(Effect.provide(unconfirmedHub(comparing))),
+      assert(folded.startsWith("82 more"));
+      assert(folded.includes("Pond 80"));
+      assert(!folded.includes("Pond 0"));
+    }),
+  ),
+);
+
+test(
+  "an agent is said to be on no machine only once every machine has been checked",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const without = {
+        ...pond(1, "0.9.1"),
+        codingAgents: [CodingAgentProgram.cases.NotInstalled.make({ tool: "pi" })],
+      };
+
+      const checked = yield* compare([without]);
+
+      yield* checked.expect(Locator.text("Not installed on any machine")).toExist();
+
+      const waiting = yield* compare([without, { ...pond(2, "0.9.1"), codingAgents: null }]);
+
+      yield* waiting.expect(Locator.text("Not installed on the machines checked so far")).toExist();
+      assert.equal(waiting.root.query(Locator.text("Not installed on any machine")), undefined);
+    }),
   ),
 );
