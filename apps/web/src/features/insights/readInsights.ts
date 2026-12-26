@@ -17,7 +17,6 @@ export class ReadInsights extends Query.Service<ReadInsights>()("web/ReadInsight
   success: Schema.Struct({ ...InsightsReport.fields, from: UsageDay, to: UsageDay, scope: Scope }),
   error: ClientError,
   ...pushed,
-  reactivityKeys: () => ["sessions"],
 }) {
   static readonly layer = this.toLayer(
     Effect.flatMap(OwnerClient, (api) =>

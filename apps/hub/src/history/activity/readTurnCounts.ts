@@ -103,7 +103,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
   ) =>
     sql`select a.kind,${placed(period.localTime(sql`a.happened`))},a.outcome,a.trigger,
         ${counted} as conversation,a.happened as at,a.session,a.event,s.numbering
-      from ${activityCopies(sql, reader, kind, outcome)} a join retained_history_sessions s using(owner,session)
+      from ${activityCopies(sql, reader, kind, outcome, period.holds)} a join retained_history_sessions s using(owner,session)
       where ${sql.and([
         sql`a.original`,
         period.holds(sql`a.happened`),

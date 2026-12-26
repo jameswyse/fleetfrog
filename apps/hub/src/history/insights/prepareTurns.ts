@@ -11,9 +11,10 @@ import { promptEvents } from "../usageFormats.ts";
 
 import type { StaleSession } from "../catchUpSessions.ts";
 
-const decodeTurns = Schema.decodeUnknownEffect(
+const decodeTimings = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
+      kind: Schema.Literals(["turn", "tool"]),
       key: Schema.String,
       event: Schema.NullOr(Schema.Int),
       at: Schema.NullOr(Schema.String),
@@ -26,8 +27,8 @@ const decodeEvents = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
       ordinal: Schema.Int,
+      kind: Schema.Literals(["user", "assistant", "call", "usage", "context"]),
       prompt: Schema.Boolean,
-      context: Schema.Boolean,
       at: Schema.NullOr(Schema.String),
       model: Schema.NullOr(Schema.String),
       usage: Schema.NullOr(Schema.fromJsonString(Usage)),
@@ -35,9 +36,12 @@ const decodeEvents = Schema.decodeUnknownEffect(
   ),
 );
 
+export function toolSpan(start: string | null, end: string | null) {
+  return start && end && end > start ? { start: Date.parse(start), end: Date.parse(end) } : null;
+}
+
 interface TimedCall {
-  readonly ordinal: number;
-  readonly span: { readonly start: number; readonly end: number } | null;
+  readonly span: ReturnType<typeof toolSpan>;
   readonly background: boolean;
 }
 
@@ -76,24 +80,36 @@ function toolTime(at: string | null, until: string | null, calls: readonly Timed
 
 export const prepareTurns = Effect.fnUntraced(function* (
   { owner, session }: StaleSession,
-  calls: readonly TimedCall[],
+  calls: readonly (TimedCall & { readonly ordinal: number; readonly turn: string | null })[],
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const turns =
-    yield* sql`select key,event,${isoTime(sql, sql`at`)} as at,${isoTime(sql, sql`until`)} as until
+  const timings =
+    yield* sql`select kind,case when kind='turn' then key else turn end as key,event,${isoTime(sql, sql`at`)} as at,${isoTime(sql, sql`until`)} as until
     from history_activity where owner=${owner} and session=${session} and source='log'
-      and kind='turn' and reader>0 order by event`.pipe(Effect.flatMap(decodeTurns));
+      and reader>0 and (kind='turn' or (kind='tool' and event is null and turn is not null and call is null
+        and details->>'background' is distinct from 'true')) order by event`.pipe(
+      Effect.flatMap(decodeTimings),
+    );
+
+  const turns = timings.filter((entry) => entry.kind === "turn");
+
+  const callModels = new Map<number, string>();
 
   if (turns.length === 0) {
-    return [];
+    return { turns: [], callModels };
   }
 
+  const standalone = Map.groupBy(
+    timings.filter((entry) => entry.kind === "tool"),
+    (entry) => entry.key,
+  );
+
   const events =
-    yield* sql`select e.ordinal,e.prompt,e.kind='context' as context,e.details::json->>'at' as at,e.details::json->>'model' as model,
+    yield* sql`select e.ordinal,e.kind,e.prompt,e.details::json->>'at' as at,e.details::json->>'model' as model,
       case when e.kind='usage' then e.details end as usage
     from ${promptEvents(sql)} where e.owner=${owner} and e.session=${session} and e.ordinal<s.events
-      and (e.prompt or e.kind in ('assistant','call','usage','context'))
+      and e.kind in ('user','assistant','call','usage','context')
     order by e.ordinal`.pipe(Effect.flatMap(decodeEvents));
 
   const reports = events.flatMap(({ ordinal, usage }) => (usage ? [{ ordinal, usage }] : []));
@@ -129,7 +145,7 @@ export const prepareTurns = Effect.fnUntraced(function* (
   const callsOf = within(calls);
   const responsesOf = within(counted);
 
-  return turns.map(({ key, event, at, until }, index) => {
+  const prepared = turns.map(({ key, event, at, until }, index) => {
     if (event === null) {
       return { key, model: null, tool_ms: null, usage: null };
     }
@@ -140,9 +156,14 @@ export const prepareTurns = Effect.fnUntraced(function* (
     const following =
       until === null
         ? -1
-        : window.findIndex(
-            (step) => (step.prompt || step.context) && (readTime(step.at) ?? "") > until,
-          );
+        : window.findIndex((step) => {
+            const time = readTime(step.at);
+
+            return (
+              time !== null &&
+              (time > until || (step.ordinal > event && step.kind === "user" && time === until))
+            );
+          });
 
     const steps = following < 0 ? window : window.slice(0, following);
     const next = window[following]?.ordinal ?? boundary;
@@ -166,11 +187,29 @@ export const prepareTurns = Effect.fnUntraced(function* (
           response.reports.every((report) => responseOrdinal(report) < next),
       );
 
+    const measured = callsOf(event, next);
+    const replies = steps.filter((step) => step.kind === "assistant" || step.kind === "usage");
+
+    if (model && replies.length > 0 && replies.every((reply) => reply.model === model)) {
+      for (const call of measured) {
+        if (call.turn === null || call.turn === key) {
+          callModels.set(call.ordinal, model);
+        }
+      }
+    }
+
+    const extra = standalone.get(key)?.map((tool) => ({
+      span: toolSpan(tool.at, tool.until),
+      background: false,
+    }));
+
     return {
       key,
       model,
-      tool_ms: toolTime(at, until, callsOf(event, next)),
+      tool_ms: toolTime(at, until, extra ? [...measured, ...extra] : measured),
       usage: priced ? totalsBy(used, () => 0) : null,
     };
   });
+
+  return { turns: prepared, callModels };
 });

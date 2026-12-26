@@ -38,6 +38,7 @@ const decodeTurns = Schema.decodeUnknownEffect(
     Schema.Struct({
       ...InsightChoices.fields,
       uncounted: Schema.Int,
+      incomplete: Schema.Boolean,
       time: Schema.Array(Schema.Struct({ ...periodFlag, ...TurnTime.fields })),
       models: Schema.Array(Schema.Struct({ ...periodFlag, ...ModelInsight.fields })),
     }),
@@ -97,7 +98,7 @@ export const readTurnInsights = Effect.fnUntraced(function* (
   const sessions = sql.and([selected, overlaps, ...chosenSessions(sql, read)]);
   const inCurrent = (at: Statement.Fragment) => sql`${localTime(at)}::date>=${read.from}::date`;
 
-  const turns = activityCopies(sql, reader, "turn", sql`c.details->>'outcome'`);
+  const turns = activityCopies(sql, reader, "turn", sql`c.details->>'outcome'`, holds);
   const usage = sql`buckets u`;
 
   const [report] = yield* sql`with available as materialized (
@@ -143,16 +144,18 @@ export const readTurnInsights = Effect.fnUntraced(function* (
       coalesce((select json_agg(times) from times),'[]') as time,
       coalesce((select json_agg(models) from models),'[]') as models,
       (select count(*)::int from retained_history_sessions s
-        where ${sessions} and (not s.calls_prepared or not s.has_activity or s.events<s.target
+        where ${sessions} and not s.calls_prepared) as uncounted,
+      exists(select 1 from retained_history_sessions s
+        where ${sessions} and s.calls_prepared and (not s.has_activity or s.events<s.target
           or exists(select 1 from history_sessions h where h.owner=s.owner and h.session=s.session
-            and h.activity_events<h.events))) as uncounted`.pipe(Effect.flatMap(decodeTurns));
+            and h.activity_events<h.events))) as incomplete`.pipe(Effect.flatMap(decodeTurns));
 
   return report;
 });
 
 export function insightsReport({
   tools: { tools, modelChoices },
-  turns: { time, models, uncounted, ...choices },
+  turns: { time, models, ...choices },
 }: {
   tools: Effect.Success<ReturnType<typeof readToolInsights>>;
   turns: Effect.Success<ReturnType<typeof readTurnInsights>>;
@@ -168,6 +171,5 @@ export function insightsReport({
     modelChoices: [...new Set([...choices.modelChoices, ...modelChoices])],
     current: period(true),
     previous: period(false),
-    uncounted,
   };
 }

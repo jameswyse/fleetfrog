@@ -1,7 +1,10 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { HistoryTool } from "@fleetfrog/protocol/domain/history";
+
 import { chosenSessions, readableBy, visibleHistory } from "../visibleHistory.ts";
+import { activityFormats } from "./activityFormats.ts";
 import { periodOf, placeInTime } from "./activityGroups.ts";
 
 import type { Statement } from "effect/sql";
@@ -16,6 +19,10 @@ export function ranPrograms(sql: SqlClient.SqlClient, program: string | undefine
     : sql`array(select ran from unnest(c.programs) ran
         where ran=${program} or starts_with(ran,${`${program} `}))`;
 }
+
+const copiesWithoutTime = HistoryTool.literals.filter(
+  (agent) => activityFormats[agent].copiedCallsKeep === "id",
+);
 
 type CallFilters = Omit<CallsRead, "count" | "by" | "split" | "order" | "limit">;
 
@@ -39,6 +46,7 @@ export const chosenCalls = Effect.fnUntraced(function* (
       s.numbering,${sessions} as chosen
     from history_tool_calls c join retained_history_sessions s using(owner,session)
     where s.calls_prepared and ${readableBy(sql, reader, "s")} and ${considered}
+      and (s.tool=any(${copiesWithoutTime}::text[]) or ${holds(sql`c.at`)})
     order by ${identity},${placeInTime(sql, "s", sql`c.at`)},c.ordinal`;
 
   return {

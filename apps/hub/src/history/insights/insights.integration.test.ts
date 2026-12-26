@@ -57,7 +57,7 @@ const measuredHub = Effect.gen(function* () {
       forkedFrom,
       covered,
       tool = claude.tool,
-    }: { forkedFrom?: string; covered?: number; tool?: "codex" | "claude-code" } = {},
+    }: { forkedFrom?: string; covered?: number; tool?: "codex" | "claude-code" | "deepseek" } = {},
   ) {
     const key = { ...claude, tool, session: randomUUID() };
     const pieces = [header, ...events];
@@ -260,7 +260,7 @@ test(
       yield* upload([user, call("one", 1), result("one", 5)], [], { covered: 2 });
       yield* prepare;
       const report = yield* read;
-      assert.equal(report.uncounted, 1);
+      assert.match(report, { uncounted: 0, incomplete: true });
       assert.match(report.current.tools, [{ known: 0, count: 1 }]);
       assert.deepEqual(report.modelChoices, [model]);
       const selected = yield* reader.client("Insights", { ...period, model });
@@ -316,8 +316,8 @@ test(
           user,
           call("one", 1),
           result("one", 6),
-          usage,
-          line({ ...common, kind: "user", at: at(12), body: "Check coverage." }),
+          usage.replace(at(9), at(10)),
+          line({ ...common, kind: "user", at: at(10), body: "Check coverage." }),
           line({
             ...common,
             kind: "call",
@@ -344,7 +344,7 @@ test(
         transcript: ongoing.transcript,
         from: ongoing.from,
         chain: "b".repeat(32),
-        rows: [{ ...turn, key: "next", at: at(12), event: 5, until: at(20) }],
+        rows: [{ ...turn, key: "next", at: at(10), event: 5, until: at(20) }],
       });
 
       assert.equal(completed._tag, "Position");
@@ -436,6 +436,193 @@ test(
       assert.deepEqual(
         after.find((m) => m.model === first),
         before[0],
+      );
+    }),
+  ),
+);
+
+test(
+  "prepared sessions without activity stop showing as work in progress",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, claude, position, prepare, read, reader } = yield* measuredHub;
+
+      const saved = yield* history.append(machineId, {
+        ...claude,
+        position,
+        pieces: [header, user],
+        target: 2,
+        origin,
+      });
+
+      assert.equal(saved._tag, "Position");
+      assert.match(yield* read, { uncounted: 1, incomplete: false });
+      yield* prepare;
+      assert.match(yield* read, {
+        uncounted: 0,
+        incomplete: true,
+        current: { tools: [], models: [], time: [] },
+      });
+      assert.match(yield* reader.client("Insights", { ...period, agent: "codex" }), {
+        uncounted: 0,
+        incomplete: false,
+      });
+    }),
+  ),
+);
+
+test(
+  "out-of-period Codex originals suppress later copies but reused Claude IDs count again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, read } = yield* measuredHub;
+
+      for (const tool of ["codex", "claude-code"] as const) {
+        const earlier = (s: string) => s.replace("2026-06-10", "2026-06-07");
+        const events = [user, call("same", 1), result("same", 2)];
+
+        const original = yield* upload(
+          events.map(earlier),
+          [{ ...turn, at: earlier(turn.at), until: earlier(turn.until) }],
+          { tool },
+        );
+
+        yield* upload(events, [turn], { tool, forkedFrom: original.key.session });
+      }
+
+      yield* prepare;
+      const { current, previous } = yield* read;
+      assert.match(current.tools, [{ agent: "claude-code", count: 1 }]);
+      assert.match(current.models, [{ agent: "claude-code", count: 1 }]);
+      assert.deepEqual(previous, { time: [], models: [], tools: [] });
+    }),
+  ),
+);
+
+test(
+  "standalone foreground tools join the turn's overlapping calls without adding transcript calls",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, read } = yield* measuredHub;
+
+      const search = {
+        kind: "tool",
+        key: "search",
+        turn: turn.key,
+        name: "web.search",
+        at: at(2),
+        until: at(7),
+      } as const;
+
+      yield* upload(
+        [user, call("one", 5), result("one", 9)],
+        [
+          turn,
+          search,
+          { ...search, key: "nested", call: "one", at: at(0) },
+          { ...search, key: "detached", background: true, until: at(10) },
+        ],
+        { tool: "codex" },
+      );
+      yield* prepare;
+      const { current } = yield* read;
+      assert.match(
+        current.time.find((t) => t.by === "total"),
+        { duration: 10000, tools: 7000 },
+      );
+      assert.match(current.tools, [{ count: 1, duration: 4000 }]);
+    }),
+  ),
+);
+
+test(
+  "successful and failed calls inherit only an unambiguous turn model",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader } = yield* measuredHub;
+
+      const reply = (name: string | null, second = 1) =>
+        line({
+          ...common,
+          kind: "usage",
+          model: name,
+          at: at(second),
+          request: null,
+          last: null,
+          total: null,
+          response: {
+            message: `reply-${second}`,
+            uncached: 1,
+            cached: 0,
+            cacheWrite: 0,
+            output: 3,
+            reasoning: null,
+          },
+        });
+
+      const unnamed = (id: string, second: number) =>
+        line({
+          ...common,
+          kind: "call",
+          call: id,
+          at: at(second),
+          name: "bash",
+          body: "{}",
+        });
+
+      const pick = [unnamed("pick", 2), result("pick", 5)];
+
+      const events = [user, reply("swift"), ...pick];
+
+      const failure = {
+        kind: "tool",
+        key: "pick",
+        event: 3,
+        outcome: "failed",
+        turn: turn.key,
+      } as const;
+
+      const options = { tool: "deepseek" } as const;
+      yield* upload([...events, unnamed("sort", 6), result("sort", 8)], [turn, failure], options);
+      yield* upload([...events, reply("heron", 7)], [turn, failure], options);
+      yield* upload([user, reply(null), ...pick, reply("swift", 7)], [turn, failure], options);
+      yield* upload(events, [turn, { ...failure, turn: "another-turn" }], options);
+      yield* prepare;
+      const selected = yield* reader.client("Insights", { ...period, model: "swift" });
+      assert.match(selected.current.tools, [{ count: 2, known: 2, failed: 1, duration: 5000 }]);
+      const unknown = yield* reader.client("Insights", { ...period, model: null });
+      assert.match(unknown.current.tools, [{ count: 3, failed: 3 }]);
+    }),
+  ),
+);
+
+test(
+  "a task notification cannot extend a completed Claude prompt's time or cost",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, read } = yield* measuredHub;
+      yield* upload(
+        [
+          user,
+          usage,
+          line({
+            ...common,
+            kind: "user",
+            body: "<task-notification>Done</task-notification>",
+            at: at(10),
+          }),
+          call("later", 10),
+          result("later", 16),
+          usage.replaceAll("one", "two").replace(at(9), at(18)),
+        ],
+        [turn],
+      );
+      yield* prepare;
+      const { current } = yield* read;
+      assert.match(current.models, [{ model, priced: 1, cost: 0.006 }]);
+      assert.match(
+        current.time.find((t) => t.by === "total"),
+        { duration: 10000, tools: 0 },
       );
     }),
   ),

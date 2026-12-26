@@ -76,5 +76,6 @@ export const InsightsReport = Schema.Struct({
   current: InsightPeriod,
   previous: InsightPeriod,
   uncounted: Count,
+  incomplete: Schema.Boolean,
 });
 export type InsightsReport = typeof InsightsReport.Type;

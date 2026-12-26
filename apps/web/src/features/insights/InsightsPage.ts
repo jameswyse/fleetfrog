@@ -213,6 +213,12 @@ export const InsightsView = Html.component({
               .children(
                 `Still reading ${plural(uncounted, "session")} across both periods. Figures may change.`,
               ),
+          report.incomplete &&
+            h.p
+              .class("text-ink-muted")
+              .children(
+                "Some sessions have incomplete activity. Times and results may be missing.",
+              ),
           !total && current.tools.length === 0
             ? h.div
                 .class("flex flex-col items-center gap-3 py-16 text-center text-ink-muted")

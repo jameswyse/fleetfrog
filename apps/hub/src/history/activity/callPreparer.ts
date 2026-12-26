@@ -9,7 +9,7 @@ import { ChangeNotices } from "../../dashboard/changeNotices.ts";
 import { diagnostic } from "../../hubTracing.ts";
 import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
 import { catchUpSessions, type StaleSession } from "../catchUpSessions.ts";
-import { prepareTurns } from "../insights/prepareTurns.ts";
+import { prepareTurns, toolSpan } from "../insights/prepareTurns.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { readTime } from "../sessionSummary.ts";
 import { activityFormats } from "./activityFormats.ts";
@@ -42,6 +42,7 @@ const decodeEvents = Schema.decodeUnknownEffect(
       command: Schema.NullOr(Schema.String),
       hasRow: Schema.Boolean,
       describedEvent: Schema.NullOr(Schema.Int),
+      turn: Schema.NullOr(Schema.String),
       describedAt: Schema.NullOr(Schema.String),
       started: Schema.NullOr(Schema.String),
       ended: Schema.NullOr(Schema.String),
@@ -121,10 +122,7 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
     const start = (described && event.started) || readTime(event.at);
     const end = (described && event.ended) || readTime(result?.at ?? null);
 
-    const span =
-      !background && start && end && end > start
-        ? { start: Date.parse(start), end: Date.parse(end) }
-        : null;
+    const span = background ? null : toolSpan(start, end);
 
     const run = `${name} ${input}`;
     const previous = lastRun.get(run) ?? "ok";
@@ -133,6 +131,7 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
     return [
       {
         ordinal,
+        turn: event.turn,
         span,
         background,
         identity: identityOf(agent, call, recordedAt),
@@ -184,7 +183,7 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
       e.details->>'model' as model,e.details->>'at' as at,
       case when e.kind='call' then md5(e.body) end as input,
       case when e.details->>'name'=any(${shellTools}::text[]) then left(e.body,65536) end as command,
-      a.key is not null as "hasRow",a.event as "describedEvent",
+      a.key is not null as "hasRow",a.event as "describedEvent",a.turn,
       ${isoTime(sql, sql`coalesce(a.at,a.until)`)} as "describedAt",a.details->>'outcome' as outcome,
       ${isoTime(sql, sql`a.at`)} as started,${isoTime(sql, sql`a.until`)} as ended,
       coalesce(a.details->>'background'='true',false) as background,
@@ -199,11 +198,12 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
   );
 
   const prepared = preparedCalls(recording, events);
-  const turns = yield* prepareTurns({ owner, session }, prepared);
+  const { turns, callModels } = yield* prepareTurns({ owner, session }, prepared);
 
   const calls = JSON.stringify(
-    prepared.map(({ span, background: _, ...call }) => ({
+    prepared.map(({ span, background: _, turn: _turn, ...call }) => ({
       ...call,
+      model: call.model ?? callModels.get(call.ordinal) ?? null,
       duration_ms: span ? span.end - span.start : null,
     })),
   );
