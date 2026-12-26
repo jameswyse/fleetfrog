@@ -30,7 +30,7 @@ import {
   sandboxGroup,
   sandboxNotice,
 } from "./sandboxGroup.ts";
-import { awakeRow, endedRow, isSandboxColumn, notAwakeRow } from "./sandboxRow.ts";
+import { jobRow, awakeRow, endedRow, isSandboxColumn, notAwakeRow } from "./sandboxRow.ts";
 
 const dashboards = {
   boat: "https://boat.dev/dashboard?tab=sandboxes",
@@ -90,7 +90,7 @@ export const CloudSandboxes = Html.component({
     view: (h, model) => {
       const { status, search, narrowed, columns, compact } = h.props;
       const { connected, actionsCost } = status;
-      const { awake, notAwake, ended, total } = listSandboxes(status, search);
+      const { awake, running, notAwake, ended, total } = listSandboxes(status, search);
 
       const readings = connected.flatMap(({ reading }) => (reading === null ? [] : [reading]));
       const latest = Math.max(0, ...readings.map(({ readAt }) => DateTime.toEpochMillis(readAt)));
@@ -102,7 +102,7 @@ export const CloudSandboxes = Html.component({
       const inactive = notAwake.filter(({ sandbox }) => isInactive(sandbox));
 
       const shown = showAll
-        ? [...awake, ...notAwake, ...ended]
+        ? [...awake, ...running, ...notAwake, ...ended]
         : [
             ...awake.filter(({ sandbox }) => !sandbox.ciRunner),
             ...notAwake.filter(({ sandbox }) => !isInactive(sandbox)),
@@ -119,7 +119,13 @@ export const CloudSandboxes = Html.component({
           .key(key)
           .class("border-b border-line")
           .children(
-            items.map(({ from, sandbox }) => {
+            items.map((item) => {
+              if ("job" in item) {
+                return jobRow(h, item.job, { columns, compact, now });
+              }
+
+              const { from, sandbox } = item;
+
               if ("endedAt" in sandbox) {
                 const since = from.reading?.thisMonth?.since;
 
@@ -194,7 +200,7 @@ export const CloudSandboxes = Html.component({
         title: sandboxGroup.name,
         drag: h.props.drag,
         dropAttributes: dropHeadings,
-        count: connected.length === 0 ? null : shown.length,
+        count: connected.length === 0 && shown.length === 0 ? null : shown.length,
         headings:
           total === 0
             ? []
@@ -208,8 +214,16 @@ export const CloudSandboxes = Html.component({
         content: h.div.class(sectionBody).children(
           rows("main", shown),
           !showAll &&
-            connected.some(({ provider }) => provider === "boat") &&
-            fold("ciRunners", `${plural(ciRunners.length, "CI runner")} awake`, ciRunners),
+            (running.length > 0 || connected.some(({ provider }) => provider === "boat")) &&
+            fold(
+              "ciRunners",
+              `${plural(ciRunners.length + running.length, "CI runner")} awake`,
+              [...ciRunners, ...running],
+              running.length && ciRunners.length
+                ? `${ciRunners.length} on Boat, ${running.length} on GitHub`
+                : "",
+            ),
+
           !showAll &&
             connected.length > 0 &&
             fold(
@@ -227,6 +241,8 @@ export const CloudSandboxes = Html.component({
               "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[0.8125rem] text-ink-muted @min-[68rem]:px-6",
             )
             .children(
+              running.length > 0 &&
+                h.p.children("Estimates don’t take off minutes included in your GitHub plan."),
               connected.map((from) => {
                 if (from.failure !== null) {
                   return failedProvider(h, from);

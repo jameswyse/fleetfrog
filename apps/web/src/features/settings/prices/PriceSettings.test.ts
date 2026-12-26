@@ -1,4 +1,4 @@
-import { Effect, Exit, Layer, Queue, SubscriptionRef } from "effect";
+import { Effect, Exit, Layer, SubscriptionRef } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -6,7 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { controlledHub, fleet, live } from "../../fleet/testFleet.ts";
+import { controlledHub, fleet, live, takeRequest } from "../../fleet/testFleet.ts";
 import { ReadUsage } from "../../usage/readUsage.ts";
 import { PriceSettingsView } from "./PriceSettings.ts";
 
@@ -52,7 +52,7 @@ const openSettings = Effect.gen(function* () {
   );
 
   const saveWith = Effect.fnUntraced(function* (prices: typeof fleet.prices) {
-    const request = yield* Queue.take(sent);
+    const request = yield* takeRequest(sent, "UpdatePrice");
     yield* SubscriptionRef.set(state, live({ ...fleet, prices }));
     yield* write({ _tag: "Exit", clientId: 0, requestId: request.id, exit: Exit.void });
     yield* TestHost.settle;

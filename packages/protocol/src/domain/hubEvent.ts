@@ -9,6 +9,7 @@ import { MachineId } from "./machine.ts";
 import { MachineFeature, MachinePurpose } from "./machineFeature.ts";
 import { PriceChange } from "./modelPrices.ts";
 import { PollingPatch } from "./polling.ts";
+import { RunnerPriceChange } from "./runnerPrices.ts";
 import { Role, UserId } from "./user.ts";
 
 export const ActivityKind = Schema.Literals([
@@ -69,6 +70,7 @@ export const HubEvent = Schema.TaggedUnion({
   },
   AutomationChanged: { patch: AutomationPatch },
   PriceChanged: PriceChange.fields,
+  RunnerPriceChanged: RunnerPriceChange.fields,
   ArchiveFolderChanged: {
     machineId: MachineId,
     machineName: Schema.String,
@@ -207,6 +209,7 @@ const eventRules = {
   IntegrationsChanged: { kind: "Settings", audience: "Everyone" },
   CleanupChanged: { kind: "Settings", audience: "Everyone" },
   AutomationChanged: { kind: "Settings", audience: "Everyone" },
+  RunnerPriceChanged: { kind: "Settings", audience: "Admins" },
   PriceChanged: { kind: "Settings", audience: "Admins" },
   AgentUpdateStarted: { kind: "Machines", audience: "Admins" },
   SessionCollectionChanged: { kind: "Sessions", audience: "Admins" },

@@ -38,6 +38,7 @@ import { PreferencesPatch, Preferences } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLayout.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
+import { RunnerPrices, RunnerPriceChange } from "../domain/runnerPrices.ts";
 import { CloudSandboxesStatus, NewSandboxConnection, SandboxProvider } from "../domain/sandbox.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import {
@@ -569,6 +570,8 @@ export class SandboxKeyRejected extends Schema.TaggedError<
 >()("SandboxKeyRejected", { message: Schema.String }) {}
 
 export const SandboxRpcs = RpcGroup.make(
+  Rpc.make("WatchRunnerPrices", { success: RunnerPrices, stream: true }),
+  Rpc.make("UpdateRunnerPrice", { payload: { change: RunnerPriceChange } }),
   Rpc.make("WatchSandboxes", { success: CloudSandboxesStatus, stream: true }),
   Rpc.make("ConnectSandboxes", { payload: NewSandboxConnection, error: SandboxKeyRejected }),
   Rpc.make("DisconnectSandboxes", { payload: { provider: SandboxProvider } }),

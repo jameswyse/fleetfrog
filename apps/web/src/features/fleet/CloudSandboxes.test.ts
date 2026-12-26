@@ -9,7 +9,11 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { CloudSandboxes } from "./CloudSandboxes.ts";
 import { boat, boatReading, compost, exeDev, greenhouse, trellis } from "./testSandboxes.ts";
 
-import type { ConnectedSandboxProvider, SandboxReading } from "@fleetfrog/protocol/domain/sandbox";
+import type {
+  CloudSandboxesStatus,
+  ConnectedSandboxProvider,
+  SandboxReading,
+} from "@fleetfrog/protocol/domain/sandbox";
 
 const inactiveFold = HtmlLocator.role("button", { name: /^\d+ inactive/ });
 const ciFold = HtmlLocator.role("button", { name: /^\d+ CI runners? awake$/ });
@@ -23,12 +27,18 @@ const openAll = Effect.fnUntraced(function* (
     search = "",
     compact = false,
     narrowed = false,
-  }: { search?: string; compact?: boolean; narrowed?: boolean } = {},
+    jobs,
+  }: {
+    search?: string;
+    compact?: boolean;
+    narrowed?: boolean;
+    jobs?: CloudSandboxesStatus["jobs"];
+  } = {},
 ) {
   yield* TestClock.setTime(Date.parse(at));
 
   const play = yield* HtmlPlay.make(CloudSandboxes, {
-    status: { connected, before: null },
+    status: { connected, before: null, ...(jobs && { jobs }) },
     search,
     narrowed,
     columns: ["status", "cpu", "memory", "disk", "cost"],
@@ -487,6 +497,70 @@ test(
       contains(rows()[2], ["4 vCPUs", "1.5 GB"]);
       contains(rows()[3], ["compost", "4 vCPUs", "8 GB"]);
       assert.notContains(rows()[3] ?? "", "Peak");
+    }),
+  ),
+);
+
+const job = {
+  id: 501,
+  job: "Unit tests",
+  workflow: "Build",
+  repository: "lilypad-hq/api",
+  branch: "garden",
+  startedAt: DateTime.makeUnsafe("2026-12-28T11:54:00Z"),
+  label: "ubuntu-latest",
+  price: 0.006,
+  cores: 2,
+  memory: 8,
+};
+
+test(
+  "running jobs on GitHub alone show the runner and estimated price without an inactive fold",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, rows } = yield* openAll([], undefined, { jobs: [job] });
+      assert.equal(play.root.query(inactiveFold), undefined);
+      yield* play.click(HtmlLocator.role("button", { name: "1 CI runner awake" }));
+      contains(rows()[0], [
+        "Unit tests",
+        "Build",
+        "lilypad-hq/api",
+        "garden",
+        "ubuntu-latest",
+        "Up 6 min",
+        "2 vCPUs",
+        "8 GB",
+        "$0.036",
+        "Estimated",
+      ]);
+      yield* TestClock.adjust("15 seconds");
+      yield* play.expect(Locator.text("$0.042")).toExist();
+    }),
+  ),
+);
+
+test(
+  "the runner count splits Boat and GitHub, and search finds workflows and free jobs",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const connected = [
+        { ...boat, reading: { ...boatReading, awake: [{ ...greenhouse, ciRunner: true }] } },
+      ];
+
+      const jobs = [{ ...job, price: 0 }];
+      const { play, rows } = yield* openAll(connected, undefined, { jobs });
+      yield* play.click(HtmlLocator.role("button", { name: /1 on Boat, 1 on GitHub/ }));
+      assert.equal(rows().length, 2);
+      const searched = yield* openAll(connected, undefined, { jobs, search: "build" });
+      assert.equal(searched.rows().length, 1);
+      contains(searched.rows()[0], ["Free", "Unit tests"]);
+
+      const small = yield* openAll([], undefined, {
+        jobs: [{ ...job, price: 0.00001 }],
+        search: "build",
+      });
+
+      contains(small.rows()[0], ["<$0.001", "Estimated"]);
     }),
   ),
 );

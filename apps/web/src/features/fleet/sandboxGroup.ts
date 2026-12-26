@@ -102,7 +102,7 @@ export interface Listed<Sandbox> {
   readonly sandbox: Sandbox;
 }
 
-export function listSandboxes({ connected }: CloudSandboxesStatus, search = "") {
+export function listSandboxes({ connected, jobs = [] }: CloudSandboxesStatus, search = "") {
   const words = search.trim().toLowerCase();
 
   const listed = <Sandbox extends { readonly name: string }>(
@@ -118,10 +118,25 @@ export function listSandboxes({ connected }: CloudSandboxesStatus, search = "") 
   const notAwake = listed((reading) => reading.notAwake);
   const ended = listed((reading) => reading.ended);
 
-  return { awake, notAwake, ended, total: awake.length + notAwake.length + ended.length };
+  const running = jobs
+    .filter(({ job, workflow, label, repository, branch }) =>
+      [job, workflow, label, repository, branch].some((text) =>
+        text?.toLowerCase().includes(words),
+      ),
+    )
+    .map((job) => ({ job }));
+
+  return {
+    awake,
+    running,
+    notAwake,
+    ended,
+    total: awake.length + notAwake.length + ended.length + running.length,
+  };
 }
 
 export const isActive = (status: CloudSandboxesStatus) =>
+  (status.jobs?.length ?? 0) > 0 ||
   status.actionsCost !== undefined ||
   status.connected.some(({ reading, failure }) => reading !== null || failure !== null);
 
@@ -153,18 +168,27 @@ export const describeAwake = (awake: number) => (awake === 0 ? "None awake" : `$
 
 const providerList = new Intl.ListFormat("en-AU", { type: "conjunction" });
 
-export const describeSandboxGroup = (status: CloudSandboxesStatus): BuiltInGroup => ({
-  group: sandboxGroup,
-  before: status.before,
-  count:
-    status.connected.length === 0
-      ? "GitHub Actions"
-      : describeAwake(listSandboxes(status).awake.length),
-  source: `From ${providerList.format([
-    ...status.connected.map(({ provider }) => sandboxProviderNames[provider]),
-    ...(status.actionsCost ? ["GitHub"] : []),
-  ])}`,
-});
+export function awakeCount(status: CloudSandboxesStatus) {
+  const { awake, running } = listSandboxes(status);
+
+  return status.connected.length === 0 && running.length === 0
+    ? null
+    : awake.length + running.length;
+}
+
+export function describeSandboxGroup(status: CloudSandboxesStatus): BuiltInGroup {
+  const count = awakeCount(status);
+
+  return {
+    group: sandboxGroup,
+    before: status.before,
+    count: count === null ? "GitHub Actions" : describeAwake(count),
+    source: `From ${providerList.format([
+      ...status.connected.map(({ provider }) => sandboxProviderNames[provider]),
+      ...(status.actionsCost || status.jobs?.length ? ["GitHub"] : []),
+    ])}`,
+  };
+}
 
 export const stateWords = (state: string) => state.replaceAll("_", " ").toLowerCase();
 

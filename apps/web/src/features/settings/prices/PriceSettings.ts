@@ -26,6 +26,7 @@ import { unpricedModels } from "@fleetfrog/protocol/domain/modelPricing";
 import { ReadUsage } from "../../usage/readUsage.ts";
 import { compactNumber, wholeNumber } from "../../usage/usageLabels.ts";
 import { priceText } from "./priceText.ts";
+import { RunnerPriceSettings } from "./RunnerPriceSettings.ts";
 
 const amountNames = ["input", "output", "cacheRead", "cacheWrite"] as const;
 
@@ -335,6 +336,7 @@ export const PriceSettingsView = Html.component({
                       ),
               }),
             ),
+          RunnerPriceSettings(h, { key: "runners", props: {} }),
         ],
       });
     },

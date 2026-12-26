@@ -11,10 +11,14 @@ import { AuditLog } from "../activity/auditLog.ts";
 import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
+import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { actionsCost, GithubBilling } from "../github/githubBilling.ts";
+import { GithubJobs, runningJobs, visibleJobReadings } from "../github/githubJobs.ts";
 import { GithubStore } from "../github/githubStore.ts";
+import { demoJobs, withoutBoat } from "../github/runningJob.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
+import { RunnerPriceStore } from "../settings/runnerPriceStore.ts";
 import { checkBoatKey } from "./boat/readBoat.ts";
 import { checkExeDevToken } from "./exeDev/readExeDev.ts";
 import { checkFlyToken } from "./fly/readFly.ts";
@@ -41,6 +45,10 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
   Effect.gen(function* () {
     const billing = yield* GithubBilling;
     const github = yield* GithubStore;
+    const jobs = yield* GithubJobs;
+    const { watchers } = yield* DashboardPresence;
+    const prices = yield* RunnerPriceStore;
+    const rates = SubscriptionRef.changes(prices.settings);
     const connections = yield* SandboxConnections;
     const sandboxes = yield* SandboxesPlaceStore;
     const sessions = yield* DashboardSessions;
@@ -48,6 +56,19 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
     const { demo } = yield* HubConfig;
 
     return {
+      WatchRunnerPrices: () => rates,
+      UpdateRunnerPrice: ({ change }) =>
+        prices
+          .update(
+            change,
+            Effect.fnUntraced(function* (applied) {
+              return yield* audit.record(
+                { _tag: "RunnerPriceChanged", ...applied },
+                yield* dashboardActor,
+              );
+            }),
+          )
+          .pipe(rpcStorage),
       WatchSandboxes: () =>
         Stream.zipLatestAll(
           SubscriptionRef.changes(sandboxes.before),
@@ -65,13 +86,30 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
                 SubscriptionRef.changes(github.connection),
                 SubscriptionRef.changes(billing),
               ).pipe(Stream.mapEffect(([settings, latest]) => actionsCost(settings, latest))),
+          demo
+            ? Stream.zipLatestWith(Stream.fromEffect(DateTime.now), rates, demoJobs)
+            : Stream.zipLatestAll(
+                SubscriptionRef.changes(github.connection),
+                visibleJobReadings(jobs, watchers),
+                rates,
+              ).pipe(
+                Stream.mapEffect(([settings, latest, overrides]) =>
+                  runningJobs(settings, latest, overrides),
+                ),
+              ),
           ...SandboxProvider.literals.map((provider) => watch(provider, connections[provider])),
         ).pipe(
-          Stream.map(([before, cost, ...connected]) => ({
-            connected: connected.flat(),
-            before,
-            ...(cost !== undefined && { actionsCost: cost }),
-          })),
+          Stream.map(([before, cost, running, ...providers]) => {
+            const connected = providers.flat();
+            const visible = withoutBoat(running, connected);
+
+            return {
+              connected,
+              before,
+              ...(cost !== undefined && { actionsCost: cost }),
+              ...(visible.length > 0 && { jobs: visible }),
+            };
+          }),
         ),
       ConnectSandboxes: ({ provider, key }, { headers }) =>
         Effect.gen(function* () {
