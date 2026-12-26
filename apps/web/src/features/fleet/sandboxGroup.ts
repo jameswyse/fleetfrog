@@ -6,6 +6,7 @@ import { ungrouped, type GroupChoice } from "../overview/overviewSections.ts";
 import type {
   CloudSandboxesStatus,
   ConnectedSandboxProvider,
+  NotAwakeSandbox,
   SandboxReading,
   SandboxProvider,
 } from "@fleetfrog/protocol/domain/sandbox";
@@ -162,17 +163,31 @@ export const describeSandboxGroup = (status: CloudSandboxesStatus): BuiltInGroup
 
 export const stateWords = (state: string) => state.replaceAll("_", " ").toLowerCase();
 
-export function countSandboxes(readings: ReadonlyArray<SandboxReading>) {
-  const states = Map.groupBy(
-    readings.flatMap(({ notAwake }) => notAwake),
-    ({ state }) => stateWords(state),
-  );
+const inactiveStates = new Set(["asleep", "paused", "stopped", "suspended"]);
 
-  const ended = readings.reduce((sum, reading) => sum + reading.ended.length, 0);
+export const isInactive = ({ state }: NotAwakeSandbox) => inactiveStates.has(stateWords(state));
+
+export function describeNonRunningSandboxes(
+  notAwake: ReadonlyArray<NotAwakeSandbox>,
+  ended: number,
+  endedWindow: "current" | "lastRead" = "current",
+) {
+  const states = Map.groupBy(notAwake, ({ state }) => stateWords(state));
 
   return [
-    describeAwake(readings.reduce((sum, { awake }) => sum + awake.length, 0)),
     ...[...states].map(([state, sandboxes]) => `${sandboxes.length} ${state}`),
-    ...(ended > 0 ? [`${ended} ended in the last 24 hours`] : []),
+    ...(ended > 0
+      ? [
+          endedWindow === "lastRead"
+            ? `${ended} ended as of last read`
+            : `${ended} ended in the last 24 hours`,
+        ]
+      : []),
   ].join(", ");
+}
+
+export function describeSandboxReading({ awake, notAwake, ended }: SandboxReading) {
+  const other = describeNonRunningSandboxes(notAwake, ended.length);
+
+  return [describeAwake(awake.length), other].filter(Boolean).join(", ");
 }

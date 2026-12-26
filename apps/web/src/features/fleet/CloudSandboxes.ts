@@ -23,8 +23,9 @@ import { columnHeading, emptyOverviewCell, overviewGroup } from "../overview/Ove
 import { money } from "../usage/usageLabels.ts";
 import { machineColumns } from "./machineTable.ts";
 import {
-  countSandboxes,
-  hasSandboxes,
+  describeNonRunningSandboxes,
+  describeSandboxReading,
+  isInactive,
   listSandboxes,
   sandboxGroup,
   sandboxNotice,
@@ -45,8 +46,6 @@ const settings = {
 
 const month = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
 
-const inactiveAfter = 15 * 60 * 1000;
-
 function failedProvider<M>(h: Html.H<M>, { provider, reading }: ConnectedSandboxProvider) {
   const name = sandboxProviderNames[provider];
 
@@ -54,7 +53,7 @@ function failedProvider<M>(h: Html.H<M>, { provider, reading }: ConnectedSandbox
     ...(reading === null
       ? [`The hub couldn't read ${name}. `]
       : [
-          `${name}: ${countSandboxes([reading]).toLowerCase()} when last read `,
+          `${name}: ${describeSandboxReading(reading).toLowerCase()} when last read `,
           RelativeTime(h, { key: "read", props: { at: reading.readAt } }),
           ". ",
         ]),
@@ -65,7 +64,9 @@ function failedProvider<M>(h: Html.H<M>, { provider, reading }: ConnectedSandbox
   );
 }
 
-const Message = UiSchema.TaggedEnum({ ToggledFold: {} });
+const Fold = Schema.Literals(["ciRunners", "inactive"]);
+
+const Message = UiSchema.TaggedEnum({ ToggledFold: { fold: Fold } });
 
 export const CloudSandboxes = Html.component({
   name: "CloudSandboxes",
@@ -77,19 +78,19 @@ export const CloudSandboxes = Html.component({
     compact: Schema.Boolean,
     drag: Schema.optionalKey(Schema.NullOr(GroupDrag)),
   }),
-  model: Schema.Struct({ expanded: Schema.Boolean }),
+  model: Schema.Struct({ ciRunners: Schema.Boolean, inactive: Schema.Boolean }),
   message: Message,
   queries: { now: { query: Now, args: () => ({}) } },
 })
   .make({
-    init: () => ({ expanded: false }),
+    init: () => ({ ciRunners: false, inactive: false }),
     update: {
-      ToggledFold: ($) => $.evolve({ expanded: !$.model.expanded }),
+      ToggledFold: ($, { fold }) => $.evolve({ [fold]: !$.model[fold] }),
     },
     view: (h, model) => {
       const { status, search, narrowed, columns, compact } = h.props;
       const { connected } = status;
-      const { awake, notAwake, ended } = listSandboxes(status, search);
+      const { awake, notAwake, ended, total } = listSandboxes(status, search);
 
       const readings = connected.flatMap(({ reading }) => (reading === null ? [] : [reading]));
       const latest = Math.max(0, ...readings.map(({ readAt }) => DateTime.toEpochMillis(readAt)));
@@ -97,70 +98,95 @@ export const CloudSandboxes = Html.component({
 
       const showAll = narrowed || search.trim() !== "";
 
-      const { shown = [], folded = [] } = Object.groupBy(
-        [...awake, ...notAwake, ...ended],
-        ({ sandbox }) => {
-          if (showAll) {
-            return "shown";
-          }
+      const ciRunners = awake.filter(({ sandbox }) => sandbox.ciRunner);
+      const inactive = notAwake.filter(({ sandbox }) => isInactive(sandbox));
 
-          const inactive =
-            "endedAt" in sandbox &&
-            !sandbox.estimatedEnd &&
-            now - DateTime.toEpochMillis(sandbox.endedAt) >= inactiveAfter;
+      const shown = showAll
+        ? [...awake, ...notAwake, ...ended]
+        : [
+            ...awake.filter(({ sandbox }) => !sandbox.ciRunner),
+            ...notAwake.filter(({ sandbox }) => !isInactive(sandbox)),
+          ];
 
-          return sandbox.ciRunner || inactive ? "folded" : "shown";
-        },
-      );
-
-      const running = showAll ? 0 : awake.filter(({ sandbox }) => sandbox.ciRunner).length;
-      const inactive = folded.length - running;
-
-      const label = [
-        running > 0 && `${plural(running, "CI runner")} awake`,
-        inactive > 0 && `${inactive} inactive`,
-      ]
-        .filter(Boolean)
-        .join(" · ");
+      const inactiveRows = [...inactive, ...ended];
 
       const lastKnown = ({ failure, reading }: ConnectedSandboxProvider) =>
         failure === null || reading === null ? now : DateTime.toEpochMillis(reading.readAt);
 
-      const rows = (items: typeof shown) =>
+      const rows = (key: string, items: typeof shown) =>
         items.length > 0 &&
-        h.ul.class("border-b border-line").children(
-          items.map(({ from, sandbox }) => {
-            if ("endedAt" in sandbox) {
-              const since = from.reading?.thisMonth?.since;
+        h.ul
+          .key(key)
+          .class("border-b border-line")
+          .children(
+            items.map(({ from, sandbox }) => {
+              if ("endedAt" in sandbox) {
+                const since = from.reading?.thisMonth?.since;
 
-              return endedRow(
+                return endedRow(
+                  h,
+                  { from, sandbox },
+                  {
+                    columns,
+                    compact,
+                    now,
+                    endedThisMonth:
+                      since !== undefined &&
+                      DateTime.isGreaterThanOrEqualTo(sandbox.endedAt, since),
+                  },
+                );
+              }
+
+              if ("state" in sandbox) {
+                return notAwakeRow(h, { from, sandbox }, { columns, compact });
+              }
+
+              return awakeRow(h, { from, sandbox }, { columns, compact, now: lastKnown(from) });
+            }),
+          );
+
+      const fold = (key: typeof Fold.Type, label: string, items: typeof shown, summary = "") => {
+        const empty = items.length === 0;
+        const expanded = !empty && model[key];
+
+        return [
+          h.button
+            .key(key)
+            .attrs({
+              type: "button",
+              "aria-expanded": empty ? undefined : expanded ? "true" : "false",
+            })
+            .disabled(empty)
+            .on("click", Message.ToggledFold({ fold: key }))
+            .class(
+              "flex min-h-11 w-full items-center gap-3 border-b border-line px-4 py-2 text-start text-sm enabled:hover:bg-surface-raised focus-visible:-outline-offset-2 @min-[68rem]:px-6",
+            )
+            .children(
+              Icon(
                 h,
-                { from, sandbox },
-                {
-                  columns,
-                  compact,
-                  now,
-                  endedThisMonth:
-                    since !== undefined && DateTime.isGreaterThanOrEqualTo(sandbox.endedAt, since),
-                },
-              );
-            }
-
-            if ("state" in sandbox) {
-              return notAwakeRow(h, { from, sandbox }, { columns, compact });
-            }
-
-            return awakeRow(h, { from, sandbox }, { columns, compact, now: lastKnown(from) });
-          }),
-        );
-
-      const failed = connected.some(({ failure }) => failure !== null);
+                ChevronDown,
+                "size-4 shrink-0 text-ink-muted " +
+                  (empty ? "invisible" : expanded ? "" : "-rotate-90 rtl:rotate-90"),
+              ),
+              h.span
+                .class("flex flex-wrap items-baseline gap-x-3")
+                .children(
+                  h.span
+                    .class(
+                      "font-medium tabular-nums",
+                      empty ? "text-ink-muted" : "text-accent-text",
+                    )
+                    .children(label),
+                  summary && h.span.class("text-[0.8125rem] text-ink-muted").children(summary),
+                ),
+            ),
+          expanded && rows(`${key}-rows`, items),
+        ];
+      };
 
       const answered = connected.flatMap(({ provider, reading, failure }) =>
         reading === null || failure !== null ? [] : [{ provider, reading }],
       );
-
-      const populated = answered.filter(({ reading }) => hasSandboxes(reading));
 
       return overviewGroup(h, {
         id: "cloud-sandboxes",
@@ -168,9 +194,9 @@ export const CloudSandboxes = Html.component({
         title: sandboxGroup.name,
         drag: h.props.drag,
         dropAttributes: dropHeadings,
-        count: listSandboxes(status).awake.length,
+        count: shown.length,
         headings:
-          shown.length === 0 && (!model.expanded || folded.length === 0)
+          total === 0
             ? []
             : columns.map((name) => {
                 const heading = machineColumns.find(({ column }) => column === name);
@@ -180,41 +206,26 @@ export const CloudSandboxes = Html.component({
                   : emptyOverviewCell(h, name);
               }),
         content: h.div.class(sectionBody).children(
-          rows(shown),
-          folded.length > 0 &&
-            h.button
-              .key("folded")
-              .attrs({ type: "button", "aria-expanded": model.expanded ? "true" : "false" })
-              .on("click", Message.ToggledFold())
-              .class(
-                "flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 text-start text-sm hover:bg-surface-raised focus-visible:-outline-offset-2 @min-[68rem]:px-6",
-              )
-              .children(
-                Icon(
-                  h,
-                  ChevronDown,
-                  "size-4 text-ink-muted " + (model.expanded ? "" : "-rotate-90 rtl:rotate-90"),
-                ),
-                h.span.class("font-medium text-accent-text tabular-nums").children(label),
+          rows("main", shown),
+          !showAll &&
+            connected.some(({ provider }) => provider === "boat") &&
+            fold("ciRunners", `${plural(ciRunners.length, "CI runner")} awake`, ciRunners),
+          !showAll &&
+            fold(
+              "inactive",
+              `${inactiveRows.length} inactive`,
+              inactiveRows,
+              describeNonRunningSandboxes(
+                inactive.map(({ sandbox }) => sandbox),
+                ended.length,
+                ended.some(({ from }) => from.failure !== null) ? "lastRead" : "current",
               ),
-          model.expanded && rows(folded),
+            ),
           h.div
             .class(
               "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[0.8125rem] text-ink-muted @min-[68rem]:px-6",
             )
             .children(
-              ...(failed
-                ? populated.map(({ provider, reading }) =>
-                    h.p
-                      .key(provider)
-                      .children(
-                        `${sandboxProviderNames[provider]}: ${countSandboxes([reading]).toLowerCase()}`,
-                      ),
-                  )
-                : [
-                    populated.length > 0 &&
-                      h.p.children(countSandboxes(populated.map(({ reading }) => reading))),
-                  ]),
               connected.map((from) => {
                 if (from.failure !== null) {
                   return failedProvider(h, from);

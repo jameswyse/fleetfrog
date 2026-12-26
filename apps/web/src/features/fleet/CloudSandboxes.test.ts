@@ -11,6 +11,9 @@ import { boat, boatReading, compost, exeDev, greenhouse, trellis } from "./testS
 
 import type { ConnectedSandboxProvider, SandboxReading } from "@fleetfrog/protocol/domain/sandbox";
 
+const inactiveFold = HtmlLocator.role("button", { name: /^\d+ inactive/ });
+const ciFold = HtmlLocator.role("button", { name: /^\d+ CI runners? awake$/ });
+
 const expired = "This Boat key has expired. Create a new one.";
 
 const openAll = Effect.fnUntraced(function* (
@@ -105,7 +108,11 @@ test(
   "a sandbox that ended says when, how long it ran in total and how hard it worked",
   testEffect(() =>
     Effect.gen(function* () {
-      const { rows } = yield* open({ ...boatReading, awake: [], ended: [compost] });
+      const { play, rows } = yield* open({ ...boatReading, awake: [], ended: [compost] });
+      const heading = Locator.text("Status", { exact: true });
+      assert(play.root.query(heading));
+      yield* play.click(inactiveFold);
+      assert(play.root.query(heading));
       contains(rows()[0], [
         "compost",
         "Ended 9 minutes ago",
@@ -131,7 +138,7 @@ test(
       });
 
       assert.equal(rows().length, 0);
-      yield* play.click(HtmlLocator.role("button", { name: "1 inactive" }));
+      yield* play.click(inactiveFold);
       contains(rows()[0], ["compost", "Ended"]);
       assert.notContains(rows()[0] ?? "", "this month");
     }),
@@ -139,7 +146,7 @@ test(
 );
 
 test(
-  "all awake sandboxes stay visible and ended ones fold after 15 minutes",
+  "many ended sandboxes fold under one row while awake sandboxes stay visible",
   testEffect(() =>
     Effect.gen(function* () {
       const awake = Array.from({ length: 12 }, (_, index) => ({
@@ -154,50 +161,46 @@ test(
       }));
 
       const { play, rows } = yield* open({ ...boatReading, awake, ended: [compost, ...ended] });
-      assert.equal(rows().length, 13);
-      assert.contains(rows().at(-1) ?? "", "compost");
-      assert(play.root.query(Locator.text("12 awake, 101 ended in the last 24 hours")));
+      assert.equal(rows().length, 12);
+      assert(play.root.query(Locator.text("101 ended in the last 24 hours")));
       assert(
         play.root.query(Locator.text("$25.20 of Boat machine time in December, at list price")),
       );
-      const toggle = HtmlLocator.role("button", { name: "100 inactive" });
+      const toggle = HtmlLocator.role("button", { name: /^101 inactive/ });
       assert.equal(play.root.get(toggle).attrs?.["aria-expanded"], "false");
       yield* play.click(toggle);
       assert.equal(rows().length, 113);
       assert.equal(play.root.get(toggle).attrs?.["aria-expanded"], "true");
       yield* play.click(toggle);
-      assert.equal(rows().length, 13);
+      assert.equal(rows().length, 12);
     }),
   ),
 );
 
 test(
-  "only confirmed stops fold when 15 minutes have passed",
+  "confirmed and estimated endings move to Inactive immediately",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, rows } = yield* open(
-        {
-          ...boatReading,
-          awake: [],
-          ended: [compost, { ...compost, id: "unknown", name: "seedling", estimatedEnd: true }],
-        },
-        { at: "2026-12-28T12:05:50Z" },
-      );
+      const { play, rows } = yield* open({
+        ...boatReading,
+        awake: [],
+        ended: [compost, { ...compost, id: "unknown", name: "seedling", estimatedEnd: true }],
+      });
 
-      assert.equal(rows().length, 2);
-      yield* TestClock.adjust("15 seconds");
-      yield* play.expect(HtmlLocator.role("listitem")).toHaveCount(1);
-      contains(rows()[0], ["seedling", "Last seen"]);
+      assert.equal(rows().length, 0);
+      yield* play.click(HtmlLocator.role("button", { name: /^2 inactive/ }));
+      contains(rows()[0], ["compost", "Ended"]);
+      contains(rows()[1], ["seedling", "Last seen"]);
     }),
   ),
 );
 
 test(
-  "the footer counts both kinds, and the month's cost names its month",
+  "inactive rows say how many ended, and the footer names the month of the cost",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, linkTo } = yield* open({ ...boatReading, ended: [compost] });
-      assert(play.root.query(Locator.text("1 awake, 1 ended in the last 24 hours")));
+      assert(play.root.query(Locator.text("1 ended in the last 24 hours")));
       assert(
         play.root.query(Locator.text("$25.20 of Boat machine time in December, at list price")),
       );
@@ -221,6 +224,24 @@ test(
       const stale = yield* open(boatReading, { failure: expired, at: "2026-12-31T12:00:00Z" });
       contains(stale.rows()[0], ["Up 12 min", "Stops in 48 min"]);
 
+      const staleEnded = yield* open(
+        { ...boatReading, awake: [], ended: [compost] },
+        { failure: expired, at: "2026-12-31T12:00:00Z" },
+      );
+
+      const ci = staleEnded.play.root.get(
+        HtmlLocator.role("button", { name: "0 CI runners awake" }),
+      );
+
+      assert(ci.attrs?.disabled !== undefined);
+      assert.equal(ci.attrs["aria-expanded"], undefined);
+      assert(staleEnded.play.root.query(Locator.text("1 ended as of last read")));
+      assert(
+        staleEnded.play.root.query(
+          Locator.text("Boat: none awake, 1 ended in the last 24 hours when last read 3 days ago."),
+        ),
+      );
+
       const none = yield* open(null, { failure: expired });
       assert(none.play.root.query(Locator.text("The hub couldn't read Boat.")));
       assert.equal(none.linkTo("Check the connection to Boat"), "/settings/boat");
@@ -233,6 +254,9 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, rows, linkTo } = yield* openAll([exeDev]);
+      assert.equal(rows().length, 1);
+      assert.equal(play.root.query(ciFold), undefined);
+      yield* play.click(inactiveFold);
       const [running, paused] = rows();
 
       contains(running, ["trellis on exe.dev", "Running", "35%", "2 vCPUs", "2 of 4 GB", "30%"]);
@@ -242,7 +266,7 @@ test(
         assert.equal(/Up |Stops|auto-stop|Ended|\$|Cost/.test(row), false);
       }
 
-      assert(play.root.query(Locator.text("1 awake, 1 paused")));
+      assert(play.root.query(Locator.text("1 paused")));
       assert.equal(play.root.query(Locator.text("machine time")), undefined);
       assert.equal(linkTo(/Open exe\.dev/), "https://exe.dev/vms");
     }),
@@ -282,6 +306,41 @@ test(
 );
 
 test(
+  "starting and problem states stay visible while stopped and asleep sandboxes fold",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, rows } = yield* openAll([
+        {
+          provider: "fly",
+          failure: null,
+          reading: {
+            ...boatReading,
+            awake: [],
+            thisMonth: null,
+            notAwake: ["starting", "error", "stopped by its spend limit", "stopped", "asleep"].map(
+              (state, index) => ({
+                ...trellis,
+                id: `sprite-${index}`,
+                name: `sprite-${index}`,
+                state,
+              }),
+            ),
+          },
+        },
+      ]);
+
+      assert.equal(rows().length, 3);
+      contains(rows().join(), ["Starting", "Error", "Stopped by its spend limit"]);
+      assert(play.root.query(Locator.text("1 stopped, 1 asleep")));
+      yield* play.click(inactiveFold);
+      assert.equal(rows().length, 5);
+      contains(rows()[3], ["sprite-3", "Stopped"]);
+      contains(rows()[4], ["sprite-4", "Asleep"]);
+    }),
+  ),
+);
+
+test(
   "one provider's failure is named, and the other's sandboxes stay",
   testEffect(() =>
     Effect.gen(function* () {
@@ -292,7 +351,6 @@ test(
 
       assert.equal(rows().length, 1);
       contains(rows()[0], ["greenhouse on Boat"]);
-      assert(play.root.query(Locator.text("Boat: 1 awake")));
       assert(play.root.query(Locator.text("The hub couldn't read exe.dev.")));
       assert.equal(linkTo("Check the connection to exe.dev"), "/settings/exe-dev");
       assert(linkTo(/Open Boat/));
@@ -302,7 +360,7 @@ test(
 );
 
 test(
-  "only awake CI runners fold with no inactive count",
+  "awake CI runners fold and the empty Inactive row stays visible",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, rows } = yield* open({
@@ -314,6 +372,9 @@ test(
       });
 
       assert.equal(rows().length, 1);
+      const inactive = play.root.get(HtmlLocator.role("button", { name: "0 inactive" }));
+      assert(inactive.attrs?.disabled !== undefined);
+      assert.equal(inactive.attrs["aria-expanded"], undefined);
       yield* play.click(HtmlLocator.role("button", { name: "2 CI runners awake" }));
       assert.equal(rows().length, 3);
     }),
@@ -321,7 +382,7 @@ test(
 );
 
 test(
-  "one fold counts awake runners and inactive rows and search and group selection show both",
+  "CI and inactive folds open separately and search and group selection show one list",
   testEffect(() =>
     Effect.gen(function* () {
       const connected = [
@@ -351,16 +412,27 @@ test(
       ];
 
       const { play, rows } = yield* openAll(connected);
-      contains(rows().join(), ["trellis", "orchard", "compost"]);
-      assert.equal(rows().length, 3);
-      yield* play.click(HtmlLocator.role("button", { name: "1 CI runner awake · 2 inactive" }));
+      assert.equal(rows().length, 1);
+      contains(rows()[0], ["trellis on exe.dev"]);
+      assert(play.root.query(HtmlLocator.role("heading", { name: /^Cloud sandboxes\s*1$/ })));
+      assert.equal(play.root.get(inactiveFold).attrs?.["aria-expanded"], "false");
+      yield* play.click(ciFold);
+      assert.equal(rows().length, 2);
+      contains(rows()[1], ["build on Boat", "CI runner"]);
+      yield* play.click(inactiveFold);
       assert.equal(rows().length, 6);
-      contains(rows().join(), ["build on Boat", "CI runner", "build-old", "orchard-old"]);
+      yield* play.click(ciFold);
+      assert.equal(rows().length, 5);
+      contains(rows().join(), ["orchard on exe.dev", "compost", "build-old", "orchard-old"]);
       const searched = yield* openAll(connected, undefined, { search: "build" });
       assert.equal(searched.rows().length, 2);
       assert.contains(searched.rows().join(), "build-old");
+      assert.equal(searched.play.root.query(ciFold), undefined);
+      assert.equal(searched.play.root.query(inactiveFold), undefined);
       const filtered = yield* openAll(connected, undefined, { narrowed: true });
       assert.equal(filtered.rows().length, 6);
+      assert.equal(filtered.play.root.query(ciFold), undefined);
+      assert.equal(filtered.play.root.query(inactiveFold), undefined);
     }),
   ),
 );
@@ -393,7 +465,7 @@ test(
   "compact rows show capacity in place of missing usage samples",
   testEffect(() =>
     Effect.gen(function* () {
-      const { rows } = yield* openAll(
+      const { play, rows } = yield* openAll(
         [
           {
             ...boat,
@@ -409,6 +481,7 @@ test(
         { compact: true },
       );
 
+      yield* play.click(inactiveFold);
       contains(rows()[0], ["8 vCPUs", "16 GB"]);
       contains(rows()[1], ["35%", "50%"]);
       contains(rows()[2], ["4 vCPUs", "1.5 GB"]);
