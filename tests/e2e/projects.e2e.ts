@@ -383,7 +383,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] renaming a project from the list beside another returns to its row",
+  "[deterministic] renaming projects from the list beside one returns to their rows",
   async ({ fleet, browser, screen }) => {
     for (const name of ["Garden", "Orchard"]) {
       await browser.goto(`${fleet.url}/projects`);
@@ -392,15 +392,20 @@ testOwner(
 
     const orchard = await browser.url();
     const sidebar = screen.getByRole("navigation", { name: "Projects" });
-    await showProjectList(screen);
-    await sidebar.getByRole("link", { name: "Garden", exact: true }).press("Shift+F10");
-    await screen.getByRole("menuitem", { name: "Edit project" }).click();
+    const row = (name: string) => sidebar.getByRole("link", { name, exact: true });
     const dialog = screen.getByRole("dialog", { name: "Edit project" });
-    await dialog.getByRole("textbox", { name: "Project name" }).fill("Vegetable garden");
-    await dialog.getByRole("button", { name: "Save changes" }).click();
-    await expect(
-      sidebar.getByRole("link", { name: "Vegetable garden", exact: true }),
-    ).toBeFocused();
-    expect(await browser.url()).toBe(orchard);
+    await showProjectList(screen);
+
+    for (const [name, renamed] of [
+      ["Garden", "Vegetable garden"],
+      ["Orchard", "Upper orchard"],
+    ] as const) {
+      await row(name).press("Shift+F10");
+      await screen.getByRole("menuitem", { name: "Edit project" }).click();
+      await dialog.getByRole("textbox", { name: "Project name" }).fill(renamed);
+      await dialog.getByRole("button", { name: "Save changes" }).click();
+      await expect(row(renamed)).toBeFocused();
+      expect(await browser.url()).toBe(orchard);
+    }
   },
 );

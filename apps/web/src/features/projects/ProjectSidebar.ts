@@ -178,8 +178,7 @@ export const ProjectSidebar = Html.component({
 
         return $.evolve({
           menu: null,
-          changing:
-            dialog && projectId !== undefined && projectId !== from ? { projectId, from } : null,
+          changing: dialog && projectId !== undefined ? { projectId, from } : null,
           ...(!dialog && { listed: false }),
         }).emit(event);
       },

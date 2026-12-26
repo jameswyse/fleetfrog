@@ -49,7 +49,8 @@ export function projectChildren(
           overviewUrl: AppRoute.print(overview),
           blocked: blocked || page._tag !== "Browse",
         },
-        onEmit: (event) => event,
+        onEmit: (event) =>
+          event._tag === "Opened" ? Message.Opened({ ...event, inSidebar: true }) : event,
       }),
     resources:
       route._tag === "Project" &&
@@ -73,6 +74,7 @@ export function projectChildren(
               ? Message.Opened({
                   page: Page.Delete({ revision: project.revision }),
                   projectId: project.projectId,
+                  inSidebar: model.inSidebar,
                 })
               : Message.Cancelled();
         },
