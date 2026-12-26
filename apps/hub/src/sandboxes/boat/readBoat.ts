@@ -75,6 +75,8 @@ const readEnding = Effect.fnUntraced(function* (key: string, sandbox: EndedSandb
 
   return {
     ...sandbox,
+    ...(sandbox.estimatedEnd &&
+      usage?.deletedAt && { endedAt: usage.deletedAt, estimatedEnd: false }),
     lifetime: usage && lifetimeOf(usage, sandbox.memoryBytes),
     disk: (lastSample && diskIn(lastSample)) ?? sandbox.disk,
   } satisfies EndedSandbox;
@@ -124,6 +126,7 @@ const readEnded = Effect.fnUntraced(function* (
     readAt,
     monthStart,
     awake,
+    notStopped,
     stopped,
     earlier,
     lastDisks,
@@ -131,12 +134,14 @@ const readEnded = Effect.fnUntraced(function* (
     readonly readAt: DateTime.Utc;
     readonly monthStart: DateTime.Utc;
     readonly awake: ReadonlyArray<AwakeSandbox>;
+    readonly notStopped: ReadonlyArray<ListedSandbox>;
     readonly stopped: ReadonlyArray<ListedSandbox>;
     readonly earlier: SandboxReading | null;
     readonly lastDisks: LastDisks;
   },
 ) {
   const ended = new Map<string, EndedSandbox>();
+  const listedIds = new Set([...notStopped, ...stopped].map(({ id }) => id));
   const awakeIds = new Set(awake.map(({ id }) => id));
 
   for (const sandbox of earlier?.ended ?? []) {
@@ -160,18 +165,24 @@ const readEnded = Effect.fnUntraced(function* (
   }
 
   if (earlier !== null) {
-    const unlisted = earlier.awake.filter(({ id }) => !awakeIds.has(id) && !ended.has(id));
+    const unlisted = [
+      ...earlier.awake.filter(({ id }) => !awakeIds.has(id) && !ended.has(id)),
+      ...earlier.ended.filter(({ id, estimatedEnd }) => estimatedEnd && !listedIds.has(id)),
+    ];
 
     yield* Effect.forEach(
       unlisted,
       Effect.fnUntraced(function* (sandbox) {
         const usage = yield* readUsage(key, sandbox.id, monthStart);
+        const lastSeen = "endedAt" in sandbox ? sandbox.endedAt : earlier.readAt;
+        const sameMonth = DateTime.isGreaterThanOrEqualTo(lastSeen, monthStart);
 
         ended.set(sandbox.id, {
           ...sandbox,
-          dollarsThisMonth: usage?.dollars ?? sandbox.dollarsThisMonth,
-          endedAt: usage?.deletedAt ?? earlier.readAt,
-          lifetime: null,
+          dollarsThisMonth: usage?.dollars ?? (sameMonth ? sandbox.dollarsThisMonth : null),
+          endedAt: usage?.deletedAt ?? lastSeen,
+          estimatedEnd: !usage?.deletedAt,
+          lifetime: "lifetime" in sandbox ? sandbox.lifetime : null,
         });
       }),
       { concurrency: askedAtOnce, discard: true },
@@ -180,15 +191,15 @@ const readEnded = Effect.fnUntraced(function* (
 
   const oldest = DateTime.subtractDuration(readAt, endedStayFor);
 
-  const recent = [...ended.values()]
-    .filter(({ endedAt }) => DateTime.isGreaterThan(endedAt, oldest))
-    .toSorted(latestEndFirst);
+  const recent = ({ endedAt }: EndedSandbox) => DateTime.isGreaterThan(endedAt, oldest);
 
-  return yield* Effect.forEach(
-    recent,
+  const measured = yield* Effect.forEach(
+    [...ended.values()].filter(recent),
     (sandbox) => (sandbox.lifetime === null ? readEnding(key, sandbox) : Effect.succeed(sandbox)),
     { concurrency: askedAtOnce },
   );
+
+  return measured.filter(recent).toSorted(latestEndFirst);
 });
 
 export const checkBoatKey = Effect.fn("Boat.checkKey")(
@@ -212,6 +223,7 @@ export const readBoat = Effect.fn("Boat.read")(function* (
     readAt,
     monthStart: costs.since,
     awake,
+    notStopped,
     stopped,
     earlier,
     lastDisks,

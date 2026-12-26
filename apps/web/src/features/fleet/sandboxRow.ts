@@ -143,6 +143,10 @@ function identity<M>(
                     : "text-[0.8125rem] font-normal text-ink-muted",
                 )
                 .children(` on ${sandboxProviderNames[provider]}`),
+              sandbox.ciRunner &&
+                h.span
+                  .class("text-[0.8125rem] font-normal text-ink-muted")
+                  .children(" · CI runner"),
             ),
           provider !== "fly" &&
             h.span
@@ -217,8 +221,8 @@ const stateLabel = ({ state }: NotAwakeSandbox) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-const endedAgo = ({ endedAt }: EndedSandbox, now: number) =>
-  `Ended ${formatRelative(endedAt, now)}`;
+const endedAgo = ({ endedAt, estimatedEnd }: EndedSandbox, now: number) =>
+  `${estimatedEnd ? "Last seen" : "Ended"} ${formatRelative(endedAt, now)}`;
 
 const ranFor = ({ ranSeconds }: SandboxLifetime) => `Ran ${formatMinutes(ranSeconds * 1000)}`;
 

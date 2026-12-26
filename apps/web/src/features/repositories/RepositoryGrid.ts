@@ -287,10 +287,10 @@ export const RepositoryGrid = Html.component({
               .class("mt-2 text-sm text-ink-muted")
               .children(
                 searching
-                  ? "Repositories appear once an agent finishes searching its repository folders."
+                  ? "Repositories appear when a machine finishes its first scan."
                   : admin
-                    ? "No machine has a Git repository in the folders it searches."
-                    : "No machine has a Git repository in the folders it searches. Ask an admin to choose other folders in Fleet.",
+                    ? "Check which folders each machine scans."
+                    : "Ask an admin to choose other folders in Fleet.",
               ),
             !searching &&
               admin &&

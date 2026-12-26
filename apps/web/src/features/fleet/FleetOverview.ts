@@ -302,9 +302,6 @@ export const FleetOverview = Html.component({
                 .class("grid size-14 place-items-center rounded-xl bg-accent-soft text-accent-text")
                 .children(Icon(h, Layers, "size-7")),
               h.h2.class("text-2xl font-semibold tracking-tight").children("No machines yet"),
-              h.p
-                .class("text-ink-muted")
-                .children("Add a machine to see its status and repositories."),
               addMachineLink(h),
             ),
           active !== null &&

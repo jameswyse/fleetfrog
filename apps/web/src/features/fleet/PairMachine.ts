@@ -123,7 +123,7 @@ function pairingStatus({ _tag }: typeof Pairing.Type) {
     case "Outdated":
       return "Settings changed. Create a new code to use them. Until it expires, the last command still adds the machine with the old ones.";
     case "Expired":
-      return "This code has expired. Create a new code to pair.";
+      return "This code has expired.";
     case "Idle":
     case "Failed":
       return "";
@@ -168,8 +168,8 @@ function instructions(
   const steps = [
     h.p(
       released
-        ? `Create a code, then run the command it gives you on ${name}${features.repositories ? ", as the user who owns its repositories" : ""}. The command installs the agent, pairs it with this hub and starts it.`
-        : `This hub was built from source, so build the agent from the same revision on ${name}. Then create a code and run the command it gives you, which pairs the agent and starts it. If fleetfrog isn't on your PATH, use apps/agent/dist/fleetfrog in its place.`,
+        ? `Create a pairing code, then run the command on ${name}${features.repositories ? " as the user who owns its repositories" : ""}. It installs the agent, pairs it with this hub and starts it.`
+        : `On ${name}, build the agent from the same revision as this hub. Create a code and run the command to pair and start the agent. If fleetfrog isn't on your PATH, use apps/agent/dist/fleetfrog instead.`,
     ),
     known !== undefined &&
       features.sessions &&
@@ -181,7 +181,7 @@ function instructions(
         : h.p.children(
             "The agent sends this hub the machine's Claude Code, Codex and other coding sessions, unless you run fleetfrog deny sessions first.",
           )),
-    h.p.class("text-ink-muted").children("A code works once and expires in 10 minutes."),
+    h.p.class("text-ink-muted").children("Codes work once and expire in 10 minutes."),
   ];
 
   switch (pairing._tag) {
@@ -396,7 +396,7 @@ export const PairMachine = Html.component({
           h.p
             .class("text-ink-muted")
             .children(
-              "If the machine is already in Fleet, open its settings and choose Pair again, so it keeps its name, settings and history.",
+              "For a machine already in Fleet, choose Pair again in its settings to keep its name, settings and history.",
             ),
         known !== undefined &&
           machine === undefined &&

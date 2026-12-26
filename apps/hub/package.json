@@ -24,6 +24,8 @@
     "@alchemy.run/effect-cluster": "2.0.0-beta.88",
     "@effect/platform-node": "catalog:",
     "@effect/sql-pg": "catalog:",
+    "acorn": "8.19.2",
+    "acorn-walk": "8.3.5",
     "age-encryption": "0.4.0",
     "alchemy": "2.0.0-beta.88",
     "aws4fetch": "1.0.20",

@@ -102,6 +102,7 @@ import { threadGroups } from "./0102_threadGroups.ts";
 import { codingAgents } from "./0103_codingAgents.ts";
 import { insights } from "./0104_insights.ts";
 import { skillLoads } from "./0105_skillLoads.ts";
+import { threadMessages } from "./0106_threadMessages.ts";
 import { reattachedSkills } from "./0107_reattachedSkills.ts";
 
 export const migrations = {
@@ -209,5 +210,6 @@ export const migrations = {
   "0103_codingAgents": codingAgents,
   "0104_insights": insights,
   "0105_skillLoads": skillLoads,
+  "0106_threadMessages": threadMessages,
   "0107_reattachedSkills": reattachedSkills,
 };

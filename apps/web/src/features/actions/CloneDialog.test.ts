@@ -220,7 +220,7 @@ test("clone rejects a removed repository folder even if its parent now accepts t
   const scene = HtmlScene.start(CloneDialog, withFolder("/work/team"));
   scene.click(mini).type(name, "copy").props(withFolder("/work")).click(clone);
   assert.equal(scene.get(name).attrs?.["aria-invalid"], "true");
-  assert(scene.query(Locator.text("Choose a repository folder")));
+  assert(scene.query(Locator.text("Choose another repository folder")));
   scene.resolve(HtmlCommand.Focus, { found: true });
   scene.click(HtmlLocator.role("button", { name: "Use /work" }));
   scene.resolve(HtmlCommand.Focus, { found: true });

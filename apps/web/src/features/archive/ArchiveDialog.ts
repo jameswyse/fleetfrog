@@ -55,7 +55,7 @@ function archiveMoves<M>(
       ),
     h.p
       .class("text-ink-muted")
-      .children("If something is already at a destination, a number is added to it, such as -2."),
+      .children("If a name is taken, FleetFrog adds a number, such as -2."),
   ];
 }
 
@@ -124,7 +124,7 @@ export const ArchiveDialog = Html.component({
                 .class("text-ink-muted")
                 .children(
                   plan.problem === null
-                    ? "This machine has no Archive folder yet. Choose where archived checkouts go, such as ~/Archive."
+                    ? "Choose an Archive folder, such as ~/Archive."
                     : `${plan.problem}. Choose another folder.`,
                 ),
               ArchiveFolderField(h, {
