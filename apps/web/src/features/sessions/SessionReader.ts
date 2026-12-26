@@ -45,6 +45,7 @@ import { providersOn } from "./otherProviders.ts";
 import { listPrompts, openingText, ownPrompts } from "./outline/promptDays.ts";
 import { PromptsSidebar } from "./outline/PromptsSidebar.ts";
 import { PromptSteps } from "./outline/PromptSteps.ts";
+import { describeCopies } from "./SessionChangeDialog.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import {
   listArgs,
@@ -55,7 +56,7 @@ import {
   settledText,
   typedArgs,
 } from "./sessionList.ts";
-import { describeCopies, SessionOptions } from "./SessionOptions.ts";
+import { SessionOptions } from "./SessionOptions.ts";
 import { backFrom, originOf } from "./sessionOrigin.ts";
 import {
   FindInSession,
