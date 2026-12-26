@@ -471,7 +471,7 @@ const Bar = Html.component({
           .class(
             open
               ? "sr-only"
-              : `shrink-0 transition-opacity aria-busy:opacity-50 text-sm text-ink-muted tabular-nums max-md:me-1 max-xs:shrink ${active.length > 0 ? spaceForChips : ""}`,
+              : `shrink-0 transition-opacity aria-busy:opacity-50 text-sm text-ink-muted tabular-nums max-md:me-1 ${period === null ? "max-xs:shrink" : "max-md:shrink"} ${active.length > 0 ? spaceForChips : ""}`,
           )
           .children(
             status.searching

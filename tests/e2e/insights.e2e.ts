@@ -10,6 +10,11 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
 }) => {
   const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
 
+  const figuresTop = () =>
+    browser.evaluate<number>(
+      "document.querySelector('main h2').getBoundingClientRect().top + scrollY",
+    );
+
   try {
     await browser.goto(`${hub.url}/sessions`);
     await openPage(screen, "Insights");
@@ -33,11 +38,28 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
     await expect(browser).toHaveURL(/agent=claude-code/);
     await screen.getByRole("button", { name: "7d, Last 7 days" }).click();
     await expect(browser).toHaveURL(/range=week/);
+    await screen.getByRole("button", { name: "Custom", exact: true }).click();
+    await screen.getByLabel("From").fill("2026-11-02");
+    await screen.getByRole("button", { name: "Apply" }).click();
+    await expect(browser).toHaveURL(/from=2026-11-02/);
+    await expect(browser).toHaveURL(/agent=claude-code/);
+    await expect(browser).not.toHaveURL(/range=/);
     await browser.setViewport({ width: 320, height: 844 });
     await browser.evaluate('document.documentElement.style.fontSize="200%"');
     await expect
       .poll(() => browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth"))
       .toBe(0);
+
+    const figures = await figuresTop();
+
+    for (const name of [/^Filters/, /custom dates$/]) {
+      await screen.getByRole("button", { name }).click();
+      await expect(screen.getByRole("button", { name, expanded: true })).toBeVisible();
+      await expect.poll(figuresTop).toBe(figures);
+      await browser.keyboard.press("Escape");
+      await expect(screen.getByRole("button", { name, expanded: false })).toBeVisible();
+      await expect.poll(figuresTop).toBe(figures);
+    }
   } finally {
     await hub.close();
   }

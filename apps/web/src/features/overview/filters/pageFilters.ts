@@ -111,7 +111,10 @@ export function dateFilter<M, Period extends FilterPeriod>(options: {
   readonly id: FieldId;
   readonly periods: ReadonlyArray<Period>;
   readonly dates: Days & { readonly period?: Period | undefined };
-  readonly required?: { readonly daysShown: Days; readonly bounds: DatesField["bounds"] };
+  readonly required?: {
+    readonly daysShown: Days;
+    readonly bounds: NonNullable<DatesField["bounds"]>;
+  };
   readonly onChange: (dates: {
     readonly period: Period | undefined;
     readonly from: Days["from"];
