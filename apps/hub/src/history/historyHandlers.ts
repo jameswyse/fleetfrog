@@ -18,6 +18,7 @@ import { readUsage } from "../usage/readUsage.ts";
 import { readActivity } from "./activity/readActivity.ts";
 import { readFailedCalls } from "./activity/readFailedCalls.ts";
 import { readEditedFiles } from "./edits/readEditedFiles.ts";
+import { readToolInsights, readTurnInsights, insightsReport } from "./insights/readInsights.ts";
 import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { moveSession, purgeCount, purgeSession, collectionCounts } from "./manageHistory.ts";
@@ -136,6 +137,20 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
         }
 
         return withPullRequests(report, yield* readableRepositories);
+      }),
+      Insights: Effect.fnUntraced(function* (input) {
+        const timeZone = yield* knownTimeZone(input.timeZone);
+        const scope = { ...input, timeZone };
+
+        return insightsReport(
+          yield* Effect.all(
+            {
+              tools: read((reader) => readToolInsights(reader, scope)),
+              turns: read((reader) => readTurnInsights(reader, scope)),
+            },
+            { concurrency: 2 },
+          ),
+        );
       }),
       Activity: (input) =>
         knownTimeZone(input.timeZone).pipe(

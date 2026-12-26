@@ -40,16 +40,24 @@ export function totalsBy<Response extends UsageAmounts, Group extends string | n
   return [...totals.values()];
 }
 
+export function usageFromJson(
+  sql: SqlClient.SqlClient,
+  rows: Statement.Fragment,
+  group: Statement.Fragment,
+) {
+  return sql`select "group",model,speed,"promptOver" as prompt_over,input,"cacheRead" as cache_read,
+      "cacheWrite" as cache_write,"cacheWriteHour" as cache_write_hour,output,reasoning
+    from jsonb_to_recordset(${rows}) as t(
+      "group" ${group},model text,speed text,"promptOver" integer,
+      input bigint,"cacheRead" bigint,"cacheWrite" bigint,"cacheWriteHour" bigint,
+      output bigint,reasoning bigint
+    )`;
+}
+
 export function usageRows(
   sql: SqlClient.SqlClient,
   totals: ReadonlyArray<UsageTotal<string | number>>,
   group: Statement.Fragment,
 ) {
-  return sql`select "group",model,speed,"promptOver" as prompt_over,input,"cacheRead" as cache_read,
-      "cacheWrite" as cache_write,"cacheWriteHour" as cache_write_hour,output,reasoning
-    from jsonb_to_recordset(${JSON.stringify(totals)}::jsonb) as t(
-      "group" ${group},model text,speed text,"promptOver" integer,
-      input bigint,"cacheRead" bigint,"cacheWrite" bigint,"cacheWriteHour" bigint,
-      output bigint,reasoning bigint
-    )`;
+  return usageFromJson(sql, sql`${JSON.stringify(totals)}::jsonb`, group);
 }

@@ -149,6 +149,7 @@ const Bar = Html.component({
     shown: Schema.Boolean,
     searchable: Schema.Boolean,
     oneLine: Schema.Boolean,
+    grouped: Schema.Boolean,
     status: Status,
     fields: Schema.Array(FilterField),
     period: Schema.NullOr(DatesField),
@@ -280,7 +281,7 @@ const Bar = Html.component({
     Folded: ($, { folded }) => $.evolve({ folded }),
   },
   view: (h, model) => {
-    const { status, fields, period, searchable, oneLine } = h.props;
+    const { status, fields, period, searchable, oneLine, grouped } = h.props;
     const { open, folded, draft, refused } = model;
     const active = fields.flatMap(activeFilters);
     const field = fields.find(({ id }) => id === model.field);
@@ -400,7 +401,7 @@ const Bar = Html.component({
       .key("lead")
       .attr("data-filter-part", "")
       .class(
-        `relative flex flex-1 items-center gap-2 ${searchable ? "min-w-32" : "min-w-0"} ${period === null ? "" : "max-md:basis-full"}`,
+        `relative flex flex-1 items-center gap-2 ${searchable ? "min-w-32" : "min-w-0"} ${grouped ? "max-md:basis-full" : period === null ? "" : "max-xs:basis-full"}`,
       )
       .children(
         period !== null && periodPicker(h, period, draft),
@@ -428,7 +429,7 @@ const Bar = Html.component({
 
     const tools = h.div
       .key("tools")
-      .class("flex items-center gap-2 max-xs:flex-wrap" + (period === null ? "" : " max-md:w-full"))
+      .class("flex items-center gap-2 max-xs:flex-wrap" + (grouped ? " max-md:w-full" : ""))
       .children(
         h.slots.grouping,
         h.div
@@ -522,7 +523,7 @@ export function FilterBar<M, R = never>(
     readonly onOpened?: (field: FieldId | null) => M;
   },
 ) {
-  const { key, shown, status, period, search, grouping = [], actions, onClear, onOpened } = options;
+  const { key, shown, status, period, search, grouping, actions, onClear, onOpened } = options;
 
   const filters = options.filters
     .filter((filter) => filter !== false)
@@ -541,11 +542,12 @@ export function FilterBar<M, R = never>(
       shown,
       searchable: search !== null,
       oneLine: search === null && actions === null,
+      grouped: grouping !== undefined,
       status,
       fields: filters.map(({ field }) => field),
       period: period?.field ?? null,
     },
-    slots: { search, grouping, actions: actions ?? [] },
+    slots: { search, grouping: grouping ?? [], actions: actions ?? [] },
     onEmit: {
       Changed: ({ field, change }) =>
         [...filters, ...(period ? [period] : [])]

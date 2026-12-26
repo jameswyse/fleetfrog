@@ -48,6 +48,7 @@ import { ColumnArrangement, UsageToolbar } from "./UsageToolbar.ts";
 import {
   assignColors,
   chartedColors,
+  chosenDays,
   defaultGrouping,
   defaultRange,
   filterNames,
@@ -116,12 +117,8 @@ function filtersOf({
   };
 }
 
-function chosenDays({ search: { from, to } }: UsageRoute) {
-  return from !== undefined && to !== undefined && from <= to ? { from, to } : null;
-}
-
 function periodOf(route: UsageRoute) {
-  return { range: route.search.range ?? defaultRange, ...chosenDays(route) };
+  return { range: route.search.range ?? defaultRange, ...chosenDays(route.search) };
 }
 
 function scopeOf(route: UsageRoute): UsageScope {
@@ -143,7 +140,7 @@ function patch(
   search: Router.SearchPatch<UsageRoute>,
   history: "push" | "replace" = "replace",
 ) {
-  const period = chosenDays(route) === null && { range: route.search.range ?? defaultRange };
+  const period = chosenDays(route.search) === null && { range: route.search.range ?? defaultRange };
 
   return Router.patchSearch(AppRoute, route, { ...period, ...search }, { history }).pipe(
     Command.asNoop,
@@ -334,7 +331,7 @@ export const UsageView = Html.component({
         summary: period && `${plural(period.total.sessions, "session")} · ${describeDates(period)}`,
         period: usagePeriodFilter<typeof Message.Type>({
           range,
-          days: chosenDays(route),
+          days: chosenDays(route.search),
           today: loadedValue(h.queries.day)?.today ?? null,
           onRange: (next) => Message.ChoseRange({ range: next }),
           onDays: (days) => Message.ChoseDays(days),
