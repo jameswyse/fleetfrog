@@ -302,7 +302,7 @@ const Bar = Html.component({
             .class(
               open
                 ? "sr-only"
-                : "shrink-0 text-sm text-ink-muted tabular-nums" +
+                : "shrink-0 text-sm text-ink-muted tabular-nums max-md:me-1" +
                     (active.length > 0 ? " max-xs:sr-only" : ""),
             )
             .children(
