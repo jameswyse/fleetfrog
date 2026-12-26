@@ -20,7 +20,10 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
     await screen.getByRole("button", { name: "Provider", exact: true }).click();
     await screen.getByRole("button", { name: "Claude Code", exact: true }).click();
     await expect(browser).toHaveURL(/agent=claude-code/);
-    await screen.getByRole("button", { name: "Done", exact: true }).click();
+    await screen.getByRole("button", { name: "Filters, 1 active", expanded: true }).click();
+    await expect(
+      screen.getByRole("button", { name: "Filters, 1 active", expanded: false }),
+    ).toBeVisible();
     await screen.getByRole("button", { name: "Failed", exact: true }).click();
     await screen.getByRole("link", { name: /latest failure for Bash with Claude Code/ }).click();
     await expect(browser).toHaveURL(/\/sessions\/.+\?at=\d+.*from=insights/);
