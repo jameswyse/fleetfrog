@@ -50,9 +50,9 @@ use crate::scanner::Scanner;
 use activity::upload::ActivityUpload;
 use origin::{Repositories, read_origin};
 use pace::Pace;
-use private_sessions::{PrivateSessions, screen};
+use private_sessions::{PrivateSessions, are_still_shared, screen};
 use record::{Record, Scan};
-use sources::{SessionFile, SessionKey};
+use sources::{Listing, SessionFile, SessionKey};
 use titles::CodexNames;
 use transcript::{Checkpoint, EventForm, read};
 use upload::{BatchLimit, Ended, LARGEST_BATCH, LARGEST_PLAIN_BATCH, Upload};
@@ -173,6 +173,10 @@ pub fn permitted_tools(configured: &watch::Receiver<Vec<HistoryTool>>) -> Vec<Hi
     } else {
         Vec::new()
     }
+}
+
+fn are_all_in(tools: &[HistoryTool], collected: &[HistoryTool]) -> bool {
+    tools.iter().all(|tool| collected.contains(tool))
 }
 
 pub async fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
@@ -308,15 +312,17 @@ impl Collector {
             .collect()
     }
 
-    fn has_screened_for_current_folders(&self) -> bool {
-        private_folders::load().is_ok_and(|folders| folders == self.private_folders)
+    async fn may_send(&mut self, about: &[HistoryTool]) -> bool {
+        let tools = self.collected_tools();
+        let stopping = self.client.stop_retries.clone();
+        let private = &mut self.progress.private;
+
+        are_still_shared(private, tools, &self.private_folders, stopping).await
+            && private_folders::load().is_ok_and(|folders| folders == self.private_folders)
+            && are_all_in(about, &self.collected_tools())
     }
 
-    fn may_send(&self, tool: HistoryTool) -> bool {
-        self.collected_tools().contains(&tool) && self.has_screened_for_current_folders()
-    }
-
-    async fn without_private(&mut self, files: Vec<SessionFile>) -> Option<Vec<SessionFile>> {
+    async fn without_private(&mut self, listing: Listing) -> Option<Vec<SessionFile>> {
         let folders = match private_folders::load() {
             Ok(folders) => folders,
             Err(error) => {
@@ -331,13 +337,13 @@ impl Collector {
         if self.private_folders.is_empty() {
             self.blocked = false;
             self.progress.private = None;
-            return Some(files);
+            return Some(listing.files);
         }
 
         let stopping = self.client.stop_retries.clone();
         let private = &mut self.progress.private;
 
-        match screen(private, files, &self.private_folders, stopping).await {
+        match screen(private, listing, &self.private_folders, stopping).await {
             Ok(screened) => {
                 if is_new_list || self.blocked {
                     log::info(&format!(
@@ -411,11 +417,11 @@ impl Collector {
         self.read_codex_names_before_screening(&tools).await;
 
         let listed = tools.clone();
-        let files = in_background(move || sources::list(&listed)).await;
+        let listing = in_background(move || sources::list(&listed)).await;
 
-        self.progress.record.keep_only(&files);
+        self.progress.record.keep_only(&listing.files);
 
-        let Some(files) = self.without_private(files).await else {
+        let Some(files) = self.without_private(listing).await else {
             return Pass::CaughtUp;
         };
 
@@ -677,7 +683,7 @@ impl Collector {
                 break;
             };
 
-            if !self.may_send(file.key.tool) {
+            if !self.may_send(&[file.key.tool]).await {
                 return Err(Interruption::TurnedOff);
             }
             if batch.from != resumed
@@ -757,7 +763,7 @@ impl Collector {
         let started = Instant::now();
 
         while let Some((tool, keys)) = self.next_unknown(sessions) {
-            if started.elapsed() > LOOKING_UP_PER_PASS || !self.has_screened_for_current_folders() {
+            if started.elapsed() > LOOKING_UP_PER_PASS || !self.may_send(&[tool]).await {
                 return Ok(false);
             }
 
@@ -1035,7 +1041,7 @@ impl Collector {
                 break;
             };
 
-            if !self.may_send(file.key.tool) {
+            if !self.may_send(&[file.key.tool]).await {
                 return Err(Interruption::TurnedOff);
             }
 
@@ -1119,8 +1125,9 @@ impl Collector {
 
         self.reported_at = Some(Instant::now());
 
-        if counts.is_empty() || counts == self.reported || !self.has_screened_for_current_folders()
-        {
+        let counted: Vec<HistoryTool> = counts.iter().map(|counts| counts.tool).collect();
+
+        if counts.is_empty() || counts == self.reported || !self.may_send(&counted).await {
             return;
         }
 
@@ -1171,7 +1178,7 @@ impl Collector {
                 .collect();
 
             for titles in changed.chunks(TITLES_PER_REQUEST) {
-                if !self.may_send(tool) {
+                if !self.may_send(&[tool]).await {
                     break;
                 }
 

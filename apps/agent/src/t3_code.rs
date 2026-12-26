@@ -239,6 +239,7 @@ async fn follow(
     let mut rested_at = Instant::now();
     let mut failures = 0;
     let mut answer = None;
+    let mut named = Vec::new();
 
     while !stop.is_cancelled() {
         if Instant::now() >= look_again_at {
@@ -261,6 +262,15 @@ async fn follow(
         let version = installed.as_ref().map(|(_, version)| version.clone());
 
         reported_absent = false;
+
+        if let Some(T3ThreadAnswer::Read { thread, .. }) = &answer
+            && !(are_shared(std::mem::take(&mut named), collected_tools, stop.clone()).await
+                && !permitted_tools(collected_tools).is_empty())
+        {
+            answer = Some(T3ThreadAnswer::Failed {
+                thread: thread.clone(),
+            });
+        }
 
         let turn = tokio::select! {
             biased;
@@ -301,15 +311,9 @@ async fn follow(
                     log::warning_only("T3 Code could not read a thread");
                 }
 
-                let withheld =
-                    matches!(found, T3ThreadAnswer::Read { .. }) && !are_shared(sessions).await;
-
                 rested_at = Instant::now() + rest_after(started.elapsed(), failures);
-                answer = Some(if withheld {
-                    T3ThreadAnswer::Failed { thread }
-                } else {
-                    found
-                });
+                answer = Some(found);
+                named = sessions;
                 continue;
             }
             (Err(error), _) => {
