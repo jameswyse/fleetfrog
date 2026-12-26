@@ -38,7 +38,7 @@ export const PullDialog = confirmation(
           : `Pull ${plural(runnable.length, "checkout")} on ${plural(machineCount, "machine")}?`,
       body: [
         h.p(
-          "Each checkout fetches, then fast-forwards its branch. A checkout with changes or commits to push is left as it is.",
+          "Fetches and fast-forwards each checkout. Skips those with changes or commits to push.",
         ),
         skipped.length > 0 &&
           h.div(

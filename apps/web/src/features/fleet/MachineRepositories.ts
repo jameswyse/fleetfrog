@@ -36,8 +36,8 @@ export function MachineRepositories<M>(
           .class("text-ink-muted")
           .children(
             machine.lastDiscoveryAt === null
-              ? "This machine hasn't been searched for repositories yet."
-              : "No repositories found in the configured folders.",
+              ? "Waiting for the first scan."
+              : "No repositories found.",
           ),
         h.a
           .attr(

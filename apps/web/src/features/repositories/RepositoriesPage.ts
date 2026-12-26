@@ -253,7 +253,6 @@ export const RepositoriesPage = Html.component({
               "No machines yet",
               isAdmin(session)
                 ? [
-                    "Add a machine to see its repositories.",
                     h.div
                       .class("mt-5")
                       .children(
