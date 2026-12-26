@@ -1,0 +1,97 @@
+import { Schema } from "effect";
+
+import { agentNames } from "#/ui/agentNames.ts";
+import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
+import { FilePath, FolderPath, HistoryTool, ProjectId } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import {
+  choiceFilter,
+  dateFilter,
+  fileFilter,
+  groupFilter,
+  linkedFilter,
+} from "../overview/filters/pageFilters.ts";
+import { ChosenGroup } from "../overview/overviewSections.ts";
+import { SessionPeriod } from "./sessionDates.ts";
+import { machineName, projectOf, shownGroup } from "./sessionsView.ts";
+
+import type { SessionCounted, SessionPlaces, SessionSearch } from "./sessionsView.ts";
+
+export const SessionsPatch = Schema.Struct({
+  group: Schema.optional(ChosenGroup),
+  projects: Schema.optional(Schema.Array(Schema.NullOr(ProjectId))),
+  machines: Schema.optional(Schema.Array(MachineId)),
+  agents: Schema.optional(Schema.Array(HistoryTool)),
+  period: Schema.optional(SessionPeriod),
+  from: Schema.optional(CalendarDay),
+  to: Schema.optional(CalendarDay),
+  edited: Schema.optional(FilePath),
+  folder: Schema.optional(FolderPath),
+});
+export type SessionsPatch = typeof SessionsPatch.Type;
+
+export const noFilters = {
+  group: undefined,
+  projects: undefined,
+  machines: undefined,
+  agents: undefined,
+  period: undefined,
+  from: undefined,
+  to: undefined,
+  edited: undefined,
+  folder: undefined,
+} satisfies Record<keyof SessionSearch, undefined>;
+
+export function sessionFilters<M>(options: {
+  readonly search: SessionSearch;
+  readonly counts: SessionCounted;
+  readonly places: SessionPlaces;
+  readonly project: typeof ProjectId.Type | null;
+  readonly onChange: (patch: SessionsPatch) => M;
+}) {
+  const { search, counts, places, project, onChange } = options;
+
+  return [
+    project === null &&
+      groupFilter({
+        choices: counts.groups,
+        selection: shownGroup(search, places),
+        onChange: (group) => onChange({ group }),
+      }),
+    choiceFilter({
+      id: "provider",
+      options: counts.agents,
+      active: search.agents,
+      label: (tool) => agentNames[tool],
+      onChange: (agents) => onChange({ agents }),
+    }),
+    choiceFilter({
+      id: "machine",
+      options: counts.machines,
+      active: search.machines,
+      label: (id) => machineName(places, id),
+      onChange: (machines) => onChange({ machines }),
+    }),
+    project === null &&
+      choiceFilter({
+        id: "project",
+        options: counts.projects,
+        active: search.projects,
+        label: (id) => projectOf(places, id).name,
+        onChange: (projects) => onChange({ projects }),
+      }),
+    dateFilter({ id: "active", dates: search, onChange }),
+    fileFilter({
+      id: "file",
+      path: search.edited,
+      onChange: (edited) => onChange({ edited }),
+    }),
+    search.folder !== undefined &&
+      linkedFilter({
+        id: "folder",
+        path: search.folder,
+        onRemove: onChange({ folder: undefined }),
+      }),
+  ];
+}

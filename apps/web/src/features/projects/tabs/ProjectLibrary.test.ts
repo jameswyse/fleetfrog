@@ -54,6 +54,8 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, history } = yield* open([orchard, workshop, orchard]);
+      yield* play.click(HtmlLocator.role("button", { name: "Filters" }));
+      yield* play.click(HtmlLocator.role("button", { name: "Type" }));
       yield* play.click(HtmlLocator.role("button", { name: /^Documents\s*2$/u }));
       yield* TestHost.settle;
 
