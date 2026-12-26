@@ -1,5 +1,5 @@
 import { Equal } from "effect";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ListFilter, Settings2 } from "lucide";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Settings2 } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -9,7 +9,7 @@ import { Switch } from "#/ui/TextField.ts";
 
 import { ColumnList } from "./ColumnList.ts";
 
-import type { Renderer, View } from "effect/ui";
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { OverviewView } from "@fleetfrog/protocol/domain/preferences";
@@ -35,115 +35,8 @@ interface OpenState<M> {
   readonly onOpenChange: (open: boolean) => M;
 }
 
-export function menuCheck<M>(
-  h: Html.H<M>,
-  options: {
-    readonly id: string;
-    readonly label: string;
-    readonly checked: boolean;
-    readonly count?: number | null;
-    readonly onChange: (checked: boolean) => M;
-  },
-) {
-  const { id, label, checked, count, onChange } = options;
-
-  return h.label
-    .key(id)
-    .class(
-      "flex min-h-9 cursor-pointer items-center gap-2.5 rounded px-3 text-sm max-xs:gap-1.5 max-xs:px-0 hover:bg-surface-raised",
-    )
-    .children(
-      h.input
-        .attr("type", "checkbox")
-        .checked(checked)
-        .on("change", (event) => onChange(event.checked))
-        .class("size-4 shrink-0 accent-accent"),
-      label,
-      count !== undefined &&
-        count !== null &&
-        h.span.class("ms-auto text-ink-muted tabular-nums").children(count.toLocaleString()),
-    );
-}
-
 export function toggled<Item>(items: ReadonlyArray<Item>, item: Item, on: boolean) {
   return on ? [...items, item] : items.filter((other) => other !== item);
-}
-
-export function FilterMenu<M, R = never>(
-  h: Html.H<M>,
-  options: OpenState<M> & {
-    readonly active: number;
-    readonly triggerRef?: Renderer.Ref<HTMLButtonElement>;
-    readonly onClear: M;
-    readonly content: View.Children<M, R>;
-  },
-) {
-  const { active, triggerRef, open, onOpenChange, onClear, content } = options;
-  const filtering = active > 0;
-
-  return Menu(h, {
-    key: "filter",
-    label: filtering ? `Filter, ${active} active` : "Filter",
-    ...(triggerRef && { triggerRef }),
-    open,
-    onOpenChange,
-    triggerClass: toolClass(filtering),
-    trigger: [
-      Icon(h, ListFilter),
-      h.span.class("max-md:hidden").children("Filter"),
-      filtering &&
-        h.span
-          .class(
-            "grid min-w-4.5 place-items-center rounded-full bg-accent px-1 text-xs leading-4.5 text-accent-ink max-md:absolute max-md:-end-1.5 max-md:-top-1.5",
-          )
-          .children(String(active)),
-    ],
-    content: [
-      ...content,
-      filtering &&
-        h.div
-          .key("clear")
-          .class(menuDivider)
-          .children(
-            Button(h, { tone: "quiet", className: "w-full", onPress: onClear }).children(
-              "Clear filters",
-            ),
-          ),
-    ],
-  });
-}
-
-export function overviewFilterMenu<M, Filter extends string>(
-  h: Html.H<M>,
-  options: OpenState<M> & {
-    readonly legend: string;
-    readonly filters: ReadonlyArray<{ value: Filter; label: string; count: number | null }>;
-    readonly active: ReadonlyArray<Filter>;
-    readonly onChange: (filters: ReadonlyArray<Filter>) => M;
-  },
-) {
-  const { legend, filters, active, open, onOpenChange, onChange } = options;
-
-  return FilterMenu(h, {
-    active: active.length,
-    open,
-    onOpenChange,
-    onClear: onChange([]),
-    content: [
-      h.fieldset.children(
-        h.legend.class(menuLegend).children(legend),
-        filters.map(({ value, label, count }) =>
-          menuCheck(h, {
-            id: value,
-            label,
-            count,
-            checked: active.includes(value),
-            onChange: (checked) => onChange(toggled(active, value, checked)),
-          }),
-        ),
-      ),
-    ],
-  });
 }
 
 const rowHeights = [

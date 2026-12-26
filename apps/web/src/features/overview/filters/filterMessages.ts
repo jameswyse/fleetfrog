@@ -22,4 +22,5 @@ export const Message = UiSchema.TaggedEnum({
 export type Message = typeof Message.Type;
 
 export const firstChoice = Html.ref("First filter choice", "button");
+export const problemText = Html.ref("Filter field problem", "p");
 export const fieldInput = Html.ref("Filter field input", "input");

@@ -3,10 +3,11 @@ import { SecureRandom } from "effect/crypto";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { ArrowDownUp, ChevronDown, FolderPlus, Layers } from "lucide";
+import { Archive, FolderPlus, Settings2 } from "lucide";
 
+import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { Menu } from "#/ui/Menu.ts";
+import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
 import { notice } from "#/ui/notice.ts";
 import { Switch } from "#/ui/TextField.ts";
@@ -17,16 +18,12 @@ import {
   RepositorySort,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
+import { menuDivider, menuLegend, toolClass } from "../overview/overviewMenus.ts";
 import { EditGrid, layoutFailure, type GridEdit } from "./gridLayout.ts";
 import { GroupDialog } from "./GroupDialog.ts";
 
-const triggerClass =
-  "inline-flex min-h-9 justify-center @max-[65rem]:px-2 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised";
-
-const sortWidth = "w-48 @max-[65rem]:w-42 @max-[52rem]:w-9";
-
 const ownerId = "group-by-owner";
-const groupsTrigger = Html.ref("Groups", "button");
+const trigger = Html.ref("Repository view options", "button");
 
 const sorts = [
   { value: "name", label: "Name", description: "A to Z" },
@@ -49,11 +46,11 @@ const sorts = [
 const Props = Schema.Struct({
   repositories: Schema.Array(Repository),
   layout: RepositoryLayout,
+  archived: Schema.Int,
 });
 
 const Message = UiSchema.TaggedEnum({
-  ChangedSortMenu: { open: Schema.Boolean },
-  ChangedGroupsMenu: { open: Schema.Boolean },
+  ChangedMenu: { open: Schema.Boolean },
   ChoseSort: { sort: RepositorySort },
   ToggledGroupByOwner: { groupByOwner: Schema.Boolean },
   OpenedNewGroup: { id: RepositoryGroupId },
@@ -76,125 +73,111 @@ export const ViewControls = Html.component({
   name: "ViewControls",
   props: Props,
   model: Schema.Struct({
-    sortOpen: Schema.Boolean,
-    groupsOpen: Schema.Boolean,
+    open: Schema.Boolean,
     groupId: Schema.NullOr(RepositoryGroupId),
   }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
 })
   .make({
-    init: () => ({ sortOpen: false, groupsOpen: false, groupId: null }),
+    init: () => ({ open: false, groupId: null }),
     update: {
-      ChangedSortMenu: ($, { open }) => $.evolve({ sortOpen: open }),
-      ChangedGroupsMenu: ($, { open }) => $.evolve({ groupsOpen: open }),
+      ChangedMenu: ($, { open }) => $.evolve({ open }),
       ChoseSort: ($, { sort }) =>
-        $.evolve({ sortOpen: false })
+        $.evolve({ open: false })
           .send(ToastProvider, layoutChange.cleared)
           .run(changeView({ _tag: "Sort", sort })),
       ToggledGroupByOwner: ($, { groupByOwner }) =>
         $.send(ToastProvider, layoutChange.cleared).run(
           changeView({ _tag: "GroupByOwner", groupByOwner }),
         ),
-      OpenedNewGroup: ($, { id }) => $.evolve({ groupsOpen: false, groupId: id }),
+      OpenedNewGroup: ($, { id }) => $.evolve({ open: false, groupId: id }),
       ClosedNewGroup: ($) =>
-        $.evolve({ groupId: null }).run(HtmlCommand.focus(groupsTrigger, () => Component.noop)),
+        $.evolve({ groupId: null }).run(HtmlCommand.focus(trigger, () => Component.noop)),
       FailedChangeViewLayout: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
     },
-    view: (h, { sortOpen, groupsOpen, groupId }) => {
-      const { layout, repositories } = h.props;
-      const current = sorts.find(({ value }) => value === layout.sort) ?? sorts[0];
-
-      const sortMenu = Menu(h, {
-        key: "sort",
-        label: `Sort: ${current.label}`,
-        open: sortOpen,
-        initialFocus: false,
-        onOpenChange: (open) => Message.ChangedSortMenu({ open }),
-        triggerClass: triggerClass + " " + sortWidth,
-        trigger: [
-          Icon(h, ArrowDownUp, "size-4 text-ink-muted"),
-          h.span.class("truncate @max-[52rem]:sr-only").children(current.label),
-          Icon(h, ChevronDown, "size-4 text-ink-muted @max-[65rem]:hidden"),
-        ],
-        content: !sortOpen
-          ? []
-          : [
-              h.fieldset.children(
-                h.legend
-                  .class("px-3 pt-2 pb-1 text-xs font-medium text-ink-muted")
-                  .children("Sort by"),
-                sorts.map(({ value, label, description }) =>
-                  h.label
-                    .key(value)
-                    .class(
-                      "flex cursor-pointer items-start gap-2.5 rounded px-3 py-2 hover:bg-surface-raised has-focus-visible:outline-2 has-focus-visible:outline-accent",
-                    )
-                    .children(
-                      h.input
-                        .attrs({ type: "radio", name: "repository-sort", value })
-                        .checked(layout.sort === value)
-                        .on("change", Message.ChoseSort({ sort: value }))
-                        .class("mt-0.5 size-4 shrink-0 accent-accent"),
-                      h.span
-                        .class("grid")
-                        .children(
-                          h.span.class("text-sm").children(label),
-                          h.span.class("text-xs text-ink-muted").children(description),
-                        ),
-                    ),
-                ),
-              ),
-            ],
-      });
-
-      const groupsMenu = Menu(h, {
-        key: "groups",
-        label: "Groups",
-        open: groupsOpen,
-        initialFocus: false,
-        triggerRef: groupsTrigger,
-        onOpenChange: (open) => Message.ChangedGroupsMenu({ open }),
-        triggerClass,
-        trigger: [
-          Icon(h, Layers, "size-4 text-ink-muted"),
-          h.span.class("@max-[65rem]:sr-only").children("Groups"),
-          Icon(h, ChevronDown, "size-4 text-ink-muted @max-[65rem]:hidden"),
-        ],
-        content: !groupsOpen
-          ? []
-          : [
-              MenuItem(h, FolderPlus, "New group…", () =>
-                Message.OpenedNewGroup({
-                  id: RepositoryGroupId.make(SecureRandom.uuidV4Unsafe()),
-                }),
-              ),
-              h.div.class("my-1 border-t border-line"),
-              h.div.class("flex items-start justify-between gap-3 px-3 py-2").children(
-                h.label
-                  .attr("for", ownerId)
-                  .class("grid cursor-pointer")
-                  .children(
-                    h.span.class("text-sm").children("Group by owner"),
-                    h.span
-                      .attr("id", `${ownerId}-description`)
-                      .class("text-xs text-ink-muted")
-                      .children("A section for each user or organisation, after your own groups"),
-                  ),
-                Switch(h, {
-                  id: ownerId,
-                  checked: layout.groupByOwner,
-                  label: "Group by owner",
-                  descriptionId: `${ownerId}-description`,
-                  onToggle: (groupByOwner) => Message.ToggledGroupByOwner({ groupByOwner }),
-                }),
-              ),
-            ],
-      });
+    view: (h, { open, groupId }) => {
+      const { layout, repositories, archived } = h.props;
 
       return h.div.class("contents").children(
-        sortMenu,
-        groupsMenu,
+        Menu(h, {
+          key: "view",
+          label: "View options",
+          open,
+          initialFocus: false,
+          triggerRef: trigger,
+          onOpenChange: (next) => Message.ChangedMenu({ open: next }),
+          triggerClass: toolClass(false),
+          trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
+          content: !open
+            ? []
+            : [
+                h.fieldset.children(
+                  h.legend.class(menuLegend).children("Sort by"),
+                  sorts.map(({ value, label, description }) =>
+                    h.label
+                      .key(value)
+                      .class(
+                        "flex cursor-pointer items-start gap-2.5 rounded px-3 py-2 hover:bg-surface-raised has-focus-visible:outline-2 has-focus-visible:outline-accent",
+                      )
+                      .children(
+                        h.input
+                          .attrs({ type: "radio", name: "repository-sort", value })
+                          .checked(layout.sort === value)
+                          .on("change", Message.ChoseSort({ sort: value }))
+                          .class("mt-0.5 size-4 shrink-0 accent-accent"),
+                        h.span
+                          .class("grid")
+                          .children(
+                            h.span.class("text-sm").children(label),
+                            h.span.class("text-xs text-ink-muted").children(description),
+                          ),
+                      ),
+                  ),
+                ),
+                h.div.class(menuDivider).children(
+                  h.div.class("flex items-start justify-between gap-3 px-3 py-2").children(
+                    h.label
+                      .attr("for", ownerId)
+                      .class("grid cursor-pointer")
+                      .children(
+                        h.span.class("text-sm").children("Group by owner"),
+                        h.span
+                          .attr("id", `${ownerId}-description`)
+                          .class("text-xs text-ink-muted")
+                          .children(
+                            "A section for each user or organisation, after your own groups",
+                          ),
+                      ),
+                    Switch(h, {
+                      id: ownerId,
+                      checked: layout.groupByOwner,
+                      label: "Group by owner",
+                      descriptionId: `${ownerId}-description`,
+                      onToggle: (groupByOwner) => Message.ToggledGroupByOwner({ groupByOwner }),
+                    }),
+                  ),
+                  MenuItem(h, FolderPlus, "New group…", () =>
+                    Message.OpenedNewGroup({
+                      id: RepositoryGroupId.make(SecureRandom.uuidV4Unsafe()),
+                    }),
+                  ),
+                ),
+                archived > 0 &&
+                  h.div.class(menuDivider + " @min-[44rem]:hidden").children(
+                    h.a
+                      .attr("href", AppRoute.Archive.href())
+                      .class(menuItemClass)
+                      .children(
+                        Icon(h, Archive, "text-ink-muted"),
+                        "Archived",
+                        h.span
+                          .class("ms-auto text-ink-muted tabular-nums")
+                          .children(String(archived)),
+                      ),
+                  ),
+              ],
+        }),
         groupId !== null &&
           GroupDialog(h, {
             key: groupId,

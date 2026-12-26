@@ -50,7 +50,6 @@ const live = {
 };
 
 const narrowMark = watchShown({ mark: "narrow" });
-const compactMark = watchShown({ mark: "compact" });
 
 const session = { preferences: defaultPreferences, repositoryLayout: unsavedRepositoryLayout };
 
@@ -96,8 +95,7 @@ test("on a narrow screen the summary opens over the grid, and a repository opene
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
-    .mounted(narrowMark, true)
-    .mounted(compactMark, false);
+    .mounted(narrowMark, true);
 
   const covered = () => scene.query(Locator.attr("data-repository-open", "fullscreen"));
 
@@ -135,7 +133,6 @@ test("returning from a full-screen checkout restores the previous cell on histor
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
     .mounted(narrowMark, true)
-    .mounted(compactMark, false)
     .props({ route: AppRoute.Repositories({ search: { repo: repository.key } }) })
     .props({ route })
     .expectMount(EscapeSelection({}));
@@ -162,7 +159,6 @@ test("closing a repository returns to the summary section it was opened from, or
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
     .mounted(narrowMark, false)
-    .mounted(compactMark, false)
     .childEmit(RepositoryPanel, "panel", {
       _tag: "Selected",
       ...selection,
@@ -202,8 +198,7 @@ test("the toolbar and grid navigate independently, resetting the checkout path o
       .loaded("hub", live)
       .loaded("layout", defaultRepositoryLayout)
       .loaded("session", { ...session, _tag: "Open" })
-      .mounted(narrowMark, false)
-      .mounted(compactMark, false);
+      .mounted(narrowMark, false);
 
   const searched = start().childEmit(RepositoryToolbar, "toolbar", {
     _tag: "Searched",
@@ -354,7 +349,6 @@ test("panel selection pushes a new target while tabs and working trees replace t
       .loaded("layout", defaultRepositoryLayout)
       .loaded("session", { _tag: "Open", ...session })
       .mounted(narrowMark, false)
-      .mounted(compactMark, false)
       .expectMount(EscapeSelection({}));
 
   const selected = open().childEmit(RepositoryPanel, "panel", {

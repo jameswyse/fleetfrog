@@ -5,7 +5,13 @@ import { activeFilters } from "./filterFields.ts";
 import type { FilePath } from "@fleetfrog/protocol/domain/history";
 
 import type { OverviewChoice } from "../overviewSections.ts";
-import type { FieldId, FilterChange, FilterDates, FilterField } from "./filterFields.ts";
+import type {
+  FieldId,
+  FilterChange,
+  FilterDates,
+  FilterField,
+  FilterSymbol,
+} from "./filterFields.ts";
 
 export interface PageFilter<M> {
   readonly field: FilterField;
@@ -22,9 +28,10 @@ export function choiceFilter<M, Value extends string | null>(options: {
   readonly options: ReadonlyArray<FacetOption<Value>>;
   readonly active: ReadonlyArray<Value> | undefined;
   readonly label: (value: Value) => string;
+  readonly problem?: string | null;
   readonly onChange: (next: ReadonlyArray<Value> | undefined) => M;
 }): PageFilter<M> {
-  const { id, options: offered, active = [], label, onChange } = options;
+  const { id, options: offered, active = [], label, problem = null, onChange } = options;
 
   return {
     field: {
@@ -36,6 +43,7 @@ export function choiceFilter<M, Value extends string | null>(options: {
         count: option.count,
       })),
       chosen: active.map((value) => ({ key: keyOf(value), label: label(value) })),
+      problem,
       single: false,
       shortcuts: null,
     },
@@ -56,7 +64,7 @@ export function choiceFilter<M, Value extends string | null>(options: {
 
 export function singleFilter<M, Value extends string>(options: {
   readonly id: FieldId;
-  readonly options: ReadonlyArray<FacetOption<Value>>;
+  readonly options: ReadonlyArray<FacetOption<Value> & { readonly symbol?: FilterSymbol }>;
   readonly active: Value | undefined;
   readonly label: (value: Value) => string;
   readonly shortcuts?: { readonly allCount: number | null };
@@ -72,8 +80,10 @@ export function singleFilter<M, Value extends string>(options: {
         key: option.value,
         label: option.label,
         count: option.count,
+        ...(option.symbol && { symbol: option.symbol }),
       })),
       chosen: active === undefined ? [] : [{ key: active, label: label(active) }],
+      problem: null,
       single: true,
       shortcuts,
     },

@@ -14,7 +14,7 @@ Set `FLEETFROG_HUB_URL` to proxy another hub. Sign in to visit `/projects` and `
 2. Declare the component's props with a one-route subset. The shell supplies the route, document title, sidebar and access checks. [redirectFor.ts](src/app/redirectFor.ts) handles redirects. The hub enforces permissions.
 3. Read search values from props. Build links with `AppRoute.Running.href({ search })` and issue `Router.patchSearch` for in-place edits. The page key includes the path, so editing the search keeps the page mounted. Leaving a signed-in account clears its drafts, including on Authentication. Use `rel="external"` for same-origin links that must load a document, such as sign-in through a provider.
 
-Use `Component.lazy` in [page.ts](src/app/page.ts) for pages outside Fleet, and pass the shared `fallback` so a failed download offers a reload. The [build check](dashboardSize.ts) limits the dashboard's initial JavaScript to 460 kB after gzip. It counts the entry script and its static imports.
+Use `Component.lazy` in [page.ts](src/app/page.ts) for each page, and pass the shared `fallback` so a failed download offers a reload. The [build check](dashboardSize.ts) limits the dashboard's initial JavaScript to 460 kB after gzip. It counts the entry script and its static imports.
 
 For example, the Running page can read the existing runs stream.
 
@@ -66,7 +66,7 @@ For writes, capture the service in a `Command.Service` layer. Return success and
 
 Import the `.ts` files in [ui](src/ui). Pass the view's `h` first. For example, `Button(h, { tone: "primary", onPress: Message.RequestedSave() }).children("Save")`. Use `Icon(h, Plus)` with named imports from `lucide`.
 
-Use `TextField` and `Switch` from `TextField.ts`. Create typed tabs with `makeTabs` and pass `header` to place the tab list inside a sticky heading. Give `Dialog`, `Tabs` and `Menu` a stable key and keep their selection or open state in the parent. Menu uses the kit's Popover for mixed content such as the theme picker. Use `SidebarPage` for the heading and breadcrumbs of a page inside a sidebar, or of a plain page such as Trash. Use [pageEscape](src/ui/pageEscape.ts) for page shortcuts so an open popover gets the first Escape.
+Use `TextField` and `Switch` from `TextField.ts`. Create typed tabs with `makeTabs` and pass `header` to place the tab list inside a sticky heading. Give `Dialog`, `Tabs` and `Menu` a stable key and keep their selection or open state in the parent. Menu uses the kit's Popover for mixed content such as the theme picker. Use `SidebarPage` for the heading and breadcrumbs of a page inside a sidebar, or of a plain page such as Trash. Use [pageEscape](src/ui/pageEscape.ts) for page shortcuts so an open popover gets the first Escape. Mark its element with `escapeRegion`, so a region inside another gets Escape first.
 
 Keep positioning and sizing in classes because the hub blocks inline style attributes. The kit's `SortableList` and `SortableGroup` rely on those attributes for touch handles and drag previews. Under the hub's policy their previews appear in the centre of the screen and touching a handle can scroll the page. Keep the dashboard's existing reorder controls until those styles can come from a stylesheet.
 
