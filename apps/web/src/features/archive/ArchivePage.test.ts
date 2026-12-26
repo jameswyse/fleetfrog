@@ -1,9 +1,12 @@
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Layer, Stream } from "effect";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { CurrentSession } from "#/rpc/SessionService.ts";
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
@@ -17,6 +20,14 @@ import { button, connectedFleet, live, noRuns, pressEscape } from "../cleanup/te
 import { ArchivePage } from "./ArchivePage.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+
+const session = CurrentSession.toLayer(() =>
+  Stream.make({
+    _tag: "Open",
+    preferences: defaultPreferences,
+    repositoryLayout: unsavedRepositoryLayout,
+  } as const),
+);
 
 const at = DateTime.makeUnsafe(0);
 const archiveProps = { route: AppRoute.Archive() };
@@ -55,7 +66,11 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { context, next } = yield* connectedFleet(archives);
-      const play = yield* HtmlPlay.make(ArchivePage, archiveProps).pipe(Effect.provide(context));
+
+      const play = yield* HtmlPlay.make(ArchivePage, archiveProps).pipe(
+        Effect.provide(Layer.merge(Layer.succeedContext(context), session)),
+      );
+
       yield* play.expect(button("Unarchive")).toHaveCount(1);
       assert(play.root.query(Locator.text("/work/shop")));
       assert(play.root.query(Locator.text("With 2 linked worktrees")));
@@ -78,7 +93,11 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { context, next } = yield* connectedFleet(archives);
-      const play = yield* HtmlPlay.make(ArchivePage, archiveProps).pipe(Effect.provide(context));
+
+      const play = yield* HtmlPlay.make(ArchivePage, archiveProps).pipe(
+        Effect.provide(Layer.merge(Layer.succeedContext(context), session)),
+      );
+
       yield* play.click(button("Move to the trash…"));
       assert.match(yield* next, {
         tag: "InspectCheckout",
@@ -100,10 +119,44 @@ test(
         machines: [{ ...machine, connection: { _tag: "Offline", lastSeenAt: at } }],
       });
 
-      const archive = yield* HtmlPlay.make(ArchivePage, archiveProps).pipe(Effect.provide(context));
+      const archive = yield* HtmlPlay.make(ArchivePage, archiveProps).pipe(
+        Effect.provide(Layer.merge(Layer.succeedContext(context), session)),
+      );
+
       assert(archive.root.query(Locator.text("Machine offline")));
       assert.equal(archive.root.query(button("Unarchive")), undefined);
       assert.equal(archive.root.get(button("Move to the trash…")).attrs?.disabled, "");
+    }),
+  ),
+);
+
+test(
+  "forgetting an unavailable archived checkout removes only the displayed reading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { context, next } = yield* connectedFleet({
+        ...archives,
+        archive: [
+          {
+            ...repository,
+            checkouts: [{ machineId: machine.id, checkout: { ...archived, unavailable: true } }],
+          },
+        ],
+      });
+
+      const play = yield* HtmlPlay.make(ArchivePage, archiveProps).pipe(
+        Effect.provide(Layer.merge(Layer.succeedContext(context), session)),
+      );
+
+      yield* play.expect(button("Unarchive")).toBeAbsent();
+      yield* play.expect(button("Move to the trash…")).toBeAbsent();
+      yield* play.click(button("Forget checkout…"));
+      assert(play.root.query(Locator.text("Files stay on the drive")));
+      yield* play.click(button("Forget checkout"));
+      assert.match(yield* next, {
+        tag: "ForgetCheckout",
+        payload: { machineId: machine.id, path: archived.path, scannedAt: archived.scannedAt },
+      });
     }),
   ),
 );

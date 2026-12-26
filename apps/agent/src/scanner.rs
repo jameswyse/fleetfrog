@@ -1,25 +1,27 @@
 //! Discovers and reads this machine's checkouts, and turns each pass into a report for the hub.
 //! Passes never overlap.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use futures_util::future::try_join_all;
+use futures_util::future::join_all;
 use futures_util::stream;
 use tokio::sync::{OnceCell, watch};
 
 use crate::actions::archive::Folders;
+use crate::checkout_disks::{Inventory, Mounts};
 use crate::discovery::{
-    UnknownCheckout, ask_checkout, by_repository, discover_checkouts, find_unknown_checkouts,
-    name_main_checkouts, repository_checkouts, root_path,
+    UnknownCheckout, ask_checkout, discover_checkouts, find_unknown_checkouts, name_main_checkouts,
+    repository_checkouts, root_path,
 };
 use crate::git::fingerprint::{Fingerprint, fingerprint_repository};
 use crate::git::{self, CheckoutLocation, RepositoryRefs};
 use crate::github::{self, GithubReader, github_repository, pause_while_in_use};
 use crate::hub::rpc::HubClient;
+use crate::paths;
 use crate::process::look_behind_apple_git_launcher;
 use crate::protocol::{
     AgentRequest, AgentSchedule, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot,
@@ -27,8 +29,7 @@ use crate::protocol::{
 };
 use crate::scan_pace::{Finished, child_processor_time};
 use crate::silent_drives::{
-    NOT_ANSWERING, PLACES_ASKED_AT_ONCE, Silent, answered, ask, ask_in_steps, drive_failed,
-    is_silent,
+    PLACES_ASKED_AT_ONCE, answered, ask, ask_in_steps, drive_failed, is_silent,
 };
 use crate::store;
 use crate::time::Utc;
@@ -51,45 +52,44 @@ struct KnownRefs {
 struct Present {
     checkouts: Vec<CheckoutLocation>,
     removed_paths: Vec<String>,
+    unavailable: Vec<String>,
 }
 
 async fn find_present(locations: &[CheckoutLocation]) -> Present {
-    let answered: Vec<Result<Present, Silent>> = stream::iter(by_repository(locations))
-        .map(|(common_directory, checkouts)| async move {
-            ask_in_steps(&common_directory, move |steps| {
-                let mut found = Present::default();
-
-                for location in checkouts {
-                    steps.advance();
-
-                    match std::fs::metadata(&location.path) {
-                        Ok(_) => found.checkouts.push(location),
-                        Err(error) if drive_failed(&error) => {}
-                        Err(_) => found.removed_paths.push(location.path),
-                    }
-                }
-
-                found
-            })
-            .await
-        })
-        .buffered(PLACES_ASKED_AT_ONCE)
-        .collect()
-        .await;
     let mut found = Present::default();
-
-    for repository in answered.into_iter().flatten() {
-        found.checkouts.extend(repository.checkouts);
-        found.removed_paths.extend(repository.removed_paths);
+    let mut reads = stream::iter(locations.to_vec())
+        .map(|location| async move {
+            let path = location.path.clone();
+            let result = ask(&location.path, move || answered(std::fs::metadata(path)))
+                .await
+                .flatten();
+            (location, result)
+        })
+        .buffered(PLACES_ASKED_AT_ONCE);
+    while let Some((location, result)) = reads.next().await {
+        match result {
+            Ok(Some(_)) => found.checkouts.push(location),
+            Ok(None) => found.removed_paths.push(location.path),
+            Err(_) => found.unavailable.push(location.path),
+        }
     }
-
     found
+}
+
+fn unread(targets: &[CheckoutLocation], checkouts: &[Checkout]) -> Vec<String> {
+    let read: HashSet<_> = checkouts.iter().map(|checkout| &checkout.path).collect();
+    targets
+        .iter()
+        .filter(|location| !read.contains(&location.path))
+        .map(|location| location.path.clone())
+        .collect()
 }
 
 struct Followed {
     in_use: Vec<CheckoutLocation>,
     quiet: Vec<CheckoutLocation>,
     removed_paths: Vec<String>,
+    unavailable: Vec<String>,
 }
 
 struct Sent {
@@ -111,6 +111,11 @@ struct State {
     read_quiet: Option<Finished>,
     searched: Option<Finished>,
     unusable_checkouts: HashSet<UnknownCheckout>,
+    inventory: Inventory,
+    mounts: Mounts,
+    unavailable: HashSet<String>,
+    retry_status: bool,
+    retry_discovery: bool,
 }
 
 impl State {
@@ -145,6 +150,7 @@ pub struct Scanner {
     folders: Arc<Mutex<Folders>>,
     /// Held for the length of each pass, and by the actions' rescans.
     pass: tokio::sync::Mutex<()>,
+    inventory_write: tokio::sync::Mutex<()>,
     state: Mutex<State>,
     /// True once the first discovery walk has found the checkouts, so they can be located.
     first_walk: watch::Sender<bool>,
@@ -165,19 +171,55 @@ fn content_key(checkout: &Checkout) -> String {
 
 /// What is at each discovery folder and the Archive folder, so the dashboard can point out a
 /// mistyped or missing one.
-async fn inspect_roots(roots: &[String]) -> Result<Vec<ReportedRoot>, Silent> {
-    try_join_all(roots.iter().cloned().map(|path| async move {
+async fn resolve_roots(roots: &[String]) -> Vec<(String, String, FolderStatus)> {
+    join_all(roots.iter().cloned().map(|path| async move {
         let folder = root_path(&path);
-        let status = ask(&folder.clone(), move || match std::fs::metadata(folder) {
-            Ok(found) if found.is_dir() => FolderStatus::Folder,
-            Ok(_) => FolderStatus::NotFolder,
-            Err(_) => FolderStatus::Missing,
+        let answer = ask(&folder.clone(), move || {
+            let status = match std::fs::metadata(&folder) {
+                Ok(found) if found.is_dir() => FolderStatus::Folder,
+                Ok(_) => FolderStatus::NotFolder,
+                Err(error) if drive_failed(&error) => FolderStatus::Unavailable,
+                Err(_) => FolderStatus::Missing,
+            };
+            (paths::resolve_existing(&folder).unwrap_or(folder), status)
         })
-        .await?;
-
-        Ok(ReportedRoot { path, status })
+        .await
+        .unwrap_or_else(|_| (root_path(&path), FolderStatus::Unavailable));
+        (path, answer.0, answer.1)
     }))
     .await
+}
+
+fn inspect_roots(
+    roots: Vec<(String, String, FolderStatus)>,
+    inventory: &mut Inventory,
+    mounts: &Mounts,
+    silent: &mut Vec<String>,
+) -> Vec<ReportedRoot> {
+    let mut folders = BTreeMap::new();
+    let mut reported = Vec::new();
+    for (path, resolved, status) in roots {
+        let status = if inventory.folder_away(&path, mounts) {
+            FolderStatus::Unavailable
+        } else if status == FolderStatus::Unavailable
+            || silent.contains(&root_path(&path))
+            || silent.contains(&resolved)
+        {
+            silent.push(
+                inventory
+                    .resolved_folder(&path)
+                    .cloned()
+                    .unwrap_or(resolved),
+            );
+            FolderStatus::Unavailable
+        } else {
+            folders.insert(path.clone(), resolved);
+            status
+        };
+        reported.push(ReportedRoot { path, status });
+    }
+    inventory.set_folders(folders, mounts);
+    reported
 }
 
 impl Scanner {
@@ -193,6 +235,7 @@ impl Scanner {
             trash_directory,
             folders,
             pass: tokio::sync::Mutex::new(()),
+            inventory_write: tokio::sync::Mutex::new(()),
             state: Mutex::new(State::default()),
             first_walk: watch::channel(false).0,
         }
@@ -221,8 +264,11 @@ impl Scanner {
         location: &CheckoutLocation,
         repository: &OnceCell<RepositoryRefs>,
         github_maximum_age: Duration,
-    ) -> Checkout {
+    ) -> Option<Checkout> {
         let git = git::read_worktree_status(location, repository).await;
+        if git.as_ref().is_err_and(|error| error.unavailable) {
+            return None;
+        }
         // Archived checkouts don't need GitHub's view, which costs a request per repository.
         let github = match (&self.github, &git, repository.get()) {
             (Some(reader), Ok(status), Some(refs))
@@ -237,7 +283,7 @@ impl Scanner {
             _ => None,
         };
 
-        Checkout {
+        Some(Checkout {
             path: location.path.clone(),
             identity: location.identity.clone(),
             origin_url: location.origin_url.clone(),
@@ -254,7 +300,7 @@ impl Scanner {
             },
             github,
             scanned_at: Utc::now(),
-        }
+        })
     }
 
     async fn repositories_of(
@@ -275,7 +321,11 @@ impl Scanner {
                 .await
                 .flatten();
 
-                Some((directory, fingerprint.ok()?))
+                let fingerprint = match fingerprint.ok()? {
+                    Some(reading) => reading.finish().await,
+                    None => None,
+                };
+                Some((directory, fingerprint))
             })
             .buffer_unordered(PLACES_ASKED_AT_ONCE)
             .filter_map(std::future::ready)
@@ -330,7 +380,7 @@ impl Scanner {
             .map(|(location, repository)| async move {
                 let checkout = self
                     .read_checkout(&location, &repository, github_maximum_age)
-                    .await;
+                    .await?;
 
                 let unread = matches!(checkout.status, CheckoutStatus::Failed { .. })
                     && ask_checkout(&location.path).await.is_err();
@@ -367,15 +417,18 @@ impl Scanner {
     async fn report_changed(
         &self,
         checkouts: Vec<Checkout>,
+        targets: &[CheckoutLocation],
         removed_paths: Vec<String>,
     ) -> Result<(), String> {
+        let unavailable = unread(targets, &checkouts);
         let changed = self.changed_since_sent(checkouts);
 
-        if changed.is_empty() && removed_paths.is_empty() {
+        if changed.is_empty() && removed_paths.is_empty() && unavailable.is_empty() {
             return Ok(());
         }
 
-        self.report_status(changed, removed_paths).await
+        self.report_status(changed, removed_paths, unavailable)
+            .await
     }
 
     fn forget_sent<'a>(&self, paths: impl Iterator<Item = &'a String>) {
@@ -388,9 +441,70 @@ impl Scanner {
 
     async fn report_status(
         &self,
-        changed: Vec<Checkout>,
-        removed_paths: Vec<String>,
+        mut changed: Vec<Checkout>,
+        mut removed_paths: Vec<String>,
+        mut unavailable_paths: Vec<String>,
     ) -> Result<(), String> {
+        if changed.is_empty() && removed_paths.is_empty() && unavailable_paths.is_empty() {
+            return self
+                .report(ScanReport::Status {
+                    changed,
+                    removed_paths,
+                    unavailable_paths,
+                    discovered_roots: None,
+                    completed_at: Utc::now(),
+                })
+                .await;
+        }
+        let mounts = Mounts::read().await?;
+        let writing = self.inventory_write.lock().await;
+        let (mut inventory, locations) = {
+            let state = self.state.lock().unwrap();
+            if state.inventory.changed(&state.mounts, &mounts) {
+                return Ok(());
+            }
+            let locations = changed
+                .iter()
+                .filter_map(|checkout| {
+                    state
+                        .locations
+                        .iter()
+                        .find(|location| location.path == checkout.path)
+                        .cloned()
+                })
+                .collect::<Vec<_>>();
+            (state.inventory.clone(), locations)
+        };
+        #[cfg(target_os = "macos")]
+        let mounts = {
+            let before = self.state.lock().unwrap().mounts.clone();
+            let mounts = inventory
+                .identify(mounts, &locations, &[], Some((&before, &removed_paths)))
+                .await;
+            self.state.lock().unwrap().mounts = mounts.clone();
+            mounts
+        };
+        inventory.check_mounts(&mounts);
+        unavailable_paths.extend(inventory.unavailable(&mounts, &[]));
+        unavailable_paths.sort();
+        unavailable_paths.dedup();
+        removed_paths.retain(|path| unavailable_paths.binary_search(path).is_err());
+        changed.retain(|checkout| unavailable_paths.binary_search(&checkout.path).is_err());
+        inventory.follow(
+            locations
+                .iter()
+                .filter(|location| unavailable_paths.binary_search(&location.path).is_err()),
+            &mounts,
+        );
+        self.save_inventory(inventory).await?;
+        drop(writing);
+        {
+            let mut state = self.state.lock().unwrap();
+            unavailable_paths.retain(|path| !state.unavailable.contains(path));
+            for path in &unavailable_paths {
+                state.sent.remove(path);
+            }
+        }
         let keys: Vec<(String, String)> = changed
             .iter()
             .map(|checkout| (checkout.path.clone(), content_key(checkout)))
@@ -400,9 +514,20 @@ impl Scanner {
         self.report(ScanReport::Status {
             changed,
             removed_paths: removed_paths.clone(),
+            unavailable_paths: unavailable_paths.clone(),
+            discovered_roots: None,
             completed_at: Utc::now(),
         })
         .await?;
+
+        if !removed_paths.is_empty() {
+            let _writing = self.inventory_write.lock().await;
+            let mut inventory = self.state.lock().unwrap().inventory.clone();
+            for path in &removed_paths {
+                inventory.remove(path);
+            }
+            self.save_inventory(inventory).await?;
+        }
 
         // Only a delivered report retires checkouts that went, so a failed one leaves them for the
         // next status pass, which finds them gone.
@@ -412,7 +537,13 @@ impl Scanner {
             .locations
             .retain(|location| !removed_paths.contains(&location.path));
 
+        state.retry_status |= !unavailable_paths.is_empty();
+        state.unavailable.extend(unavailable_paths);
+        for path in removed_paths {
+            state.unavailable.remove(&path);
+        }
         for (path, content) in keys {
+            state.unavailable.remove(&path);
             let changed_at = Some(Instant::now());
 
             state.sent.insert(
@@ -466,64 +597,167 @@ impl Scanner {
             return Ok(Vec::new());
         };
 
+        self.scan_folders(roots, archive_folder, github_maximum_age)
+            .await
+    }
+
+    async fn save_inventory(&self, inventory: Inventory) -> Result<(), String> {
+        if self.state.lock().unwrap().inventory != inventory {
+            inventory.save().await?;
+            self.state.lock().unwrap().inventory = inventory;
+        }
+        Ok(())
+    }
+
+    async fn scan_folders(
+        &self,
+        roots: &[String],
+        archive_folder: Option<&str>,
+        github_maximum_age: Duration,
+    ) -> Result<Vec<String>, String> {
         look_behind_apple_git_launcher().await;
-
-        let found = discover_checkouts(roots, archive_folder).await;
-
-        // Actions can find the checkouts at once, while their status is still being read.
+        self.state.lock().unwrap().retry_discovery = true;
+        let mut inventory = Inventory::load().await?;
+        let mounts = Mounts::read().await?;
+        let mut found = discover_checkouts(roots, archive_folder).await;
+        let mut configured = roots.to_vec();
+        configured.extend(archive_folder.map(String::from));
+        let folders = resolve_roots(&configured).await;
+        #[cfg(target_os = "macos")]
+        let mounts = inventory
+            .identify(mounts, &found.locations, &folders, None)
+            .await;
+        inventory.check_mounts(&mounts);
+        found.locations.retain(|location| {
+            !inventory.under_missing_mount(&location.path)
+                && !inventory.under_missing_mount(&location.common_directory)
+        });
+        let reported_roots = inspect_roots(folders, &mut inventory, &mounts, &mut found.silent);
+        let unavailable = inventory.unavailable(&mounts, &found.silent);
+        let seen: HashSet<_> = found
+            .locations
+            .iter()
+            .map(|location| &location.path)
+            .collect();
+        let omitted = inventory
+            .checkouts
+            .keys()
+            .filter(|path| !seen.contains(path) && unavailable.binary_search(path).is_err())
+            .cloned()
+            .collect::<Vec<_>>();
+        let blocked = stream::iter(omitted)
+            .map(|path| async move {
+                let dot_git = paths::join(&path, ".git");
+                let result = ask(&path, move || answered(std::fs::metadata(dot_git)))
+                    .await
+                    .flatten();
+                result.is_err().then_some(path)
+            })
+            .buffer_unordered(PLACES_ASKED_AT_ONCE)
+            .filter_map(std::future::ready)
+            .collect::<Vec<_>>()
+            .await;
+        found.silent.extend(blocked);
         {
             let mut state = self.state.lock().unwrap();
-
-            if found.silent.is_empty() {
-                state.locations = found.locations.clone();
-            } else {
-                state.follow(&found.locations);
-            }
+            state.locations = found.locations.clone();
+            state.mounts = mounts.clone();
+            state.unavailable = inventory
+                .unavailable(&mounts, &found.silent)
+                .into_iter()
+                .collect();
         }
+        self.save_inventory(inventory.clone()).await?;
         self.first_walk.send_replace(true);
-
         let before = child_processor_time();
-        let checkouts = self
+        let mut checkouts = self
             .read_all(&found.locations, github_maximum_age, Refs::ReadAgain)
             .await;
+        let away = inventory.unavailable(&mounts, &[]);
+        checkouts.retain(|checkout| {
+            matches!(checkout.status, CheckoutStatus::Read { .. })
+                || away.binary_search(&checkout.path).is_err()
+        });
         let finished = Finished::now(child_processor_time().saturating_sub(before));
-        let read: HashSet<&str> = checkouts
+        let read: HashSet<_> = checkouts.iter().map(|checkout| &checkout.path).collect();
+        let successful: HashSet<_> = checkouts
             .iter()
+            .filter(|checkout| matches!(checkout.status, CheckoutStatus::Read { .. }))
             .map(|checkout| checkout.path.as_str())
             .collect();
+        let acknowledged = inventory.clone();
+        inventory.follow(
+            found
+                .locations
+                .iter()
+                .filter(|location| read.contains(&location.path)),
+            &mounts,
+        );
         let silent: Vec<String> = found
             .locations
             .iter()
-            .filter(|location| !read.contains(location.path.as_str()))
-            .map(|location| location.common_directory.clone())
+            .filter(|location| !read.contains(&location.path))
+            .map(|location| location.path.clone())
             .chain(found.silent)
             .collect();
-
-        if !silent.is_empty() {
-            self.report_changed(checkouts, Vec::new()).await?;
-            return Ok(silent);
+        if inventory.changed(&mounts, &Mounts::read().await?) {
+            return Ok(vec!["mount table".into()]);
         }
-
-        let mut reported_roots = roots.to_vec();
-
-        reported_roots.extend(archive_folder.map(String::from));
-
-        let contents: Vec<(String, String)> = checkouts
+        self.save_inventory(acknowledged.before_report(&inventory))
+            .await?;
+        let unavailable_paths: Vec<_> = inventory
+            .unavailable(&mounts, &silent)
+            .into_iter()
+            .filter(|path| {
+                !read.contains(path) && !inventory.replaced_at(path, &mounts, &successful)
+            })
+            .collect();
+        let removed_paths: Vec<_> = inventory
+            .checkouts
+            .keys()
+            .filter(|path| !read.contains(path) && unavailable_paths.binary_search(path).is_err())
+            .cloned()
+            .collect();
+        let contents = checkouts
             .iter()
             .map(|checkout| (checkout.path.clone(), content_key(checkout)))
             .collect();
-
-        self.report(ScanReport::Discovery {
-            checkouts,
-            roots: inspect_roots(&reported_roots)
-                .await
-                .map_err(|Silent| NOT_ANSWERING)?,
-            completed_at: Utc::now(),
-        })
-        .await?;
+        let completed_at = Utc::now();
+        let report = if configured.is_empty()
+            || (unavailable_paths.is_empty()
+                && silent.is_empty()
+                && reported_roots
+                    .iter()
+                    .all(|root| root.status != FolderStatus::Unavailable))
+        {
+            ScanReport::Discovery {
+                checkouts,
+                roots: reported_roots,
+                completed_at,
+            }
+        } else {
+            ScanReport::Status {
+                changed: checkouts,
+                removed_paths: removed_paths.clone(),
+                unavailable_paths: unavailable_paths.clone(),
+                discovered_roots: Some(reported_roots),
+                completed_at,
+            }
+        };
+        self.report(report).await?;
+        if !configured.is_empty() {
+            for path in removed_paths {
+                inventory.remove(&path);
+            }
+            inventory.prune(&configured);
+            self.save_inventory(inventory).await?;
+        }
+        self.state.lock().unwrap().unavailable = unavailable_paths.into_iter().collect();
         self.record_discovery(contents, &found.locations, finished);
-        self.report_trash().await?;
-        Ok(Vec::new())
+        if silent.is_empty() {
+            self.report_trash().await?;
+        }
+        Ok(silent)
     }
 
     fn record_discovery(
@@ -561,6 +795,8 @@ impl Scanner {
                 .any(|location| location.common_directory == *directory)
         });
         state.read_quiet = Some(finished);
+        state.retry_status = false;
+        state.retry_discovery = false;
         state.unusable_checkouts.clear();
     }
 
@@ -607,6 +843,7 @@ impl Scanner {
 
         let mut state = self.state.lock().unwrap();
 
+        arrived.retain(|location| !state.inventory.under_missing_mount(&location.path));
         state.follow(&arrived);
         state.searched = Some(Finished::now(cost));
         state
@@ -666,6 +903,7 @@ impl Scanner {
             in_use,
             quiet,
             removed_paths: present.removed_paths,
+            unavailable: present.unavailable,
         }
     }
 
@@ -678,7 +916,7 @@ impl Scanner {
             .read_all(&arrived, github_maximum_age, Refs::ReuseUnchanged)
             .await;
 
-        self.report_changed(checkouts, Vec::new()).await
+        self.report_changed(checkouts, &arrived, Vec::new()).await
     }
 
     async fn report_in_use(&self, github_maximum_age: Duration) -> Result<(), String> {
@@ -690,7 +928,14 @@ impl Scanner {
         let finished = Finished::now(child_processor_time().saturating_sub(before));
 
         self.state.lock().unwrap().read_in_use = Some(finished);
-        self.report_changed(checkouts, followed.removed_paths).await
+        let mut unavailable = followed.unavailable;
+        unavailable.extend(unread(&followed.in_use, &checkouts));
+        let changed = self.changed_since_sent(checkouts);
+        if changed.is_empty() && followed.removed_paths.is_empty() && unavailable.is_empty() {
+            return Ok(());
+        }
+        self.report_status(changed, followed.removed_paths, unavailable)
+            .await
     }
 
     async fn report_quiet(&self, schedule: &AgentSchedule) -> Result<(), String> {
@@ -698,6 +943,7 @@ impl Scanner {
             in_use,
             mut quiet,
             removed_paths,
+            mut unavailable,
         } = self.followed_checkouts().await;
 
         if !schedule.dashboard_visible {
@@ -712,8 +958,13 @@ impl Scanner {
         let finished = Finished::now(child_processor_time().saturating_sub(before));
 
         self.state.lock().unwrap().read_quiet = Some(finished);
-        self.report_status(self.changed_since_sent(checkouts), removed_paths)
-            .await
+        unavailable.extend(unread(&quiet, &checkouts));
+        self.report_status(
+            self.changed_since_sent(checkouts),
+            removed_paths,
+            unavailable,
+        )
+        .await
     }
 
     async fn report_arrived_and_in_use(&self, schedule: &AgentSchedule) -> Result<(), String> {
@@ -751,6 +1002,34 @@ impl Scanner {
     /// Archived checkouts are only checked for, since nothing works on them.
     pub async fn status(&self, schedule: &AgentSchedule) -> Result<(), String> {
         let _pass = self.pass.lock().await;
+        let mounts = Mounts::read().await?;
+        let rescan = {
+            let state = self.state.lock().unwrap();
+            state.retry_discovery
+                || state.inventory.changed(&state.mounts, &mounts)
+                || state.retry_status
+                    && state.unavailable.iter().any(|path| {
+                        state.inventory.checkouts.get(path).is_some_and(|checkout| {
+                            !state.inventory.away(path, &state.mounts)
+                                && !is_silent(path)
+                                && !is_silent(checkout.common())
+                                && !is_silent(&paths::join(path, ".git"))
+                        })
+                    })
+        };
+        if rescan {
+            let folders = self.folders.lock().unwrap().clone();
+            self.scan_folders(
+                &folders.roots,
+                folders.archive_folder.as_deref(),
+                Duration::from_secs(schedule.github_seconds),
+            )
+            .await?;
+            let mut state = self.state.lock().unwrap();
+            state.read_in_use = state.read_quiet;
+            state.searched = state.read_quiet;
+            return Ok(());
+        }
         let interval = Duration::from_secs(schedule.status_seconds);
 
         if schedule.dashboard_visible {
@@ -821,18 +1100,38 @@ impl Scanner {
     }
 
     pub fn locations(&self) -> Vec<CheckoutLocation> {
-        self.state.lock().unwrap().locations.clone()
+        let state = self.state.lock().unwrap();
+        state
+            .locations
+            .iter()
+            .filter(|location| !state.unavailable.contains(&location.path))
+            .cloned()
+            .collect()
     }
 
     /// The checkout at `path` from the last discovery walk, if any.
     pub fn locate(&self, path: &str) -> Option<CheckoutLocation> {
-        self.state
-            .lock()
-            .unwrap()
+        let state = self.state.lock().unwrap();
+        state
             .locations
             .iter()
-            .find(|location| location.path == path)
+            .find(|location| location.path == path && !state.unavailable.contains(path))
             .cloned()
+    }
+
+    pub async fn action_available(&self, common: &str, target: Option<&str>) -> bool {
+        let Ok(mounts) = Mounts::read().await else {
+            return false;
+        };
+        let state = self.state.lock().unwrap();
+        let inventory = &state.inventory;
+        !is_silent(common)
+            && !inventory.changed(&state.mounts, &mounts)
+            && !inventory.checkouts.iter().any(|(path, checkout)| {
+                checkout.common() == common
+                    && target.is_none_or(|target| path == target)
+                    && (state.unavailable.contains(path) || inventory.away(path, &state.mounts))
+            })
     }
 
     pub fn worktree_repository(&self, path: &str, worktree: &str) -> Option<CheckoutLocation> {
@@ -864,7 +1163,7 @@ impl Scanner {
             .read_all(&targets, Duration::ZERO, Refs::ReadAgain)
             .await;
 
-        self.report_changed(checkouts, Vec::new()).await
+        self.report_changed(checkouts, &targets, Vec::new()).await
     }
 
     /// Follows a repository whose checkouts moved, arrived or went, as archiving, trashing,
@@ -902,6 +1201,6 @@ impl Scanner {
         };
         let checkouts = self.read_all(&found, Duration::ZERO, Refs::ReadAgain).await;
 
-        self.report_changed(checkouts, removed_paths).await
+        self.report_changed(checkouts, &found, removed_paths).await
     }
 }

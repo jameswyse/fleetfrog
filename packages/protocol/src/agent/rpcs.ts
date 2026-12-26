@@ -3,7 +3,7 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
 import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action.ts";
 import { RunId } from "../domain/activity.ts";
-import { Checkout } from "../domain/checkout.ts";
+import { ReportedCheckout } from "../domain/checkout.ts";
 import { CodingAgentProgram } from "../domain/codingAgent.ts";
 import { Count } from "../domain/count.ts";
 import { DiskUseResult } from "../domain/diskUse.ts";
@@ -76,14 +76,21 @@ export type ReportedRoot = typeof ReportedRoot.Type;
 
 export const ScanReport = Schema.TaggedUnion({
   Discovery: {
-    checkouts: ReportedList(Checkout),
-    roots: ReportedList(ReportedRoot),
+    checkouts: ReportedList(ReportedCheckout),
+    roots: ReportedList(
+      Schema.Struct({
+        ...ReportedRoot.fields,
+        status: Schema.Literals(["Folder", "Missing", "NotFolder"]),
+      }),
+    ),
     completedAt: Schema.DateTimeUtc,
   },
   Trash: { items: ReportedList(TrashedCheckout) },
   Status: {
-    changed: ReportedList(Checkout),
+    changed: ReportedList(ReportedCheckout),
     removedPaths: ReportedList(ReportedText),
+    unavailablePaths: Schema.optionalKey(ReportedList(ReportedText)),
+    discoveredRoots: Schema.optionalKey(ReportedList(ReportedRoot)),
     completedAt: Schema.DateTimeUtc,
   },
 });

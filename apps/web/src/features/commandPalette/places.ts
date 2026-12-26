@@ -168,10 +168,15 @@ const projectPlaces = ({ projects }: Known) =>
   );
 
 const repositoryPlaces = ({ repositories }: Known) =>
-  repositories.map(({ key, name, label }) =>
+  repositories.map(({ key, name, label, checkouts }) =>
     pageAt(AppRoute.Repositories({ search: { repo: key } }), {
       name,
-      within: label === name ? "Repo" : label,
+      within: [
+        label === name ? "Repo" : label,
+        checkouts.some(({ checkout }) => checkout.unavailable) && "Drive unavailable",
+      ]
+        .filter(Boolean)
+        .join(" · "),
       words: "repo repository",
       mark: icon(FolderGit2),
     }),

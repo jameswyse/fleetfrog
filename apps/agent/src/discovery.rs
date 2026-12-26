@@ -147,13 +147,18 @@ fn read_known_repository(common_directory: &str) -> KnownRepository {
             .into_iter()
             .skip(1)
             .filter_map(|directory| git::linked_git_file(Path::new(&directory)).ok())
-            .filter_map(|link| std::fs::canonicalize(link.parent()?).ok())
+            .filter_map(|link| link.parent().map(Path::to_path_buf))
             .filter_map(|directory| directory.into_os_string().into_string().ok())
             .collect(),
     }
 }
 
 fn read_unknown_checkout(directory: String) -> Option<UnknownCheckout> {
+    let directory = std::fs::canonicalize(directory)
+        .ok()?
+        .into_os_string()
+        .into_string()
+        .ok()?;
     let git_directory =
         git::git_file_target(&directory).unwrap_or_else(|| Path::new(&directory).join(".git"));
     let git_changed_at = std::fs::metadata(git_directory)
@@ -217,14 +222,17 @@ pub async fn find_unknown_checkouts(
         })
         .buffered(PLACES_ASKED_AT_ONCE)
         .filter_map(std::future::ready)
+        .filter(|checkout| std::future::ready(!known_paths.contains(&checkout.directory)))
         .collect()
         .await
 }
 
 /// Linked worktrees of the repository at `directory`, wherever they live.
 async fn linked_worktree_paths(directory: &str) -> Result<Vec<String>, Silent> {
-    let Ok(records) = git::list_worktrees(directory).await else {
-        return ask_checkout(directory).await.map(|()| Vec::new());
+    let records = match git::list_worktrees(directory).await {
+        Ok(records) => records,
+        Err(error) if error.unavailable => return Err(Silent),
+        Err(_) => return ask_checkout(directory).await.map(|()| Vec::new()),
     };
 
     // Bare and prunable entries have no usable working tree.
@@ -236,11 +244,11 @@ async fn linked_worktree_paths(directory: &str) -> Result<Vec<String>, Silent> {
 }
 
 async fn locate(candidate: String) -> Result<Option<CheckoutLocation>, Silent> {
-    match git::locate_checkout(&candidate).await {
+    match git::discover_checkout(&candidate).await? {
         Some(location) => Ok(Some(location)),
         None => {
             ask_checkout(&candidate).await?;
-            Ok(git::locate_damaged_checkout(&candidate).await)
+            git::locate_damaged_checkout(&candidate).await
         }
     }
 }

@@ -210,17 +210,18 @@ export const WorkingTreesTab = Html.component({
                 machine,
                 clone,
                 ignoredBranches,
-                onTidy: mayDelete
-                  ? ({ checkout, git }, selection) =>
-                      TreeMessage.OpenedDialog({
-                        dialog: {
-                          _tag: "Tidy",
-                          checkout,
-                          git,
-                          ...selection,
-                        },
-                      })
-                  : null,
+                onTidy:
+                  mayDelete && !clone.anchor?.checkout.unavailable
+                    ? ({ checkout, git }, selection) =>
+                        TreeMessage.OpenedDialog({
+                          dialog: {
+                            _tag: "Tidy",
+                            checkout,
+                            git,
+                            ...selection,
+                          },
+                        })
+                    : null,
               }),
               clone.anchor !== null &&
                 clone.anchor.git.stashes.total > 0 &&

@@ -1,4 +1,5 @@
 import { plural } from "#/ui/plural.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -6,6 +7,7 @@ import type { Html } from "effect/ui/html";
 import type { CellProblem, CellSummary } from "./cellSummary.ts";
 
 export const problemWords = {
+  Unavailable: "Drive unavailable",
   Unreadable: "A checkout couldn't be read",
   Conflicts: "Merge conflicts",
   Operation: "A Git operation is in progress",
@@ -13,6 +15,7 @@ export const problemWords = {
 } satisfies Record<CellProblem, string>;
 
 export const problemTones = {
+  Unavailable: "text-changes",
   Unreadable: "text-danger",
   Conflicts: "text-danger",
   Operation: "text-danger",
@@ -96,6 +99,7 @@ export function CellContent<M>(
     align: "Start" | "Center";
   },
 ) {
+  const unavailable = cell.entries.find(({ checkout }) => checkout.unavailable)?.checkout;
   const holdings = describeHoldings(cell);
   const branch = cell.branch ?? "Unreadable";
 
@@ -116,11 +120,19 @@ export function CellContent<M>(
           .class("flex shrink-0 items-baseline gap-1.5 text-xs font-medium tabular-nums")
           .children(CellState(h, cell)),
       ),
-    activity ??
-      (holdings !== "" &&
-        h.span
-          .class("mt-0.5 block truncate text-xs text-ink-muted")
-          .attr("title", holdings)
-          .children(holdings)),
+    unavailable
+      ? h.span.class("mt-0.5 block text-xs text-changes").children(
+          "Drive unavailable · ",
+          RelativeTime(h, {
+            key: unavailable.path,
+            props: { at: unavailable.scannedAt },
+          }),
+        )
+      : (activity ??
+        (holdings !== "" &&
+          h.span
+            .class("mt-0.5 block truncate text-xs text-ink-muted")
+            .attr("title", holdings)
+            .children(holdings))),
   ];
 }

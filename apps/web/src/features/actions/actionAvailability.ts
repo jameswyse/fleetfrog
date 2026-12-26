@@ -73,6 +73,10 @@ export function cloneDestinationProblem(options: {
 
   const root = machine.discoveryRoots.find(({ path }) => path === check.root);
 
+  if (root?.status === "Unavailable") {
+    return "The drive is unavailable. Choose another folder or reconnect the drive.";
+  }
+
   if (root?.status === "Missing" || root?.status === "NotFolder") {
     return `${check.root} doesn't exist on ${machineLabel(machine)}. Check the repository folders in Fleet.`;
   }
@@ -88,6 +92,10 @@ function checkoutSkipReason(
   kind: ActionKind,
   blocker: (git: GitStatus) => SkipReason | null,
 ) {
+  if (checkout.unavailable) {
+    return "Drive unavailable";
+  }
+
   const blocked = machineBlocker(machine, kind);
 
   if (blocked !== null) {
@@ -155,10 +163,12 @@ export function canFetch(fleet: RepositoryFleet, repositories: ReadonlyArray<Rep
   const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
 
   return repositories.some(({ checkouts }) =>
-    checkouts.some(({ machineId }) => {
+    checkouts.some(({ machineId, checkout }) => {
       const machine = machines.get(machineId);
 
-      return machine !== undefined && machineBlocker(machine, "Fetch") === null;
+      return (
+        !checkout.unavailable && machine !== undefined && machineBlocker(machine, "Fetch") === null
+      );
     }),
   );
 }

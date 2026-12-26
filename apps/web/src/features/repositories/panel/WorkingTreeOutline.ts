@@ -43,13 +43,16 @@ function problemChip(problem: NonNullable<WorkingTree["problem"]>) {
 }
 
 function StatusChips<M>(h: Html.H<M>, { tree }: { readonly tree: WorkingTree }) {
-  const presence = presenceWords[tree.presence];
+  const presence = tree.entry?.checkout.unavailable
+    ? "Drive unavailable"
+    : presenceWords[tree.presence];
+
   const { git, merge, problem } = tree;
   const upstream = git?.head._tag === "Branch" ? git.head.upstream : null;
   const changes = git === null ? 0 : git.changed.total + git.untracked.total;
 
   return h.span
-    .class("flex shrink-0 items-center gap-1.5 text-xs font-medium tabular-nums")
+    .class("flex flex-wrap items-center gap-1.5 text-xs font-medium tabular-nums")
     .children(
       presence !== null && Chip(h, "changes").children(presence),
       problem !== null && Chip(h, "danger").children(problemChip(problem)),
@@ -114,7 +117,7 @@ function TreeRow<M>(
   const content = [
     Icon(h, icon, "mt-0.5 shrink-0 self-start text-ink-muted"),
     h.span
-      .class("min-w-0 flex-1 max-xs:basis-2/3")
+      .class("min-w-28 flex-1")
       .children(
         h.span
           .class("flex min-w-0 items-center gap-2 font-medium")
@@ -129,7 +132,7 @@ function TreeRow<M>(
   if (tree.entry === null) {
     return h.li
       .key(tree.path)
-      .class("flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm max-xs:flex-wrap")
+      .class("flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm flex-wrap")
       .attr("title", tree.path)
       .children(
         content,
@@ -157,7 +160,7 @@ function TreeRow<M>(
         .on("click", onToggle)
         .attr("title", tree.path)
         .class(
-          "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-start text-sm max-xs:flex-wrap hover:bg-fill",
+          "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-start text-sm flex-wrap hover:bg-fill",
         )
         .children(
           content,

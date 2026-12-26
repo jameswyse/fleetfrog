@@ -7,8 +7,10 @@ import { assert, test } from "ubqtest";
 import { Hub } from "#/rpc/Hub.ts";
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { machineRepositoryTotals } from "@fleetfrog/protocol/domain/repositoryTotals";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { repository } from "../actions/testActionTargets.ts";
 import { controlledHub, fleet, machine, tailscaleDevice } from "../fleet/testFleet.ts";
 import { HubStatus } from "./HubStatus.ts";
 
@@ -314,6 +316,52 @@ test(
       assert.match(play.root.get(link(/Cellar/)).attrs?.href ?? "", /0003$/);
       assert.match(play.root.get(link(/Atlas/)).attrs?.href ?? "", /0001$/);
       yield* play.expect(link(/Barn|Dairy/)).toBeAbsent();
+    }).pipe(Effect.provide(connected)),
+  ),
+);
+
+test(
+  "an unavailable drive appears even if the machine is online",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const online = named(1, "Atlas");
+
+      const play = yield* status({
+        machines: [online],
+        repositories: [
+          {
+            ...repository,
+            checkouts: repository.checkouts.map(({ checkout }) => ({
+              machineId: online.id,
+              checkout: { ...checkout, unavailable: true as const },
+            })),
+          },
+        ],
+      });
+
+      yield* play.click(button("Drive unavailable"));
+      assert.equal(play.root.get(link(/Reconnect the drive/)).attrs?.href, `/fleet/${online.id}`);
+    }).pipe(Effect.provide(connected)),
+  ),
+);
+
+test(
+  "the fleet overview warns about an unavailable archived checkout without downloading repositories",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const repositoryTotals = machineRepositoryTotals(
+        repository.checkouts.map(({ checkout }) => ({
+          ...checkout,
+          unavailable: true,
+          placement: { _tag: "Archive", originalPath: null, archivedAt: null },
+        })),
+      );
+
+      const online = named(1, "Atlas", { repositoryTotals });
+      const play = yield* status({ machines: [online], repositories: [], archive: [] });
+      yield* play.click(button("Drive unavailable"));
+      assert.equal(play.root.get(link(/Reconnect the drive/)).attrs?.href, `/fleet/${online.id}`);
+      assert.equal(repositoryTotals.total, 0);
     }).pipe(Effect.provide(connected)),
   ),
 );

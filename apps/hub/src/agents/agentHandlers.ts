@@ -74,17 +74,31 @@ export const AgentHandlers = AgentRpcs.toLayer(
             ),
             Trash: ({ items }) =>
               machines.recordTrash({ machineId: id, items }).pipe(Effect.as(true)),
-            Status: ({ changed, removedPaths, completedAt }) =>
-              changed.length === 0 && removedPaths.length === 0
+            Status: ({
+              changed,
+              removedPaths,
+              unavailablePaths = [],
+              discoveredRoots: roots,
+              completedAt,
+            }) =>
+              changed.length === 0 &&
+              removedPaths.length === 0 &&
+              unavailablePaths.length === 0 &&
+              !roots
                 ? machines.recordQuietScan({ machineId: id, completedAt })
-                : checkouts
-                    .apply({ machineId: id, changed, removedPaths })
-                    .pipe(
-                      Effect.andThen(
-                        machines.recordScan({ machineId: id, kind: "status", completedAt }),
-                      ),
-                      Effect.as(true),
+                : checkouts.apply({ machineId: id, changed, removedPaths, unavailablePaths }).pipe(
+                    Effect.andThen(
+                      roots ? machines.recordRootStatuses({ machineId: id, roots }) : Effect.void,
                     ),
+                    Effect.andThen(
+                      machines.recordScan({
+                        machineId: id,
+                        kind: roots ? "discovery" : "status",
+                        completedAt,
+                      }),
+                    ),
+                    Effect.as(true),
+                  ),
           });
 
           if (recorded) {

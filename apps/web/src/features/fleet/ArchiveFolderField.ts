@@ -236,6 +236,8 @@ export const ArchiveFolderField = Html.component({
                     h.p
                       .class("text-ink-muted")
                       .children(creation._tag === "Creating" ? "Creating the folder…" : "Created"),
+                  status === "Unavailable" &&
+                    h.p.class("text-changes").children("Drive unavailable"),
                   missing &&
                     h.p
                       .class("flex flex-wrap items-center gap-x-2 text-changes")

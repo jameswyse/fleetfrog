@@ -12,6 +12,7 @@ export const ProjectCopy = Schema.Struct({
   worktree: Schema.NullOr(Schema.String),
   branch: Schema.NullOr(Schema.String),
   online: Schema.Boolean,
+  unavailable: Schema.optionalKey(Schema.Literal(true)),
   archived: Schema.Boolean,
   observedAt: Schema.String,
   state: Schema.NullOr(WorkingState),

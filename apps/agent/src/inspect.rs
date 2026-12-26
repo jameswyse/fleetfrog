@@ -313,6 +313,12 @@ async fn git_fingerprint(
     location: &CheckoutLocation,
     worktrees: &[crate::protocol::LinkedWorktree],
 ) -> Result<String, CommandFailed> {
+    let common = location.common_directory.clone();
+    ask_in_steps(&location.common_directory, move |steps| {
+        crate::silent_drives::answered(git::fingerprint::fingerprint_repository(&common, steps))
+            .map(|_| ())
+    })
+    .await??;
     let path = location.path.as_str();
     let (head, refs, status) = tokio::join!(
         run_git(path, &["rev-parse", "--symbolic-full-name", "HEAD"]),
@@ -523,6 +529,7 @@ async fn count_submodules(location: &CheckoutLocation) -> Result<Count, CommandF
     )
     .await?
     .map_err(|error: std::io::Error| CommandFailed {
+        unavailable: false,
         message: format!("Couldn't check this checkout's submodules. {error}"),
     })
 }

@@ -36,12 +36,14 @@ const GIT_PROTOCOLS: &str = "file:git:http:https:ssh";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandFailed {
+    pub unavailable: bool,
     pub message: String,
 }
 
 impl From<Silent> for CommandFailed {
     fn from(Silent: Silent) -> Self {
         CommandFailed {
+            unavailable: true,
             message: NOT_ANSWERING.into(),
         }
     }
@@ -316,6 +318,7 @@ pub async fn run_tool_bytes(
     command.args(args);
 
     let processes = ToolProcesses::start(&mut command).map_err(|error| CommandFailed {
+        unavailable: crate::silent_drives::drive_failed(&error),
         message: spawn_error(tool, &error),
     })?;
     let output = match tokio::time::timeout(
@@ -326,25 +329,38 @@ pub async fn run_tool_bytes(
     {
         Err(_) => {
             return Err(CommandFailed {
+                unavailable: true,
                 message: format!("Command failed: {}", command_line()),
             });
         }
         Ok(Err(error)) => {
             return Err(CommandFailed {
+                unavailable: crate::silent_drives::drive_failed(&error),
                 message: format!("Command failed: {}. {error}", command_line()),
             });
         }
         Ok(Ok(output)) => output,
     };
 
-    if output.status.success() {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = stderr.trim();
+    let unavailable = tool == "git"
+        && (!output.status.success()
+            || args.first() == Some(&"status") && !args.contains(&"--ignored"))
+        && stderr
+            .lines()
+            .any(crate::silent_drives::drive_error_message);
+    let incomplete = tool == "git"
+        && args.contains(&"for-each-ref")
+        && stderr
+            .lines()
+            .any(|line| line.starts_with("warning: ignoring broken ref "));
+    if output.status.success() && !unavailable && !incomplete {
         return Ok(output.stdout);
     }
 
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stderr = stderr.trim();
-
     Err(CommandFailed {
+        unavailable,
         message: if stderr.is_empty() {
             format!("Command failed: {}", command_line())
         } else {
@@ -471,6 +487,7 @@ pub async fn run_git_action(action: GitAction<'_>, cancel: &Cancel) -> Result<()
 
     let mut args: Vec<String> = ["-c", "core.askPass="].map(String::from).to_vec();
 
+    let listing_commits = action.args.first().is_some_and(|arg| arg == "rev-list");
     args.extend(action.args);
 
     let mut command = tool_command("git", action.cwd);
@@ -567,7 +584,13 @@ pub async fn run_git_action(action: GitAction<'_>, cancel: &Cancel) -> Result<()
 
     let status = status.map_err(|error| GitError::Failed(error.to_string()))?;
 
-    if status.success() {
+    if status.success()
+        && !(listing_commits
+            && tail.lines().any(|line| {
+                line.starts_with("warning: ignoring broken ref ")
+                    || crate::silent_drives::drive_error_message(line)
+            }))
+    {
         return Ok(());
     }
 
@@ -657,6 +680,12 @@ pub async fn disk_usage(cwd: &str, paths: &[String]) -> Vec<u64> {
 mod tests {
     use super::*;
     use crate::test_support::Sandbox;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_command_timeout_is_distinct_from_a_git_failure() {
+        let failure = run_tool("sleep", "/", &["3600"]).await.unwrap_err();
+        assert!(failure.unavailable);
+    }
 
     #[tokio::test]
     async fn stopping_a_tool_stops_what_it_started() {

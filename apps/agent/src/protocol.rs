@@ -743,6 +743,7 @@ pub enum FolderOutcome {
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FolderStatus {
+    Unavailable,
     Folder,
     Missing,
     NotFolder,
@@ -1039,6 +1040,10 @@ pub enum ScanReport {
     Status {
         changed: Vec<Checkout>,
         removed_paths: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        unavailable_paths: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        discovered_roots: Option<Vec<ReportedRoot>>,
         completed_at: Utc,
     },
 }

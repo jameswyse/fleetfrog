@@ -18,6 +18,7 @@ import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { FolderRequests } from "../agents/folderRequests.ts";
 import { InspectionRequests } from "../agents/inspectionRequests.ts";
+import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { localWork } from "../catalogue/localWork.ts";
 import { withFolderSessions } from "../history/folderSessions.ts";
@@ -40,6 +41,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const feed = yield* FleetFeed;
+    const checkouts = yield* CheckoutStore;
     const presence = yield* DashboardPresence;
     const notices = yield* ChangeNotices;
     const sessions = yield* AgentSessions;
@@ -250,10 +252,22 @@ export const FleetHandlers = FleetRpcs.toLayer(
 
           return outcome;
         }).pipe(rpcStorage),
+      ForgetCheckout: (selection) =>
+        checkouts.forget(selection).pipe(Effect.andThen(feed.invalidate), rpcStorage),
       InspectCheckout: ({ machineId, path, worktree }) =>
-        machines
-          .find(machineId)
-          .pipe(Effect.andThen(inspections.inspect({ machineId, path, worktree })), rpcStorage),
+        Effect.gen(function* () {
+          yield* machines.find(machineId);
+          const entries = yield* checkouts.onMachine(machineId);
+
+          if (entries.get(path)?.unavailable || (worktree && entries.get(worktree)?.unavailable)) {
+            return {
+              _tag: "Failed",
+              message: "The drive is unavailable. Reconnect it and try again.",
+            } as const;
+          }
+
+          return yield* inspections.inspect({ machineId, path, worktree });
+        }).pipe(rpcStorage),
       RemoveMachine: ({ machineId }) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(machineId);

@@ -212,7 +212,8 @@ fn rust_variants_have_examples() {
 
     let reports = &MESSAGES["Report"].payload;
     covered::<ScanReport>(reports, "report._tag");
-    covered::<FolderStatus>(reports, "report.roots.status");
+    covered::<FolderStatus>(reports, "report.discoveredRoots.status");
+    assert!(!strings_at(reports, "report.roots.status").contains("Unavailable"));
     covered::<RepositoryIdentity>(reports, "report.checkouts.identity._tag");
     covered::<Worktree>(reports, "report.checkouts.worktree._tag");
     covered::<Placement>(reports, "report.checkouts.placement._tag");

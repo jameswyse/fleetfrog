@@ -39,20 +39,30 @@ pub struct CheckoutLocation {
     pub common_directory: String,
 }
 
-async fn read_origin(directory: &str) -> Option<String> {
-    run_git(directory, &["config", "--get", "remote.origin.url"])
-        .await
-        .ok()
+fn response<T>(result: Result<T, CommandFailed>) -> Result<Option<T>, Silent> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.unavailable => Err(Silent),
+        Err(_) => Ok(None),
+    }
 }
 
-async fn identify(directory: &str, origin: Option<&str>) -> Option<RepositoryIdentity> {
+async fn read_origin(directory: &str) -> Result<Option<String>, Silent> {
+    response(run_git(directory, &["config", "--get", "remote.origin.url"]).await)
+}
+
+async fn identify(
+    directory: &str,
+    origin: Option<&str>,
+) -> Result<Option<RepositoryIdentity>, Silent> {
     if let Some(identity) = origin.and_then(remote::remote_identity) {
-        return Some(identity);
+        return Ok(Some(identity));
     }
 
-    let roots = run_git(directory, &["rev-list", "--max-parents=0", "HEAD"])
-        .await
-        .ok()?;
+    let Some(roots) = response(run_git(directory, &["rev-list", "--max-parents=0", "HEAD"]).await)?
+    else {
+        return Ok(None);
+    };
     let mut shas: Vec<&str> = roots
         .trim()
         .split('\n')
@@ -60,9 +70,9 @@ async fn identify(directory: &str, origin: Option<&str>) -> Option<RepositoryIde
         .collect();
 
     shas.sort_unstable();
-    shas.first().map(|sha| RepositoryIdentity::RootCommit {
+    Ok(shas.first().map(|sha| RepositoryIdentity::RootCommit {
         sha: sha.to_string(),
-    })
+    }))
 }
 
 fn main_path_of(common_directory: &str) -> String {
@@ -75,18 +85,26 @@ fn main_path_of(common_directory: &str) -> String {
 /// Identifies the working tree at `directory`. Returns None for bare repositories and for
 /// repositories with neither an `origin` remote nor any commits, which have no identity to share.
 pub async fn locate_checkout(directory: &str) -> Option<CheckoutLocation> {
-    let located = run_git(
-        directory,
-        &[
-            "rev-parse",
-            "--path-format=absolute",
-            "--show-toplevel",
-            "--git-dir",
-            "--git-common-dir",
-        ],
-    )
-    .await
-    .ok()?;
+    discover_checkout(directory).await.ok().flatten()
+}
+
+pub async fn discover_checkout(directory: &str) -> Result<Option<CheckoutLocation>, Silent> {
+    let Some(located) = response(
+        run_git(
+            directory,
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--show-toplevel",
+                "--git-dir",
+                "--git-common-dir",
+            ],
+        )
+        .await,
+    )?
+    else {
+        return Ok(None);
+    };
     let mut lines = located.trim().split('\n');
     let toplevel = lines.next().unwrap_or("").to_string();
     let git_directory = lines.next().unwrap_or("").to_string();
@@ -106,15 +124,17 @@ pub async fn locate_checkout(directory: &str) -> Option<CheckoutLocation> {
     };
     // Worktrees share the main worktree's remote and history, so they share its identity. An orphan
     // or unborn branch in a linked worktree would otherwise split the repository.
-    let main_origin = read_origin(&main_path).await;
-    let identity = match identify(&main_path, main_origin.as_deref()).await {
+    let main_origin = read_origin(&main_path).await?;
+    let Some(identity) = (match identify(&main_path, main_origin.as_deref()).await? {
         None if main_path != toplevel => {
-            identify(&toplevel, read_origin(&toplevel).await.as_deref()).await
+            identify(&toplevel, read_origin(&toplevel).await?.as_deref()).await?
         }
         identity => identity,
-    }?;
+    }) else {
+        return Ok(None);
+    };
 
-    Some(CheckoutLocation {
+    Ok(Some(CheckoutLocation {
         path: toplevel,
         identity,
         origin_url: main_origin.as_deref().and_then(remote::cloneable_url),
@@ -124,7 +144,7 @@ pub async fn locate_checkout(directory: &str) -> Option<CheckoutLocation> {
         placement: Placement::Repositories,
         git_directory,
         common_directory,
-    })
+    }))
 }
 
 fn is_commit_or_branch(head: &str) -> bool {
@@ -134,17 +154,39 @@ fn is_commit_or_branch(head: &str) -> bool {
         || matches!(head.len(), 40 | 64) && head.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn unreadable_part(git_directory: &Path, common_directory: &Path) -> Option<PathBuf> {
-    let has_head =
-        |head: &PathBuf| std::fs::read_to_string(head).is_ok_and(|head| is_commit_or_branch(&head));
-    let heads = [git_directory, common_directory].map(|directory| directory.join("HEAD"));
-    let folders = ["objects", "refs"].map(|folder| common_directory.join(folder));
+fn check_loose_ref(common: &Path, name: &str) -> Result<(), Silent> {
+    let path = Path::new(name);
+    if path
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)))
+    {
+        answered(std::fs::File::open(common.join("refs").join(path)))?;
+    }
+    Ok(())
+}
 
-    heads.into_iter().find(|head| !has_head(head)).or_else(|| {
-        folders
-            .into_iter()
-            .find(|folder| std::fs::read_dir(folder).is_err())
-    })
+fn unreadable_part(
+    git_directory: &Path,
+    common_directory: &Path,
+) -> Result<Option<PathBuf>, Silent> {
+    for directory in [git_directory, common_directory] {
+        let head = directory.join("HEAD");
+        let Some(value) =
+            answered(std::fs::read_to_string(&head))?.filter(|head| is_commit_or_branch(head))
+        else {
+            return Ok(Some(head));
+        };
+        if let Some(name) = value.trim_end().strip_prefix("ref: refs/") {
+            check_loose_ref(common_directory, name)?;
+        }
+    }
+    for name in ["objects", "refs"] {
+        let folder = common_directory.join(name);
+        if answered(std::fs::read_dir(&folder))?.is_none() {
+            return Ok(Some(folder));
+        }
+    }
+    Ok(None)
 }
 
 struct GitDirectories {
@@ -152,53 +194,69 @@ struct GitDirectories {
     common: String,
 }
 
-fn find_damaged_git_directories(directory: &str) -> Option<GitDirectories> {
-    let own = match git_file_target(directory) {
-        Some(target) => target.canonicalize().ok()?,
-        None => Path::new(directory).join(".git"),
+fn find_damaged_git_directories(directory: &str) -> Result<Option<GitDirectories>, Silent> {
+    let own = git_file_target(directory).unwrap_or_else(|| Path::new(directory).join(".git"));
+    let Some(own) = answered(own.canonicalize())? else {
+        return Ok(None);
     };
-    let common = match std::fs::read_to_string(own.join("commondir")) {
-        Ok(target) => own.join(target.trim_end()).canonicalize().ok()?,
-        Err(_) => own.clone(),
+    let common = match answered(std::fs::read_to_string(own.join("commondir")))? {
+        Some(target) => {
+            let Some(common) = answered(own.join(target.trim_end()).canonicalize())? else {
+                return Ok(None);
+            };
+            common
+        }
+        None => own.clone(),
     };
-
-    unreadable_part(&own, &common)?;
-
-    Some(GitDirectories {
-        own: own.to_str()?.to_string(),
-        common: common.to_str()?.to_string(),
-    })
+    if unreadable_part(&own, &common)?.is_none() {
+        return Ok(None);
+    }
+    Ok(own
+        .to_str()
+        .zip(common.to_str())
+        .map(|(own, common)| GitDirectories {
+            own: own.into(),
+            common: common.into(),
+        }))
 }
 
-pub async fn locate_damaged_checkout(directory: &str) -> Option<CheckoutLocation> {
+pub async fn locate_damaged_checkout(directory: &str) -> Result<Option<CheckoutLocation>, Silent> {
     let checkout = directory.to_string();
-    let GitDirectories { own, common } =
-        silent_drives::ask(directory, move || find_damaged_git_directories(&checkout))
-            .await
-            .ok()??;
+    let Some(GitDirectories { own, common }) =
+        silent_drives::ask(directory, move || find_damaged_git_directories(&checkout)).await??
+    else {
+        return Ok(None);
+    };
     let config = paths::join(&common, "config");
-    let origin = run_git(
-        "/",
-        &[
-            "config",
-            "--includes",
-            "--file",
-            &config,
-            "--get",
-            "remote.origin.url",
-        ],
-    )
-    .await
-    .ok()?;
+    let Some(origin) = response(
+        run_git(
+            "/",
+            &[
+                "config",
+                "--includes",
+                "--file",
+                &config,
+                "--get",
+                "remote.origin.url",
+            ],
+        )
+        .await,
+    )?
+    else {
+        return Ok(None);
+    };
     let main_path = if own == common {
         directory.to_string()
     } else {
         main_path_of(&common)
     };
 
-    Some(CheckoutLocation {
+    let Some(identity) = remote::remote_identity(&origin) else {
+        return Ok(None);
+    };
+    Ok(Some(CheckoutLocation {
         path: directory.to_string(),
-        identity: remote::remote_identity(&origin)?,
+        identity,
         origin_url: remote::cloneable_url(&origin),
         directory_name: paths::basename(&main_path),
         worktree: if own == common {
@@ -209,26 +267,48 @@ pub async fn locate_damaged_checkout(directory: &str) -> Option<CheckoutLocation
         placement: Placement::Repositories,
         git_directory: own,
         common_directory: common,
-    })
+    }))
+}
+
+fn unreadable_branch() -> CommandFailed {
+    CommandFailed {
+        unavailable: false,
+        message: "The repository is damaged. Its current branch can't be read.".into(),
+    }
 }
 
 async fn explain_failure(location: &CheckoutLocation, error: CommandFailed) -> CommandFailed {
-    let git_directory = location.git_directory.clone();
-    let common_directory = location.common_directory.clone();
-    let unreadable = silent_drives::ask(&location.common_directory, move || {
-        unreadable_part(Path::new(&git_directory), Path::new(&common_directory))
+    let git = PathBuf::from(&location.git_directory);
+    let common = PathBuf::from(&location.common_directory);
+    silent_drives::ask(&location.common_directory, move || {
+        if let Some(part) = unreadable_part(&git, &common)? {
+            return Ok(CommandFailed {
+                unavailable: false,
+                message: format!(
+                    "The repository is damaged. {} is missing or can't be read.",
+                    part.display()
+                ),
+            });
+        }
+        let mut current_broken = false;
+        for name in error
+            .message
+            .lines()
+            .filter_map(|line| line.strip_prefix("warning: ignoring broken ref refs/"))
+        {
+            check_loose_ref(&common, name)?;
+            current_broken |= answered(std::fs::read_to_string(git.join("HEAD")))?
+                .is_some_and(|head| head.trim_end() == format!("ref: refs/{name}"));
+        }
+        Ok(if current_broken {
+            unreadable_branch()
+        } else {
+            error
+        })
     })
-    .await;
-
-    match unreadable {
-        Ok(Some(part)) => CommandFailed {
-            message: format!(
-                "The repository is damaged. {} is missing or can't be read.",
-                part.display()
-            ),
-        },
-        _ => error,
-    }
+    .await
+    .flatten()
+    .unwrap_or_else(CommandFailed::from)
 }
 
 /// The files Git leaves in a worktree's Git directory while each operation waits to continue.
@@ -400,6 +480,7 @@ pub async fn count_commits_only_in(
     let output = run_git(directory, &args).await?;
 
     output.trim().parse().map_err(|_| CommandFailed {
+        unavailable: false,
         message: "Git could not count the detached commits.".into(),
     })
 }
@@ -528,42 +609,60 @@ pub async fn read_linked_worktrees(
     path: &str,
     common_directory: &str,
 ) -> Result<Vec<LinkedWorktree>, CommandFailed> {
-    check_links(list_worktrees(path).await?, common_directory).await
+    check_links(
+        list_worktrees(path).await?,
+        common_directory,
+        LinkCheck::All,
+    )
+    .await
+}
+
+#[derive(Clone, Copy)]
+enum LinkCheck {
+    All,
+    Reachable,
+    Skip,
 }
 
 async fn check_links(
     records: Vec<WorktreeRecord>,
     common_directory: &str,
+    check: LinkCheck,
 ) -> Result<Vec<LinkedWorktree>, CommandFailed> {
-    let common = common_directory.to_string();
-
-    Ok(silent_drives::ask(common_directory, move || read_links(records, &common)).await??)
+    stream::iter(records.into_iter().skip(1))
+        .map(|record| async move {
+            let common = common_directory.to_string();
+            let name = paths::join(&record.path, ".git");
+            let result = silent_drives::ask(&name, move || read_link(record, &common))
+                .await
+                .flatten();
+            match (check, result) {
+                (LinkCheck::Reachable, Err(_)) => None,
+                (_, result) => Some(result.map_err(CommandFailed::from)),
+            }
+        })
+        .buffered(silent_drives::PLACES_ASKED_AT_ONCE)
+        .filter_map(std::future::ready)
+        .try_collect()
+        .await
 }
 
-fn read_links(
-    records: Vec<WorktreeRecord>,
-    common_directory: &str,
-) -> Result<Vec<LinkedWorktree>, Silent> {
-    records
-        .into_iter()
-        .skip(1)
-        .map(|record| {
-            let state = if record.prunable && matches!(std::fs::symlink_metadata(&record.path), Err(error) if error.kind() == std::io::ErrorKind::NotFound) {
-                WorktreeState::Missing
-            } else if links_back(&record.path, common_directory) {
-                WorktreeState::Present
-            } else {
-                answered(std::fs::read_to_string(paths::join(&record.path, ".git")))?;
-                WorktreeState::Broken
-            };
-
-            Ok(LinkedWorktree {
-                path: record.path,
-                branch: record.branch,
-                state,
-            })
-        })
-        .collect()
+fn read_link(record: WorktreeRecord, common_directory: &str) -> Result<LinkedWorktree, Silent> {
+    let state = if record.prunable
+        && matches!(std::fs::symlink_metadata(&record.path), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+    {
+        WorktreeState::Missing
+    } else if links_back(&record.path, common_directory) {
+        WorktreeState::Present
+    } else {
+        answered(std::fs::read_to_string(paths::join(&record.path, ".git")))?;
+        WorktreeState::Broken
+    };
+    Ok(LinkedWorktree {
+        path: record.path,
+        branch: record.branch,
+        state,
+    })
 }
 
 pub fn check_broken_worktrees(path: &str, trees: &[LinkedWorktree]) -> Result<(), CommandFailed> {
@@ -581,6 +680,7 @@ pub fn check_broken_worktrees(path: &str, trees: &[LinkedWorktree]) -> Result<()
             .find(|folder| paths::is_within(&broken.path, folder))
         {
             return Err(CommandFailed {
+                unavailable: false,
                 message: format!(
                     "The broken worktree at {} is inside {folder}. Check which repository owns it and repair its link first.",
                     broken.path
@@ -681,15 +781,28 @@ async fn read_repository_refs(
 }
 
 pub async fn read_git_status(location: &CheckoutLocation) -> Result<GitStatus, CommandFailed> {
-    read_worktree_status(location, &OnceCell::new()).await
+    read_status(location, &OnceCell::new(), LinkCheck::All).await
+}
+
+pub async fn selected_status(location: &CheckoutLocation) -> Result<GitStatus, CommandFailed> {
+    read_status(location, &OnceCell::new(), LinkCheck::Skip).await
 }
 
 pub async fn read_worktree_status(
     location: &CheckoutLocation,
     repository: &OnceCell<RepositoryRefs>,
 ) -> Result<GitStatus, CommandFailed> {
-    match read_status_from_git(location, repository).await {
+    read_status(location, repository, LinkCheck::Reachable).await
+}
+
+async fn read_status(
+    location: &CheckoutLocation,
+    repository: &OnceCell<RepositoryRefs>,
+    check: LinkCheck,
+) -> Result<GitStatus, CommandFailed> {
+    match read_status_from_git(location, repository, check).await {
         Ok(status) => Ok(status),
+        Err(error) if error.unavailable => Err(error),
         Err(error) => Err(explain_failure(location, error).await),
     }
 }
@@ -697,6 +810,7 @@ pub async fn read_worktree_status(
 async fn read_status_from_git(
     location: &CheckoutLocation,
     repository: &OnceCell<RepositoryRefs>,
+    check: LinkCheck,
 ) -> Result<GitStatus, CommandFailed> {
     let files = {
         let location = location.clone();
@@ -721,13 +835,16 @@ async fn read_status_from_git(
         repository.get_or_try_init(|| read_repository_refs(location)),
     )?;
     let status = parse::parse_status(&status_output);
-    let worktrees = if location.worktree == Worktree::Main && !files.never_linked {
+    let worktrees = if location.worktree == Worktree::Main
+        && !files.never_linked
+        && !matches!(check, LinkCheck::Skip)
+    {
         let records = shared
             .worktrees
             .get_or_try_init(|| list_worktrees(&location.path))
             .await?;
 
-        check_links(records.clone(), &location.common_directory).await?
+        check_links(records.clone(), &location.common_directory, check).await?
     } else {
         Vec::new()
     };
@@ -760,11 +877,7 @@ async fn read_status_from_git(
                 Some(detached.commit),
             )
         }
-        (None, None) => {
-            return Err(CommandFailed {
-                message: "The repository is damaged. Its current branch can't be read.".into(),
-            });
-        }
+        (None, None) => return Err(unreadable_branch()),
     };
     let RepositoryRefs {
         tips,

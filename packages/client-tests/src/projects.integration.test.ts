@@ -526,6 +526,35 @@ test(
       const seen = yield* limited({});
       assert.match(seen, { repositories: [orchard], clean: 2 });
       assert.notContains(JSON.stringify(seen), "cellar");
+
+      yield* checkouts.apply({
+        machineId,
+        changed: [],
+        removedPaths: [],
+        unavailablePaths: ["/work/orchard", "/work/tidy"],
+      });
+      yield* feed.invalidate;
+
+      const reading = { unavailable: true, observedAt: DateTime.formatIso(now) };
+
+      const stale = {
+        clean: 4,
+        repositories: [
+          {},
+          {},
+          { copies: [{ ...reading, path: "/work/orchard", state: { uncommitted: 4 } }, {}] },
+          { copies: [{ ...reading, path: "/work/tidy", state: { uncommitted: 0 } }] },
+        ],
+      };
+
+      assert.match(yield* ask({}), stale);
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const result = yield* spawner.string(
+        ChildProcess.make(process.execPath, [cliPath, "repos"], { env }),
+      );
+
+      assert.match(JSON.parse(result), stale);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

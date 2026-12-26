@@ -26,6 +26,7 @@ interface Notice {
 
 export interface MachinesNotice extends Notice {
   readonly kind:
+    | "unavailable"
     | "disks"
     | "expiredKeys"
     | "expiringKeys"
@@ -139,6 +140,16 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
         ];
   };
 
+  const unavailable = new Set(
+    [...fleet.repositories, ...fleet.archive].flatMap(({ checkouts }) =>
+      checkouts.filter(({ checkout }) => checkout.unavailable).map(({ machineId }) => machineId),
+    ),
+  );
+
+  const affected = machines.filter(
+    ({ id, repositoryTotals }) => repositoryTotals?.unavailable || unavailable.has(id),
+  );
+
   const disks = machines.filter((machine) => currentReadings(machine).nearlyFullDisks.length > 0);
 
   const withAgentUpdate = (state: AgentUpdateNote["state"]) =>
@@ -184,6 +195,14 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
   const [expiringToken] = expiringTokens;
 
   return [
+    ...about(affected, {
+      kind: "unavailable",
+      tone: "changes",
+      icon: CloudOff,
+      label: "Drive unavailable",
+      one: () => "Some checkouts show their last reading. Reconnect the drive to refresh them.",
+      several: `${plural(affected.length, "machine")} have unavailable drives`,
+    }),
     ...about(disks, {
       kind: "disks",
       tone: "danger",

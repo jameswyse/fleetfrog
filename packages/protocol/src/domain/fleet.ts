@@ -36,7 +36,7 @@ export const FolderOutcome = Schema.TaggedUnion({
 });
 export type FolderOutcome = typeof FolderOutcome.Type;
 
-export const FolderStatus = Schema.Literals(["Folder", "Missing", "NotFolder"]);
+export const FolderStatus = Schema.Literals(["Folder", "Missing", "NotFolder", "Unavailable"]);
 export type FolderStatus = typeof FolderStatus.Type;
 
 export const DiscoveryRoot = Schema.Struct({

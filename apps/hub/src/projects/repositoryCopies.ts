@@ -29,6 +29,7 @@ export function repositoryCopies(fleet: Fleet) {
         archived: checkout.placement._tag === "Archive",
         online: machine.connection._tag === "Online",
         observedAt: DateTime.formatIso(checkout.scannedAt),
+        ...(checkout.unavailable && { unavailable: checkout.unavailable }),
         state: workingState(checkout),
       },
     ];

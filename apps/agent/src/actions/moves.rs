@@ -331,6 +331,13 @@ pub async fn perform_checkout_move(
     {
         return Err(skipped(SkipReason::ChangedSinceInspection));
     }
+    let destinations = std::iter::once(&planned.main)
+        .chain(&planned.separate)
+        .map(|folder| folder.to.as_str())
+        .collect::<Vec<_>>();
+    if !crate::checkout_disks::destinations_available(&destinations).await {
+        return Err(failed(crate::silent_drives::NOT_ANSWERING));
+    }
     match move_folder(&planned.main) {
         MoveResult::Moved => {}
         MoveResult::Taken => {

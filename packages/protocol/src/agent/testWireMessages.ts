@@ -314,6 +314,11 @@ const Report = rpc(
     tag("Status", {
       changed: checkouts,
       removedPaths: [path],
+      unavailablePaths: [worktree],
+      discoveredRoots: ["Folder", "Missing", "NotFolder", "Unavailable"].map((status) => ({
+        path,
+        status,
+      })),
       completedAt: at,
     }),
     tag("Trash", {
