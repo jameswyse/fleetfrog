@@ -24,7 +24,7 @@ import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { FilePath } from "@fleetfrog/protocol/domain/history";
 
-import { formatDate, SessionPeriod, shortDate, shortDates } from "../../sessions/sessionDates.ts";
+import { formatDate, formatDates, SessionPeriod } from "../../sessions/sessionDates.ts";
 
 export const FieldId = Schema.Literals([
   "active",
@@ -124,7 +124,7 @@ export const DatesField = Schema.Struct({
   periods: Schema.Array(FilterPeriod),
   dates: FilterDates,
   daysShown: Schema.Struct(Struct.pick(FilterDates.fields, ["from", "to"])),
-  needsBothDays: Schema.Boolean,
+  bounds: Schema.NullOr(Schema.Struct({ first: CalendarDay, last: CalendarDay })),
 });
 export type DatesField = typeof DatesField.Type;
 
@@ -190,10 +190,10 @@ export function customLabel({ from, to }: FilterDates) {
   }
 
   if (from === undefined || to === undefined) {
-    return from === undefined ? `To ${shortDate(to ?? "")}` : `From ${shortDate(from)}`;
+    return from === undefined ? `To ${formatDate(to ?? "")}` : `From ${formatDate(from)}`;
   }
 
-  return shortDates(from, to);
+  return formatDates(from, to);
 }
 
 function chosenDates({ period, from, to }: FilterDates) {

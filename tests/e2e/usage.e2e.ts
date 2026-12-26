@@ -93,9 +93,9 @@ test("[deterministic] Usage keeps the chosen period for the next visit and other
 
   try {
     await browser.goto(`${hub.url}/usage`);
-    await expect(period("Last 30 days")).toHaveAttribute("aria-pressed", "true");
-    await screen.getByRole("button", { name: "7d, Last 7 days" }).click();
-    await expect(period("Last 7 days")).toHaveAttribute("aria-pressed", "true");
+    await expect(period("30d, Last 30 days")).toHaveAttribute("aria-pressed", "true");
+    await period("7d, Last 7 days").click();
+    await expect(period("7d, Last 7 days")).toHaveAttribute("aria-pressed", "true");
     await expect.poll(savedSession).toContain('"range":"week"');
 
     await browser.goto(`${hub.url}/usage?range=today`);
@@ -103,7 +103,7 @@ test("[deterministic] Usage keeps the chosen period for the next visit and other
 
     await browser.evaluate("localStorage.clear()");
     await browser.goto(`${hub.url}/usage`);
-    await expect(period("Last 7 days")).toHaveAttribute("aria-pressed", "true");
+    await expect(period("7d, Last 7 days")).toHaveAttribute("aria-pressed", "true");
   } finally {
     await hub.close();
   }

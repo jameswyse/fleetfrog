@@ -23,6 +23,7 @@ const Page = Html.component({
     boats: Schema.Array(Schema.String),
     dated: Schema.Boolean,
     onlyWhileChosen: Schema.optionalKey(Schema.Boolean),
+    besidePeriod: Schema.optionalKey(Schema.Boolean),
   }),
   model: Schema.Array(Schema.String),
   message: Message,
@@ -43,7 +44,9 @@ const Page = Html.component({
           options:
             h.props.onlyWhileChosen && chosen.length === 0
               ? []
-              : boats.map((value) => ({ value, label: value, count: 1 })),
+              : boats
+                  .slice(0, h.props.besidePeriod ? 3 : boats.length)
+                  .map((value) => ({ value, label: value, count: 1 })),
           active: chosen,
           label: (value) => (boats.includes(value) ? value : "Unknown machine"),
           onChange: (next = []) => Message.ChoseBoats({ boats: next }),
@@ -56,6 +59,14 @@ const Page = Html.component({
             onChange: () => Message.Cleared(),
           }),
       ],
+      ...(h.props.besidePeriod && {
+        period: dateFilter({
+          id: "period",
+          periods: ["today", "week"],
+          dates: { period: "week" },
+          onChange: () => Message.Cleared(),
+        }),
+      }),
       search: h.div,
       actions: [],
       onClear: Message.Cleared(),
@@ -158,6 +169,18 @@ test(
       yield* play.click(button("Done"));
       yield* play.expect(button("Filters, 1 active")).toBeFocused();
       assert(play.root.query(button("Remove filter: Elm, machine")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "opening a short list moves to its first choice, not to the period beside it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(Page, { boats: ["Elm"], dated: true, besidePeriod: true });
+      yield* play.click(button("Elm, change machine filter"));
+      yield* play.expect(button(/^Alder/u)).toBeFocused();
+      assert(play.root.query(button("Today")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -105,7 +105,7 @@ const loadingFleet = (repositories: boolean): Stream.Stream<HubState> =>
 const openRoute = Effect.fnUntraced(function* (
   route: typeof UsageRoute.Type,
   usage: Layer.Layer<Layer.Success<typeof ReadUsage.layer>>,
-  directory: Snapshot = orchard,
+  directory: Snapshot | null = orchard,
   hub?: Stream.Stream<HubState>,
 ) {
   const preferences = yield* testPreferences;
@@ -114,7 +114,11 @@ const openRoute = Effect.fnUntraced(function* (
   const context = yield* Layer.build(
     Layer.mergeAll(
       usage,
-      LiveProjects.toLayer(() => Stream.make(directory).pipe(Stream.concat(Stream.never))),
+      LiveProjects.toLayer(() =>
+        (directory === null ? Stream.empty : Stream.make(directory)).pipe(
+          Stream.concat(Stream.never),
+        ),
+      ),
       LiveFleet.toLayer(({ repositories }) => hub ?? loadingFleet(repositories === true)),
       CurrentSession.toLayer(() =>
         Stream.make({
@@ -450,6 +454,8 @@ test(
     Effect.gen(function* () {
       const { play, history, saves } = yield* openPage(({ by }) => Effect.succeed(report(by)));
 
+      yield* play.click(button("30d, Last 30 days"));
+      assert.deepEqual(yield* Queue.take(saves), { usage: { range: "month" } });
       yield* play.click(button("7d, Last 7 days"));
       assert.deepEqual(yield* Queue.take(saves), { usage: { range: "week" } });
 
@@ -610,7 +616,9 @@ test(
       yield* play.click(button("Custom"));
       yield* play.expect(from).toHaveValue("2026-03-03");
       yield* play.expect(from).toBeFocused();
+      yield* play.expect(from).toHaveAttribute("min", "2000-01-01");
       yield* play.expect(to).toHaveValue("2026-04-01");
+      yield* play.expect(to).toHaveAttribute("max", "2999-12-31");
 
       yield* play.change(to, "2026-02-01");
       yield* play.expect(reversed).toBeAbsent();
@@ -671,6 +679,23 @@ test(
 );
 
 test(
+  "the project filter says its choices are still loading until the projects arrive",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openRoute(
+        AppRoute.Usage(),
+        ReadUsage.toLayer(() => Effect.never),
+        null,
+      );
+
+      yield* openFilter(play, "Project");
+      yield* play.expect(Locator.text("Loading…")).toExist();
+      assert(play.root.query(button("No project")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "figures dim and can't be downloaded while another period's load, but not while the same ones refresh",
   testEffect(() =>
     Effect.gen(function* () {
@@ -694,6 +719,7 @@ test(
 
       yield* play.click(button("7d, Last 7 days"));
       yield* play.expect(figures.pipe(Locator.inside(outdated))).toExist();
+      yield* play.expect(Locator.text("2 sessions · ")).toHaveAttribute("aria-busy", "true");
       yield* play.click(button("View options"));
       yield* play.expect(download).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),

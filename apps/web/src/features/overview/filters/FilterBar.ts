@@ -52,6 +52,7 @@ const Status = Schema.Struct({
   hint: Schema.NullOr(Schema.String),
   note: Schema.NullOr(Schema.String),
   searching: Schema.Boolean,
+  outdated: Schema.optionalKey(Schema.Boolean),
 });
 
 const filterButton = Html.ref("Filters", "button");
@@ -430,24 +431,29 @@ const Bar = Html.component({
       .class("flex items-center gap-2 max-xs:flex-wrap" + (period === null ? "" : " max-md:w-full"))
       .children(
         h.slots.grouping,
-        fields.length > 0 &&
-          h.button
-            .key("filters")
-            .ref(filterButton)
-            .attrs({
-              type: "button",
-              "aria-label": active.length > 0 ? `Filters, ${active.length} active` : "Filters",
-              "aria-expanded": open ? "true" : "false",
-              title: "Filters",
-              "data-filter-part": "",
-            })
-            .on("click", Message.ToggledRow())
-            .class(toolClass(open || active.length > 0) + " min-w-9 justify-center md:px-2")
-            .children(
-              Icon(h, ListFilter),
-              active.length > 0 && badge(h, active.length, "absolute -end-1.5 -top-1.5"),
-            ),
-        h.slots.actions,
+        h.div
+          .key("buttons")
+          .class("flex items-center gap-2 max-xs:flex-wrap")
+          .children(
+            fields.length > 0 &&
+              h.button
+                .key("filters")
+                .ref(filterButton)
+                .attrs({
+                  type: "button",
+                  "aria-label": active.length > 0 ? `Filters, ${active.length} active` : "Filters",
+                  "aria-expanded": open ? "true" : "false",
+                  title: "Filters",
+                  "data-filter-part": "",
+                })
+                .on("click", Message.ToggledRow())
+                .class(toolClass(open || active.length > 0) + " min-w-9 justify-center md:px-2")
+                .children(
+                  Icon(h, ListFilter),
+                  active.length > 0 && badge(h, active.length, "absolute -end-1.5 -top-1.5"),
+                ),
+            h.slots.actions,
+          ),
       );
 
     const row = h.div
@@ -460,11 +466,11 @@ const Bar = Html.component({
       .children(
         h.p
           .key("status")
-          .attr("role", "status")
+          .attrs({ role: "status", "aria-busy": status.outdated ? "true" : undefined })
           .class(
             open
               ? "sr-only"
-              : `shrink-0 text-sm text-ink-muted tabular-nums max-md:me-1 max-xs:shrink ${active.length > 0 ? spaceForChips : ""}`,
+              : `shrink-0 transition-opacity aria-busy:opacity-50 text-sm text-ink-muted tabular-nums max-md:me-1 max-xs:shrink ${active.length > 0 ? spaceForChips : ""}`,
           )
           .children(
             status.searching
@@ -481,7 +487,7 @@ const Bar = Html.component({
         draft !== null &&
           dateRangeForm(h, {
             draft,
-            required: datesField(h.props, draft.field)?.needsBothDays === true,
+            bounds: datesField(h.props, draft.field)?.bounds ?? null,
             refused,
           }),
       );

@@ -338,9 +338,11 @@ export const UsageView = Html.component({
           onRange: (next) => Message.ChoseRange({ range: next }),
           onDays: (days) => Message.ChoseDays(days),
         }),
+        outdated: usage.waiting && !isCurrent,
         filters: usageFilters({
           filters,
           names,
+          projects,
           reads: { model: models, repository: repositories, machine: machines },
           onFilter: (name, id) => Message.Filtered({ name, id }),
         }),

@@ -31,7 +31,11 @@ export function usagePeriodFilter<M>(options: {
     id: "period",
     periods: UsageRange.literals,
     dates: days ?? { period: range },
-    required: { daysShown: days ?? (today === null ? {} : daysIn(range, today)) },
+    required: {
+      daysShown: days ?? (today === null ? {} : daysIn(range, today)),
+      first: "2000-01-01",
+      last: "2999-12-31",
+    },
     onChange: ({ period, from, to }) =>
       period !== undefined
         ? onRange(period)
@@ -44,10 +48,11 @@ export function usagePeriodFilter<M>(options: {
 export function usageFilters<M>(options: {
   readonly filters: UsageFilters;
   readonly names: UsageNames;
+  readonly projects: AsyncResult.AsyncResult<unknown, ClientError>;
   readonly reads: { readonly model: Read; readonly repository: Read; readonly machine: Read };
   readonly onFilter: (name: FilterName, id: string | null | undefined) => M;
 }) {
-  const { filters, names, reads, onFilter } = options;
+  const { filters, names, projects, reads, onFilter } = options;
   const { snapshot } = names;
   const { branch } = filters;
 
@@ -83,7 +88,11 @@ export function usageFilters<M>(options: {
   return [
     filter("agent", HistoryTool.literals),
     used("model", "Unable to load models."),
-    filter("project", [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null]),
+    filter("project", [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null], {
+      loading: AsyncResult.isInitial(projects),
+      problem:
+        snapshot === null && !AsyncResult.isInitial(projects) ? "Unable to load projects." : null,
+    }),
     used("repository", "Unable to load repositories."),
     branch !== undefined &&
       linkedFilter({

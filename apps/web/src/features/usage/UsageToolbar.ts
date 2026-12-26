@@ -104,6 +104,7 @@ export function UsageToolbar<M>(
   h: Html.H<M>,
   options: {
     readonly summary: string | null;
+    readonly outdated: boolean;
     readonly period: PageFilter<M, DatesField>;
     readonly filters: ReadonlyArray<PageFilter<M> | false>;
     readonly by: UsageGrouping;
@@ -113,12 +114,12 @@ export function UsageToolbar<M>(
     readonly onOpened: (field: FieldId | null) => M;
   },
 ) {
-  const { summary, period, filters, by, view, onGroup, onClear, onOpened } = options;
+  const { summary, outdated, period, filters, by, view, onGroup, onClear, onOpened } = options;
 
   return FilterBar(h, {
     key: "toolbar",
     shown: true,
-    status: { text: summary, hint: null, note: null, searching: false },
+    status: { text: summary, hint: null, note: null, searching: false, outdated },
     period,
     filters,
     search: null,

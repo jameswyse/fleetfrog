@@ -21,14 +21,14 @@ const shortPeriodNames = {
 } satisfies Record<keyof typeof periodNames, string>;
 
 const periodButton =
-  "inline-flex min-h-7.5 shrink-0 items-center justify-center rounded-sm border border-transparent px-3 text-sm font-medium whitespace-nowrap tabular-nums max-md:min-h-11 max-md:flex-auto max-md:px-2 not-aria-pressed:hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft aria-pressed:text-accent-text";
+  "inline-flex min-h-7.5 shrink-0 items-center justify-center rounded-sm border border-transparent px-2 text-sm font-medium whitespace-nowrap tabular-nums max-md:min-h-11 max-md:flex-auto lg:px-3 not-aria-pressed:hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft aria-pressed:text-accent-text";
 
 function dateButtons(
   h: Html.H<Message>,
   field: DatesField,
   { draft, short }: { readonly draft: DateDraft | null; readonly short: boolean },
 ) {
-  const { id, periods, dates, needsBothDays } = field;
+  const { id, periods, dates, bounds } = field;
   const days = customLabel(dates);
 
   const presets = periods.map((name, index) => {
@@ -42,18 +42,17 @@ function dateButtons(
         "aria-pressed": on ? "true" : "false",
         "aria-label": label === periodNames[name] ? undefined : `${label}, ${periodNames[name]}`,
       })
-      .on("click", () =>
-        on && needsBothDays
-          ? undefined
-          : Message.Changed({
-              field: id,
-              change: { kind: "dated", dates: on ? {} : { period: name } },
-            }),
+      .on(
+        "click",
+        Message.Changed({
+          field: id,
+          change: { kind: "dated", dates: on && bounds === null ? {} : { period: name } },
+        }),
       )
       .class(short ? periodButton : lineButton)
       .children(label);
 
-    return index === 0 ? button.ref(firstChoice) : button;
+    return index === 0 && !short ? button.ref(firstChoice) : button;
   });
 
   const custom = h.button
@@ -81,7 +80,7 @@ export function periodPicker(h: Html.H<Message>, field: DatesField, draft: DateD
     .key("period")
     .attrs({ role: "group", "aria-label": fieldNames[field.id].label })
     .class(
-      "flex min-w-0 gap-0.5 rounded-md border border-line bg-surface p-0.5 max-md:flex-1 max-xs:flex-wrap",
+      "flex min-w-0 gap-0.5 rounded-md border border-line bg-surface p-0.5 max-md:flex-1 max-md:flex-wrap",
     )
     .children(dateButtons(h, field, { draft, short: true }));
 }
@@ -101,9 +100,13 @@ export function dateRangeForm(
   h: Html.H<Message>,
   {
     draft: { from, to },
-    required,
+    bounds,
     refused,
-  }: { readonly draft: DateDraft; readonly required: boolean; readonly refused: boolean },
+  }: {
+    readonly draft: DateDraft;
+    readonly bounds: DatesField["bounds"];
+    readonly refused: boolean;
+  },
 ) {
   const day = (label: string, value: string, end: "from" | "to") =>
     h.label
@@ -117,9 +120,9 @@ export function dateRangeForm(
           .ref(end === "from" ? fieldInput : lastDayInput)
           .attrs({
             type: "date",
-            min: "2000-01-01",
-            max: "9999-12-31",
-            required: required ? "" : undefined,
+            min: bounds?.first,
+            max: bounds?.last ?? "9999-12-31",
+            required: bounds === null ? undefined : "",
             "aria-invalid": refused && end === "to" ? "true" : undefined,
             "aria-describedby": refused && end === "to" ? errorId : undefined,
           })

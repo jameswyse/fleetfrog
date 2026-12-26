@@ -111,7 +111,7 @@ export function dateFilter<M, Period extends FilterPeriod>(options: {
   readonly id: FieldId;
   readonly periods: ReadonlyArray<Period>;
   readonly dates: Days & { readonly period?: Period | undefined };
-  readonly required?: { readonly daysShown: Days };
+  readonly required?: { readonly daysShown: Days; readonly first: string; readonly last: string };
   readonly onChange: (dates: {
     readonly period: Period | undefined;
     readonly from: Days["from"];
@@ -129,7 +129,7 @@ export function dateFilter<M, Period extends FilterPeriod>(options: {
       periods,
       dates: period === undefined ? days : { period },
       daysShown: required?.daysShown ?? days,
-      needsBothDays: required !== undefined,
+      bounds: required ? { first: required.first, last: required.last } : null,
     },
     onChange: (change) =>
       change.kind === "dated"
