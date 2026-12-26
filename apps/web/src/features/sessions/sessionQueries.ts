@@ -179,7 +179,7 @@ export class ListStarted extends Query.InfiniteService<ListStarted>()("Sessions/
   ...sessionPages,
   ...pushed,
   idleTimeToLive: "1 hour",
-  args: { ...session, filter: SessionFilter },
+  args: { owner: Schema.String, session: SessionId, filter: SessionFilter },
   reactivityKeys: () => ["sessions"],
 }) {
   static readonly layer = this.toLayer(
@@ -346,6 +346,10 @@ export const refreshSessions = Command.make("Sessions/refresh", {}, () =>
     ListStarted.invalidate(),
     CountSessions.invalidate(),
   ]).pipe(Effect.as(Component.noop)),
+);
+
+export const refreshOutline = Command.make("Sessions/refreshOutline", {}, () =>
+  ReadOutline.invalidate().pipe(Effect.as(Component.noop)),
 );
 
 export const refreshEditedFiles = Command.make("Sessions/refreshEditedFiles", {}, () =>

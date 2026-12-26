@@ -46,6 +46,7 @@ import { providersOn } from "./otherProviders.ts";
 import { listPrompts, openingText, ownPrompts } from "./outline/promptDays.ts";
 import { PromptsSidebar } from "./outline/PromptsSidebar.ts";
 import { PromptSteps } from "./outline/PromptSteps.ts";
+import { describeCopies, sessionMoved } from "./SessionChangeDialog.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import {
   listArgs,
@@ -56,7 +57,7 @@ import {
   settledText,
   typedArgs,
 } from "./sessionList.ts";
-import { describeCopies, SessionOptions } from "./SessionOptions.ts";
+import { SessionOptions } from "./SessionOptions.ts";
 import { backFrom, originOf } from "./sessionOrigin.ts";
 import {
   FindInSession,
@@ -400,8 +401,6 @@ const listing = ({
     queries,
   );
 
-const sessionMove = notice("session-move");
-
 export const SessionReader = Html.component({
   name: "SessionReader",
   props: Schema.Struct({
@@ -662,10 +661,7 @@ export const SessionReader = Html.component({
           .send(ToastProvider, recorded.confirmed(announcement)),
       Retried: ($) => $.run(refreshReader.make({})),
       Moved: ($) =>
-        $.send(ToastProvider, sessionMove.confirmed("Session moved with its token counts")).run(
-          refreshReader.make({}),
-          refreshSessions.make({}),
-        ),
+        $.send(ToastProvider, sessionMoved).run(refreshReader.make({}), refreshSessions.make({})),
       Outdated: ($) => $.run(refreshReader.make({}), refreshSessions.make({})),
       Deleted: ($) =>
         $.run(

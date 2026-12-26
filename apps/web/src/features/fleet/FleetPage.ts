@@ -1,6 +1,6 @@
 import { Equal, Schema, Struct } from "effect";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -26,6 +26,8 @@ const Message = UiSchema.TaggedEnum({
   CancelledRemoval: {},
   RemovedMachine: {},
 });
+
+const headingRef = Html.ref("Fleet heading", "h1");
 
 const rescan = notice("rescan");
 const sshCopy = notice("ssh-copy");
@@ -54,6 +56,7 @@ export const FleetPage = Html.component({
   children: ({ model, props: { route, owner } }) => ({
     overview: Component.child(FleetOverview, {
       props: { route: overviewRoute(model, route), owner, shown: route._tag === "Fleet" },
+      onEmit: (request) => Message.Requested({ request }),
     }),
   }),
 })
@@ -96,7 +99,7 @@ export const FleetPage = Html.component({
 
         return route._tag === "Machine" && route.params.machineId === removing?.id
           ? removed.run(Command.asNoop(Router.push(AppRoute, overview)))
-          : removed;
+          : removed.run(HtmlCommand.focus(headingRef, () => Component.noop));
       },
     },
     view: (h, { overview, removing }) => {
@@ -104,6 +107,7 @@ export const FleetPage = Html.component({
       const rescanning = h.isRunning(Rescan);
 
       const heading = h.h1
+        .ref(headingRef)
         .attrs({ tabindex: "-1", autofocus: current._tag === "Fleet" ? "" : undefined })
         .class("sr-only")
         .children("Fleet");
@@ -113,10 +117,18 @@ export const FleetPage = Html.component({
         current.search.compare === true &&
         CompareVersions(h, { key: "compare", props: { closesTo: withoutComparison(current) } });
 
+      const removal =
+        removing !== null &&
+        RemoveMachineDialog(h, {
+          key: "remove",
+          props: { machine: removing },
+          onEmit: (event) => event,
+        });
+
       if (current._tag === "Fleet") {
         return h.div
           .class("flex flex-1 flex-col")
-          .children(heading, h.children.overview(), comparison);
+          .children(heading, h.children.overview(), comparison, removal);
       }
 
       return ListPanelLayout(h, {
@@ -143,12 +155,7 @@ export const FleetPage = Html.component({
                 props: { route: current },
               }),
           comparison,
-          removing !== null &&
-            RemoveMachineDialog(h, {
-              key: "remove",
-              props: { machine: removing },
-              onEmit: (event) => event,
-            }),
+          removal,
         ],
       });
     },

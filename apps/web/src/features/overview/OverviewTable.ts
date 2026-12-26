@@ -1,20 +1,30 @@
 import { ArrowDown, ArrowDownUp, ArrowUp, ChevronRight, type IconNode } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
-import { sectionBody, sectionHeading } from "#/ui/sectionBand.ts";
+import { sectionBody, sectionHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 
+import {
+  draggedAcross,
+  draggedClass,
+  draggedHeading,
+  draggedItem,
+  dropGroup,
+  isDraggedHeading,
+} from "../groups/groupDrag.ts";
 import { groupIcon } from "../groups/groupIcon.ts";
 import { memberWords, type MemberKind } from "../groups/groupMembers.ts";
+import { ungrouped, type OverviewSection } from "./overviewSections.ts";
 
-import type { View } from "effect/ui";
+import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { MenuArea } from "#/ui/ContextMenu.ts";
 import type { OverviewView } from "@fleetfrog/protocol/domain/preferences";
 
 import type { Group } from "../groups/groupCommands.ts";
+import type { GroupDrag } from "../groups/groupDrag.ts";
 import type { Sort } from "./overviewMenus.ts";
-import type { OverviewSection } from "./overviewSections.ts";
 
 export interface OverviewColumn<Column extends string> {
   readonly column: Column;
@@ -55,6 +65,13 @@ const densities = {
   nested: "min-h-(--nested-row) content-center @max-machines:py-1.5",
 } as const;
 
+export interface RowMenu<M> {
+  readonly area: MenuArea<M>;
+  readonly link?: Renderer.Ref<HTMLAnchorElement>;
+  readonly drag?: GroupDrag | null;
+  readonly dragAcross?: string;
+}
+
 interface OverviewLinkOptions<M, R> {
   readonly id: string;
   readonly href: string;
@@ -63,6 +80,7 @@ interface OverviewLinkOptions<M, R> {
   readonly grid?: keyof typeof overviewGrids;
   readonly identity: View.Content<M>;
   readonly cells: ReadonlyArray<View.Content<M, R>>;
+  readonly menu?: RowMenu<M> | undefined;
 }
 
 export const overviewRow = (density: keyof typeof densities, columns: keyof typeof overviewGrids) =>
@@ -81,12 +99,17 @@ export function OverviewLink<M, R = never>(
     grid: columns = "even",
     identity,
     cells,
+    menu,
   } = options;
 
   const cellsId = "row-" + id;
+  const link = menu?.link === undefined ? h.a : h.a.ref(menu.link.at(id));
+  const dragId = menu?.dragAcross ?? id;
+  const lifted = menu?.dragAcross === undefined ? draggedClass : draggedAcross;
 
-  return h.a
+  return link
     .attrs({
+      ...(menu?.drag !== undefined && { ...draggedItem(dragId), draggable: "false" }),
       href,
       "aria-label": label,
       "aria-describedby": describedBy === undefined ? cellsId : `${describedBy} ${cellsId}`,
@@ -94,6 +117,7 @@ export function OverviewLink<M, R = never>(
     .class(
       overviewRow(density, columns) +
         " group hover:bg-surface-raised focus-visible:-outline-offset-2",
+      menu?.drag?.id === dragId && lifted + " rounded-md",
     )
     .children(
       identity,
@@ -133,10 +157,13 @@ export function OverviewRow<M, R = never>(
   h: Html.H<M>,
   { compact, ...options }: OverviewLinkOptions<M, R> & { readonly compact: boolean },
 ) {
+  const { id, menu } = options;
+  const link = OverviewLink(h, { ...options, density: compact ? "compact" : "regular" });
+
   return h.li
-    .key(options.id)
+    .key(id)
     .class(listedRow)
-    .children(OverviewLink(h, { ...options, density: compact ? "compact" : "regular" }));
+    .children(menu?.area(id).children(link) ?? link);
 }
 
 export function sortButton<M, By extends string>(
@@ -200,7 +227,7 @@ function groupHeading<M>(
     readonly id: string;
     readonly group: Group | null;
     readonly title: string;
-    readonly count: number;
+    readonly count: number | null;
   },
 ) {
   const { id, group, title, count } = options;
@@ -219,7 +246,8 @@ function groupHeading<M>(
             .class("shared-element truncate")
             .onMount(sharedElement({ name: id }))
             .children(title),
-          h.span.class("text-sm font-normal text-ink-muted tabular-nums").children(String(count)),
+          count !== null &&
+            h.span.class("text-sm font-normal text-ink-muted tabular-nums").children(String(count)),
         ),
     );
 }
@@ -230,23 +258,38 @@ export function overviewGroup<M, R = never>(
     readonly id: string;
     readonly group: Group | null;
     readonly title: string;
-    readonly count: number;
+    readonly count: number | null;
     readonly headings: ReadonlyArray<View.Content<M>>;
     readonly content: View.Content<M, R>;
+    readonly area?: MenuArea<M>;
+    readonly drag?: GroupDrag | null | undefined;
+    readonly dropAttributes?: (
+      id: string,
+      drag: GroupDrag | null,
+    ) => Partial<ReturnType<typeof dropGroup>>;
   },
 ) {
-  const { headings, content, ...heading } = options;
+  const { headings, content, area, drag, dropAttributes = dropGroup, ...heading } = options;
+  const { group } = heading;
+
+  const columns = h.div
+    .attrs(group !== null && drag !== undefined ? draggedHeading(group.id) : {})
+    .class(
+      `${overviewGrids.even} ${sectionHeading}`,
+      group !== null && drag && isDraggedHeading(group.id, drag) && draggedClass,
+    )
+    .children(groupHeading(h, heading), ...headings);
 
   return h.section
     .key(heading.id)
     .attrs({
+      ...(drag !== undefined && dropAttributes(group?.id ?? ungrouped, drag)),
       "aria-labelledby": heading.id,
-      "data-color": heading.group?.color ?? "none",
+      "data-color": group?.color ?? "none",
     })
+    .class("rounded-xl data-drop:shadow-none data-drop:outline-2 data-drop:outline-accent")
     .children(
-      h.div
-        .class(`${overviewGrids.even} ${sectionHeading}`)
-        .children(groupHeading(h, heading), ...headings),
+      group !== null && area !== undefined ? area(group.id).children(columns) : columns,
       content,
     );
 }
@@ -270,6 +313,7 @@ export function OverviewTable<
     readonly row: (item: Item) => View.Content<M, R>;
     readonly onSort: (sort: OverviewView<Column>["sort"]) => M;
     readonly onChooseMembers: (group: Group) => M;
+    readonly menu: Omit<RowMenu<M>, "link" | "dragAcross">;
   },
 ) {
   const {
@@ -283,9 +327,10 @@ export function OverviewTable<
     row,
     onSort,
     onChooseMembers,
+    menu,
   } = options;
 
-  const { group, items } = section;
+  const { group, items, onlyTakesDrops = false } = section;
   const words = memberWords[kind];
   const headingId = `${kind}s-${group?.id ?? "other"}`;
 
@@ -293,7 +338,8 @@ export function OverviewTable<
     id: headingId,
     group,
     title,
-    count: items.length,
+    count: onlyTakesDrops ? null : items.length,
+    ...menu,
     headings:
       items.length === 0
         ? []
@@ -303,19 +349,23 @@ export function OverviewTable<
               : emptyOverviewCell(h, column.column),
           ),
     content:
-      items.length === 0 && group !== null
+      items.length === 0
         ? h.div
             .class(
               "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-b-xl border border-dashed border-line px-4 py-4 text-sm text-ink-muted",
             )
             .children(
-              words.emptyGroup,
-              h.button
-                .attr("type", "button")
-                .on("click", onChooseMembers(group))
-                .class("font-medium text-accent-text hover:underline")
-                .children(words.choose),
+              group === null || onlyTakesDrops
+                ? "Drop here"
+                : [
+                    words.emptyGroup,
+                    h.button
+                      .attr("type", "button")
+                      .on("click", onChooseMembers(group))
+                      .class("font-medium text-accent-text hover:underline")
+                      .children(words.choose),
+                  ],
             )
-        : h.ul.class(sectionBody).children(items.map(row)),
+        : h.ul.class(menu.drag ? unclippedBody : sectionBody).children(items.map(row)),
   });
 }

@@ -9,6 +9,7 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { SavedPage, type PageScripts } from "@fleetfrog/protocol/library/savedPage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { TrackGroupDrag } from "../groups/groupDrag.ts";
 import { orchard, studioPicture, workshop } from "../sessions/testSessions.ts";
 import { filesFromInput } from "./adding/chosenFiles.ts";
 import { droppedFiles } from "./adding/droppedFiles.ts";
@@ -1421,10 +1422,28 @@ test(
   ),
 );
 
+const document = (index: number, title: string, changes = {}) =>
+  savedItem(index, { title, kind: "document", files: [savedFile("a.md")], ...changes });
+
 const savedCopy = (hub: Effect.Success<ReturnType<typeof testLibraryHub>>, title: string) =>
   Ref.get(hub.items).pipe(
     Effect.flatMap((items) => Effect.fromNullishOr(items.find((item) => item.title === title))),
   );
+
+type LibraryPage = Effect.Success<ReturnType<typeof openPage>>;
+
+const staysOpenWhileSaving = Effect.fnUntraced(function* <E>(
+  { play, hub }: Pick<LibraryPage, "play" | "hub">,
+  title: string,
+  save: Effect.Effect<unknown, E>,
+) {
+  yield* hub.answering.close;
+  yield* save;
+  yield* play.expect(button("Cancel").pipe(inDialog(title))).toBeDisabled();
+  yield* play.expect(button("Close").pipe(inDialog(title))).toBeAbsent();
+  yield* hub.answering.open;
+  yield* TestHost.settle;
+});
 
 const moveForm = Locator.tag("form").pipe(inDialog("Move item"));
 const field = (name: string) => Locator.attr("name", name);
@@ -1441,8 +1460,7 @@ test(
       yield* TestHost.settle;
       yield* play.change(field("folder"), "new");
       yield* play.type(field("new-folder"), "Reports");
-      yield* play.submit(moveForm);
-      yield* TestHost.settle;
+      yield* staysOpenWhileSaving({ play, hub }, "Move item", play.submit(moveForm));
       yield* play.expect(moveForm).toBeAbsent();
       yield* play.expect(link("Reports")).toExist();
       assert.equal((yield* savedCopy(hub, "Pump report")).folder, "Reports");
@@ -1711,8 +1729,11 @@ test(
       yield* play.expect(Locator.text("Fits the connector").pipe(confirming)).toExist();
       assert.deepEqual(yield* Ref.get(hub.trashed), []);
 
-      yield* play.click(button("Move item to the trash").pipe(confirming));
-      yield* TestHost.settle;
+      yield* staysOpenWhileSaving(
+        { play, hub },
+        "Move item to the trash?",
+        play.click(button("Move item to the trash").pipe(confirming)),
+      );
       yield* play.expect(button("Restore")).toExist();
       assert.deepEqual(yield* Ref.get(hub.trashed), [{ item: itemId(1), version: null }]);
     }).pipe(Effect.provide(TestHost.layer())),
@@ -1808,8 +1829,11 @@ test(
       yield* play.click(HtmlLocator.role("option", { name: /Connector lid/u }));
       yield* TestHost.settle;
       yield* play.type(HtmlLocator.role("textbox", { name: "Reason (optional)" }), "Wrong pump. ");
-      yield* play.click(button("Archive item").pipe(archiving));
-      yield* TestHost.settle;
+      yield* staysOpenWhileSaving(
+        { play, hub },
+        "Archive item",
+        play.click(button("Archive item").pipe(archiving)),
+      );
 
       assert.deepEqual(yield* Ref.get(hub.archives), [
         { item: itemId(2), reason: "Wrong pump.", replacement: itemId(1), by: null },
@@ -1992,9 +2016,6 @@ test(
   "an open project shows its pinned items, then its folders, or dates when it has none",
   testEffect(() =>
     Effect.gen(function* () {
-      const document = (index: number, title: string, changes = {}) =>
-        savedItem(index, { title, kind: "document", files: [savedFile("a.md")], ...changes });
-
       const { play, follow } = yield* openPage(AppRoute.Library(), {
         items: [
           document(1, "Loose notes"),
@@ -2074,6 +2095,119 @@ test(
         play.root.get(HtmlLocator.role("menuitem", { name: "Open in new tab" })).attrs?.href,
         play.root.get(entry(/^Orchard/u)).attrs?.href,
       );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const dragItem = Effect.fnUntraced(function* (
+  play: Effect.Success<ReturnType<typeof openPage>>["play"],
+  title: string,
+) {
+  const row = play.root
+    .all(Locator.attr("data-sortable-item"))
+    .find((lifted) => Locator.textOf(lifted).includes(title));
+
+  const held = {
+    id: String(row?.attrs?.["data-sortable-item"]),
+    from: { list: "results", index: 0 },
+  };
+
+  yield* play.mounted(TrackGroupDrag, { _tag: "Started", ...held });
+
+  return Effect.fnUntraced(function* (place: Locator.Locator) {
+    const list = String(play.root.get(place).attrs?.["data-sortable-list"]);
+    yield* play.mounted(TrackGroupDrag, { _tag: "Dropped", ...held, to: { list, index: 0 } });
+    yield* TestHost.settle;
+  });
+});
+
+test(
+  "a dragged item can be dropped on a project that has no items yet",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(AppRoute.Library(), {
+        items: orchardItems.filter(({ project }) => project === orchard),
+      });
+
+      const emptyWorkshop = HtmlLocator.role("region", { name: "Workshop" });
+      const noProject = HtmlLocator.role("region", { name: "No project" });
+      const panel = HtmlLocator.role("navigation", { name: "Library projects" });
+      const entry = HtmlLocator.role("link", { name: /^Workshop/ }).pipe(Locator.inside(panel));
+
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("switch", { name: "Project panel" }));
+      yield* TestHost.settle;
+      yield* play.expect(emptyWorkshop).toBeAbsent();
+      yield* play.expect(entry).toBeAbsent();
+
+      const drop = yield* dragItem(play, "Pump report");
+      yield* play.expect(noProject).toExist();
+      yield* play.expect(entry).toExist();
+      yield* drop(emptyWorkshop);
+
+      const moved = (yield* Ref.get(hub.items)).find(({ item }) => item === itemId(2));
+      assert.equal(moved?.project, workshop);
+      yield* play.expect(HtmlLocator.role("region", { name: /^Workshop\s*1$/ })).toExist();
+      yield* play.expect(noProject).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+for (const { where, narrowed, named } of [
+  { where: "search results", narrowed: AppRoute.Library(), named: "Orchard" },
+  {
+    where: "one project's items",
+    narrowed: AppRoute.Library({ search: { projects: [ProjectId.make(orchard)] } }),
+    named: "No project",
+  },
+]) {
+  test(
+    `an item dragged from ${where} can be dropped on another project`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, hub } = yield* openPage(narrowed);
+        const place = (name: string) => HtmlLocator.role("region", { name });
+
+        if (named === "Orchard") {
+          yield* play.type(searchBox, "pump");
+          yield* TestClock.adjust("300 millis");
+          yield* TestHost.settle;
+        }
+
+        yield* play.expect(place("Workshop")).toBeAbsent();
+        const drop = yield* dragItem(play, "Pump report");
+        yield* play.expect(place(named)).toExist();
+        yield* drop(place("Workshop"));
+        assert.equal((yield* savedCopy(hub, "Pump report")).project, workshop);
+        yield* play.expect(place("Workshop")).toBeAbsent();
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
+test(
+  "an item can be dragged out of its folder when everything in the project is in one",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const project = ProjectId.make(orchard);
+
+      const { play, hub } = yield* openPage(AppRoute.Library({ search: { projects: [project] } }), {
+        items: [
+          document(2, "Site report", { folder: "Reports" }),
+          document(3, "Bed drawing", { folder: "Drawings", pinned: true }),
+        ],
+      });
+
+      const noFolder = Locator.attr(
+        "data-sortable-list",
+        JSON.stringify({ shownIn: "list", project, folder: null }),
+      );
+
+      yield* play.expect(noFolder).toBeAbsent();
+      const drop = yield* dragItem(play, "Site report");
+      yield* play.expect(Locator.text("No folder").pipe(Locator.inside(noFolder))).toExist();
+      yield* drop(noFolder);
+      assert.equal((yield* savedCopy(hub, "Site report")).folder, null);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -518,6 +518,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         ),
       ),
     ArchiveLibraryItem: Effect.fnUntraced(function* (archiving) {
+      yield* answering.await;
+
       if ((yield* Ref.get(archives)).some(({ item }) => item === archiving.replacement)) {
         return yield* new LibraryReplacementRefused({ because: "Archived" });
       }
@@ -544,7 +546,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         all.map((other) => (other.item === item ? { ...other, ...place } : other)),
       );
     }),
-    TrashFromLibrary: (target) => Ref.update(trashed, (targets) => [...targets, target]),
+    TrashFromLibrary: (target) =>
+      answering.await.pipe(Effect.andThen(Ref.update(trashed, (targets) => [...targets, target]))),
     RestoreToLibrary: ({ item, version }) =>
       Ref.update(trashed, (targets) =>
         targets.filter((target) => target.item !== item || target.version !== version),

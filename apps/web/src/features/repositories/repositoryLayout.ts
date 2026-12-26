@@ -105,7 +105,7 @@ export function groupSectionId(group: Pick<RepositoryGroup, "id">): string {
   return `group:${group.id}`;
 }
 
-const pinnedSectionId = "pinned";
+export const pinnedSectionId = "pinned";
 
 export function groupOf(
   layout: RepositoryLayout,
@@ -246,29 +246,24 @@ export function arrangeRepositories(options: {
     });
   }
 
-  const destinations = new Set(
-    dragging === null
-      ? []
-      : [
-          ...(pinned.has(dragging.key) ? [] : [pinnedSectionId]),
-          ...(sectionIdOf(layout, dragging) === homeSectionId(layout, dragging)
-            ? []
-            : [homeSectionId(layout, dragging)]),
-        ],
+  const home = dragging === null ? null : homeSectionId(layout, dragging);
+
+  const headed = candidates.some(
+    ({ section, members }) =>
+      section._tag === "Group" || (section._tag !== "Rest" && members.length > 0),
   );
 
-  const headed =
-    destinations.size > 0 ||
-    candidates.some(
-      ({ section, members }) =>
-        section._tag === "Group" || (section._tag !== "Rest" && members.length > 0),
-    );
+  const hidden: Array<ArrangedSection> = [];
 
   const sections = candidates.flatMap(({ id, section, members }) => {
     const repositories = sortRepositories(members.filter(options.matches), layout.sort);
-    const keepEmpty = (section._tag === "Group" && !options.filtering) || destinations.has(id);
+    const keepEmpty = (section._tag === "Group" && !options.filtering) || id === home;
 
     if (repositories.length === 0 && !keepEmpty) {
+      if (section._tag === "Group" && dragging !== null) {
+        hidden.push({ id, section, repositories, collapsed: true });
+      }
+
       return [];
     }
 
@@ -282,7 +277,7 @@ export function arrangeRepositories(options: {
     ];
   });
 
-  return { headed, sections };
+  return { headed, sections: [...sections, ...hidden] };
 }
 
 export function visibleRows(arrangement: Arrangement): ReadonlyArray<Repository> {

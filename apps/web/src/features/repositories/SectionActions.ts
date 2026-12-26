@@ -2,33 +2,24 @@ import { Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import {
-  ArrowDown,
-  ArrowDownToLine,
-  ArrowUp,
-  CloudDownload,
-  Ellipsis,
-  FolderDown,
-  Pencil,
-  Trash2,
-} from "lucide";
+import { Ellipsis } from "lucide";
 
 import { writeProblem } from "#/rpc/Hub.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
-import { MenuItem, moreButtonClass } from "#/ui/MenuItem.ts";
+import { actionButton, moreButtonClass } from "#/ui/MenuItem.ts";
 import { notice } from "#/ui/notice.ts";
-import { plural } from "#/ui/plural.ts";
+import { BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import { Repository } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RepositoryGroup, RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import { canFetch, canPull } from "../actions/actionAvailability.ts";
 import { ready, submission } from "../actions/ActionForm.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { EditGrid, LayoutError, layoutFailure, layoutProblem } from "./gridLayout.ts";
+import { sectionActions } from "./gridActions.ts";
+import { EditGrid, GridEdit, LayoutError, layoutFailure, layoutProblem } from "./gridLayout.ts";
 import { GroupAction } from "./gridMessages.ts";
-import { batchDialog, BatchDialog, canCloneAny, repositoriesScope } from "./repositoryBatch.ts";
+import { batchDialog, BatchDialog } from "./repositoryBatch.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
 
 const trigger = Html.ref("Section actions", "button");
@@ -46,16 +37,14 @@ const Props = Schema.Struct({
   layout: RepositoryLayout,
 });
 
-const MoveSide = Schema.Literals(["Before", "After"]);
-
 const Message = UiSchema.TaggedEnum({
   ...batchResults,
   ChangedOpen: { open: Schema.Boolean },
-  RequestedFetch: {},
+  RequestedFetch: { request: BatchRequest },
   Opened: { dialog: BatchDialog, keys: Schema.Array(RepositoryKey) },
   Closed: {},
   OpenedGroup: { dialog: GroupAction },
-  ChoseMove: { side: MoveSide },
+  ChoseMove: { edit: GridEdit.cases.Place },
   MovedGroup: {},
   FailedMove: { error: LayoutError },
 });
@@ -92,22 +81,12 @@ export const SectionActions = Html.component({
       OpenedGroup: ($, { dialog }) =>
         $.evolve({ open: false }).emit(Events.OpenedGroup({ dialog })),
       Closed: ($) => $.evolve({ dialog: null, chosen: [] }).run(focusTrigger),
-      RequestedFetch: ($) => {
-        if ($.model.pending) {
-          return $.model;
-        }
-
-        const scope = repositoriesScope(
-          $.props.title,
-          $.props.repositories.map(({ key }) => key),
-        );
-
-        return scope === null
+      RequestedFetch: ($, { request }) =>
+        $.model.pending
           ? $.model
           : $.evolve({ pending: true, error: null, moveError: null })
               .send(ToastProvider, actionStart.cleared)
-              .run(startBatch({ _tag: "Fetch", scope }));
-      },
+              .run(startBatch(request)),
       Started: ($) =>
         $.model.open ? $.evolve({ ...ready, open: false }).run(focusTrigger) : $.evolve(ready),
       FailedToConfirm: ($, { error }) =>
@@ -117,33 +96,17 @@ export const SectionActions = Html.component({
               ToastProvider,
               actionStart.unfinished("fetch", writeProblem(error)),
             ),
-      ChoseMove: ($, { side }) => {
-        const { group, layout } = $.props;
-
-        if (group === null) {
-          return $.model;
-        }
-
-        const index = layout.groups.findIndex(({ id }) => id === group.id);
-        const target = side === "Before" ? layout.groups[index - 1] : layout.groups[index + 1];
-
-        if (index === -1 || target === undefined) {
-          return $.model;
-        }
-
-        return $.evolve({ moveError: null, error: null })
+      ChoseMove: ($, { edit }) =>
+        $.evolve({ moveError: null, error: null })
           .send(ToastProvider, groupMove.cleared)
           .run(
-            EditGrid.make({
-              edit: { _tag: "Place", groupId: group.id, side, targetId: target.id },
-            }).pipe(
+            EditGrid.make({ edit }).pipe(
               Command.match({
                 onFailure: (error) => Message.FailedMove({ error }),
                 onSuccess: () => Message.MovedGroup(),
               }),
             ),
-          );
-      },
+          ),
       MovedGroup: ($) => ($.model.open ? $.run(focusTrigger) : $.model),
       FailedMove: ($, { error }) =>
         $.model.open
@@ -155,16 +118,39 @@ export const SectionActions = Html.component({
     },
     view: (h, { open, dialog, chosen, pending, error, moveError }) => {
       const { fleet, group, title, repositories, live, layout } = h.props;
-      const keys = repositories.map(({ key }) => key);
-      const scope = repositoriesScope(title, keys);
-      const count = plural(repositories.length, "repository", "repositories");
-      const fetchLabel = pending ? "Starting…" : `Fetch ${count}`;
-      const groupIndex = group === null ? -1 : layout.groups.findIndex(({ id }) => id === group.id);
-      const above = groupIndex > 0 ? layout.groups[groupIndex - 1] : undefined;
-      const below = groupIndex === -1 ? undefined : layout.groups[groupIndex + 1];
+
+      const actions = sectionActions(
+        h,
+        { fleet, layout, live, title, group, repositories },
+        {
+          onFetch: (request) => Message.RequestedFetch({ request }),
+          onBatch: (batch, chosenKeys) => Message.Opened({ dialog: batch, keys: chosenKeys }),
+          onPlace: (edit) => Message.ChoseMove({ edit }),
+          onOpenGroup: (edited) => Message.OpenedGroup({ dialog: edited }),
+        },
+      );
 
       const busy = pending || h.isRunning(EditGrid);
-      const separator = repositories.length > 0 ? [h.div.class("my-1 border-t border-line")] : [];
+
+      const batchItems = actions.batch
+        ? [
+            actionButton(h, actions.batch.fetch, {
+              busy,
+              progress: pending ? "Starting…" : null,
+            }).key("fetch"),
+            actionButton(h, actions.batch.pull, { busy }).key("pull"),
+            actionButton(h, actions.batch.clone, { busy }).key("clone"),
+          ]
+        : [];
+
+      const groupItems = actions.group
+        ? [
+            actionButton(h, actions.group.edit, { busy }).key("edit"),
+            actionButton(h, actions.group.up, { busy }).key("up"),
+            actionButton(h, actions.group.down, { busy }).key("down"),
+            actionButton(h, actions.group.delete, { busy }).key("delete"),
+          ]
+        : [];
 
       return h.div.class("contents").children(
         Menu(h, {
@@ -179,57 +165,9 @@ export const SectionActions = Html.component({
           content: !open
             ? []
             : [
-                ...(repositories.length > 0
-                  ? [
-                      MenuItem(h, CloudDownload, fetchLabel, Message.RequestedFetch(), {
-                        busy,
-                        disabled: !live || scope === null || !canFetch(fleet, repositories),
-                      }).key("fetch"),
-                      MenuItem(
-                        h,
-                        ArrowDownToLine,
-                        `Pull ${count}…`,
-                        Message.Opened({ dialog: "Pull", keys }),
-                        { busy, disabled: !live || scope === null || !canPull(fleet, scope) },
-                      ).key("pull"),
-                      MenuItem(
-                        h,
-                        FolderDown,
-                        "Clone to a machine…",
-                        Message.Opened({ dialog: "Clone", keys }),
-                        { busy, disabled: !live || !canCloneAny(fleet, repositories) },
-                      ).key("clone"),
-                    ]
-                  : []),
-                ...(group !== null
-                  ? [
-                      ...separator,
-                      MenuItem(
-                        h,
-                        Pencil,
-                        "Edit group…",
-                        Message.OpenedGroup({ dialog: { action: "Edit", group } }),
-                        { busy },
-                      ).key("edit"),
-                      MenuItem(h, ArrowUp, "Move up", Message.ChoseMove({ side: "Before" }), {
-                        busy,
-                        disabled: above === undefined,
-                      }).key("up"),
-                      MenuItem(h, ArrowDown, "Move down", Message.ChoseMove({ side: "After" }), {
-                        busy,
-                        disabled: below === undefined,
-                      }).key("down"),
-                      MenuItem(
-                        h,
-                        Trash2,
-                        "Delete group…",
-                        Message.OpenedGroup({ dialog: { action: "Delete", group } }),
-                        {
-                          busy,
-                        },
-                      ).key("delete"),
-                    ]
-                  : []),
+                ...batchItems,
+                actions.batch && actions.group && h.div.class("my-1 border-t border-line"),
+                ...groupItems,
                 h.p
                   .attr("role", "status")
                   .class("px-3 text-sm text-danger")

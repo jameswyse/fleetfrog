@@ -156,7 +156,7 @@ export function listArgs(
     ? undefined
     : {
         owner,
-        purges,
+        purges: isSearchable(text) ? purges : 0,
         text,
         filter: isSearchable(text) || !nested ? filter : { ...filter, startedBy: null },
         order,

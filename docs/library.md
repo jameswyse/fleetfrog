@@ -16,6 +16,8 @@ Items are grouped by project, with the latest activity first. Open a project to 
 
 **View** changes the layout, the order, and whether a project's items are split by folder, by date or not at all. In the **List** layout it also chooses which columns to show, and you can drag them into another order. On a wide screen it can also show a **Project panel** beside the list, for moving between projects and folders quickly. Right-click a project in the panel to open the project itself, or hold it on a touchscreen.
 
+Right-click an item to copy its link, download it, pin it, move it, archive it or move it to the trash. On a touchscreen, hold it instead. You can also drag an item to another project or folder.
+
 Filter by type, project, folder, machine or date, or search by title, file name and the text inside common text files. A search lists the best matches first, from every project your filters allow.
 
 Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else. When an item has several files, **Download all** puts them in one zip.

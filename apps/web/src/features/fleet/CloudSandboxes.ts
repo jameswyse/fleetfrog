@@ -17,6 +17,7 @@ import {
   type SandboxProvider,
 } from "@fleetfrog/protocol/domain/sandbox";
 
+import { dropHeadings, GroupDrag } from "../groups/groupDrag.ts";
 import { columnHeading, emptyOverviewCell, overviewGroup } from "../overview/OverviewTable.ts";
 import { money } from "../usage/usageLabels.ts";
 import { machineColumns } from "./machineTable.ts";
@@ -77,6 +78,7 @@ export const CloudSandboxes = Html.component({
     narrowed: Schema.Boolean,
     columns: Schema.Array(FleetColumn),
     compact: Schema.Boolean,
+    drag: Schema.optionalKey(Schema.NullOr(GroupDrag)),
   }),
   model: Schema.Struct({ all: Schema.Boolean, runners: Schema.Boolean }),
   message: Message,
@@ -151,6 +153,8 @@ export const CloudSandboxes = Html.component({
         id: "cloud-sandboxes",
         group: sandboxGroup,
         title: sandboxGroup.name,
+        drag: h.props.drag,
+        dropAttributes: dropHeadings,
         count: listSandboxes(status).awake.length,
         headings:
           total === 0

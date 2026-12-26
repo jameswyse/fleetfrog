@@ -10,6 +10,7 @@ import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
+import { changedMenu, ContextMenu, ContextMenuChange, OpenContextMenu } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
@@ -19,13 +20,24 @@ import {
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 
+import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
+import { ArrangeGroups } from "../groups/groupCommands.ts";
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
+import {
+  afterDrag,
+  DragEvent,
+  followDrag,
+  holdsLiftedRow,
+  GroupDrag,
+  withDropTargets,
+} from "../groups/groupDrag.ts";
+import { memberWords } from "../groups/groupMembers.ts";
 import { manageGroupsButton, manageGroupsRef } from "../groups/manageGroupsButton.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { overviewViewMenu } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
-import { groupChoices } from "../overview/overviewSections.ts";
+import { groupChoices, type OverviewSection } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
 import { addButtonClass } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
@@ -38,14 +50,27 @@ import { editorProps, Page } from "./directoryModel.ts";
 import { firstProject } from "./firstProject.ts";
 import { noFilters, projectFilters, ProjectsPatch } from "./projectFilters.ts";
 import { groupedProjects } from "./projectGroupCommands.ts";
+import { groupOf, projectGroupMenu, projectMenu } from "./projectMenu.ts";
+import {
+  changeInDialog,
+  ListedChange,
+  ListEvents,
+  moveProject,
+  openedFromList,
+  projectMove,
+  wasRefused,
+} from "./projectMoves.ts";
 import { overviewColumns, projectRow } from "./projectRow.ts";
 import { OverviewRoute } from "./projectSelection.ts";
-import { countPassing, describeProjects, projectSections } from "./projectsView.ts";
+import {
+  countPassing,
+  describeProjects,
+  projectSections,
+  type OverviewProject,
+} from "./projectsView.ts";
 import { describeLoadFailure } from "./recordFields.ts";
 import { CountOpenProblems } from "./recordQueries.ts";
 import { repositoriesWithoutProject } from "./repositoriesWithoutProject.ts";
-
-const Events = UiSchema.TaggedEnum({ Opened: { page: Page } });
 
 const Message = UiSchema.TaggedEnum({
   Searched: { search: Schema.String },
@@ -61,9 +86,18 @@ const Message = UiSchema.TaggedEnum({
   ReturnedToToolbar: {},
   RequestedProject: { groupId: Schema.NullOr(Schema.String) },
   RequestedRepositories: {},
+  Opened: openedFromList,
+  ChangedActions: { change: ContextMenuChange },
+  Dragged: { event: DragEvent },
+  Arranged: { groupId: Schema.String, target: Schema.String },
+  FinishedArranging: { state: SaveState },
+  Moved: projectMove,
+  FinishedChange: {},
 });
+type Message = typeof Message.Type;
 
 const searchRef = Html.ref("Project search", "input");
+const projectLinkRef = Html.ref("Listed project", "a");
 
 function narrow(route: OverviewRoute, search: Router.SearchPatch<OverviewRoute>) {
   return Router.patchSearch(AppRoute, route, search).pipe(Command.asNoop);
@@ -77,6 +111,7 @@ export const ProjectsOverview = Html.component({
   name: "ProjectsOverview",
   props: Schema.Struct({
     ...editorProps,
+    busy: Schema.Boolean,
     owner: Schema.String,
     route: OverviewRoute,
     shown: Schema.Boolean,
@@ -84,9 +119,12 @@ export const ProjectsOverview = Html.component({
   model: Schema.Struct({
     viewing: Schema.Boolean,
     dialog: Schema.NullOr(GroupDialog),
+    actions: Schema.NullOr(OpenContextMenu),
+    drag: Schema.NullOr(GroupDrag),
+    changing: Schema.NullOr(ListedChange),
   }),
   message: Message,
-  events: Events,
+  events: ListEvents,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: {
@@ -111,7 +149,15 @@ export const ProjectsOverview = Html.component({
   },
 })
   .make({
-    init: () => ({ viewing: false, dialog: null }),
+    init: () => ({
+      viewing: false,
+      dialog: null,
+      actions: null,
+      drag: null,
+      changing: null,
+    }),
+    onPropsChange: ({ busy }, previous) =>
+      previous.busy && !busy ? Message.FinishedChange() : undefined,
     update: {
       Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
       RequestedSearch: ($) =>
@@ -146,15 +192,51 @@ export const ProjectsOverview = Html.component({
       ReturnedToToolbar: ($) =>
         $.evolve({ dialog: null }).run(HtmlCommand.focus(manageGroupsRef, () => Component.noop)),
       RequestedProject: ($, { groupId }) =>
-        $.emit(Events.Opened({ page: Page.Create({ groupId }) })),
+        $.emit(ListEvents.Opened({ page: Page.Create({ groupId }) })),
       RequestedRepositories: ($) =>
-        $.emit(Events.Opened({ page: Page.CreateSeveral({ groupId: null }) })),
+        $.emit(ListEvents.Opened({ page: Page.CreateSeveral({ groupId: null }) })),
+      Opened: ($, event) =>
+        $.evolve({ actions: null, changing: changeInDialog(event) }).emit(event),
+      ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
+      Dragged: ($, { event }) => $.evolve({ drag: afterDrag(event) }),
+      Arranged: ($, move) =>
+        $.evolve({ drag: null }).run(
+          ...arrangeGroups(
+            $.props.snapshot?.directory.groups ?? [],
+            move,
+            Message.FinishedArranging,
+          ),
+        ),
+      FinishedArranging: ($, { state }) => $.send(ToastProvider, orderNotice(state)),
+      Moved: ($, { projectId, groupId }) => {
+        const { snapshot, busy } = $.props;
+        const next = $.evolve({ drag: null });
+
+        return !snapshot || busy || groupOf(snapshot, projectId) === groupId
+          ? next
+          : next
+              .evolve({ changing: { projectId, groupId } })
+              .emit(moveProject(snapshot, projectId, groupId));
+      },
+      FinishedChange: ($) => {
+        const { changing } = $.model;
+        const { snapshot, shown } = $.props;
+        const finished = $.evolve({ changing: null });
+
+        return shown && changing !== null && !wasRefused(snapshot, changing)
+          ? finished.run(
+              HtmlCommand.focus(projectLinkRef.at(changing.projectId), ({ found }) =>
+                found ? Component.noop : Message.RequestedSearch(),
+              ),
+            )
+          : finished;
+      },
     },
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { viewing, dialog }) => {
-      const { route, snapshot, blocked } = h.props;
+    view: (h, { viewing, dialog, actions, drag }) => {
+      const { route, snapshot, blocked, busy } = h.props;
 
       if (snapshot === null) {
         return h.div();
@@ -235,13 +317,39 @@ export const ProjectsOverview = Html.component({
           ? describeLoadFailure(failureOf(h.queries.openProblems), "open problems")
           : null;
 
-      const tableInset = view.hiddenColumns.length === 0 ? "md:pe-32 md:*:-me-32" : "";
+      const allColumns = view.hiddenColumns.length === 0;
+      const columns = shownColumns(overviewColumns, view);
+      const grouped = view.grouped && groups.length > 0;
+      const openedProject = snapshot.projects.find((item) => item.projectId === actions?.target);
+      const openedGroup = groups.find(({ id }) => id === actions?.target);
+
+      const menuSections = openedProject
+        ? projectMenu(h, openedProject, {
+            snapshot,
+            onOpen: Message.Opened,
+            onMove: (to) => Message.Moved({ projectId: openedProject.projectId, groupId: to }),
+          })
+        : openedGroup
+          ? projectGroupMenu(h, openedGroup, {
+              onOpen: Message.Opened,
+              onEdit: Message.OpenedDialog({ dialog: { _tag: "Edit", group: openedGroup } }),
+              onManage: Message.OpenedDialog({ dialog: { _tag: "Manage" } }),
+            })
+          : [];
+
+      const sectionTitle = ({ group }: OverviewSection<OverviewProject>) =>
+        group?.name ??
+        (grouped && choices.length > 0
+          ? memberWords.project.others
+          : (chosenGroup?.label ?? "Projects"));
+
       const changeView = (next: ProjectsView) => Message.ChangedView({ view: next });
 
       return h.div
         .class(
           "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
           clearsAppHeader,
+          holdsLiftedRow(drag),
         )
         .children(
           FilterBar(h, {
@@ -293,35 +401,60 @@ export const ProjectsOverview = Html.component({
           }),
           uncountedProblems !== null &&
             h.p.attr("role", "status").class("text-sm text-ink-muted").children(uncountedProblems),
-          h.div.class("@container space-y-5", tableInset).children(
-            sections.map((section) =>
-              OverviewTable(h, {
-                kind: "project",
-                section,
-                title:
-                  section.group?.name ??
-                  chosenGroup?.label ??
-                  (view.grouped && choices.length > 0 ? "Other projects" : "Projects"),
-                columns: shownColumns(overviewColumns, view),
-                sort: view.sort,
-                defaultSort: defaultProjectsView.sort,
-                row: (item) => projectRow(h, item, { view, costs }),
-                onSort: (sort) => changeView({ ...view, sort }),
-                onChooseMembers: (group) =>
-                  Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
+          h.div
+            .class("@container", allColumns && "md:pe-32")
+            .onMount(
+              followDrag<Message>({
+                disabled: busy || !grouped || h.isRunning(ArrangeGroups),
+                holdsPage: false,
+                onDrag: (event) => Message.Dragged({ event }),
+                onMove: (projectId, to) => Message.Moved({ projectId, groupId: to }),
+                onArrange: (from, target) => Message.Arranged({ groupId: from, target }),
+              }),
+            )
+            .children(
+              ContextMenu(h, {
+                key: "project-actions",
+                label: "Actions for " + (openedGroup?.name ?? openedProject?.name ?? "project"),
+                open: actions,
+                sections: menuSections,
+                disabled: busy,
+                onChange: (change) => Message.ChangedActions({ change }),
+                view: (area) =>
+                  h.div.class("isolate space-y-5", allColumns && "md:-me-32").children(
+                    (grouped ? withDropTargets(sections, groups, drag) : sections).map((section) =>
+                      OverviewTable(h, {
+                        kind: "project",
+                        section,
+                        title: sectionTitle(section),
+                        columns,
+                        sort: view.sort,
+                        defaultSort: defaultProjectsView.sort,
+                        menu: { area, drag },
+                        row: (item) =>
+                          projectRow(h, item, {
+                            view,
+                            costs,
+                            menu: { area, drag, link: projectLinkRef },
+                          }),
+                        onSort: (sort) => changeView({ ...view, sort }),
+                        onChooseMembers: (group) =>
+                          Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
+                      }),
+                    ),
+                    counted &&
+                      sections.length === 0 &&
+                      h.div
+                        .class(
+                          "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
+                        )
+                        .children(
+                          "No projects match.",
+                          Button(h, { onPress: Message.ShowedAll() }).children("Show all projects"),
+                        ),
+                  ),
               }),
             ),
-            counted &&
-              sections.length === 0 &&
-              h.div
-                .class(
-                  "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
-                )
-                .children(
-                  "No projects match.",
-                  Button(h, { onPress: Message.ShowedAll() }).children("Show all projects"),
-                ),
-          ),
           dialogs,
         );
     },

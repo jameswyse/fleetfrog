@@ -11,6 +11,7 @@ import {
   OverviewRow,
   stackedNameCell,
   type OverviewColumn,
+  type RowMenu,
 } from "../overview/OverviewTable.ts";
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
 import { CostCell } from "../usage/CostCell.ts";
@@ -195,7 +196,7 @@ function activityCell<M>(
 export function projectRow<M>(
   h: Html.H<M>,
   item: OverviewProject,
-  { view, costs }: { view: ProjectsView; costs: RecentCosts | null },
+  { view, costs, menu }: { view: ProjectsView; costs: RecentCosts | null; menu: RowMenu<M> },
 ) {
   const { projectId } = item.project;
   const { compact, hiddenColumns } = view;
@@ -223,6 +224,7 @@ export function projectRow<M>(
     id: projectId,
     href: AppRoute.Project.href({ params: { projectId } }),
     label: item.name,
+    menu,
     compact,
     identity: h.span
       .class(stackedNameCell + (hiddenColumns.includes("repositories") ? "col-span-4" : spans.name))

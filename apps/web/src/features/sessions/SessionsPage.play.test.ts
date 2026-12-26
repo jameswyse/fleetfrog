@@ -1590,7 +1590,7 @@ test(
 );
 
 test(
-  "a session with more than fifty beneath it offers the rest",
+  "a session with more than fifty beneath it offers the rest, and still shows them after one is deleted",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, told } = yield* openPage(list);
@@ -1604,6 +1604,11 @@ test(
       yield* play.click(button("Show more sessions"));
       yield* play.expect(link(/Lid helper 60$/)).toExist();
       assert.equal(play.root.query(button("Show more sessions")), undefined);
+
+      yield* hub.purge(lidHelper(3).session);
+      yield* told("sessions");
+      yield* play.expect(link(/Lid helper 3$/)).toBeAbsent();
+      yield* play.expect(link(/Lid helper 60$/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -1677,6 +1682,39 @@ test(
       assert(play.root.query(link(/Compare the valves/)));
       assert.equal(play.root.query(button("Show more sessions")), undefined);
       yield* answers.release;
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "deleting a session keeps every page that was loaded, and drops its row even when newer sessions pushed it past the last page",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, told } = yield* openPage(list, (opening) => opening.addLidHelpers(120));
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
+      yield* TestHost.settle;
+      yield* play.click(button("Show more sessions"));
+      yield* TestHost.settle;
+
+      const shown = () => play.root.all(link(/Lid helper \d+$/)).map(Locator.textOf);
+      const before = shown().map((text) => Number(/Lid helper (\d+)/u.exec(text)?.[1]));
+      const [first = 0, last = 0] = [before[0], before.at(-1)];
+      const helper = (index: number) => link(lidHelper(index).title ?? "");
+      assert(before.length > 60);
+
+      yield* hub.purge(lidHelper(first).session);
+      yield* told("sessions");
+      yield* play.expect(helper(first)).toBeAbsent();
+      yield* play.expect(helper(last)).toExist();
+
+      yield* hub.continueAt(lidHelper(119).session, "2026-09-03T03:00:00.000Z");
+      yield* hub.continueAt(lidHelper(120).session, "2026-09-03T03:00:00.000Z");
+      yield* told("sessions");
+      yield* play.expect(helper(last)).toExist();
+      yield* hub.purge(lidHelper(last).session);
+      yield* told("sessions");
+      yield* play.expect(helper(last)).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

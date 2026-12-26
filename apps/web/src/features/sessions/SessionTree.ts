@@ -7,6 +7,13 @@ import { ChevronRight } from "lucide";
 import { MachineIcons } from "#/rpc/Hub.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
+import {
+  changedMenu,
+  ContextMenu,
+  ContextMenuChange,
+  OpenContextMenu,
+  type MenuArea,
+} from "#/ui/ContextMenu.ts";
 import { focusNewRows, rowControls } from "#/ui/focusNewRows.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { LineLoading } from "#/ui/Loading.ts";
@@ -18,6 +25,7 @@ import { SessionsView } from "@fleetfrog/protocol/domain/preferences";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { loadedPlaces, noText } from "./sessionList.ts";
+import { sessionMenu, SessionRequest } from "./sessionMenu.ts";
 import {
   isSearchable,
   ListStarted,
@@ -25,7 +33,7 @@ import {
   SessionFilter,
   Today,
 } from "./sessionQueries.ts";
-import { nestingAt, sessionLink } from "./sessionRow.ts";
+import { nestingAt, sessionHref, sessionLink } from "./sessionRow.ts";
 import { narrowRows } from "./sessionRows.ts";
 import { sessionTitle } from "./sessionsView.ts";
 
@@ -37,15 +45,21 @@ import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 
 const mostPerPage = 50;
 
-const Toggled = { session: SessionId };
-const Events = UiSchema.TaggedEnum({ Toggled });
+const Emitted = {
+  Toggled: { session: SessionId },
+  Requested: { request: SessionRequest },
+};
+
+const Events = UiSchema.TaggedEnum(Emitted);
 
 const Message = UiSchema.TaggedEnum({
-  Toggled,
+  ...Emitted,
+  ChangedActions: { change: ContextMenuChange },
   RequestedMore: {},
   Refused: {},
   Retried: {},
 });
+type Message = typeof Message.Type;
 
 export const OpenedSessions = Schema.Array(SessionId);
 
@@ -57,7 +71,6 @@ const StartedSessions = Html.component({
   name: "StartedSessions",
   props: Schema.Struct({
     owner: Schema.String,
-    purges: Count,
     session: SessionId,
     expected: Count,
     filter: SessionFilter,
@@ -67,7 +80,7 @@ const StartedSessions = Html.component({
     opened: OpenedSessions,
     project: Schema.NullOr(ProjectId),
   }),
-  model: Schema.Null,
+  model: Schema.Struct({ actions: Schema.NullOr(OpenContextMenu) }),
   message: Message,
   events: Events,
   queries: {
@@ -76,12 +89,7 @@ const StartedSessions = Html.component({
     day: { query: Today, args: () => ({}) },
     started: {
       query: ListStarted,
-      args: ({ props: { owner, purges, session, filter } }) => ({
-        owner,
-        purges,
-        session,
-        filter,
-      }),
+      args: ({ props: { owner, session, filter } }) => ({ owner, session, filter }),
       onChange: (result) =>
         AsyncResult.isSuccess(result) && isNextRefused(result.value)
           ? Message.Refused()
@@ -90,15 +98,17 @@ const StartedSessions = Html.component({
   },
 })
   .make({
-    init: () => null,
+    init: () => ({ actions: null }),
     update: {
       Toggled: ($, { session }) => $.emit(Events.Toggled({ session })),
+      Requested: ($, { request }) => $.emit(Events.Requested({ request })),
+      ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
       RequestedMore: ($) => $.loadMore("started"),
       Refused: ($) => $.reset("started"),
       Retried: ($) => $.run(refreshSessions.make({})),
     },
-    view: (h) => {
-      const { session, expected, depth } = h.props;
+    view: (h, { actions }) => {
+      const { session, expected, depth, project } = h.props;
       const started = keepLoadedPages(h.queries.started, ({ before }) => before !== null);
       const places = loadedPlaces(h.queries.projects);
       const day = AsyncResult.isSuccess(h.queries.day) ? h.queries.day.value : null;
@@ -109,91 +119,113 @@ const StartedSessions = Html.component({
       const indent = "ps-4 @min-[68rem]:ps-6 ";
       const row = "flex min-h-(--nested-row) items-center gap-3 text-[0.8125rem] text-ink-muted ";
 
-      const rows = loaded
-        ? narrowRows(list.items, h.props.filter).map((item) =>
-            // oxlint-disable-next-line eslint/no-use-before-define -- A session and the list beneath it draw each other.
-            sessionBranch(h, item, {
-              ...h.props,
-              places,
-              icons: loadedValue(h.queries.icons) ?? [],
-              zone: day.zone,
-              text: noText,
-              onToggle: (id) => Message.Toggled({ session: id }),
-            }),
+      const rows = (area: MenuArea<Message>) =>
+        loaded
+          ? narrowRows(list.items, h.props.filter).map((item) =>
+              // oxlint-disable-next-line eslint/no-use-before-define -- A session and the list beneath it draw each other.
+              sessionBranch(h, item, {
+                ...h.props,
+                places,
+                icons: loadedValue(h.queries.icons) ?? [],
+                zone: day.zone,
+                text: noText,
+                menu: { area },
+                onToggle: (id) => Message.Toggled({ session: id }),
+                onRequest: (request) => Message.Requested({ request }),
+              }),
+            )
+          : Array.from({ length: Math.min(expected, mostPerPage + 1) }, (_, index) =>
+              h.li
+                .key(`loading-${index}`)
+                .class(indent + "min-h-(--nested-row)")
+                .children(
+                  index === 0 &&
+                    h.div
+                      .class(row + nestingAt(depth).row)
+                      .children(
+                        failure === undefined
+                          ? h.p.attr("role", "status").children(LineLoading(h, "Loading sessions…"))
+                          : [
+                              h.p.attr("role", "alert").children("Couldn’t load sessions."),
+                              Button(h, { size: "compact", onPress: Message.Retried() }).children(
+                                "Try again",
+                              ),
+                            ],
+                      ),
+                ),
+            );
+
+      const listed = (area: MenuArea<Message>) =>
+        h.ul
+          .attrs({
+            id: `started-${session}`,
+            "aria-busy": started.waiting ? "true" : undefined,
+          })
+          .class(
+            "[--nested-row:3.25rem] @machines:[--nested-row:2.25rem] " +
+              (depth === 1 ? "pb-1.5" : ""),
           )
-        : Array.from({ length: Math.min(expected, mostPerPage + 1) }, (_, index) =>
-            h.li
-              .key(`loading-${index}`)
-              .class(indent + "min-h-(--nested-row)")
-              .children(
-                index === 0 &&
-                  h.div
-                    .class(row + nestingAt(depth).row)
-                    .children(
-                      failure === undefined
-                        ? h.p.attr("role", "status").children(LineLoading(h, "Loading sessions…"))
-                        : [
-                            h.p.attr("role", "alert").children("Couldn’t load sessions."),
-                            Button(h, { size: "compact", onPress: Message.Retried() }).children(
-                              "Try again",
-                            ),
-                          ],
+          .children(
+            rows(area),
+            loaded &&
+              more._tag !== "End" &&
+              h.li
+                .key("more")
+                .onMount(focusNewRows({ rows: rowControls }))
+                .class(indent)
+                .children(
+                  h.div.class(row + nestingAt(depth).row).children(
+                    Button(h, {
+                      size: "compact",
+                      disabled: more._tag === "Loading",
+                      focusableWhenDisabled: true,
+                      onPress: Message.RequestedMore(),
+                    }).children(
+                      more._tag === "Loading" && Spinner(h),
+                      more._tag === "Failed" ? "Try again" : "Show more sessions",
                     ),
-              ),
+                    more._tag === "Failed"
+                      ? h.p
+                          .attr("role", "alert")
+                          .class("text-danger")
+                          .children(describeFailure(more.error, "load more sessions"))
+                      : h.span
+                          .class("tabular-nums")
+                          .children(
+                            `${list.items.length} of ${Math.max(expected, list.items.length)}`,
+                          ),
+                  ),
+                ),
           );
 
-      return h.ul
-        .attrs({
-          id: `started-${session}`,
-          "aria-busy": started.waiting ? "true" : undefined,
-        })
-        .class(
-          "[--nested-row:3.25rem] @machines:[--nested-row:2.25rem] " +
-            (depth === 1 ? "pb-1.5" : ""),
-        )
-        .children(
-          rows,
-          loaded &&
-            more._tag !== "End" &&
-            h.li
-              .key("more")
-              .onMount(focusNewRows({ rows: rowControls }))
-              .class(indent)
-              .children(
-                h.div.class(row + nestingAt(depth).row).children(
-                  Button(h, {
-                    size: "compact",
-                    disabled: more._tag === "Loading",
-                    focusableWhenDisabled: true,
-                    onPress: Message.RequestedMore(),
-                  }).children(
-                    more._tag === "Loading" && Spinner(h),
-                    more._tag === "Failed" ? "Try again" : "Show more sessions",
-                  ),
-                  more._tag === "Failed"
-                    ? h.p
-                        .attr("role", "alert")
-                        .class("text-danger")
-                        .children(describeFailure(more.error, "load more sessions"))
-                    : h.span
-                        .class("tabular-nums")
-                        .children(
-                          `${list.items.length} of ${Math.max(expected, list.items.length)}`,
-                        ),
-                ),
-              ),
-        );
+      const target = list?.items.find((item) => item.session === actions?.target);
+
+      return ContextMenu(h, {
+        key: `started-${session}`,
+        label: "Actions for " + (target === undefined ? "session" : sessionTitle(target)),
+        open: actions,
+        sections:
+          target === undefined
+            ? []
+            : sessionMenu(h, target, {
+                href: sessionHref(target, noText, project),
+                snapshot: loadedValue(h.queries.projects),
+                send: (request) => Message.Requested({ request }),
+              }),
+        onChange: (change) => Message.ChangedActions({ change }),
+        view: listed,
+      });
     },
   })
   .pipe(Component.provide([LiveProjects.layer, Today.layer, ListStarted.layer]));
 
 interface Branch<M> extends Omit<Parameters<typeof sessionLink<M>>[2], "depth"> {
   readonly owner: string;
-  readonly purges: number;
   readonly filter: SessionFilter;
   readonly depth: number;
   readonly opened: typeof OpenedSessions.Type;
   readonly onToggle: (session: typeof SessionId.Type) => M;
+  readonly onRequest: (request: SessionRequest) => M;
 }
 
 export function sessionBranch<M>(
@@ -201,8 +233,9 @@ export function sessionBranch<M>(
   item: ListedSession,
   branch: Branch<M>,
 ): View.Content<M, Hub | MachineIcons | OwnerClient> {
-  const { owner, purges, filter, text, view, depth, date, opened, project, onToggle } = branch;
-  const { conversation, started } = item;
+  const { owner, filter, text, view, depth, date, opened, project, menu } = branch;
+  const { onToggle, onRequest } = branch;
+  const { session, conversation, started } = item;
   const listId = `started-${conversation}`;
   const nests = view.nested && started > 0 && !isSearchable(text);
   const expanded = nests && opened.includes(conversation);
@@ -211,32 +244,34 @@ export function sessionBranch<M>(
     .key(conversation)
     .class(depth === 0 ? "border-line not-first:border-t" : "")
     .children(
-      h.div.class("relative").children(
-        nests &&
-          h.button
-            .key("toggle")
-            .attrs({
-              type: "button",
-              "aria-expanded": expanded ? "true" : "false",
-              "aria-controls": expanded ? listId : undefined,
-              "aria-label": `${plural(started, "session")} beneath ${sessionTitle(item)}`,
-            })
-            .on("click", onToggle(conversation))
-            .class(
-              "absolute inset-y-0 z-[1] flex w-11 items-center ps-4 text-ink-muted max-xs:relative max-xs:h-7 max-xs:ps-3 hover:text-ink focus-visible:-outline-offset-2 @min-[68rem]:w-13 @min-[68rem]:ps-6 " +
-                nestingAt(depth).toggle,
-            )
-            .children(
-              Icon(h, ChevronRight, "size-4.5 " + (expanded ? "rotate-90" : "rtl:-scale-x-100")),
-            ),
-        sessionLink(h, item, branch),
-      ),
+      menu
+        .area(session)
+        .class("relative")
+        .children(
+          nests &&
+            h.button
+              .key("toggle")
+              .attrs({
+                type: "button",
+                "aria-expanded": expanded ? "true" : "false",
+                "aria-controls": expanded ? listId : undefined,
+                "aria-label": `${plural(started, "session")} beneath ${sessionTitle(item)}`,
+              })
+              .on("click", onToggle(conversation))
+              .class(
+                "absolute inset-y-0 z-[1] flex w-11 items-center ps-4 text-ink-muted max-xs:relative max-xs:h-7 max-xs:ps-3 hover:text-ink focus-visible:-outline-offset-2 @min-[68rem]:w-13 @min-[68rem]:ps-6 " +
+                  nestingAt(depth).toggle,
+              )
+              .children(
+                Icon(h, ChevronRight, "size-4.5 " + (expanded ? "rotate-90" : "rtl:-scale-x-100")),
+              ),
+          sessionLink(h, item, branch),
+        ),
       expanded &&
         StartedSessions(h, {
           key: conversation,
           props: {
             owner,
-            purges,
             session: conversation,
             expected: started,
             filter,
@@ -246,7 +281,10 @@ export function sessionBranch<M>(
             opened,
             project,
           },
-          onEmit: { Toggled: (event) => onToggle(event.session) },
+          onEmit: {
+            Toggled: (event) => onToggle(event.session),
+            Requested: ({ request }) => onRequest(request),
+          },
         }),
     );
 }

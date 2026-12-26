@@ -3,14 +3,17 @@ import { CircleDashed, Pin } from "lucide";
 import { gitHost } from "#/ui/gitHost.ts";
 import { HostIcon, Icon } from "#/ui/Icon.ts";
 
+import { draggedClass, draggedItem, type GroupDrag } from "../groups/groupDrag.ts";
 import { cellFor } from "./cellSummary.ts";
-import { cellRef, dragType, focusRing, pinButton, GridMessage as Message } from "./gridMessages.ts";
+import { menuTarget } from "./gridMenu.ts";
+import { cellRef, focusRing, pinButton, GridMessage as Message } from "./gridMessages.ts";
 import { machineCell } from "./machineCell.ts";
 import { selectionKey } from "./RepositorySelection.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { MenuArea } from "#/ui/ContextMenu.ts";
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
@@ -47,10 +50,12 @@ export function RepositoryRow<R>(
     selection: RepositorySelection | null;
     runs: RunsSnapshot;
     pinned: boolean;
-    dragging: boolean;
+    area: MenuArea<typeof Message.Type>;
+    drag: GroupDrag | null;
   },
 ) {
-  const { fleet, rows, row, repository, selection, runs, pinned, dragging } = options;
+  const { fleet, rows, row, repository, selection, runs, pinned, area, drag } = options;
+  const dragged = drag?.id === repository.key;
   const host = gitHost(repository.identity);
 
   const identity =
@@ -59,6 +64,42 @@ export function RepositoryRow<R>(
       : host.name;
 
   const rowSelected = selection?.repository === repository.key && selection.machine === null;
+
+  const moveFrom =
+    (column: number) =>
+    ({ key }: Html.KeyPayload) => {
+      let y = row;
+      let x = column;
+
+      switch (key) {
+        case "ArrowUp":
+          y--;
+          break;
+        case "ArrowDown":
+          y++;
+          break;
+        case "ArrowLeft":
+          x--;
+          break;
+        case "ArrowRight":
+          x++;
+          break;
+        default:
+          return undefined;
+      }
+
+      const next = rows[y];
+
+      return Message.Navigated({
+        selection:
+          next === undefined || x < 0 || x > fleet.machines.length
+            ? null
+            : {
+                repository: next.key,
+                machine: fleet.machines[x - 1]?.id ?? null,
+              },
+      });
+    };
 
   function cellButton(column: number) {
     const target = { repository: repository.key, machine: fleet.machines[column - 1]?.id ?? null };
@@ -74,74 +115,30 @@ export function RepositoryRow<R>(
         "data-selection": selectionKey(target),
         "aria-current": selected ? "true" : undefined,
       })
-      .on("click", Message.Selected({ selection: target }))
-      .on(
-        "keydown",
-        ({ key }) => {
-          let y = row;
-          let x = column;
-
-          switch (key) {
-            case "ArrowUp":
-              y--;
-              break;
-            case "ArrowDown":
-              y++;
-              break;
-            case "ArrowLeft":
-              x--;
-              break;
-            case "ArrowRight":
-              x++;
-              break;
-            default:
-              return undefined;
-          }
-
-          const next = rows[y];
-
-          return Message.Navigated({
-            selection:
-              next === undefined || x < 0 || x > fleet.machines.length
-                ? null
-                : {
-                    repository: next.key,
-                    machine: fleet.machines[x - 1]?.id ?? null,
-                  },
-          });
-        },
-        { preventDefault: true },
-      );
+      .on("click", Message.Selected({ selection: target }));
   }
 
   return h.tr
     .key(repository.key)
-    .class(`group/row ${dragging ? "opacity-50" : ""}`)
+    .class("group/row")
     .children(
       h.th
         .attr("scope", "row")
         .class(
-          `sticky start-0 z-[1] h-px max-xs:start-auto border-e border-b border-line p-0 text-start align-middle font-medium ${rowSelected ? "bg-accent-soft" : "bg-surface"}`,
+          `sticky start-0 h-px max-xs:start-auto border-e border-b border-line p-0 text-start align-middle font-medium ${dragged ? "z-10" : "z-[1]"} ${rowSelected ? "bg-accent-soft" : "bg-surface"}`,
         )
         .children(
-          h.div
-            .draggable(
-              { [dragType]: repository.key, "text/plain": repository.label },
-              { effectAllowed: "move" },
-            )
-            .on(
-              "dragstart",
-              Message.StartedDrag({ dragged: { _tag: "Repository", key: repository.key } }),
-            )
-            .on("dragend", Message.EndedDrag())
+          area(menuTarget.repository(repository.key))
+            .on("keydown", moveFrom(0), { preventDefault: true })
             .class(
               "flex h-full min-w-60 max-w-sm items-center gap-0.5 pe-2 max-sm:w-[7.75rem] max-sm:min-w-0 max-sm:pe-0",
             )
             .children(
               cellButton(0)
-                .attr("title", identity)
+                .attrs({ title: identity, ...draggedItem(repository.key) })
                 .class(
                   `group flex min-w-0 flex-1 items-center gap-2 self-stretch px-4 py-1 max-sm:px-1.5 text-start aria-[current=true]:text-accent-text ${focusRing}`,
+                  dragged && draggedClass,
                 )
                 .children(
                   HostIcon(h, host, "text-ink-muted max-sm:hidden"),
@@ -193,6 +190,7 @@ export function RepositoryRow<R>(
           )
           .children(
             cellButton(index + 1)
+              .on("keydown", moveFrom(index + 1), { preventDefault: true })
               .class(
                 `flex h-full min-h-[3.375rem] w-52 max-sm:w-40 max-sm:px-2 min-w-full flex-col items-center justify-center px-3 py-2 text-center hover:bg-surface-raised ${focusRing} aria-[current=true]:ring-2 aria-[current=true]:ring-accent aria-[current=true]:ring-inset aria-[current=true]:focus-visible:ring-4 ${offline ? "opacity-75" : ""}`,
               )

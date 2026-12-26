@@ -79,6 +79,48 @@ test("[deterministic] closing a repo's panel keeps the latest search, and Back d
   await expect(screen.getByRole("heading", { name: "Fleet", exact: true })).toBeVisible();
 });
 
+test("[deterministic] a repository joins a group from its menu and leaves it when dragged to the top", async ({
+  app,
+  screen,
+}) => {
+  await app.open("/repos");
+  const table = screen.getByRole("table");
+  const repository = table.getByRole("button", { name: /^clean-project/ }).first();
+
+  const group = table
+    .getByRole("rowgroup")
+    .filter({ has: screen.getByRole("button", { name: /^Water works/ }) });
+
+  const heading = group.getByRole("button", { name: /^Water works/ });
+
+  await repository.press("Shift+F10");
+  await screen.getByRole("menuitem", { name: "New group…" }).click();
+  const dialog = screen.getByRole("dialog", { name: "New group" });
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Water works");
+  await dialog.getByRole("textbox", { name: "Name" }).press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(group.getByRole("button", { name: /^clean-project/ }).first()).toBeVisible();
+  await expect(group.getByRole("button", { name: "Actions for clean-project" })).toBeFocused();
+
+  await repository.dragTo(table.getByRole("columnheader").first());
+
+  const pinned = table
+    .getByRole("rowgroup")
+    .filter({ has: screen.getByRole("button", { name: /^Pinned/ }) });
+
+  await expect(pinned.getByRole("button", { name: /^clean-project/ }).first()).toBeVisible();
+
+  await repository.press("Shift+F10");
+  await screen.getByRole("menuitem", { name: "Unpin" }).click();
+  await expect(pinned).toBeHidden();
+
+  await heading.press("Shift+F10");
+  await screen.getByRole("menuitem", { name: "Delete group…" }).click();
+  await screen.getByRole("dialog").getByRole("button", { name: "Delete group" }).click();
+  await expect(group).toBeHidden();
+  await expect(repository).toBeVisible();
+});
+
 test("[deterministic] Escape in a repo's panel closes the panel and leaves the filters open", async ({
   app,
   browser,
