@@ -360,8 +360,7 @@ function pastReading<M>(
   });
 }
 
-export const sandboxRowId = ({ from: { provider }, sandbox: { id } }: Listed<AnySandbox>) =>
-  `${provider}:${id}`;
+const rowId = ({ from: { provider }, sandbox: { id } }: Listed<AnySandbox>) => `${provider}:${id}`;
 
 export function awakeRow<M>(h: Html.H<M>, listed: Listed<AwakeSandbox>, options: RowOptions) {
   const { columns, compact, now } = options;
@@ -377,7 +376,7 @@ export function awakeRow<M>(h: Html.H<M>, listed: Listed<AwakeSandbox>, options:
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
   return OverviewPlainRow(h, {
-    id: sandboxRowId(listed),
+    id: rowId(listed),
     compact,
     identity: identity(h, listed, {
       awake: true,
@@ -419,7 +418,7 @@ export function notAwakeRow<M>(
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
   return OverviewPlainRow(h, {
-    id: sandboxRowId(listed),
+    id: rowId(listed),
     compact,
     identity: identity(h, listed, {
       awake: false,
@@ -470,7 +469,7 @@ export function endedRow<M>(
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
   return OverviewPlainRow(h, {
-    id: sandboxRowId(listed),
+    id: rowId(listed),
     compact,
     identity: identity(h, listed, {
       awake: false,

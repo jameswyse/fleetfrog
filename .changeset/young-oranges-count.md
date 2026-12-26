@@ -4,4 +4,4 @@
 "@fleetfrog/protocol": patch
 ---
 
-Fold Boat sandboxes 15 minutes after they end and keep every awake sandbox visible in Fleet.
+Group Boat CI runners and sandboxes that ended at least 15 minutes ago under one control in Fleet.

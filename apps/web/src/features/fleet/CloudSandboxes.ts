@@ -7,6 +7,7 @@ import { ChevronDown } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { externalLink } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionBody } from "#/ui/sectionBand.ts";
 import { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
@@ -28,7 +29,7 @@ import {
   sandboxGroup,
   sandboxNotice,
 } from "./sandboxGroup.ts";
-import { awakeRow, endedRow, isSandboxColumn, notAwakeRow, sandboxRowId } from "./sandboxRow.ts";
+import { awakeRow, endedRow, isSandboxColumn, notAwakeRow } from "./sandboxRow.ts";
 
 const dashboards = {
   boat: "https://boat.dev/dashboard?tab=sandboxes",
@@ -64,16 +65,7 @@ function failedProvider<M>(h: Html.H<M>, { provider, reading }: ConnectedSandbox
   );
 }
 
-const Hover = Schema.Struct({
-  at: Schema.Int,
-  positions: Schema.ReadonlyMap(Schema.String, Schema.Int),
-});
-
-const Message = UiSchema.TaggedEnum({
-  ToggledInactive: {},
-  Entered: { hover: Hover },
-  Left: {},
-});
+const Message = UiSchema.TaggedEnum({ ToggledFold: {} });
 
 export const CloudSandboxes = Html.component({
   name: "CloudSandboxes",
@@ -85,16 +77,14 @@ export const CloudSandboxes = Html.component({
     compact: Schema.Boolean,
     drag: Schema.optionalKey(Schema.NullOr(GroupDrag)),
   }),
-  model: Schema.Struct({ expanded: Schema.Boolean, hover: Schema.NullOr(Hover) }),
+  model: Schema.Struct({ expanded: Schema.Boolean }),
   message: Message,
   queries: { now: { query: Now, args: () => ({}) } },
 })
   .make({
-    init: () => ({ expanded: false, hover: null }),
+    init: () => ({ expanded: false }),
     update: {
-      ToggledInactive: ($) => $.evolve({ expanded: !$.model.expanded }),
-      Entered: ($, { hover }) => $.evolve({ hover }),
-      Left: ($) => $.evolve({ hover: null }),
+      ToggledFold: ($) => $.evolve({ expanded: !$.model.expanded }),
     },
     view: (h, model) => {
       const { status, search, narrowed, columns, compact } = h.props;
@@ -107,25 +97,31 @@ export const CloudSandboxes = Html.component({
 
       const showAll = narrowed || search.trim() !== "";
 
-      const { hover } = model;
+      const { shown = [], folded = [] } = Object.groupBy(
+        [...awake, ...notAwake, ...ended],
+        ({ sandbox }) => {
+          if (showAll) {
+            return "shown";
+          }
 
-      const { recent = [], inactive = [] } = Object.groupBy(ended, (row) =>
-        showAll ||
-        row.sandbox.estimatedEnd ||
-        hover?.positions.has(sandboxRowId(row)) ||
-        (hover?.at ?? now) - DateTime.toEpochMillis(row.sandbox.endedAt) < inactiveAfter
-          ? "recent"
-          : "inactive",
+          const inactive =
+            "endedAt" in sandbox &&
+            !sandbox.estimatedEnd &&
+            now - DateTime.toEpochMillis(sandbox.endedAt) >= inactiveAfter;
+
+          return sandbox.ciRunner || inactive ? "folded" : "shown";
+        },
       );
 
-      const shown = [...awake, ...notAwake, ...recent];
+      const running = showAll ? 0 : awake.filter(({ sandbox }) => sandbox.ciRunner).length;
+      const inactive = folded.length - running;
 
-      if (hover !== null) {
-        const position = (row: (typeof shown)[number]) =>
-          hover.positions.get(sandboxRowId(row)) ?? hover.positions.size;
-
-        shown.sort((a, b) => position(a) - position(b));
-      }
+      const label = [
+        running > 0 && `${plural(running, "CI runner")} awake`,
+        inactive > 0 && `${inactive} inactive`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
 
       const lastKnown = ({ failure, reading }: ConnectedSandboxProvider) =>
         failure === null || reading === null ? now : DateTime.toEpochMillis(reading.readAt);
@@ -166,22 +162,6 @@ export const CloudSandboxes = Html.component({
 
       const populated = answered.filter(({ reading }) => hasSandboxes(reading));
 
-      const body = h.div
-        .class(sectionBody)
-        .on("pointerenter", ({ pointerType }) =>
-          pointerType === "touch"
-            ? undefined
-            : Message.Entered({
-                hover: {
-                  at: now,
-                  positions: new Map(shown.map((row, index) => [sandboxRowId(row), index])),
-                },
-              }),
-        )
-        .on("pointerleave", ({ pointerType }) =>
-          pointerType === "touch" ? undefined : Message.Left(),
-        );
-
       return overviewGroup(h, {
         id: "cloud-sandboxes",
         group: sandboxGroup,
@@ -190,7 +170,7 @@ export const CloudSandboxes = Html.component({
         dropAttributes: dropHeadings,
         count: listSandboxes(status).awake.length,
         headings:
-          shown.length === 0 && (!model.expanded || inactive.length === 0)
+          shown.length === 0 && (!model.expanded || folded.length === 0)
             ? []
             : columns.map((name) => {
                 const heading = machineColumns.find(({ column }) => column === name);
@@ -199,13 +179,13 @@ export const CloudSandboxes = Html.component({
                   ? columnHeading(h, heading)
                   : emptyOverviewCell(h, name);
               }),
-        content: body.children(
+        content: h.div.class(sectionBody).children(
           rows(shown),
-          inactive.length > 0 &&
+          folded.length > 0 &&
             h.button
-              .key("inactive")
+              .key("folded")
               .attrs({ type: "button", "aria-expanded": model.expanded ? "true" : "false" })
-              .on("click", Message.ToggledInactive())
+              .on("click", Message.ToggledFold())
               .class(
                 "flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 text-start text-sm hover:bg-surface-raised focus-visible:-outline-offset-2 @min-[68rem]:px-6",
               )
@@ -215,11 +195,9 @@ export const CloudSandboxes = Html.component({
                   ChevronDown,
                   "size-4 text-ink-muted " + (model.expanded ? "" : "-rotate-90 rtl:rotate-90"),
                 ),
-                h.span
-                  .class("font-medium text-accent-text tabular-nums")
-                  .children(`${inactive.length} inactive`),
+                h.span.class("font-medium text-accent-text tabular-nums").children(label),
               ),
-          model.expanded && rows(inactive),
+          model.expanded && rows(folded),
           h.div
             .class(
               "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[0.8125rem] text-ink-muted @min-[68rem]:px-6",

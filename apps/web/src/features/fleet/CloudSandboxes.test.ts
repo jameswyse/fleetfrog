@@ -172,68 +172,22 @@ test(
 );
 
 test(
-  "a recent row stays under the pointer until it leaves the section",
+  "only confirmed stops fold when 15 minutes have passed",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, rows } = yield* open(
-        { ...boatReading, awake: [], ended: [compost] },
+        {
+          ...boatReading,
+          awake: [],
+          ended: [compost, { ...compost, id: "unknown", name: "seedling", estimatedEnd: true }],
+        },
         { at: "2026-12-28T12:05:50Z" },
       );
 
-      const body = Locator.className("rounded-b-xl");
-      yield* play.fire(body, "pointerenter");
+      assert.equal(rows().length, 2);
       yield* TestClock.adjust("15 seconds");
       yield* play.expect(HtmlLocator.role("listitem")).toHaveCount(1);
-      yield* play.fire(body, "pointerenter", { pointerType: "touch" });
-      yield* play.expectIgnored();
-      yield* play.fire(body, "pointerleave", { pointerType: "touch" });
-      yield* play.expectIgnored();
-      assert.equal(rows().length, 1);
-      yield* play.fire(body, "pointerleave");
-      assert.equal(rows().length, 0);
-    }),
-  ),
-);
-
-test(
-  "a delayed stop waits for pointer exit and an estimated end stays visible",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play, rows } = yield* open({ ...boatReading, awake: [greenhouse, trellis] });
-      const body = Locator.className("rounded-b-xl");
-      yield* play.fire(body, "pointerenter");
-
-      const stopped = {
-        ...compost,
-        id: greenhouse.id,
-        name: greenhouse.name,
-        endedAt: DateTime.makeUnsafe("2026-12-28T10:00:00Z"),
-      };
-
-      const reading = {
-        ...boatReading,
-        awake: [trellis],
-        ended: [
-          compost,
-          stopped,
-          { ...stopped, id: "unknown", name: "seedling", estimatedEnd: true },
-        ],
-      };
-
-      play.root.setProps({
-        status: { connected: [{ ...boat, reading }], before: null },
-        search: "",
-        narrowed: false,
-        compact: false,
-        columns: ["status"],
-      });
-      yield* play.expect(HtmlLocator.role("listitem")).toHaveCount(4);
-      contains(rows()[0], ["greenhouse"]);
-      yield* TestClock.adjust("6 minutes");
-      yield* play.expect(HtmlLocator.role("listitem")).toHaveCount(4);
-      yield* play.fire(body, "pointerleave");
-      assert.equal(rows().length, 2);
-      contains(rows()[1], ["seedling", "Last seen"]);
+      contains(rows()[0], ["seedling", "Last seen"]);
     }),
   ),
 );
@@ -348,7 +302,26 @@ test(
 );
 
 test(
-  "CI runners use the same fold and search and group selection reveal inactive rows",
+  "only awake CI runners fold with no inactive count",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, rows } = yield* open({
+        ...boatReading,
+        awake: [
+          greenhouse,
+          ...["lint", "tests"].map((id) => ({ ...greenhouse, id, name: id, ciRunner: true })),
+        ],
+      });
+
+      assert.equal(rows().length, 1);
+      yield* play.click(HtmlLocator.role("button", { name: "2 CI runners awake" }));
+      assert.equal(rows().length, 3);
+    }),
+  ),
+);
+
+test(
+  "one fold counts awake runners and inactive rows and search and group selection show both",
   testEffect(() =>
     Effect.gen(function* () {
       const connected = [
@@ -361,10 +334,15 @@ test(
               compost,
               {
                 ...compost,
+                id: "old",
+                name: "orchard-old",
+                endedAt: DateTime.makeUnsafe("2026-12-28T10:00:00Z"),
+              },
+              {
+                ...compost,
                 id: "done",
                 name: "build-old",
                 ciRunner: true,
-                endedAt: DateTime.makeUnsafe("2026-12-28T10:00:00Z"),
               },
             ],
           },
@@ -372,14 +350,17 @@ test(
         exeDev,
       ];
 
-      const { rows } = yield* openAll(connected);
-      contains(rows().join(), ["build on Boat", "CI runner", "trellis", "orchard", "compost"]);
-      assert.equal(rows().length, 4);
+      const { play, rows } = yield* openAll(connected);
+      contains(rows().join(), ["trellis", "orchard", "compost"]);
+      assert.equal(rows().length, 3);
+      yield* play.click(HtmlLocator.role("button", { name: "1 CI runner awake · 2 inactive" }));
+      assert.equal(rows().length, 6);
+      contains(rows().join(), ["build on Boat", "CI runner", "build-old", "orchard-old"]);
       const searched = yield* openAll(connected, undefined, { search: "build" });
       assert.equal(searched.rows().length, 2);
       assert.contains(searched.rows().join(), "build-old");
       const filtered = yield* openAll(connected, undefined, { narrowed: true });
-      assert.equal(filtered.rows().length, 5);
+      assert.equal(filtered.rows().length, 6);
     }),
   ),
 );
