@@ -123,6 +123,7 @@ export interface ActiveFilter {
   readonly key: string;
   readonly field: FieldId;
   readonly label: string;
+  readonly name: string;
   readonly editable: boolean;
   readonly removal: FilterChange;
 }
@@ -157,6 +158,7 @@ export function activeFilters(filter: FilterField): ReadonlyArray<ActiveFilter> 
         key: `${field}-${key}`,
         field,
         label,
+        name: label,
         editable: true,
         removal: { kind: "chose", key },
       }));
@@ -165,6 +167,7 @@ export function activeFilters(filter: FilterField): ReadonlyArray<ActiveFilter> 
         key: `${field}-${key}`,
         field,
         label,
+        name: label,
         editable: true,
         removal: { kind: "dated", dates: rest },
       }));
@@ -176,6 +179,7 @@ export function activeFilters(filter: FilterField): ReadonlyArray<ActiveFilter> 
               key: field,
               field,
               label: `Edited ${endOf(filter.path)}`,
+              name: `Edited ${filter.path}`,
               editable: true,
               removal: { kind: "filed", path: null },
             },
@@ -187,6 +191,7 @@ export function activeFilters(filter: FilterField): ReadonlyArray<ActiveFilter> 
               key: field,
               field,
               label: fieldNames[field].label,
+              name: fieldNames[field].label,
               editable: false,
               removal: { kind: "switched", on: false },
             },
@@ -198,6 +203,7 @@ export function activeFilters(filter: FilterField): ReadonlyArray<ActiveFilter> 
           key: field,
           field,
           label: `${fieldNames[field].label} ${endOf(filter.path)}`,
+          name: `${fieldNames[field].label} ${filter.path}`,
           editable: false,
           removal: { kind: "switched", on: false },
         },

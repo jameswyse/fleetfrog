@@ -40,7 +40,7 @@ export function shelf<M>(
       h.div
         .key("rail")
         .attr("data-rail", "")
-        .class("fades-at-ends min-w-0 scroll-px-8 overflow-x-auto motion-safe:scroll-smooth")
+        .class("fades-at-ends min-w-0 scroll-px-8 overflow-x-auto")
         .children(
           h.div
             .attrs({ role: "group", "aria-label": label })

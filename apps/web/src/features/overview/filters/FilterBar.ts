@@ -240,6 +240,12 @@ const Bar = Html.component({
                 key: "active",
                 label: "Active filters",
                 children: [
+                  status.hint !== null &&
+                    h.span
+                      .key("hint")
+                      .attr("aria-hidden", "true")
+                      .class("w-36 shrink-0 text-xs text-ink-muted md:hidden")
+                      .children(status.hint),
                   ...active.map((item) => filterChip(h, item)),
                   clearAll("@min-[19rem]/page:hidden"),
                 ],

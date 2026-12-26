@@ -178,7 +178,7 @@ export function describeCounts(
     machines: facetOptions(
       rows && byMachine,
       [
-        ...(rows === null ? places.collecting : rows.map(({ machine }) => machine)),
+        ...(rows === null ? places.machines.keys() : rows.map(({ machine }) => machine)),
         ...machines,
       ].filter(isMaker),
       (id) => madeOn(places, id),

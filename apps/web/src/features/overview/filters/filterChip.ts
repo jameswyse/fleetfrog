@@ -11,15 +11,15 @@ import type { ActiveFilter } from "./filterFields.ts";
 
 export function filterChip(
   h: Html.H<Message>,
-  { key, field, label, editable, removal }: ActiveFilter,
+  { key, field, label, name, editable, removal }: ActiveFilter,
 ) {
-  const { icon, label: name } = fieldNames[field];
+  const { icon, label: kind } = fieldNames[field];
 
   const text = [
     Icon(h, icon, "size-3.5"),
     h.span
       .key("label")
-      .attrs({ dir: "auto", title: label })
+      .attrs({ dir: "auto", title: name })
       .class("min-w-0 truncate")
       .children(label),
   ];
@@ -37,7 +37,7 @@ export function filterChip(
             .key("edit")
             .attrs({
               type: "button",
-              "aria-label": `${label}, change ${name.toLowerCase()} filter`,
+              "aria-label": `${label}, change ${kind.toLowerCase()} filter`,
             })
             .on("click", Message.OpenedField({ field }))
             .class(part + " rounded-s-md underline-offset-2 hover:underline")
@@ -45,7 +45,7 @@ export function filterChip(
         : h.span.key("name").class(part).children(text),
       h.button
         .key("remove")
-        .attrs({ type: "button", "aria-label": `Remove filter: ${label}` })
+        .attrs({ type: "button", "aria-label": `Remove filter: ${name}` })
         .on("click", Message.Removed({ field, change: removal }))
         .class("grid w-7 shrink-0 place-items-center rounded-e-md hover:bg-accent/15 max-md:w-9")
         .children(Icon(h, X, "size-3.5")),

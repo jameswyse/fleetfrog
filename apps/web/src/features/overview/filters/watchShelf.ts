@@ -19,10 +19,29 @@ export const watchShelf = Mount.make("WatchShelf", {}, (shelf: HTMLElement) =>
         shelf.toggleAttribute("data-after", start + rail.clientWidth < rail.scrollWidth - 1);
       };
 
-      const observer = new ResizeObserver(measure);
+      const revealFocused = () => {
+        const item = [...items.children].find((child) => child.contains(document.activeElement));
+        const place = item?.getBoundingClientRect();
+        const shown = rail.getBoundingClientRect();
+
+        if (
+          place !== undefined &&
+          place.width <= shown.width &&
+          (place.left < shown.left || place.right > shown.right)
+        ) {
+          item?.scrollIntoView({ block: "nearest", inline: "center" });
+        }
+      };
+
+      const observer = new ResizeObserver(() => {
+        measure();
+        revealFocused();
+      });
+
       observer.observe(rail);
       observer.observe(items);
       rail.addEventListener("scroll", measure, { passive: true, signal });
+      items.addEventListener("focusin", () => requestAnimationFrame(revealFocused), { signal });
 
       shelf.addEventListener(
         "click",
@@ -33,41 +52,18 @@ export const watchShelf = Mount.make("WatchShelf", {}, (shelf: HTMLElement) =>
           if (arrow !== null) {
             const towards = arrow.dataset.slide === "after" ? 1 : -1;
             const reading = getComputedStyle(rail).direction === "rtl" ? -1 : 1;
-            rail.scrollBy({ left: towards * reading * rail.clientWidth * 0.7 });
+            const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+            rail.scrollBy({
+              left: towards * reading * rail.clientWidth * 0.7,
+              behavior: still ? "auto" : "smooth",
+            });
           }
         },
         { signal },
       );
 
-      let reveal = 0;
-
-      items.addEventListener(
-        "focusin",
-        ({ target }) => {
-          const item = [...items.children].find(
-            (child) => target instanceof Node && child.contains(target),
-          );
-
-          cancelAnimationFrame(reveal);
-
-          reveal = requestAnimationFrame(() => {
-            const shown = rail.getBoundingClientRect();
-            const place = item?.getBoundingClientRect();
-
-            if (
-              place !== undefined &&
-              place.width <= shown.width &&
-              (place.left < shown.left || place.right > shown.right)
-            ) {
-              item?.scrollIntoView({ block: "nearest", inline: "center" });
-            }
-          });
-        },
-        { signal },
-      );
-
       return () => {
-        cancelAnimationFrame(reveal);
         observer.disconnect();
         listeners.abort();
       };

@@ -22,10 +22,9 @@ function choiceButton(
     readonly field: ChoicesField;
     readonly option: FilterOption;
     readonly className: string;
-    readonly labelClass: string;
   },
 ) {
-  const { field, option, className, labelClass } = options;
+  const { field, option, className } = options;
   const { id, chosen, single } = field;
   const on = chosen.some(({ key }) => key === option.key);
 
@@ -47,7 +46,7 @@ function choiceButton(
       h.span
         .key("label")
         .attr("dir", "auto")
-        .class("min-w-0 " + labelClass)
+        .class("min-w-0 py-1 wrap-anywhere")
         .children(option.label),
       countText(h, option.count),
     );
@@ -79,7 +78,6 @@ export function choiceEditor(h: Html.H<Message>, field: ChoicesField, find: stri
             field,
             option,
             className: lineButton,
-            labelClass: "",
           });
 
           return index === 0 ? button.ref(firstChoice) : button;
@@ -134,7 +132,6 @@ export function choiceEditor(h: Html.H<Message>, field: ChoicesField, find: stri
                 option,
                 className:
                   "flex min-h-9 min-w-0 items-center gap-2 rounded-md px-2 text-start text-sm max-md:min-h-11 not-aria-pressed:hover:bg-surface-raised aria-pressed:bg-accent-soft",
-                labelClass: "py-1 wrap-anywhere",
               }),
             ),
           ),
