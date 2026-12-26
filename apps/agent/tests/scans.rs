@@ -1388,9 +1388,52 @@ async fn inspection_rechecks_detached_history_after_fetch_prunes_the_last_ref() 
 
 #[tokio::test]
 async fn an_archived_checkout_recovers_from_a_failed_status_read_between_discoveries() {
+    recover_archive(ArchiveChange::Unchanged).await;
+}
+
+#[tokio::test]
+async fn archive_recovery_reports_new_work_under_the_current_origin() {
+    recover_archive(ArchiveChange::Origin).await;
+}
+
+#[tokio::test]
+async fn archive_recovery_rechecks_a_replacement_without_an_identity() {
+    recover_archive(ArchiveChange::Empty).await;
+}
+
+#[tokio::test]
+async fn archive_recovery_follows_a_repaired_worktree_when_git_metadata_moves() {
+    recover_archive(ArchiveChange::Moved).await;
+}
+
+enum ArchiveChange {
+    Moved,
+    Unchanged,
+    Origin,
+    Empty,
+}
+
+async fn recover_archive(change: ArchiveChange) {
     let mut world = World::new().await;
     let archived = world.text_path("Archive/meadow");
-    world.repository("Archive/meadow", None);
+    if matches!(change, ArchiveChange::Origin | ArchiveChange::Empty) {
+        world.repository(
+            "Archive/meadow",
+            Some("https://example.test/demo/original.git"),
+        );
+    } else {
+        world.repository("Projects/orchard", None);
+        world.git(
+            "Projects/orchard",
+            &[
+                "init",
+                "-q",
+                "--separate-git-dir",
+                &world.text_path("orchard.git"),
+            ],
+        );
+        world.git("Projects/orchard", &["worktree", "add", "-q", &archived]);
+    }
     world.repository("Projects/healthy", None);
     world.state().configuration["archiveFolder"] = json!(world.path("Archive"));
     world.state().configuration["schedule"]["dashboardVisible"] = json!(false);
@@ -1413,6 +1456,7 @@ case "$(pwd) $*" in
       if [ -e "$HOME/waiting" ]; then touch "$HOME/restarted"; fi
       touch "$HOME/waiting"
       while [ ! -e "$HOME/readable" ]; do sleep 0.05; done
+      if [ -e "$HOME/fail-first" ]; then exit 1; fi
     fi
     if [ ! -e "$HOME/readable" ]; then
       echo "fatal: meadow: Permission denied" >&2
@@ -1453,24 +1497,67 @@ PATH="${PATH#*:}" exec git "$@"
             s.reports.len() >= 3
         })
         .await;
+    if matches!(change, ArchiveChange::Moved) {
+        std::fs::rename(world.path("orchard.git"), world.path("moved.git")).unwrap();
+        world.write(
+            "Projects/orchard/.git",
+            format!("gitdir: {}\n", world.text_path("moved.git")),
+            0,
+        );
+        world.git("Projects/orchard", &["worktree", "repair", &archived]);
+        world.write("Archive/meadow/work", "changed", 0);
+        world.write("fail-first", "", 0);
+    }
+    let replacement = "https://example.test/demo/replacement.git";
+    if matches!(change, ArchiveChange::Empty) {
+        std::fs::rename(world.path("Archive/meadow/.git"), world.path("previous")).unwrap();
+        world.git("Archive/meadow", &["init", "-q", "-b", "main"]);
+    } else if matches!(change, ArchiveChange::Origin) {
+        world.git(
+            "Archive/meadow",
+            &["remote", "set-url", "origin", replacement],
+        );
+        world.write("Archive/meadow/work", "uncommitted", 0);
+    }
     world.state().reports.clear();
     world.write("readable", "", 0);
     assert!(result.is_ok());
     world
         .until("the next status passes", |s| {
-            latest_status(s, &archived).is_some() || s.reports.len() >= 4
+            latest_status(s, &archived).is_some()
+                || s.reports.iter().any(|r| r["_tag"] == "Discovery")
+                || s.reports.len() >= 5
         })
         .await;
     world.stop().await;
     let state = world.state();
+    if matches!(change, ArchiveChange::Empty) {
+        assert!(state.reports.iter().any(|r| r["_tag"] == "Discovery"));
+        assert!(latest_checkout(&state, &archived).is_none());
+        return;
+    }
     assert!(latest_status(&state, &archived).is_some_and(Value::is_object));
     assert!(!world.path("restarted").exists());
-    assert!(
-        state
+    if matches!(change, ArchiveChange::Origin) {
+        let recovered = state
             .reports
             .iter()
-            .all(|report| report["_tag"] == "Status" && report.get("discoveredRoots").is_none())
-    );
+            .filter_map(|report| report.get("changed").or_else(|| report.get("checkouts")))
+            .filter_map(Value::as_array)
+            .flatten()
+            .find(|checkout| checkout["path"] == archived)
+            .unwrap();
+        assert_eq!(recovered["originUrl"], replacement);
+        assert_eq!(recovered["identity"]["path"], "demo/replacement");
+        assert_eq!(recovered["status"]["git"]["untracked"]["total"], 1);
+    } else if matches!(change, ArchiveChange::Moved) {
+        assert_eq!(
+            latest_status(&state, &archived).unwrap()["untracked"]["total"],
+            1
+        );
+    } else {
+        assert!(state.reports.iter().all(|report| report["_tag"] == "Status" && report.get("discoveredRoots").is_none()));
+    }
 }
 
 #[tokio::test]

@@ -1120,19 +1120,33 @@ impl Scanner {
                     async move {
                         let checkout = scanner
                             .read_checkout(&location, &OnceCell::new(), Duration::ZERO)
-                            .await?;
-                        matches!(checkout.status, CheckoutStatus::Read { .. })
-                            .then_some((location, checkout))
+                            .await
+                            .filter(|checkout| {
+                                matches!(checkout.status, CheckoutStatus::Read { .. })
+                            });
+                        let found = locate_all([location.path.clone()], Some(&location.path)).await;
+                        if !found.silent.is_empty() {
+                            return None;
+                        }
+                        let unchanged = found.locations.iter().any(|current| {
+                            current.path == location.path
+                                && current.identity == location.identity
+                                && current.origin_url == location.origin_url
+                                && current.git_directory == location.git_directory
+                                && current.common_directory == location.common_directory
+                                && current.placement == location.placement
+                        });
+                        Some((location, checkout, unchanged))
                     }
                 })
                 .buffer_unordered(READ_CONCURRENCY);
             while let Some(reading) = readings.next().await {
-                let Some((location, checkout)) = reading else {
+                let Some((location, checkout, unchanged)) = reading else {
                     continue;
                 };
                 let _pass = scanner.pass.lock().await;
                 {
-                    let state = scanner.state.lock().unwrap();
+                    let mut state = scanner.state.lock().unwrap();
                     if state.sequence != discovery {
                         break;
                     }
@@ -1141,10 +1155,16 @@ impl Scanner {
                     {
                         continue;
                     }
+                    if !unchanged {
+                        state.retry_discovery = true;
+                        continue;
+                    }
                 }
-                scanner
-                    .report_status(vec![checkout], Vec::new(), Vec::new())
-                    .await?;
+                if let Some(checkout) = checkout {
+                    scanner
+                        .report_status(vec![checkout], Vec::new(), Vec::new())
+                        .await?;
+                }
             }
             Ok(())
         })
