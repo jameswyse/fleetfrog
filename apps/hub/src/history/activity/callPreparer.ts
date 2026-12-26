@@ -135,11 +135,10 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
     return [
       {
         ordinal,
+        call,
         result: outcome === "ok" && event.reads.length > 0 ? result?.ordinal : undefined,
-        reads:
-          described && event.shortened
-            ? event.reads.map((read) => ({ ...read, complete: false }))
-            : event.reads,
+        reads: event.reads,
+        shortened: described && event.shortened,
         turn: event.turn,
         span,
         background,
@@ -225,7 +224,11 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
     ),
   );
 
-  const calls = JSON.stringify(measured.map(({ reads: _, result: _result, ...call }) => call));
+  const calls = JSON.stringify(
+    measured.map(
+      ({ reads: _, result: _result, call: _id, shortened: _shortened, ...call }) => call,
+    ),
+  );
 
   yield* sql.withTransaction(
     Effect.gen(function* () {

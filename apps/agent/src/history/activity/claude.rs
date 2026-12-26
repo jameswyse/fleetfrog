@@ -1,4 +1,6 @@
-use std::collections::{BTreeMap, VecDeque};
+mod skills;
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -81,6 +83,10 @@ pub(in super::super) struct Reader {
     background: BTreeMap<String, Vec<Value>>,
     waiting: VecDeque<Waiting>,
     boundary: Option<Boundary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    slash: Option<skills::Command>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    skill_calls: BTreeSet<String>,
 }
 
 fn blocks(message: &Value) -> &[Value] {
@@ -209,6 +215,7 @@ impl Reader {
         row: &Value,
         main: bool,
         emitted: &Emitted,
+        version: u32,
         facts: &mut Vec<Value>,
     ) {
         if main && row["isSidechain"] == true && row["agentId"].is_string() {
@@ -218,6 +225,23 @@ impl Reader {
         let at = row["timestamp"].as_str().and_then(Utc::parse);
         let copied = !row["forkedFrom"].is_null();
 
+        if version >= super::READER && !copied {
+            skills::record(
+                row,
+                at,
+                emitted,
+                self.slash.as_ref(),
+                &mut self.skill_calls,
+                facts,
+            );
+        }
+        if emitted.any {
+            self.slash = if !copied && emitted.user.is_some() {
+                skills::command(row)
+            } else {
+                None
+            };
+        }
         if !copied {
             let settings = &mut self.settings.current;
 
@@ -351,6 +375,7 @@ impl Reader {
                     at,
                 });
                 self.calls.clear();
+                self.skill_calls.clear();
             }
             self.working = true;
         }
@@ -473,8 +498,17 @@ impl Reader {
             return;
         }
 
-        for EmittedCall { id, event, .. } in &emitted.calls {
+        for EmittedCall {
+            id,
+            event,
+            is_skill,
+            ..
+        } in &emitted.calls
+        {
             self.calls.insert(id.clone(), Call { event: *event, at });
+            if *is_skill && row["forkedFrom"].is_null() {
+                self.skill_calls.insert(sha256_hex(id.as_bytes()));
+            }
         }
 
         self.settings.record(at, facts);

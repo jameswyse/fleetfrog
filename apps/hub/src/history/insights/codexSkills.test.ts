@@ -84,7 +84,7 @@ test("multiple frontmatter blocks split output only when each file is identifiab
 
   assert.deepEqual(loads(script.replace("result.output", "result"), results), [
     { skill: "prune", text: prune.trimEnd(), complete: true },
-    { skill: "plant", text: plant, complete: false },
+    { skill: "plant", text: plant, complete: false, shortened: true },
   ]);
   const mixed = single.replace("SKILL.md", "SKILL.md; cat /skills/plant/SKILL.md; wc -l README");
   assert.deepEqual(loads(mixed, prune + plant + "33 README"), [
@@ -105,7 +105,7 @@ test("excerpts contribute only their own measured text", () => {
   assert.deepEqual(loads(first.replace("1,220p", "221,440p"), "Later lines"), []);
   const warning = "Warning: truncated output (original token count: 9000)\n\n";
   assert.deepEqual(loads(single, warning + prune), [
-    { skill: "prune", text: prune, complete: false },
+    { skill: "prune", text: prune, complete: false, shortened: true },
   ]);
 });
 
@@ -180,10 +180,10 @@ test("a line count in a truncation warning belongs to neither file", () => {
 
   assert.deepEqual(loads(commands, prune + "\n" + warning + plant), [
     { skill: "prune", text: prune, complete: true },
-    { skill: "plant", text: plant, complete: false },
+    { skill: "plant", text: plant, complete: false, shortened: true },
   ]);
   assert.deepEqual(loads(commands, warning + prune + "\n" + plant), [
-    { skill: "prune", text: prune, complete: false },
+    { skill: "prune", text: prune, complete: false, shortened: true },
     { skill: "plant", text: plant, complete: true },
   ]);
 });

@@ -229,7 +229,7 @@ export function confirmedScriptReads(
     separate?: boolean;
   }[],
   output: string,
-) {
+): { skill: string; complete: boolean; text: string | null; shortened?: boolean }[] {
   const text = output.replace(/^\s*\n/, "");
   const headers = headersOf(text);
   const files = new Map(candidates.map((candidate) => [candidate.skill, candidate]));
@@ -259,12 +259,12 @@ export function confirmedScriptReads(
     const next = headers[index + 1];
     const end = next ? next.notice - (file.separate ? 1 : 0) : text.length;
 
-    return [
-      {
-        skill: name,
-        complete: measured && start === notice && file.complete,
-        text: measured && file.measured ? text.slice(start, end) : null,
-      },
-    ];
+    const read = {
+      skill: name,
+      complete: measured && start === notice && file.complete,
+      text: measured && file.measured ? text.slice(start, end) : null,
+    };
+
+    return [start === notice ? read : { ...read, shortened: true }];
   });
 }

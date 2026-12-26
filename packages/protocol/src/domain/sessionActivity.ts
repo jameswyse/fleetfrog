@@ -21,6 +21,14 @@ const ChangedFile = Schema.Struct({
 
 export const SessionActivity = Schema.Union([
   Schema.Struct({
+    kind: Schema.Literal("skill"),
+    ...started,
+    event,
+    characters: Count.check(Schema.isBetween({ minimum: 1, maximum: 2147483647 })),
+    notice: present,
+    reattached: link,
+  }),
+  Schema.Struct({
     kind: Schema.Literal("turn"),
     ...spanned,
     event,

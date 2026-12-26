@@ -80,7 +80,7 @@ pub struct Record {
     #[serde(default)]
     grok_uploads: HashMap<String, GrokUpload>,
     #[serde(skip)]
-    pub form: EventForm,
+    pub event_version: Option<u32>,
 }
 
 pub fn state_folder() -> String {
@@ -119,7 +119,7 @@ impl Record {
                 pairing,
                 files: HashMap::new(),
                 grok_uploads: HashMap::new(),
-                form: EventForm::default(),
+                event_version: None,
             })
     }
 
@@ -139,10 +139,11 @@ impl Record {
     }
 
     fn is_read_as_now(&self, entry: &Entry) -> bool {
+        let form = EventForm::read_by(self.event_version);
         let is_settled =
-            self.form == EventForm::Original && entry.parser == LAST_PARSER_OF_ORIGINAL_EVENTS;
+            form == EventForm::Original && entry.parser == LAST_PARSER_OF_ORIGINAL_EVENTS;
 
-        (entry.parser == PARSER_VERSION || is_settled) && entry.end.is_in(self.form)
+        (entry.parser == PARSER_VERSION || is_settled) && entry.end.is_in(form)
     }
 
     fn unchanged(&self, file: &SessionFile) -> Option<&Entry> {
