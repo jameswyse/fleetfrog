@@ -120,7 +120,7 @@ function filterMenu<M>(
 
 const isUsageDay = Schema.is(UsageDay);
 
-function rangeMenu<M>(
+export function rangeMenu<M>(
   h: Html.H<M>,
   options: {
     readonly range: UsageRange;

@@ -25,6 +25,8 @@ export function backFrom({
   const inProject = (tab: AppRoute) => ({ route: tab, label: "Back to project" });
 
   switch (from) {
+    case "insights":
+      return { route: AppRoute.Insights(), label: "Back to Insights" };
     case "usage":
       return project === undefined
         ? { route: AppRoute.Usage(), label: "Back to Usage" }

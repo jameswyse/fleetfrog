@@ -6,16 +6,15 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { latestCopy } from "../copies/conversationCopies.ts";
-import { chosenSessions, readableBy, visibleHistory } from "../visibleHistory.ts";
+import { chosenSessions, visibleHistory } from "../visibleHistory.ts";
+import { activityCopies } from "./activityCopies.ts";
 import { activityFormats } from "./activityFormats.ts";
 import {
   groupFields,
   groupsByPeriod,
-  isFirstCopy,
   latestExample,
   nestGroups,
   periodOf,
-  placeInTime,
   rankedGroups,
   periodGroupings,
 } from "./activityGroups.ts";
@@ -97,27 +96,6 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
       then 'unknown' else 'none' end
   ) end`;
 
-  const everyCopy = (kind: "turn" | "compaction", outcome: Statement.Fragment) => {
-    const sameEvent = sql`tool,case when tool='codex' or kind='turn' then key end,
-      case when tool<>'codex' then happened end`;
-
-    const place = placeInTime(sql, "copies", sql`happened`);
-
-    return sql`(
-      with copies as materialized (
-        select c.*,p.tool,p.fork_seen_at,coalesce(c.at,c.until,p.started_at) as happened,
-          ${outcome} as outcome
-        from history_activity c join retained_history_sessions p using(owner,session)
-        where c.source='log' and c.kind=${kind} and c.reader>0 and ${readableBy(sql, reader, "p")}
-      )
-      select kind,owner,session,event,happened,details->>'trigger' as trigger,
-        ${isFirstCopy(sql, sameEvent, place)} as original,
-        first_value(outcome) over (partition by ${sameEvent}
-          order by array_position(array['unknown','none'],outcome) nulls first,${place}) as outcome
-      from copies
-    )`;
-  };
-
   const originals = (
     kind: "turn" | "compaction",
     outcome: Statement.Fragment,
@@ -125,7 +103,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
   ) =>
     sql`select a.kind,${placed(period.localTime(sql`a.happened`))},a.outcome,a.trigger,
         ${counted} as conversation,a.happened as at,a.session,a.event,s.numbering
-      from ${everyCopy(kind, outcome)} a join retained_history_sessions s using(owner,session)
+      from ${activityCopies(sql, reader, kind, outcome, period.holds)} a join retained_history_sessions s using(owner,session)
       where ${sql.and([
         sql`a.original`,
         period.holds(sql`a.happened`),

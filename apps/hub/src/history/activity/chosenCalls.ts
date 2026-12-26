@@ -1,8 +1,11 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { HistoryTool } from "@fleetfrog/protocol/domain/history";
+
 import { chosenSessions, readableBy, visibleHistory } from "../visibleHistory.ts";
-import { isFirstCopy, periodOf, placeInTime } from "./activityGroups.ts";
+import { activityFormats } from "./activityFormats.ts";
+import { periodOf, placeInTime } from "./activityGroups.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -17,6 +20,10 @@ export function ranPrograms(sql: SqlClient.SqlClient, program: string | undefine
         where ran=${program} or starts_with(ran,${`${program} `}))`;
 }
 
+const copiesWithoutTime = HistoryTool.literals.filter(
+  (agent) => activityFormats[agent].copiedCallsKeep === "id",
+);
+
 type CallFilters = Omit<CallsRead, "count" | "by" | "split" | "order" | "limit">;
 
 export const chosenCalls = Effect.fnUntraced(function* (
@@ -26,22 +33,26 @@ export const chosenCalls = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { tool, program, model } = read;
+
   const visible = yield* visibleHistory(reader, read.project ? [read.project] : undefined);
+
   const { localTime, holds, overlaps } = periodOf(sql, read);
   const sessions = sql.and([visible, overlaps, ...chosenSessions(sql, read)]);
 
-  const everyCall = sql`select c.*,s.project,s.machine,s.tool as agent,s.numbering,
-      ${sessions} as chosen,
-      c.identity is null
-        or ${isFirstCopy(sql, sql`c.identity`, sql`${placeInTime(sql, "s", sql`c.at`)},c.ordinal`)} as original
+  const identity = sql`c.identity,case when c.identity is null then c.session end,
+      case when c.identity is null then c.ordinal end`;
+
+  const everyCall = sql`select distinct on (${identity}) c.*,s.project,s.machine,s.tool as agent,
+      s.numbering,${sessions} as chosen
     from history_tool_calls c join retained_history_sessions s using(owner,session)
-    where s.calls_prepared and ${readableBy(sql, reader, "s")} and ${considered}`;
+    where s.calls_prepared and ${readableBy(sql, reader, "s")} and ${considered}
+      and (s.tool=any(${copiesWithoutTime}::text[]) or ${holds(sql`c.at`)})
+    order by ${identity},${placeInTime(sql, "s", sql`c.at`)},c.ordinal`;
 
   return {
     localTime,
     from: sql`(${everyCall}) c`,
     areChosen: sql.and([
-      sql`c.original`,
       holds(sql`c.at`),
       sql`c.chosen`,
       ...(tool === undefined ? [] : [sql`c.tool=${tool}`]),

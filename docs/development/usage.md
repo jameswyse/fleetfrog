@@ -22,7 +22,7 @@ The hub saves each session's responses in 15-minute steps by model, speed and pr
 
 Each step also keeps the branch its responses ran on, or null when nothing recorded one. [`recordedBranch.ts`](../../apps/hub/src/usage/recordedBranch.ts) takes it from the `settings` rows of the session's [activity](sessions.md#activity), which agents have sent since 1.1. Activity arrives after the transcript, so a row with a branch makes the hub count the session again. A session has no branch when an older agent collected it and its log is gone, or when its tool doesn't record one. The pull request beside a branch is the newest one with that branch name among those the agents and the hub's GitHub connection last read, so asking for it sends GitHub nothing.
 
-If the counting rules change, add a migration that sets `counted_chain` to null so the hub counts every session again. [Migration 0025](../../apps/hub/src/persistence/migrations/0025_usage.ts) is an example.
+If the counting rules change, add a migration that sets `counted_chain` and `calls_prepared_from` to null so the hub recounts both Usage and the prompt costs in Insights. [Migration 0025](../../apps/hub/src/persistence/migrations/0025_usage.ts) is an example.
 
 ## Timing the steps of a prompt
 
@@ -66,7 +66,7 @@ Fleet and Projects show each machine's and project's cost for the last 30 days, 
 
 An admin can set a price for a model that isn't in the list. The hub keeps it in its settings under the model's name without a date, and [`pricedUsage`](../../apps/hub/src/usage/pricedUsage.ts) uses it at every speed and prompt size, in place of any price in `modelPrices.ts`. A blank cache price is the input price. So a price added to the list later doesn't change a cost that uses the admin's, and **Settings › Prices** says that both exist.
 
-To price a new model, add it to `modelPrices.ts`. The hub doesn't need to count sessions again unless the model charges by a prompt size other than those steps, which needs a new step and a migration that sets `counted_chain` to null.
+To price a new model, add it to `modelPrices.ts`. The hub doesn't need to count sessions again unless the model charges by a prompt size other than those steps, which needs a new step and a migration that clears both stamps.
 
 ## Reading subscription limits
 

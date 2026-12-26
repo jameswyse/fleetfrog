@@ -112,9 +112,20 @@ export type MachineTab = typeof MachineTab.Type;
 
 export const SessionOrigin = Schema.Struct({
   project: Schema.optionalKey(ProjectId),
-  from: Schema.optionalKey(Schema.Literals(["usage", "library"])),
+  from: Schema.optionalKey(Schema.Literals(["usage", "library", "insights"])),
 });
 export type SessionOrigin = typeof SessionOrigin.Type;
+
+const reportFilters = {
+  range: Schema.optionalKey(UsageRange),
+  from: Schema.optionalKey(UsageDay),
+  to: Schema.optionalKey(UsageDay),
+  project: Schema.optionalKey(orNone(ProjectId)),
+  repository: Schema.optionalKey(orNone(RepositoryKey)),
+  machine: Schema.optionalKey(MachineId),
+  model: Schema.optionalKey(orNone(Schema.String)),
+  agent: Schema.optionalKey(HistoryTool),
+};
 
 export const AppRoute = Route.union({
   Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
@@ -217,19 +228,22 @@ export const AppRoute = Route.union({
       project: shownItem.project,
     },
   }),
+  Insights: Route.make("/insights", {
+    search: {
+      ...reportFilters,
+      by: Schema.optionalKey(Schema.Literal("week")),
+      sort: Schema.optionalKey(Schema.Literals(["count", "failed"])),
+      tools: Schema.optionalKey(Schema.Literal("all")),
+      models: Schema.optionalKey(Schema.Literal("all")),
+      time: Schema.optionalKey(Schema.Literal("all")),
+    },
+  }),
   Usage: Route.make("/usage", {
     search: {
       by: Schema.optionalKey(UsageGrouping),
       measure: Schema.optionalKey(UsageMeasure),
-      range: Schema.optionalKey(UsageRange),
-      from: Schema.optionalKey(UsageDay),
-      to: Schema.optionalKey(UsageDay),
-      project: Schema.optionalKey(orNone(ProjectId)),
-      repository: Schema.optionalKey(orNone(RepositoryKey)),
+      ...reportFilters,
       branch: Schema.optionalKey(orNone(BranchKey)),
-      machine: Schema.optionalKey(MachineId),
-      model: Schema.optionalKey(orNone(Schema.String)),
-      agent: Schema.optionalKey(HistoryTool),
       sort: Schema.optionalKey(UsageSort),
       order: Schema.optionalKey(Schema.Literal("ascending")),
     },
@@ -334,6 +348,7 @@ export const titles = {
   LibraryCompare: "Compare versions",
   Usage: "Usage",
   Limits: "Limits",
+  Insights: "Insights",
   Projects: "Projects",
   Project: "Project",
   Settings: "Settings",
