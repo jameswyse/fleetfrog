@@ -1,7 +1,7 @@
-import { Option, Redacted, Schema } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Query, UiSchema } from "effect/ui";
+import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
@@ -13,7 +13,8 @@ import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 
-import { LiveProjects } from "../../projects/projectCommands.ts";
+import { LoadFailed } from "../../overview/LoadFailed.ts";
+import { LiveProjects, reopenRefused } from "../../projects/projectCommands.ts";
 import { action } from "./accessStyles.ts";
 import { ClientEditor, ClientResult, ClientTask } from "./ClientEditor.ts";
 import { clientList } from "./clientList.ts";
@@ -21,7 +22,7 @@ import { connectClient } from "./connectClient.ts";
 
 const Message = UiSchema.TaggedEnum({
   Denied: {},
-  Refreshed: {},
+  Retried: {},
   OpenedClient: { task: Schema.Redacted(ClientTask) },
   ClosedClient: { result: Schema.NullOr(ClientResult) },
 });
@@ -39,14 +40,16 @@ class ClientGrants extends Query.Service<ClientGrants>()("Clients/grants", {
   );
 }
 
+const refreshClients = Command.make("Clients/refresh", {}, () =>
+  ClientGrants.invalidate().pipe(Effect.as(Component.noop)),
+);
+
 const clientAccess = notice("client-access");
 const heading = Html.ref("Clients", "h1");
 const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
 
-function checkAccess(result: AsyncResult.AsyncResult<unknown, ClientError>) {
-  return Option.exists(AsyncResult.error(result), (error) => error._tag === "Denied")
-    ? Message.Denied()
-    : undefined;
+function isDenied(result: AsyncResult.AsyncResult<unknown, ClientError>) {
+  return Option.exists(AsyncResult.error(result), (error) => error._tag === "Denied");
 }
 
 export const ClientSettings = Html.component({
@@ -54,7 +57,6 @@ export const ClientSettings = Html.component({
   props: Schema.Struct({ owner: Schema.String }),
   model: Schema.Struct({
     client: Schema.NullOr(Schema.Redacted(ClientTask)),
-    denied: Schema.Boolean,
     lastResult: Schema.String,
     revision: Schema.Int,
   }),
@@ -63,23 +65,21 @@ export const ClientSettings = Html.component({
   queries: {
     projects: {
       query: LiveProjects,
-      args: ({ model, props }) => (model.denied ? undefined : { owner: props.owner }),
-      onChange: checkAccess,
+      args: ({ props }) => ({ owner: props.owner }),
+      onChange: (result) => (isDenied(result) ? Message.Denied() : undefined),
     },
     grants: {
       query: ClientGrants,
       args: ({ model, props }) =>
-        model.denied || model.client ? undefined : { owner: props.owner, revision: model.revision },
-      onChange: checkAccess,
+        model.client ? undefined : { owner: props.owner, revision: model.revision },
     },
   },
 })
   .make({
-    init: () => ({ client: null, denied: false, lastResult: "", revision: 0 }),
+    init: () => ({ client: null, lastResult: "", revision: 0 }),
     update: {
-      Denied: ($) => $.evolve({ denied: true, client: null }).run(focusHeading),
-      Refreshed: ($) =>
-        $.evolve({ denied: false, revision: $.model.revision + 1 }).run(focusHeading),
+      Denied: ($) => ($.model.client ? $.evolve({ client: null }).run(focusHeading) : $.model),
+      Retried: ($) => $.run(refreshClients.make({}), ...reopenRefused($.queries.projects)),
       OpenedClient: ($, { task }) =>
         $.evolve({ client: task, lastResult: "" }).send(ToastProvider, clientAccess.cleared),
       ClosedClient: ($, { result }) =>
@@ -96,9 +96,10 @@ export const ClientSettings = Html.component({
               .run(focusHeading)
           : $.model,
     },
-    view: (h, { client, denied, lastResult }) => {
+    view: (h, { client, lastResult }) => {
       const { origin } = window.location;
       const { projects, grants } = h.queries;
+      const denied = isDenied(projects) || isDenied(grants);
       const data = AsyncResult.isSuccess(projects) ? projects.value : null;
       const namesUnavailable = data === null && !AsyncResult.isInitial(projects);
       const clients = AsyncResult.isSuccess(grants) ? grants.value : null;
@@ -110,12 +111,11 @@ export const ClientSettings = Html.component({
         (AsyncResult.isInitial(projects) || AsyncResult.isInitial(grants));
 
       const retry = (message: string) =>
-        h.div
-          .class("space-y-2")
-          .children(
-            h.p.attr("role", "alert").children(message),
-            h.button.class(action).on("click", Message.Refreshed()).children("Try again"),
-          );
+        LoadFailed(h, {
+          key: "failure",
+          props: { message, waiting: projects.waiting || grants.waiting },
+          onEmit: () => Message.Retried(),
+        });
 
       const content = () => {
         if (loading) {
