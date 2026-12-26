@@ -1,8 +1,8 @@
 import { Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { ToastProvider } from "effect/ui/kit";
+import { Sortable, ToastProvider } from "effect/ui/kit";
 import { Archive, ChevronDown, LibraryBig, Plus, Trash2 } from "lucide";
 
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
@@ -10,13 +10,19 @@ import { MachineIcons } from "#/rpc/Hub.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
-import { changedMenu, ContextMenuChange, OpenContextMenu } from "#/ui/ContextMenu.ts";
+import {
+  changedMenu,
+  ContextMenuChange,
+  OpenContextMenu,
+  type MenuArea,
+} from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { keepRowFocus } from "#/ui/keepRowFocus.ts";
 import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
-import { sectionBody } from "#/ui/sectionBand.ts";
+import { sectionBody, unclippedBody } from "#/ui/sectionBand.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
@@ -27,6 +33,13 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 import { itemsPerPage, LibraryTarget, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
+import {
+  afterDrag,
+  DragEvent,
+  GroupDrag,
+  holdsLiftedRow,
+  TrackGroupDrag,
+} from "../groups/groupDrag.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { isFiltered } from "../overview/filters/pageFilters.ts";
 import { LoadFailed } from "../overview/LoadFailed.ts";
@@ -44,6 +57,8 @@ import { loadedPlaces, noPlaces, noText } from "../sessions/sessionList.ts";
 import { SearchText, Today, TypedText } from "../sessions/sessionQueries.ts";
 import { projectOf } from "../sessions/sessionsView.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
+import { ChangeArchive } from "./archive/ChangeArchive.ts";
+import { EditItem } from "./folders/EditItem.ts";
 import { groupBand } from "./groups/groupBand.ts";
 import { itemSections, waitingItems } from "./groups/itemSections.ts";
 import { LibraryGroup } from "./groups/LibraryGroup.ts";
@@ -52,11 +67,24 @@ import {
   expectedSections,
   foldOlder,
   groupKey,
+  outsideFolders,
   projectGroups,
   sectionItems,
   shownSections,
+  unlistedProjects,
 } from "./groups/libraryGroups.ts";
+import { ProjectMenu, type ProjectArea } from "./groups/projectMenu.ts";
 import { projectPanel } from "./groups/projectPanel.ts";
+import { itemDialog } from "./itemDialog.ts";
+import { ItemMenu, ItemRequest } from "./itemMenu.ts";
+import {
+  announceResult,
+  answerRequest,
+  clearedResult,
+  editItem,
+  ItemResult,
+} from "./itemRequests.ts";
+import { canLeaveFolder, droppedAt } from "./libraryDrag.ts";
 import { describeFailure } from "./libraryFailure.ts";
 import { libraryFilters, LibraryPatch, noFilters } from "./libraryFilters.ts";
 import {
@@ -72,6 +100,7 @@ import { CountItems, ListItems, ReadStatus, refreshLibrary, typedText } from "./
 import { libraryHeader, libraryTableColumns, sortable } from "./libraryRow.ts";
 import { typeNames } from "./libraryTypes.ts";
 import { describeCounts, foundRows, onlyProject } from "./libraryView.ts";
+import { ChangeItem } from "./trash/ChangeItem.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 
 import type { Day } from "../sessions/sessionQueries.ts";
@@ -103,7 +132,15 @@ const Message = UiSchema.TaggedEnum({
   OpenedAdd: {},
   ClosedAdd: {},
   Added: { item: LibraryTarget.fields.item },
+  ChangedItemActions: { change: ContextMenuChange },
+  Requested: { request: ItemRequest },
+  ClosedDialog: {},
+  Finished: ItemResult.fields,
+  FinishedDialog: ItemResult.fields,
+  Dragged: { event: DragEvent },
+  Dropped: { id: Schema.String, list: Schema.String },
 });
+type Message = typeof Message.Type;
 
 const searchRef = Html.ref("Library search", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop);
@@ -137,6 +174,9 @@ export const LibraryOverview = Html.component({
     refined: Schema.Boolean,
     adding: Schema.Boolean,
     older: Schema.NullOr(Schema.Boolean),
+    itemActions: Schema.NullOr(OpenContextMenu),
+    dialog: Schema.NullOr(ItemRequest),
+    drag: Schema.NullOr(GroupDrag),
   }),
   message: Message,
   events: Events,
@@ -176,7 +216,7 @@ export const LibraryOverview = Html.component({
           : undefined,
     },
   },
-  children: ({ props, queries }) => {
+  children: ({ props, queries, model }) => {
     const { owner, overview, project } = props;
     const opened = loadedValue(queries.preferences)?.openLibraryProjects ?? [];
 
@@ -203,7 +243,9 @@ export const LibraryOverview = Html.component({
           project: open.get(key)?.project ?? null,
           count: open.get(key)?.items ?? 0,
           folders: open.get(key)?.folders ?? [],
+          drag: model.drag,
         }),
+        onEmit: ({ request }) => Message.Requested({ request }),
       }),
     };
   },
@@ -216,6 +258,9 @@ export const LibraryOverview = Html.component({
       refined: false,
       adding: false,
       older: null,
+      itemActions: null,
+      dialog: null,
+      drag: null,
     }),
     onPropsChange: ({ shown, overview, text }, previous) => {
       if (!previous.shown) {
@@ -269,18 +314,60 @@ export const LibraryOverview = Html.component({
             AppRoute.LibraryItem({ params: { item }, search: openedFrom($.props.project) }),
           ).pipe(Command.asNoop),
         ),
+      ChangedItemActions: ($, { change }) => $.evolve({ itemActions: changedMenu(change) }),
+      Requested: ($, { request }) => {
+        const answer = answerRequest($.props.owner, request);
+        const cleared = $.send(ToastProvider, clearedResult);
+
+        return answer === null
+          ? cleared.evolve({ dialog: request })
+          : cleared.run(Command.map(answer, (result) => Message.Finished(result)));
+      },
+      ClosedDialog: ($) => $.evolve({ dialog: null }),
+      Finished: ($, result) => $.send(ToastProvider, announceResult(result)),
+      FinishedDialog: ($, result) =>
+        $.evolve({ dialog: null }).send(ToastProvider, announceResult(result)),
+      Dragged: ($, { event }) => $.evolve({ drag: afterDrag(event) }),
+      Dropped: ($, { id, list }) => {
+        const next = $.evolve({ drag: null });
+        const move = droppedAt(id, list);
+
+        if (move === null) {
+          return next;
+        }
+
+        const { item, project, folder } = move;
+        const places = loadedPlaces($.queries.projects) ?? noPlaces;
+        const { name } = projectOf(places, project);
+        const to = project === item.project ? (folder ?? outsideFolders) : name;
+
+        return next
+          .send(ToastProvider, clearedResult)
+          .run(
+            Command.map(
+              editItem(
+                $.props.owner,
+                { item: item.item, project, folder },
+                `Moved ${item.title} to ${to}`,
+              ),
+              (result) => Message.Finished(result),
+            ),
+          );
+      },
     },
     subscriptions: ({ props }) => [
       props.shown &&
         props.project === null &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { viewing, actions, refused, refined, adding, older }) => {
+    view: (h, { viewing, actions, refused, refined, adding, older, ...rest }) => {
+      const { itemActions, dialog, drag } = rest;
       const { overview, text, project } = h.props;
       const { search } = overview;
       const { preferences, projects, status: checked } = h.queries;
       const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
-      const places = loadedPlaces(projects) ?? noPlaces;
+      const loadedProjects = loadedPlaces(projects);
+      const places = loadedProjects ?? noPlaces;
       const view = loadedValue(preferences)?.library ?? defaultLibraryView;
       const heading = project === null ? "h2" : "h3";
       const typed = typedText(text);
@@ -297,6 +384,7 @@ export const LibraryOverview = Html.component({
           ? "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8"
           : "space-y-4",
         clearsAppHeader,
+        holdsLiftedRow(drag),
       );
 
       const listing = grouped ? h.queries.counts : items;
@@ -367,6 +455,11 @@ export const LibraryOverview = Html.component({
         .class(addButtonClass)
         .on("click", Message.OpenedAdd());
 
+      const showsPanel = view.sidebar && project === null;
+
+      const projectChoices =
+        loadedProjects && [...places.projects].map(([id, { name }]) => ({ id, name }));
+
       const frame = {
         id: "library-section",
         heading: project === null ? "h3" : "h4",
@@ -377,7 +470,7 @@ export const LibraryOverview = Html.component({
         items: counted.found ?? 0,
       };
 
-      const listed =
+      const listed = (area: MenuArea<Message>) =>
         list !== null &&
         day !== null &&
         (shownList === null
@@ -393,7 +486,12 @@ export const LibraryOverview = Html.component({
           : itemSections(
               h,
               typed === ""
-                ? sectionItems(shownList.items, { view, day, hasFolders: counted.hasFolders })
+                ? sectionItems(shownList.items, {
+                    view,
+                    day,
+                    hasFolders: counted.hasFolders,
+                    offersNoFolder: canLeaveFolder(onlyProject(search, project), drag),
+                  })
                 : [{ key: "items", title: null, items: shownList.items }],
               {
                 ...frame,
@@ -403,16 +501,19 @@ export const LibraryOverview = Html.component({
                 available,
                 project,
                 typed,
+                menu: { area, drag },
+                folderOf: onlyProject(search, project),
               },
             ));
 
       const opened = loadedValue(preferences)?.openLibraryProjects ?? [];
 
-      const groupList = (today: Day) => {
+      const groupList = (today: Day, headingArea: ProjectArea<Message>) => {
         const folds = foldOlder(counted.groups, today);
 
         const showsOlder =
-          older ?? folds.older.some(({ key }) => opened.some((id) => groupKey(id) === key));
+          drag !== null ||
+          (older ?? folds.older.some(({ key }) => opened.some((id) => groupKey(id) === key)));
 
         const band = (group: ProjectGroup) => {
           const alone = counted.groups.length === 1;
@@ -431,6 +532,8 @@ export const LibraryOverview = Html.component({
                   opened: toggled(opened, known ?? group.project, known === undefined),
                   older: showsOlder,
                 }),
+            drag,
+            area: headingArea(group.project),
           });
         };
 
@@ -456,7 +559,27 @@ export const LibraryOverview = Html.component({
           );
       };
 
-      const results = [
+      const only = onlyProject(search, project);
+
+      const otherProjects = (headingArea: ProjectArea<Message>) =>
+        unlistedProjects(
+          grouped ? counted.groups.map((group) => group.project) : only === undefined ? [] : [only],
+          places,
+        ).map((other) =>
+          groupBand(
+            h,
+            { key: groupKey(other), project: other, items: 0, latest: null, folders: [] },
+            {
+              place: projectOf(places, other),
+              body: null,
+              onToggle: null,
+              drag,
+              area: headingArea(other),
+            },
+          ),
+        );
+
+      const results = (area: MenuArea<Message>, headingArea: ProjectArea<Message>) => [
         failed,
         failure === undefined &&
           !loaded &&
@@ -465,7 +588,7 @@ export const LibraryOverview = Html.component({
             : project === null
               ? pageLoadingMark(h)
               : paneLoadingMark(h)),
-        grouped && loaded && day !== null && groupList(day),
+        grouped && loaded && day !== null && groupList(day, headingArea),
         !grouped &&
           list !== null &&
           !empty &&
@@ -474,7 +597,7 @@ export const LibraryOverview = Html.component({
                 .key("grid")
                 .attr("aria-busy", items.waiting ? "true" : undefined)
                 .class("@container space-y-5")
-                .children(listed)
+                .children(listed(area))
             : h.section
                 .key("list")
                 .attrs({
@@ -489,8 +612,10 @@ export const LibraryOverview = Html.component({
                     defaultSort: defaultLibraryView.sort,
                     onSort: typed === "" ? (sort) => changeView({ ...view, sort }) : null,
                   }),
-                  h.div.class(sectionBody).children(listed),
+                  h.div.class(drag === null ? sectionBody : unclippedBody).children(listed(area)),
                 )),
+        drag !== null &&
+          h.div.key("other-projects").class("space-y-3").children(otherProjects(headingArea)),
         empty &&
           (narrowed
             ? h.div
@@ -634,21 +759,64 @@ export const LibraryOverview = Html.component({
           results: [h.queries.items, h.queries.counts],
           onRetry: Message.Retried(),
         }),
-        view.sidebar && project === null
-          ? h.div
-              .key("panels")
-              .class("lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6")
-              .children(
-                projectPanel(h, {
-                  search,
-                  counted,
-                  places,
-                  menu: actions,
-                  onMenu: (change) => Message.ChangedActions({ change }),
-                }),
-                h.div.key("results").class("space-y-4").children(results),
-              )
-          : results,
+        h.div.key("panels").children(
+          ProjectMenu(h, {
+            search,
+            projects: places.projects,
+            open: actions,
+            onChange: (change) => Message.ChangedActions({ change }),
+            view: (areas) =>
+              h.div
+                .onMount(
+                  TrackGroupDrag({ disabled: h.isRunning(EditItem), holdsPage: false }).pipe(
+                    Mount.map((event) =>
+                      event._tag === "Dropped"
+                        ? Message.Dropped({ id: event.id, list: event.to.list })
+                        : Message.Dragged({ event }),
+                    ),
+                  ),
+                )
+                .class(
+                  "isolate",
+                  showsPanel &&
+                    "lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6",
+                )
+                .children(
+                  showsPanel &&
+                    projectPanel(h, {
+                      search,
+                      counted,
+                      places,
+                      area: areas.panel,
+                      drag,
+                    }),
+                  ItemMenu(h, {
+                    key: "items",
+                    items: shownList?.items ?? [],
+                    project,
+                    available,
+                    movable: loadedProjects !== null,
+                    open: itemActions,
+                    onChange: (change) => Message.ChangedItemActions({ change }),
+                    send: (request) => Message.Requested({ request }),
+                    view: (area) =>
+                      h.div
+                        .attr(Sortable.list, "results")
+                        .class("space-y-4")
+                        .onMount(keepRowFocus())
+                        .children(results(area, areas.heading)),
+                  }),
+                ),
+          }),
+        ),
+        dialog !== null &&
+          itemDialog(h, {
+            owner: h.props.owner,
+            request: dialog,
+            projects: projectChoices,
+            onClose: Message.ClosedDialog(),
+            onFinish: (result) => Message.FinishedDialog(result),
+          }),
         adding &&
           AddItem(h, {
             key: "add-item",
@@ -657,14 +825,12 @@ export const LibraryOverview = Html.component({
               largest: status?.maximumFileBytes ?? null,
               saving: Saving.New({
                 project: onlyProject(search, project) ?? null,
-                projects:
-                  loadedValue(projects) &&
-                  [...places.projects].map(([id, { name }]) => ({ id, name })),
+                projects: projectChoices,
               }),
             },
             onEmit: {
               Closed: () => Message.ClosedAdd(),
-              Added: ({ item }) => Message.Added({ item }),
+              Added: (added) => Message.Added({ item: added.item }),
             },
           }),
       );
@@ -679,5 +845,8 @@ export const LibraryOverview = Html.component({
       ListItems.layer,
       CountItems.layer,
       ReadStatus.layer,
+      EditItem.layer,
+      ChangeArchive.layer,
+      ChangeItem.layer,
     ]),
   );

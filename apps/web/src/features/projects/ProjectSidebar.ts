@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
@@ -12,9 +13,12 @@ import {
   OpenContextMenu,
   type MenuArea,
 } from "#/ui/ContextMenu.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { defaultProjectsView } from "@fleetfrog/protocol/domain/preferences";
 
+import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
+import { ArrangeGroups } from "../groups/groupCommands.ts";
 import { GroupDialog, GroupDialogs } from "../groups/GroupDialogs.ts";
 import {
   afterDrag,
@@ -30,31 +34,30 @@ import { OverviewSidebar, SidebarGroup, withoutGroup } from "../overview/Overvie
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
-import { opensDialog, Page, Snapshot, Submission } from "./directoryModel.ts";
+import { opensDialog, Snapshot } from "./directoryModel.ts";
 import { groupedProjects } from "./projectGroupCommands.ts";
 import { projectIdentity } from "./projectIdentity.ts";
 import { groupOf, projectGroupMenu, projectMenu } from "./projectMenu.ts";
+import {
+  changeInDialog,
+  ListedChange,
+  ListEvents,
+  moveProject,
+  openedFromList,
+  projectMove,
+  wasRefused,
+} from "./projectMoves.ts";
 import { describeProjects, projectSections, type OverviewProject } from "./projectsView.ts";
 
-const Move = Schema.Struct({
-  projectId: Schema.String,
-  groupId: Schema.NullOr(Schema.String),
-});
-
-const Change = Schema.Struct({
-  projectId: Schema.String,
-  from: Schema.String,
-  groupId: Schema.optionalKey(Schema.NullOr(Schema.String)),
-});
-
-const opened = { page: Page, projectId: Schema.optionalKey(Schema.String) };
-const Events = UiSchema.TaggedEnum({ Opened: opened, Submitted: { submission: Submission } });
+const Change = Schema.Struct({ ...ListedChange.fields, from: Schema.String });
 
 export const Message = UiSchema.TaggedEnum({
-  Opened: opened,
+  Opened: openedFromList,
   ChangedMenu: { change: ContextMenuChange },
   Dragged: { event: DragEvent },
-  Moved: Move.fields,
+  Arranged: { groupId: Schema.String, target: Schema.String },
+  FinishedArranging: { state: SaveState },
+  Moved: projectMove,
   FinishedChange: {},
   ToggledList: {},
   ToggledGroup: { id: Schema.String },
@@ -131,7 +134,8 @@ export const ProjectSidebar = Html.component({
     dialog: Schema.NullOr(GroupDialog),
   }),
   message: Message,
-  events: Events,
+  events: ListEvents,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: {
       ...repositoryQuery,
@@ -172,20 +176,27 @@ export const ProjectSidebar = Html.component({
     },
     update: {
       Opened: ($, event) => {
-        const { page, projectId } = event;
-        const { projectId: from } = $.props;
-        const dialog = opensDialog(page);
+        const change = changeInDialog(event);
 
         return $.evolve({
           menu: null,
-          changing: dialog && projectId !== undefined ? { projectId, from } : null,
-          ...(!dialog && { listed: false }),
+          changing: change && { ...change, from: $.props.projectId },
+          ...(!opensDialog(event.page) && { listed: false }),
         }).emit(event);
       },
       ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog, menu: null }),
       ClosedDialog: ($) => $.evolve({ dialog: null }),
       Dragged: ($, { event }) => $.evolve({ drag: afterDrag(event) }),
+      Arranged: ($, move) =>
+        $.evolve({ drag: null }).run(
+          ...arrangeGroups(
+            $.props.snapshot?.directory.groups ?? [],
+            move,
+            Message.FinishedArranging,
+          ),
+        ),
+      FinishedArranging: ($, { state }) => $.send(ToastProvider, orderNotice(state)),
       Moved: ($, { projectId, groupId }) => {
         const { snapshot, blocked } = $.props;
 
@@ -193,34 +204,18 @@ export const ProjectSidebar = Html.component({
           return $.evolve({ drag: null });
         }
 
-        const current = snapshot.directory.appearances.find((item) => item.projectId === projectId);
-
         return $.evolve({
           drag: null,
           changing: { projectId, from: $.props.projectId, groupId },
           folded: withoutGroup(groupId),
-        }).emit(
-          Events.Submitted({
-            submission: Submission.Directory({
-              change: {
-                _tag: "SetAppearance",
-                projectId,
-                icon: current?.icon ?? null,
-                revision: current?.revision ?? 0,
-                groupId,
-              },
-            }),
-          }),
-        );
+        }).emit(moveProject(snapshot, projectId, groupId));
       },
       FinishedChange: ($) => {
         const { changing } = $.model;
         const { snapshot, projectId } = $.props;
         const finished = $.evolve({ changing: null });
 
-        return changing?.from === projectId &&
-          (changing.groupId === undefined ||
-            groupOf(snapshot, changing.projectId) === changing.groupId)
+        return changing?.from === projectId && !wasRefused(snapshot, changing)
           ? finished.run(
               HtmlCommand.focus(projectLinkRef.at(changing.projectId), ({ found }) =>
                 found ? Component.noop : Message.RequestedSearch(),
@@ -308,13 +303,13 @@ export const ProjectSidebar = Html.component({
             }),
           );
 
-        const section = ({ group, items }: OverviewSection<OverviewProject>) => {
+        const section = ({ group, items, onlyTakesDrops }: OverviewSection<OverviewProject>) => {
           const id = group?.id ?? ungrouped;
 
           return SidebarGroup(h, {
             kind: "project",
             group,
-            count: items.length,
+            count: onlyTakesDrops ? null : items.length,
             folded: folded.includes(id),
             searching,
             drag,
@@ -350,9 +345,11 @@ export const ProjectSidebar = Html.component({
         h.div
           .onMount(
             followDrag<Message>({
-              disabled: blocked || !grouped,
+              disabled: blocked || !grouped || h.isRunning(ArrangeGroups),
+              holdsPage: true,
               onDrag: (event) => Message.Dragged({ event }),
               onMove: (id, groupId) => Message.Moved({ projectId: id, groupId }),
+              onArrange: (groupId, target) => Message.Arranged({ groupId, target }),
             }),
           )
           .children(

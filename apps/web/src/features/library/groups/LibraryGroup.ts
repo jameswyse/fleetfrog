@@ -7,17 +7,26 @@ import { AppRoute } from "#/app/routes.ts";
 import { MachineIcons } from "#/rpc/Hub.ts";
 import { isOutdated, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
+import {
+  changedMenu,
+  ContextMenuChange,
+  OpenContextMenu,
+  type MenuArea,
+} from "#/ui/ContextMenu.ts";
 import { sectionBody, unclippedBody } from "#/ui/sectionBand.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { defaultLibraryView } from "@fleetfrog/protocol/domain/preferences";
 import { itemsPerPage, LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
 
+import { GroupDrag } from "../../groups/groupDrag.ts";
 import { showMore } from "../../overview/overviewFeedback.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
 import { LiveProjects } from "../../projects/projectCommands.ts";
 import { failureOf } from "../../sessions/sessionFailure.ts";
 import { loadedPlaces, noPlaces, noText } from "../../sessions/sessionList.ts";
 import { Today } from "../../sessions/sessionQueries.ts";
+import { ItemMenu, ItemRequest } from "../itemMenu.ts";
+import { canLeaveFolder } from "../libraryDrag.ts";
 import { describeFailure } from "../libraryFailure.ts";
 import { itemsToShow, listArgs, withinProject } from "../libraryListing.ts";
 import { ListItems, ReadStatus, refreshLibrary } from "../libraryQueries.ts";
@@ -26,7 +35,16 @@ import { expectedSections, hasNamedFolder, sectionItems } from "./libraryGroups.
 
 const firstItems = 12;
 
-const Message = UiSchema.TaggedEnum({ RequestedMore: {}, Retried: {} });
+const Requested = { request: ItemRequest };
+const Events = UiSchema.TaggedEnum({ Requested });
+
+const Message = UiSchema.TaggedEnum({
+  Requested,
+  ChangedActions: { change: ContextMenuChange },
+  RequestedMore: {},
+  Retried: {},
+});
+type Message = typeof Message.Type;
 
 export const LibraryGroup = Html.component({
   name: "LibraryGroup",
@@ -38,9 +56,11 @@ export const LibraryGroup = Html.component({
     folders: Schema.Array(
       Schema.Struct({ folder: Schema.NullOr(LibraryFolder), items: Schema.Int }),
     ),
+    drag: Schema.NullOr(GroupDrag),
   }),
-  model: Schema.Null,
+  model: Schema.Struct({ actions: Schema.NullOr(OpenContextMenu) }),
   message: Message,
+  events: Events,
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     icons: { query: MachineIcons, args: () => ({}) },
@@ -57,13 +77,15 @@ export const LibraryGroup = Html.component({
     },
   },
 }).make({
-  init: () => null,
+  init: () => ({ actions: null }),
   update: {
+    Requested: ($, { request }) => $.emit(Events.Requested({ request })),
+    ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
     RequestedMore: ($) => $.loadMore("items"),
     Retried: ($) => $.run(refreshLibrary.make({})),
   },
-  view: (h) => {
-    const { overview, project, count, folders } = h.props;
+  view: (h, { actions }) => {
+    const { overview, project, count, folders, drag } = h.props;
     const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
     const list = AsyncResult.isSuccess(items) ? items.value : null;
     const shown = list && itemsToShow(list, overview.search, Math.min(count, firstItems));
@@ -74,10 +96,13 @@ export const LibraryGroup = Html.component({
     const grid = view.layout === "grid";
     const heading = { id: `library-section-${project ?? "none"}`, heading: "h3" } as const;
 
+    const places = loadedPlaces(h.queries.projects);
+    const available = (loadedValue(h.queries.status)?.unavailable ?? null) === null;
+
     const body = h.div
       .key("body")
       .attr("aria-busy", items.waiting ? "true" : undefined)
-      .class(grid ? unclippedBody + " space-y-5 p-4" : sectionBody);
+      .class(grid ? unclippedBody + " space-y-5 p-4" : drag === null ? sectionBody : unclippedBody);
 
     if (failure !== undefined) {
       return body.children(
@@ -102,62 +127,82 @@ export const LibraryGroup = Html.component({
 
     const next = Math.min(count - shown.items.length, itemsPerPage);
 
-    return body.children(
-      itemSections(
-        h,
-        sectionItems(shown.items, { view, day, hasFolders: hasNamedFolder(folders) }),
-        {
-          ...heading,
-          places: loadedPlaces(h.queries.projects) ?? noPlaces,
-          icons: loadedValue(h.queries.icons) ?? [],
-          view: { ...view, hiddenColumns: [...view.hiddenColumns, "project"] },
-          available: (loadedValue(h.queries.status)?.unavailable ?? null) === null,
-          project: null,
-          typed: "",
-        },
-      ),
-      showMore(h, {
-        more: shown.more,
-        label: next > 0 ? `Show ${next.toLocaleString()} more` : "Show more",
-        className: grid ? "" : "border-t border-line px-4 py-2",
-        describe: (error) => describeFailure(error, "load more items"),
-        onPress: Message.RequestedMore(),
-      }),
-      archived !== null &&
-        h.div
-          .key("archived")
-          .class("text-center text-sm " + (grid ? "" : "border-t border-line px-4 py-1"))
-          .children(
-            h.a
-              .attr(
-                "href",
-                AppRoute.Library.href({
-                  search: { ...overview.search, projects: [project], archived: true },
-                }),
-              )
-              .class(
-                "inline-flex min-h-9 items-center rounded-md px-2 text-ink-muted hover:text-ink hover:underline",
-              )
-              .children(`${archived.toLocaleString()} archived`),
-          ),
-      isOutdated([h.queries.items]) &&
-        h.div
-          .key("outdated")
-          .class(
-            "flex flex-wrap items-center justify-center gap-3 text-sm " +
-              (grid ? "" : "border-t border-line px-4 py-2"),
-          )
-          .children(
-            h.p
-              .attr("role", "alert")
-              .children("Couldn’t refresh these items. They may be out of date."),
-            Button(h, {
-              size: "compact",
-              disabled: h.queries.items.waiting,
-              focusableWhenDisabled: true,
-              onPress: Message.Retried(),
-            }).children("Try again"),
-          ),
-    );
+    const listed = (area: MenuArea<Message>) =>
+      body.children(
+        itemSections(
+          h,
+          sectionItems(shown.items, {
+            view,
+            day,
+            hasFolders: hasNamedFolder(folders),
+            offersNoFolder: canLeaveFolder(project, drag),
+          }),
+          {
+            ...heading,
+            places: places ?? noPlaces,
+            icons: loadedValue(h.queries.icons) ?? [],
+            view: { ...view, hiddenColumns: [...view.hiddenColumns, "project"] },
+            available,
+            project: null,
+            typed: "",
+            menu: { area, drag },
+            folderOf: project,
+          },
+        ),
+        showMore(h, {
+          more: shown.more,
+          label: next > 0 ? `Show ${next.toLocaleString()} more` : "Show more",
+          className: grid ? "" : "border-t border-line px-4 py-2",
+          describe: (error) => describeFailure(error, "load more items"),
+          onPress: Message.RequestedMore(),
+        }),
+        archived !== null &&
+          h.div
+            .key("archived")
+            .class("text-center text-sm " + (grid ? "" : "border-t border-line px-4 py-1"))
+            .children(
+              h.a
+                .attr(
+                  "href",
+                  AppRoute.Library.href({
+                    search: { ...overview.search, projects: [project], archived: true },
+                  }),
+                )
+                .class(
+                  "inline-flex min-h-9 items-center rounded-md px-2 text-ink-muted hover:text-ink hover:underline",
+                )
+                .children(`${archived.toLocaleString()} archived`),
+            ),
+        isOutdated([h.queries.items]) &&
+          h.div
+            .key("outdated")
+            .class(
+              "flex flex-wrap items-center justify-center gap-3 text-sm " +
+                (grid ? "" : "border-t border-line px-4 py-2"),
+            )
+            .children(
+              h.p
+                .attr("role", "alert")
+                .children("Couldn’t refresh these items. They may be out of date."),
+              Button(h, {
+                size: "compact",
+                disabled: h.queries.items.waiting,
+                focusableWhenDisabled: true,
+                onPress: Message.Retried(),
+              }).children("Try again"),
+            ),
+      );
+
+    return ItemMenu(h, {
+      key: "items",
+      items: shown.items,
+      project: null,
+      available,
+      movable: places !== null,
+      open: actions,
+      onChange: (change) => Message.ChangedActions({ change }),
+      send: (request) => Message.Requested({ request }),
+      view: listed,
+    });
   },
 });

@@ -11,12 +11,14 @@ import type { MenuChoices } from "#/ui/ContextMenu.ts";
 
 import type { Group } from "./groupCommands.ts";
 
-export function moveToGroup<M>(
+export function moveToGroup<M, Id extends string>(
   h: Html.H<M>,
   options: {
-    readonly groups: ReadonlyArray<Group>;
-    readonly groupId: string | null;
-    readonly onMove: (groupId: string | null) => M;
+    readonly groups: ReadonlyArray<
+      { readonly id: Id; readonly name: string } & Partial<Pick<Group, "icon" | "color">>
+    >;
+    readonly groupId: Id | null;
+    readonly onMove: (groupId: Id | null) => M;
   },
 ): ReadonlyArray<MenuChoices<M>> {
   const { groups, groupId, onMove } = options;
@@ -36,7 +38,7 @@ export function moveToGroup<M>(
           label: group.name,
           icon: h.span
             .attr("data-color", group.color ?? "none")
-            .children(groupIcon(h, group, "size-4")),
+            .children(groupIcon(h, { id: group.id, icon: group.icon ?? null }, "size-4")),
           chosen: group.id === groupId,
           onPick: onMove(group.id),
         })),

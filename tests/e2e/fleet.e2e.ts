@@ -118,6 +118,56 @@ test("[deterministic] groups reordered from the machine list stay in order, a ma
   }
 });
 
+test("[deterministic] a group heading and a machine dragged in Fleet stay where they were dropped", async ({
+  app,
+  screen,
+}) => {
+  const [cloud, homelab] = groups;
+  const { machines } = await fleetSnapshot();
+
+  const [first, dragged] = ["E2E machine", "E2E clone machine"].map((name) =>
+    machines.find((machine) => machineLabel(machine) === name),
+  );
+
+  if (!cloud || !homelab || !first || !dragged) {
+    throw new Error("This test needs two groups and both paired machines.");
+  }
+
+  await withDashboard(dashboardUrl(), (client) =>
+    Effect.all([
+      client.SaveMachineGroup({ group: cloud, machines: [first.id] }),
+      client.SaveMachineGroup({ group: homelab, machines: [dragged.id] }),
+    ]),
+  );
+
+  try {
+    await app.open("/fleet");
+    const main = screen.getByRole("main");
+
+    const heading = (name: string) =>
+      main.getByRole("heading", { name: new RegExp(`^${RegExp.escape(name)}`) });
+
+    await heading("Homelab").dragTo(heading("Cloud"));
+    await expect
+      .poll(async () => (await fleetSnapshot()).groups.map(({ name }) => name))
+      .toEqual(["Homelab", "Cloud"]);
+
+    await main
+      .getByRole("link", { name: "E2E clone machine", exact: true })
+      .dragTo(heading("Cloud"));
+    await expect
+      .poll(
+        async () => (await fleetSnapshot()).machines.find(({ id }) => id === dragged.id)?.groupId,
+      )
+      .toBe(cloud.id);
+    await expect(screen.getByRole("heading", { name: "Fleet", exact: true })).toBeVisible();
+  } finally {
+    await withDashboard(dashboardUrl(), (client) =>
+      Effect.forEach([cloud, homelab], ({ id }) => client.DeleteMachineGroup({ groupId: id })),
+    );
+  }
+});
+
 test("[deterministic] a machine leaves Repos while its features are off, and returns with its folders", async ({
   app,
   screen,

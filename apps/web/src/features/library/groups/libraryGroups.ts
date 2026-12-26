@@ -6,6 +6,7 @@ import type { LibraryView } from "@fleetfrog/protocol/domain/preferences";
 import type { LibraryCounts, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { Day } from "../../sessions/sessionQueries.ts";
+import type { SessionPlaces } from "../../sessions/sessionsView.ts";
 
 type Row = (typeof LibraryCounts.Type)[number];
 
@@ -25,6 +26,7 @@ export interface ProjectGroup {
 export interface ItemSection {
   readonly key: string;
   readonly title: string | null;
+  readonly folder?: string | null;
   readonly items: ReadonlyArray<LibraryListing>;
 }
 
@@ -68,6 +70,12 @@ export function projectGroups(rows: ReadonlyArray<Row>): ReadonlyArray<ProjectGr
   });
 }
 
+export const unlistedProjects = (
+  listed: ReadonlyArray<string | null>,
+  { projects }: SessionPlaces,
+): ReadonlyArray<string | null> =>
+  [...projects.keys(), null].filter((project) => !listed.includes(project));
+
 export function foldOlder(groups: ReadonlyArray<ProjectGroup>, { today, zone }: Day) {
   const cutoff = addDays(today, -recentDays);
   const isOlder = ({ latest }: ProjectGroup) => (dayOf(latest, zone) ?? "") < cutoff;
@@ -109,8 +117,8 @@ const pinned = { key: "pinned", title: "Pinned" };
 
 const inFolder = (folder: string | null) =>
   folder === null
-    ? { key: "loose", title: outsideFolders }
-    : { key: `folder:${folder}`, title: folder };
+    ? { key: "loose", title: outsideFolders, folder }
+    : { key: `folder:${folder}`, title: folder, folder };
 
 export function sectionItems(
   items: ReadonlyArray<LibraryListing>,
@@ -118,10 +126,12 @@ export function sectionItems(
     view,
     day,
     hasFolders,
+    offersNoFolder,
   }: {
     readonly view: Pick<LibraryView, "sections" | "sort">;
     readonly day: Day;
     readonly hasFolders: boolean;
+    readonly offersNoFolder: boolean;
   },
 ): ReadonlyArray<ItemSection> {
   const by = shownSections(view, hasFolders || hasNamedFolder(items));
@@ -130,18 +140,27 @@ export function sectionItems(
     return [{ key: "items", title: null, items }];
   }
 
-  const sections = new Map<string, { title: string; items: Array<LibraryListing> }>();
+  const sections = new Map<
+    string,
+    Omit<ItemSection, "key" | "items"> & { readonly items: Array<LibraryListing> }
+  >();
 
   for (const item of items) {
-    const { key, title } = item.pinned
+    const { key, ...heading } = item.pinned
       ? pinned
       : by === "folder"
         ? inFolder(item.folder)
         : savedDuring(item.savedAt, day);
 
-    const section = sections.get(key) ?? { title, items: [] };
+    const section = sections.get(key) ?? { ...heading, items: [] };
     section.items.push(item);
     sections.set(key, section);
+  }
+
+  const { key: outside, ...unfiled } = inFolder(null);
+
+  if (offersNoFolder && by === "folder" && !sections.has(outside)) {
+    sections.set(outside, { ...unfiled, items: [] });
   }
 
   return [...sections].map(([key, section]) => ({ key, ...section }));

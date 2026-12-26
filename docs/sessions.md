@@ -14,6 +14,8 @@ Search finds words in titles, messages and tool calls. Use an exact phrase that 
 
 The list starts with the sessions that were active most recently. **View** changes that order, chooses which columns to show, and lets you drag them into another order. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
 
+Right-click a session to see the files it edited, move it to another project or delete it. On a touchscreen, hold it instead.
+
 ## Read a session
 
 - **Conversation** shows each prompt and reply, with the tool calls between them. Open an edit to see the lines it changed. It marks calls that failed and the points where the agent compacted the conversation.

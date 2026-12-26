@@ -9,7 +9,7 @@ import { SearchBox } from "#/ui/SearchBox.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 
-import { dropGroup } from "../groups/groupDrag.ts";
+import { draggedClass, draggedHeading, dropGroup, isDraggedHeading } from "../groups/groupDrag.ts";
 import { groupIcon } from "../groups/groupIcon.ts";
 import { memberWords, type MemberKind } from "../groups/groupMembers.ts";
 import { ungrouped } from "./overviewSections.ts";
@@ -128,7 +128,7 @@ export function SidebarGroup<M, R>(
   options: {
     readonly kind: MemberKind;
     readonly group: Group | null;
-    readonly count: number;
+    readonly count: number | null;
     readonly folded: boolean;
     readonly searching: boolean;
     readonly drag: GroupDrag | null;
@@ -145,12 +145,13 @@ export function SidebarGroup<M, R>(
 
   const heading = h.button
     .attrs({
+      ...(group && draggedHeading(group.id)),
       type: "button",
       "aria-expanded": open ? "true" : "false",
       "aria-controls": open ? listId : undefined,
     })
     .on("click", onToggle)
-    .class(sidebarList.heading)
+    .class(sidebarList.heading, group && isDraggedHeading(group.id, drag) && draggedClass)
     .children(
       groupIcon(h, group ?? { id, icon: null }, "size-4"),
       h.span
@@ -158,7 +159,7 @@ export function SidebarGroup<M, R>(
         .onMount(sharedElement({ name: `${kind}s-${group?.id ?? "other"}` }))
         .children(group?.name ?? memberWords[kind].others),
       !open && foldedNote,
-      h.span.class(sidebarList.headingCount).children(String(count)),
+      count !== null && h.span.class(sidebarList.headingCount).children(String(count)),
       Icon(h, ChevronDown, open ? "" : "-rotate-90 rtl:rotate-90"),
     );
 

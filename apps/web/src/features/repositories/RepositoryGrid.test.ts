@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { Hub, HubRequestFailed, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
+import { keepTextMenu } from "#/ui/keepTextMenu.ts";
 import { BatchId, RunId, type ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -24,8 +25,9 @@ import {
   machine,
   repository,
 } from "../actions/testActionTargets.ts";
+import { draggedHeading } from "../groups/groupDrag.ts";
+import { TrackGridDrag } from "./gridDrag.ts";
 import { EditGrid } from "./gridLayout.ts";
-import { dragType } from "./gridMessages.ts";
 import { GroupDialog } from "./GroupDialog.ts";
 import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
@@ -64,8 +66,14 @@ const work = button(/^Work/);
 const cell = Locator.attr("data-cell", "0:1");
 const selection = { repository: repository.key, machine: machine.id };
 
+const startGrid = (initial: Component.Props<typeof RepositoryGrid>) =>
+  HtmlScene.start(RepositoryGrid, initial)
+    .keepPending("runs")
+    .expectMount(TrackGridDrag())
+    .expectMount(keepTextMenu());
+
 test("clicking selects a checkout and arrow keys change the current selection", () => {
-  const scene = HtmlScene.start(RepositoryGrid, props).keepPending("runs");
+  const scene = startGrid(props);
   scene.click(cell).emitted({ _tag: "Selected", selection });
   scene.props({ ...props, selection });
   assert.equal(scene.pending.length, 0);
@@ -93,7 +101,7 @@ test("arrows skip collapsed sections and move focus without opening details", ()
     label: "hidden",
   };
 
-  const scene = HtmlScene.start(RepositoryGrid, {
+  const scene = startGrid({
     ...props,
     fleet: { ...fleet, repositories: [repository, hidden, docs] },
     layout: {
@@ -104,7 +112,7 @@ test("arrows skip collapsed sections and move focus without opening details", ()
       ],
       collapsed: ["group:" + other.id],
     },
-  }).keepPending("runs");
+  });
 
   assert.equal(scene.query(button("hidden")), undefined);
   scene.keydown(shop, "ArrowDown");
@@ -124,7 +132,7 @@ test("search reveals a collapsed group, disables collapse and distinguishes no m
     collapsed: ["group:" + group.id],
   };
 
-  const scene = HtmlScene.start(RepositoryGrid, { ...props, layout: grouped }).keepPending("runs");
+  const scene = startGrid({ ...props, layout: grouped });
   assert.equal(scene.query(shop), undefined);
   scene.click(work);
   assert.deepEqual(scene.pending[0]?.command.args, {
@@ -139,34 +147,62 @@ test("search reveals a collapsed group, disables collapse and distinguishes no m
   scene.click(button("Show all repositories")).emitted({ _tag: "ShowedAll" });
 });
 
-test("a repository drop creates a pin destination and moves into a group, while a group drop reorders it", () => {
-  const scene = HtmlScene.start(RepositoryGrid, props).keepPending("runs");
-  scene.fire(Locator.and(Locator.attr("draggable", "true"), Locator.tag("div")), "dragstart", {});
-  assert(scene.query(button(/^Pinned/)));
-  const target = Locator.attr("id", "group:" + group.id);
-  scene.fire(target, "dragenter", {}).fire(target, "dragleave", {});
-  scene.drop(Locator.attr("id", "group:" + group.id), { data: { [dragType]: repository.key } });
+const headingId = (id: string) => Object.values(draggedHeading(id))[0] ?? "";
+const place = (list: string) => ({ list, index: 0 });
+
+test("a dragged repository can be pinned from the first column's heading, moved into a group or left where it was", () => {
+  const scene = startGrid(props);
+  const pinHeading = HtmlLocator.role("columnheader", { name: "Pin to top" });
+  const held = { id: repository.key, from: place("rest") };
+
+  assert.equal(scene.query(pinHeading), undefined);
+  scene.mounted(TrackGridDrag, { _tag: "Started", ...held });
+  assert(scene.query(pinHeading));
+  scene
+    .mounted(TrackGridDrag, { _tag: "Over", id: held.id, to: place("pinned") })
+    .mounted(TrackGridDrag, { _tag: "Dropped", ...held, to: place("pinned") });
+  assert.match(scene.pending[0]?.command.args, {
+    edit: { _tag: "Drop", id: "pinned", repository: { key: repository.key } },
+  });
+  scene.resolve(EditGrid, undefined);
+  assert.equal(scene.query(pinHeading), undefined);
+
+  scene
+    .mounted(TrackGridDrag, { _tag: "Started", ...held })
+    .mounted(TrackGridDrag, { _tag: "Dropped", ...held, to: place("group:" + group.id) });
   assert.match(scene.pending[0]?.command.args, {
     edit: { _tag: "Drop", id: "group:" + group.id, repository: { key: repository.key } },
   });
   scene.resolve(EditGrid, undefined);
-  assert.equal(scene.query(button(/^Pinned/)), undefined);
+
   scene
-    .fire(work, "dragstart", {})
-    .drop(Locator.attr("id", "group:" + other.id), { data: { [dragType]: group.id } });
-  assert.deepEqual(scene.pending[0]?.command.args, {
-    edit: { _tag: "Place", groupId: group.id, targetId: other.id, side: "After" },
-  });
-  scene.resolve(EditGrid, undefined);
-  scene.fire(work, "dragstart", {}).fire(work, "dragend", {});
+    .mounted(TrackGridDrag, { _tag: "Started", ...held })
+    .mounted(TrackGridDrag, { _tag: "Dropped", ...held, to: held.from });
   assert.equal(scene.pending.length, 0);
 });
 
+test("a dragged group heading takes the place of the group it lands on, and only groups have a place", () => {
+  const scene = startGrid(props);
+  const held = { id: headingId(group.id), from: place("group:" + group.id) };
+
+  const dropOn = (list: string) =>
+    scene
+      .mounted(TrackGridDrag, { _tag: "Started", ...held })
+      .mounted(TrackGridDrag, { _tag: "Dropped", ...held, to: place(list) });
+
+  dropOn("rest");
+  assert.equal(scene.pending.length, 0);
+  dropOn("group:" + other.id);
+  assert.deepEqual(scene.pending[0]?.command.args, {
+    edit: { _tag: "Place", groupId: group.id, targetId: other.id, side: "After" },
+  });
+});
+
 test("an empty group can be populated from its row and pinned repositories stay visible", () => {
-  const scene = HtmlScene.start(RepositoryGrid, {
+  const scene = startGrid({
     ...props,
     layout: { ...layout, groups: [group] },
-  }).keepPending("runs");
+  });
 
   scene.click(button("choose some")).childEmit(GroupDialog, group.id, { _tag: "Closed" });
   scene.resolve(HtmlCommand.Focus, { found: true });
@@ -182,7 +218,7 @@ test("an empty group can be populated from its row and pinned repositories stay 
 
 test("a focused pin follows its row across sections and falls back to the grid if collapsed", () => {
   const pin = button("Pin shop");
-  const scene = HtmlScene.start(RepositoryGrid, props).keepPending("runs");
+  const scene = startGrid(props);
   const pinned = { ...layout, pinned: [repository.key] };
 
   scene.focus(pin).props({ ...props, layout: pinned });
@@ -218,6 +254,20 @@ const mountGrid = Effect.fnUntraced(function* (initial: Component.Props<typeof R
 });
 
 test(
+  "the menu key on a repository's name opens its actions",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* mountGrid(props);
+
+      yield* play.focus(shop);
+      yield* play.press("ContextMenu");
+      const menu = play.root.get(HtmlLocator.role("menu", { name: "Actions for shop" }));
+      assert.equal(menu.attrs?.["data-open"], "");
+    }),
+  ),
+);
+
+test(
   "pin, drop and collapse save consecutive layout revisions through the hub",
   testEffect(() =>
     Effect.gen(function* () {
@@ -242,14 +292,69 @@ test(
 
       yield* play.click(button("Pin shop"));
       assert.deepEqual((yield* save(0)).pinned, [repository.key]);
-      yield* play.fire(shop, "dragstart");
-      yield* play.drop(work, { data: { [dragType]: repository.key } });
+      const held = { id: repository.key, from: place("pinned") };
+      yield* play.mounted(TrackGridDrag, { _tag: "Started", ...held });
+      yield* play.mounted(TrackGridDrag, {
+        _tag: "Dropped",
+        ...held,
+        to: place("group:" + group.id),
+      });
       const dropped = yield* save(1);
       assert.deepEqual(dropped.pinned, []);
       assert.deepEqual(dropped.groups, [{ ...group, repositories: [repository.key] }, other]);
       yield* play.click(work);
       assert.deepEqual((yield* save(2)).collapsed, ["group:" + group.id]);
       yield* play.expect(shop).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a repository dropped in another group keeps focus there, gets it back when the hub refuses, and leaves the next pin alone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const second = {
+        ...repository,
+        key: RepositoryKey.make("github.com/acme/till"),
+        label: "till",
+      };
+
+      const both = { ...props, fleet: { ...fleet, repositories: [repository, second] } };
+      const { service, requests, write, play } = yield* mountGrid(both);
+
+      const show = Effect.gen(function* () {
+        yield* TestHost.settle;
+        play.root.setProps({ ...both, layout: yield* service.current });
+        yield* TestHost.settle;
+      });
+
+      const held = { id: repository.key, from: place("rest") };
+      yield* play.mounted(TrackGridDrag, { _tag: "Started", ...held });
+      yield* play.mounted(TrackGridDrag, {
+        _tag: "Dropped",
+        ...held,
+        to: place("group:" + group.id),
+      });
+      const sent = yield* Queue.take(requests);
+      yield* show;
+      yield* play.expect(shop).toBeFocused();
+      yield* play.focus(work);
+
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: sent.id,
+        exit: Exit.fail(new StorageUnavailable()),
+      });
+      yield* show;
+      assert.deepEqual((yield* service.current).groups, [group, other]);
+      yield* play.expect(shop).toBeFocused();
+
+      yield* play.focus(button("Pin till"));
+      yield* play.click(button("Pin till"));
+      yield* Queue.take(requests);
+      yield* show;
+      yield* play.expect(button("Pin till")).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -283,7 +388,7 @@ test(
 
 test("a missing checkout distinguishes first scan, absence, offline results and clone progress", () => {
   const missing = { ...fleet, repositories: [{ ...repository, checkouts: [] }] };
-  const scene = HtmlScene.start(RepositoryGrid, { ...props, fleet: missing }).keepPending("runs");
+  const scene = startGrid({ ...props, fleet: missing });
   assert(scene.query(Locator.text("Not scanned")));
   const scanned = { ...machine, lastDiscoveryAt: machine.pairedAt };
   scene.props({ ...props, fleet: { ...missing, machines: [scanned] } });
@@ -339,7 +444,7 @@ test("a missing checkout distinguishes first scan, absence, offline results and 
 
 test("a fleet without repositories is only waiting until its machines have been searched", () => {
   const empty = (machines: (typeof fleet)["machines"]) =>
-    HtmlScene.start(RepositoryGrid, { ...props, fleet: { ...fleet, machines, repositories: [] } });
+    startGrid({ ...props, fleet: { ...fleet, machines, repositories: [] } });
 
   const heading = (name: string) => HtmlLocator.role("heading", { name });
   const searched = { ...machine, lastDiscoveryAt: machine.pairedAt };
@@ -377,7 +482,7 @@ test("an owner section counts affected repositories and retains the row selectio
     },
   });
 
-  const scene = HtmlScene.start(RepositoryGrid, {
+  const scene = startGrid({
     ...props,
     layout: { ...defaultRepositoryLayout, groupByOwner: true },
     selection: { repository: repository.key, machine: null },
@@ -385,7 +490,7 @@ test("an owner section counts affected repositories and retains the row selectio
       ...fleet,
       repositories: [{ ...repository, checkouts: [{ machineId: machine.id, checkout: dirty }] }],
     },
-  }).keepPending("runs");
+  });
 
   assert.equal(scene.get(shop).attrs?.["aria-current"], "true");
   assert.equal(scene.get(cell).attrs?.["aria-current"], undefined);
@@ -394,7 +499,7 @@ test("an owner section counts affected repositories and retains the row selectio
   assert(scene.query(button(/acme/)));
 });
 test("a local repository with an unreadable checkout stays selectable in a flat grid", () => {
-  const scene = HtmlScene.start(RepositoryGrid, {
+  const scene = startGrid({
     ...props,
     layout: defaultRepositoryLayout,
     fleet: {
@@ -412,7 +517,7 @@ test("a local repository with an unreadable checkout stays selectable in a flat 
         },
       ],
     },
-  }).keepPending("runs");
+  });
 
   assert(scene.query(Locator.text("Unreadable")));
   scene.click(shop).emitted({

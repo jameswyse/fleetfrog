@@ -36,13 +36,13 @@ export function projectMenu<M>(
 
   return [
     [
+      openInNewTab(h, AppRoute.Project.href({ params: { projectId } })),
       {
         kind: "action",
         label: "Open project",
         icon: icon(h, "project"),
         onPick: onOpen({ page: Page.Browse(), projectId }),
       },
-      openInNewTab(h, AppRoute.Project.href({ params: { projectId } })),
     ],
     [
       {

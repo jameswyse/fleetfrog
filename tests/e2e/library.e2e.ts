@@ -9,7 +9,7 @@ import { Predicate } from "effect";
 
 import { startChatHost } from "../../tools/e2e/chatHost.ts";
 import { openPage } from "./testFleet.ts";
-import { button, link, testOwner } from "./testOwner.ts";
+import { button, createProject, link, testOwner } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
 import type { Screen } from "e2e";
@@ -44,6 +44,7 @@ async function addItem(
   }: { fleet: { url: string; directory: string }; browser: Browser; screen: Screen },
   title: string,
   contents: Readonly<Record<string, string | Uint8Array>>,
+  project?: string,
 ) {
   const files = Object.entries(contents).map(([name, content]) => {
     const file = path.join(fleet.directory, name);
@@ -57,6 +58,11 @@ async function addItem(
   const dialog = screen.getByRole("dialog", { name: "Save item" });
   await dialog.getByLabel("Choose files").setInputFiles(files);
   await dialog.getByRole("textbox", { name: "Title" }).fill(title);
+
+  if (project !== undefined) {
+    await dialog.getByRole("combobox", { name: "Project" }).selectOption({ label: project });
+  }
+
   await dialog.getByRole("button", { name: "Save item", exact: true }).click();
   await expect(screen.getByRole("heading", { name: title })).toBeVisible();
 }
@@ -169,6 +175,43 @@ testOwner(
     await expect(button(screen, "Archive item")).toBeVisible();
     await browser.goto(`${fleet.url}/library`);
     await expect(screen.getByRole("link", { name: /^Pump plan/ })).toBeVisible();
+  },
+);
+
+testOwner(
+  "[deterministic] a Library item dragged to another project moves there, and trashing one from its menu takes keyboard focus to the next",
+  async ({ fleet, browser, screen }) => {
+    for (const name of ["Garden", "Orchard"]) {
+      await browser.goto(`${fleet.url}/projects`);
+      await createProject(screen, name);
+    }
+
+    await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Check." }, "Orchard");
+    await addItem({ fleet, browser, screen }, "Pump plan", { "plan.md": "Lift." }, "Garden");
+    await browser.goto(`${fleet.url}/library`);
+
+    const project = (name: string) =>
+      screen.getByRole("region", { name: new RegExp(`^${RegExp.escape(name)}`) });
+
+    const item = (within: string, title: string) =>
+      project(within).getByRole("link", { name: new RegExp(`^${RegExp.escape(title)}`) });
+
+    await project("Garden")
+      .getByRole("button", { name: /^Garden/ })
+      .click();
+    await item("Garden", "Pump plan").dragTo(
+      project("Orchard").getByRole("button", { name: /^Orchard/ }),
+    );
+    await expect(item("Orchard", "Pump plan")).toBeVisible();
+    await expect(project("Garden")).toBeHidden();
+
+    const items = project("Orchard").getByRole("link", { name: /^Pump / });
+    const next = await items.nth(1).getAttribute("href");
+    await items.first().press("Shift+F10");
+    await screen.getByRole("menuitem", { name: "Move item to the trash" }).click();
+    await expect(items).toHaveCount(1);
+    await expect(items.first()).toHaveAttribute("href", String(next));
+    await expect(items.first()).toBeFocused();
   },
 );
 

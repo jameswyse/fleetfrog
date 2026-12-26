@@ -324,7 +324,35 @@ describe("dropRepository", () => {
     assert.equal(dropRepository(deleteGroup(layout, work), shop, workSection), null);
   });
 
-  test("shows an empty Pinned section and the repository's own section while it is dragged", () => {
+  test("lists the groups a filter hides after the rest while a repository is dragged", () => {
+    const grouped: RepositoryLayout = {
+      ...defaultRepositoryLayout,
+      groups: [
+        { id: tools, name: "Tools", repositories: [blog.key] },
+        { id: work, name: "Work", repositories: [api.key] },
+      ],
+    };
+
+    const filtered = (dragging: Repository | null) =>
+      arrangeRepositories({
+        repositories: everything,
+        layout: grouped,
+        matches: ({ key }) => key === api.key,
+        filtering: true,
+        searching: true,
+        dragging,
+      }).sections.map(({ id, collapsed }) => ({ id, collapsed }));
+
+    const shown = { id: `group:${work}`, collapsed: false };
+    assert.deepEqual(filtered(null), [shown]);
+    assert.deepEqual(filtered(api), [
+      shown,
+      { id: "rest", collapsed: false },
+      { id: `group:${tools}`, collapsed: true },
+    ]);
+  });
+
+  test("shows the repository's own section while it is dragged, even when that is empty", () => {
     const grouped: RepositoryLayout = {
       ...defaultRepositoryLayout,
       groups: [{ id: work, name: "Work", repositories: everything.map(({ key }) => key) }],
@@ -336,14 +364,14 @@ describe("dropRepository", () => {
     );
     assert.deepEqual(
       sectionsOf(grouped, api).map(({ id }) => id),
-      ["pinned", `group:${work}`, "rest"],
+      [`group:${work}`, "rest"],
     );
 
     const byOwner = { ...grouped, groupByOwner: true };
 
     assert.deepEqual(
       sectionsOf(byOwner, blog).map(({ id }) => id),
-      ["pinned", `group:${work}`, "owner:github.com/me"],
+      [`group:${work}`, "owner:github.com/me"],
     );
   });
 });

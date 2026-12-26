@@ -55,14 +55,16 @@ testOwner(
 
     const gridPlace = () =>
       browser.evaluate<string>(`(() => {
-        const { scrollLeft, scrollTop } = document.querySelector("table").parentElement;
+        const { scrollLeft, scrollTop } = document.querySelector("table").closest("[data-keeps-place]");
 
         return Math.round(scrollLeft) + "," + Math.round(scrollTop);
       })()`);
 
     await browser.goto(`${fleet.url}/repos`);
     await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toBeVisible();
-    await browser.evaluate(`document.querySelector("table").parentElement.scrollTo(60, 30)`);
+    await browser.evaluate(
+      `document.querySelector("table").closest("[data-keeps-place]").scrollTo(60, 30)`,
+    );
     await expect.poll(gridPlace).toBe("60,30");
     await updateHub({ fleet, browser, screen });
     await expect.poll(() => runsOldVersion(browser)).toBe(false);

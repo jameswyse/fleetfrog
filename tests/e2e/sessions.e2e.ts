@@ -117,7 +117,7 @@ const testSessionPages = createOwnerTest((directory) => {
 });
 
 testSessionPages(
-  "[deterministic] the last page of sessions takes keyboard focus to its first new row",
+  "[deterministic] the last page of sessions takes keyboard focus to its first new row, and deleting a session from its menu takes it to the next",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/sessions?agents=["codex"]`);
     await waitUntilCollected(browser, screen.getByText(`${onePage + 2} sessions`, { exact: true }));
@@ -127,6 +127,14 @@ testSessionPages(
     await expect(rows).toHaveCount(onePage);
     await more.press("Enter");
     await expect(rows).toHaveCount(onePage + 2);
+    await expect(rows.nth(onePage)).toBeFocused();
+
+    const next = await rows.nth(onePage + 1).getAttribute("href");
+    await rows.nth(onePage).press("Shift+F10");
+    await screen.getByRole("menuitem", { name: "Delete session…" }).click();
+    await screen.getByRole("dialog").getByRole("button", { name: "Delete session" }).click();
+    await expect(rows).toHaveCount(onePage + 1);
+    await expect(rows.nth(onePage)).toHaveAttribute("href", String(next));
     await expect(rows.nth(onePage)).toBeFocused();
   },
 );
@@ -235,7 +243,7 @@ testCodexSession(
 
     await button(screen, "Session options").click();
     await button(screen, "Move to a project…").click();
-    const dialog = screen.getByRole("dialog", { name: "Move session" });
+    const dialog = screen.getByRole("dialog", { name: /^Move session/ });
     await dialog.getByRole("combobox", { name: "Project" }).selectOption({ label: "Orchard" });
     await expect(dialog.getByRole("checkbox", { name: /clean-project/ })).toBeChecked();
     await dialog.getByRole("button", { name: "Move session" }).click();

@@ -11,6 +11,7 @@ export function Dialog<M, R>(
   options: {
     key: string;
     title: string;
+    subject?: string | undefined;
     open: boolean;
     onClose: M;
     dismissible?: boolean;
@@ -45,7 +46,14 @@ export function Dialog<M, R>(
                 "max-h-[40dvh] min-w-0 overflow-y-auto text-base font-semibold wrap-anywhere max-xs:wrap-break-word",
               ),
             )
-            .children(options.title),
+            .children(
+              options.title,
+              options.subject !== undefined &&
+                h.span
+                  .attr("dir", "auto")
+                  .class("mt-0.5 line-clamp-2 text-sm font-normal text-ink-muted")
+                  .children(options.subject),
+            ),
           options.dismissible !== false &&
             p
               .close(

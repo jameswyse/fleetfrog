@@ -13,12 +13,17 @@ import { ReferenceEditor } from "./ReferenceEditor.ts";
 import { RepositoryEditor } from "./RepositoryEditor.ts";
 import { RepositoryPicker } from "./RepositoryPicker.ts";
 
+import type { ListEvents } from "./projectMoves.ts";
+
 const severalMessages = {
   Saving: Message.CreatingSeveral(),
   Refused: Message.RefusedSeveral(),
   Created: Message.CreatedSeveral(),
   Cancelled: Message.Cancelled(),
 };
+
+const fromList = (event: typeof ListEvents.Type) =>
+  event._tag === "Opened" ? Message.Opened({ ...event, fromList: true }) : event;
 
 export function projectChildren(
   model: Model,
@@ -30,14 +35,15 @@ export function projectChildren(
   const projectId = namedProject(route);
 
   const blocked = locked(model);
+  const busy = blocked || page._tag !== "Browse";
   const common = { snapshot, blocked };
 
   const project = snapshot?.projects.find((p) => p.projectId === target);
 
   return {
     overview: Component.child(ProjectsOverview, {
-      props: { ...common, owner, route: overview, shown: route._tag === "Projects" },
-      onEmit: (event) => event,
+      props: { ...common, busy, owner, route: overview, shown: route._tag === "Projects" },
+      onEmit: fromList,
     }),
     sidebar:
       projectId !== null &&
@@ -47,10 +53,9 @@ export function projectChildren(
           projectId,
           owner,
           overviewUrl: AppRoute.print(overview),
-          blocked: blocked || page._tag !== "Browse",
+          blocked: busy,
         },
-        onEmit: (event) =>
-          event._tag === "Opened" ? Message.Opened({ ...event, inSidebar: true }) : event,
+        onEmit: fromList,
       }),
     resources:
       route._tag === "Project" &&
@@ -74,7 +79,7 @@ export function projectChildren(
               ? Message.Opened({
                   page: Page.Delete({ revision: project.revision }),
                   projectId: project.projectId,
-                  inSidebar: model.inSidebar,
+                  fromList: model.fromList,
                 })
               : Message.Cancelled();
         },

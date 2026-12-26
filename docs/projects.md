@@ -18,7 +18,7 @@ Open **Projects** and choose **Create project**. To start with several at once, 
 
 Then open the project and add its repos, services and folders. You can also organise projects into groups.
 
-In the list beside an open project, right-click a project or group for its actions, or hold it on a touchscreen. To move a project to another group, drag it there or choose **Move to group**.
+Right-click a project or group for its actions, or hold it on a touchscreen. To move a project to another group, drag it there or choose **Move to group**. Drag a group's heading to change the order of your groups. This works in the list of projects and in the one beside an open project.
 
 ## How sessions join a project
 
