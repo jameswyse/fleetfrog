@@ -30,7 +30,7 @@ On a Mac, `No route to host` in the log means macOS is blocking the agent from y
 
 ### Compare coding agent versions
 
-A machine's **Overview** shows the version of Claude Code, Codex, OpenCode and ZCode it last used in a session, and when. Choose **Compare versions** there, or **Compare coding agent versions** under Fleet, to see which machines are on which version. FleetFrog doesn't check for newer releases, and a version changes here only after the next session that uses it.
+A machine's **Overview** lists its coding agents and their versions, and which supported ones aren't installed. Choose **Compare versions** there to see which machines are behind the newest version you have. The FleetFrog agent checks every 10 minutes. FleetFrog doesn't check for new releases.
 
 ### Turn off what a machine doesn't need
 
