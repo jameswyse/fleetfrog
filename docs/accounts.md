@@ -54,7 +54,7 @@ On a network that only you use, you can run the hub without sign-in. Add this to
 FLEETFROG_AUTH_MODE: none
 ```
 
-Anyone who can open the dashboard is then an admin. Projects, sessions, the Library and plan limits need an account, so they're off. The hub won't start this way if it already holds any of them. Automatic bucket backups are off too, so [back up with a command](backups.md#back-up).
+Anyone who can open the dashboard is then an admin. Projects, sessions, the Library and plan limits need an account, so they're off. The hub won't start this way if it already holds any of them. You also can't set up [automatic bucket backups](backups.md#back-up-to-a-bucket-automatically), so [back up with a command](backups.md#back-up).
 
 ## Profile pictures
 

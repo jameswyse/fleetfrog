@@ -188,7 +188,7 @@ test(
 );
 
 test(
-  "the notice about an admin's page stays where it leads and goes on the next page",
+  "the notice about an admin's page stays where it leads and goes when they open something",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, router, settle } = yield* dashboard(AppRoute.Users(), signedIn("user"));
@@ -197,10 +197,9 @@ test(
       const visit = (address: string) => router.navigate(address).pipe(Effect.andThen(settle));
       yield* settle;
       assert.equal(router.location().url, "/repos");
-      yield* visit("/repos?q=pond");
       yield* play.expect(refusal).toExist();
       yield* play.expect(closing).toBeAbsent();
-      yield* visit(AppRoute.Account.href());
+      yield* visit("/repos?repo=github.com/orchard/pond");
       yield* play.expect(closing).toExist();
       yield* visit(AppRoute.Users.href());
       yield* play.expect(refusal).toExist();

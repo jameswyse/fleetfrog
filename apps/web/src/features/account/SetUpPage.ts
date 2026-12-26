@@ -7,7 +7,8 @@ import { SessionService } from "#/rpc/SessionService.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { CopyIconButton } from "#/ui/CopyIconButton.ts";
 import { TextField } from "#/ui/TextField.ts";
-import { DisplayName, Email, minimumPasswordLength } from "@fleetfrog/protocol/domain/user";
+import { SetUpRequest } from "@fleetfrog/protocol/dashboard/auth";
+import { minimumPasswordLength } from "@fleetfrog/protocol/domain/user";
 
 import {
   decodeEmail,
@@ -26,12 +27,7 @@ type Field = typeof Field.Type;
 
 const FieldError = Schema.Struct({ field: Field, message: Schema.String });
 
-const request = {
-  code: Schema.String,
-  displayName: Schema.optionalKey(DisplayName),
-  email: Email,
-  password: Schema.Redacted(Schema.String),
-};
+const request = { ...SetUpRequest.fields, password: Schema.Redacted(Schema.String) };
 
 const Message = UiSchema.TaggedEnum({
   Submitted: request,

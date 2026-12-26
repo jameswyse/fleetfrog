@@ -180,7 +180,7 @@ export class UserStore extends Context.Service<
     readonly update: (update: {
       readonly userId: UserId;
       readonly email: Email;
-      readonly displayName: string;
+      readonly displayName: string | undefined;
       readonly role: Role;
       readonly actorId: UserId | null;
     }) => Effect.Effect<
@@ -501,12 +501,12 @@ export class UserStore extends Context.Service<
               }
 
               yield* sql`
-                update users set email = ${email}, display_name = ${displayName}, role = ${role}
+                update users set email = ${email}, display_name = ${displayName ?? record.displayName}, role = ${role}
                 where id = ${userId}
               `;
 
               return changedFields([
-                ["Name", shown.displayName !== displayName],
+                ["Name", displayName !== undefined && shown.displayName !== displayName],
                 ["Email", record.email !== email],
                 ["Role", roleChanged],
               ]);

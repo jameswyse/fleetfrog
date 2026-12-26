@@ -45,7 +45,6 @@ const isSessionsPage = (route: AppRoute) => route._tag === "Sessions" || route._
 const args = () => ({});
 
 const adminOnly = notice("admin-only");
-const pathOf = (route: AppRoute) => AppRoute.print(route).split("?", 1).join("");
 
 const AdminOnlyNotice = Html.component({
   name: "AdminOnlyNotice",
@@ -59,7 +58,7 @@ const AdminOnlyNotice = Html.component({
     denied && Subscription.make("denied", Stream.make("Denied" as const)),
   ],
   onPropsChange: ({ denied, route }, previous) =>
-    !denied && pathOf(route) !== pathOf(previous.route) ? "Left" : undefined,
+    !denied && AppRoute.print(route) !== AppRoute.print(previous.route) ? "Left" : undefined,
   update: ($, message) =>
     message === "Left"
       ? $.send(ToastProvider, adminOnly.cleared)
