@@ -64,9 +64,9 @@ export function connection(client: Client, checkSession: Effect.Effect<void>) {
   const request = Effect.fn("OwnerClient.call")(
     <A>(call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>) =>
       call(client).pipe(
-        Effect.tapErrorTag("Denied", () => checkSession),
         Effect.timeout("15 seconds"),
         Effect.mapError(connectionError),
+        Effect.tapErrorTag("Denied", () => checkSession.pipe(Effect.timeoutOption("15 seconds"))),
       ),
   );
 

@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlSubscription } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { CurrentSession, SessionService } from "#/rpc/SessionService.ts";
@@ -30,12 +30,15 @@ export const AccountPage = Html.component({
   name: "AccountPage",
   props: Schema.Struct({ route: AppRoute.subset(["Account"]) }),
   model: Schema.Null,
-  message: Schema.Never,
+  message: Schema.Literal("Shown"),
   queries: { session: { query: CurrentSession, args: () => ({}) } },
 })
   .make({
-    init: ($) => $.set(null).run(RefreshSession.make({}).pipe(Command.asNoop)),
-    update: () => null,
+    init: () => null,
+    subscriptions: () => [
+      HtmlSubscription.onVisibility((visible) => (visible ? ("Shown" as const) : undefined)),
+    ],
+    update: ($) => $.run(RefreshSession.make({}).pipe(Command.asNoop)),
     view: (h) => {
       const session = h.queries.session;
 

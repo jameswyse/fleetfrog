@@ -156,6 +156,8 @@ const dashboard = Effect.fnUntraced(function* (
     write,
     hub,
     settle: TestHost.settle.pipe(Effect.provide(context)),
+    setVisible: (visible: boolean) =>
+      TestHost.setVisible(visible).pipe(Effect.andThen(TestHost.settle), Effect.provide(context)),
     router: Context.get(context, Router.Router),
   };
 });
@@ -219,10 +221,10 @@ test(
 );
 
 test(
-  "opening Profile offers a provider that was turned on since the tab was opened",
+  "Profile shows the sign-in provider that is on when someone opens it or returns to it",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, router, refreshed } = yield* dashboard(
+      const { play, router, refreshed, setVisible } = yield* dashboard(
         AppRoute.Repositories(),
         signedIn("user"),
       );
@@ -236,6 +238,11 @@ test(
       yield* router.navigate(AppRoute.Account.href());
       yield* play.expect(linked).toExist();
       assert(play.root.query(HtmlLocator.role("button", { name: "Link again… Pond ID" })));
+
+      yield* SubscriptionRef.set(refreshed, signedIn("user"));
+      yield* setVisible(false);
+      yield* setVisible(true);
+      yield* play.expect(linked).toBeAbsent();
     }),
   ),
 );

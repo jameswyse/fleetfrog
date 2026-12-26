@@ -1,6 +1,7 @@
-import { Effect, Exit, Layer, Queue, Schema, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Queue, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { RpcClient } from "effect/rpc";
+import { TestClock } from "effect/testing";
 import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -45,9 +46,10 @@ const refusingClient = Effect.gen(function* () {
   return client;
 });
 
-const startSession = Effect.fnUntraced(function* (answer: () => Session) {
+const startSession = Effect.fnUntraced(function* (answer: () => Effect.Effect<Session>) {
   const http = HttpClient.make((request) =>
-    Schema.encodeEffect(Schema.toCodecJson(Session))(answer()).pipe(
+    answer().pipe(
+      Effect.flatMap(Schema.encodeEffect(Schema.toCodecJson(Session))),
       Effect.orDie,
       Effect.map((session) => HttpClientResponse.fromWeb(request, Response.json(session))),
     ),
@@ -70,7 +72,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       let answer: Session = signedIn;
-      const { session, refused } = yield* startSession(() => answer);
+      const { session, refused } = yield* startSession(() => Effect.succeed(answer));
 
       answer = { _tag: "SignedOut", methods };
       assert.equal((yield* refused)._tag, "Denied");
@@ -86,10 +88,25 @@ test(
   "a request refused for another reason keeps the person signed in",
   testEffect(() =>
     Effect.gen(function* () {
-      const { session, refused } = yield* startSession(() => signedIn);
+      const { session, refused } = yield* startSession(() => Effect.succeed(signedIn));
 
       assert.equal((yield* refused)._tag, "Denied");
       assert.equal((yield* session.current)._tag, "SignedIn");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a refused request stays refused when the hub is slow to say who is signed in",
+  testEffect(() =>
+    Effect.gen(function* () {
+      let answer: Effect.Effect<Session> = Effect.succeed(signedIn);
+      const { refused } = yield* startSession(() => answer);
+
+      answer = Effect.never;
+      const pending = yield* Effect.forkChild(refused);
+      yield* TestClock.adjust("15 seconds");
+      assert.equal((yield* Fiber.join(pending))._tag, "Denied");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -99,7 +116,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const signedOut: Session = { _tag: "SignedOut", methods };
-      const { session } = yield* startSession(() => signedOut);
+      const { session } = yield* startSession(() => Effect.succeed(signedOut));
 
       assert.deepEqual(yield* session.current, signedOut);
     }).pipe(Effect.provide(TestHost.layer())),
