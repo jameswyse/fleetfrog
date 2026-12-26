@@ -12,7 +12,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { snapshot } from "../projects/testProjects.ts";
-import { LimitsStrip } from "./LimitsStrip.ts";
+import { LimitsView } from "./LimitsPage.ts";
 import { describeSpending } from "./limitsView.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 
@@ -58,7 +58,7 @@ test(
         ),
       );
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
         Effect.provide(context),
       );
 
@@ -90,7 +90,7 @@ test(
 
       const context = yield* showing(Effect.succeed([ahead]));
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
         Effect.provide(context),
       );
 
@@ -138,7 +138,7 @@ test(
         ]),
       );
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
         Effect.provide(context),
       );
 
@@ -172,7 +172,7 @@ test(
         ]),
       );
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
         Effect.provide(context),
       );
 
@@ -191,7 +191,7 @@ test(
     Effect.gen(function* () {
       const context = yield* showing(Effect.succeed([account]));
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
         Effect.provide(context),
       );
 
@@ -230,7 +230,7 @@ test(
         }),
       );
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
         Effect.provide(context),
       );
 
@@ -279,7 +279,7 @@ test(
     Effect.gen(function* () {
       const context = yield* showing(Effect.succeed([account]), Effect.succeed({ asked: false }));
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
         Effect.provide(context),
       );
 
@@ -297,7 +297,7 @@ test(
     Effect.gen(function* () {
       const context = yield* showing(Effect.succeed([account]));
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
         Effect.provide(context),
       );
 
@@ -328,7 +328,7 @@ test(
         }),
       );
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
         Effect.provide(context),
       );
 
@@ -336,6 +336,50 @@ test(
       yield* play.expect(Locator.text("1 hour ago")).toExist();
       yield* play.expect(Locator.text("Couldn’t check", { exact: true })).toExist();
       assert(play.root.query(Locator.text("Couldn’t check Claude Code.")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a hub without plans says which plans appear and how to find a missing one",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const context = yield* showing(Effect.succeed([]));
+
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* play.expect(HtmlLocator.role("heading", { name: "No plan limits found" })).toExist();
+      assert(play.root.query(HtmlLocator.role("link", { name: /^Find a missing plan/ })));
+      assert(!play.root.query(refreshButton));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "limits that can't be loaded say so, not that there are none, and can be tried again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      let working = false;
+
+      const context = yield* showing(
+        Effect.suspend(() =>
+          working ? Effect.succeed([account]) : Effect.fail(new ProjectsUnavailable()),
+        ),
+      );
+
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* play.expect(Locator.text("Unable to load plan limits.")).toExist();
+      assert(!play.root.query(Locator.text("No plan limits found")));
+
+      working = true;
+      yield* play.click(HtmlLocator.role("button", { name: "Try again" }));
+      yield* play.expect(Locator.text("42% used")).toExist();
+      assert(!play.root.query(Locator.text("Unable to load plan limits.")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

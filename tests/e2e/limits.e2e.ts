@@ -1,0 +1,90 @@
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+
+import { startDemoHub } from "../../tools/demo/demoHub.ts";
+import { openPage } from "./testFleet.ts";
+
+test("[deterministic] Limits opens from the menu and fits a small screen with large text", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  const sidewaysScroll = () =>
+    browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
+
+  try {
+    await browser.goto(`${hub.url}/usage?range=week`);
+    await openPage(screen, "Limits");
+    await expect(browser).toHaveURL(/\/limits$/);
+    await expect(screen.getByRole("heading", { name: "Limits", exact: true })).toBeFocused();
+    await expect(screen.getByRole("heading", { name: "Claude Code" })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Refresh" })).toBeVisible();
+
+    for (const [width, size] of [
+      [390, "125%"],
+      [320, "200%"],
+    ] as const) {
+      await browser.setViewport({ width, height: 844 });
+      await browser.evaluate(`document.documentElement.style.fontSize = "${size}"`);
+      await expect.poll(sidewaysScroll).toBe(0);
+    }
+  } finally {
+    await hub.close();
+  }
+});
+
+test("[deterministic] the top menu fits on one line and stays in place while actions run", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  const bar = () =>
+    browser.evaluate<{
+      fits: boolean;
+      running: boolean;
+      links: ReadonlyArray<{ left: number; top: number }>;
+    }>(`(() => {
+      const bar = document.querySelector("header > div");
+
+      return {
+        fits: bar.scrollWidth <= bar.clientWidth,
+        running: [...bar.querySelectorAll("a")].some((link) =>
+          link.textContent.startsWith("Actions: "),
+        ),
+        links: [...bar.querySelectorAll("nav a")]
+          .filter((link) => link.offsetWidth > 0)
+          .map((link) => {
+            const { left, top } = link.getBoundingClientRect();
+
+            return { left, top };
+          }),
+      };
+    })()`);
+
+  const linesOfLinks = async () => {
+    const { fits, links } = await bar();
+
+    return { fits, links: links.length, lines: new Set(links.map(({ top }) => top)).size };
+  };
+
+  try {
+    await browser.setViewport({ width: 320, height: 844 });
+    await browser.goto(`${hub.url}/repos`);
+    await expect(screen.getByRole("button", { name: "Repos, menu" })).toBeVisible();
+    await expect.poll(linesOfLinks).toEqual({ fits: true, links: 0, lines: 0 });
+
+    for (const width of [1600, 1280, 1024, 768]) {
+      await browser.setViewport({ width, height: 844 });
+      await expect.poll(linesOfLinks).toEqual({ fits: true, links: 8, lines: 1 });
+    }
+
+    const idle = await bar();
+    await screen.getByRole("button", { name: "MacBook Pro, online" }).click();
+    await screen.getByRole("button", { name: "Fetch every repository" }).click();
+    await expect.poll(bar, { intervals: [50] }).toEqual({ ...idle, running: true });
+  } finally {
+    await hub.close();
+  }
+});

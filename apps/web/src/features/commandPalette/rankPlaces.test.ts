@@ -64,6 +64,14 @@ test("a main page is found by its name with the word page", () => {
   assert.equal(rankPlaces(knownPlaces(known), "usage page", []).at(0)?.name, "Usage");
 });
 
+test("plan limits are found on their own page, by people who can sign in", () => {
+  const find = (access: Known["access"]) =>
+    rankPlaces(knownPlaces({ ...known, access }), "limits", []).map(({ name }) => name);
+
+  assert.deepEqual(find("user"), ["Limits"]);
+  assert.deepEqual(find("Open"), []);
+});
+
 test("every word has to match, in any order", () => {
   assert.deepEqual(machinesFor("green orch"), ["Orchard greenhouse"]);
   assert.deepEqual(machinesFor("green lathe"), []);

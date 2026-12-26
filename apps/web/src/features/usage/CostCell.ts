@@ -1,10 +1,10 @@
 import { TriangleAlert } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { seriesPaint, totalColor } from "#/ui/seriesColors.ts";
 
 import { overviewCell } from "../overview/OverviewTable.ts";
 import { AmountFigure } from "./AmountFigure.ts";
-import { seriesPaint, totalColor } from "./seriesColors.ts";
 import { countingText, describeUnpriced } from "./usageLabels.ts";
 
 import type { Html } from "effect/ui/html";

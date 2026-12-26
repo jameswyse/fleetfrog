@@ -2,23 +2,30 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { RefreshCw, TriangleAlert } from "lucide";
+import { Gauge as GaugeIcon, RefreshCw, TriangleAlert } from "lucide";
 
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { agentBrands } from "#/ui/brands.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
+import { Gauge } from "#/ui/Gauge.ts";
+import { guideLink } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
+import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Now } from "#/ui/RelativeTime.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
+import { brandPaint } from "#/ui/seriesColors.ts";
 import { AccountLimits, creditsAndResetsAt, paceWhenRead } from "@fleetfrog/protocol/domain/limits";
 import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
 
-import { Gauge } from "../fleet/Gauge.ts";
+import { machineNameIn } from "../projects/machineNameIn.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
+import { wholeNumber } from "../usage/usageLabels.ts";
 import {
   describeAvailableResets,
   describeBalance,
@@ -30,9 +37,7 @@ import {
   refreshOutcomes,
   tellApart,
 } from "./limitsView.ts";
-import { ReadLimits, RefreshLimits } from "./readLimits.ts";
-import { brandPaint } from "./seriesColors.ts";
-import { agentName, groupName, wholeNumber } from "./usageLabels.ts";
+import { readLimitsAgain, ReadLimits, RefreshLimits } from "./readLimits.ts";
 
 import type {
   LimitCredits,
@@ -182,11 +187,29 @@ const Message = UiSchema.TaggedEnum({
   Asked: { asked: Schema.Boolean },
   Received: { limits: Schema.Array(AccountLimits) },
   LostHub: {},
+  Retried: {},
 });
 
-export const LimitsStrip = Html.component({
-  name: "LimitsStrip",
-  props: Schema.Struct({ owner: Schema.String, holdsPage: Schema.Boolean }),
+const pageClass = `${clearsAppHeader} w-full px-4 py-5 text-sm sm:px-8 sm:py-6`;
+
+function NoLimits<M>(h: Html.H<M>) {
+  return h.div
+    .class("mx-auto flex max-w-md flex-col items-center gap-3 py-20 text-center")
+    .children(
+      Icon(h, GaugeIcon, "size-8 text-ink-muted"),
+      h.h2.class("text-lg font-semibold").children("No plan limits found"),
+      h.p
+        .class("text-ink-muted")
+        .children(
+          "Limits appear here for Claude Code, Codex and Grok Build plans you’ve used in the last week, and for Antigravity plans that T3 Code shows. Their machines need to allow sessions.",
+        ),
+      guideLink(h, "Find a missing plan", "limits.md#if-a-plan-is-missing"),
+    );
+}
+
+export const LimitsView = Html.component({
+  name: "LimitsPage",
+  props: Schema.Struct({ owner: Schema.String }),
   model: Schema.Struct({ refresh: Refresh }),
   message: Message,
   queries: {
@@ -225,20 +248,43 @@ export const LimitsStrip = Html.component({
       },
       LostHub: ($) =>
         $.model.refresh._tag === "Running" ? $.evolve({ refresh: Refresh.Failed() }) : $.model,
+      Retried: ($) => $.run(readLimitsAgain.make({})),
     },
     view: (h, { refresh }) => {
       const { now, projects, fleet } = h.queries;
       const limits = loadedValue(h.queries.limits);
 
-      if (
-        h.props.holdsPage &&
-        (AsyncResult.isInitial(h.queries.limits) || AsyncResult.isInitial(now))
-      ) {
-        return pageLoadingMark(h);
+      const page = h.div
+        .class(pageClass)
+        .children(
+          h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Limits"),
+        );
+
+      if (limits === null && AsyncResult.isFailure(h.queries.limits)) {
+        return page.children(
+          h.div.class("flex flex-col items-center gap-3 py-16 text-ink-muted").children(
+            h.p.attr("role", "alert").children("Unable to load plan limits."),
+            Button(h, {
+              disabled: h.queries.limits.waiting,
+              focusableWhenDisabled: true,
+              onPress: Message.Retried(),
+            }).children("Try again"),
+          ),
+        );
       }
 
-      if (!limits?.length || !AsyncResult.isSuccess(now)) {
-        return h.text("");
+      if (limits === null || !AsyncResult.isSuccess(now)) {
+        return page.children(pageLoadingMark(h));
+      }
+
+      const outdated = RefreshNotice(h, {
+        subject: "this page",
+        results: [h.queries.limits],
+        onRetry: Message.Retried(),
+      });
+
+      if (limits.length === 0) {
+        return page.children(outdated, NoLimits(h));
       }
 
       const names = {
@@ -254,7 +300,7 @@ export const LimitsStrip = Html.component({
       );
 
       const placeOf = (account: AccountLimits, accounts: readonly AccountLimits[]) =>
-        tellApart(account, accounts, (id) => groupName("machine", id, names));
+        tellApart(account, accounts, (id) => machineNameIn(names, id));
 
       const describe = (
         account: AccountLimits,
@@ -262,7 +308,7 @@ export const LimitsStrip = Html.component({
         check = account.check,
       ) => {
         const place = placeOf(account, accounts);
-        const agent = agentName(account.tool);
+        const agent = agentNames[account.tool];
 
         return describeCheck(check, place === null ? agent : `${agent} on ${place}`);
       };
@@ -286,99 +332,106 @@ export const LimitsStrip = Html.component({
           "Finished checking plan limits.",
       })(refresh);
 
-      return h.section
-        .attr("aria-labelledby", "plan-limits")
-        .class("@container")
-        .children(
-          h.div.class(`${titleHeading} flex-wrap sm:px-5`).children(
-            h.h2
-              .attr("id", "plan-limits")
-              .class("me-auto shrink-0 text-base font-semibold")
-              .children("Plan limits"),
-            h.p
-              .attr("role", "status")
-              .class(failed ? "min-w-0 truncate text-[0.8125rem] text-danger" : "sr-only")
-              .children(announcement),
-            marked &&
+      return page.children(
+        outdated,
+        h.section
+          .attr("aria-labelledby", "plan-limits")
+          .class("@container")
+          .children(
+            h.div.class(`${titleHeading} flex-wrap sm:px-5`).children(
+              h.h2
+                .attr("id", "plan-limits")
+                .class("me-auto shrink-0 text-base font-semibold")
+                .children("Plan limits"),
               h.p
-                .attr("aria-hidden", "true")
-                .class(
-                  `shrink-0 items-center gap-1.5 text-[0.8125rem] text-ink-muted ${failed ? "hidden sm:flex" : "flex"}`,
-                )
-                .children(h.span.class("h-3 w-0.5 bg-ink"), "Time passed"),
-            Button(h, {
-              tone: "quiet",
-              size: "compact",
-              className: "-me-2.5 shrink-0",
-              disabled: refreshing,
-              focusableWhenDisabled: true,
-              onPress: Message.Refreshed(),
-            }).children(
-              h.span
-                .class("grid size-4 place-items-center")
-                .children(refreshing ? Spinner(h) : Icon(h, RefreshCw, "size-3.5")),
-              h.span.class("@max-[23rem]/page:sr-only").children("Refresh"),
+                .attr("role", "status")
+                .class(failed ? "min-w-0 truncate text-[0.8125rem] text-danger" : "sr-only")
+                .children(announcement),
+              marked &&
+                h.p
+                  .attr("aria-hidden", "true")
+                  .class(
+                    `shrink-0 items-center gap-1.5 text-[0.8125rem] text-ink-muted ${failed ? "hidden sm:flex" : "flex"}`,
+                  )
+                  .children(h.span.class("h-3 w-0.5 bg-ink"), "Time passed"),
+              Button(h, {
+                tone: "quiet",
+                size: "compact",
+                className: "-me-2.5 shrink-0",
+                disabled: refreshing,
+                focusableWhenDisabled: true,
+                onPress: Message.Refreshed(),
+              }).children(
+                h.span
+                  .class("grid size-4 place-items-center")
+                  .children(refreshing ? Spinner(h) : Icon(h, RefreshCw, "size-3.5")),
+                h.span.class("@max-[23rem]/page:sr-only").children("Refresh"),
+              ),
+            ),
+            h.ul.class(`${unclippedBody} divide-y divide-line px-4 sm:px-5`).children(
+              limits.map((account) => {
+                const { tool, plan, windows, readAt, homes, payAsYouGo } = account;
+                const [{ machine, home }] = homes;
+
+                const place = placeOf(account, limits);
+
+                const details = [plan, place].filter((detail) => detail !== null);
+                const checked = shownCheck(account);
+                const { credits, resets = [] } = creditsAndResetsAt(account, now.value);
+
+                return h.li
+                  .key(JSON.stringify([tool, machine, home]))
+                  .class(
+                    "grid grid-cols-[minmax(0,1fr)_8rem] gap-x-6 gap-y-2 py-2.5 lg:grid-cols-[12rem_minmax(0,1fr)_8rem] @max-[16rem]:grid-cols-[minmax(0,1fr)]",
+                  )
+                  .children(
+                    h.div
+                      .class("flex min-w-0 items-start gap-2.5")
+                      .children(
+                        AgentIcon(h, tool, "mt-0.5 size-4"),
+                        h.div
+                          .class("min-w-0")
+                          .children(
+                            h.h3.class("font-semibold").children(agentNames[tool]),
+                            h.p
+                              .class("text-[0.8125rem] wrap-anywhere text-ink-muted empty:hidden")
+                              .children(details.join(" · ")),
+                          ),
+                      ),
+                    h.p
+                      .class(
+                        "min-h-15 text-end text-[0.8125rem] leading-5 text-ink-muted tabular-nums lg:col-start-3 lg:row-start-1 @max-[16rem]:min-h-0 @max-[16rem]:text-start",
+                      )
+                      .children(
+                        h.span.class("block").children("Checked "),
+                        formatRelative(readAt, now.value),
+                        checked &&
+                          h.span
+                            .attr("title", checked.full)
+                            .class(`block ${refreshing ? "" : "font-medium text-ink"}`)
+                            .children(checked.short),
+                      ),
+                    h.ul
+                      .class(
+                        "col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 max-md:@min-[23rem]/page:grid-cols-2 sm:gap-x-6 md:grid-cols-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 xl:grid-cols-4 @max-[16rem]:col-span-1 @max-[16rem]:grid-cols-[minmax(0,1fr)]",
+                      )
+                      .children(
+                        windows.map((window, index) =>
+                          WindowFact(h, window, account, now.value).key(String(index)),
+                        ),
+                        credits && CreditsFact(h, credits).key("credits"),
+                        payAsYouGo && SpendingFact(h, payAsYouGo).key("spending"),
+                        resets.length > 0 && ResetsFact(h, resets, now.value).key("resets"),
+                      ),
+                  );
+              }),
             ),
           ),
-          h.ul.class(`${unclippedBody} divide-y divide-line px-4 sm:px-5`).children(
-            limits.map((account) => {
-              const { tool, plan, windows, readAt, homes, payAsYouGo } = account;
-              const [{ machine, home }] = homes;
-
-              const place = placeOf(account, limits);
-
-              const details = [plan, place].filter((detail) => detail !== null);
-              const checked = shownCheck(account);
-              const { credits, resets = [] } = creditsAndResetsAt(account, now.value);
-
-              return h.li
-                .key(JSON.stringify([tool, machine, home]))
-                .class(
-                  "grid grid-cols-[minmax(0,1fr)_8rem] gap-x-6 gap-y-2 py-2.5 lg:grid-cols-[12rem_minmax(0,1fr)_8rem] @max-[16rem]:grid-cols-[minmax(0,1fr)]",
-                )
-                .children(
-                  h.div
-                    .class("flex min-w-0 items-start gap-2.5")
-                    .children(
-                      AgentIcon(h, tool, "mt-0.5 size-4"),
-                      h.div
-                        .class("min-w-0")
-                        .children(
-                          h.h3.class("font-semibold").children(agentName(tool)),
-                          h.p
-                            .class("text-[0.8125rem] wrap-anywhere text-ink-muted empty:hidden")
-                            .children(details.join(" · ")),
-                        ),
-                    ),
-                  h.p
-                    .class(
-                      "min-h-15 text-end text-[0.8125rem] leading-5 text-ink-muted tabular-nums lg:col-start-3 lg:row-start-1 @max-[16rem]:min-h-0 @max-[16rem]:text-start",
-                    )
-                    .children(
-                      h.span.class("block").children("Checked "),
-                      formatRelative(readAt, now.value),
-                      checked &&
-                        h.span
-                          .attr("title", checked.full)
-                          .class(`block ${refreshing ? "" : "font-medium text-ink"}`)
-                          .children(checked.short),
-                    ),
-                  h.ul
-                    .class(
-                      "col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 max-md:@min-[23rem]/page:grid-cols-2 sm:gap-x-6 md:grid-cols-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 xl:grid-cols-4 @max-[16rem]:col-span-1 @max-[16rem]:grid-cols-[minmax(0,1fr)]",
-                    )
-                    .children(
-                      windows.map((window, index) =>
-                        WindowFact(h, window, account, now.value).key(String(index)),
-                      ),
-                      credits && CreditsFact(h, credits).key("credits"),
-                      payAsYouGo && SpendingFact(h, payAsYouGo).key("spending"),
-                      resets.length > 0 && ResetsFact(h, resets, now.value).key("resets"),
-                    ),
-                );
-            }),
-          ),
-        );
+      );
     },
   })
   .pipe(Component.provide(Now.layer));
+
+export const LimitsPage = LimitsView.pipe(
+  Component.provide([ReadLimits.layer, RefreshLimits.layer, LiveProjects.layer]),
+);

@@ -76,12 +76,12 @@ FleetFrog recognises a machine by the device its agent reports, not by name, so 
 
 You decide what the hub can ask each computer's agent to do. Everything is allowed by default.
 
-| Permission | What it allows                                                                              |
-| ---------- | ------------------------------------------------------------------------------------------- |
-| `git`      | Fetch, pull, clone, switch branches and stash                                               |
-| `cleanup`  | Archive, move to the trash and delete                                                       |
-| `update`   | Update the agent to the hub's version                                                       |
-| `sessions` | Collect coding agent sessions, their T3 Code titles and [plan limits](usage.md#plan-limits) |
+| Permission | What it allows                                                                   |
+| ---------- | -------------------------------------------------------------------------------- |
+| `git`      | Fetch, pull, clone, switch branches and stash                                    |
+| `cleanup`  | Archive, move to the trash and delete                                            |
+| `update`   | Update the agent to the hub's version                                            |
+| `sessions` | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
 
 Change them on the computer itself:
 

@@ -23,7 +23,6 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
 import { Today } from "../sessions/sessionQueries.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
-import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage } from "./readUsage.ts";
 import { money, percent, wholeNumber } from "./usageLabels.ts";
 import { UsageView } from "./UsagePage.ts";
@@ -115,8 +114,6 @@ const openRoute = Effect.fnUntraced(function* (
   const context = yield* Layer.build(
     Layer.mergeAll(
       usage,
-      ReadLimits.toLayer(() => Effect.succeed([])),
-      RefreshLimits.toLayer(() => Effect.succeed({ asked: true })),
       LiveProjects.toLayer(() => Stream.make(directory).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(({ repositories }) => hub ?? loadingFleet(repositories === true)),
       CurrentSession.toLayer(() =>
