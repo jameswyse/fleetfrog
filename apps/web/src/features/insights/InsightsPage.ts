@@ -23,8 +23,8 @@ import { isFiltered, singleFilter } from "../overview/filters/pageFilters.ts";
 import { LoadFailed } from "../overview/LoadFailed.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { Today } from "../sessions/sessionQueries.ts";
-import { describeDays, groupName } from "../usage/usageLabels.ts";
-import { rangeMenu } from "../usage/UsageToolbar.ts";
+import { usagePeriodFilter } from "../usage/usageFilters.ts";
+import { describeDates, describeDays, groupName } from "../usage/usageLabels.ts";
 import { chosenDays, defaultRange, groupKey, isSameScope } from "../usage/usageView.ts";
 import { Comparisons } from "./Comparisons.ts";
 import { ReadInsights, refreshInsights } from "./readInsights.ts";
@@ -37,7 +37,6 @@ const Field = Schema.Literals(["agent", "model", "project", "repository", "machi
 const Message = UiSchema.TaggedEnum({
   ChoseRange: { range: UsageRange },
   ChoseDays: { from: UsageDay, to: UsageDay },
-  OpenedRange: { open: Schema.Boolean },
   Filtered: { name: Field, id: Schema.UndefinedOr(Schema.String) },
   Grouped: { by: Schema.Literals(["project", "week"]) },
   Sorted: { by: Schema.Literals(["duration", "count", "failed"]) },
@@ -60,7 +59,7 @@ function patch(route: InsightsRoute, search: Router.SearchPatch<InsightsRoute>) 
 export const InsightsView = Html.component({
   name: "InsightsPage",
   props: Schema.Struct({ owner: Schema.String, route: InsightsRoute }),
-  model: Schema.Struct({ open: Schema.Boolean }),
+  model: Schema.Null,
   message: Message,
   queries: {
     fleet: repositoryQuery,
@@ -72,15 +71,11 @@ export const InsightsView = Html.component({
     },
   },
 }).make({
-  init: () => ({ open: false }),
+  init: () => null,
   update: {
-    OpenedRange: ($, { open }) => $.evolve({ open }),
     ChoseRange: ($, { range }) =>
-      $.evolve({ open: false }).run(
-        patch($.props.route, { range, from: undefined, to: undefined }),
-      ),
-    ChoseDays: ($, { from, to }) =>
-      $.evolve({ open: false }).run(patch($.props.route, { range: undefined, from, to })),
+      $.run(patch($.props.route, { range, from: undefined, to: undefined })),
+    ChoseDays: ($, { from, to }) => $.run(patch($.props.route, { range: undefined, from, to })),
     Filtered: ($, { name, id }) => {
       const chosen = Schema.decodeOption(AppRoute.cases.Insights.fields.search)({ [name]: id });
 
@@ -106,7 +101,7 @@ export const InsightsView = Html.component({
       ),
     Retried: ($) => $.run(refreshInsights.make({})),
   },
-  view: (h, { open }) => {
+  view: (h) => {
     const { route } = h.props;
     const scope = scopeOf(route);
     const { projects, insights } = h.queries;
@@ -127,6 +122,26 @@ export const InsightsView = Html.component({
       project: [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null],
     };
 
+    const failed = AsyncResult.isFailure(insights);
+
+    const fromReport = (problem: string) => ({
+      loading: report === null && !failed,
+      problem: report === null && failed ? problem : null,
+    });
+
+    const projectsLoading = AsyncResult.isInitial(projects);
+
+    const fetched = {
+      agent: null,
+      model: fromReport("Unable to load models."),
+      project: {
+        loading: projectsLoading,
+        problem: snapshot === null && !projectsLoading ? "Unable to load projects." : null,
+      },
+      repository: fromReport("Unable to load repositories."),
+      machine: fromReport("Unable to load machines."),
+    };
+
     const filters = Field.literals.map((name) => {
       const chosen = scope[name];
 
@@ -140,6 +155,7 @@ export const InsightsView = Html.component({
         label,
         active: chosen === undefined ? undefined : groupKey(chosen),
         options: facetOptions(null, choices[name].map(groupKey), label),
+        ...(fetched[name] && { fetched: fetched[name] }),
         onChange: (id) => Message.Filtered({ name, id }),
       });
     });
@@ -161,17 +177,18 @@ export const InsightsView = Html.component({
           onClear: clear,
           actions: [],
           status: {
-            text: total ? plural(total.count, "turn") : null,
+            text:
+              report && total ? `${plural(total.count, "turn")} · ${describeDates(report)}` : null,
             hint: null,
             note: null,
             searching: false,
+            outdated: changing,
           },
-          search: rangeMenu(h, {
+          search: null,
+          period: usagePeriodFilter<typeof Message.Type>({
             range: scope.range,
-            chosen: chosenDays(route.search),
+            days: chosenDays(route.search),
             today: loadedValue(h.queries.day)?.today ?? null,
-            open,
-            onOpenChange: (next) => Message.OpenedRange({ open: next }),
             onRange: (range) => Message.ChoseRange({ range }),
             onDays: (days) => Message.ChoseDays(days),
           }),

@@ -105,7 +105,7 @@ const loadingFleet = (repositories: boolean): Stream.Stream<HubState> =>
 const openRoute = Effect.fnUntraced(function* (
   route: typeof UsageRoute.Type,
   usage: Layer.Layer<Layer.Success<typeof ReadUsage.layer>>,
-  directory: Snapshot = orchard,
+  directory: Snapshot | null = orchard,
   hub?: Stream.Stream<HubState>,
 ) {
   const preferences = yield* testPreferences;
@@ -114,7 +114,11 @@ const openRoute = Effect.fnUntraced(function* (
   const context = yield* Layer.build(
     Layer.mergeAll(
       usage,
-      LiveProjects.toLayer(() => Stream.make(directory).pipe(Stream.concat(Stream.never))),
+      LiveProjects.toLayer(() =>
+        (directory === null ? Stream.empty : Stream.make(directory)).pipe(
+          Stream.concat(Stream.never),
+        ),
+      ),
       LiveFleet.toLayer(({ repositories }) => hub ?? loadingFleet(repositories === true)),
       CurrentSession.toLayer(() =>
         Stream.make({
@@ -158,6 +162,18 @@ const showTokens = button(/^Tokens/).pipe(
   Locator.inside(HtmlLocator.role("group", { name: "Show in chart" })),
 );
 
+const grouping = HtmlLocator.role("combobox", { name: "Group by" });
+
+const dates = HtmlLocator.role("form", { name: "Custom dates" });
+
+const openFilter = Effect.fnUntraced(function* (
+  play: Effect.Success<ReturnType<typeof openPage>>["play"],
+  name: string,
+) {
+  yield* play.click(button("Filters"));
+  yield* play.click(button(name));
+});
+
 const column = (name: string) => HtmlLocator.role("columnheader", { name });
 
 test(
@@ -168,12 +184,12 @@ test(
 
       yield* play.click(button("Show only Orchard"));
       yield* play.expect(button("Show only swift")).toExist();
-      yield* play.expect(button("Remove project filter, Orchard")).toExist();
-      yield* play.expect(button(/^Filter/)).toBeFocused();
+      yield* play.expect(button("Remove filter: Orchard, project")).toExist();
+      yield* play.expect(HtmlLocator.role("heading", { name: "Usage" })).toBeFocused();
 
       history.go(-1);
       yield* play.expect(button("Show only Orchard")).toExist();
-      assert.equal(play.root.query(button("Remove project filter, Orchard")), undefined);
+      assert.equal(play.root.query(button("Remove filter: Orchard, project")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -205,7 +221,7 @@ test(
     Effect.gen(function* () {
       const { play, history } = yield* openNamedGroups();
 
-      yield* play.click(button("Branch"));
+      yield* play.change(grouping, "branch");
       yield* TestClock.adjust("1 second");
       assert(play.root.query(button("Show only Unknown branch")));
 
@@ -215,7 +231,7 @@ test(
       assert.deepEqual(history.entries(), branchPage);
 
       yield* play.click(button("Show only feat/gates · shop"));
-      yield* play.expect(button("Remove branch filter, feat/gates · shop")).toExist();
+      yield* play.expect(button("Remove filter: Branch feat/gates · shop")).toExist();
       yield* play.expect(button("Show only swift")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -227,7 +243,7 @@ test(
     Effect.gen(function* () {
       const { play } = yield* openNamedGroups();
 
-      yield* play.click(button("Repository"));
+      yield* play.change(grouping, "repository");
       yield* TestClock.adjust("1 second");
       assert(play.root.query(button("Show only shop")));
     }).pipe(Effect.provide(TestHost.layer())),
@@ -235,15 +251,17 @@ test(
 );
 
 test(
-  "Filter keeps the machine name while it loads repository names",
+  "machines are named before the repository names load",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openNamedGroups();
 
-      yield* play.click(button("Filter"));
-      assert(play.root.query(HtmlLocator.role("option", { name: machine.info.hostname })));
+      yield* openFilter(play, "Machine");
+      yield* play.expect(button(machine.info.hostname)).toExist();
+      yield* play.click(button("Machine, back to all filters"));
+      yield* play.click(button("Repository"));
       yield* TestClock.adjust("1 second");
-      assert(play.root.query(HtmlLocator.role("option", { name: "shop" })));
+      assert(play.root.query(button("shop")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -258,7 +276,7 @@ test(
       );
 
       yield* TestClock.adjust("1 second");
-      assert(play.root.query(button("Remove repository filter, shop")));
+      assert(play.root.query(button("Remove filter: shop, repository")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -269,9 +287,9 @@ test(
     Effect.gen(function* () {
       const { play, history } = yield* openPage(({ by }) => Effect.succeed(report(by)));
 
-      yield* play.click(button("Repository"));
+      yield* play.change(grouping, "repository");
       yield* play.click(button("Show only No repository"));
-      yield* play.expect(button("Remove repository filter, No repository")).toExist();
+      yield* play.expect(button("Remove filter: No repository, repository")).toExist();
       yield* play.expect(button("Show only swift")).toExist();
       assert.equal(history.entries().at(-1), "/usage?by=model&range=month&repository=none");
     }).pipe(Effect.provide(TestHost.layer())),
@@ -395,9 +413,9 @@ test(
       );
 
       yield* play.expect(HtmlLocator.role("alert")).toExist();
-      yield* play.click(button(/^Time range/));
+      yield* play.click(button("Custom"));
       yield* play.expect(HtmlLocator.label("From")).toHaveValue("2026-03-03");
-      yield* play.click(button("Last 7 days"));
+      yield* play.click(button("7d, Last 7 days"));
       yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
       yield* play.expect(Locator.text("Loading usage…")).toExist();
       assert.equal(play.root.query(Locator.attr("data-loading", "page")), undefined);
@@ -436,8 +454,9 @@ test(
     Effect.gen(function* () {
       const { play, history, saves } = yield* openPage(({ by }) => Effect.succeed(report(by)));
 
-      yield* play.click(button(/^Time range/));
-      yield* play.click(button("Last 7 days"));
+      yield* play.click(button("30d, Last 30 days"));
+      assert.deepEqual(yield* Queue.take(saves), { usage: { range: "month" } });
+      yield* play.click(button("7d, Last 7 days"));
       assert.deepEqual(yield* Queue.take(saves), { usage: { range: "week" } });
 
       yield* play.click(showTokens);
@@ -448,15 +467,16 @@ test(
         usage: { sort: { by: "output", descending: true } },
       });
 
-      yield* play.click(button("Provider"));
+      yield* play.change(grouping, "agent");
       assert.deepEqual(yield* Queue.take(saves), { usage: { by: "agent", sort: null } });
       assert.equal(history.entries().at(-1), "/usage?by=agent&measure=tokens&range=week");
 
       yield* play.click(button("Show only Codex"));
-      yield* play.expect(button("Remove provider filter, Codex")).toExist();
-      yield* play.click(button(/^Time range/));
+      yield* play.expect(button("Remove filter: Codex, provider")).toExist();
+      yield* play.click(button("Custom"));
       yield* play.change(HtmlLocator.label("From"), "2026-01-20");
-      yield* play.expect(button(/^Time range, .*2026/)).toExist();
+      yield* play.submit(dates);
+      yield* play.expect(button(/custom dates$/)).toExist();
       assert.equal(yield* Queue.size(saves), 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -511,8 +531,8 @@ test(
         ReadUsage.toLayer(({ owner: _, by, ...scope }) => Effect.succeed({ ...report(by), scope })),
       );
 
-      yield* play.click(button("Remove provider filter, Codex"));
-      yield* play.expect(button("Remove provider filter, Codex")).toBeAbsent();
+      yield* play.click(button("Remove filter: Codex, provider"));
+      yield* play.expect(button("Remove filter: Codex, provider")).toBeAbsent();
       assert.deepEqual(history.entries(), ["/usage?range=month"]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -555,7 +575,7 @@ test(
     Effect.gen(function* () {
       const { play } = yield* openPage(({ by }) => Effect.succeed(report(by)));
 
-      yield* play.click(button("Provider"));
+      yield* play.change(grouping, "agent");
       yield* play.click(button("View options"));
 
       const link = play.root.get(HtmlLocator.role("link", { name: "Download as CSV" }));
@@ -576,36 +596,101 @@ test(
         by === "day" && project === undefined ? Effect.never : Effect.succeed(report(by)),
       );
 
-      yield* play.click(button("Day"));
+      yield* play.change(grouping, "day");
       yield* play.click(button("Show only Orchard"));
-      yield* play.expect(button("Remove project filter, Orchard")).toExist();
+      yield* play.expect(button("Remove filter: Orchard, project")).toExist();
       assert(play.root.query(button("Show only swift")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "a custom range starts from the days shown, and leaves out a half-typed or reversed one",
+  "a custom range starts from the days shown, and applies once both ends are in order",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, history } = yield* openPage(({ by }) => Effect.succeed(report(by)));
       const from = HtmlLocator.label("From");
       const to = HtmlLocator.label("To");
+      const reversed = Locator.text("Choose an end date on or after the start.");
 
-      yield* play.click(button("Time range, Last 30 days"));
+      yield* play.click(button("Custom"));
       yield* play.expect(from).toHaveValue("2026-03-03");
+      yield* play.expect(from).toBeFocused();
+      yield* play.expect(from).toHaveAttribute("min", "2000-01-01");
       yield* play.expect(to).toHaveValue("2026-04-01");
+      yield* play.expect(to).toHaveAttribute("max", "2999-12-31");
 
       yield* play.change(to, "2026-02-01");
-      yield* play.expectIgnored();
-      yield* play.change(from, "0002-01-20");
-      yield* play.expectIgnored();
+      yield* play.expect(reversed).toBeAbsent();
+      yield* play.submit(dates);
+      yield* play.expect(reversed).toExist();
+      yield* play.expect(to).toBeFocused();
       assert.deepEqual(history.entries(), ["/usage"]);
 
       yield* play.change(from, "2026-01-20");
-      yield* play.change(to, "2026-02-01");
-      yield* play.expect(button(/^Time range, .*2026/)).toExist();
+      yield* play.expect(reversed).toBeAbsent();
+      yield* play.submit(dates);
+      yield* play.expect(dates).toBeAbsent();
+      yield* play.expect(button(/custom dates$/)).toBeFocused();
       assert.equal(history.entries().at(-1), "/usage?from=2026-01-20&to=2026-02-01");
+
+      yield* play.click(button(/custom dates$/));
+      yield* play.change(to, "2026-03-01");
+      yield* play.click(button("Cancel"));
+      yield* play.expect(button(/custom dates$/)).toBeFocused();
+      assert.equal(history.entries().at(-1), "/usage?from=2026-01-20&to=2026-02-01");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a filter reads its choices when it opens, and says when they fail to load",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const reads: Array<UsageGrouping> = [];
+
+      const { play } = yield* openPage(({ by }) =>
+        Effect.suspend(() => {
+          reads.push(by);
+
+          return by === "model"
+            ? Effect.never
+            : by === "repository"
+              ? Effect.fail(new ProjectsUnavailable())
+              : Effect.succeed(report(by));
+        }),
+      );
+
+      yield* play.click(button("Filters"));
+      assert.deepEqual(reads, ["project"]);
+
+      yield* play.click(button("Model"));
+      yield* play.expect(Locator.text("Loading…")).toExist();
+      assert.deepEqual(reads, ["project", "model"]);
+
+      yield* play.click(button("Model, back to all filters"));
+      yield* play.click(button("Repository"));
+      yield* play.expect(Locator.text("Unable to load repositories.")).toExist();
+      yield* play
+        .expect(HtmlLocator.role("searchbox", { name: "Find a repository" }))
+        .toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the project filter says its choices are still loading until the projects arrive",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openRoute(
+        AppRoute.Usage(),
+        ReadUsage.toLayer(() => Effect.never),
+        null,
+      );
+
+      yield* openFilter(play, "Project");
+      yield* play.expect(Locator.text("Loading…")).toExist();
+      assert(play.root.query(button("No project")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -632,9 +717,9 @@ test(
       yield* play.click(button("View options"));
       yield* play.expect(download).toExist();
 
-      yield* play.click(button(/^Time range/));
-      yield* play.click(button("Last 7 days"));
+      yield* play.click(button("7d, Last 7 days"));
       yield* play.expect(figures.pipe(Locator.inside(outdated))).toExist();
+      yield* play.expect(Locator.text("2 sessions · ")).toHaveAttribute("aria-busy", "true");
       yield* play.click(button("View options"));
       yield* play.expect(download).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
@@ -656,7 +741,7 @@ test(
       const outdated = Locator.attr("aria-busy", "true");
 
       yield* play.expect(Locator.text("No usage matches these filters")).toExist();
-      assert(play.root.query(button("Remove provider filter, Codex")));
+      assert(play.root.query(button("Remove filter: Codex, provider")));
       assert.equal(play.root.query(outdated), undefined);
 
       const { release } = yield* hub.hold("Usage");
@@ -817,10 +902,10 @@ test(
         },
       );
 
-      yield* play.click(button("Filter"));
-      yield* play.expect(HtmlLocator.role("option", { name: "Former" })).toExist();
-      yield* play.expect(HtmlLocator.role("option", { name: "Studio" })).toExist();
-      assert.equal(play.root.query(HtmlLocator.role("option", { name: "Server" })), undefined);
+      yield* openFilter(play, "Machine");
+      yield* play.expect(button("Former")).toExist();
+      yield* play.expect(button("Studio")).toExist();
+      assert.equal(play.root.query(button("Server")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -839,7 +924,7 @@ test(
         Effect.succeed({ ...report(by), groups: by === "model" ? groups : report(by).groups }),
       );
 
-      yield* play.click(button("Model"));
+      yield* play.change(grouping, "model");
       yield* play.expect(button("Show only swift-149")).toExist();
       yield* play.expect(button("Show only swift-50")).toExist();
       yield* play.expect(button("Show only swift-49")).toBeAbsent();
@@ -857,12 +942,10 @@ test(
     Effect.gen(function* () {
       const { play } = yield* openPage(({ by }) => Effect.succeed(report(by)));
 
-      const groups = button(/./).pipe(
-        Locator.inside(HtmlLocator.role("group", { name: "Group by" })),
-      );
+      const names = (locator: Locator.Locator) => play.root.all(locator).map(Locator.textOf);
 
       yield* play.expect(button("Show only Orchard")).toExist();
-      assert.deepEqual(play.root.all(groups).map(Locator.textOf), [
+      assert.deepEqual(names(HtmlLocator.role("option")), [
         "Provider",
         "Model",
         "Project",
@@ -872,11 +955,10 @@ test(
         "Day",
       ]);
 
-      yield* play.click(button("Filter"));
-      yield* play.expect(HtmlLocator.role("option", { name: "All providers" })).toExist();
+      yield* play.click(button("Filters"));
       assert.deepEqual(
-        play.root.all(HtmlLocator.role("option", { name: /^All / })).map(Locator.textOf),
-        ["All providers", "All models", "All projects", "All repositories", "All machines"],
+        names(button(/./).pipe(Locator.inside(HtmlLocator.role("group", { name: "Filter by" })))),
+        ["Provider", "Model", "Project", "Repository", "Machine"],
       );
     }).pipe(Effect.provide(TestHost.layer())),
   ),

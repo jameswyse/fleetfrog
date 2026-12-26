@@ -1,5 +1,3 @@
-import { Mount } from "effect/ui";
-import { Dismissal } from "effect/ui/kit";
 import { Check } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
@@ -7,6 +5,7 @@ import { SearchBox } from "#/ui/SearchBox.ts";
 
 import { fieldNames } from "./filterFields.ts";
 import { fieldInput, firstChoice, Message, problemText } from "./filterMessages.ts";
+import { leavesPanel } from "./leavesPanel.ts";
 import { countText, lineButton, panelClass, listWhenNarrow, symbolText } from "./lineControls.ts";
 import { shelf } from "./shelf.ts";
 
@@ -53,7 +52,7 @@ function choiceButton(
     );
 }
 
-export const isLong = ({ options }: ChoicesField) => options.length > manyOptions;
+export const isLong = ({ finder, options }: ChoicesField) => finder || options.length > manyOptions;
 
 function matching({ options, chosen }: ChoicesField, find: string) {
   const wanted = find.trim().toLowerCase();
@@ -65,10 +64,11 @@ function matching({ options, chosen }: ChoicesField, find: string) {
 }
 
 export function choiceEditor(h: Html.H<Message>, field: ChoicesField, find: string) {
-  const { id, options, problem } = field;
+  const { id, options, loading, problem } = field;
   const { label } = fieldNames[id];
+  const finderShown = isLong(field);
 
-  if (problem !== null) {
+  if (problem !== null && !finderShown) {
     return [
       h.p
         .key("problem")
@@ -79,7 +79,7 @@ export function choiceEditor(h: Html.H<Message>, field: ChoicesField, find: stri
     ];
   }
 
-  if (!isLong(field)) {
+  if (!finderShown) {
     return [
       shelf(h, {
         key: "choices",
@@ -121,18 +121,13 @@ export function choiceEditor(h: Html.H<Message>, field: ChoicesField, find: stri
     h.div
       .key("panel")
       .class(panelClass + " max-h-[min(20rem,50dvh)] p-1.5")
-      .onMount(
-        Dismissal.TrackDismissal({
-          insideSelector: "[data-filter-bar]",
-          reasons: ["focus-out", "outside-press"],
-        }).pipe(Mount.map(() => Message.LeftPanel())),
-      )
+      .onMount(leavesPanel)
       .children(
         h.p
           .key("none")
           .attr("role", "status")
           .class("px-2 py-2.5 text-sm text-ink-muted empty:hidden")
-          .children(matches.length === 0 && "No matches."),
+          .children(loading ? "Loading…" : (problem ?? (matches.length === 0 && "No matches."))),
         h.div
           .key("options")
           .attrs({ role: "group", "aria-label": label })

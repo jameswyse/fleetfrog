@@ -45,7 +45,10 @@ export function filterChip(
         : h.span.key("name").class(part).children(text),
       h.button
         .key("remove")
-        .attrs({ type: "button", "aria-label": `Remove filter: ${name}` })
+        .attrs({
+          type: "button",
+          "aria-label": `Remove filter: ${editable ? `${name}, ${kind.toLowerCase()}` : name}`,
+        })
         .on("click", Message.Removed({ field, change: removal }))
         .class("grid w-7 shrink-0 place-items-center rounded-e-md hover:bg-accent/15 max-md:w-9")
         .children(Icon(h, X, "size-3.5")),
