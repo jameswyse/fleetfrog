@@ -80,7 +80,7 @@ export function sampleLimits(
         windows: limits.map(({ name, usedPercent, hoursLeft }): LimitWindow => ({
           name,
           minutes: week,
-          usedPercent,
+          usedPercent: elapsedMinutes < hoursLeft * 60 ? usedPercent : 0,
           resetsAt: reset(hoursLeft),
         })),
       });
