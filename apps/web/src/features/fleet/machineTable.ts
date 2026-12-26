@@ -27,11 +27,10 @@ import type { Html } from "effect/ui/html";
 import type { Hub } from "#/rpc/Hub.ts";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
-import type { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
+import type { ChartedMetric, FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 
 import type { RecentCosts } from "../usage/recentCosts.ts";
 import type { FleetMachine } from "./fleetView.ts";
-import type { ChartedMetric } from "./readingSeries.ts";
 
 interface MachineColumn extends OverviewColumn<FleetColumn> {
   readonly feature?: MachineFeature;

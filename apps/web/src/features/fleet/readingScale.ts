@@ -1,7 +1,7 @@
 import { networkDirections } from "./readingLabels.ts";
 import { formatCelsius, formatSpeed, percent } from "./systemFormat.ts";
 
-import type { ChartedMetric } from "./readingSeries.ts";
+import type { ChartedMetric } from "@fleetfrog/protocol/domain/preferences";
 
 export interface ReadingScale {
   readonly lowest: number;

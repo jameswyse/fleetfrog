@@ -15,6 +15,7 @@ import { TaskTicks } from "./features/library/editing/TaskTicks.ts";
 import { warnUnsavedTicks } from "./features/library/editing/warnUnsavedTicks.ts";
 import {
   CurrentPreferences,
+  LoadedPreferences,
   PreferencesService,
 } from "./features/preferences/PreferencesService.ts";
 import {
@@ -47,6 +48,7 @@ const dashboard = Layer.mergeAll(
   MachineIcons.layer,
   LiveRuns.layer,
   CurrentPreferences.layer,
+  LoadedPreferences.layer,
   CurrentLayout.layer,
   warnUnsavedTicks.pipe(
     Layer.provideMerge(TaskTicks.layer),

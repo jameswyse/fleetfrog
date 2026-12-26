@@ -305,7 +305,7 @@ test(
       yield* play.click(button("Show only No repository"));
       yield* play.expect(button("Remove repository filter, No repository")).toExist();
       yield* play.expect(button("Show only swift")).toExist();
-      assert.equal(history.entries().at(-1), "/usage?by=model&repository=none");
+      assert.equal(history.entries().at(-1), "/usage?by=model&range=month&repository=none");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -461,6 +461,54 @@ for (const { reason, error, tables, notices } of [
     ),
   );
 }
+
+test(
+  "each option chosen is saved on its own, and choosing a row or a custom range isn't",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, history, saves } = yield* openPage(({ by }) => Effect.succeed(report(by)));
+
+      yield* play.click(button(/^Time range/));
+      yield* play.click(button("Last 7 days"));
+      assert.deepEqual(yield* Queue.take(saves), { usage: { range: "week" } });
+
+      yield* play.click(showTokens);
+      assert.deepEqual(yield* Queue.take(saves), { usage: { measure: "tokens" } });
+
+      yield* play.click(button("Output"));
+      assert.deepEqual(yield* Queue.take(saves), {
+        usage: { sort: { by: "output", descending: true } },
+      });
+
+      yield* play.click(button("Provider"));
+      assert.deepEqual(yield* Queue.take(saves), { usage: { by: "agent", sort: null } });
+      assert.equal(history.entries().at(-1), "/usage?by=agent&measure=tokens&range=week");
+
+      yield* play.click(button("Show only Codex"));
+      yield* play.expect(button("Remove provider filter, Codex")).toExist();
+      yield* play.click(button(/^Time range/));
+      yield* play.change(HtmlLocator.label("From"), "2026-01-20");
+      yield* play.expect(button(/^Time range, .*2026/)).toExist();
+      assert.equal(yield* Queue.size(saves), 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "removing the only filter from a link keeps the 30 days it showed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, history } = yield* openRoute(
+        AppRoute.Usage({ search: { agent: "codex" } }),
+        ReadUsage.toLayer(({ owner: _, by, ...scope }) => Effect.succeed({ ...report(by), scope })),
+      );
+
+      yield* play.click(button("Remove provider filter, Codex"));
+      yield* play.expect(button("Remove provider filter, Codex")).toBeAbsent();
+      assert.deepEqual(history.entries(), ["/usage?range=month"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "every token column starts shown, and changing them saves the whole choice, even an empty one",
@@ -637,7 +685,7 @@ test(
       yield* play.click(showTokens);
       yield* play.expect(chart("Daily tokens")).toExist();
       yield* play.expect(HtmlLocator.role("cell", { name: percent.format(0.8) })).toBeAbsent();
-      assert.equal(history.entries().at(-1), "/usage?measure=tokens");
+      assert.equal(history.entries().at(-1), "/usage?measure=tokens&range=month");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

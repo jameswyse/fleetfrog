@@ -83,6 +83,36 @@ describe("preferencesStore", () => {
   );
 
   test(
+    "preferences saved before 1.3 still read, and a Usage option saved elsewhere keeps the rest",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const preferences = yield* PreferencesStore;
+        const { machine: _, ...earlier } = defaultPreferences;
+        const saved = JSON.stringify({ ...earlier, usage: { columns: ["output"] } });
+        yield* sql`update users set preferences_json = ${saved} where id = ${ada}`;
+
+        assert.deepEqual(yield* preferences.get(ada), {
+          ...defaultPreferences,
+          usage: { columns: ["output"] },
+        });
+
+        yield* overlapWrites(
+          preferences.update(ada, { usage: { range: "week" } }),
+          preferences.update(ada, { usage: { columns: [] }, machine: { range: "day" } }),
+        );
+        yield* preferences.update(ada, { machine: { metric: "memory" } });
+
+        assert.deepEqual(yield* preferences.get(ada), {
+          ...defaultPreferences,
+          usage: { range: "week", columns: [] },
+          machine: { range: "day", metric: "memory" },
+        });
+      }).pipe(Effect.provide(WithUser)),
+    ),
+  );
+
+  test(
     "saves the open dashboard's preferences on a hub that hasn't saved settings",
     testEffect(() =>
       Effect.gen(function* () {

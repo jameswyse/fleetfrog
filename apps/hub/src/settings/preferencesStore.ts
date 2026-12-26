@@ -1,7 +1,11 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { defaultPreferences, Preferences } from "@fleetfrog/protocol/domain/preferences";
+import {
+  changePreferences,
+  defaultPreferences,
+  Preferences,
+} from "@fleetfrog/protocol/domain/preferences";
 
 import { JsonColumn } from "../persistence/database.ts";
 
@@ -47,7 +51,7 @@ export class PreferencesStore extends Context.Service<
             yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
           }
 
-          const next = { ...(yield* read(userId, sql`for update`)), ...patch };
+          const next = changePreferences(yield* read(userId, sql`for update`), patch);
           const encoded = encodePreferences(next);
 
           yield* userId === null

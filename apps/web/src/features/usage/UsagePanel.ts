@@ -6,6 +6,7 @@ import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
+import { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { AmountFigure } from "./AmountFigure.ts";
@@ -21,7 +22,7 @@ import {
   UsageAgentIcon,
   UsageNames,
 } from "./usageLabels.ts";
-import { amountOf, isSameScope, SeriesColors, UsageMeasure, UsagePeriod } from "./usageView.ts";
+import { amountOf, isSameScope, SeriesColors, UsagePeriod } from "./usageView.ts";
 
 const Measured = { measure: UsageMeasure };
 const Events = UiSchema.TaggedEnum({ Measured });

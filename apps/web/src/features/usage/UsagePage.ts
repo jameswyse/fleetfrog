@@ -16,7 +16,13 @@ import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
-import { defaultUsageView, usageColumns } from "@fleetfrog/protocol/domain/preferences";
+import {
+  UsageMeasure,
+  UsageRange,
+  UsageSort,
+  defaultUsageView,
+  usageColumns,
+} from "@fleetfrog/protocol/domain/preferences";
 import { totalTokens, UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
@@ -37,19 +43,16 @@ import {
   assignColors,
   chartedColors,
   defaultGrouping,
-  defaultMeasure,
   defaultRange,
   filterNames,
   groupingAfter,
   isSameScope,
   SeriesColors,
   shownMeasure,
-  UsageMeasure,
   UsagePeriod,
-  UsageRange,
-  UsageSort,
 } from "./usageView.ts";
 
+import type { UsageView as RememberedUsage } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageScope } from "./usageView.ts";
@@ -138,7 +141,17 @@ function patch(
   search: Router.SearchPatch<UsageRoute>,
   history: "push" | "replace" = "replace",
 ) {
-  return Router.patchSearch(AppRoute, route, search, { history }).pipe(Command.asNoop);
+  const period = chosenDays(route) === null && { range: route.search.range ?? defaultRange };
+
+  return Router.patchSearch(AppRoute, route, { ...period, ...search }, { history }).pipe(
+    Command.asNoop,
+  );
+}
+
+function remember(usage: RememberedUsage) {
+  return Command.map(SavePreference.make({ patch: { usage } }), (state) =>
+    Message.FinishedSave({ state }),
+  );
 }
 
 function filterPatch(name: typeof FilterName.Type, id: string | null | undefined) {
@@ -233,33 +246,23 @@ export const UsageView = Html.component({
   update: {
     ChoseRange: ($, { range }) =>
       $.evolve({ menu: null }).run(
-        patch($.props.route, {
-          range: range === defaultRange ? undefined : range,
-          from: undefined,
-          to: undefined,
-        }),
+        patch($.props.route, { range, from: undefined, to: undefined }),
+        remember({ range }),
       ),
     ChoseDays: ($, { from, to }) => $.run(patch($.props.route, { range: undefined, from, to })),
     Grouped: ($, { by }) =>
       $.run(
-        patch($.props.route, {
-          by: by === defaultGrouping ? undefined : by,
-          sort: undefined,
-          order: undefined,
-        }),
+        patch($.props.route, { by, sort: undefined, order: undefined }),
+        remember({ by, sort: null }),
       ),
     Measured: ($, { measure }) => {
       const { route } = $.props;
-      const sorting = route.search.sort;
+      const { sort } = route.search;
+      const sortsByAmount = sort === "cost" || sort === "tokens";
 
       return $.run(
-        patch(route, {
-          measure: measure === defaultMeasure ? undefined : measure,
-          ...((sorting === "cost" || sorting === "tokens") && {
-            sort: undefined,
-            order: undefined,
-          }),
-        }),
+        patch(route, { measure, ...(sortsByAmount && { sort: undefined, order: undefined }) }),
+        remember({ measure, ...(sortsByAmount && { sort: null }) }),
       );
     },
     Filtered: ($, { name, id }) =>
@@ -278,7 +281,7 @@ export const UsageView = Html.component({
             ...(by === "day"
               ? id !== null && { from: id, to: id, range: undefined }
               : filterPatch(by, id)),
-            by: next === defaultGrouping ? undefined : next,
+            by: next,
             sort: undefined,
             order: undefined,
           },
@@ -289,7 +292,10 @@ export const UsageView = Html.component({
       );
     },
     Sorted: ($, { sort, ascending }) =>
-      $.run(patch($.props.route, { sort, order: ascending ? "ascending" : undefined })),
+      $.run(
+        patch($.props.route, { sort, order: ascending ? "ascending" : undefined }),
+        remember({ sort: { by: sort, descending: !ascending } }),
+      ),
     Received: ($, { period }) =>
       $.evolve({
         colored: period.by,
@@ -303,12 +309,7 @@ export const UsageView = Html.component({
     ShowedMore: ($) => $.evolve({ rows: (rows) => rows + rowsAtOnce }),
     ToggledMenu: ($, { menu, open }) =>
       $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
-    ChoseColumns: ($, { columns }) =>
-      $.run(
-        Command.map(SavePreference.make({ patch: { usage: { columns } } }), (state) =>
-          Message.FinishedSave({ state }),
-        ),
-      ),
+    ChoseColumns: ($, { columns }) => $.run(remember({ columns })),
     FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("usage", state)),
     Retried: ($) => $.run(refreshUsage.make({})),
   },

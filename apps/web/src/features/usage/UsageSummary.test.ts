@@ -13,6 +13,7 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { testPreferences } from "../fleet/testFleet.ts";
 import { orchard, testSessionHub } from "../sessions/testSessions.ts";
 import { usageCosting } from "./testUsage.ts";
 import { UsageSummary } from "./UsageSummary.ts";
@@ -45,6 +46,7 @@ const openSummary = Effect.fnUntraced(function* (
     hub,
     LiveFleet.toLayer(() => Stream.never),
     CurrentSession.toLayer(() => Stream.never),
+    (yield* testPreferences).layer,
     Router.memory({ ...routing, history }),
   );
 

@@ -2,6 +2,8 @@ import { Effect, Schema, Struct } from "effect";
 
 import { LibrarySort } from "../library/libraryItem.ts";
 import { ProjectId, SessionOrder } from "./history.ts";
+import { ReadingRange } from "./machineReading.ts";
+import { UsageGrouping } from "./usage.ts";
 
 export const ColorScheme = Schema.Literals(["system", "light", "dark"]);
 export type ColorScheme = typeof ColorScheme.Type;
@@ -133,16 +135,48 @@ export const usageColumns = [
 ] as const;
 export type UsageColumn = (typeof usageColumns)[number];
 
+export const UsageRange = Schema.Literals(["today", "week", "month", "quarter"]);
+export type UsageRange = typeof UsageRange.Type;
+
+export const UsageMeasure = Schema.Literals(["cost", "tokens"]);
+export type UsageMeasure = typeof UsageMeasure.Type;
+
+export const UsageSort = Schema.Literals([
+  "name",
+  ...UsageMeasure.literals,
+  "sessions",
+  ...usageColumns,
+]);
+export type UsageSort = typeof UsageSort.Type;
+
 export const UsageView = Schema.Struct({
+  range: Schema.optionalKey(UsageRange),
+  by: Schema.optionalKey(UsageGrouping),
+  measure: Schema.optionalKey(UsageMeasure),
+  sort: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ by: UsageSort, descending: Schema.Boolean })),
+  ),
   columns: Schema.optionalKey(Schema.Array(Schema.Literals(usageColumns))),
 });
 export type UsageView = typeof UsageView.Type;
 export const defaultUsageView: UsageView = {};
 
+export const chartedMetrics = ["cpu", "memory", "network", "temperature"] as const;
+export const ChartedMetric = Schema.Literals(chartedMetrics);
+export type ChartedMetric = typeof ChartedMetric.Type;
+
+export const MachineView = Schema.Struct({
+  metric: Schema.optionalKey(ChartedMetric),
+  range: Schema.optionalKey(ReadingRange),
+});
+export type MachineView = typeof MachineView.Type;
+export const defaultMachineView: MachineView = {};
+
 const preferences = {
   colorScheme: ColorScheme,
   blurPersonal: Schema.Boolean,
   fleet: FleetView,
+  machine: MachineView,
   projects: ProjectsView,
   sessions: SessionsView,
   library: LibraryView,
@@ -153,6 +187,7 @@ const preferences = {
 
 export const Preferences = Schema.Struct({
   ...preferences,
+  machine: MachineView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultMachineView))),
   sessions: SessionsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultSessionsView))),
   library: LibraryView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultLibraryView))),
   openLibraryProjects: OpenLibraryProjects.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
@@ -170,6 +205,7 @@ export const defaultPreferences: Preferences = {
   colorScheme: "system",
   blurPersonal: false,
   fleet: defaultFleetView,
+  machine: defaultMachineView,
   projects: defaultProjectsView,
   sessions: defaultSessionsView,
   library: defaultLibraryView,
@@ -177,3 +213,15 @@ export const defaultPreferences: Preferences = {
   usage: defaultUsageView,
   libraryScripts: false,
 };
+
+export function changePreferences(
+  saved: Preferences,
+  { usage, machine, ...replaced }: PreferencesPatch,
+): Preferences {
+  return {
+    ...saved,
+    ...replaced,
+    usage: { ...saved.usage, ...usage },
+    machine: { ...saved.machine, ...machine },
+  };
+}

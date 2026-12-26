@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { addDays } from "@fleetfrog/protocol/domain/calendarDay";
-import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
+import { UsageRange } from "@fleetfrog/protocol/domain/preferences";
 import {
   totalTokens,
   UsageDay,
@@ -12,10 +12,8 @@ import {
 
 import { colorsFor, SeriesColor, totalColor } from "./seriesColors.ts";
 
+import type { UsageMeasure, UsageSort } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageGroup, UsageTotal } from "@fleetfrog/protocol/domain/usage";
-
-export const UsageRange = Schema.Literals(["today", "week", "month", "quarter"]);
-export type UsageRange = typeof UsageRange.Type;
 
 export const defaultRange = "month";
 export const defaultGrouping = "project";
@@ -46,17 +44,7 @@ export function daysIn(range: UsageRange, today: string): UsageDays {
   return { from: addDays(today, 1 - rangeDays[range]), to: today };
 }
 
-export const UsageMeasure = Schema.Literals(["cost", "tokens"]);
-export type UsageMeasure = typeof UsageMeasure.Type;
 export const defaultMeasure = "cost";
-
-export const UsageSort = Schema.Literals([
-  "name",
-  ...UsageMeasure.literals,
-  "sessions",
-  ...usageColumns,
-]);
-export type UsageSort = typeof UsageSort.Type;
 
 export const UsageScope = Schema.Struct({
   range: UsageRange,

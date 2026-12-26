@@ -18,15 +18,10 @@ import { addAmounts, axisTop, chartUsage } from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
 
+import type { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
+
 import type { UsageNames } from "./usageLabels.ts";
-import type {
-  ChartSeries,
-  ChartSlot,
-  ChartStep,
-  SeriesColors,
-  UsageMeasure,
-  UsagePeriod,
-} from "./usageView.ts";
+import type { ChartSeries, ChartSlot, ChartStep, SeriesColors, UsagePeriod } from "./usageView.ts";
 
 const stepLabels = {
   hour: "Hourly",
