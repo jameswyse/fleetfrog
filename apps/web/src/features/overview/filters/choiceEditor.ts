@@ -6,8 +6,8 @@ import { Icon } from "#/ui/Icon.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 
 import { fieldNames } from "./filterFields.ts";
-import { fieldInput, firstChoice, Message } from "./filterMessages.ts";
-import { countText, lineButton, panelClass } from "./lineControls.ts";
+import { fieldInput, firstChoice, Message, problemText } from "./filterMessages.ts";
+import { countText, lineButton, panelClass, symbolText } from "./lineControls.ts";
 import { shelf } from "./shelf.ts";
 
 import type { Html } from "effect/ui/html";
@@ -43,6 +43,7 @@ function choiceButton(
             (on ? "border-accent bg-accent text-accent-ink" : "border-ink-muted"),
         )
         .children(on && Icon(h, Check, "size-3")),
+      symbolText(h, option.symbol),
       h.span
         .key("label")
         .attr("dir", "auto")
@@ -64,8 +65,19 @@ function matching({ options, chosen }: ChoicesField, find: string) {
 }
 
 export function choiceEditor(h: Html.H<Message>, field: ChoicesField, find: string) {
-  const { id, options } = field;
+  const { id, options, problem } = field;
   const { label } = fieldNames[id];
+
+  if (problem !== null) {
+    return [
+      h.p
+        .key("problem")
+        .ref(problemText)
+        .attr("tabindex", "-1")
+        .class("line-clamp-2 min-w-0 flex-1 text-sm leading-tight text-ink-muted")
+        .children(problem),
+    ];
+  }
 
   if (!isLong(field)) {
     return [

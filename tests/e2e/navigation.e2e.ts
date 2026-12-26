@@ -35,13 +35,16 @@ test("[deterministic] out-of-sync filter selects checkouts behind their upstream
   browser,
 }) => {
   await app.open("/repos");
-  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
-  await screen.getByRole("radio", { name: /Out of sync/ }).press("Space");
+
+  const outOfSync = screen.getByRole("group", { name: "State" }).getByRole("button", {
+    name: /^Out of sync/,
+  });
+
+  await outOfSync.press("Space");
   await expect(screen.getByRole("row").filter({ hasText: "filter-project" })).toBeVisible();
   await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toHaveCount(0);
   await browser.reload();
-  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
-  await expect(screen.getByRole("radio", { name: /Out of sync/ })).toBeChecked();
+  await expect(outOfSync).toHaveAttribute("aria-pressed", "true");
 });
 
 test("[deterministic] checkout panel deep link and Escape restore grid focus", async ({
@@ -77,11 +80,11 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   const checkout = new URL(await browser.url());
   await expect(screen.getByRole("button", { name: "Stash", exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Close", exact: true }).click();
-  const filters = screen.getByRole("button", { name: /Search and filters/ });
+  const filters = screen.getByRole("button", { name: /^Filters/ });
   await expect(filters).toBeVisible();
   await app.open(`/repos${checkout.search}&q=clean-project`);
   await screen.getByRole("button", { name: "Close", exact: true }).press("Escape");
-  await expect(filters).toBeFocused();
+  await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeFocused();
   await (await mainNavigation(screen)).getByRole("link", { name: /^Fleet/ }).click();
   await screen.getByRole("link", { name: "E2E machine", exact: true }).press("Enter");
   await expect(screen.getByRole("heading", { name: "E2E machine", exact: true })).toBeFocused();

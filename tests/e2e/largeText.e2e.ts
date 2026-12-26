@@ -125,26 +125,30 @@ test("[deterministic] every page and menu grows and fits the screen with text at
 
     await browser.setViewport({ width: 320, height: 844 });
 
-    for (const [list, menus] of [
-      ["fleet", [/^Filter/, "View options"]],
-      ["projects", [/^Filter/, "View options"]],
-      ["library", ["View options"]],
-    ] as const) {
+    for (const list of ["fleet", "projects", "library"]) {
       await browser.goto(`${hub.url}/${list}`);
       await enlargeText();
+      await screen.getByRole("button", { name: "View options" }).click();
+      await expect(screen.getByRole("dialog")).toBeVisible();
+      await expect.poll(controlsOffScreen).toEqual([]);
+      await expect(screen.getByRole("button", { name: /^Sort / })).toBeInViewport();
+      await browser.keyboard.press("Escape");
+      await expect(screen.getByRole("dialog")).toBeHidden();
+    }
 
-      for (const name of menus) {
-        await screen.getByRole("button", { name }).click();
-        await expect(screen.getByRole("dialog")).toBeVisible();
-        await expect.poll(controlsOffScreen).toEqual([]);
-
-        if (name === "View options") {
-          await expect(screen.getByRole("button", { name: /^Sort / })).toBeInViewport();
-        }
-
-        await browser.keyboard.press("Escape");
-        await expect(screen.getByRole("dialog")).toBeHidden();
-      }
+    for (const [address, field, name] of [
+      ["fleet", "Group", /^Homelab \d/],
+      ["projects", "Condition", /^Repo problems/],
+      ["settings/audit-log", "Machine", "Mac Studio"],
+    ] as const) {
+      await browser.goto(`${hub.url}/${address}`);
+      await enlargeText();
+      await screen.getByRole("button", { name: "Filters" }).click();
+      await screen.getByRole("button", { name: field, exact: true }).click();
+      const choice = screen.getByRole("group", { name: field }).getByRole("button", { name });
+      await choice.focus();
+      await expect(choice).toBeInViewport();
+      await expect.poll(sidewaysScroll).toBe(0);
     }
 
     for (const list of ["library", "sessions"]) {

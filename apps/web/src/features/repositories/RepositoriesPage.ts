@@ -50,7 +50,6 @@ const Message = UiSchema.TaggedEnum({
   Closed: {},
   LeftPanel: { selection: Schema.NullOr(RepositorySelection) },
   ChangedViewport: { narrow: Schema.Boolean },
-  ChangedToolbarWidth: { compact: Schema.Boolean },
 });
 
 export const EscapeSelection = pageEscape(
@@ -102,9 +101,7 @@ export class RestoreFocus extends Command.Service<RestoreFocus>()("web/RestoreFo
             : inSummary
               ? (findSummaryRow(selection, section) ?? document.getElementById(headingId))
               : findGridCell(selection)) ??
-          document.querySelector<HTMLElement>(
-            '[data-fills-viewport] :is(input[type="search"], button)',
-          );
+          document.querySelector<HTMLElement>("[data-fills-viewport] h1");
 
         target?.focus();
       }
@@ -123,7 +120,6 @@ export const RepositoriesPage = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["Repositories"]) }),
   model: Schema.Struct({
     narrow: Schema.Boolean,
-    compact: Schema.Boolean,
     summarySection: Schema.NullOr(Schema.String),
   }),
   message: Message,
@@ -134,7 +130,7 @@ export const RepositoriesPage = Html.component({
   },
 })
   .make({
-    init: () => ({ narrow: false, compact: false, summarySection: null }),
+    init: () => ({ narrow: false, summarySection: null }),
     onPropsChange: ({ route }, previous) => {
       const { search } = route;
       const { repo, summary } = previous.route.search;
@@ -153,7 +149,6 @@ export const RepositoriesPage = Html.component({
           ? next.run(FocusFullScreenPanel.make().pipe(Command.asNoop))
           : next;
       },
-      ChangedToolbarWidth: ($, { compact }) => $.evolve({ compact }),
       Searched: ($, { query }) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, { q: query || undefined }).pipe(
@@ -228,7 +223,7 @@ export const RepositoriesPage = Html.component({
         );
       },
     },
-    view: (h, { narrow, compact }) => {
+    view: (h, { narrow }) => {
       const { hub, session, layout } = h.queries;
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
 
@@ -329,16 +324,6 @@ export const RepositoriesPage = Html.component({
                 Mount.map((shown) => Message.ChangedViewport({ narrow: shown })),
               ),
             ),
-          h.span
-            .class(
-              "absolute hidden size-px @max-[45rem]/page:block @min-[63rem]/page:@max-[75rem]/page:block",
-            )
-            .attr("aria-hidden", "true")
-            .onMount(
-              watchShown({ mark: "compact" }).pipe(
-                Mount.map((shown) => Message.ChangedToolbarWidth({ compact: shown })),
-              ),
-            ),
           h.div.class("flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
             heading,
             RepositoryToolbar(h, {
@@ -347,7 +332,6 @@ export const RepositoriesPage = Html.component({
                 ...props,
                 archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
                 covered: narrow && (selection !== null || summary),
-                compact,
               },
               onEmit: {
                 Searched: Message.Searched,

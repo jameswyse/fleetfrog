@@ -22,10 +22,13 @@ import {
 import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
-import { overviewFilterMenu, overviewViewMenu } from "../overview/overviewMenus.ts";
-import { ChosenGroup, groupChoices } from "../overview/overviewSections.ts";
+import { manageGroupsButton, manageGroupsRef } from "../groups/manageGroupsButton.ts";
+import { FilterBar } from "../overview/filters/FilterBar.ts";
+import { overviewViewMenu } from "../overview/overviewMenus.ts";
+import { overviewSearch } from "../overview/overviewSearch.ts";
+import { groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
-import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/OverviewToolbar.ts";
+import { addButtonClass } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -34,7 +37,8 @@ import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
 import { CloudSandboxes } from "./CloudSandboxes.ts";
-import { countPassing, describeFleet, fleetSections, MachineFilter } from "./fleetView.ts";
+import { fleetFilters, FleetPatch, noFilters } from "./fleetFilters.ts";
+import { countPassing, describeFleet, fleetSections } from "./fleetView.ts";
 import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts";
 import { hasColumn, machineColumns, machineRow } from "./machineTable.ts";
 import {
@@ -56,19 +60,15 @@ import type { Hub } from "#/rpc/Hub.ts";
 export const OverviewRoute = AppRoute.subset(["Fleet"]);
 export type OverviewRoute = typeof OverviewRoute.Type;
 
-const OpenMenu = Schema.Literals(["filter", "view"]);
-
 const Message = UiSchema.TaggedEnum({
-  ChoseGroup: { selection: Schema.NullOr(ChosenGroup) },
   Searched: { search: Schema.String },
   RequestedSearch: {},
   ClearedSearch: {},
-  Filtered: { filters: Schema.Array(MachineFilter) },
+  Filtered: { patch: FleetPatch },
   ShowedAll: {},
-  ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
+  ToggledView: { open: Schema.Boolean },
   ChangedView: { view: FleetView },
   FinishedSave: { state: SaveState },
-  Folded: { folded: Schema.Boolean },
   OpenedDialog: { dialog: GroupDialog },
   ClosedDialog: {},
   ReturnedToToolbar: {},
@@ -76,12 +76,6 @@ const Message = UiSchema.TaggedEnum({
 type Message = typeof Message.Type;
 
 const searchRef = Html.ref("Machine search", "input");
-
-const filterLabels = {
-  online: "Online",
-  offline: "Offline",
-  attention: "Needs attention",
-} satisfies Record<MachineFilter, string>;
 
 function narrow(route: OverviewRoute, search: Router.SearchPatch<OverviewRoute>) {
   return Router.patchSearch(AppRoute, route, search).pipe(Command.asNoop);
@@ -120,8 +114,7 @@ export const FleetOverview = Html.component({
     shown: Schema.Boolean,
   }),
   model: Schema.Struct({
-    menu: Schema.NullOr(OpenMenu),
-    folded: Schema.Boolean,
+    viewing: Schema.Boolean,
     dialog: Schema.NullOr(GroupDialog),
   }),
   message: Message,
@@ -146,10 +139,8 @@ export const FleetOverview = Html.component({
   },
 })
   .make({
-    init: () => ({ menu: null, folded: false, dialog: null }),
+    init: () => ({ viewing: false, dialog: null }),
     update: {
-      ChoseGroup: ($, { selection }) =>
-        $.run(narrow($.props.route, { group: selection ?? undefined })),
       Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
       RequestedSearch: ($) =>
         $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
@@ -160,15 +151,13 @@ export const FleetOverview = Html.component({
           narrow($.props.route, { q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
-      Filtered: ($, { filters }) =>
-        $.run(narrow($.props.route, { filters: filters.length > 0 ? filters : undefined })),
+      Filtered: ($, { patch }) => $.run(narrow($.props.route, patch)),
       ShowedAll: ($) =>
         $.run(
-          narrow($.props.route, { group: undefined, q: undefined, filters: undefined }),
+          narrow($.props.route, { ...noFilters, q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
-      ToggledMenu: ($, { menu, open }) =>
-        $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
+      ToggledView: ($, { open }) => $.evolve({ viewing: open }),
       ChangedView: ($, { view }) => {
         const { grouped } = savedView($.queries.preferences);
 
@@ -180,7 +169,6 @@ export const FleetOverview = Html.component({
         );
       },
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("fleet", state)),
-      Folded: ($, { folded }) => $.evolve({ folded }),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
       ClosedDialog: ($) => $.evolve({ dialog: null }),
       ReturnedToToolbar: ($) =>
@@ -189,7 +177,7 @@ export const FleetOverview = Html.component({
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, folded, dialog }) => {
+    view: (h, { viewing, dialog }) => {
       const { sandboxes } = h.queries;
       const snapshot = currentSnapshot(h.queries.fleet);
       const readingSandboxes = h.props.owner !== null && AsyncResult.isInitial(sandboxes);
@@ -261,7 +249,7 @@ export const FleetOverview = Html.component({
       const machines = describeFleet(snapshot);
       const searchable = machines.length > 1 || active !== null;
       const search = (searchable && route.search.q) || "";
-      const filters = (searchable && route.search.filters) || [];
+      const chosen = (searchable && route.search.filters) || [];
       const costs = recentCosts(h.queries.usage);
 
       const offeredColumns = machineColumns.filter(
@@ -291,15 +279,23 @@ export const FleetOverview = Html.component({
               awake,
             });
 
-      const chosenGroup = choices.find(
-        ({ selection }) => selection !== null && selection === route.search.group,
-      );
+      const chosenGroup = searchable
+        ? choices.find(({ selection }) => selection !== null && selection === route.search.group)
+        : undefined;
 
       const selection = chosenGroup?.selection ?? null;
-      const sections = fleetSections(fleet, machines, { selection, search, filters, view, costs });
+
+      const sections = fleetSections(fleet, machines, {
+        selection,
+        search,
+        filters: chosen,
+        view,
+        costs,
+      });
+
       const count = countPassing(fleet, machines, { selection, search });
-      const found = sections.reduce((sum, { items }) => sum + items.length, 0);
-      const narrowed = search.trim() !== "" || filters.length > 0;
+      const foundMachines = sections.reduce((sum, { items }) => sum + items.length, 0);
+      const narrowed = search.trim() !== "" || chosen.length > 0;
 
       const onlySandboxes = selection === sandboxGroup.id;
 
@@ -307,7 +303,7 @@ export const FleetOverview = Html.component({
 
       const shownSandboxes =
         active !== null &&
-        (onlySandboxes || (selection === null && filters.length === 0)) &&
+        (onlySandboxes || (selection === null && chosen.length === 0)) &&
         (search.trim() === "" || foundSandboxes > 0)
           ? {
               status: active,
@@ -318,72 +314,67 @@ export const FleetOverview = Html.component({
             }
           : null;
 
+      const found = [
+        !onlySandboxes && plural(foundMachines, "machine"),
+        shownSandboxes !== null &&
+          (onlySandboxes || foundSandboxes > 0) &&
+          plural(foundSandboxes, "sandbox", "sandboxes"),
+      ].filter((text) => text !== false);
+
       const sectionsBefore = view.grouped
         ? sandboxesIndex(sections, fleet.groups, active?.before ?? null)
         : sections.length;
 
       const changeView = (next: FleetView) => Message.ChangedView({ view: next });
 
-      const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
-        Message.ToggledMenu({ menu: name, open });
-
       return page.children(
         announcement,
-        OverviewToolbar(h, {
-          groups: {
-            choices,
-            saved: hasGroups,
-            shown: view.grouped,
-            selection,
-            folded,
-            onFold: (value) => Message.Folded({ folded: value }),
-            onChoose: (chosen) => Message.ChoseGroup({ selection: chosen }),
-            onManage: Message.OpenedDialog({
-              dialog: managingGroups({ hasGroups }),
-            }),
+        FilterBar(h, {
+          key: "filters",
+          shown: h.props.shown,
+          status: {
+            text: found.join(" and "),
+            hint: null,
+            note: null,
+            searching: false,
           },
-          lead: UpdateAllAgents(h, { key: "updates", props: { fleet } }),
-          find: searchable
-            ? {
+          filters: searchable
+            ? fleetFilters({
+                groups: view.grouped || selection !== null ? choices : [],
+                selection,
+                active: chosen,
+                count,
+                onChange: (patch) => Message.Filtered({ patch }),
+              })
+            : [],
+          onClear: Message.Filtered({ patch: noFilters }),
+          search: searchable
+            ? overviewSearch(h, {
                 inputRef: searchRef,
                 label: "Search machines",
                 value: search,
                 onSearch: (text) => Message.Searched({ search: text }),
                 onClear: Message.ClearedSearch(),
-                filterMenu: overviewFilterMenu(h, {
-                  legend: "Show machines that are",
-                  filters: MachineFilter.literals.map((value) => ({
-                    value,
-                    label: filterLabels[value],
-                    count: count(value),
-                  })),
-                  active: filters,
-                  open: menu === "filter",
-                  onOpenChange: toggleMenu("filter"),
-                  onChange: (next) => Message.Filtered({ filters: next }),
-                }),
-              }
+              })
             : null,
-          viewMenu: overviewViewMenu(h, {
-            view,
-            hasGroups,
-            defaultView: defaultFleetView,
-            columns: offeredColumns,
-            open: menu === "view",
-            onOpenChange: toggleMenu("view"),
-            onChange: changeView,
-          }),
-          add: addMachineLink(h, "max-md:sr-only"),
+          actions: [
+            overviewViewMenu(h, {
+              view,
+              hasGroups,
+              defaultView: defaultFleetView,
+              columns: offeredColumns,
+              open: viewing,
+              onOpenChange: (open) => Message.ToggledView({ open }),
+              onChange: changeView,
+            }),
+            manageGroupsButton(h, {
+              hasGroups,
+              onPress: Message.OpenedDialog({ dialog: managingGroups({ hasGroups }) }),
+            }),
+            UpdateAllAgents(h, { key: "updates", props: { fleet } }),
+            addMachineLink(h, "max-md:sr-only"),
+          ],
         }),
-        h.p
-          .attr("role", "status")
-          .class("sr-only")
-          .children(
-            narrowed &&
-              (shownSandboxes !== null
-                ? `${plural(found, "machine")} and ${plural(foundSandboxes, "sandbox", "sandboxes")} found`
-                : `${plural(found, "machine")} found`),
-          ),
         h.div.class("@container " + width.container).children(
           h.div.class("space-y-5 " + width.table).children(
             sections

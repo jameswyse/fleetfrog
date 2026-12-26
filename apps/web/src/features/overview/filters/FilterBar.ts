@@ -21,7 +21,7 @@ import {
   FilterField,
   type ChoicesField,
 } from "./filterFields.ts";
-import { fieldInput, firstChoice, Message } from "./filterMessages.ts";
+import { fieldInput, firstChoice, Message, problemText } from "./filterMessages.ts";
 import { badge, countText, lineButton, lineLink } from "./lineControls.ts";
 import { shelf } from "./shelf.ts";
 import { shortcutButtons } from "./shortcutButtons.ts";
@@ -85,13 +85,26 @@ function editor(
 const hasShortcuts = (field: FilterField): field is ChoicesField =>
   field.kind === "choices" && field.shortcuts !== null;
 
-const offeredFields = (fields: ReadonlyArray<FilterField>, folded: boolean) =>
-  fields.filter((field) => field.kind !== "linked" && (folded || !hasShortcuts(field)));
+function offeredFields(fields: ReadonlyArray<FilterField>, folded: boolean) {
+  const editable = fields.filter(({ kind }) => kind !== "linked");
+  const besideShortcuts = editable.filter((field) => !hasShortcuts(field));
+
+  return folded || besideShortcuts.length === 0 ? editable : besideShortcuts;
+}
+
+function onlyField(offered: ReadonlyArray<FilterField>) {
+  const [first] = offered;
+
+  return offered.length === 1 && first?.kind !== "switch" ? first : undefined;
+}
+
+const focusEditor = [focus(firstChoice), focusInput, focus(problemText)];
 
 const Bar = Html.component({
   name: "FilterBar",
   props: Schema.Struct({
     shown: Schema.Boolean,
+    searchable: Schema.Boolean,
     status: Status,
     fields: Schema.Array(FilterField),
   }),
@@ -111,17 +124,20 @@ const Bar = Html.component({
   onPropsChange: ({ shown }, previous) => (previous.shown && !shown ? Message.Closed() : undefined),
   update: {
     ToggledRow: ($) => {
-      const [first] = offeredFields($.props.fields, $.model.folded);
+      const offered = offeredFields($.props.fields, $.model.folded);
+      const [first] = offered;
+      const only = onlyField(offered);
 
-      return $.model.open || first === undefined
-        ? $.evolve(closed)
-        : $.evolve({ ...closed, open: true }).run(focus(fieldButton.at(first.id)));
+      if ($.model.open || first === undefined) {
+        return $.evolve(closed);
+      }
+
+      return only === undefined
+        ? $.evolve({ ...closed, open: true }).run(focus(fieldButton.at(first.id)))
+        : $.evolve({ ...closed, open: true, field: only.id }).run(...focusEditor);
     },
     Closed: ($) => ($.props.shown ? $.evolve(closed).run(focus(filterButton)) : $.evolve(closed)),
-    OpenedField: ($, { field }) =>
-      $.evolve({ ...closed, open: true, field })
-        .run(focus(firstChoice))
-        .run(focusInput),
+    OpenedField: ($, { field }) => $.evolve({ ...closed, open: true, field }).run(...focusEditor),
     LeftField: ($, { field: left }) => {
       const offered = offeredFields($.props.fields, $.model.folded);
       const next = offered.find(({ id }) => id === left) ?? offered[0];
@@ -149,14 +165,16 @@ const Bar = Html.component({
     Folded: ($, { folded }) => $.evolve({ folded }),
   },
   view: (h, model) => {
-    const { status, fields } = h.props;
+    const { status, fields, searchable } = h.props;
     const { open, folded } = model;
     const active = fields.flatMap(activeFilters);
     const field = fields.find(({ id }) => id === model.field);
 
-    const spaceForChips = status.hint === null ? "@max-[24rem]/page:sr-only" : "max-md:sr-only";
+    const besideTools = status.hint === null ? "@max-[24rem]/page:sr-only" : "max-md:sr-only";
+    const spaceForChips = searchable ? besideTools : "max-lg:sr-only";
     const shortcuts = fields.find(hasShortcuts);
     const offered = offeredFields(fields, folded);
+    const only = onlyField(offered);
 
     const clearAll = (className = "") =>
       active.length > 0 &&
@@ -171,7 +189,7 @@ const Bar = Html.component({
       .key("done")
       .attr("type", "button")
       .on("click", Message.Closed())
-      .class(lineLink + " ms-auto max-xs:hidden")
+      .class(`${lineLink} ms-auto ${searchable ? "max-xs:hidden" : "max-md:hidden"}`)
       .children("Done");
 
     const fieldChoice = (candidate: FilterField) => {
@@ -214,18 +232,19 @@ const Bar = Html.component({
     const line =
       field !== undefined
         ? [
-            h.button
-              .key("back")
-              .attrs({
-                type: "button",
-                "aria-label": `${fieldNames[field.id].label}, back to all filters`,
-              })
-              .on("click", Message.LeftField({ field: field.id }))
-              .class(lineLink + " ps-1")
-              .children(
-                Icon(h, ChevronLeft, "rtl:-scale-x-100"),
-                h.span.class("max-xs:sr-only").children(fieldNames[field.id].label),
-              ),
+            field.id !== only?.id &&
+              h.button
+                .key("back")
+                .attrs({
+                  type: "button",
+                  "aria-label": `${fieldNames[field.id].label}, back to all filters`,
+                })
+                .on("click", Message.LeftField({ field: field.id }))
+                .class(lineLink + " ps-1")
+                .children(
+                  Icon(h, ChevronLeft, "rtl:-scale-x-100"),
+                  h.span.class("max-xs:sr-only").children(fieldNames[field.id].label),
+                ),
             ...editor(h, field, model),
             field.kind !== "file" && done,
           ]
@@ -253,89 +272,97 @@ const Bar = Html.component({
               clearAll("max-xs:hidden"),
             ];
 
-    return h.div
-      .class("space-y-2")
-      .attr("data-filter-bar", "")
+    const lead = h.div
+      .key("lead")
+      .class("relative flex min-w-32 flex-1 items-center gap-2")
       .children(
+        shortcuts !== undefined &&
+          h.div
+            .key("shortcuts")
+            .attr("inert", folded ? "" : undefined)
+            .class(
+              folded
+                ? "invisible absolute inset-y-0 start-0 end-42 overflow-hidden"
+                : "min-w-0 flex-auto",
+            )
+            .onMount(watchOverflow().pipe(Mount.map((value) => Message.Folded({ folded: value }))))
+            .children(shortcutButtons(h, shortcuts)),
         h.div
-          .key("toolbar")
-          .class("flex items-center gap-2 max-xs:flex-wrap")
-          .children(
-            h.div
-              .key("lead")
-              .class("relative flex min-w-0 flex-1 items-center gap-2 max-xs:basis-full")
-              .children(
-                shortcuts !== undefined &&
-                  h.div
-                    .key("shortcuts")
-                    .attr("inert", folded ? "" : undefined)
-                    .class(
-                      folded
-                        ? "invisible absolute inset-y-0 start-0 end-42 overflow-hidden xl:end-58"
-                        : "min-w-0 flex-1",
-                    )
-                    .onMount(
-                      watchOverflow().pipe(Mount.map((value) => Message.Folded({ folded: value }))),
-                    )
-                    .children(shortcutButtons(h, shortcuts)),
-                h.div
-                  .key("search")
-                  .class(
-                    shortcuts !== undefined && !folded
-                      ? "w-40 shrink-0 xl:w-56"
-                      : "min-w-0 flex-1 md:max-w-104",
-                  )
-                  .children(h.slots.search),
-              ),
-            h.button
-              .key("filters")
-              .ref(filterButton)
-              .attrs({
-                type: "button",
-                "aria-label": active.length > 0 ? `Filters, ${active.length} active` : "Filters",
-                "aria-expanded": open ? "true" : "false",
-                title: "Filters",
-              })
-              .on("click", Message.ToggledRow())
-              .class(toolClass(open || active.length > 0) + " min-w-9 justify-center md:px-2")
-              .children(
-                Icon(h, ListFilter),
-                active.length > 0 && badge(h, active.length, "absolute -end-1.5 -top-1.5"),
-              ),
-            h.slots.actions,
-          ),
-        h.div
-          .key("line")
-          .class("relative flex h-9 items-center gap-2 max-md:h-11 max-md:gap-1")
-          .on(
-            "keydown",
-            ({ key, composing }) =>
-              open && key === "Escape" && !composing ? Message.Closed() : undefined,
-            { preventDefault: true },
+          .key("search")
+          .class(
+            shortcuts !== undefined && !folded
+              ? "w-56 min-w-40 shrink-[9999]"
+              : "min-w-0 flex-1 md:max-w-104",
+          )
+          .children(h.slots.search),
+      );
+
+    const tools = h.div
+      .key("tools")
+      .class("flex items-center gap-2 max-xs:flex-wrap")
+      .children(
+        fields.length > 0 &&
+          h.button
+            .key("filters")
+            .ref(filterButton)
+            .attrs({
+              type: "button",
+              "aria-label": active.length > 0 ? `Filters, ${active.length} active` : "Filters",
+              "aria-expanded": open ? "true" : "false",
+              title: "Filters",
+            })
+            .on("click", Message.ToggledRow())
+            .class(toolClass(open || active.length > 0) + " min-w-9 justify-center md:px-2")
+            .children(
+              Icon(h, ListFilter),
+              active.length > 0 && badge(h, active.length, "absolute -end-1.5 -top-1.5"),
+            ),
+        h.slots.actions,
+      );
+
+    const row = h.div
+      .key("line")
+      .class("relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1")
+      .children(
+        h.p
+          .key("status")
+          .attr("role", "status")
+          .class(
+            open
+              ? "sr-only"
+              : `shrink-0 text-sm text-ink-muted tabular-nums max-md:me-1 ${active.length > 0 ? spaceForChips : ""}`,
           )
           .children(
-            h.p
-              .key("status")
-              .attr("role", "status")
-              .class(
-                open
-                  ? "sr-only"
-                  : `shrink-0 text-sm text-ink-muted tabular-nums max-md:me-1 ${active.length > 0 ? spaceForChips : ""}`,
-              )
-              .children(
-                status.searching
-                  ? h.span
-                      .key("searching")
-                      .class("appears-late flex items-center gap-2")
-                      .children(Spinner(h), "Searching…")
-                  : [
-                      status.hint ?? status.text,
-                      status.note !== null && h.span.class("sr-only").children(` ${status.note}`),
-                    ],
-              ),
-            line,
+            status.searching
+              ? h.span
+                  .key("searching")
+                  .class("appears-late flex items-center gap-2")
+                  .children(Spinner(h), "Searching…")
+              : [
+                  status.hint ?? status.text,
+                  status.note !== null && h.span.class("sr-only").children(` ${status.note}`),
+                ],
           ),
+        line,
       );
+
+    const bar = h.div
+      .attr("data-filter-bar", "")
+      .on(
+        "keydown",
+        ({ key, composing }) =>
+          open && key === "Escape" && !composing ? Message.Closed() : undefined,
+        { preventDefault: true },
+      );
+
+    return searchable
+      ? bar
+          .class("space-y-2")
+          .children(
+            h.div.key("toolbar").class("flex flex-wrap items-center gap-2").children(lead, tools),
+            row,
+          )
+      : bar.class("flex items-center gap-2").children(row, tools);
   },
 });
 
@@ -346,7 +373,7 @@ export function FilterBar<M, R = never>(
     readonly shown: boolean;
     readonly status: typeof Status.Type;
     readonly filters: ReadonlyArray<PageFilter<M> | false>;
-    readonly search: View.Content<M, R>;
+    readonly search: View.Content<M, R> | null;
     readonly actions: View.Children<M, R>;
     readonly onClear: M;
   },
@@ -357,12 +384,20 @@ export function FilterBar<M, R = never>(
     .filter((filter) => filter !== false)
     .filter(
       ({ field }) =>
-        field.kind !== "choices" || field.options.length > 0 || field.chosen.length > 0,
+        field.kind !== "choices" ||
+        field.options.length > 0 ||
+        field.chosen.length > 0 ||
+        field.problem !== null,
     );
 
   return Bar(h, {
     key,
-    props: { shown, status, fields: filters.map(({ field }) => field) },
+    props: {
+      shown,
+      searchable: search !== null,
+      status,
+      fields: filters.map(({ field }) => field),
+    },
     slots: { search, actions },
     onEmit: {
       Changed: ({ field, change }) =>

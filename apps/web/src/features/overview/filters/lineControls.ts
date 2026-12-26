@@ -1,5 +1,7 @@
 import type { Html } from "effect/ui/html";
 
+import type { FilterSymbol } from "./filterFields.ts";
+
 export const lineButton =
   "inline-flex min-h-8.5 shrink-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-sm whitespace-nowrap max-md:min-h-11 not-aria-pressed:hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft";
 
@@ -27,3 +29,7 @@ export const countText = <M>(h: Html.H<M>, count: number | null) =>
     .key("count")
     .class("ms-auto font-normal text-ink-muted tabular-nums")
     .children(count.toLocaleString());
+
+export const symbolText = <M>(h: Html.H<M>, symbol: FilterSymbol | undefined) =>
+  symbol !== undefined &&
+  h.span.key("symbol").attr("aria-hidden", "true").class(symbol.className).children(symbol.text);

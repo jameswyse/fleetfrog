@@ -23,8 +23,13 @@ test("[deterministic] search and changes filters show the matching repositories"
   await expect(table.getByRole("row")).toHaveCount(2);
   await expect(table.getByRole("row", { name: /dirty-project/ })).toBeVisible();
   await screen.getByRole("button", { name: "Clear the search" }).click();
-  await screen.getByRole("radio", { name: /Has changes/ }).press("Space");
-  await expect(screen.getByRole("radio", { name: /Has changes/ })).toBeChecked();
+
+  const hasChanges = screen.getByRole("group", { name: "State" }).getByRole("button", {
+    name: /^Has changes/,
+  });
+
+  await hasChanges.press("Space");
+  await expect(hasChanges).toHaveAttribute("aria-pressed", "true");
   await expect(table.getByRole("row", { name: /dirty-project/ })).toBeVisible();
   await expect(table.getByRole("row", { name: /^archive-project / })).toBeVisible();
   await expect(table.getByRole("row", { name: /clean-project/ })).toHaveCount(0);
@@ -162,7 +167,6 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
   await dialog.getByRole("button", { name: "Archive", exact: true }).click();
   await app.open("/repos");
   await expect(screen.getByRole("table")).toBeVisible();
-  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   await screen.getByRole("link", { name: /^Archived/ }).click();
   const entry = cleanupEntry(screen, "archive-project");
 

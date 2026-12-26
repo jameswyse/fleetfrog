@@ -197,10 +197,11 @@ test(
   testEffect(() =>
     withFleet(({ play, history, router }) =>
       Effect.gen(function* () {
-        yield* play.click(button(/^Homelab/));
+        yield* play.click(button(/^Homelab\d/));
         yield* play.type(searchBox, "nas");
-        yield* play.click(button("Filter"));
-        yield* play.click(HtmlLocator.role("checkbox", { name: /^Online/ }));
+        yield* play.click(button(/^Filters/));
+        yield* play.click(button("Connection"));
+        yield* play.click(button(/^Online/));
 
         const narrowed = AppRoute.Fleet.href({
           search: { group: homelab.id, q: "nas", filters: ["online"] },
@@ -230,8 +231,8 @@ test(
         Effect.gen(function* () {
           yield* play.expect(Locator.text("No machines match.")).toExist();
           assert.equal(play.root.get(searchBox).props?.value, "nas");
-          assert.equal(play.root.get(button(/^Homelab/)).attrs?.["aria-pressed"], "true");
-          assert(play.root.query(button("Filter, 1 active")));
+          assert.equal(play.root.get(button(/^Homelab\d/)).attrs?.["aria-pressed"], "true");
+          assert(play.root.query(button("Filters, 2 active")));
 
           yield* play.click(button("Show all machines"));
           yield* play.expect(link("laptop")).toExist();
@@ -378,7 +379,7 @@ test(
   testEffect(() =>
     withFleet(({ play, dashboard: { state } }) =>
       Effect.gen(function* () {
-        yield* play.click(button(/^Homelab/));
+        yield* play.click(button(/^Homelab\d/));
         yield* play.expect(link("laptop")).toBeAbsent();
         yield* SubscriptionRef.set(
           state,
@@ -402,13 +403,13 @@ test(
   testEffect(() =>
     withFleet(({ play }) =>
       Effect.gen(function* () {
-        yield* play.click(button(/^Homelab/));
+        yield* play.click(button(/^Homelab\d/));
         yield* play.expect(link("laptop")).toBeAbsent();
         yield* play.click(button("View options"));
         yield* play.click(HtmlLocator.role("switch", { name: "Groups" }));
 
         yield* play.expect(link("laptop")).toExist();
-        yield* play.expect(button(/^Homelab/)).toBeAbsent();
+        yield* play.expect(button(/^Homelab\d/)).toBeAbsent();
         assert(play.root.query(link("nas")));
       }),
     ),
@@ -426,12 +427,12 @@ test(
 
         yield* play.expect(link("laptop")).toBeAbsent();
         yield* play.expect(link("nas")).toExist();
-        yield* play.expect(button(/^Homelab/)).toHaveAttribute("aria-pressed", "true");
+        yield* play.expect(button(/^Homelab\d/)).toHaveAttribute("aria-pressed", "true");
         yield* play.expect(HtmlLocator.role("heading", { name: /^Homelab/ })).toExist();
 
         yield* play.click(button(/^All/));
         yield* play.expect(link("laptop")).toExist();
-        yield* play.expect(button(/^Homelab/)).toBeAbsent();
+        yield* play.expect(button(/^Homelab\d/)).toBeAbsent();
         assert.equal(router.location().url, AppRoute.Fleet.href());
       }),
     ),
@@ -449,7 +450,7 @@ test(
         yield* TestHost.settle;
         yield* play.click(button("View options"));
         yield* play.click(HtmlLocator.role("switch", { name: "Hide empty groups" }));
-        yield* play.click(button(/^Cloud/));
+        yield* play.click(button(/^Cloud\d/));
         yield* play.expect(cloudHeading).toExist();
         yield* play.expect(link("nas")).toBeAbsent();
 
@@ -458,15 +459,15 @@ test(
         yield* play.expect(link("nas")).toExist();
         yield* play.expect(link("laptop")).toExist();
         yield* play.expect(cloudHeading).toBeAbsent();
-        yield* play.expect(button(/^Cloud/)).toBeAbsent();
+        yield* play.expect(button(/^Cloud\d/)).toBeAbsent();
         assert.deepEqual(history.entries(), [AppRoute.Fleet.href({ search: { group: cloud.id } })]);
 
         yield* play.type(searchBox, "laptop");
         yield* play.expect(link("nas")).toBeAbsent();
-        assert(play.root.query(button(/^Homelab/)));
+        assert(play.root.query(button(/^Homelab\d/)));
 
         yield* play.click(HtmlLocator.role("switch", { name: "Hide empty groups" }));
-        yield* play.expect(button(/^Cloud/)).toHaveAttribute("aria-pressed", "true");
+        yield* play.expect(button(/^Cloud\d/)).toHaveAttribute("aria-pressed", "true");
         yield* play.expect(link("laptop")).toBeAbsent();
       }),
     ),
@@ -660,7 +661,7 @@ test(
   ),
 );
 
-const sandboxesChip = button(/^Cloud sandboxes/);
+const sandboxesChip = button(/^Cloud sandboxes\d/);
 const sandboxesHeading = HtmlLocator.role("heading", { name: /^Cloud sandboxes/ });
 const onlySandboxes = AppRoute.Fleet({ search: { group: sandboxGroup.id } });
 
@@ -747,8 +748,9 @@ test(
           yield* play.type(searchBox, "");
           assert.match(isShown(play), { sandboxes: true, nas: true });
 
-          yield* play.click(button("Filter"));
-          yield* play.click(HtmlLocator.role("checkbox", { name: /^Online/ }));
+          yield* play.click(button(/^Filters/));
+          yield* play.click(button("Connection"));
+          yield* play.click(button(/^Online/));
           assert.match(isShown(play), { sandboxes: false, nas: true });
 
           yield* play.click(sandboxesChip);
@@ -812,7 +814,7 @@ test(
             play.root
               .all(HtmlLocator.role("status"))
               .map((region) => Locator.textOf(region))
-              .filter(Boolean);
+              .filter((text) => text !== "" && text !== "2 machines");
 
           const empty = ["No Boat sandboxes are awake or have ended in the last 24 hours."];
           yield* TestClock.adjust("3 seconds");
@@ -897,8 +899,9 @@ test(
           assert.match(isShown(play), { sandboxes: true, chip: true });
           assert(play.root.query(link("Check the connection to Boat")));
 
-          yield* play.click(button("Filter"));
-          yield* play.click(HtmlLocator.role("checkbox", { name: /^Online/ }));
+          yield* play.click(button(/^Filters/));
+          yield* play.click(button("Connection"));
+          yield* play.click(button(/^Online/));
           yield* play.click(sandboxesChip);
           assert(play.root.query(link("Check the connection to Boat")));
 
