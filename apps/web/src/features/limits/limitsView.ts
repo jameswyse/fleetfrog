@@ -1,7 +1,7 @@
-import { Array, DateTime, Order } from "effect";
+import { Array, DateTime, Order, Schema } from "effect";
 
-import { folderName } from "#/ui/folderName.ts";
-import { formatDuration } from "#/ui/formatDuration.ts";
+import { agentNames } from "#/ui/agentNames.ts";
+import { formatMinutes } from "#/ui/formatDuration.ts";
 
 import type {
   AccountLimits,
@@ -55,9 +55,13 @@ export function describeReset({ resetsAt }: LimitWindow, now: number) {
     return { over: true, text: "Has reset" };
   }
 
-  const when = left < dayMillis ? `in ${formatDuration(left)}` : describeDay(resetsAt, now);
+  if (left < minuteMillis) {
+    return { over: false, text: "within a minute" };
+  }
 
-  return { over: false, text: `Resets ${when}` };
+  const when = left < dayMillis ? `in ${formatMinutes(left)}` : describeDay(resetsAt, now);
+
+  return { over: false, text: when };
 }
 
 const estimates = [
@@ -133,9 +137,11 @@ export function describeAvailableResets(resets: readonly LimitReset[], now: numb
   return {
     available: countResets(resets),
     undetailed: countResets(resets) - countResets(detailed),
-    detailed: Array.sort(detailed, soonestFirst).map(({ name, expiresAt }) => ({
+    detailed: Array.sort(detailed, soonestFirst).map(({ name, expiresAt, count }) => ({
+      count,
       name: name ?? "Reset",
       expiry: expiresAt && {
+        at: expiresAt,
         soon: DateTime.toEpochMillis(expiresAt) - now < expiresSoonMillis,
         text: describeDay(expiresAt, now),
       },
@@ -143,10 +149,14 @@ export function describeAvailableResets(resets: readonly LimitReset[], now: numb
   };
 }
 
-export function describeCheck(check: LimitsCheck, agent: string) {
+type ReadingCheck = LimitsCheck | "older";
+
+export function describeCheck(check: ReadingCheck, agent: string) {
   switch (check) {
     case "ready":
       return null;
+    case "older":
+      return { short: "Older reading", full: `Showing an older reading for ${agent}.` };
     case "reading":
       return { short: "Checking…", full: `Checking ${agent}.` };
     case "failed":
@@ -170,45 +180,97 @@ export function describeCheck(check: LimitsCheck, agent: string) {
   }
 }
 
-const isSameAccount = (left: AccountLimits, right: AccountLimits) =>
-  left.tool === right.tool &&
-  left.homes.some(({ machine, home }) =>
-    right.homes.some((other) => other.machine === machine && other.home === home),
-  );
+export const AccountState = Schema.Struct({
+  key: Schema.String,
+  readAt: Schema.DateTimeUtc,
+  failed: Schema.Boolean,
+  open: Schema.Boolean,
+});
 
-export function refreshOutcomes(
-  before: readonly AccountLimits[],
-  after: readonly AccountLimits[],
-): readonly AccountLimits[] {
-  return after.map((account) => {
-    const fellBack = before.some(
-      (earlier) =>
-        isSameAccount(earlier, account) && DateTime.isGreaterThan(earlier.readAt, account.readAt),
-    );
+type AccountState = typeof AccountState.Type;
 
-    return fellBack && account.check === "ready" ? { ...account, check: "failed" } : account;
+const homeOrder = Order.Struct({ machine: Order.String, home: Order.String });
+
+export function accountRows(limits: readonly AccountLimits[], previous: readonly AccountState[]) {
+  const byKey = new Map(previous.map((state, index) => [state.key, { ...state, index }]));
+
+  const rows = limits.map((account) => {
+    const { check, key, readAt } = account;
+    const earlier = byKey.get(key);
+    const fellBack = earlier !== undefined && DateTime.isGreaterThan(earlier.readAt, readAt);
+
+    const recovered = check === "ready" && !fellBack;
+    const failed = check === "failed" || (!recovered && earlier?.failed === true);
+
+    const state = {
+      key,
+      readAt: fellBack ? earlier.readAt : readAt,
+      failed,
+      open: earlier?.open ?? false,
+    };
+
+    const outcome: ReadingCheck =
+      failed && check === "reading"
+        ? "failed"
+        : fellBack && (check === "ready" || check === "reading")
+          ? "older"
+          : check;
+
+    return {
+      account: { ...account, homes: Array.sort(account.homes, homeOrder) },
+      outcome,
+      state,
+      index: earlier?.index ?? previous.length,
+    };
   });
+
+  return rows.toSorted((a, b) => a.index - b.index);
 }
 
-export function outcomeFor(account: AccountLimits, outcomes: readonly AccountLimits[]) {
-  const outcome = outcomes.find(
-    (refreshed) =>
-      isSameAccount(refreshed, account) && DateTime.Equivalence(refreshed.readAt, account.readAt),
-  );
+export function readingStatus(
+  { readAt, tool }: AccountLimits,
+  {
+    now,
+    hubUnavailable,
+    outcome,
+  }: {
+    readonly now: number;
+    readonly hubUnavailable: boolean;
+    readonly outcome: ReadingCheck;
+  },
+) {
+  if (hubUnavailable) {
+    return { muted: true, note: "Hub unavailable" };
+  }
 
-  return outcome?.check ?? "ready";
+  const maxAge = tool === "grok-build" ? 2 * hourMillis : 20 * minuteMillis;
+  const old = now - DateTime.toEpochMillis(readAt) >= maxAge;
+
+  return {
+    muted: old || (outcome !== "ready" && outcome !== "reading"),
+    note: describeCheck(outcome, agentNames[tool])?.short ?? (old ? "Old reading" : null),
+  };
 }
 
-function describePlaces(
+export function machineNames(
   { homes }: AccountLimits,
   machineName: (machine: MachineId) => string,
-  withFolder: boolean,
 ) {
-  const places = homes.map(({ machine, home }) =>
-    withFolder ? `${machineName(machine)} ${folderName(home)}` : machineName(machine),
-  );
+  return [...new Set(homes.map(({ machine }) => machineName(machine)))].join(", ");
+}
 
-  return [...new Set(places)].join(", ");
+function distinctFolder(home: string, others: readonly string[]) {
+  const parts = home.split("/");
+
+  for (let start = parts.length - 1; start > 0; start--) {
+    const suffix = parts.slice(start).join("/");
+
+    if (suffix && !others.some((other) => other.endsWith(`/${suffix}`))) {
+      return suffix;
+    }
+  }
+
+  return home;
 }
 
 export function tellApart(
@@ -222,9 +284,24 @@ export function tellApart(
     return null;
   }
 
-  const machines = describePlaces(account, machineName, false);
+  const machines = machineNames(account, machineName);
+  const ambiguous = rivals.filter((other) => machineNames(other, machineName) === machines);
 
-  const ambiguous = rivals.some((other) => describePlaces(other, machineName, false) === machines);
+  if (ambiguous.length === 0) {
+    return machines;
+  }
 
-  return ambiguous ? describePlaces(account, machineName, true) : machines;
+  return account.homes
+    .map(({ machine, home }) => {
+      const label = machineName(machine);
+
+      const others = ambiguous.flatMap((other) =>
+        other.homes
+          .filter((place) => machineName(place.machine) === label)
+          .map((place) => place.home),
+      );
+
+      return `${label} ${distinctFolder(home, others)}`;
+    })
+    .join(", ");
 }

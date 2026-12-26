@@ -2,10 +2,10 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { chevron, disclosureRow } from "#/ui/disclosureRow.ts";
 import { ConversationEntry } from "@fleetfrog/protocol/domain/history";
 
 import { eventProps, EventText } from "./EventText.ts";
-import { chevron, disclosureRow } from "./SessionSteps.ts";
 import { describeCompaction } from "./stepLabels.ts";
 
 const [, , , CompactionEntry] = ConversationEntry.members;
@@ -47,7 +47,7 @@ export const CompactionMarker = Html.component({
         .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
         .on("click", Message.Toggled())
         .class("-ms-2 text-ink-muted " + disclosureRow)
-        .children(chevron(h, open), label),
+        .children(chevron(h, { open }), label),
       open &&
         h.div
           .class("mt-1 rounded-lg border border-line bg-surface p-3")

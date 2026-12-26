@@ -404,6 +404,10 @@ test(
       yield* report(first, [unchanged, read(null, 40, { home: "/pond/.codex-work" })]);
 
       const seen = yield* limits(owner);
+      const shared = seen.find((account) => account.homes.length === 2);
+      assert(shared);
+      assert.notEqual(shared.key, "shared");
+      assert.equal(new Set(seen.map((account) => account.key)).size, 2);
 
       assert.match(
         seen.toSorted((left, right) => right.homes.length - left.homes.length),
@@ -422,6 +426,15 @@ test(
       );
       assert.deepEqual(yield* limits(yield* signIn("other")), []);
       assert.equal((yield* Effect.flip(reader.client("Limits", {})))._tag, "Denied");
+
+      yield* report(first, [read("other", 20)]);
+      const changed = yield* limits(owner);
+      assert.equal(changed.length, 2);
+      assert.equal(changed.find((account) => account.homes[0].machine === second)?.key, shared.key);
+      assert.notEqual(
+        changed.find((account) => account.homes[0].machine === first)?.key,
+        shared.key,
+      );
 
       yield* report(first, []);
       yield* machines.setSessionCollection({ machineId: second, tool: "codex", enabled: false });
