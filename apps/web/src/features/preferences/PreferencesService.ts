@@ -1,9 +1,9 @@
-import { Context, Effect, Layer, Semaphore, Stream, SubscriptionRef } from "effect";
+import { Context, Effect, Layer, Schema, Semaphore, Stream, SubscriptionRef } from "effect";
 import { Query } from "effect/ui";
 
 import { Hub, WriteRejected } from "#/rpc/Hub.ts";
 import { SessionService, viewer } from "#/rpc/SessionService.ts";
-import { Preferences } from "@fleetfrog/protocol/domain/preferences";
+import { changePreferences, Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 import { apply, loadCopy, preferenceKey, saveCopy } from "./preferenceCopy.ts";
 
@@ -11,25 +11,26 @@ import type { DashboardClient } from "#/rpc/dashboardClient.ts";
 import type { PreferencesPatch } from "@fleetfrog/protocol/domain/preferences";
 
 interface State {
+  readonly owner: string | null;
   readonly saved: Preferences;
   readonly unsaved: ReadonlyArray<PreferencesPatch>;
 }
 
 function shown({ saved, unsaved }: State) {
-  const preferences = { ...saved };
-
-  for (const change of unsaved) {
-    Object.assign(preferences, change);
-  }
-
-  return preferences;
+  return unsaved.reduce(changePreferences, saved);
 }
 
 const makePreferences = Effect.gen(function* () {
   const session = yield* SessionService;
   const hub = yield* Hub;
   const lock = yield* Semaphore.make(1);
-  const state = yield* SubscriptionRef.make<State>({ saved: loadCopy(), unsaved: [] });
+
+  const state = yield* SubscriptionRef.make<State>({
+    owner: null,
+    saved: loadCopy(),
+    unsaved: [],
+  });
+
   const current = Effect.map(SubscriptionRef.get(state), shown);
 
   const update = (next: (state: State) => State) =>
@@ -41,12 +42,19 @@ const makePreferences = Effect.gen(function* () {
 
   apply(yield* current);
   yield* session.changes.pipe(
-    Stream.map((s) => (s._tag === "Open" || s._tag === "SignedIn" ? s.preferences : null)),
+    Stream.map((s) =>
+      s._tag === "Open" || s._tag === "SignedIn"
+        ? { owner: viewer(s), saved: s.preferences }
+        : null,
+    ),
     Stream.changes,
-    Stream.runForEach((prefs) =>
-      prefs === null
+    Stream.runForEach((loaded) =>
+      loaded === null
         ? Effect.void
-        : Effect.sync(() => saveCopy(prefs)).pipe(Effect.andThen(load(prefs)), lock.withPermits(1)),
+        : Effect.sync(() => saveCopy(loaded.saved)).pipe(
+            Effect.andThen(update((previous) => ({ ...previous, ...loaded }))),
+            lock.withPermits(1),
+          ),
     ),
     Effect.forkScoped,
   );
@@ -66,8 +74,8 @@ const makePreferences = Effect.gen(function* () {
     const owner = viewer(opened);
     const unsaved = { ...patch };
 
-    const forget = ({ saved, unsaved: changes }: State) => ({
-      saved,
+    const forget = ({ unsaved: changes, ...kept }: State) => ({
+      ...kept,
       unsaved: changes.filter((other) => other !== unsaved),
     });
 
@@ -96,6 +104,10 @@ const makePreferences = Effect.gen(function* () {
     change,
     changes: SubscriptionRef.changes(state).pipe(Stream.map(shown), Stream.changes),
     current,
+    loaded: SubscriptionRef.changes(state).pipe(
+      Stream.map((latest) => ({ owner: latest.owner, preferences: shown(latest) })),
+      Stream.changes,
+    ),
   };
 });
 
@@ -110,4 +122,14 @@ export class CurrentPreferences extends Query.StreamService<CurrentPreferences>(
   { args: {}, success: Preferences },
 ) {
   static readonly layer = this.toLayer(Effect.map(PreferencesService, (s) => () => s.changes));
+}
+
+export class LoadedPreferences extends Query.StreamService<LoadedPreferences>()(
+  "web/LoadedPreferences",
+  {
+    args: {},
+    success: Schema.Struct({ owner: Schema.NullOr(Schema.String), preferences: Preferences }),
+  },
+) {
+  static readonly layer = this.toLayer(Effect.map(PreferencesService, (s) => () => s.loaded));
 }
