@@ -102,9 +102,9 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(Page, { boats: ["Gone", "Elm"], dated: true });
-      yield* play.click(button("Remove filter: Unknown machine"));
-      yield* play.expect(button("Remove filter: Unknown machine")).toBeAbsent();
-      yield* play.expect(button("Remove filter: Elm")).toExist();
+      yield* play.click(button("Remove filter: Unknown machine, machine"));
+      yield* play.expect(button("Remove filter: Unknown machine, machine")).toBeAbsent();
+      yield* play.expect(button("Remove filter: Elm, machine")).toExist();
       yield* play.expect(button("Filters, 1 active")).toBeFocused();
       assert.equal(Locator.textOf(play.root.get(status)), "1 chosen");
     }).pipe(Effect.provide(TestHost.layer())),
@@ -157,7 +157,7 @@ test(
       yield* play.expect(button("Machine, back to all filters")).toBeAbsent();
       yield* play.click(button("Done"));
       yield* play.expect(button("Filters, 1 active")).toBeFocused();
-      assert(play.root.query(button("Remove filter: Elm")));
+      assert(play.root.query(button("Remove filter: Elm, machine")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

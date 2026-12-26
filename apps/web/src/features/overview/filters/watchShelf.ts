@@ -1,6 +1,8 @@
 import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
 
+const arrowWidth = 28;
+
 export const watchShelf = Mount.make("WatchShelf", {}, (shelf: HTMLElement) =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -23,11 +25,13 @@ export const watchShelf = Mount.make("WatchShelf", {}, (shelf: HTMLElement) =>
         const item = [...items.children].find((child) => child.contains(document.activeElement));
         const place = item?.getBoundingClientRect();
         const shown = rail.getBoundingClientRect();
+        const start = shown.left + (shelf.hasAttribute("data-before") ? arrowWidth : 0);
+        const end = shown.right - (shelf.hasAttribute("data-after") ? arrowWidth : 0);
 
         if (
           place !== undefined &&
           place.width <= shown.width &&
-          (place.left < shown.left || place.right > shown.right)
+          (place.left < start || place.right > end)
         ) {
           item?.scrollIntoView({ block: "nearest", inline: "center" });
         }

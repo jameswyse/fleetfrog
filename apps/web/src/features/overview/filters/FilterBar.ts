@@ -397,6 +397,7 @@ const Bar = Html.component({
 
     const lead = h.div
       .key("lead")
+      .attr("data-filter-part", "")
       .class(
         `relative flex flex-1 items-center gap-2 ${searchable ? "min-w-32" : "min-w-0"} ${period === null ? "" : "max-md:basis-full"}`,
       )
@@ -438,6 +439,7 @@ const Bar = Html.component({
               "aria-label": active.length > 0 ? `Filters, ${active.length} active` : "Filters",
               "aria-expanded": open ? "true" : "false",
               title: "Filters",
+              "data-filter-part": "",
             })
             .on("click", Message.ToggledRow())
             .class(toolClass(open || active.length > 0) + " min-w-9 justify-center md:px-2")
@@ -450,9 +452,10 @@ const Bar = Html.component({
 
     const row = h.div
       .key("line")
+      .attr("data-filter-part", "")
       .class(
-        "relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:basis-full" +
-          (listed ? " max-xs:h-auto max-xs:flex-wrap" : ""),
+        "relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:h-auto max-xs:min-h-11 max-xs:basis-full" +
+          (listed ? " max-xs:flex-wrap" : ""),
       )
       .children(
         h.p
@@ -461,7 +464,7 @@ const Bar = Html.component({
           .class(
             open
               ? "sr-only"
-              : `shrink-0 text-sm text-ink-muted tabular-nums max-md:me-1 ${active.length > 0 ? spaceForChips : ""}`,
+              : `shrink-0 text-sm text-ink-muted tabular-nums max-md:me-1 max-xs:shrink ${active.length > 0 ? spaceForChips : ""}`,
           )
           .children(
             status.searching

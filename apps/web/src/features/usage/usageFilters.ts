@@ -89,7 +89,7 @@ export function usageFilters<M>(options: {
       linkedFilter({
         id: "branch",
         label: groupName("branch", branch, names),
-        name: groupName("branch", branch, names),
+        name: `Branch ${groupName("branch", branch, names)}`,
         onRemove: onFilter("branch", undefined),
       }),
     used(

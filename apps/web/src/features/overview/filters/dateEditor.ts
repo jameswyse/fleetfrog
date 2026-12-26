@@ -109,7 +109,7 @@ export function dateRangeForm(
     h.label
       .key(end)
       .class(
-        "grid min-w-0 flex-1 basis-32 gap-1 text-[0.8125rem] text-ink-muted md:w-42 md:flex-none",
+        "grid min-w-0 flex-1 basis-32 max-xs:basis-full gap-1 text-[0.8125rem] text-ink-muted md:w-42 md:flex-none",
       )
       .children(
         label,
@@ -123,7 +123,7 @@ export function dateRangeForm(
             "aria-invalid": refused && end === "to" ? "true" : undefined,
             "aria-describedby": refused && end === "to" ? errorId : undefined,
           })
-          .class(lineInput + " w-full min-w-0 px-2")
+          .class(lineInput + " w-full min-w-0 px-2 max-xs:px-1")
           .value(value)
           .on("change", (event) => Message.TypedDay({ end, day: event.value })),
       );
@@ -131,7 +131,7 @@ export function dateRangeForm(
   return h.form
     .key("range")
     .attr("aria-label", "Custom dates")
-    .class(panelClass + " flex flex-wrap items-end gap-3 p-3 md:end-auto md:w-fit")
+    .class(panelClass + " flex flex-wrap items-end gap-3 p-3 max-xs:p-1.5 md:end-auto md:w-fit")
     .onMount(leavesPanel)
     .on("submit", Message.AppliedDates())
     .children(
@@ -139,7 +139,7 @@ export function dateRangeForm(
       day("To", to, "to"),
       h.div
         .key("actions")
-        .class("ms-auto flex gap-2")
+        .class("ms-auto flex flex-wrap justify-end gap-2")
         .children(
           Button(h, {
             tone: "quiet",

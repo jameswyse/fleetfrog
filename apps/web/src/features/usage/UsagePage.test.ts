@@ -180,12 +180,12 @@ test(
 
       yield* play.click(button("Show only Orchard"));
       yield* play.expect(button("Show only swift")).toExist();
-      yield* play.expect(button("Remove filter: Orchard")).toExist();
+      yield* play.expect(button("Remove filter: Orchard, project")).toExist();
       yield* play.expect(HtmlLocator.role("heading", { name: "Usage" })).toBeFocused();
 
       history.go(-1);
       yield* play.expect(button("Show only Orchard")).toExist();
-      assert.equal(play.root.query(button("Remove filter: Orchard")), undefined);
+      assert.equal(play.root.query(button("Remove filter: Orchard, project")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -227,7 +227,7 @@ test(
       assert.deepEqual(history.entries(), branchPage);
 
       yield* play.click(button("Show only feat/gates · shop"));
-      yield* play.expect(button("Remove filter: feat/gates · shop")).toExist();
+      yield* play.expect(button("Remove filter: Branch feat/gates · shop")).toExist();
       yield* play.expect(button("Show only swift")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -272,7 +272,7 @@ test(
       );
 
       yield* TestClock.adjust("1 second");
-      assert(play.root.query(button("Remove filter: shop")));
+      assert(play.root.query(button("Remove filter: shop, repository")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -285,7 +285,7 @@ test(
 
       yield* play.change(grouping, "repository");
       yield* play.click(button("Show only No repository"));
-      yield* play.expect(button("Remove filter: No repository")).toExist();
+      yield* play.expect(button("Remove filter: No repository, repository")).toExist();
       yield* play.expect(button("Show only swift")).toExist();
       assert.equal(history.entries().at(-1), "/usage?by=model&range=month&repository=none");
     }).pipe(Effect.provide(TestHost.layer())),
@@ -466,7 +466,7 @@ test(
       assert.equal(history.entries().at(-1), "/usage?by=agent&measure=tokens&range=week");
 
       yield* play.click(button("Show only Codex"));
-      yield* play.expect(button("Remove filter: Codex")).toExist();
+      yield* play.expect(button("Remove filter: Codex, provider")).toExist();
       yield* play.click(button("Custom"));
       yield* play.change(HtmlLocator.label("From"), "2026-01-20");
       yield* play.submit(dates);
@@ -525,8 +525,8 @@ test(
         ReadUsage.toLayer(({ owner: _, by, ...scope }) => Effect.succeed({ ...report(by), scope })),
       );
 
-      yield* play.click(button("Remove filter: Codex"));
-      yield* play.expect(button("Remove filter: Codex")).toBeAbsent();
+      yield* play.click(button("Remove filter: Codex, provider"));
+      yield* play.expect(button("Remove filter: Codex, provider")).toBeAbsent();
       assert.deepEqual(history.entries(), ["/usage?range=month"]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -592,7 +592,7 @@ test(
 
       yield* play.change(grouping, "day");
       yield* play.click(button("Show only Orchard"));
-      yield* play.expect(button("Remove filter: Orchard")).toExist();
+      yield* play.expect(button("Remove filter: Orchard, project")).toExist();
       assert(play.root.query(button("Show only swift")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -715,7 +715,7 @@ test(
       const outdated = Locator.attr("aria-busy", "true");
 
       yield* play.expect(Locator.text("No usage matches these filters")).toExist();
-      assert(play.root.query(button("Remove filter: Codex")));
+      assert(play.root.query(button("Remove filter: Codex, provider")));
       assert.equal(play.root.query(outdated), undefined);
 
       const { release } = yield* hub.hold("Usage");

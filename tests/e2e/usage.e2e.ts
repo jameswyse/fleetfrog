@@ -87,23 +87,23 @@ test("[deterministic] Usage keeps the chosen period for the next visit and other
   const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
 
   const period = (name: string) =>
-    screen.getByRole("group", { name: "Period" }).getByRole("button", { name, pressed: true });
+    screen.getByRole("group", { name: "Period" }).getByRole("button", { name });
 
   const savedSession = async () => (await fetch(`${hub.url}/auth/session`)).text();
 
   try {
     await browser.goto(`${hub.url}/usage`);
-    await expect(period("Last 30 days")).toBeVisible();
+    await expect(period("Last 30 days")).toHaveAttribute("aria-pressed", "true");
     await screen.getByRole("button", { name: "7d, Last 7 days" }).click();
-    await expect(period("Last 7 days")).toBeVisible();
+    await expect(period("Last 7 days")).toHaveAttribute("aria-pressed", "true");
     await expect.poll(savedSession).toContain('"range":"week"');
 
     await browser.goto(`${hub.url}/usage?range=today`);
-    await expect(period("Today")).toBeVisible();
+    await expect(period("Today")).toHaveAttribute("aria-pressed", "true");
 
     await browser.evaluate("localStorage.clear()");
     await browser.goto(`${hub.url}/usage`);
-    await expect(period("Last 7 days")).toBeVisible();
+    await expect(period("Last 7 days")).toHaveAttribute("aria-pressed", "true");
   } finally {
     await hub.close();
   }
