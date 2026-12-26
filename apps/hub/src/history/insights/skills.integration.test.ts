@@ -309,16 +309,22 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { upload, prepare, read } = yield* orchard;
-      yield* upload("deepseek", [
-        line({
-          ...common,
-          kind: "context",
-          at: time(1),
-          body: '<skill_content name="prune">Cut.</skill_content>',
-        }),
-      ]);
+
+      for (const text of ["Cut.", "Cut.", "Sow."]) {
+        yield* upload("deepseek", [
+          line({
+            ...common,
+            kind: "context",
+            at: time(1),
+            body: '<skill_content name="prune">' + text + "</skill_content>",
+          }),
+        ]);
+      }
+
       yield* prepare;
-      assert.match(yield* read, [{ skill: "prune", loads: 1, characters: 4, example: null }]);
+      assert.match(yield* read, [
+        { skill: "prune", loads: 2, conversations: 2, characters: 8, example: null },
+      ]);
     }),
   ),
 );
@@ -331,7 +337,78 @@ test(
       const output = "Cut…12 chars truncated…here.";
       yield* upload("codex", load("limited", 1, output));
       yield* prepare;
-      assert.match(yield* read, [{ skill: "prune", characters: 28, latest: null, first: null }]);
+      assert.match(yield* read, [
+        { skill: "prune", characters: 8, minimum: 8, latest: null, first: null },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "Codex helper output confirms the loaded files and excludes later excerpts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, read } = yield* orchard;
+      const prune = "---\nname: prune\n---\nCut.\n";
+      const plant = "---\nname: 'plant'\n---\nSow.\n";
+
+      const script = (call: string, minute: number, code: string, output: string) => {
+        const step = { ...common, call, model, at: time(minute) };
+
+        return [
+          line({ ...step, kind: "call", name: "exec", body: code }),
+          line({
+            ...step,
+            kind: "result",
+            body: "Script completed\nWall time 0.1 seconds\nOutput:\n\n" + output,
+          }),
+        ];
+      };
+
+      const events = [
+        ...script("first", 1, 'await eval(load("run"))("cat /skills/prune/SKILL.md",9000)', prune),
+        ...script(
+          "both",
+          2,
+          'await eval(load("sh"))("cat /skills/prune/SKILL.md /skills/plant/SKILL.md")',
+          prune + plant,
+        ),
+        ...script(
+          "excerpt",
+          3,
+          "await eval(load('s'))(\"sed -n '1,220p' /skills/plant/SKILL.md\")",
+          plant.slice(0, -2),
+        ),
+        ...script(
+          "more",
+          4,
+          "await eval(load('s'))(\"sed -n '221,440p' /skills/plant/SKILL.md\")",
+          "More",
+        ),
+        ...script("search", 5, 'await eval(load("s"))("rg plant /skills/plant/SKILL.md")', plant),
+        ...script("failed", 6, 'await eval(load("run"))("cat /skills/prune/SKILL.md")', prune),
+      ];
+
+      const rows = [{ kind: "tool", key: "failed", event: 10, outcome: "failed" }] as const;
+      const original = yield* upload("codex", events, rows);
+      yield* upload("codex", events, rows, original);
+      yield* prepare;
+      assert.match(yield* read, [
+        {
+          skill: "plant",
+          loads: 2,
+          repeats: 1,
+          characters: 2 * plant.length - 2,
+          latest: plant.length,
+        },
+        {
+          skill: "prune",
+          loads: 2,
+          repeats: 1,
+          characters: 2 * prune.length,
+          latest: prune.length,
+        },
+      ]);
     }),
   ),
 );

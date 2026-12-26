@@ -56,7 +56,6 @@ test("scripted Codex reads use the nested command's output, excluding mentions a
   ]);
   assert.equal(returnedText("codex", "exec", result), "Apple\n");
   assert.equal(returnedText("codex", "exec", result + "\n{}"), null);
-  assert.equal(returnedText("codex", "exec", "Script completed\nWall time 1s\nOutput:\nApp"), null);
   assert.equal(returnedText("codex", "exec", '{"exit_code":1,"output":"Failed"}'), null);
   assert.deepEqual(skillReads("codex", "exec", "// " + call), []);
   assert.deepEqual(skillReads("codex", "exec", JSON.stringify(call)), []);

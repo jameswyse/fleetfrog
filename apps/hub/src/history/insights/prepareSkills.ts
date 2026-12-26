@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 
 import { activityFormats } from "../activity/activityFormats.ts";
 import { readTime } from "../sessionSummary.ts";
+import { confirmedScriptReads } from "./codexSkills.ts";
 import { returnedText, setupSkills } from "./skillReads.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
@@ -42,15 +43,14 @@ const decodeEvents = Schema.decodeUnknownEffect(
 );
 
 function sizeOf(text: string | null, full: boolean) {
+  const content = text?.replace(
+    /\[omitted\]|\[redacted\]|^Warning: truncated output[^\n]*\n*|…\d+ (?:tokens|chars) truncated…/gm,
+    "",
+  );
+
   return {
-    characters: text ? Array.from(text).length : null,
-    complete:
-      text !== null &&
-      text !== "" &&
-      full &&
-      !/\[omitted\]|\[redacted\]|(?:^|\n)Warning: truncated output|…\d+ (?:tokens|chars) truncated…/.test(
-        text,
-      ),
+    characters: content ? Array.from(content).length : null,
+    complete: Boolean(content) && content === text && full,
   };
 }
 
@@ -85,18 +85,23 @@ export const prepareSkills = Effect.fnUntraced(function* (
     if (call) {
       const output = length <= limit ? returnedText(agent, call.tool, body) : null;
 
-      if (call.tool === "exec" && !output) {
-        return [];
-      }
+      const reads =
+        call.tool === "exec"
+          ? confirmedScriptReads(call.reads, output ?? "")
+          : call.reads.map(({ skill, complete, measured }) => ({
+              skill,
+              complete,
+              text: measured ? output : null,
+            }));
 
-      return call.reads.map(({ skill, complete, measured }) => ({
+      return reads.map(({ skill, complete, text }) => ({
         ordinal: call.ordinal,
         at: call.at,
         model: call.model,
         identity: call.identity,
         linkable: true,
         skill,
-        ...sizeOf(measured ? output : null, complete),
+        ...sizeOf(text, complete),
       }));
     }
 
@@ -113,7 +118,7 @@ export const prepareSkills = Effect.fnUntraced(function* (
       skill,
       linkable: kind !== "context",
       identity: createHash("md5")
-        .update(JSON.stringify([agent, "setup", time, skill]))
+        .update(JSON.stringify([agent, "setup", time, skill, text]))
         .digest("hex"),
       ...sizeOf(text, true),
     }));

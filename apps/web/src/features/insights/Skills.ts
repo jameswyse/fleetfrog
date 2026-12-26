@@ -40,9 +40,14 @@ export function Skills<M>(
   const manyMachines =
     new Set(skills.flatMap(({ sources }) => sources.map(({ machine }) => machine))).size > 1;
 
+  const sortValue = (item: SkillInsight) =>
+    order === "latest" ? (item.latest ?? item.minimum) : item[order];
+
   const rows = skills.toSorted(
     (a, b) =>
-      (b[order] ?? -1) - (a[order] ?? -1) || b.loads - a.loads || a.skill.localeCompare(b.skill),
+      (sortValue(b) ?? -1) - (sortValue(a) ?? -1) ||
+      b.loads - a.loads ||
+      a.skill.localeCompare(b.skill),
   );
 
   const sort = (label: string, by: Order) => ({
@@ -91,6 +96,7 @@ export function Skills<M>(
       measured,
       characters,
       latest,
+      minimum,
       first,
       repeats,
       compacted,
@@ -136,15 +142,27 @@ export function Skills<M>(
           ),
           detail,
         ),
-        metric("Latest size", number(latest), change),
-        metric("Per conversation", number(average)),
-        metric(
-          "Total characters",
-          number(characters),
-          measured > 0 && measured < loads
-            ? `${number(measured)} of ${number(loads)} measured`
-            : null,
-        ),
+        measured === 0
+          ? h.span
+              .class(
+                "self-center text-sm text-ink-muted @min-[23rem]:col-span-full @min-[52rem]:col-span-3 @min-[52rem]:text-right",
+              )
+              .children("Text size unknown")
+          : [
+              metric(
+                "Latest size",
+                latest === null && minimum !== null
+                  ? "At least " + number(minimum)
+                  : number(latest),
+                change,
+              ),
+              metric("Per conversation", number(average)),
+              metric(
+                "Total characters",
+                number(characters),
+                measured < loads ? `${number(measured)} of ${number(loads)} measured` : null,
+              ),
+            ],
       );
   }
 
@@ -164,6 +182,6 @@ export function Skills<M>(
       sort("Size", "latest"),
     ],
     empty: "No skill loads recorded for this selection.",
-    note: "A repeat follows an earlier load in the same conversation, even before the selected period. Size changes compare the first and last full loads from a single provider.",
+    note: "A repeat follows an earlier load in the same conversation, even before the selected period. Size changes compare the first and last full loads from a single provider. With only excerpts, Codex shows a minimum.",
   });
 }

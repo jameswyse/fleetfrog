@@ -2,6 +2,8 @@ import { Option, Schema } from "effect";
 
 import { codexOutputHeader, codexScriptOpening } from "../activity/failureReason.ts";
 import { literalShellRuns, shellTools } from "../activity/shellPrograms.ts";
+import { scriptCandidates } from "./codexSkills.ts";
+import { fileName, validSkill } from "./skillFiles.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
@@ -26,20 +28,12 @@ const argumentsOf = Schema.decodeUnknownOption(
   ),
 );
 
-const valid = /^[\p{L}\p{N}_][\p{L}\p{N}_.:-]{0,127}$/u;
-
-function fileName(path: string | undefined) {
-  const parts = path?.split(/[/\\]/);
-
-  return parts?.at(-1) === "SKILL.md" ? parts.at(-2) : undefined;
-}
-
 function read(skill: string | undefined, complete: boolean, measured = true) {
-  return skill && valid.test(skill) ? [{ skill, complete, measured }] : [];
+  return skill && validSkill.test(skill) ? [{ skill, complete, measured }] : [];
 }
 
-function shellReads(tool: string, input: string) {
-  const shell = literalShellRuns(tool, input);
+function shellReads(input: string) {
+  const shell = literalShellRuns(input);
 
   if (!shell) {
     return [];
@@ -63,20 +57,20 @@ function shellReads(tool: string, input: string) {
     const files = args.filter((arg) => !arg.startsWith("-") && !/^\d+$/.test(arg));
     const single = shell.single && (printed ? args.length === 3 : files.length === 1);
 
-    return files.flatMap((path) => {
-      let skill = fileName(path);
+    const relative = args.at(-1);
 
-      if (single && (path === "SKILL.md" || path === "./SKILL.md")) {
-        const parsed = argumentsOf(input);
+    const parsed =
+      single && (relative === "SKILL.md" || relative === "./SKILL.md")
+        ? argumentsOf(input)
+        : Option.none();
 
-        const directory =
-          shell.workdir ?? (Option.isSome(parsed) ? parsed.value.workdir : undefined);
+    const directory = Option.isSome(parsed)
+      ? parsed.value.workdir?.split(/[/\\]/).findLast(Boolean)
+      : undefined;
 
-        skill = directory?.split(/[/\\]/).findLast(Boolean);
-      }
-
-      return read(skill, single && program === "cat" && args.length === 1, single);
-    });
+    return files.flatMap((path) =>
+      read(fileName(path, directory), single && program === "cat" && args.length === 1, single),
+    );
   });
 
   return [...new Map(reads.map((item) => [item.skill, item])).values()];
@@ -84,7 +78,11 @@ function shellReads(tool: string, input: string) {
 
 export function skillReads(agent: HistoryTool, tool: string, input: string) {
   if (shellTools.includes(tool)) {
-    return input.includes("SKILL.md") ? shellReads(tool, input) : [];
+    if (!input.includes("SKILL.md")) {
+      return [];
+    }
+
+    return agent === "codex" && tool === "exec" ? scriptCandidates(input) : shellReads(input);
   }
 
   const parsed = argumentsOf(input);
@@ -132,19 +130,31 @@ export function returnedText(agent: HistoryTool, tool: string, body: string) {
   const result = body.startsWith(codexScriptOpening) ? body.slice(codexScriptOpening.length) : body;
   const output = result.replace(codexOutputHeader, "");
 
-  if (tool !== "exec") {
+  if (tool !== "exec" || !output.trimStart().startsWith("{")) {
     return output;
   }
 
-  const parsed = commandResult(output);
+  const parts = [];
 
-  return Option.isSome(parsed) && parsed.value.exit_code === 0 ? parsed.value.output : null;
+  for (const line of output.trimStart().split(/\r?\n(?=\{)/)) {
+    const parsed = commandResult(line);
+
+    if (Option.isNone(parsed)) {
+      return null;
+    }
+
+    if (parsed.value.exit_code === 0) {
+      parts.push(parsed.value.output);
+    }
+  }
+
+  return parts.length > 0 ? parts.join("\n") : null;
 }
 
 function setupRead(match: RegExpExecArray | null) {
   const [, skill, text] = match ?? [];
 
-  return skill && valid.test(skill) && text ? [{ skill, text }] : [];
+  return skill && validSkill.test(skill) && text ? [{ skill, text }] : [];
 }
 
 const kimiPrompt =

@@ -25,6 +25,7 @@ export const SkillInsight = Schema.Struct({
   characters: Schema.NullOr(Count),
   first: Schema.NullOr(Count),
   latest: Schema.NullOr(Count),
+  minimum: Schema.NullOr(Count),
   repeats: Count,
   compacted: Count,
   unknown: Count,

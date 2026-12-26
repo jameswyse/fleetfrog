@@ -31,6 +31,8 @@ export const readSkillInsights = Effect.fnUntraced(function* (
         case when count(distinct agent) filter(where complete)=1
           then (array_agg(characters order by at,session,event) filter(where complete))[1] end as first,
         (array_agg(characters order by at desc,session desc,event desc) filter(where complete))[1] as latest,
+        (array_agg(characters order by at desc,session desc,event desc)
+          filter(where agent='codex' and not complete and characters is not null))[1] as minimum,
         count(repeat)::int as repeats,
         (count(*) filter(where repeat='compacted'))::int as compacted,
         (count(*) filter(where repeat='unknown'))::int as unknown,

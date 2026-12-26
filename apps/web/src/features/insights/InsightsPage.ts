@@ -319,7 +319,7 @@ export const InsightsView = Html.component({
                           "Tool times exclude background calls. They add parallel calls separately and can include waiting for approval. A search with no matches can report a failure. Providers split commands differently.",
                         ),
                         h.p.children(
-                          "Skills count successful reads and recognised activations. Claude Code’s Skill calls and Grok Build’s file reads lack text sizes. Grok Build and DeepSeek don’t record compactions. Unknown repeats have no reliable compaction history.",
+                          "Skills count successful reads and recognised activations. For Codex scripts, the skill name in the output must match a folder in the script. Claude Code’s Skill calls and Grok Build’s file reads lack text sizes. Grok Build and DeepSeek don’t record compactions. Unknown repeats have no reliable compaction history.",
                         ),
                         h.p.children(
                           "Model time is the median for finished turns, including tools. Failures use known outcomes only. Cost averages prompts with complete usage and known API prices for a single model.",

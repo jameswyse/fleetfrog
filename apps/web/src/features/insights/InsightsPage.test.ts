@@ -174,6 +174,7 @@ test("Skills can finish separately and a partial total never stands in for the a
     characters: 240,
     first: 101,
     latest: 70,
+    minimum: null,
     repeats: 2,
     compacted: 1,
     unknown: 0,
@@ -194,6 +195,17 @@ test("Skills can finish separately and a partial total never stands in for the a
   );
   assert(page.query(Locator.text("1 after compaction")));
   assert(page.query(Locator.text("-31 from first")));
+  page.loaded("skills", {
+    ...result,
+    skills: [{ ...skill, first: null, latest: null, minimum: 56 }],
+  });
+  assert(page.query(Locator.text("At least 56")));
+  assert.equal(page.query(Locator.text("-31 from first")), undefined);
+  page.loaded("skills", {
+    ...result,
+    skills: [{ ...skill, first: null, latest: null, characters: null, measured: 0 }],
+  });
+  assert(page.query(Locator.text("Text size unknown")));
   page.loaded("insights", { ...report, current: { time: [], models: [], tools: [] } });
   assert(page.query(Locator.text("prune")));
   page.loaded("skills", { ...result, from: "2026-06-02", to: "2026-07-01" });

@@ -133,7 +133,7 @@ function programName(word = "") {
   return unquoted(word).replace(/^.*\//s, "");
 }
 
-function commandsIn(text: string): ReadonlyArray<readonly string[]> {
+export function commandsIn(text: string): ReadonlyArray<readonly string[]> {
   if (text.length > maxScriptLength) {
     return [unreadable];
   }
@@ -390,52 +390,9 @@ export function shellPrograms(tool: string, body: string): readonly string[] {
   return commands === null ? [] : distinctPrograms(commands);
 }
 
-const literalProperty =
-  /\s*("\w+"|'\w+'|\w+)\s*:\s*("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|`(?:[^`\\]|\\[^])*`|true|false|null|\d+)\s*(?:,|$)/y;
-
-function directScript(body: string) {
-  const [, args] =
-    /^\s*(?:text\(\s*)?await\s+tools\.(?:exec_command|shell_command|shell)\(\s*\{([^{}]*)\}\s*\)\s*\)?\s*;?\s*$/.exec(
-      body,
-    ) ?? [];
-
-  if (!args) {
-    return null;
-  }
-
-  const fields = new Map<string, string>();
-  const end = args.trimEnd().length;
-
-  for (let at = 0; at < end;) {
-    const [, key, value] = matchAt(literalProperty, args, at) ?? [];
-
-    if (!key || !value) {
-      return null;
-    }
-
-    at = literalProperty.lastIndex;
-    const name = unquoted(key) === "cmd" ? "command" : unquoted(key);
-
-    if (name !== "command" && name !== "workdir") {
-      continue;
-    }
-
-    if (fields.has(name) || !/^["'`]/.test(value) || /\\[ux]/.test(value)) {
-      return null;
-    }
-
-    fields.set(name, literalText(value));
-  }
-
-  return { command: fields.get("command"), workdir: fields.get("workdir") };
-}
-
-export function literalShellRuns(tool: string, body: string) {
+export function literalShellRuns(body: string) {
   const input = decodeCommand(body);
-  const script = tool === scriptTool ? directScript(body) : null;
-
-  const command =
-    script?.command ?? (Option.isSome(input) ? Object.values(input.value)[0] : undefined);
+  const command = Option.isSome(input) ? Object.values(input.value)[0] : undefined;
 
   if (!command) {
     return null;
@@ -465,7 +422,7 @@ export function literalShellRuns(tool: string, body: string) {
 
   const runs = runsOf(commands);
 
-  return { runs, workdir: script?.workdir, single: !source.includes("&&") && runs.length === 1 };
+  return { runs, single: !source.includes("&&") && runs.length === 1 };
 }
 
 function restoresFiles(args: readonly string[]) {
