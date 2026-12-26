@@ -563,6 +563,8 @@ export class GithubRejected extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("GithubRejected", { message: Schema.String }) {}
 
+export const GithubProfile = Schema.NullOr(Schema.Struct({ login: Schema.NullOr(Schema.String) }));
+
 export const GithubRpcs = RpcGroup.make(
   Rpc.make("WatchGithub", { success: Schema.NullOr(GithubStatus), stream: true }),
   Rpc.make("ConnectGithub", {
@@ -574,6 +576,7 @@ export const GithubRpcs = RpcGroup.make(
 )
   .annotateRpcs(Access, "signedInAdmin")
   .add(
+    Rpc.make("WatchGithubLogin", { success: GithubProfile, stream: true }).annotate(Access, "user"),
     Rpc.make("WatchPullRequests", {
       payload: PullRequestQuery.fields,
       success: PullRequestPage,

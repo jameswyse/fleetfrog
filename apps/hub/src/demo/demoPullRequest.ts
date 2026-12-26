@@ -3,6 +3,8 @@ import { digest } from "./demoWorld.ts";
 
 import type { PullRequest } from "@fleetfrog/protocol/domain/checkout";
 
+export const demoLimitedRepository = "lilypad-hq/api";
+
 export function demoPullRequest(path: string, { number, branch, draft }: PullRequest) {
   const repo = demoRepositories.find(
     ({ remote }) => remote._tag === "Remote" && remote.path.toLowerCase() === path,

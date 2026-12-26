@@ -214,6 +214,7 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
   try {
     await browser.goto(`${hub.url}/repos/pull-requests`);
     await expect(screen.getByRole("heading", { name: "Your review" })).toBeVisible();
+    await expect(screen.getByText("Some pull requests in 1 repo may be missing")).toBeVisible();
     const list = screen.getByRole("list", { name: "Pull requests" });
     const change = list.getByRole("listitem").filter({ hasText: "Run the hub with a demo fleet" });
     await expect(change).toContainText("Checks passed");
@@ -233,11 +234,13 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
       .getByRole("navigation", { name: "Repos view" })
       .getByRole("link", { name: "Grid" })
       .click();
-    const sessions = screen.getByRole("button", { name: "Sessions", exact: true });
-    await sessions.click();
+    const view = screen.getByRole("button", { name: "View options" });
+    await view.click();
+    await screen.getByRole("radio", { name: "Sessions" }).check();
     const table = screen.getByRole("table");
     await expect(table).toContainText("Update the webhook guide");
-    await sessions.click();
+    await view.click();
+    await screen.getByRole("radio", { name: "Git", exact: true }).check();
     await expect(table).toContainText("fix/webhook-retries");
   } finally {
     await hub.close();

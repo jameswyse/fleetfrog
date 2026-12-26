@@ -389,6 +389,14 @@ test(
       yield* dashboard
         .LinkGithub({ token }, { headers: user })
         .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+
+      const login = (headers: typeof user) =>
+        dashboard
+          .WatchGithubLogin(undefined, { headers })
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.deepEqual(yield* login(user), { login: "gardener" });
+      assert.deepEqual(yield* login(admin), { login: null });
       const linked = yield* page(user);
       assert.deepEqual(
         linked.rows.map((row) => [row.number, row.section, row.checks]),
@@ -406,7 +414,7 @@ test(
       const { client } = yield* grant(user.cookie, "read");
       const listed = yield* client("ReadPullRequests", { page: 0, machine: null });
       assert.equal(listed.rows.length, 3);
-      assert.equal(listed.linked, null);
+      assert(!("linked" in listed));
       assert(!JSON.stringify(listed).includes("gardener-id"));
       const { client: editor } = yield* grant(user.cookie, "edit");
       const projectId = randomUUID();
@@ -428,6 +436,7 @@ test(
       });
       assert.equal((yield* limited("ReadPullRequests", { page: 0, machine: null })).total, 3);
       yield* dashboard.LinkGithub({ token: null }, { headers: user });
+      assert.deepEqual(yield* login(user), { login: null });
       assert.equal((yield* page(user)).identified, false);
     });
   }),

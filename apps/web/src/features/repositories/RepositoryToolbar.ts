@@ -154,17 +154,16 @@ export const RepositoryToolbar = Html.component({
             .key("actions")
             .class("contents")
             .children(
-              h.props.sessions !== undefined &&
-                h.button
-                  .attrs({
-                    type: "button",
-                    "aria-pressed": h.props.sessions ? "true" : "false",
-                    title: "Show the last session in each folder",
-                  })
-                  .class(toolClass(h.props.sessions))
-                  .on("click", Message.ToggledSessions())
-                  .children("Sessions"),
-              ViewControls(h, { key: "views", props: { repositories, layout, archived } }),
+              ViewControls(h, {
+                key: "views",
+                props: {
+                  repositories,
+                  layout,
+                  archived,
+                  ...(h.props.sessions !== undefined && { sessions: h.props.sessions }),
+                },
+                onEmit: { ToggledSessions: () => Message.ToggledSessions() },
+              }),
               archived > 0 &&
                 h.a
                   .key("archive")

@@ -18,6 +18,7 @@ export const PullRequestCopy = Schema.Struct({
   name: Schema.String,
   path: Schema.String,
   parked: Schema.Boolean,
+  awaitingScan: Schema.Boolean,
   branchVerified: Schema.Boolean,
   matches: Schema.NullOr(Schema.Boolean),
   online: Schema.Boolean,
@@ -33,6 +34,7 @@ export const PullRequestRow = Schema.Struct({
   section: Schema.Literals(["review", "opened", "other"]),
   checks: Schema.NullOr(Schema.String),
   readAt: Schema.DateTimeUtc,
+  stale: Schema.Boolean,
   copies: Schema.Array(PullRequestCopy),
 });
 export type PullRequestRow = typeof PullRequestRow.Type;
@@ -42,7 +44,7 @@ export const PullRequestPage = Schema.Struct({
   total: Count,
   personal: Count,
   identified: Schema.Boolean,
-  linked: Schema.NullOr(Schema.String),
+  latestReadAt: Schema.NullOr(Schema.DateTimeUtc),
   connected: Schema.Boolean,
   limited: Schema.Boolean,
   unavailable: Count,

@@ -146,7 +146,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
 
           const account = yield* Stream.runHead(users.githubViewer(caller.owner));
 
-          const result = pullRequestPage(
+          return pullRequestPage(
             fleet,
             { query: "", filter: "all", machine, page, repositories: null },
             Option.getOrNull(account),
@@ -155,8 +155,6 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             yield* DateTime.now,
             { demo, allowed },
           );
-
-          return { ...result, linked: null };
         }).pipe(rpcStorage),
       ReadRepositories: () =>
         read.pipe(

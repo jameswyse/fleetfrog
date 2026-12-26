@@ -10,12 +10,11 @@ import { CurrentSession } from "#/rpc/SessionService.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
-import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { localWorkPageSize } from "@fleetfrog/protocol/dashboard/localWork";
 import { PullRequestPage, PullRequestQuery } from "@fleetfrog/protocol/dashboard/pullRequests";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { GithubToken } from "@fleetfrog/protocol/domain/github";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultLocalWorkView } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -27,35 +26,9 @@ import { toolClass } from "../../overview/overviewMenus.ts";
 import { overviewSearch } from "../../overview/overviewSearch.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
 import { LiveProjects } from "../../projects/projectCommands.ts";
-import { connectionForm } from "../../settings/connections/connectionForm.ts";
 import { CurrentLayout } from "../RepositoryLayoutService.ts";
 import { repositoryViews } from "../repositoryViews.ts";
 import { pullRequestRows } from "./pullRequestRows.ts";
-
-const { Form: LinkAccount } = connectionForm({
-  service: "GithubIdentity",
-  secret: GithubToken,
-  label: "Token",
-  placeholder: "github_pat_…",
-  invalid: "Enter a fine-grained token. It starts with github_pat_.",
-  explain: () => [
-    "Use a token with public read-only access to identify your GitHub account. FleetFrog keeps your account ID and login and discards the token. You can revoke it after linking.",
-  ],
-  create: () => ({
-    text: "Create a token on GitHub",
-    href: "https://github.com/settings/personal-access-tokens/new?name=FleetFrog+identity&expires_in=1",
-  }),
-  connect: (client, token) => client.LinkGithub({ token }),
-});
-
-class UnlinkAccount extends Command.Service<UnlinkAccount>()("web/UnlinkGithub", {
-  args: {},
-  success: SaveState,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(Hub, (hub) => () => save(hub.write((client) => client.LinkGithub({ token: null })))),
-  );
-}
 
 export class LivePullRequests extends Query.StreamService<LivePullRequests>()(
   "web/LivePullRequests",
@@ -98,9 +71,6 @@ const Message = UiSchema.TaggedEnum({
   ChoseMachine: { machine: Schema.NullOr(MachineId) },
   ChoseProject: { project: Schema.NullOr(Schema.String) },
   ClearedFilters: {},
-  Link: { open: Schema.Boolean },
-  Unlink: {},
-  Unlinked: { state: SaveState },
 });
 
 export const PullRequestsPage = Html.component({
@@ -109,7 +79,7 @@ export const PullRequestsPage = Html.component({
     route: AppRoute.subset(["PullRequests"]),
     owner: Schema.NullOr(Schema.String),
   }),
-  model: Schema.Struct({ linking: Schema.Boolean, state: SaveState }),
+  model: Schema.Null,
   message: Message,
   queries: {
     hub: fleetQuery,
@@ -155,7 +125,7 @@ export const PullRequestsPage = Html.component({
   },
 })
   .make({
-    init: () => ({ linking: false, state: SaveState.Idle() }),
+    init: () => null,
     subscriptions: ({ props, queries }) => [
       (queries.work.waiting ||
         (props.route.search.project !== undefined && queries.projects.waiting)) &&
@@ -212,14 +182,8 @@ export const PullRequestsPage = Html.component({
             page: undefined,
           }).pipe(Command.asNoop),
         ),
-      Link: ($, { open }) => $.evolve({ linking: open }),
-      Unlink: ($) =>
-        $.evolve({ state: SaveState.Saving() }).run(
-          UnlinkAccount.make({}).pipe(Command.map((state) => Message.Unlinked({ state }))),
-        ),
-      Unlinked: ($, { state }) => $.evolve({ state }),
     },
-    view: (h, { linking, state }) => {
+    view: (h) => {
       const { search } = h.props.route;
       const { work, hub, session, preferences, projects } = h.queries;
 
@@ -265,16 +229,10 @@ export const PullRequestsPage = Html.component({
       const link = (number: number) =>
         AppRoute.PullRequests.href({ search: { ...search, page: number } });
 
-      const limited =
-        page &&
-        (!page.connected ||
-          page.limited ||
-          page.failed ||
-          page.partial ||
-          page.unavailable ||
-          page.stale);
+      const warning = page && (!page.connected || page.limited || page.failed || page.unavailable);
 
-      const noResults = limited ? "No matches in the available readings." : empty;
+      const noResults =
+        warning || page?.partial || page?.stale ? "No matches in the available readings." : empty;
 
       return h.div.class("flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
         h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Repos"),
@@ -371,7 +329,7 @@ export const PullRequestsPage = Html.component({
               (!missingGroup || AsyncResult.isInitial(h.queries.layout)) &&
               pageLoadingMark(h),
         page && [
-          Boolean(limited) &&
+          Boolean(warning) &&
             h.div
               .class("space-y-1 rounded-md bg-changes-soft px-3 py-2 text-sm text-changes")
               .children(
@@ -399,47 +357,49 @@ export const PullRequestsPage = Html.component({
                     plural(page.unavailable, "repo") +
                       " without a current GitHub reading. Check access in GitHub settings.",
                   ),
-                page.partial > 0 &&
-                  h.p.children(
-                    "Partial list for " +
-                      plural(page.partial, "repo") +
-                      ". Some reviews may be missing. Public repos can be restricted to personal requests. Each reading covers up to 100 requests and 20 reviewers.",
+              ),
+          (page.latestReadAt || page.partial > 0 || page.stale > 0) &&
+            h.div
+              .class(
+                "flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted",
+              )
+              .children(
+                page.latestReadAt &&
+                  h.span.children(
+                    "Last read ",
+                    RelativeTime(h, { key: "latest", props: { at: page.latestReadAt } }),
                   ),
-                page.stale > 0 &&
-                  h.p.children("Old readings for " + plural(page.stale, "repo") + "."),
+                page.stale > 0 && h.span.children("Old readings for " + plural(page.stale, "repo")),
+                page.partial > 0 &&
+                  h.details
+                    .class("min-w-0")
+                    .children(
+                      h.summary
+                        .class("cursor-pointer underline decoration-dotted underline-offset-4")
+                        .children(
+                          "Some pull requests in " +
+                            plural(page.partial, "repo") +
+                            " may be missing",
+                        ),
+                      h.p
+                        .class("mt-1 max-w-prose")
+                        .children(
+                          "GitHub can limit access to public repos or individual fields. Each reading covers up to 100 open pull requests per repo and 20 review requests per pull request.",
+                        ),
+                    ),
               ),
           !page.identified &&
             page.connected &&
-            h.p.class("text-sm text-ink-muted").children(
-              h.props.owner === null
-                ? "Enable sign-in to find your reviews."
-                : [
-                    "Showing everyone's pull requests. ",
-                    h.button
-                      .attr("type", "button")
-                      .class("min-h-8 text-accent underline")
-                      .on("click", Message.Link({ open: true }))
-                      .children("Link GitHub to find your reviews"),
-                  ],
-            ),
-          page.linked &&
             h.p
               .class("text-sm text-ink-muted")
               .children(
-                "@" + page.linked + " · ",
-                h.button
-                  .attr("type", "button")
-                  .class("min-h-8 text-accent underline")
-                  .on("click", Message.Unlink())
-                  .children("Unlink GitHub"),
-                SaveStatus(h, { state }),
+                h.props.owner === null
+                  ? "Enable sign-in to find your reviews."
+                  : h.a
+                      .class("text-accent underline")
+                      .attr("href", AppRoute.Account.href())
+                      .children("Link GitHub in Profile to find your reviews"),
               ),
-          linking &&
-            LinkAccount(h, {
-              key: "identity",
-              props: { account: null, connected: false, dialog: "Link your GitHub account" },
-              onEmit: { Done: () => Message.Link({ open: false }) },
-            }),
           search.machine &&
             h.p
               .class("text-sm text-ink-muted")
@@ -474,4 +434,4 @@ export const PullRequestsPage = Html.component({
       );
     },
   })
-  .pipe(Component.provide([LivePullRequests.layer, LiveProjects.layer, UnlinkAccount.layer]));
+  .pipe(Component.provide([LivePullRequests.layer, LiveProjects.layer]));

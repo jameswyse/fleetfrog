@@ -54,11 +54,14 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
   repositories: ReadonlyArray<KnownRepository>,
 ) {
   const answers = [];
+  let account: { readonly id: string; readonly readAt: DateTime.Utc } | undefined;
   let requests = 0;
   let failure: ConnectionFailure | null = null;
   let nearLimit = false;
 
-  for (const batch of Array.chunksOf(repositories, repositoriesPerRequest)) {
+  for (const batch of repositories.length
+    ? Array.chunksOf(repositories, repositoriesPerRequest)
+    : [[]]) {
     requests++;
     const outcome = yield* Effect.result(readPullRequests(token, batch));
 
@@ -66,6 +69,10 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
       const readAt = yield* DateTime.now;
       answers.push(...outcome.success.answers.map((answered) => ({ ...answered, readAt })));
       ({ nearLimit } = outcome.success);
+
+      if (outcome.success.viewer) {
+        account = { id: outcome.success.viewer.id, readAt };
+      }
 
       if (nearLimit) {
         break;
@@ -81,7 +88,7 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
     }
   }
 
-  return { answers, failure, nearLimit, requests };
+  return { answers, failure, nearLimit, requests, account };
 });
 
 const longestWait = Order.mapInput(Duration.Order, ({ wait }: ConnectionFailure) => wait);
@@ -165,6 +172,8 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
   const selected = [...queue.keys()].flatMap((key) => byKey.get(key) ?? []);
 
+  const accounts = new Map(earlier.accounts);
+  const oldestProof = DateTime.subtract(yield* DateTime.now, { hours: 1 });
   const rejected = new Set(earlier.rejected);
   const answered: Array<GithubConnection> = [];
   let revealed: Pick<GithubConnection, "token" | "owner"> | null = null;
@@ -194,7 +203,16 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
       );
     });
 
-    if (!candidates.length) {
+    const proof = accounts.get(token);
+
+    if (!candidates.length && rejected.has(connection)) {
+      continue;
+    }
+
+    if (
+      !candidates.length &&
+      (!known.length || (proof && DateTime.isGreaterThan(proof.readAt, oldestProof)))
+    ) {
       answered.push(connection);
       continue;
     }
@@ -207,7 +225,11 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     }
 
     budget -= result.requests;
-    rejected.delete(connection);
+
+    if (result.account) {
+      rejected.delete(connection);
+      accounts.set(token, result.account);
+    }
 
     nearLimit ||= result.nearLimit;
 
@@ -278,6 +300,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
   yield* SubscriptionRef.set(readings, {
     repositories,
     rejected: [...rejected],
+    accounts,
     next,
     queue,
     tokenExpiries: earlier.tokenExpiries,

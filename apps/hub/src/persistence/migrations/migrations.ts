@@ -106,7 +106,7 @@ import { threadMessages } from "./0106_threadMessages.ts";
 import { reattachedSkills } from "./0107_reattachedSkills.ts";
 import { runnerPrices } from "./0108_runnerPrices.ts";
 import { clientSettings } from "./0109_clientSettings.ts";
-import { pullRequests } from "./0110_pullRequests.ts";
+import { pullRequests } from "./0111_pullRequests.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -217,5 +217,5 @@ export const migrations = {
   "0107_reattachedSkills": reattachedSkills,
   "0108_runnerPrices": runnerPrices,
   "0109_clientSettings": clientSettings,
-  "0110_pullRequests": pullRequests,
+  "0111_pullRequests": pullRequests,
 };

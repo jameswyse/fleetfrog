@@ -20,6 +20,7 @@ interface TestPullRequest {
 interface TestRepository {
   readonly canonical?: string;
   readonly fieldError?: boolean;
+  readonly commitError?: "node" | "nodes";
   readonly permission?: "READ" | "WRITE" | "ADMIN";
   readonly private?: boolean;
   readonly open: ReadonlyArray<TestPullRequest>;
@@ -27,7 +28,14 @@ interface TestRepository {
 
 const answerFor = (
   path: string,
-  { permission = "ADMIN", private: isPrivate = true, open, canonical, fieldError }: TestRepository,
+  {
+    permission = "ADMIN",
+    private: isPrivate = true,
+    open,
+    canonical,
+    fieldError,
+    commitError,
+  }: TestRepository,
 ) => ({
   nameWithOwner: canonical ?? path,
   isPrivate,
@@ -46,7 +54,16 @@ const answerFor = (
               pageInfo: { hasNextPage: false },
               nodes: review ? [{ requestedReviewer: { id: "gardener-id" } }] : [],
             },
-        commits: { nodes: [{ commit: { oid: sha, statusCheckRollup: { state: checks } } }] },
+        commits: {
+          nodes:
+            commitError === "nodes"
+              ? null
+              : [
+                  commitError
+                    ? null
+                    : { commit: { oid: sha, statusCheckRollup: { state: checks } } },
+                ],
+        },
         number,
         title: `Pull request ${number}`,
         url: `https://github.com/${path}/pull/${number}`,
@@ -64,6 +81,8 @@ export function testGithub(
   repositories: Map<string, TestRepository>,
   actions?: (request: Request, after?: string) => Response,
 ) {
+  const viewers = new Map<string, string>();
+
   const requests: Array<{
     readonly url: string;
     readonly tokenOwner: string | undefined;
@@ -132,8 +151,11 @@ export function testGithub(
       return Response.json({ message: "Bad credentials" }, { status: 401 });
     }
 
+    const login = viewers.get(tokenOwner) ?? "gardener";
+    const viewer = { id: login + "-id", login };
+
     if (asked.length === 0) {
-      return Response.json({ data: { viewer: { id: "gardener-id", login: "gardener" } } });
+      return Response.json({ data: { viewer } });
     }
 
     const refusal = await refuse?.(asked);
@@ -150,8 +172,26 @@ export function testGithub(
         : undefined;
     };
 
-    const missing = asked.flatMap((path, index) =>
-      readable(path)?.fieldError
+    const missing = asked.flatMap((path, index) => {
+      if (readable(path)?.commitError) {
+        return [
+          {
+            type: "FORBIDDEN",
+            path: [
+              `repository${index}`,
+              "pullRequests",
+              "nodes",
+              0,
+              "commits",
+              "nodes",
+              ...(readable(path)?.commitError === "nodes" ? [] : [0]),
+            ],
+            message: "Unavailable",
+          },
+        ];
+      }
+
+      return readable(path)?.fieldError
         ? [
             {
               type: "FORBIDDEN",
@@ -161,13 +201,13 @@ export function testGithub(
           ]
         : readable(path)
           ? []
-          : [{ type: "NOT_FOUND", path: [`repository${index}`], message: "Could not resolve" }],
-    );
+          : [{ type: "NOT_FOUND", path: [`repository${index}`], message: "Could not resolve" }];
+    });
 
     return Response.json(
       {
         data: {
-          viewer: { id: "gardener-id" },
+          viewer: query.includes("viewer { id login }") ? viewer : null,
           ...Object.fromEntries(
             asked.map((path, index) => {
               const repository = readable(path);
@@ -192,6 +232,7 @@ export function testGithub(
     requests,
     repositories,
     tokenOwners,
+    viewers,
     tokenExpiries,
     billingRequests,
     usage,

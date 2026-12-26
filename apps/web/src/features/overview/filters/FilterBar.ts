@@ -427,7 +427,7 @@ const Bar = Html.component({
               clearAll("max-xs:hidden"),
             ];
 
-    const minimum = h.props.navigation ? "min-w-[min(100%,12rem)]" : "min-w-32";
+    const minimum = h.props.navigation ? "min-w-[min(100%,8rem)]" : "min-w-32";
 
     const lead = h.div
       .key("lead")
@@ -495,7 +495,7 @@ const Bar = Html.component({
       .class(
         "relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:h-auto max-xs:min-h-15 max-xs:basis-full" +
           (listed ? " max-xs:flex-wrap" : ""),
-        h.props.navigation && "@max-[25rem]/filters:col-span-full min-[80rem]:col-span-full",
+        h.props.navigation && "@max-[22rem]/filters:col-span-full min-[80rem]:col-span-full",
         h.props.navigation && (open || active.length > 0) && "max-sm:col-span-full",
       )
       .children(
@@ -505,7 +505,7 @@ const Bar = Html.component({
           .class(
             open
               ? "sr-only"
-              : `shrink-0 transition-opacity aria-busy:opacity-50 text-sm text-ink-muted tabular-nums max-md:me-1 ${period === null ? "max-xs:shrink" : "max-md:shrink"} ${active.length > 0 ? spaceForChips : ""}`,
+              : `min-w-0 shrink-0 transition-opacity aria-busy:opacity-50 text-sm text-ink-muted tabular-nums max-md:me-1 ${period === null ? "max-sm:shrink" : "max-md:shrink"} ${active.length > 0 ? spaceForChips : ""}`,
           )
           .children(
             status.searching

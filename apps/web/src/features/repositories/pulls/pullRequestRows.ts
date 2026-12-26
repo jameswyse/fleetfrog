@@ -80,56 +80,59 @@ export function pullRequestRows<M>(
                         : "text-ink-muted",
                   )
                   .children(checkLabel(row.checks)),
-                h.span
-                  .class("block text-[0.8125rem] text-ink-muted")
-                  .children("Read ", RelativeTime(h, { key: id, props: { at: row.readAt } })),
+                row.stale &&
+                  h.span
+                    .class("block text-[0.8125rem] text-ink-muted")
+                    .children("Read ", RelativeTime(h, { key: id, props: { at: row.readAt } })),
               ),
             h.div.class(overviewCell + "col-span-6").children(
               row.copies.length
                 ? row.copies.map((copy) => {
                     const key = JSON.stringify([id, copy.machine, copy.path]);
 
-                    return h.a
-                      .key(key)
-                      .attrs({
-                        href: AppRoute.RepositoryGrid.href({
-                          search: {
-                            repo: copy.repository,
-                            machine: copy.machine,
-                            path: copy.path,
-                          },
-                        }),
-                        title: copy.path,
-                      })
-                      .class("block min-h-7 py-1 text-accent hover:underline")
-                      .children(
+                    const target = copy.awaitingScan
+                      ? h.span.key(key).attr("title", copy.path).class("block min-h-7 py-1")
+                      : h.a
+                          .key(key)
+                          .attrs({
+                            href: AppRoute.RepositoryGrid.href({
+                              search: {
+                                repo: copy.repository,
+                                machine: copy.machine,
+                                path: copy.path,
+                              },
+                            }),
+                            title: copy.path,
+                          })
+                          .class("block min-h-7 py-1 text-accent hover:underline");
+
+                    return target.children(
+                      h.span
+                        .attr("data-work-row", key)
+                        .children(
+                          copy.name,
+                          copy.parked && " · Parked",
+                          copy.awaitingScan && " · Awaiting scan",
+                          !copy.online && " · Offline",
+                        ),
+                      copy.matches === false &&
                         h.span
-                          .attr("data-work-row", key)
+                          .class("block text-changes")
+                          .children("Local commit differs from GitHub"),
+                      copy.matches === null &&
+                        h.span
+                          .class("block text-ink-muted")
                           .children(
-                            copy.name,
-                            copy.parked && " · Parked",
-                            !copy.online && " · Offline",
+                            copy.branchVerified ? "Commit not compared" : "Branch match unverified",
                           ),
-                        copy.matches === false &&
-                          h.span
-                            .class("block text-changes")
-                            .children("Local commit differs from GitHub"),
-                        copy.matches === null &&
-                          h.span
-                            .class("block text-ink-muted")
-                            .children(
-                              copy.branchVerified
-                                ? "Commit not compared"
-                                : "Branch match unverified",
-                            ),
-                        !copy.online &&
-                          h.span
-                            .class("block text-ink-muted")
-                            .children(
-                              "Scanned ",
-                              RelativeTime(h, { key, props: { at: copy.scannedAt } }),
-                            ),
-                      );
+                      !copy.online &&
+                        h.span
+                          .class("block text-ink-muted")
+                          .children(
+                            "Scanned ",
+                            RelativeTime(h, { key, props: { at: copy.scannedAt } }),
+                          ),
+                    );
                   })
                 : h.span.class("text-ink-muted").children("No local branch found"),
             ),

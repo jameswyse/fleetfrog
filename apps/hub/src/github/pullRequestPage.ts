@@ -3,7 +3,7 @@ import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { openPullRequests } from "@fleetfrog/protocol/domain/github";
 
-import { demoPullRequest } from "../demo/demoPullRequest.ts";
+import { demoPullRequest, demoLimitedRepository } from "../demo/demoPullRequest.ts";
 import { readingsFrom } from "./githubReadings.ts";
 
 import type { DateTime } from "effect";
@@ -27,7 +27,7 @@ function branchCopies(
   sha: string | undefined,
 ) {
   const copies: PullRequestCopy[] = [];
-  const parked = new Map<string, PullRequestCopy>();
+  const reported = new Map<string, PullRequestCopy>();
   const active = new Set<string>();
 
   for (const { machineId, checkout } of repository.checkouts) {
@@ -41,7 +41,22 @@ function branchCopies(
     const current = git.head._tag === "Branch" && git.head.name === branch;
     const local = git.branches.items.find((item) => item.name === branch);
 
-    if (!current && !local) {
+    const linked =
+      !current && checkout.worktree._tag === "Main"
+        ? git.worktrees.find(
+            (tree) =>
+              tree.branch === branch &&
+              tree.state === "Present" &&
+              !repository.checkouts.some(
+                (entry) =>
+                  entry.machineId === machineId &&
+                  entry.checkout.path === tree.path &&
+                  entry.checkout.status._tag === "Read",
+              ),
+          )
+        : undefined;
+
+    if (!current && !local && !linked) {
       continue;
     }
 
@@ -51,12 +66,13 @@ function branchCopies(
       repository: repository.key,
       machine: machineId,
       name: machineLabel(machine),
-      path: checkout.path,
+      path: linked?.path ?? checkout.path,
+      awaitingScan: Boolean(linked),
       online: machine.connection._tag === "Online",
       scannedAt: checkout.scannedAt,
       branchVerified: sha !== undefined,
       matches: sha && commit ? sha === commit : null,
-      parked: !current,
+      parked: !current && !linked,
     };
 
     const clone = JSON.stringify([machineId, clonePath(checkout)]);
@@ -64,12 +80,12 @@ function branchCopies(
     if (current) {
       copies.push(copy);
       active.add(clone);
-    } else if (!parked.has(clone) || checkout.worktree._tag === "Main") {
-      parked.set(clone, copy);
+    } else if (!reported.has(clone) || checkout.worktree._tag === "Main") {
+      reported.set(clone, copy);
     }
   }
 
-  for (const [clone, copy] of parked) {
+  for (const [clone, copy] of reported) {
     if (!active.has(clone)) {
       copies.push(copy);
     }
@@ -89,10 +105,33 @@ export function pullRequestPage(
 ): PullRequestPage {
   const connections = settings?.connections ?? [];
   const connected = demo || connections.length > 0;
-  const verified = viewer?.sole && connections.length === 1 ? connections[0]?.verified : undefined;
+  const { repositories, rejected, accounts, tokenExpiries } = readingsFrom(settings, latest);
 
-  const account =
-    viewer?.id ?? (verified && verified.user === viewer?.user ? verified.id : undefined);
+  const expired = new Set(
+    tokenExpiries
+      .filter(({ expiresAt }) => expiresAt && expiresAt.epochMilliseconds <= now.epochMilliseconds)
+      .map(({ token }) => token),
+  );
+
+  const working = connections.filter(
+    (connection) => !rejected.includes(connection) && !expired.has(connection.token),
+  );
+
+  const owners = new Set(
+    working.map(({ token, verified }) => verified?.id ?? accounts?.get(token)?.id),
+  );
+
+  const [candidate] = owners;
+
+  const automatic =
+    viewer?.sole &&
+    owners.size === 1 &&
+    candidate &&
+    !connections.some(
+      ({ verified }) => verified?.id === candidate && verified.user !== viewer.user,
+    );
+
+  const account = viewer?.id ?? (automatic ? candidate : undefined);
 
   const id = demo ? "visitor" : account;
   const identified = demo || (connected && Boolean(id));
@@ -112,7 +151,7 @@ export function pullRequestPage(
     ),
   );
 
-  const { repositories, rejected } = readingsFrom(settings, latest);
+  const ignored = new Set<string>(settings?.ignored);
   const query = input.query.trim().toLowerCase();
 
   const sections: Record<PullRequestRow["section"], PullRequestRow[]> = {
@@ -120,6 +159,14 @@ export function pullRequestPage(
     opened: [],
     other: [],
   };
+
+  let latestReadAt: DateTime.Utc | null = null;
+
+  function includeReading(at: DateTime.Utc | null) {
+    if (at && (!latestReadAt || at.epochMilliseconds > latestReadAt.epochMilliseconds)) {
+      latestReadAt = at;
+    }
+  }
 
   let unavailable = 0,
     partial = 0,
@@ -150,11 +197,13 @@ export function pullRequestPage(
       repo.checkouts,
     );
 
-    if (!demo && !reading?.readable) {
+    if (!demo && !reading?.readable && !ignored.has(path.split("/")[0] ?? "")) {
       unavailable++;
     }
 
-    if (hub?.onlyOwn || reading?.details?.partial) {
+    includeReading(summary.checkedAt);
+
+    if (hub?.onlyOwn || reading?.details?.partial || (demo && path === demoLimitedRepository)) {
       partial++;
     }
 
@@ -228,6 +277,8 @@ export function pullRequestPage(
         continue;
       }
 
+      const at = detail && hub ? hub.readAt : readAt;
+      includeReading(at);
       sections[section].push({
         ...pr,
         url,
@@ -236,7 +287,8 @@ export function pullRequestPage(
         section,
         author,
         checks: detail?.checks ?? null,
-        readAt: detail && hub ? hub.readAt : readAt,
+        readAt: at,
+        stale: old(at),
         copies,
       });
     }
@@ -256,7 +308,8 @@ export function pullRequestPage(
     total: personal + sections.other.length,
     personal,
     identified,
-    linked: viewer?.login ?? null,
+    latestReadAt,
+
     connected,
     limited: latest.nearLimit || latest.failure?.reason === "RateLimited",
     unavailable,

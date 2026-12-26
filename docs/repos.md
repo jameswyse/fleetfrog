@@ -4,7 +4,7 @@ Open **Repos** before switching machines. **Local work** shows edits, commits to
 
 A parked branch isn't checked out in a folder. Stashes belong to the whole clone. The last session in a folder may have used a different branch. Check the scan times before relying on an offline machine's results.
 
-Choose **Grid** to find a clean copy or compare machines. Switch to **Sessions** to see the last session in each checkout folder, including linked worktrees.
+Choose **Grid** to find a clean copy or compare machines. When signed in, choose **View › Sessions** to see the latest agent session for each repo on each machine. This includes linked worktrees.
 
 | Symbol        | Meaning                                             |
 | ------------- | --------------------------------------------------- |
@@ -23,7 +23,7 @@ Right-click a repo, group or machine for its actions, or hold it on a touchscree
 
 **Pull requests** puts direct review requests first, including those without a local branch. A machine filter keeps those requests visible. Checks apply to the commit on GitHub. If the local commit differs, open the pull request to compare before relying on the checks.
 
-If you're the only person on the hub and you connect its only GitHub token, FleetFrog uses the account you verified. Otherwise, choose **Link GitHub** and verify your account with a fine-grained token. Public read-only access is enough. You can revoke the token afterwards.
+If you're the only person on the hub and all working tokens belong to the same GitHub account, FleetFrog uses that account. Otherwise, choose **Profile › Link GitHub** and verify your account with a fine-grained token. Public read-only access is enough. You can revoke the token afterwards.
 
 Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. While FleetFrog is on screen, it checks repos that changed in the last hour more often than the rest. To also see open pull requests for branches no machine has, and while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
 

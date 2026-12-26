@@ -47,31 +47,46 @@ export function sessionCell<M>(
   sessions: ReturnType<typeof sessionByFolder>,
   entries: ReadonlyArray<MachineCheckout>,
 ) {
-  return entries.map(({ machineId, checkout }) => {
+  let latest: GridSession | undefined;
+
+  for (const { machineId, checkout } of entries) {
     const session = sessions.folders?.get(JSON.stringify([machineId, checkout.path]));
 
+    if (
+      session &&
+      (!latest || session.activeAt.epochMilliseconds > latest.activeAt.epochMilliseconds)
+    ) {
+      latest = session;
+    }
+  }
+
+  if (!latest) {
     return h.span
-      .key(checkout.path)
-      .class("block w-full min-w-0 [&+span]:mt-2")
-      .attr("title", checkout.path)
+      .class("text-xs text-ink-muted")
       .children(
-        entries.length > 1 &&
-          h.span.class("block wrap-anywhere text-xs font-medium").children(checkout.directoryName),
-        session
+        sessions.folders
           ? [
-              h.span
-                .class("block text-[0.8125rem] wrap-anywhere")
-                .children(
-                  agentNames[session.tool],
-                  " · ",
-                  RelativeTime(h, { key: session.session, props: { at: session.activeAt } }),
-                ),
-              h.span
-                .class("mt-0.5 block text-xs text-ink-muted wrap-anywhere")
-                .attr("title", session.title ?? checkout.path)
-                .children(session.title ?? checkout.path),
+              h.span.attr("aria-hidden", "true").children("·"),
+              h.span.class("sr-only").children(sessions.empty),
             ]
-          : h.span.class("block min-h-[2.375rem] text-xs text-ink-muted").children(sessions.empty),
+          : sessions.empty,
       );
-  });
+  }
+
+  const title = latest.title ?? "Untitled session";
+
+  return h.span
+    .class("block w-full min-w-0")
+    .attr("title", title + "\n" + latest.folder)
+    .children(
+      h.span
+        .class("block truncate text-[0.8125rem]")
+        .children(
+          agentNames[latest.tool],
+          " · ",
+          RelativeTime(h, { key: latest.session, props: { at: latest.activeAt, format: "age" } }),
+        ),
+      h.span.class("mt-0.5 block truncate text-xs text-ink-muted").children(title),
+      h.span.class("sr-only").children(" in " + latest.folder),
+    );
 }

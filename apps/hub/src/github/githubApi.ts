@@ -30,14 +30,16 @@ const ReviewRequests = Schema.Struct({
 });
 
 const Commits = Schema.Struct({
-  nodes: Schema.Array(
-    Schema.NullOr(
-      Schema.Struct({
-        commit: Schema.Struct({
-          oid: Schema.String,
-          statusCheckRollup: Schema.NullOr(Schema.Struct({ state: Schema.String })),
+  nodes: Schema.NullOr(
+    Schema.Array(
+      Schema.NullOr(
+        Schema.Struct({
+          commit: Schema.Struct({
+            oid: Schema.String,
+            statusCheckRollup: Schema.NullOr(Schema.Struct({ state: Schema.String })),
+          }),
         }),
-      }),
+      ),
     ),
   ),
 });
@@ -231,7 +233,11 @@ export const readTokenExpiry = Effect.fn("GithubApi.readTokenExpiry")(function* 
   );
 }, giveUpAfter20Seconds("GitHub"));
 
-function answerFor({ isPrivate, viewerPermission, pullRequests }: Repository, incomplete: boolean) {
+function answerFor(
+  { isPrivate, viewerPermission, pullRequests }: Repository,
+  incomplete: boolean,
+  partial: boolean,
+) {
   const onlyOwn = !isPrivate && (viewerPermission === null || viewerPermission === "READ");
 
   const visible = pullRequests.nodes.filter(Predicate.isNotNull);
@@ -255,7 +261,7 @@ function answerFor({ isPrivate, viewerPermission, pullRequests }: Repository, in
       incomplete,
       restricted: onlyOwn ? rows.filter((_, index) => !visible[index]?.viewerDidAuthor) : [],
       partial:
-        incomplete ||
+        partial ||
         pullRequests.pageInfo.hasNextPage ||
         pullRequests.nodes.includes(null) ||
         visible.some(
@@ -275,7 +281,7 @@ function answerFor({ isPrivate, viewerPermission, pullRequests }: Repository, in
             reviewRequests,
             commits,
           }) => {
-            const commit = commits?.nodes[0]?.commit;
+            const commit = commits?.nodes?.[0]?.commit;
 
             return [
               number,
@@ -316,7 +322,9 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
   const { answered, errors, nearLimit } = yield* ask(
     token,
     {
-      query: `query(${parameters.join(", ")}) { ${selections.join(" ")} } ${openPullRequests}`,
+      query: repositories.length
+        ? `query(${parameters.join(", ")}) { viewer { id login } ${selections.join(" ")} } ${openPullRequests}`
+        : "query { viewer { id login } }",
       variables: Object.fromEntries(
         repositories.flatMap(({ owner, name }, index) => [
           [`owner${index}`, owner],
@@ -330,17 +338,20 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
   const answers = Array.map(repositories, (repository, index) => {
     const alias = `repository${index}`;
     const answer = Option.getOrNull(Schema.decodeUnknownOption(Repository)(answered[alias]));
-    const incomplete = errors.some(({ path }) => !path || path[0] === alias);
+    const failures = errors.filter(({ path }) => !path || path[0] === alias);
+    const incomplete = failures.some(({ path }) => !path?.includes("commits"));
 
     return !answer ||
       answer.nameWithOwner.toLowerCase() !== `${repository.owner}/${repository.name}`.toLowerCase()
       ? { repository, answer: null, isPrivate: false }
       : {
           repository,
-          answer: answerFor(answer, incomplete),
+          answer: answerFor(answer, incomplete, failures.length > 0),
           isPrivate: answer.isPrivate,
         };
   });
 
-  return { answers, nearLimit };
+  const viewer = Option.getOrNull(Schema.decodeUnknownOption(Account)(answered.viewer));
+
+  return { answers, nearLimit, viewer };
 });

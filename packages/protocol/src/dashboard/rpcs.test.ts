@@ -25,6 +25,7 @@ test("opens only the agreed RPCs to users, leaving every other one to admins", (
     "WatchBatch",
     "WatchChanges",
     "WatchFleet",
+    "WatchGithubLogin",
     "WatchGridSessions",
     "WatchLiveReadings",
     "WatchLocalWork",

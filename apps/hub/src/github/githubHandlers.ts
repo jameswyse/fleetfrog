@@ -58,6 +58,17 @@ export const GithubHandlers = GithubRpcs.toLayer(
 
           return yield* users.linkGithub(viewer.userId, account);
         }).pipe(rpcStorage),
+      WatchGithubLogin: () =>
+        Stream.unwrap(
+          CurrentViewer.useSync((viewer) =>
+            demo || viewer._tag === "Anyone"
+              ? Stream.make(null)
+              : users.githubViewer(viewer.userId).pipe(
+                  Stream.map((account) => account && { login: account.login }),
+                  Stream.changes,
+                ),
+          ),
+        ).pipe(streamStorage),
       WatchPullRequests: (input) =>
         Stream.unwrap(
           CurrentViewer.useSync((viewer) =>

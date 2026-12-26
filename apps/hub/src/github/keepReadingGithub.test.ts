@@ -31,6 +31,8 @@ const connected = (owner: string, token = `github_pat_${owner}`): GithubConnecti
   login: "gardener",
 });
 
+const user = UserId.make("45c6a138-eee9-4322-a4bd-b2ca28531175");
+
 const keyOf = (path: string) => RepositoryKey.make(`remote:github.com/${path}`);
 
 const setUp = Effect.fnUntraced(function* (
@@ -805,14 +807,12 @@ test(
 );
 
 test(
-  "one person with one connection sees their own requests and the limit on a long list",
+  "a sole user sees direct requests and the list limit with multiple existing tokens for one account",
   testEffect(() =>
     Effect.gen(function* () {
-      const user = UserId.make("45c6a138-eee9-4322-a4bd-b2ca28531175");
-
       const { open, settled, repositories, fleet, connection } = yield* setUp(
-        ["orchard/pump"],
-        [{ ...connected("orchard"), verified: { user, id: "gardener-id" } }],
+        ["orchard/pump", "meadow/tree"],
+        [connected("orchard"), connected("meadow")],
       );
 
       repositories.set("orchard/pump", {
@@ -829,21 +829,29 @@ test(
       const configuration = yield* SubscriptionRef.get(connection);
       const now = yield* DateTime.now;
 
-      const personal = (userId: UserId) =>
+      const personal = (sole: boolean, settings = configuration) =>
         pullRequestPage(
           fleet,
           { filter: "personal", query: "", page: 0, machine: null, repositories: null },
-          { user: userId, id: null, login: null, sole: true },
-          configuration,
+          { user, id: null, login: null, sole },
+          settings,
           readings,
           now,
           { demo: false },
         );
 
-      const remaining = personal(UserId.make("45c6a138-eee9-4322-a4bd-b2ca28531179"));
+      const other = UserId.make("45c6a138-eee9-4322-a4bd-b2ca28531179");
+      assert.equal(
+        personal(true, {
+          connections: [{ ...connected("orchard"), verified: { user: other, id: "gardener-id" } }],
+          ignored: [],
+        }).identified,
+        false,
+      );
+      const remaining = personal(false);
       assert.equal(remaining.identified, false);
       assert.equal(remaining.rows.length, 50);
-      const page = personal(user);
+      const page = personal(true);
       assert.equal(page.partial, 1);
       assert.equal(page.total, 100);
       assert.deepEqual(
@@ -986,8 +994,8 @@ test(
         fleet,
         { filter: "all", query: "", page: 0, machine: null, repositories: null },
         {
-          user: UserId.make("45c6a138-eee9-4322-a4bd-b2ca28531175"),
           sole: false,
+          user,
           id: "gardener-id",
           login: "gardener",
         },
@@ -1062,6 +1070,157 @@ test(
       );
       yield* open;
       assert.equal((yield* settled(1)).failure?.reason, "Unavailable");
+    }),
+  ),
+);
+
+test(
+  "an ignored owner does not need access even without a reading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { fleet, readings } = yield* setUp(["orchard/tree", "meadow/pump"]);
+
+      const page = pullRequestPage(
+        fleet,
+        { filter: "all", query: "", page: 0, machine: null, repositories: null },
+        null,
+        { connections: [connected("orchard")], ignored: [GithubOwner.make("meadow")] },
+        yield* SubscriptionRef.get(readings),
+        yield* DateTime.now,
+        { demo: false },
+      );
+
+      assert.equal(page.unavailable, 1);
+    }),
+  ),
+);
+
+test(
+  "a working token for another account prevents automatic identification even with no matching repositories",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const {
+        fleet,
+        connection,
+        open,
+        settled,
+        viewers,
+        requests,
+        tokenOwners,
+        tokenExpiries,
+        expiryRead,
+        readings,
+        answerReadsWith,
+      } = yield* setUp(["orchard/pump"], [connected("orchard"), connected("meadow")]);
+
+      viewers.set("meadow", "bee");
+      tokenExpiries.set("github_pat_meadow", "1970-01-01 01:30:00 +0000");
+      yield* open;
+      yield* settled(2);
+      yield* expiryRead("github_pat_meadow");
+      const configuration = yield* SubscriptionRef.get(connection);
+
+      const page = Effect.fnUntraced(function* (minutes: number = 0) {
+        return pullRequestPage(
+          fleet,
+          { filter: "personal", query: "", page: 0, machine: null, repositories: null },
+          { user, id: null, login: null, sole: true },
+          configuration,
+          yield* SubscriptionRef.get(readings),
+          DateTime.add(yield* DateTime.now, { minutes }),
+          { demo: false },
+        );
+      });
+
+      assert.equal((yield* page()).identified, false);
+      assert.equal((yield* page(90)).identified, true);
+      yield* TestClock.adjust("2 minutes");
+      assert.equal(requests.length, 3);
+      tokenOwners.delete("github_pat_meadow");
+      yield* TestClock.adjust("1 hour");
+      assert.equal((yield* page()).identified, true);
+      assert.equal(requests.filter(({ asked }) => !asked.length).length, 2);
+
+      tokenOwners.delete("github_pat_orchard");
+      yield* TestClock.adjust("2 minutes");
+      assert.equal((yield* page()).identified, false);
+      tokenOwners.set("github_pat_orchard", "orchard");
+      answerReadsWith(() => new Response("", { status: 502 }));
+      yield* TestClock.adjust("2 minutes");
+      assert.equal((yield* page()).identified, false);
+    }),
+  ),
+);
+
+test(
+  "a denied commit keeps new direct reviews visible and their checks unknown after a complete empty reading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, fleet, connection } = yield* setUp(["orchard/tree"]);
+      yield* open;
+      yield* settled(1);
+
+      for (const number of [3, 4]) {
+        repositories.set("orchard/tree", {
+          open: [{ number, branch: "new", review: true }],
+          commitError: number === 3 ? "node" : "nodes",
+        });
+        yield* TestClock.adjust("2 minutes");
+        const latest = yield* settled(number - 1);
+
+        const page = pullRequestPage(
+          fleet,
+          { filter: "personal", page: 0, query: "", repositories: null, machine: null },
+          { user, id: "gardener-id", login: "gardener", sole: false },
+          yield* SubscriptionRef.get(connection),
+          latest,
+          yield* DateTime.now,
+          { demo: false },
+        );
+
+        assert.deepEqual(
+          page.rows.map((row) => [row.number, row.section, row.checks]),
+          [[number, "review", null]],
+        );
+        assert.equal(page.partial, 1);
+      }
+    }),
+  ),
+);
+
+test(
+  "rejecting a former user's token cannot transfer their account through a legacy token",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { fleet, open, settled, tokenOwners, connection } = yield* setUp(
+        ["orchard/pump", "meadow/gate"],
+        [
+          connected("orchard"),
+          {
+            ...connected("meadow"),
+            verified: {
+              user: UserId.make("45c6a138-eee9-4322-a4bd-b2ca28531179"),
+              id: "gardener-id",
+            },
+          },
+        ],
+      );
+
+      tokenOwners.delete("github_pat_meadow");
+      yield* open;
+      const readings = yield* settled(2);
+
+      const page = pullRequestPage(
+        fleet,
+        { filter: "personal", page: 0, machine: null, query: "", repositories: null },
+        { user, id: null, login: null, sole: true },
+        yield* SubscriptionRef.get(connection),
+        readings,
+        yield* DateTime.now,
+        { demo: false },
+      );
+
+      assert.equal(page.identified, false);
     }),
   ),
 );

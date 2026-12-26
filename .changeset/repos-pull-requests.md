@@ -6,4 +6,4 @@
 "@fleetfrog/protocol": minor
 ---
 
-Find open pull requests, direct reviews and local branches in Repos or with the repos tool. Switch Grid to Sessions to compare the last conversation in each folder.
+Find open pull requests, direct reviews and local branches in Repos or with the repos tool. Choose View then Sessions in Grid to compare the latest agent session on each machine.

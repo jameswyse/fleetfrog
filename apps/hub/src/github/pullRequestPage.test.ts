@@ -2,6 +2,7 @@ import { DateTime } from "effect";
 import { assert, test } from "ubqtest";
 
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
+import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 import {
   laptop,
   desktop,
@@ -90,4 +91,138 @@ test("checkout readings keep their original branch matches and exclude transferr
       [1, [laptop]],
     ],
   );
+});
+
+test("a present worktree awaiting its first scan is not a parked branch in the main folder", () => {
+  const checkout = copy([pull(2)], -1);
+  assert(checkout.status._tag === "Read");
+
+  const failed: Checkout = {
+    ...testCheckout("/pump-main", checkout.identity),
+    worktree: { _tag: "Linked", mainPath: "/pump" },
+  };
+
+  for (const extra of [[], [failed]]) {
+    const fleet = buildFleet(
+      testFleet([
+        testMachine(laptop),
+        [
+          ...extra,
+          {
+            ...checkout,
+            status: {
+              _tag: "Read",
+              git: {
+                ...checkout.status.git,
+                head: { _tag: "Branch", name: "release", upstream: null },
+                branches: { items: [{ name: "main", upstream: null, tip: null }], total: 1 },
+                worktrees: [{ branch: "main", path: "/pump-main", state: "Present" }],
+              },
+            },
+          },
+        ],
+      ]),
+    );
+
+    const key = fleet.repositories[0]?.key;
+    assert(key);
+    const owner = GithubOwner.make("orchard");
+    const token = "github_pat_orchard";
+
+    const result = pullRequestPage(
+      fleet,
+      { filter: "all", page: 0, machine: null, query: "", repositories: null },
+      null,
+      { connections: [{ owner, token, login: "gardener" }], ignored: [] },
+      {
+        repositories: new Map([
+          [
+            key,
+            {
+              owner,
+              path,
+              token,
+              readable: true,
+              pullRequests: { key, readAt: now, onlyOwn: false, pullRequests: [pull(2)] },
+              details: {
+                incomplete: false,
+                restricted: [],
+                partial: false,
+                byNumber: new Map([
+                  [
+                    2,
+                    {
+                      author: null,
+                      authorId: undefined,
+                      reviewers: [],
+                      path,
+                      branch: "main",
+                      sha: "tip",
+                      checks: null,
+                    },
+                  ],
+                ]),
+              },
+            },
+          ],
+        ]),
+        checkedAt: now,
+        tokenExpiries: [],
+        rejected: [],
+        failure: null,
+        nearLimit: false,
+      },
+      now,
+      { demo: false },
+    );
+
+    assert.deepEqual(
+      result.rows[0]?.copies.map((item) => [item.path, item.parked]),
+      [["/pump-main", false]],
+    );
+  }
+});
+
+test("a newly discovered machine request updates the list age after an older empty hub reading", () => {
+  const fleet = buildFleet(testFleet([testMachine(laptop), [copy([pull(5)], -1)]]));
+  const key = fleet.repositories[0]?.key;
+  assert(key);
+  const owner = GithubOwner.make("orchard");
+  const token = "github_pat_orchard";
+
+  const result = pullRequestPage(
+    fleet,
+    { filter: "all", page: 0, machine: null, query: "", repositories: null },
+    null,
+    { connections: [{ owner, token, login: "gardener" }], ignored: [] },
+    {
+      repositories: new Map([
+        [
+          key,
+          {
+            owner,
+            path,
+            token,
+            readable: true,
+            pullRequests: {
+              key,
+              readAt: DateTime.add(now, { minutes: -90 }),
+              onlyOwn: false,
+              pullRequests: [],
+            },
+          },
+        ],
+      ]),
+      checkedAt: null,
+      tokenExpiries: [],
+      rejected: [],
+      failure: null,
+      nearLimit: false,
+    },
+    now,
+    { demo: false },
+  );
+
+  assert.equal(result.rows[0]?.stale, false);
+  assert.deepEqual(result.latestReadAt, DateTime.add(now, { minutes: -1 }));
 });
