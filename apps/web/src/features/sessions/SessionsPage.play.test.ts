@@ -1077,7 +1077,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, told, follow, address } = yield* openPage(list);
-      yield* play.click(button(/started by Which pump/));
+      yield* play.click(button(/beneath Which pump/));
       yield* play.expect(link(/Compare the valves/)).toExist();
       yield* hub.copyPump;
       yield* told("sessions");
@@ -1144,8 +1144,8 @@ test(
   ),
 );
 
-const startedByPump = button("1 session started by Which pump suits the orchard?");
-const startedByValves = button("1 session started by Compare the valves");
+const startedByPump = button("1 session beneath Which pump suits the orchard?");
+const startedByValves = button("1 session beneath Compare the valves");
 
 test(
   "the list opens a session to show what it started, one level at a time",
@@ -1161,7 +1161,7 @@ test(
 
       yield* play.click(startedByValves);
       yield* play.expect(link(/Check the stock/)).toExist();
-      assert.equal(play.root.query(button(/started by Check the stock/)), undefined);
+      assert.equal(play.root.query(button(/beneath Check the stock/)), undefined);
 
       yield* play.click(startedByPump);
       yield* play.expect(link(/Compare the valves/)).toBeAbsent();
@@ -1505,8 +1505,8 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub } = yield* openPage(list);
-      yield* play.click(button(/started by Which pump/));
-      yield* play.click(button(/started by Compare the valves/));
+      yield* play.click(button(/beneath Which pump/));
+      yield* play.click(button(/beneath Compare the valves/));
       yield* play.expect(link(/Check the stock/)).toExist();
 
       yield* hub.hold("Sessions");
@@ -1526,7 +1526,7 @@ test(
       const { play, hub, told } = yield* openPage(list);
       yield* hub.addLidHelpers(60);
       yield* told("sessions");
-      yield* play.click(button("60 sessions started by Print a lid"));
+      yield* play.click(button("60 sessions beneath Print a lid"));
       yield* play.expect(link(/Lid helper 50$/)).toExist();
       yield* play.expect(link(/Lid helper 51$/)).toBeAbsent();
       yield* play.expect(Locator.text("50 of 60")).toExist();
@@ -1544,7 +1544,7 @@ test(
     Effect.gen(function* () {
       const { play, hub, told } = yield* openPage(list);
       const nested = link(/Lid helper 50$/);
-      const toggle = button("60 sessions started by Print a lid");
+      const toggle = button("60 sessions beneath Print a lid");
       yield* hub.addLidHelpers(60);
       yield* told("sessions");
       yield* play.click(toggle);
@@ -1577,7 +1577,7 @@ test(
       const { play, hub, follow, pass, told } = yield* openPage(list);
       yield* hub.addLidHelpers(60);
       yield* told("sessions");
-      yield* play.click(button("60 sessions started by Print a lid"));
+      yield* play.click(button("60 sessions beneath Print a lid"));
       yield* play.click(button("Show more sessions"));
       yield* play.expect(link(/Lid helper 60$/)).toExist();
 

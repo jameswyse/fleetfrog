@@ -11,7 +11,9 @@ import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { addedWorkingTime } from "./addedWorkingTime.ts";
 import {
   appToolNames,
+  handoffOpenings,
   readAppCalls,
+  readHandoff,
   scriptedAppCall,
   scriptTool,
   withoutPlaceholder,
@@ -20,9 +22,10 @@ import { placeThreads } from "./currentThreads.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { markWritersIn } from "./saveWriters.ts";
 import { promptBody } from "./sessionHeader.ts";
-import { sessionInThread } from "./sessionInThread.ts";
 import { readTime } from "./sessionSummary.ts";
 import { givenTitle, readOpening } from "./sessionTitle.ts";
+import { startersInThread } from "./startersInThread.ts";
+import { groupThreads } from "./threadGroups.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -62,6 +65,10 @@ const decodeCalls = Schema.decodeUnknownEffect(
   ),
 );
 
+const decodePrompts = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId, ordinal: Count, body: Schema.String })),
+);
+
 const decodeThreads = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ thread: Schema.String })),
 );
@@ -95,18 +102,50 @@ const readUnread = Effect.fnUntraced(function* (owner: UserId) {
 
 type Unread = Effect.Success<ReturnType<typeof readUnread>>[number];
 
-const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly Unread[]) {
-  const sql = yield* SqlClient.SqlClient;
-
-  const ranges = JSON.stringify(
+const newEvents = (unread: readonly Unread[]) =>
+  JSON.stringify(
     unread.flatMap(({ session, read, events, subagent }) =>
       subagent ? [] : [{ session, read, events }],
     ),
   );
 
+const readHandoffs = Effect.fnUntraced(function* (owner: UserId, unread: readonly Unread[]) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const prompts = yield* sql`select s.session,p.ordinal,p.body
+    from jsonb_to_recordset(${newEvents(unread)}::jsonb) as s(session uuid,read integer,events integer)
+    cross join lateral (
+      select e.ordinal,${promptBody(sql)} as body from history_events e
+      where e.owner=${owner} and e.session=s.session and e.prompt
+        and e.ordinal>=s.read and e.ordinal<s.events offset 0
+    ) p
+    where exists(select 1 from unnest(${handoffOpenings}::text[]) opening
+      where strpos(p.body,opening)>0)
+    order by s.session,p.ordinal`.pipe(Effect.flatMap(decodePrompts));
+
+  return prompts.flatMap(({ session, ordinal, body }) => {
+    const handoff = readHandoff(body);
+
+    return handoff === null
+      ? []
+      : [
+          {
+            session,
+            ordinal,
+            thread: handoff.thread,
+            call: `handoff:${handoff.covered}`,
+            title: null,
+          },
+        ];
+  });
+});
+
+const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly Unread[]) {
+  const sql = yield* SqlClient.SqlClient;
+
   return yield* sql`with results as materialized (
       select s.session,r.call,r.ordinal
-      from jsonb_to_recordset(${ranges}::jsonb) as s(session uuid,read integer,events integer)
+      from jsonb_to_recordset(${newEvents(unread)}::jsonb) as s(session uuid,read integer,events integer)
       cross join lateral (
         select ordinal,details::json->>'call' as call from history_events
         where owner=${owner} and session=s.session and kind='result'
@@ -144,6 +183,10 @@ const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly U
     order by m.session,m.ordinal`.pipe(Effect.flatMap(decodeCalls));
 });
 
+const decodePlaced = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId })),
+);
+
 const placeSessions = Effect.fnUntraced(function* (
   owner: UserId,
   sessions: readonly (typeof SessionId.Type)[],
@@ -151,20 +194,24 @@ const placeSessions = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const starter = sessionInThread(sql, {
+  const starters = startersInThread(sql, {
     owner: sql`c.owner`,
     thread: sql`c.sender`,
     at: sql`c.started_at`,
   });
 
-  yield* sql`update history_sessions h set started_by=placed.starter
+  const placed = yield* sql`update history_sessions h
+    set started_by=placed.known,possible_starters=placed.possible
     from (
-      select c.session,${starter} as starter from history_sessions c
+      select c.session,starters.* from history_sessions c cross join lateral ${starters} starters
       where c.owner=${owner}
         and (c.session=any(${sessions}::uuid[]) or c.sender=any(${threads}::text[]))
     ) placed
     where h.owner=${owner} and h.session=placed.session
-      and h.started_by is distinct from placed.starter`;
+      and (h.started_by,h.possible_starters) is distinct from (placed.known,placed.possible)
+    returning h.session`.pipe(Effect.flatMap(decodePlaced));
+
+  return placed.map(({ session }) => session);
 });
 
 const decodeUpdated = Schema.decodeUnknownEffect(
@@ -176,13 +223,16 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
   yield* lockHistory(owner);
   const unread = yield* readUnread(owner);
   const calls = Map.groupBy(yield* readCalls(owner, unread), ({ session }) => session);
+  const handoffs = Map.groupBy(yield* readHandoffs(owner, unread), ({ session }) => session);
   const worked = yield* addedWorkingTime(owner, unread);
 
   const described = unread.map(
     ({ session, read, events, subagent, title, prompts, respondedAt }) => {
-      const facts = (calls.get(session) ?? []).flatMap((recorded) =>
+      const called = (calls.get(session) ?? []).flatMap((recorded) =>
         readAppCalls(recorded).map((fact) => ({ ...fact, ...recorded })),
       );
+
+      const facts = [...(handoffs.get(session) ?? []), ...called];
 
       const opening = readOpening(prompts);
       const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
@@ -253,8 +303,17 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
 
   const threads = [...replaced, ...current].map(({ thread }) => thread);
 
-  yield* placeSessions(owner, sessions, threads);
-  yield* placeThreads(owner, sessions, threads);
+  const moved = yield* placeThreads(owner, sessions, threads);
+
+  const placed = yield* placeSessions(owner, sessions, [
+    ...threads,
+    ...moved.map(({ thread }) => thread),
+  ]);
+
+  yield* groupThreads(owner, {
+    sessions: [...sessions, ...moved.map(({ session }) => session), ...placed],
+    threads,
+  });
 
   return updated.some(({ linked }) => linked)
     ? (["sessions", "saves"] as const)
