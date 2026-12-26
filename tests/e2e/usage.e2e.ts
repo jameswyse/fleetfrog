@@ -56,3 +56,27 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await hub.close();
   }
 });
+
+test("[deterministic] Usage keeps the chosen period for the next visit and other browsers", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+  const period = (name: string) => screen.getByRole("button", { name: `Time range, ${name}` });
+
+  try {
+    await browser.goto(`${hub.url}/usage`);
+    await period("Last 30 days").click();
+    await screen.getByRole("button", { name: "Last 7 days", exact: true }).click();
+    await expect(period("Last 7 days")).toBeVisible();
+
+    await browser.goto(`${hub.url}/usage?range=today`);
+    await expect(period("Today")).toBeVisible();
+
+    await browser.evaluate("localStorage.clear()");
+    await browser.goto(`${hub.url}/usage`);
+    await expect(period("Last 7 days")).toBeVisible();
+  } finally {
+    await hub.close();
+  }
+});
