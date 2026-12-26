@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 use rusqlite::{Connection, Row, Statement, params};
 use serde_json::{Value, json};
 
-use super::sources::{ACTIVE_FOR, SessionFile, SessionKey, Source, hashed_key};
+use super::sources::{ACTIVE_FOR, Listing, SessionFile, SessionKey, Source, hashed_key};
 use super::sqlite::{self, PAGE_BYTES, PAGE_MESSAGES, Readings, decode, failure};
 use crate::paths;
 use crate::protocol::{HistoryTool, Recording};
@@ -152,20 +152,28 @@ fn databases() -> BTreeSet<PathBuf> {
         .collect()
 }
 
-pub(super) fn sessions_in(database: &Path) -> Vec<SessionFile> {
+pub(super) fn sessions_in(database: &Path) -> Listing {
     static SESSIONS: LazyLock<Readings<Vec<Arc<Session>>>> = LazyLock::new(Readings::default);
 
-    SESSIONS
-        .read_or_last(database, |db| sessions(db, database))
-        .iter()
-        .flat_map(|sessions| sessions.iter().filter_map(Session::file))
-        .collect()
+    let last = SESSIONS.read_or_last(database, |db| sessions(db, database));
+
+    Listing {
+        files: last
+            .contents
+            .iter()
+            .flat_map(|sessions| sessions.iter().filter_map(Session::file))
+            .collect(),
+        out_of_date: (!last.is_current)
+            .then_some(HistoryTool::Opencode)
+            .into_iter()
+            .collect(),
+    }
 }
 
-pub(super) fn list() -> Vec<SessionFile> {
+pub(super) fn list() -> Listing {
     databases()
         .iter()
-        .flat_map(|database| sessions_in(database))
+        .map(|database| sessions_in(database))
         .collect()
 }
 
@@ -317,6 +325,7 @@ pub(super) fn example(home: &crate::test_support::Sandbox) -> SessionFile {
         .execute_batch(include_str!("../../tests/fixtures/activity/opencode.sql"))
         .unwrap();
     sessions_in(&database)
+        .files
         .into_iter()
         .find(|file| file.key.recording.session == original)
         .unwrap()

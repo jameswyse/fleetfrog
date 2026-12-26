@@ -25,19 +25,22 @@ export const prepareDocument = Effect.fnUntraced(function* (
   files: ReadonlyArray<PreviewFile>,
 ) {
   const { document } = readMarkdown(text);
-  const addresses = new Set<string>();
+  const beside = new Map<string, PreviewFile>();
 
   for (const node of walkMarkdown(document.blocks)) {
     const picture = node._tag === "Image" && pictureBeside(files, path, node.url);
 
-    if (picture && addresses.size < measuredPictures) {
-      addresses.add(picture.address);
+    if (picture && beside.size < measuredPictures) {
+      beside.set(picture.address, picture);
     }
   }
 
-  const [emoji, pictures] = yield* Effect.all([readEmojiCodes(text), measurePictures(addresses)], {
-    concurrency: "unbounded",
-  });
+  const [emoji, pictures] = yield* Effect.all(
+    [readEmojiCodes(text), measurePictures(beside.values())],
+    {
+      concurrency: "unbounded",
+    },
+  );
 
   const shown = Record.isEmptyReadonlyRecord(emoji) ? document : readMarkdown(text, emoji).document;
 

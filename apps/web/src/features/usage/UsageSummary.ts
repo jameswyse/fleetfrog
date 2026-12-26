@@ -4,7 +4,7 @@ import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { isOutdated, loadedValue } from "#/rpc/keepLoaded.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { plural } from "#/ui/plural.ts";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
@@ -122,12 +122,10 @@ export const UsageSummary = Html.component({
           measure &&
           UsagePanel(h, {
             props: {
-              owner: h.props.owner,
               period,
               measure,
               names: { snapshot: null, fleet: null },
               colors: chartedColors(colors, period, measure),
-              outdated: isOutdated([usage]),
             },
             onEmit: (event) => event,
           }),
@@ -135,10 +133,7 @@ export const UsageSummary = Html.component({
           ? h.p
               .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
               .children("No usage in the last 30 days.")
-          : h.p
-              .attr("role", "status")
-              .class(period === null ? "text-ink-muted" : "sr-only")
-              .children(status),
+          : h.p.attr("role", "status").class("text-ink-muted empty:sr-only").children(status),
       );
     },
   })
