@@ -383,7 +383,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] renaming projects from the list beside one returns to their rows",
+  "[deterministic] dialogs from the list beside a project return to its rows, and Back leaves them",
   async ({ fleet, browser, screen }) => {
     for (const name of ["Garden", "Orchard"]) {
       await browser.goto(`${fleet.url}/projects`);
@@ -407,5 +407,15 @@ testOwner(
       await expect(row(renamed)).toBeFocused();
       expect(await browser.url()).toBe(orchard);
     }
+
+    await row("Vegetable garden").click();
+    await expect(screen.getByRole("heading", { name: "Vegetable garden" })).toBeVisible();
+    await showProjectList(screen);
+    await row("Vegetable garden").press("Shift+F10");
+    await screen.getByRole("menuitem", { name: "Edit project" }).click();
+    await expect(dialog).toBeVisible();
+    await browser.back();
+    await expect(dialog).toBeHidden();
+    await expect(screen.getByRole("heading", { name: "Upper orchard" })).toBeFocused();
   },
 );

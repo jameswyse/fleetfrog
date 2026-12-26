@@ -174,7 +174,7 @@ export const Projects = Html.component({
           page,
           target: needsProject(page) ? chosen : null,
           openedFrom: current,
-          inSidebar,
+          inSidebar: inSidebar && needsProject(page),
         });
 
         if (opensDialog(page)) {

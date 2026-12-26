@@ -277,6 +277,41 @@ test("a new project waits for its group and icon before opening", () => {
   assert.equal(scene.model.page._tag, "Browse");
 });
 
+test("a project created from a group's menu opens when the list updates before the reply", () => {
+  const group = { id: other, revision: 1, name: "Garden", color: null, icon: null };
+  const directory = { revision: 1, groups: [group], appearances: [] };
+
+  const scene = HtmlScene.start(Projects, at(projectId))
+    .loaded("projects", { ...snapshot, directory })
+    .resolve(HtmlCommand.Focus, { found: true })
+    .childEmit(ProjectSidebar, { _tag: "Opened", page: Page.Create({ groupId: group.id }) })
+    .childEmit(ProjectEditor, "Create", details("Seedlings", "leaf", group.id));
+
+  const { commandId, projectId: created } = pendingChange(scene);
+
+  scene
+    .loaded("projects", {
+      ...snapshot,
+      projects: [
+        ...snapshot.projects,
+        { projectId: created, name: "Seedlings", revision: 1, links: [], references: [] },
+      ],
+      directory: {
+        revision: 2,
+        groups: [group],
+        appearances: [{ projectId: created, groupId: group.id, revision: 1, icon: "leaf" }],
+      },
+    })
+    .resolve(
+      Save,
+      Message.SavedDirectory({
+        revision: 2,
+        receipt: { projectId: created, commandId, revision: 1, status: "Saved" },
+      }),
+    );
+  assert.deepEqual(land(scene).current.props, at(created));
+});
+
 for (const rename of [false, true]) {
   test(
     rename

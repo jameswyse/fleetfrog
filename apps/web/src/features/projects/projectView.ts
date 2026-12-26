@@ -158,6 +158,7 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
       open: true,
       onClose: Message.Cancelled(),
       dismissible: !locked(model) || edit._tag === "Waiting",
+      returnFocus: !model.inSidebar,
       content: [
         h.div
           .class("space-y-4 text-sm")
