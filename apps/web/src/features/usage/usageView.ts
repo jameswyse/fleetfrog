@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { colorsFor, SeriesColor, totalColor } from "#/ui/seriesColors.ts";
 import { addDays } from "@fleetfrog/protocol/domain/calendarDay";
 import { UsageRange } from "@fleetfrog/protocol/domain/preferences";
 import {
@@ -9,8 +10,6 @@ import {
   UsageGrouping,
   UsageReport,
 } from "@fleetfrog/protocol/domain/usage";
-
-import { colorsFor, SeriesColor, totalColor } from "./seriesColors.ts";
 
 import type { UsageMeasure, UsageSort } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageGroup, UsageTotal } from "@fleetfrog/protocol/domain/usage";

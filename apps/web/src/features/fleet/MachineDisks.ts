@@ -8,6 +8,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
+import { Gauge } from "#/ui/Gauge.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { diskShare } from "@fleetfrog/protocol/domain/disk";
@@ -17,7 +18,6 @@ import { ReadDiskHistory, refreshDiskHistory } from "./diskHistory.ts";
 import { describeDiskPlace } from "./diskNames.ts";
 import { diskTrend } from "./diskTrend.ts";
 import { currentReadings } from "./fleetView.ts";
-import { Gauge } from "./Gauge.ts";
 import { shownTab } from "./machineTabs.ts";
 import {
   describeDiskAmount,
