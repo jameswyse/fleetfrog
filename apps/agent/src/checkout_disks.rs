@@ -217,21 +217,19 @@ impl Disk {
         path: &'a str,
         mounts: &'a Mounts,
     ) -> impl Iterator<Item = (String, bool)> + 'a {
+        let on_disk = Path::new(path)
+            .strip_prefix(&self.point)
+            .ok()
+            .map(|relative| Path::new(self.subtree.as_deref().unwrap_or("/")).join(relative));
         mounts.entries.keys().filter_map(move |other| {
             let identities = self.volume.as_ref().zip(mounts.volumes.get(other));
-            if identities.is_some_and(|(old, new)| old != new)
-                || &self.point == other
-                || self.subtree.as_ref() != mounts.subtrees.get(other)
-            {
+            if identities.is_some_and(|(old, new)| old != new) {
                 return None;
             }
-            let relative = Path::new(path).strip_prefix(&self.point).ok()?;
-            let candidate = Path::new(other)
-                .join(relative)
-                .to_str()?
-                .trim_end_matches('/')
-                .to_string();
-            (mounts.holding(&candidate) == Some(other.as_str()))
+            let root = mounts.subtrees.get(other).map_or("/", String::as_str);
+            let relative = on_disk.as_ref()?.strip_prefix(root).ok()?.to_str()?;
+            let candidate = paths::join(other, relative);
+            (candidate != path && mounts.holding(&candidate) == Some(other.as_str()))
                 .then_some((candidate, identities.is_some()))
         })
     }
@@ -389,9 +387,18 @@ impl Inventory {
             .any(|(path, _)| paths::is_within(path, directory))
     }
 
-    pub fn prune(&mut self, roots: &[String]) {
+    pub fn prune(&mut self, roots: &[String], discovered: &[CheckoutLocation]) {
         self.folders.retain(|name, _| roots.contains(name));
-        let active: HashSet<_> = self.checkouts.values().map(SavedCheckout::common).collect();
+        let active: HashSet<_> = self
+            .checkouts
+            .values()
+            .map(SavedCheckout::common)
+            .chain(
+                discovered
+                    .iter()
+                    .map(|location| location.common_directory.as_str()),
+            )
+            .collect();
         self.detached_tips
             .retain(|common, _| active.contains(common.as_str()));
     }
@@ -461,8 +468,16 @@ impl Inventory {
             let Some(tips) = self.detached_tips.get(saved.common()) else {
                 continue;
             };
-            for (candidate, _) in saved.disk.remounted_paths(path, mounts) {
-                if let Some(found) = locations.iter().find(|location| location.path == candidate) {
+            let destinations = std::iter::once(path.clone()).chain(
+                saved
+                    .disk
+                    .remounted_paths(path, mounts)
+                    .map(|(path, _)| path),
+            );
+            for candidate in destinations {
+                if let Some(found) = locations.iter().find(|location| {
+                    location.path == candidate && location.common_directory != saved.common()
+                }) {
                     moved
                         .entry(found.common_directory.clone())
                         .or_default()
@@ -703,7 +718,7 @@ mod tests {
         known.remember("/new/main", "/new/main/.git", &moved);
         assert!(known.replaced_at("/old/main", &moved, &HashSet::from(["/new/main"])));
         known.remove("/old/main");
-        known.prune(&["/new".into()]);
+        known.prune(&["/new".into()], &[]);
         assert_eq!(known.detached_tips.get("/new/main/.git"), Some(&tips));
     }
 
@@ -718,11 +733,17 @@ mod tests {
         std::fs::rename(&linked.path, home.path("retired")).unwrap();
         git(&main.path, &["worktree", "prune", "--expire=now"]).await;
 
-        let attached = mounted(&[("/", "local"), ("/old", "disk")]);
+        let mut attached = mounted(&[("/", "local"), ("/old", "disk")]);
+        let folder = home.path("");
+        let root = Path::new(&folder);
         let moved = mounted(&[
             ("/", "local"),
-            (home.path("").trim_end_matches('/'), "disk"),
+            (root.parent().unwrap().to_str().unwrap(), "disk"),
         ]);
+        attached.subtrees.insert(
+            "/old".into(),
+            format!("/{}", root.file_name().unwrap().to_str().unwrap()),
+        );
         let mut known = Inventory::default();
         known.remember("/old/main", "/old/main/.git", &attached);
         known
@@ -770,6 +791,16 @@ mod tests {
         let read = HashSet::from(["/new/shop"]);
         assert!(!inventory.replaced_at("/old/shop", &mounted_at("/new", "/second"), &read));
         assert!(inventory.replaced_at("/old/shop", &mounted_at("/new", "/first"), &read));
+        assert!(inventory.replaced_at(
+            "/old/shop",
+            &mounted_at("/old", "/"),
+            &HashSet::from(["/old/first/shop"])
+        ));
+        assert!(inventory.replaced_at(
+            "/old/shop",
+            &mounted_at("/new", "/"),
+            &HashSet::from(["/new/first/shop"])
+        ));
     }
 
     #[cfg(target_os = "linux")]

@@ -152,6 +152,7 @@ pub struct Scanner {
     /// Held for the length of each pass, and by the actions' rescans.
     pass: tokio::sync::Mutex<()>,
     inventory_write: tokio::sync::Mutex<()>,
+    archive_retry: tokio::sync::Mutex<()>,
     state: Mutex<State>,
     /// True once the first discovery walk has found the checkouts, so they can be located.
     first_walk: watch::Sender<bool>,
@@ -334,6 +335,7 @@ impl Scanner {
             folders,
             pass: tokio::sync::Mutex::new(()),
             inventory_write: tokio::sync::Mutex::new(()),
+            archive_retry: tokio::sync::Mutex::new(()),
             state: Mutex::new(State::default()),
             first_walk: watch::channel(false).0,
         }
@@ -715,7 +717,11 @@ impl Scanner {
         github_maximum_age: Duration,
     ) -> Result<Vec<String>, String> {
         look_behind_apple_git_launcher().await;
-        self.state.lock().unwrap().retry_discovery = true;
+        {
+            let mut state = self.state.lock().unwrap();
+            state.sequence += 1;
+            state.retry_discovery = true;
+        }
         let mut inventory = Inventory::load().await?;
         let mounts = Mounts::read().await?;
         let mut found = discover_checkouts(roots, archive_folder).await;
@@ -837,7 +843,7 @@ impl Scanner {
             for path in removed_paths {
                 inventory.remove(&path);
             }
-            inventory.prune(&configured);
+            inventory.prune(&configured, &found.locations);
             self.save_inventory(inventory).await?;
         }
         {
@@ -1082,6 +1088,68 @@ impl Scanner {
         .await
     }
 
+    pub fn retry_archives(
+        self: &Arc<Self>,
+    ) -> Option<impl Future<Output = Result<(), String>> + use<>> {
+        let state = self.state.lock().unwrap();
+        if state.retry_discovery || state.unavailable.is_empty() {
+            return None;
+        }
+        let archives: Vec<_> = state
+            .locations
+            .iter()
+            .filter(|location| {
+                location.placement != Placement::Repositories
+                    && state.unavailable.contains(&location.path)
+                    && !state.inventory.away(&location.path, &state.mounts)
+            })
+            .cloned()
+            .collect();
+        if archives.is_empty() {
+            return None;
+        }
+        let discovery = state.sequence;
+        let scanner = self.clone();
+        Some(async move {
+            let Ok(_retry) = scanner.archive_retry.try_lock() else {
+                return Ok(());
+            };
+            let mut readings = stream::iter(archives)
+                .map(|location| {
+                    let scanner = &scanner;
+                    async move {
+                        let checkout = scanner
+                            .read_checkout(&location, &OnceCell::new(), Duration::ZERO)
+                            .await?;
+                        matches!(checkout.status, CheckoutStatus::Read { .. })
+                            .then_some((location, checkout))
+                    }
+                })
+                .buffer_unordered(READ_CONCURRENCY);
+            while let Some(reading) = readings.next().await {
+                let Some((location, checkout)) = reading else {
+                    continue;
+                };
+                let _pass = scanner.pass.lock().await;
+                {
+                    let state = scanner.state.lock().unwrap();
+                    if state.sequence != discovery {
+                        break;
+                    }
+                    if !state.unavailable.contains(&location.path)
+                        || !state.locations.contains(&location)
+                    {
+                        continue;
+                    }
+                }
+                scanner
+                    .report_status(vec![checkout], Vec::new(), Vec::new())
+                    .await?;
+            }
+            Ok(())
+        })
+    }
+
     async fn report_arrived_and_in_use(&self, schedule: &AgentSchedule) -> Result<(), String> {
         let interval = Duration::from_secs(schedule.status_seconds);
         let github_maximum_age = Duration::from_secs(schedule.github_seconds);
@@ -1155,7 +1223,6 @@ impl Scanner {
     }
 
     /// Rereads the known checkouts that are due and reports only those that changed or disappeared.
-    /// Archived checkouts are only checked for, since nothing works on them.
     pub async fn status(&self, schedule: &AgentSchedule) -> Result<(), String> {
         let _pass = self.pass.lock().await;
         let mounts = Mounts::read().await?;

@@ -1385,3 +1385,165 @@ async fn inspection_rechecks_detached_history_after_fetch_prunes_the_last_ref() 
     assert_eq!(state.inspections[0]["_tag"], "Inspected");
     assert_eq!(state.inspections[1]["_tag"], "Failed");
 }
+
+#[tokio::test]
+async fn an_archived_checkout_recovers_from_a_failed_status_read_between_discoveries() {
+    let mut world = World::new().await;
+    let archived = world.text_path("Archive/meadow");
+    world.repository("Archive/meadow", None);
+    world.repository("Projects/healthy", None);
+    world.state().configuration["archiveFolder"] = json!(world.path("Archive"));
+    world.state().configuration["schedule"]["dashboardVisible"] = json!(false);
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+    world
+        .until("the archived checkout", |s| {
+            latest_status(s, &archived).is_some()
+        })
+        .await;
+    world.stop().await;
+    world.state().reports.clear();
+    world.program(
+        "git",
+        r#"#!/bin/sh
+[ "$1" = -C ] && cd "$2"
+case "$(pwd) $*" in
+  *meadow*" status "*)
+    if [ -e "$HOME/stall" ] && [ ! -e "$HOME/readable" ]; then
+      if [ -e "$HOME/waiting" ]; then touch "$HOME/restarted"; fi
+      touch "$HOME/waiting"
+      while [ ! -e "$HOME/readable" ]; do sleep 0.05; done
+    fi
+    if [ ! -e "$HOME/readable" ]; then
+      echo "fatal: meadow: Permission denied" >&2
+      exit 1
+    fi ;;
+esac
+PATH="${PATH#*:}" exec git "$@"
+"#,
+    );
+    world.start();
+    world
+        .until("the unavailable reading", |s| {
+            s.reports
+                .iter()
+                .any(|r| r["unavailablePaths"] == json!([archived]))
+        })
+        .await;
+    world.state().reports.clear();
+    world.write("stall", "", 0);
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !world.path("waiting").exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the archive is retried");
+    world.write("Projects/healthy/changed", "edits", 0);
+    let healthy = world.text_path("Projects/healthy");
+    let result = tokio::time::timeout(
+        Duration::from_secs(15),
+        world.until("a healthy report", |s| {
+            latest_status(s, &healthy).is_some_and(|git| git["untracked"]["total"] == 1)
+        }),
+    )
+    .await;
+    world
+        .until("two normal reports during the retry", |s| {
+            s.reports.len() >= 3
+        })
+        .await;
+    world.state().reports.clear();
+    world.write("readable", "", 0);
+    assert!(result.is_ok());
+    world
+        .until("the next status passes", |s| {
+            latest_status(s, &archived).is_some() || s.reports.len() >= 4
+        })
+        .await;
+    world.stop().await;
+    let state = world.state();
+    assert!(latest_status(&state, &archived).is_some_and(Value::is_object));
+    assert!(!world.path("restarted").exists());
+    assert!(
+        state
+            .reports
+            .iter()
+            .all(|report| report["_tag"] == "Status" && report.get("discoveredRoots").is_none())
+    );
+}
+
+#[tokio::test]
+async fn a_detached_commit_remains_protected_when_the_git_directory_moves_back_inside() {
+    let mut world = World::new().await;
+    let main = world.text_path("Projects/main");
+    let tree = world.text_path("External/sale");
+    let metadata = world.text_path("metadata");
+    world.repository("remote", None);
+    world.git(
+        "remote",
+        &["clone", "-q", "--separate-git-dir", &metadata, ".", &main],
+    );
+    world.git(
+        "Projects/main",
+        &["worktree", "add", "-q", "--detach", &tree],
+    );
+    world.git(
+        "External/sale",
+        &["commit", "--allow-empty", "-m", "detached"],
+    );
+    world.start();
+    world
+        .until("the detached worktree", |s| {
+            latest_status(s, &tree).is_some()
+        })
+        .await;
+    world.stop().await;
+    world.state().reports.clear();
+    std::fs::rename(&tree, world.path("retired")).unwrap();
+    world.git("Projects/main", &["worktree", "prune", "--expire=now"]);
+    let pointer = world.path("Projects/main/.git");
+    std::fs::rename(&pointer, world.path("old-pointer")).unwrap();
+    std::fs::rename(metadata, pointer).unwrap();
+    world.program(
+        "git",
+        r#"#!/bin/sh
+case "$*" in
+  *"status "*)
+    if [ ! -e "$HOME/readable" ]; then
+      echo "fatal: main: Permission denied" >&2
+      exit 1
+    fi ;;
+esac
+PATH="${PATH#*:}" exec git "$@"
+"#,
+    );
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+    world
+        .until("the failed first reading", |s| {
+            s.reports
+                .iter()
+                .any(|r| r["unavailablePaths"] == json!([main]))
+        })
+        .await;
+    world.write("readable", "", 0);
+    world
+        .until("the moved repository", |s| {
+            latest_status(s, &main).is_some()
+        })
+        .await;
+    world.send(json!({"_tag":"Inspect", "requestId":"check", "path":main, "worktree":null}));
+    world
+        .until("the inspection", |s| !s.inspections.is_empty())
+        .await;
+    world.stop().await;
+    let state = world.state();
+    assert_eq!(state.inspections[0]["_tag"], "Failed");
+    assert!(
+        state.inspections[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("detached worktree")
+    );
+}

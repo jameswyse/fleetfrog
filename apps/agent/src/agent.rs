@@ -290,6 +290,13 @@ impl Session {
             return Duration::from_secs(current.schedule.status_seconds);
         }
 
+        if let Some(retry) = self.scanner.retry_archives() {
+            self.track(tokio::spawn(async move {
+                if let Err(error) = retry.await {
+                    log::warning("Archive status scan failed", error);
+                }
+            }));
+        }
         self.scanner.until_next_pass(&current.schedule)
     }
 
