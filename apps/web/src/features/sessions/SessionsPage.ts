@@ -6,7 +6,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 
 import { OpenLibraryList } from "../library/OpenLibraryList.ts";
-import { loadFailed } from "../overview/overviewFeedback.ts";
+import { LoadFailed } from "../overview/LoadFailed.ts";
 import {
   listedIn,
   OpenProjectList,
@@ -123,9 +123,16 @@ export const SessionsPage = Html.component({
       if (failure !== undefined) {
         return page.children(
           heading,
-          h.div
-            .class("mx-auto w-full max-w-repositories px-4 pt-4 sm:px-8")
-            .children(loadFailed(h, describeFailure(failure, "load sessions"), Message.Retried())),
+          h.div.class("mx-auto w-full max-w-repositories px-4 pt-4 sm:px-8").children(
+            LoadFailed(h, {
+              key: "failure",
+              props: {
+                message: describeFailure(failure, "load sessions"),
+                waiting: purges.waiting,
+              },
+              onEmit: () => Message.Retried(),
+            }),
+          ),
         );
       }
 

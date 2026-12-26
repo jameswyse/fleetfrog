@@ -30,7 +30,8 @@ import {
 
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { isFiltered } from "../overview/filters/pageFilters.ts";
-import { emptyPanel, loadFailed, showMore } from "../overview/overviewFeedback.ts";
+import { LoadFailed } from "../overview/LoadFailed.ts";
+import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, ViewMenu } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
@@ -256,10 +257,19 @@ export const SessionsOverview = Html.component({
 
       const failure = refused ? new Denied() : failureOf(projects, sessions);
 
+      const failed =
+        failure !== undefined &&
+        LoadFailed(h, {
+          key: "failure",
+          props: {
+            message: describeFailure(failure, "load sessions"),
+            waiting: sessions.waiting,
+          },
+          onEmit: () => Message.Retried(),
+        });
+
       if (failure?._tag === "Denied") {
-        return page.children(
-          loadFailed(h, describeFailure(failure, "load sessions"), Message.Retried()),
-        );
+        return page.children(failed);
       }
 
       const counted = describeCounts(
@@ -376,8 +386,7 @@ export const SessionsOverview = Html.component({
           results: [h.queries.sessions, h.queries.counts],
           onRetry: Message.Retried(),
         }),
-        failure !== undefined &&
-          loadFailed(h, describeFailure(failure, "load sessions"), Message.Retried()),
+        failed,
         failure === undefined &&
           awaitsRows &&
           (list === null || sessions.waiting) &&

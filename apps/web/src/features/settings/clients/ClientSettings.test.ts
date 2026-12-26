@@ -215,3 +215,50 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+for (const { failure, message } of [
+  { failure: "interrupt", message: "Couldn’t load your clients." },
+  { failure: "refuse", message: "The hub refused this request." },
+] as const) {
+  test(
+    `trying again after "${message}" shows each try until it ends, then the clients`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        yield* browserPage;
+        const hub = yield* testSessionHub;
+        hub.grants.push(grant("ea5b7090-7f33-4a09-973b-efd68f855c82", "Workshop"));
+        yield* hub[failure];
+
+        const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
+          Effect.provide(yield* Layer.build(hub.layer)),
+        );
+
+        const shows = (name: string) => {
+          assert(play.root.query(Locator.text(message)));
+
+          return play.root.query(HtmlLocator.role("button", { name })) !== undefined;
+        };
+
+        yield* TestHost.settle;
+        yield* play.click(HtmlLocator.role("button", { name: "Try again" }));
+        yield* TestHost.settle;
+        assert(shows("Trying again…"));
+        yield* TestClock.adjust("500 millis");
+        yield* TestHost.settle;
+        assert(shows("Try again"));
+
+        const { release } = yield* hub.hold("ListGrants");
+        yield* play.click(HtmlLocator.role("button", { name: "Try again" }));
+        yield* TestClock.adjust("5 seconds");
+        yield* TestHost.settle;
+        assert(shows("Trying again…"));
+
+        yield* hub.recover;
+        yield* release;
+        yield* TestHost.settle;
+        assert.equal(play.root.query(Locator.text(message)), undefined);
+        assert(play.root.query(HtmlLocator.role("heading", { name: "Workshop" })));
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
