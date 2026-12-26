@@ -25,7 +25,7 @@ const info = {
 };
 
 const upgrade = upgradedTestDatabase(
-  "9000_codingAgents",
+  "0102_codingAgents",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
