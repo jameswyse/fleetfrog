@@ -73,6 +73,29 @@ export function waitingPage({
         color: var(--muted);
         text-wrap: balance;
       }
+      button {
+        min-height: 2.75rem;
+        margin-top: 1.25rem;
+        padding: 0 0.75rem;
+        border: 0;
+        border-radius: 0.375rem;
+        background: none;
+        color: var(--muted);
+        font: inherit;
+        font-size: 0.875rem;
+        cursor: pointer;
+      }
+      button:hover {
+        color: var(--ink);
+      }
+      main[data-paused] svg * {
+        animation-play-state: paused !important;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        button {
+          display: none;
+        }
+      }
     </style>
     <script>
       try {
@@ -93,8 +116,14 @@ export function waitingPage({
       ${hoppingFrog}
       <h1>${title}</h1>
       <p role="status">${status}</p>
+      <button type="button">Pause animation</button>
     </main>
     <script>
+      document.querySelector("button").addEventListener("click", ({ currentTarget }) => {
+        const paused = document.querySelector("main").toggleAttribute("data-paused");
+
+        currentTarget.textContent = paused ? "Play animation" : "Pause animation";
+      });
       ${
         stillWaiting === undefined
           ? ""

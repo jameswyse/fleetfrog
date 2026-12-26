@@ -2,8 +2,7 @@ import { Effect, Schedule, Schema, Stream } from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { reload, wouldLoseWork } from "#/app/reload.ts";
-import { keepPlace } from "#/app/scrollPlace.ts";
+import { reloadUnlessEditing } from "#/app/reload.ts";
 import { HubState } from "#/rpc/Hub.ts";
 import { ServedDashboard } from "#/rpc/ServedDashboard.ts";
 import { Button } from "#/ui/Button.ts";
@@ -37,10 +36,7 @@ export class OpenServedVersion extends Command.Service<OpenServedVersion>()(
       ({ isReplaced }) =>
         () =>
           Effect.gen(function* () {
-            if ((yield* isReplaced) && !(yield* wouldLoseWork)) {
-              yield* keepPlace;
-              reload();
-
+            if ((yield* isReplaced) && (yield* reloadUnlessEditing)) {
               return yield* Effect.never;
             }
 

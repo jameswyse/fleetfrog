@@ -42,6 +42,7 @@ test(
       const { play, becomes } = yield* connected;
       yield* becomes("Restarting");
       yield* TestClock.adjust("2 seconds");
+      assert.equal(play.root.query(screen), undefined);
       yield* becomes("Live");
       yield* TestClock.adjust("1 minute");
       assert.equal(play.root.query(screen), undefined);

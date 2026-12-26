@@ -1,8 +1,9 @@
 import { Context } from "effect";
 
 export const updateScreen = "data-update-screen";
+export const holdsPage = "data-holds-page";
 
-const openDialog = `[role="dialog"]:not([inert], [data-toast-root], [${updateScreen}]), [role="alertdialog"]:not([inert])`;
+const openWork = `[${holdsPage}], [role="dialog"]:not([inert], [data-toast-root], [${updateScreen}]), [role="alertdialog"]:not([inert])`;
 
 const textField =
   "textarea, input:not(nav input[type=search], [type=checkbox], [type=radio], [type=range], [type=hidden])";
@@ -15,7 +16,7 @@ function isInAddress({ type, value }: TextField, { search }: Location) {
 
 export function isEditing(page: Document) {
   return (
-    page.querySelector(openDialog) !== null ||
+    page.querySelector(openWork) !== null ||
     [...page.querySelectorAll<TextField>(textField)].some(
       (field) => field.value !== "" && !isInAddress(field, page.location),
     )

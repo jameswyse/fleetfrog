@@ -1,43 +1,86 @@
 import { expect } from "e2e";
 
-import { testOwner } from "./testOwner.ts";
+import { button, createProject, testOwner } from "./testOwner.ts";
 
-const servedVersionIsNew = `
-  if (performance.getEntriesByType("navigation")[0]?.type !== "reload") {
-    const request = globalThis.fetch;
+import type { Browser } from "@e2e-dev/web";
+import type { Screen } from "e2e";
 
-    globalThis.fetch = (...args) =>
-      new Request(...args).url === location.origin + "/"
-        ? Promise.resolve(new Response('<script type="module" src="/new.js"></script>'))
-        : request(...args);
-  }
+import type { OwnerFleet } from "../../tools/e2e/environment.ts";
+
+const servesNewVersionWhenAsked = `
+  const request = globalThis.fetch;
+
+  globalThis.fetch = (...args) =>
+    globalThis.servesNewVersion && new Request(...args).url === location.origin + "/"
+      ? Promise.resolve(new Response('<script type="module" src="/new.js"></script>'))
+      : request(...args);
 `;
 
+interface Dashboard {
+  readonly fleet: OwnerFleet;
+  readonly browser: Browser;
+  readonly screen: Screen;
+}
+
+async function updateHub({ fleet, browser, screen }: Dashboard) {
+  const update = screen.getByRole("dialog", { name: "FleetFrog is restarting" });
+
+  await browser.evaluate("() => void (globalThis.servesNewVersion = true)");
+  await fleet.stopHub();
+  await expect(update).toBeVisible({ timeout: 15_000 });
+  await fleet.startHub();
+  await expect(update).toBeHidden({ timeout: 15_000 });
+}
+
+const runsOldVersion = (browser: Browser) =>
+  browser.evaluate<boolean>("() => globalThis.servesNewVersion === true");
+
 testOwner(
-  "[deterministic] a page left open through an update shows the update screen, then the new version at the same place",
+  "[deterministic] a page left open through an update opens the new version at the same place",
   async ({ fleet, browser, screen }) => {
-    await browser.addInitScript(servedVersionIsNew);
+    await browser.addInitScript(servesNewVersionWhenAsked);
     await browser.setViewport({ width: 390, height: 320 });
+
+    const pageTop = () => browser.evaluate<number>("() => Math.round(scrollY)");
+
     await browser.goto(`${fleet.url}/fleet`);
     await expect(screen.getByRole("link", { name: "E2E clone machine" })).toBeVisible();
-
-    const scrolled = () => browser.evaluate<number>("() => Math.round(scrollY)");
-    const update = screen.getByRole("dialog", { name: "FleetFrog is restarting" });
-
     await browser.evaluate("() => scrollTo(0, 150)");
-    await expect.poll(scrolled).toBe(150);
+    await expect.poll(pageTop).toBe(150);
+    await updateHub({ fleet, browser, screen });
+    await expect.poll(() => runsOldVersion(browser)).toBe(false);
+    await expect.poll(pageTop).toBe(150);
 
-    await fleet.stopHub();
-    await expect(update).toBeVisible({ timeout: 15_000 });
-    await fleet.startHub();
-    await expect(update).toBeHidden({ timeout: 15_000 });
+    const gridPlace = () =>
+      browser.evaluate<string>(`(() => {
+        const { scrollLeft, scrollTop } = document.querySelector("table").parentElement;
 
-    await expect
-      .poll(() =>
-        browser.evaluate<string>('() => performance.getEntriesByType("navigation")[0].type'),
-      )
-      .toBe("reload");
-    await expect.poll(scrolled).toBe(150);
-    expect(await browser.evaluate<string>("() => location.pathname")).toBe("/fleet");
+        return Math.round(scrollLeft) + "," + Math.round(scrollTop);
+      })()`);
+
+    await browser.goto(`${fleet.url}/repos`);
+    await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toBeVisible();
+    await browser.evaluate(`document.querySelector("table").parentElement.scrollTo(60, 30)`);
+    await expect.poll(gridPlace).toBe("60,30");
+    await updateHub({ fleet, browser, screen });
+    await expect.poll(() => runsOldVersion(browser)).toBe(false);
+    await expect.poll(gridPlace).toBe("60,30");
+  },
+);
+
+testOwner(
+  "[deterministic] an update leaves a page alone while someone is choosing repos to link",
+  async ({ fleet, browser, screen }) => {
+    await browser.addInitScript(servesNewVersionWhenAsked);
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    await button(screen, "Link repos").click();
+
+    const repo = screen.getByRole("checkbox", { name: /^clean-project / });
+
+    await repo.check();
+    await updateHub({ fleet, browser, screen });
+    await expect(repo).toBeChecked();
+    expect(await runsOldVersion(browser)).toBe(true);
   },
 );

@@ -3,9 +3,12 @@ import { Command } from "effect/ui";
 
 import { isEditing } from "#/ui/isEditing.ts";
 
-const unreadFailure = '[data-toast-root]:is([data-type="error"], [data-type="late"])';
+import { keepPlace } from "./scrollPlace.ts";
 
-export function reload() {
+const unreadFailure =
+  '[data-toast-root]:is([data-type="error"], [data-type="late"], [data-type="problem"])';
+
+function reload() {
   const state: unknown = window.history.state;
 
   if (window.location.hash !== "" && Predicate.hasProperty(state, "effect/ui/scroll")) {
@@ -18,16 +21,24 @@ export function reload() {
 const asksBeforeUnload = () =>
   !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
-export const wouldLoseWork = Effect.sync(
-  () => isEditing(document) || document.querySelector(unreadFailure) !== null || asksBeforeUnload(),
-);
+const wouldLoseWork = () =>
+  isEditing(document) || document.querySelector(unreadFailure) !== null || asksBeforeUnload();
+
+export const reloadUnlessEditing = Effect.gen(function* () {
+  if (wouldLoseWork()) {
+    return false;
+  }
+
+  yield* keepPlace;
+  reload();
+
+  return true;
+});
 
 export const Reload = Command.make("web/Reload", { args: {} }, () => Effect.sync(reload));
 
-export const ReloadUnlessEditing = Command.make("web/ReloadUnlessEditing", { args: {} }, () =>
-  Effect.gen(function* () {
-    if (!(yield* wouldLoseWork)) {
-      reload();
-    }
-  }),
+export const ReloadUnlessEditing = Command.make(
+  "web/ReloadUnlessEditing",
+  { args: {} },
+  () => reloadUnlessEditing,
 );

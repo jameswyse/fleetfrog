@@ -4,23 +4,26 @@ export const keepsPlace = "data-keeps-place";
 
 const storageKey = "fleetfrog.scroll-place";
 
-const Place = Schema.fromJsonString(
-  Schema.Struct({ page: Schema.Finite, scroller: Schema.Finite }),
-);
-
+const Offset = Schema.Struct({ left: Schema.Finite, top: Schema.Finite });
+const Place = Schema.fromJsonString(Schema.Struct({ page: Offset, scroller: Offset }));
 const encode = Schema.encodeSync(Place);
 const decode = Schema.decodeUnknownEffect(Place);
 
 const pageScroller = () => document.documentElement;
 const markedScroller = () => document.querySelector(`[${keepsPlace}]`);
 
+const offsetOf = (scroller: Element | null) => ({
+  left: scroller?.scrollLeft ?? 0,
+  top: scroller?.scrollTop ?? 0,
+});
+
 export const keepPlace = Effect.try({
   try: () =>
     sessionStorage.setItem(
       storageKey,
       encode({
-        page: window.location.hash === "" ? pageScroller().scrollTop : 0,
-        scroller: markedScroller()?.scrollTop ?? 0,
+        page: offsetOf(window.location.hash === "" ? pageScroller() : null),
+        scroller: offsetOf(markedScroller()),
       }),
     ),
   catch: () => "StorageBlocked" as const,
@@ -37,16 +40,20 @@ const takePlace = Effect.try({
   catch: () => "StorageBlocked" as const,
 }).pipe(Effect.flatMap(decode), Effect.option);
 
-function scrollIfTallEnough(scroller: Element | null, top: number) {
-  if (top === 0) {
+function scrollOnceFilled(scroller: Element | null, { left, top }: typeof Offset.Type) {
+  if (left === 0 && top === 0) {
     return true;
   }
 
-  if (scroller === null || scroller.scrollHeight - scroller.clientHeight < Math.floor(top)) {
+  if (
+    scroller === null ||
+    scroller.scrollWidth - scroller.clientWidth < Math.floor(left) ||
+    scroller.scrollHeight - scroller.clientHeight < Math.floor(top)
+  ) {
     return false;
   }
 
-  scroller.scrollTop = top;
+  scroller.scrollTo({ left, top, behavior: "instant" });
 
   return true;
 }
@@ -71,10 +78,9 @@ export const restorePlace = Layer.effectDiscard(
     const { page, scroller } = place.value;
 
     yield* Effect.sync(() =>
-      [
-        scrollIfTallEnough(markedScroller(), scroller),
-        scrollIfTallEnough(pageScroller(), page),
-      ].every(Boolean),
+      [scrollOnceFilled(markedScroller(), scroller), scrollOnceFilled(pageScroller(), page)].every(
+        Boolean,
+      ),
     ).pipe(
       Effect.repeat({ until: (restored) => restored, schedule: Schedule.spaced("50 millis") }),
       Effect.raceFirst(personMoved),
