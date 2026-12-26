@@ -49,7 +49,7 @@ export function emptyOverviewCell<M>(h: Html.H<M>, column: string) {
 const densities = {
   regular: "gap-y-3 py-3 @machines:min-h-17 @machines:py-2",
   compact: "gap-y-1 py-1.5 @machines:min-h-11 @machines:py-1",
-  nested: "h-(--nested-row) content-center max-xs:h-auto max-xs:min-h-(--nested-row) max-xs:py-1.5",
+  nested: "min-h-(--nested-row) content-center @max-machines:py-1.5",
 } as const;
 
 interface OverviewLinkOptions<M, R> {
