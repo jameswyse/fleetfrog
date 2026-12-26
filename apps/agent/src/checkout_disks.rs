@@ -537,11 +537,29 @@ impl Inventory {
             .is_some_and(|folder| folder.disk.away(&folder.path, mounts))
     }
 
+    fn enclosing_folders<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a Folder> {
+        self.folders
+            .values()
+            .filter(move |folder| paths::is_within(path, &folder.path))
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn destination_paths<'a>(&'a self, targets: &'a [(&str, String)]) -> Vec<&'a String> {
+        targets
+            .iter()
+            .flat_map(|(name, resolved)| {
+                std::iter::once(resolved)
+                    .chain(self.resolved_folder(name))
+                    .chain(self.enclosing_folders(resolved).map(|folder| &folder.path))
+            })
+            .collect()
+    }
+
     fn destination_available(&self, path: &str, mounts: &Mounts) -> bool {
         !self.under_missing_mount(path)
-            && !self.folders.values().any(|folder| {
-                paths::is_within(path, &folder.path) && folder.disk.away(&folder.path, mounts)
-            })
+            && !self
+                .enclosing_folders(path)
+                .any(|folder| folder.disk.away(&folder.path, mounts))
     }
 
     pub fn changed(&self, before: &Mounts, after: &Mounts) -> bool {
@@ -590,16 +608,7 @@ pub async fn destinations_available(destinations: &[&str]) -> bool {
         return false;
     };
     #[cfg(target_os = "macos")]
-    let mounts = mounts
-        .identify(
-            targets
-                .iter()
-                .flat_map(|(name, resolved)| {
-                    std::iter::once(resolved).chain(inventory.resolved_folder(name))
-                })
-                .collect(),
-        )
-        .await;
+    let mounts = mounts.identify(inventory.destination_paths(&targets)).await;
     inventory.check_mounts(&mounts);
     targets.iter().all(|(path, resolved)| {
         !inventory.folder_away(path, &mounts) && inventory.destination_available(resolved, &mounts)
@@ -622,6 +631,34 @@ mod tests {
                 .map(|(point, id)| (point.to_string(), id.to_string()))
                 .collect(),
         }
+    }
+
+    #[test]
+    fn nested_destinations_check_the_enclosing_volume_but_skip_unrelated_folders() {
+        let mut mounts = mounted(&[
+            ("/", "local"),
+            ("/work", "outer"),
+            ("/work/projects/shared", "inner"),
+            ("/other", "unrelated"),
+        ]);
+        let mut known = Inventory::default();
+        known.remember_folder("~/code", "/work/projects", &mounts);
+        known.remember_folder("/other", "/other", &mounts);
+        let target = "/work/projects/shared/shop";
+        let targets = [(target, target.to_owned())];
+        let points: BTreeSet<_> = known
+            .destination_paths(&targets)
+            .into_iter()
+            .map(|path| mounts.holding(path).unwrap().to_owned())
+            .collect();
+        mounts.volumes.retain(|point, _| points.contains(point));
+        assert_eq!(
+            points,
+            BTreeSet::from(["/work".to_owned(), "/work/projects/shared".to_owned()])
+        );
+        assert!(known.destination_available(target, &mounts));
+        mounts.volumes.insert("/work".into(), "replacement".into());
+        assert!(!known.destination_available(target, &mounts));
     }
 
     #[test]
