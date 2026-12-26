@@ -335,19 +335,19 @@ const scriptedShell = /\b(?:exec_command|shell_command|shell)\s*\(\s*(?:\{[^{}]*
 const scriptedCommand =
   /\b(?:cmd|command)["']?\s*:\s*("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|`(?:[^`\\]|\\[^])*`)/;
 
+function literalText(text: string) {
+  return text
+    .slice(1, -1)
+    .replace(/\\([^])/g, (_, escaped: string) => (escaped === "n" ? "\n" : escaped));
+}
+
 function scriptedCommands(body: string) {
   const code = body.replace(stringOrComment, (text) => " ".repeat(text.length));
 
   return Array.fromIterable(code.matchAll(scriptedShell)).flatMap(({ index, 0: { length } }) => {
     const [, text] = scriptedCommand.exec(body.slice(index, index + length)) ?? [];
 
-    return text === undefined
-      ? [unreadable]
-      : commandsIn(
-          text
-            .slice(1, -1)
-            .replace(/\\([^])/g, (_, escaped: string) => (escaped === "n" ? "\n" : escaped)),
-        );
+    return text === undefined ? [unreadable] : commandsIn(literalText(text));
   });
 }
 
@@ -388,6 +388,84 @@ export function shellPrograms(tool: string, body: string): readonly string[] {
   const commands = commandsRun(tool, body);
 
   return commands === null ? [] : distinctPrograms(commands);
+}
+
+const literalProperty =
+  /\s*("\w+"|'\w+'|\w+)\s*:\s*("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|`(?:[^`\\]|\\[^])*`|true|false|null|\d+)\s*(?:,|$)/y;
+
+function directScript(body: string) {
+  const [, args] =
+    /^\s*(?:text\(\s*)?await\s+tools\.(?:exec_command|shell_command|shell)\(\s*\{([^{}]*)\}\s*\)\s*\)?\s*;?\s*$/.exec(
+      body,
+    ) ?? [];
+
+  if (!args) {
+    return null;
+  }
+
+  const fields = new Map<string, string>();
+  const end = args.trimEnd().length;
+
+  for (let at = 0; at < end;) {
+    const [, key, value] = matchAt(literalProperty, args, at) ?? [];
+
+    if (!key || !value) {
+      return null;
+    }
+
+    at = literalProperty.lastIndex;
+    const name = unquoted(key) === "cmd" ? "command" : unquoted(key);
+
+    if (name !== "command" && name !== "workdir") {
+      continue;
+    }
+
+    if (fields.has(name) || !/^["'`]/.test(value) || /\\[ux]/.test(value)) {
+      return null;
+    }
+
+    fields.set(name, literalText(value));
+  }
+
+  return { command: fields.get("command"), workdir: fields.get("workdir") };
+}
+
+export function literalShellRuns(tool: string, body: string) {
+  const input = decodeCommand(body);
+  const script = tool === scriptTool ? directScript(body) : null;
+
+  const command =
+    script?.command ?? (Option.isSome(input) ? Object.values(input.value)[0] : undefined);
+
+  if (!command) {
+    return null;
+  }
+
+  const outer = Predicate.isString(command) ? null : runOf(command);
+  const literal = outer?.kind === "script" ? outer.script : command;
+  const source = (Predicate.isString(literal) ? literal : literal.join(" ")).trim();
+
+  if (/[|<>;\n\r&()!#]/.test(source.replaceAll("&&", ""))) {
+    return null;
+  }
+
+  const commands = Predicate.isString(literal) ? commandsIn(source) : [literal];
+
+  if (
+    source.includes("&&") &&
+    commands.some(
+      ([name]) =>
+        !["cat", "head", "tail", "sed", "pwd", "cd", "echo", "printf", "ls"].includes(
+          programName(name),
+        ),
+    )
+  ) {
+    return null;
+  }
+
+  const runs = runsOf(commands);
+
+  return { runs, workdir: script?.workdir, single: !source.includes("&&") && runs.length === 1 };
 }
 
 function restoresFiles(args: readonly string[]) {

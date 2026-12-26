@@ -95,9 +95,13 @@ export const prepareTurns = Effect.fnUntraced(function* (
   const turns = timings.filter((entry) => entry.kind === "turn");
 
   const callModels = new Map<number, string>();
+  const windows: { start: number; end: number; model: string }[] = [];
+
+  const modelForSetup = (ordinal: number) =>
+    windows.find(({ start, end }) => start <= ordinal && ordinal < end)?.model ?? null;
 
   if (turns.length === 0) {
-    return { turns: [], callModels };
+    return { turns: [], callModels, modelForSetup };
   }
 
   const standalone = Map.groupBy(
@@ -191,6 +195,8 @@ export const prepareTurns = Effect.fnUntraced(function* (
     const replies = steps.filter((step) => step.kind === "assistant" || step.kind === "usage");
 
     if (model && replies.length > 0 && replies.every((reply) => reply.model === model)) {
+      windows.push({ start: event, end: next, model });
+
       for (const call of measured) {
         if (call.turn === null || call.turn === key) {
           callModels.set(call.ordinal, model);
@@ -211,5 +217,5 @@ export const prepareTurns = Effect.fnUntraced(function* (
     };
   });
 
-  return { turns: prepared, callModels };
+  return { turns: prepared, callModels, modelForSetup };
 });

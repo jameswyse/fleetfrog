@@ -19,6 +19,7 @@ import { readActivity } from "./activity/readActivity.ts";
 import { readFailedCalls } from "./activity/readFailedCalls.ts";
 import { readEditedFiles } from "./edits/readEditedFiles.ts";
 import { readToolInsights, readTurnInsights, insightsReport } from "./insights/readInsights.ts";
+import { readSkillInsights } from "./insights/readSkillInsights.ts";
 import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { moveSession, purgeCount, purgeSession, collectionCounts } from "./manageHistory.ts";
@@ -152,6 +153,12 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
           ),
         );
       }),
+      SkillInsights: (input) =>
+        knownTimeZone(input.timeZone).pipe(
+          Effect.flatMap((timeZone) =>
+            read((reader) => readSkillInsights(reader, { ...input, timeZone })),
+          ),
+        ),
       Activity: (input) =>
         knownTimeZone(input.timeZone).pipe(
           Effect.flatMap((timeZone) =>

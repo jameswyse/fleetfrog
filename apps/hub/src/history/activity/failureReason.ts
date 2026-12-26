@@ -73,7 +73,7 @@ export const codexScriptOpening = "Script completed\n";
 const codexCommand =
   /"exit_code":(-?\d+)[^{}]*?"output":"((?:[^"\\\p{Cc}]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*)/gu;
 
-const outputHeader =
+export const codexOutputHeader =
   /^(?:(?:Chunk ID|Exit code|Wall time|Process exited|Original token count)[^\n]*\n)+Output:\n/;
 
 const emptyNotices =
@@ -96,7 +96,7 @@ function failedCommand({ output, programs }: FailedCall) {
   }
 
   return commands.length === 0
-    ? { printed: output.replace(outputHeader, "").replace(emptyNotices, ""), programs }
+    ? { printed: output.replace(codexOutputHeader, "").replace(emptyNotices, ""), programs }
     : { printed: null, programs: [] };
 }
 

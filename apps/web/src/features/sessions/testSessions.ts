@@ -628,6 +628,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       Activity: unexpected,
       FailedCalls: unexpected,
       Insights: unexpected,
+      SkillInsights: unexpected,
       Usage: answer("Usage", () =>
         Effect.flatMap(Ref.get(signedOut), (denied) =>
           denied ? Effect.fail(new Denied()) : Ref.get(usage),

@@ -24,7 +24,7 @@ import {
   SessionTimeline,
   StartedTotals,
 } from "../domain/history.ts";
-import { InsightsRead, InsightsReport } from "../domain/insights.ts";
+import { InsightsRead, InsightsReport, SkillInsights } from "../domain/insights.ts";
 import { AccountLimits, PlanLimits } from "../domain/limits.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
@@ -369,6 +369,7 @@ export const HistoryRpcs = RpcGroup.make(
     success: UsageReport,
   }),
   Rpc.make("Insights", { payload: InsightsRead.fields, success: InsightsReport }),
+  Rpc.make("SkillInsights", { payload: InsightsRead.fields, success: SkillInsights }),
   Rpc.make("Activity", { payload: ActivityRead, success: ActivityReport }),
   Rpc.make("FailedCalls", { payload: FailedCallsRead, success: FailedCalls }),
   Rpc.make("Session", { payload: HistoryRead.Session, success: SessionPage }),

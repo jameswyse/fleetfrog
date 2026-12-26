@@ -1,6 +1,7 @@
 import { plural } from "#/ui/plural.ts";
 
 import { agentName, percent, shortMoney, UsageAgentIcon } from "../usage/usageLabels.ts";
+import { ComparisonTable } from "./ComparisonTable.ts";
 import { change, duration, example, missing, sampleSize } from "./measures.ts";
 
 import type { Html } from "effect/ui/html";
@@ -10,7 +11,6 @@ import type { InsightPeriod, ModelInsight, ToolInsight } from "@fleetfrog/protoc
 type Row = ToolInsight | ModelInsight;
 type Sort = "duration" | "count" | "failed";
 type Section = "models" | "tools";
-const initial = 5;
 
 const points = new Intl.NumberFormat(undefined, {
   signDisplay: "exceptZero",
@@ -223,7 +223,6 @@ export function Comparisons<M>(
   function comparison(section: Section, rows: readonly Row[]) {
     const tool = section === "tools";
     const all = model[section];
-    const showAll = all ? "Show fewer" : "Show all " + plural(rows.length, tool ? "tool" : "model");
     const title = tool ? "Tool calls" : "Models";
 
     const sparse = rows.findIndex(
@@ -246,82 +245,30 @@ export function Comparisons<M>(
         row(item),
       ]);
 
-    const label = (text: string, by: Sort) =>
-      h.button
-        .attrs({ type: "button", "aria-pressed": model.order === by ? "true" : "false" })
-        .class(
-          "min-h-9 px-2 text-sm hover:underline aria-pressed:font-medium aria-pressed:text-accent-text",
-        )
-        .on("click", model.onSort(by))
-        .children(text, model.order === by && " ↓");
+    const sort = (label: string, by: Sort) => ({
+      label,
+      active: model.order === by,
+      message: model.onSort(by),
+    });
 
-    return h.section
-      .key(section)
-      .class("min-w-0 rounded-xl border border-line bg-surface @container")
-      .children(
-        h.div
-          .class("flex min-h-14 flex-wrap items-center justify-between gap-1 px-4 py-2")
-          .children(
-            h.h2.class("text-base font-semibold").children(title),
-            tool &&
-              rows.length > 1 &&
-              h.div
-                .attrs({ role: "group", "aria-label": "Sort tool calls by" })
-                .class("-me-2 flex flex-wrap text-ink-muted")
-                .children(
-                  label("Time", "duration"),
-                  label("Calls", "count"),
-                  label("Failed", "failed"),
-                ),
-          ),
-        rows.length === 0
-          ? h.p
-              .class("px-4 pb-4 text-ink-muted")
-              .children(tool ? "No tool calls in this period." : "No turns in this period.")
-          : [
-              h.div
-                .class(
-                  "grid tabular-nums sm:grid-cols-[minmax(7rem,1fr)_auto_auto_auto_auto] sm:gap-x-5",
-                )
-                .children(
-                  h.div
-                    .attr("aria-hidden", "true")
-                    .class(
-                      "col-span-full grid grid-cols-subgrid gap-x-5 border-t border-line bg-surface-raised px-4 py-2 text-end text-xs text-ink-muted max-sm:hidden",
-                    )
-                    .children(
-                      h.span.class("text-start").children(tool ? "Tool" : "Model"),
-                      (tool
-                        ? ["Calls", "Total time", "Median", "Failed"]
-                        : ["Turns", "Median time", "Failed", "Cost / prompt"]
-                      ).map((text) => h.span.key(text).children(text)),
-                    ),
-                  h.ul.class("col-span-full grid grid-cols-subgrid sm:gap-x-5").children(
-                    items(0, initial),
-                    rows.length > initial &&
-                      h.li
-                        .key("show")
-                        .class("col-span-full border-t border-line")
-                        .children(
-                          h.button
-                            .attrs({ type: "button", "aria-expanded": all ? "true" : "false" })
-                            .on("click", model.onToggle(section))
-                            .class("min-h-10 px-4 font-medium text-accent-text hover:underline")
-                            .children(showAll),
-                        ),
-                    all && items(initial, rows.length),
-                  ),
-                ),
-
-              h.p
-                .class("border-t border-line p-4 text-xs text-ink-muted")
-                .children(
-                  tool
-                    ? "Calls can overlap and include approval time."
-                    : "Finished turns include tools. Costs use estimated API prices.",
-                ),
-            ],
-      );
+    return ComparisonTable(h, {
+      title,
+      item: tool ? "Tool" : "Model",
+      columns: tool
+        ? ["Calls", "Total time", "Median", "Failed"]
+        : ["Turns", "Median time", "Failed", "Cost / prompt"],
+      count: rows.length,
+      items,
+      all,
+      onToggle: model.onToggle(section),
+      ...(tool && {
+        sort: [sort("Time", "duration"), sort("Calls", "count"), sort("Failed", "failed")],
+      }),
+      empty: tool ? "No tool calls in this period." : "No turns in this period.",
+      note: tool
+        ? "Calls can overlap and include approval time."
+        : "Finished turns include tools. Costs use estimated API prices.",
+    });
   }
 
   return h.div
