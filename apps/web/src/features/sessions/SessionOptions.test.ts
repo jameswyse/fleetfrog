@@ -187,7 +187,7 @@ test(
       const { play, commands, moves } = yield* openMove(1);
 
       yield* play.click(button("Move session"));
-      yield* play.expect(Locator.text("The hub didn’t confirm the move.")).toExist();
+      yield* play.expect(Locator.text("Couldn't confirm the move.")).toExist();
       yield* play.click(button("Try again"));
       yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
 

@@ -70,7 +70,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* open([workshop]);
-      assert(play.root.query(Locator.text("Save a file here or ask an agent to save it for you.")));
+      assert(play.root.query(Locator.text("You can also ask an agent to save files.")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

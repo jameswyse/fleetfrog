@@ -420,7 +420,7 @@ export const UsageView = Html.component({
                   coverage ??
                     (filtering
                       ? `Nothing was recorded for ${describeDays(period)}.`
-                      : "Tokens appear here once FleetFrog collects a session that reports usage."),
+                      : "Try another period or check that your sessions report usage."),
                 ),
               filtering &&
                 Button(h, { onPress: Message.ClearedFilters({ refocus: true }) }).children(

@@ -219,7 +219,7 @@ testOwner(
       .getByRole("dialog", { name: "Delete project?" })
       .getByRole("button", { name: "Delete project", exact: true })
       .click();
-    const empty = screen.getByRole("heading", { name: "Create your first project" });
+    const empty = screen.getByRole("heading", { name: "No projects yet" });
     await expect(empty).toBeVisible();
     await browser.reload();
     await expect(empty).toBeVisible();
@@ -265,7 +265,7 @@ testOwner(
     }
 
     await browser.goto(projects);
-    const empty = screen.getByRole("heading", { name: "Create your first project" });
+    const empty = screen.getByRole("heading", { name: "No projects yet" });
     await expect(empty).toBeVisible();
     const editor = await browser.newTab();
     await browser.goto(projects);
@@ -375,7 +375,7 @@ testOwner(
     ).toBeVisible();
     expect(await browser.url()).toBe(project);
     await link(screen, "All projects").click();
-    await expect(screen.getByRole("heading", { name: "Create your first project" })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "No projects yet" })).toBeVisible();
     await createProject(screen, "Garden");
     await browser.reload();
     await expect(screen.getByRole("heading", { name: "Garden" })).toBeVisible();

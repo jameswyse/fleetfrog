@@ -524,13 +524,13 @@ test(
       yield* play.expect(Locator.text("Sent. Order")).toExist();
       yield* hub.refuse;
       yield* told("sessions");
-      assert(play.root.query(Locator.text("The hub refused this request.")));
+      assert(play.root.query(Locator.text("Access denied.")));
       yield* play.expect(link(/Which pump/)).toBeAbsent();
       yield* play.expect(searchBox).toBeAbsent();
 
       yield* hub.interrupt;
       yield* pass("5 seconds");
-      assert(play.root.query(Locator.text("The hub refused this request.")));
+      assert(play.root.query(Locator.text("Access denied.")));
       yield* play.expect(link(/Which pump/)).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -615,7 +615,7 @@ test(
         Effect.andThen(refuse, refuseProjects),
       );
 
-      assert(play.root.query(Locator.text("The hub refused this request.")));
+      assert(play.root.query(Locator.text("Access denied.")));
       yield* hub.recover;
       yield* play.click(button("Try again"));
       yield* play.expect(link(/Print a lid/)).toExist();
