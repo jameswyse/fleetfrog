@@ -115,7 +115,7 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
             Retryable: ({ reason }) =>
               reason === "ProjectNotVisible"
                 ? "The project isn't ready yet. Retry in a moment."
-                : "Couldn't confirm the change. Retry before leaving to check whether it was saved.",
+                : "Couldn't confirm the change. Retry before leaving this page.",
             Waiting: () =>
               page._tag === "Create"
                 ? "Project created. Opening it…"

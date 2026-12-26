@@ -158,7 +158,7 @@ export const StartedTimeline = Html.component({
           .key("note")
           .class("max-w-prose text-xs text-pretty text-ink-muted")
           .children(
-            "Each group uses its own time scale. Gaps of 5 minutes or more separate groups.",
+            "Bars show working time. Each group has its own scale. A gap of 5 minutes or more starts a new group.",
             started.value.some(({ cost }) => briefCost(cost).minimum) && ` ${plusMeaning}`,
           ),
         isOutdated([h.queries.started]) &&
