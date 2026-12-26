@@ -72,7 +72,7 @@ export function libraryCard<M>(
     })
     .class(
       "group flex h-full flex-col overflow-hidden rounded-xl border border-line bg-surface text-sm hover:bg-surface-raised",
-      draggable && drag?.id === dragId && draggedAcross,
+      draggable && drag?.id === dragId && draggedAcross + " opacity-85",
     )
     .children(
       h.span

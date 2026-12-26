@@ -92,7 +92,7 @@ export function groupBand<M, R>(
     })
     .class(
       "@container rounded-xl data-drop:outline-2 data-drop:outline-accent",
-      isDraggedFrom(group.project, drag) && "relative z-10",
+      isDraggedFrom(group.project, drag) && "relative z-[1]",
     )
     .children(area === null ? band : area.key("menu").children(band), body);
 }
