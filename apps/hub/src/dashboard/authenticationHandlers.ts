@@ -102,8 +102,8 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
 
           const settings = decoded.value;
 
-          yield* oidc
-            .check(settings)
+          const providerIssuer = yield* oidc
+            .discoverIssuer(settings)
             .pipe(Effect.mapError(({ detail }) => new ProviderRejected({ message: detail })));
 
           const turnedOff = yield* auth.modifyEffect((latest) =>
@@ -162,6 +162,7 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
                 {
                   ...latest,
                   oidc: settings,
+                  providerIssuer,
                   provider: latest.provider && !disable,
                   ...(accessChanged && { signedInSinceProviderChange: [] }),
                 },

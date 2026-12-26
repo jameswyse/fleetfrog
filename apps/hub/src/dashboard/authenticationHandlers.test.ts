@@ -24,7 +24,9 @@ import { AuthenticationHandlers } from "./authenticationHandlers.ts";
 import { ChangeNotices } from "./changeNotices.ts";
 
 const services = Layer.merge(DashboardAuthenticationLive, AuthenticationHandlers).pipe(
-  Layer.provideMerge(Layer.mock(OidcSignIn, { check: () => Effect.void })),
+  Layer.provideMerge(
+    Layer.mock(OidcSignIn, { discoverIssuer: ({ issuerUrl }) => Effect.succeed(issuerUrl) }),
+  ),
   Layer.provideMerge(ProviderIconStore.layer),
   Layer.provideMerge(Layer.merge(DashboardSessions.layer, ChangeNotices.layer)),
   Layer.provideMerge(UserStore.layer),
