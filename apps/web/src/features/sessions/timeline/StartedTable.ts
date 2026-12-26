@@ -44,7 +44,7 @@ const whereLine = "block truncate text-xs text-ink-muted";
 function describeGroup(group: SessionGroup) {
   const sessions = wholeFamily(group.sessions);
   const machines = new Set(sessions.map(({ session }) => session.machine)).size;
-  const count = plural(sessions.length, "session");
+  const count = `${plural(sessions.length, "session")} started`;
   const spread = machines > 1 ? `${count} on ${machines} machines` : count;
 
   if (group.kind === "undated" || !group.mostAtOnce || sessions.length === 1) {
