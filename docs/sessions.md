@@ -26,7 +26,7 @@ The list of prompts groups a long session by day and folds messages that other a
 
 A session takes the title its tool saved for it, including one you gave it there. Without one, its title is the start of your first message.
 
-If you use [T3 Code](https://t3.codes), sessions from its threads take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. A new title can take a while to appear, longer for older threads.
+If you use [T3 Code](https://t3.codes), sessions from its threads take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. When a thread moves to another provider, it stays one row in the list, with its earlier sessions beneath the latest one. A new title can take a while to appear, longer for older threads.
 
 From the menu on a session, you can see the files it edited, find other sessions in its folder, move it to another project or delete it. A deleted session isn't collected again.
 

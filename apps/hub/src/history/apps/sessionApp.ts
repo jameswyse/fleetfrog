@@ -15,6 +15,11 @@ export interface AppFacts {
   readonly title: string | null;
 }
 
+interface AppHandoff {
+  readonly thread: string;
+  readonly covered: string;
+}
+
 export interface SessionApp {
   readonly name: string;
   readonly server: string;
@@ -26,4 +31,6 @@ export interface SessionApp {
   readonly sentByApp: readonly RegExp[];
   readonly unwrap: (prompt: string) => AppPrompt | null;
   readonly readCall: (call: AppCall) => AppFacts;
+  readonly handoffOpening: string;
+  readonly readHandoff: (prompt: string) => AppHandoff | null;
 }
