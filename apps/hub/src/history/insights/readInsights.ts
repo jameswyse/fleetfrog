@@ -98,7 +98,7 @@ export const readTurnInsights = Effect.fnUntraced(function* (
   const sessions = sql.and([selected, overlaps, ...chosenSessions(sql, read)]);
   const inCurrent = (at: Statement.Fragment) => sql`${localTime(at)}::date>=${read.from}::date`;
 
-  const turns = activityCopies(sql, reader, "turn", sql`c.details->>'outcome'`, holds);
+  const turns = activityCopies(sql, reader, "turn", sql`c.details->>'outcome'`, holds, sessions);
   const usage = sql`buckets u`;
 
   const [report] = yield* sql`with available as materialized (
