@@ -90,10 +90,9 @@ const search = {
 } as const;
 
 const history = AppRoute.AuditLog({ search });
-const button = (name: string) => HtmlLocator.role("button", { name });
-const checkbox = (name: string) => HtmlLocator.role("checkbox", { name });
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
-const filterMenu = HtmlLocator.role("button", { name: /^Filter/ });
+const filtersButton = HtmlLocator.role("button", { name: /^Filter/ });
 
 const openFilters = Effect.fnUntraced(function* (shown: Fleet) {
   const { hub } = yield* testDashboard;
@@ -110,7 +109,7 @@ const openFilters = Effect.fnUntraced(function* (shown: Fleet) {
     admin: false,
   }).pipe(Effect.provide(context));
 
-  yield* play.click(filterMenu);
+  yield* play.click(filtersButton);
 
   return play;
 });
@@ -120,9 +119,10 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* openFilters(fleet);
-      assert(play.root.query(checkbox("Projects")));
-      assert(!play.root.query(checkbox("Accounts and sign-in")));
-      assert(!play.root.query(Locator.text("Person")));
+      assert(!play.root.query(button("Person")));
+      yield* play.click(button("Kind"));
+      assert(play.root.query(button("Projects")));
+      assert(!play.root.query(button("Accounts and sign-in")));
     }),
   ),
 );
@@ -152,11 +152,13 @@ test(
         requestId: request.id,
         exit: Exit.fail(new StorageUnavailable()),
       });
-      yield* play.click(filterMenu);
+      yield* play.click(filtersButton);
+      yield* play.click(button("Person"));
       yield* play
         .expect(Locator.text("The hub couldn't access its data. Try again."))
         .toHaveCount(1);
-      assert(play.root.query(checkbox("Projects")));
+      yield* play.click(button("Person, back to all filters"));
+      assert(play.root.query(button("Kind")));
     }),
   ),
 );
@@ -192,9 +194,10 @@ test(
       assert.equal(request.tag, "WatchUsers");
       yield* write({ _tag: "Chunk", clientId: 0, requestId: request.id, values: [[ada]] });
 
-      yield* play.click(filterMenu);
-      yield* play.expect(checkbox("store")).toBeChecked();
-      yield* play.expect(checkbox("shop")).toHaveCount(1);
+      yield* play.click(filtersButton);
+      yield* play.click(button("Repository, 1 active"));
+      yield* play.expect(button("store")).toHaveAttribute("aria-pressed", "true");
+      yield* play.expect(button("shop")).toHaveCount(1);
     }),
   ),
 );
@@ -217,8 +220,9 @@ test(
         Effect.provide(context),
       );
 
-      yield* play.click(filterMenu);
-      yield* play.click(checkbox("Failed"));
+      yield* play.click(filtersButton);
+      yield* play.click(button("Outcome, 1 active"));
+      yield* play.click(button("Failed"));
       assert.equal(
         Context.get(context, Router.Router).location().url,
         AppRoute.AuditLog.href({
@@ -912,12 +916,19 @@ test(
         values: [[ada]],
       });
 
-      yield* play.click(filterMenu);
-      yield* play.expect(checkbox("Accounts and sign-in")).toHaveCount(1);
-      yield* play.click(checkbox("Projects"));
-      yield* play.click(checkbox("Ada"));
-      yield* play.click(checkbox("studio"));
-      yield* play.click(checkbox(repository.name));
+      yield* play.click(filtersButton);
+      yield* play.click(button("Kind"));
+      yield* play.expect(button("Accounts and sign-in")).toHaveCount(1);
+      yield* play.click(button("Projects"));
+      yield* play.click(button("Kind, back to all filters"));
+      yield* play.click(button("Person"));
+      yield* play.click(button("Ada"));
+      yield* play.click(button("Person, back to all filters"));
+      yield* play.click(button(/^Machine/u));
+      yield* play.click(button("studio"));
+      yield* play.click(button("Machine, back to all filters"));
+      yield* play.click(button(/^Repository/u));
+      yield* play.click(button(repository.name));
       const url = Context.get(context, Router.Router).location().url;
       assert.equal(
         url,

@@ -3,12 +3,19 @@ import {
   Archive,
   Bot,
   CalendarDays,
+  CircleAlert,
+  CircleCheck,
   FilePen,
   Folder,
+  FolderGit2,
   FolderKanban,
+  GitBranch,
   Layers,
   Monitor,
+  Server,
   Shapes,
+  TriangleAlert,
+  Users,
   type IconNode,
 } from "lucide";
 
@@ -21,13 +28,21 @@ import { formatDate, SessionPeriod } from "../../sessions/sessionDates.ts";
 export const FieldId = Schema.Literals([
   "active",
   "archived",
+  "attention",
+  "condition",
+  "connection",
   "file",
   "folder",
   "group",
+  "kind",
   "machine",
+  "outcome",
+  "person",
   "project",
   "provider",
+  "repository",
   "saved",
+  "state",
   "type",
 ]);
 export type FieldId = typeof FieldId.Type;
@@ -35,13 +50,21 @@ export type FieldId = typeof FieldId.Type;
 export const fieldNames = {
   active: { label: "Active", icon: CalendarDays },
   archived: { label: "Archived", icon: Archive },
+  attention: { label: "Needs attention", icon: TriangleAlert },
+  condition: { label: "Condition", icon: CircleAlert },
+  connection: { label: "Connection", icon: Server },
   file: { label: "Edited file", icon: FilePen },
   folder: { label: "Folder", icon: Folder },
   group: { label: "Group", icon: Layers },
+  kind: { label: "Kind", icon: Shapes },
   machine: { label: "Machine", icon: Monitor },
+  outcome: { label: "Outcome", icon: CircleCheck },
+  person: { label: "Person", icon: Users },
   project: { label: "Project", icon: FolderKanban },
   provider: { label: "Provider", icon: Bot },
+  repository: { label: "Repository", icon: FolderGit2 },
   saved: { label: "Saved", icon: CalendarDays },
+  state: { label: "State", icon: GitBranch },
   type: { label: "Type", icon: Shapes },
 } satisfies Record<FieldId, { readonly label: string; readonly icon: IconNode }>;
 
@@ -54,7 +77,14 @@ export const periodNames = {
 const Named = Schema.Struct({ key: Schema.String, label: Schema.String });
 const Counted = Schema.NullOr(Count);
 
-export const FilterOption = Schema.Struct({ ...Named.fields, count: Counted });
+const StateSymbol = Schema.Struct({ text: Schema.String, className: Schema.String });
+export type FilterSymbol = typeof StateSymbol.Type;
+
+export const FilterOption = Schema.Struct({
+  ...Named.fields,
+  count: Counted,
+  symbol: Schema.optional(StateSymbol),
+});
 export type FilterOption = typeof FilterOption.Type;
 
 export const FilterDates = Schema.Struct({
@@ -69,6 +99,7 @@ const ChoicesField = Schema.Struct({
   id: FieldId,
   options: Schema.Array(FilterOption),
   chosen: Schema.Array(Named),
+  problem: Schema.NullOr(Schema.String),
   single: Schema.Boolean,
   shortcuts: Schema.NullOr(Schema.Struct({ allCount: Counted })),
 });

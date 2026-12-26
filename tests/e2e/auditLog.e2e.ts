@@ -3,8 +3,11 @@ import { expect, type Screen } from "e2e";
 
 import { actionResult, auditDetails, openCheckout } from "./testFleet.ts";
 
-async function openFilters(screen: Screen) {
-  await screen.getByRole("button", { name: /^Filter/, expanded: false }).click();
+const choice = (screen: Screen, name: string) => screen.getByRole("button", { name, exact: true });
+
+async function openFilter(screen: Screen, field: string) {
+  await screen.getByRole("button", { name: /^Filters/, expanded: false }).click();
+  await choice(screen, field).click();
 }
 
 test("[deterministic] action history opens details and filters by repository and outcome", async ({
@@ -19,19 +22,20 @@ test("[deterministic] action history opens details and filters by repository and
     .click();
   await expect(auditDetails(screen)).toContainText("dirty-project");
   await auditDetails(screen).getByRole("button", { name: "Close", exact: true }).click();
-  await openFilters(screen);
-  await screen.getByRole("checkbox", { name: "dirty-project", exact: true }).press("Space");
+  await openFilter(screen, "Repository");
+  await choice(screen, "dirty-project").press("Space");
   await expect(screen.getByRole("table")).toContainText("dirty-project");
-  await screen.getByRole("checkbox", { name: "Failed", exact: true }).press("Space");
-  await screen.getByRole("checkbox", { name: "Failed", exact: true }).press("Escape");
-  await expect(screen.getByRole("checkbox", { name: "Failed", exact: true })).toBeHidden();
+  await choice(screen, "Repository, back to all filters").click();
+  await choice(screen, "Outcome").click();
+  await choice(screen, "Failed").press("Space");
+  await choice(screen, "Failed").press("Escape");
+  await expect(choice(screen, "Failed")).toBeHidden();
+  await expect(choice(screen, "Remove filter: Failed")).toBeVisible();
   await expect(screen.getByText("Nothing matches these filters", { exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Clear filters", exact: true }).click();
-  await openFilters(screen);
-  await expect(
-    screen.getByRole("checkbox", { name: "dirty-project", exact: true }),
-  ).not.toBeChecked();
-  await screen.getByRole("checkbox", { name: "dirty-project", exact: true }).press("Escape");
+  await openFilter(screen, "Repository");
+  await expect(choice(screen, "dirty-project")).toHaveAttribute("aria-pressed", "false");
+  await choice(screen, "dirty-project").press("Escape");
   await expect(screen.getByRole("table")).toBeVisible();
 
   await browser.setViewport({ width: 390, height: 300 });
@@ -53,14 +57,22 @@ test("[deterministic] audit log repository search and machine filter persist in 
   browser,
 }) => {
   await app.open("/settings/audit-log");
-  await openFilters(screen);
+  await openFilter(screen, "Repository");
   await screen
     .getByRole("searchbox", { name: "Find a repository", exact: true })
     .fill("dirty-project");
-  await expect(screen.getByRole("checkbox", { name: "dirty-project", exact: true })).toBeVisible();
-  await expect(screen.getByRole("checkbox", { name: "clean-project", exact: true })).toHaveCount(0);
-  await screen.getByRole("checkbox", { name: "E2E machine", exact: true }).press("Space");
+  await expect(choice(screen, "dirty-project")).toBeVisible();
+  await expect(choice(screen, "clean-project")).toHaveCount(0);
+  await browser.keyboard.press("Shift+Tab");
+  await expect(choice(screen, "Repository, back to all filters")).toBeFocused();
+  await browser.keyboard.press("Shift+Tab");
+  await expect(choice(screen, "Filters")).toBeFocused();
+  await expect(choice(screen, "dirty-project")).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(choice(screen, "dirty-project")).toHaveCount(0);
+  await openFilter(screen, "Machine");
+  await choice(screen, "E2E machine").press("Space");
   await browser.reload();
-  await openFilters(screen);
-  await expect(screen.getByRole("checkbox", { name: "E2E machine", exact: true })).toBeChecked();
+  await openFilter(screen, "Machine, 1 active");
+  await expect(choice(screen, "E2E machine")).toHaveAttribute("aria-pressed", "true");
 });

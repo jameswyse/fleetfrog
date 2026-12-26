@@ -623,6 +623,34 @@ test(
 );
 
 test(
+  "a link to a group keeps it chosen when one project is left, and it can be cleared",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const group = { id: other, name: "Garden", color: null, icon: null };
+      const { state, services } = yield* savedProjects();
+      yield* SubscriptionRef.update(state, (data) => ({
+        ...data,
+        projects: data.projects.slice(0, 1),
+        directory: { ...data.directory, groups: [group] },
+      }));
+
+      const overview = AppRoute.Projects({ search: { group: ChosenGroup.make(group.id) } });
+      const { play, history } = yield* openPage(services, overview);
+      yield* play.expect(button("Remove filter: Garden")).toExist();
+
+      yield* play.click(button("Create project"));
+      const form = HtmlLocator.role("dialog", { name: "Create project" });
+      const chosen = Locator.inside(form, HtmlLocator.role("combobox", { name: "Group" }));
+      assert.equal(HtmlLocator.value(play.root.get(chosen)), group.id);
+      yield* play.click(Locator.inside(form, button("Cancel")));
+
+      yield* play.click(button("Remove filter: Garden"));
+      assert.equal(history.entries().at(-1), "/projects");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "creating a project offers the repositories that aren't in one, in the same group",
   testEffect(() =>
     Effect.gen(function* () {

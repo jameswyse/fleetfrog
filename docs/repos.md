@@ -11,7 +11,7 @@ Repos shows every Git repo down the side and every machine across the top. Each 
 | !             | Something needs attention, such as a merge conflict |
 | Dotted circle | The repo isn't on this machine                      |
 
-Choose a cell to see its branches, worktrees, stashes and pull requests. You can pin repos to the top, put them in groups and filter them by state.
+Choose a cell to see its branches, worktrees, stashes and pull requests. You can pin repos to the top, put them in groups, and choose **●** or **↑↓** above the list to see only the repos with changes or commits to push or pull. On a smaller screen, those are under the filter button beside the search.
 
 Right-click a repo, group or machine for its actions, or hold it on a touchscreen. To move a repo to another group, drag its name there or choose **Move to group**. To pin it, drag it to the top. Drag a group's heading to change the order of your groups.
 
@@ -44,7 +44,7 @@ Admins can also discard changes, delete branches, stashes and worktrees, and rem
 
 Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. FleetFrog then permanently deletes each checkout 7, 30 or 90 days after it went to the trash, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
 
-To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page.
+To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page, or under **View** on a smaller screen.
 
 To protect a branch from **Tidy branches**, add its name in **Settings › Cleanup**.
 

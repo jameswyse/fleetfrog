@@ -1,11 +1,17 @@
+import { Effect, Layer, Stream } from "effect";
 import { HtmlCommand } from "effect/ui/html";
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { Hub } from "#/rpc/Hub.ts";
+import { CurrentSession } from "#/rpc/SessionService.ts";
 import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet } from "../actions/testActionTargets.ts";
+import { revealSearch } from "../overview/revealSearch.ts";
+import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { RepositoryToolbar } from "./RepositoryToolbar.ts";
 
 const props = {
@@ -16,13 +22,13 @@ const props = {
   live: true,
   archived: 0,
   covered: false,
-  compact: false,
 };
 
 const search = Locator.attr("aria-label", "Search repositories");
 
 test("slash focuses and selects the search outside editable fields and dialogs", () => {
   const scene = HtmlScene.start(RepositoryToolbar, props);
+  scene.expectMount(revealSearch({}));
   scene.props({ ...props, covered: true });
   assert.throws(() => scene.fireDocument("keydown", { key: "/" }), /nothing listens/);
   scene.props(props);
@@ -32,20 +38,42 @@ test("slash focuses and selects the search outside editable fields and dialogs",
   assert.equal(scene.pending.length, 2);
   scene.resolve(HtmlCommand.Focus, { found: true }).resolve(HtmlCommand.Select, { found: true });
 });
-test("typing, clearing and switching filters report the new route values and show matching counts", () => {
-  const scene = HtmlScene.start(RepositoryToolbar, props);
-  assert.equal(HtmlLocator.value(scene.get(search)), "shop");
-  const all = HtmlLocator.role("radio", { name: /All\s*1/ });
-  assert.equal(HtmlLocator.checked(scene.get(all)), true);
-  scene.type(search, "missing").emitted({ _tag: "Searched", query: "missing" });
-  scene.props({ ...props, query: "missing" });
-  assert(scene.query(HtmlLocator.role("radio", { name: /All\s*0/ })));
-  scene
-    .click(HtmlLocator.role("radio", { name: /Has changes/ }))
-    .emitted({ _tag: "Filtered", filter: "changes" });
-  scene
-    .click(HtmlLocator.role("button", { name: "Clear the search" }))
-    .emitted({ _tag: "Searched", query: "" });
-  assert.match(scene.pending[0]?.command.args, { ref: { key: /search/ } });
-  scene.resolve(HtmlCommand.Focus, { found: true });
-});
+
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+
+test(
+  "typing, clearing and choosing a state report the new route values and show matching counts",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(RepositoryToolbar, props);
+      assert.equal(HtmlLocator.value(play.root.get(search)), "shop");
+      yield* play.expect(button(/^All1/)).toHaveAttribute("aria-pressed", "true");
+      yield* play.type(search, "missing");
+      play.root.setProps({ ...props, query: "missing" });
+      yield* TestHost.settle;
+      yield* play.expect(button(/^All0/)).toExist();
+      yield* play.click(button(/^Has changes/));
+      yield* play.click(button("Clear the search"));
+      yield* play.expect(search).toBeFocused();
+
+      play.root.setProps({ ...props, query: "", filter: "changes" });
+      yield* TestHost.settle;
+      yield* play.click(button("Remove filter: Has changes"));
+      assert.deepEqual(play.root.emitted, [
+        { _tag: "Searched", query: "missing" },
+        { _tag: "Filtered", filter: "changes" },
+        { _tag: "Searched", query: "" },
+        { _tag: "Filtered", filter: "all" },
+      ]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          CurrentSession.toLayer(() => Stream.never),
+          CurrentLayout.toLayer(() => Stream.never),
+          Layer.mock(RepositoryLayoutService, {}),
+          Layer.mock(Hub, {}),
+        ).pipe(Layer.provideMerge(TestHost.layer())),
+      ),
+    ),
+  ),
+);
