@@ -111,6 +111,7 @@ export interface SimMachine {
 }
 
 export interface DemoWorld {
+  readonly startedAt: DateTime.Utc;
   readonly remotes: ReadonlyMap<RepositoryKey, SimRemote>;
   readonly machines: ReadonlyArray<SimMachine>;
 }
@@ -469,7 +470,7 @@ export function buildWorld(options: {
     archiveFolder: machine.archive,
   }));
 
-  return { remotes, machines };
+  return { startedAt: now, remotes, machines };
 }
 
 export function defaultTip(repository: SimRepository): SimCommit | null {

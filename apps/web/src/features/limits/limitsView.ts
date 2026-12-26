@@ -1,7 +1,7 @@
 import { Array, DateTime, Order, Schema } from "effect";
 
 import { agentNames } from "#/ui/agentNames.ts";
-import { formatMinutes } from "#/ui/formatDuration.ts";
+import { plural } from "#/ui/plural.ts";
 
 import type {
   AccountLimits,
@@ -56,12 +56,22 @@ export function describeReset({ resetsAt }: LimitWindow, now: number) {
   }
 
   if (left < minuteMillis) {
-    return { over: false, text: "within a minute" };
+    return { over: false, text: "Resets now" };
   }
 
-  const when = left < dayMillis ? `in ${formatMinutes(left)}` : describeDay(resetsAt, now);
+  if (left >= dayMillis) {
+    return { over: false, text: `Resets ${describeDay(resetsAt, now)}` };
+  }
 
-  return { over: false, text: when };
+  const minutes = Math.floor(left / minuteMillis);
+  const hours = Math.floor(minutes / hour);
+  const rest = minutes % hour;
+
+  const duration = [hours && plural(hours, "hour"), rest && plural(rest, "minute")]
+    .filter(Boolean)
+    .join(" ");
+
+  return { over: false, text: `Resets in ${duration}` };
 }
 
 const estimates = [
@@ -74,7 +84,7 @@ const estimates = [
   },
 ] as const;
 
-export function describeRunOut(runsOutAt: DateTime.Utc, now: number, about: "about " | "~") {
+export function describeRunOut(runsOutAt: DateTime.Utc, now: number) {
   const left = DateTime.toEpochMillis(runsOutAt) - now;
 
   if (left <= 0) {
@@ -84,7 +94,7 @@ export function describeRunOut(runsOutAt: DateTime.Utc, now: number, about: "abo
   if (left >= dayMillis) {
     const startOfHour = DateTime.toDate(runsOutAt).setMinutes(0, 0, 0);
 
-    return `Runs out ${about}${describeDay(DateTime.makeUnsafe(startOfHour), now, weekdayHourFormat)}`;
+    return `Runs out about ${describeDay(DateTime.makeUnsafe(startOfHour), now, weekdayHourFormat)}`;
   }
 
   const estimate = estimates.find(({ from }) => left >= from);
@@ -95,7 +105,7 @@ export function describeRunOut(runsOutAt: DateTime.Utc, now: number, about: "abo
 
   const { step, unit, format } = estimate;
 
-  return `Runs out in ${about}${format.format((Math.floor(left / step) * step) / unit)}`;
+  return `Runs out in about ${format.format((Math.floor(left / step) * step) / unit)}`;
 }
 
 const wholeCredits = new Intl.NumberFormat(undefined, {
@@ -120,7 +130,8 @@ export function describeSpending({ used, limit, currency }: LimitSpending) {
 
   return {
     spent: money.format(used),
-    note: limit === null ? "Pay as you go" : `Pay as you go, ${money.format(limit)} limit`,
+    cap: limit === null ? null : money.format(limit),
+    left: limit === null ? null : money.format(Math.max(0, limit - used)),
   };
 }
 
@@ -180,14 +191,54 @@ export function describeCheck(check: ReadingCheck, agent: string) {
   }
 }
 
+const WindowIdentity = Schema.Struct({
+  group: Schema.String,
+  reset: Schema.NullOr(Schema.Finite),
+  slot: Schema.Int,
+});
+
+function windowIdentities(
+  windows: readonly LimitWindow[],
+  previous: readonly (typeof WindowIdentity.Type)[],
+) {
+  const unmatched = new Set(previous);
+  let next = previous.reduce((max, { slot }) => Math.max(max, slot + 1), 0);
+
+  function take(group: string, reset?: number | null) {
+    for (const held of unmatched) {
+      if (held.group === group && (reset === undefined || held.reset === reset)) {
+        unmatched.delete(held);
+
+        return held.slot;
+      }
+    }
+
+    return undefined;
+  }
+
+  const exact = windows.map(({ name, minutes, resetsAt }) => {
+    const group = JSON.stringify([name, minutes]);
+    const reset = resetsAt?.epochMilliseconds ?? null;
+
+    return { group, reset, slot: take(group, reset) };
+  });
+
+  return exact.map(({ group, reset, slot }) => ({
+    group,
+    reset,
+    slot: slot ?? take(group) ?? next++,
+  }));
+}
+
 export const AccountState = Schema.Struct({
+  windows: Schema.Array(WindowIdentity),
   key: Schema.String,
   readAt: Schema.DateTimeUtc,
   failed: Schema.Boolean,
   open: Schema.Boolean,
 });
 
-type AccountState = typeof AccountState.Type;
+export type AccountState = typeof AccountState.Type;
 
 const homeOrder = Order.Struct({ machine: Order.String, home: Order.String });
 
@@ -203,6 +254,7 @@ export function accountRows(limits: readonly AccountLimits[], previous: readonly
     const failed = check === "failed" || (!recovered && earlier?.failed === true);
 
     const state = {
+      windows: windowIdentities(account.windows, earlier?.windows ?? []),
       key,
       readAt: fellBack ? earlier.readAt : readAt,
       failed,
@@ -240,23 +292,17 @@ export function readingStatus(
   },
 ) {
   if (hubUnavailable) {
-    return { muted: true, note: "Hub unavailable" };
+    return { muted: true, failed: false, note: "Hub unavailable" };
   }
 
   const maxAge = tool === "grok-build" ? 2 * hourMillis : 20 * minuteMillis;
   const old = now - DateTime.toEpochMillis(readAt) >= maxAge;
 
   return {
+    failed: outcome === "failed",
     muted: old || (outcome !== "ready" && outcome !== "reading"),
     note: describeCheck(outcome, agentNames[tool])?.short ?? (old ? "Old reading" : null),
   };
-}
-
-export function machineNames(
-  { homes }: AccountLimits,
-  machineName: (machine: MachineId) => string,
-) {
-  return [...new Set(homes.map(({ machine }) => machineName(machine)))].join(", ");
 }
 
 function distinctFolder(home: string, others: readonly string[]) {
@@ -273,7 +319,7 @@ function distinctFolder(home: string, others: readonly string[]) {
   return home;
 }
 
-export function tellApart(
+function accountPlace(
   account: AccountLimits,
   accounts: readonly AccountLimits[],
   machineName: (machine: MachineId) => string,
@@ -284,24 +330,31 @@ export function tellApart(
     return null;
   }
 
-  const machines = machineNames(account, machineName);
-  const ambiguous = rivals.filter((other) => machineNames(other, machineName) === machines);
+  const [{ home, machine }] = account.homes;
+  const others = rivals.flatMap((other) => other.homes);
 
-  if (ambiguous.length === 0) {
-    return machines;
-  }
+  const shared = others.some((place) => place.home === home);
 
-  return account.homes
-    .map(({ machine, home }) => {
-      const label = machineName(machine);
+  const folder = distinctFolder(
+    home,
+    others.flatMap((place) => (!shared || place.machine === machine ? [place.home] : [])),
+  );
 
-      const others = ambiguous.flatMap((other) =>
-        other.homes
-          .filter((place) => machineName(place.machine) === label)
-          .map((place) => place.home),
-      );
+  return shared ? `${machineName(machine)} · ${folder}` : folder;
+}
 
-      return `${label} ${distinctFolder(home, others)}`;
-    })
-    .join(", ");
+export function tellApart(
+  accounts: readonly AccountLimits[],
+  machineName: (machine: MachineId) => string,
+) {
+  const labels = accounts.map((account) => ({
+    tool: account.tool,
+    place: accountPlace(account, accounts, machineName),
+  }));
+
+  return labels.map((label) => {
+    const same = labels.filter(({ tool, place }) => tool === label.tool && place === label.place);
+
+    return same.length > 1 ? `${label.place} · ${same.indexOf(label) + 1}` : label.place;
+  });
 }

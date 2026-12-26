@@ -8,40 +8,26 @@ import type { LimitTool, LimitWindow } from "@fleetfrog/protocol/domain/limits";
 
 import type { DemoMachine } from "./demoFleetData.ts";
 
-const minute = 60_000;
-const session = 5 * 60;
 const week = 7 * 24 * 60;
+
+function weekly(usedPercent: number, hoursLeft: number, name: string | null = null) {
+  return { usedPercent, hoursLeft, name };
+}
 
 const plans = {
   "claude-code": {
     plan: "Claude Ultra",
     folder: ".claude",
-    paceExponents: { [session]: 1.6, [week]: 0.6 },
+    limits: [weekly(56, 74), weekly(72, 74, "Fable"), weekly(30, 74, "Sonnet")],
   },
-  codex: { plan: "pro", folder: ".codex", paceExponents: { [session]: 2.2, [week]: 1.8 } },
-  "grok-build": { plan: "Premium", folder: ".grok", paceExponents: { [week]: 1.9 } },
+  codex: { plan: "pro", folder: ".codex", limits: [weekly(76, 60), weekly(38, 60, "Code review")] },
+  "grok-build": { plan: "Premium", folder: ".grok", limits: [weekly(94, 9.5)] },
 } satisfies Partial<
   Record<
     typeof LimitTool.Type,
-    {
-      readonly plan: string;
-      readonly folder: string;
-      readonly paceExponents: Record<number, number>;
-    }
+    { plan: string; folder: string; limits: ReadonlyArray<ReturnType<typeof weekly>> }
   >
 >;
-
-function limitWindow(minutes: number, paceExponent: number, now: DateTime.Utc): LimitWindow {
-  const length = minutes * minute;
-  const elapsed = DateTime.toEpochMillis(now) % length;
-
-  return {
-    minutes,
-    name: null,
-    usedPercent: Math.round(100 * (elapsed / length) ** paceExponent),
-    resetsAt: DateTime.add(now, { milliseconds: length - elapsed }),
-  };
-}
 
 function spareUse(now: DateTime.Utc) {
   const fullReset = (hours: number) => ({
@@ -51,12 +37,25 @@ function spareUse(now: DateTime.Utc) {
   });
 
   return {
-    credits: { balance: 1840, unlimited: false, paying: false },
+    credits: { balance: 0, unlimited: false, paying: false },
     resets: [fullReset(36), fullReset(12 * 24)],
   };
 }
 
-export function sampleLimits({ key, home }: DemoMachine, now: DateTime.Utc) {
+export function sampleLimits(
+  { key, home }: DemoMachine,
+  startedAt: DateTime.Utc,
+  now: DateTime.Utc,
+) {
+  const elapsedMinutes = (now.epochMilliseconds - startedAt.epochMilliseconds) / 60_000;
+
+  const reset = (hoursLeft: number) => {
+    const first = hoursLeft * 60;
+    const periods = Math.floor((elapsedMinutes + week - first) / week);
+
+    return DateTime.add(startedAt, { minutes: first + periods * week });
+  };
+
   const tools = new Set(
     demoSessions.flatMap(({ machine, agent }) => (machine === key ? [demoAgents[agent].tool] : [])),
   );
@@ -64,20 +63,26 @@ export function sampleLimits({ key, home }: DemoMachine, now: DateTime.Utc) {
   return Struct.keys(plans)
     .filter((tool) => tools.has(tool))
     .map((tool) => {
-      const { plan, folder, paceExponents } = plans[tool];
+      const { plan, folder, limits } = plans[tool];
 
       return HomeLimits.cases.Read.make({
         tool,
         home: `${home}/${folder}`,
         account: `demo-${tool}`,
         plan,
-        ...(tool === "codex" && spareUse(now)),
+        ...(tool === "codex" && spareUse(startedAt)),
         ...(tool === "grok-build" && {
           payAsYouGo: { used: 3.4, limit: 25, currency: "USD" },
         }),
-        windows: Object.entries(paceExponents).map(([minutes, exponent]) =>
-          limitWindow(Number(minutes), exponent, now),
-        ),
+        ...(tool === "claude-code" && {
+          payAsYouGo: { used: 12.5, limit: 50, currency: "USD" },
+        }),
+        windows: limits.map(({ name, usedPercent, hoursLeft }): LimitWindow => ({
+          name,
+          minutes: week,
+          usedPercent: elapsedMinutes < hoursLeft * 60 ? usedPercent : 0,
+          resetsAt: reset(hoursLeft),
+        })),
       });
     });
 }

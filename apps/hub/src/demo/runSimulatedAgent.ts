@@ -148,7 +148,9 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   );
 
   const reportLimits = DateTime.now.pipe(
-    Effect.flatMap((now) => send(client.ReportLimits({ homes: sampleLimits(machine.spec, now) }))),
+    Effect.flatMap((now) =>
+      send(client.ReportLimits({ homes: sampleLimits(machine.spec, world.startedAt, now) })),
+    ),
   );
 
   const followT3Code = (answer?: T3ThreadAnswer): Effect.Effect<void> =>
