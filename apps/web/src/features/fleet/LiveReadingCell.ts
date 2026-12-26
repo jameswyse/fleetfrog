@@ -3,6 +3,7 @@ import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
+import { ChartedMetric } from "@fleetfrog/protocol/domain/preferences";
 
 import { FigureCell } from "./FigureCell.ts";
 import {
@@ -12,7 +13,6 @@ import {
   withLiveReading,
 } from "./liveReadings.ts";
 import { MachineReadingCell } from "./ReadingCell.ts";
-import { ChartedMetric } from "./readingSeries.ts";
 
 export const LiveReadingCell = Html.component({
   name: "LiveReadingCell",

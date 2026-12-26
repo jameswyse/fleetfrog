@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { AmountFigure } from "./AmountFigure.ts";
@@ -16,14 +17,7 @@ import {
   UsageAgentIcon,
   UsageNames,
 } from "./usageLabels.ts";
-import {
-  amountOf,
-  isSameScope,
-  largestFirst,
-  SeriesColors,
-  UsageMeasure,
-  UsagePeriod,
-} from "./usageView.ts";
+import { amountOf, isSameScope, largestFirst, SeriesColors, UsagePeriod } from "./usageView.ts";
 
 const Measured = { measure: UsageMeasure };
 const Events = UiSchema.TaggedEnum({ Measured });

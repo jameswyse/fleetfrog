@@ -5,8 +5,10 @@ import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { page } from "#/app/page.ts";
+import { PageFallback } from "#/app/PageFallback.ts";
 import { startPage } from "#/app/redirectFor.ts";
 import { Reload } from "#/app/reload.ts";
+import { isLeavingOptionsOut, withRememberedOptions } from "#/app/rememberedRoute.ts";
 import { AppRoute, besideSettingsMenu } from "#/app/routes.ts";
 import { LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
@@ -17,7 +19,7 @@ import { User } from "@fleetfrog/protocol/domain/user";
 
 import { CommandPalette } from "../commandPalette/CommandPalette.ts";
 import { OpenLibraryList } from "../library/OpenLibraryList.ts";
-import { CurrentPreferences } from "../preferences/PreferencesService.ts";
+import { LoadedPreferences } from "../preferences/PreferencesService.ts";
 import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { AskedSearch } from "../sessions/askedSearch.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
@@ -25,6 +27,7 @@ import { BatchResults } from "./BatchResults.ts";
 import { HubStatus } from "./HubStatus.ts";
 import { LateFailures } from "./LateFailures.ts";
 import { MainNavigation } from "./MainNavigation.ts";
+import { NameOptions } from "./NameOptions.ts";
 import { ReloadNotice } from "./ReloadNotice.ts";
 import { SettingsSidebar } from "./SettingsSidebar.ts";
 import { Toasts } from "./Toasts.ts";
@@ -71,7 +74,7 @@ export const AppShell = Html.component({
   queries: {
     hub: { query: LiveFleet, args },
     runs: { query: LiveRuns, args },
-    preferences: { query: CurrentPreferences, args },
+    preferences: { query: LoadedPreferences, args },
   },
 })
   .make({
@@ -127,14 +130,24 @@ export const AppShell = Html.component({
       const user = account === "Open" ? null : account;
       const fleet = state?.snapshot?.fleet ?? null;
       const active = AsyncResult.isSuccess(runs) ? runs.value.active.length : 0;
-      const prefs = AsyncResult.isSuccess(preferences) ? preferences.value : null;
+      const loaded = AsyncResult.isSuccess(preferences) ? preferences.value : null;
+
+      const remembering = isLeavingOptionsOut(route) ? route : null;
+
+      const remembered =
+        remembering !== null && loaded?.owner === (user?.id ?? "open")
+          ? withRememberedOptions(remembering, loaded.preferences)
+          : null;
 
       const withSidebar = besideSettingsMenu(route);
 
       return ToastProvider(h, {
         props: { timeout: 8000, limit: Infinity },
         view: (toasts) => {
-          const body = page(h, route, user, pageRevision, asked);
+          const body =
+            remembering !== null && remembered === null
+              ? PageFallback(h, { key: "remembering", props: { route, status: "Initial" } })
+              : page(h, remembered ?? route, user, pageRevision, asked);
 
           return h.div
             .class(
@@ -216,7 +229,7 @@ export const AppShell = Html.component({
                               user,
                               version: fleet?.hubVersion ?? null,
                               commit: fleet?.hubCommit ?? null,
-                              colorScheme: prefs?.colorScheme ?? "system",
+                              colorScheme: loaded?.preferences.colorScheme ?? "system",
                             },
                           }),
                         ),
@@ -251,6 +264,12 @@ export const AppShell = Html.component({
                 ),
               BatchResults(h, { key: "batch-results", props: { route, userId: user?.id ?? null } }),
               LateFailures(h, { key: "late-failures" }),
+              remembering !== null &&
+                remembered !== null &&
+                NameOptions(h, {
+                  key: AppRoute.print(remembering),
+                  props: { address: remembering, opened: remembered },
+                }),
               h.props.denied && DeniedPage(h, { props: { route } }),
               ReloadNotice(h, { key: "reload-notice" }),
               Toasts(h, toasts, { route, onReload: Message.RequestedReload() }),

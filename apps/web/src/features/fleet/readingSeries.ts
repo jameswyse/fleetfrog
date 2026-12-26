@@ -1,16 +1,15 @@
-import { DateTime, Duration, Schema } from "effect";
+import { DateTime, Duration } from "effect";
 
 import { readingRanges } from "@fleetfrog/protocol/domain/machineReading";
 
 import type { MachineReading } from "@fleetfrog/protocol/domain/machineReading";
+import type { ChartedMetric } from "@fleetfrog/protocol/domain/preferences";
 
 import type { MachineHistory } from "./machineHistory.ts";
 
 export type ReadingMetric = "cpu" | "memory" | "disk";
 
-export const chartedMetrics = ["cpu", "memory", "network", "temperature"] as const;
-export const ChartedMetric = Schema.Literals(chartedMetrics);
-export type ChartedMetric = typeof ChartedMetric.Type;
+export const defaultReadingRange = "hour";
 
 export interface ReadingPoint {
   readonly at: DateTime.Utc;

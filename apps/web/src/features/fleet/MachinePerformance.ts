@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { Pause } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -10,9 +11,13 @@ import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
+import { ChartedMetric, chartedMetrics } from "@fleetfrog/protocol/domain/preferences";
 
+import { SavePreference } from "../preferences/SavePreference.ts";
+import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { currentValues } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
 import { liveReadingOf, WatchedReadings, withLiveReading } from "./liveReadings.ts";
@@ -21,16 +26,11 @@ import { notUpdating } from "./ReadingCell.ts";
 import { formatTime, ReadingChart } from "./ReadingChart.ts";
 import { linePaints, networkDirections, readingIcons, readingLabels } from "./readingLabels.ts";
 import { describeValues, formatReading } from "./readingScale.ts";
-import {
-  ChartedMetric,
-  chartedMetrics,
-  pointNear,
-  readingSeries,
-  valuesByLine,
-} from "./readingSeries.ts";
+import { defaultReadingRange, pointNear, readingSeries, valuesByLine } from "./readingSeries.ts";
 import { describeReadingAmount, formatLoad, freeMemory } from "./systemFormat.ts";
 
 import type { SystemUsage } from "@fleetfrog/protocol/domain/machine";
+import type { MachineView } from "@fleetfrog/protocol/domain/preferences";
 
 import type { MachineHistory } from "./machineHistory.ts";
 
@@ -38,12 +38,12 @@ const Message = UiSchema.TaggedEnum({
   ChoseMetric: { metric: ChartedMetric },
   ChoseRange: { range: ReadingRange },
   Pointed: { position: Schema.NullOr(Schema.Finite) },
+  FinishedSave: { state: SaveState },
   Retried: {},
 });
 type Message = typeof Message.Type;
 
 const defaultMetric = "cpu";
-const defaultRange = "hour";
 
 const rangeLabels = [
   ["hour", "1 h", "Last hour"],
@@ -288,6 +288,12 @@ function missingHistory(h: Html.H<Message>, machine: Machine, failed: boolean) {
     : PanelLoading(h, "Loading the history…", "");
 }
 
+function remember(machine: MachineView) {
+  return Command.map(SavePreference.make({ patch: { machine } }), (state) =>
+    Message.FinishedSave({ state }),
+  );
+}
+
 export const MachinePerformance = Html.component({
   name: "MachinePerformance",
   props: Schema.Struct({ route: AppRoute.subset(["Machine"]), machine: Machine }),
@@ -295,6 +301,7 @@ export const MachinePerformance = Html.component({
     cursor: Schema.NullOr(Schema.Finite),
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     history: {
       query: ReadMachineHistory,
@@ -303,7 +310,7 @@ export const MachinePerformance = Html.component({
           ? undefined
           : {
               machineId: machine.id,
-              range: route.search.range ?? defaultRange,
+              range: route.search.range ?? defaultReadingRange,
             },
     },
     readings: { query: WatchedReadings, args: () => ({}) },
@@ -314,17 +321,16 @@ export const MachinePerformance = Html.component({
     update: {
       ChoseMetric: ($, { metric }) =>
         $.run(
-          Router.patchSearch(AppRoute, $.props.route, {
-            metric: metric === defaultMetric ? undefined : metric,
-          }).pipe(Command.asNoop),
+          Router.patchSearch(AppRoute, $.props.route, { metric }).pipe(Command.asNoop),
+          remember({ metric }),
         ),
       ChoseRange: ($, { range }) =>
         $.evolve({ cursor: null }).run(
-          Router.patchSearch(AppRoute, $.props.route, {
-            range: range === defaultRange ? undefined : range,
-          }).pipe(Command.asNoop),
+          Router.patchSearch(AppRoute, $.props.route, { range }).pipe(Command.asNoop),
+          remember({ range }),
         ),
       Pointed: ($, { position }) => $.evolve({ cursor: position }),
+      FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("machine", state)),
       Retried: ($) => $.run(refreshMachineHistory.make({})),
     },
     view: (h, { cursor }) => {
@@ -332,7 +338,7 @@ export const MachinePerformance = Html.component({
       const live = liveReadingOf(h.queries.readings, h.props.machine.id);
       const stopped = live?.stopped ?? false;
       const machine = withLiveReading(h.props.machine, live);
-      const { range = defaultRange } = route.search;
+      const { range = defaultReadingRange } = route.search;
       const metrics = shownMetrics(h.props.machine);
       const metric = metrics.find((item) => item === route.search.metric) ?? defaultMetric;
       const result = h.queries.history;
@@ -419,4 +425,4 @@ export const MachinePerformance = Html.component({
         );
     },
   })
-  .pipe(Component.provide([ReadMachineHistory.layer, WatchedReadings.layer]));
+  .pipe(Component.provide([ReadMachineHistory.layer, WatchedReadings.layer, SavePreference.layer]));
