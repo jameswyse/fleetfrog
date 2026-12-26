@@ -1,16 +1,11 @@
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 
-import {
-  comparedToolNames,
-  installedAgents,
-  machinesWithAgents,
-  missingAgents,
-} from "./agentVersions.ts";
+import { comparedToolNames, installedAgents, listAgents, missingAgents } from "./agentVersions.ts";
 import { FactTable } from "./FactTable.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import type { Fact } from "./FactTable.ts";
 
@@ -18,20 +13,19 @@ export function CodingAgents<M>(
   h: Html.H<M>,
   {
     machine,
-    fleet: { hubVersion, machines },
+    hubVersion,
     compare,
   }: {
     readonly machine: Machine;
-    readonly fleet: Pick<Fleet, "hubVersion" | "machines">;
+    readonly hubVersion: string;
     readonly compare: M;
   },
 ) {
   const installed = installedAgents(machine);
-  const missing = missingAgents(machine).map((tool) => comparedToolNames[tool]);
-  const outdated = machine.codingAgents === null && agentBehindHub(machine, hubVersion);
+  const missing = missingAgents(machine);
   const muted = h.span.class("text-ink-muted");
 
-  if (installed.length === 0 && !(machine.features.sessions && (outdated || missing.length > 0))) {
+  if (installed.length === 0 && !machine.features.sessions) {
     return h.text("");
   }
 
@@ -45,14 +39,21 @@ export function CodingAgents<M>(
           ? muted.children("Installed, version unknown")
           : h.span.class("wrap-anywhere tabular-nums").children(version),
       ]),
-      ["Not installed", missing.length > 0 && muted.children(missing.join(", "))],
-      ["Not known yet", outdated && muted.children("Update the FleetFrog agent to see the rest")],
+      ["Not installed", missing.length > 0 && muted.children(listAgents(missing))],
+      [
+        "Not known yet",
+        machine.codingAgents === null &&
+          muted.children(
+            agentBehindHub(machine, hubVersion)
+              ? "Update the FleetFrog agent to see the rest"
+              : "Waiting for the FleetFrog agent’s first check",
+          ),
+      ],
     ],
-    machinesWithAgents(machines).length > 1 &&
-      h.button
-        .attrs({ type: "button", "aria-haspopup": "dialog" })
-        .on("click", compare)
-        .class("ms-auto min-h-7 rounded font-medium text-accent-text hover:underline max-xs:ms-0")
-        .children("Compare versions"),
+    h.button
+      .attrs({ type: "button", "aria-haspopup": "dialog" })
+      .on("click", compare)
+      .class("ms-auto min-h-7 rounded font-medium text-accent-text hover:underline max-xs:ms-0")
+      .children("Compare versions"),
   );
 }

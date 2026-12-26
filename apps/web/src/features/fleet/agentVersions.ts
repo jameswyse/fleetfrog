@@ -16,6 +16,11 @@ export const comparedToolNames = {
 
 export const compareVersionsTitle = "Compare coding agent versions";
 
+const listFormat = new Intl.ListFormat(undefined, { type: "conjunction" });
+
+export const listAgents = (tools: ReadonlyArray<ComparedTool>) =>
+  listFormat.format(tools.map((tool) => comparedToolNames[tool]));
+
 const toolOrder: ReadonlyArray<ComparedTool> = [
   ...new Set<ComparedTool>(["claude-code", "codex", "opencode", ...ComparedTool.literals]),
 ];
@@ -64,7 +69,7 @@ export interface ComparedAgent {
 const collator = new Intl.Collator("en", { numeric: true });
 
 function splitPrerelease(version: string) {
-  const [numbers = "", ...prerelease] = (version.split("+")[0] ?? "").split("-");
+  const [numbers = "", ...prerelease] = version.split("-");
 
   return { numbers, prerelease: prerelease.join("-") };
 }
@@ -84,10 +89,6 @@ function newestFirst({ version: first }: VersionGroup, { version: second }: Vers
   return first === null || second === null
     ? Number(first === null) - Number(second === null)
     : newestVersionFirst(first, second);
-}
-
-export function machinesWithAgents(machines: ReadonlyArray<Machine>) {
-  return machines.filter((machine) => installedAgents(machine).length > 0);
 }
 
 export function compareAgents(compared: ReadonlyArray<Machine>) {

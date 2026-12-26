@@ -10,7 +10,12 @@ import { Dialog } from "#/ui/Dialog.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { comparedToolNames, compareAgents, compareVersionsTitle } from "./agentVersions.ts";
+import {
+  comparedToolNames,
+  compareAgents,
+  compareVersionsTitle,
+  listAgents,
+} from "./agentVersions.ts";
 
 import type { View } from "effect/ui";
 
@@ -20,43 +25,40 @@ import type { ComparedAgent } from "./agentVersions.ts";
 
 const mostNamed = 8;
 
-const Message = UiSchema.TaggedEnum({ NamedAll: { id: Schema.String }, Closed: {} });
+const Message = UiSchema.TaggedEnum({ Closed: {} });
 type Message = typeof Message.Type;
 
-function machineNames(
-  h: Html.H<Message>,
-  id: string,
-  machines: ReadonlyArray<Machine>,
-  namedAll: ReadonlyArray<string>,
-) {
-  const named =
-    machines.length <= mostNamed + 1 || namedAll.includes(id)
-      ? machines
-      : machines.slice(0, mostNamed);
-
-  const more = machines.length - named.length;
-
-  return h.div.class("min-w-0").children(
-    h.ul.class("flex flex-wrap gap-x-1.5").children(
-      named.map((machine, index) =>
-        h.li
-          .key(machine.id)
-          .class("min-w-0 wrap-anywhere")
-          .children(
-            machineLabel(machine),
-            machine.connection._tag === "Offline" &&
-              h.span.class("text-ink-muted").children(" (offline)"),
-            index < named.length - 1 && ",",
-          ),
-      ),
+const nameList = (h: Html.H<Message>, machines: ReadonlyArray<Machine>) =>
+  h.ul.class("flex flex-wrap gap-x-1.5").children(
+    machines.map((machine, index) =>
+      h.li
+        .key(machine.id)
+        .class("min-w-0 wrap-anywhere")
+        .children(
+          machineLabel(machine),
+          machine.connection._tag === "Offline" &&
+            h.span.class("text-ink-muted").children(" (offline)"),
+          index < machines.length - 1 && ",",
+        ),
     ),
-    more > 0 &&
-      h.button
-        .attr("type", "button")
-        .on("click", Message.NamedAll({ id }))
-        .class("min-h-7 rounded font-medium text-accent-text hover:underline")
-        .children(`Show ${more} more`),
   );
+
+function machineNames(h: Html.H<Message>, machines: ReadonlyArray<Machine>) {
+  const named = machines.length <= mostNamed + 1 ? machines : machines.slice(0, mostNamed);
+  const rest = machines.slice(named.length);
+
+  return h.div
+    .class("min-w-0")
+    .children(
+      nameList(h, named),
+      rest.length > 0 &&
+        h.details.children(
+          h.summary
+            .class("w-fit cursor-pointer rounded py-1 font-medium text-accent-text hover:underline")
+            .children(`${rest.length} more`),
+          nameList(h, rest),
+        ),
+    );
 }
 
 function versionRow(
@@ -65,12 +67,10 @@ function versionRow(
     key,
     label,
     machines,
-    namedAll,
   }: {
     readonly key: string;
     readonly label: View.Content<Message>;
     readonly machines: ReadonlyArray<Machine>;
-    readonly namedAll: ReadonlyArray<string>;
   },
 ) {
   return h.div
@@ -78,15 +78,11 @@ function versionRow(
     .class("grid grid-cols-[11rem_minmax(0,1fr)] gap-x-4 py-2 max-sm:grid-cols-1")
     .children(
       h.dt.class("min-w-0").children(label),
-      h.dd.class("min-w-0").children(machineNames(h, key, machines, namedAll)),
+      h.dd.class("min-w-0").children(machineNames(h, machines)),
     );
 }
 
-function differingAgent(
-  h: Html.H<Message>,
-  { tool, groups, behind }: ComparedAgent,
-  namedAll: ReadonlyArray<string>,
-) {
+function differingAgent(h: Html.H<Message>, { tool, groups, behind }: ComparedAgent) {
   return h.section.key(tool).children(
     h.h3
       .class("flex items-center gap-2 text-base font-semibold")
@@ -105,18 +101,13 @@ function differingAgent(
             index === 0 && behind > 0 && h.span.class("text-ink-muted").children(" newest"),
           ),
           machines,
-          namedAll,
         }),
       ),
     ),
   );
 }
 
-function matchingAgents(
-  h: Html.H<Message>,
-  agents: ReadonlyArray<ComparedAgent>,
-  namedAll: ReadonlyArray<string>,
-) {
+function matchingAgents(h: Html.H<Message>, agents: ReadonlyArray<ComparedAgent>) {
   return h.section.key("matching").children(
     h.h3.class("text-base font-semibold").children("No differences found"),
     h.dl.class("mt-1 divide-y divide-line").children(
@@ -131,7 +122,6 @@ function matchingAgents(
                 .children(` ${version ?? "version unknown"}`),
             ),
             machines,
-            namedAll,
           }),
         ),
       ),
@@ -142,17 +132,16 @@ function matchingAgents(
 export const CompareVersions = Html.component({
   name: "CompareVersions",
   props: Schema.Struct({ closesTo: AppRoute }),
-  model: Schema.Struct({ namedAll: Schema.Array(Schema.String) }),
+  model: Schema.Null,
   message: Message,
   queries: { fleet: fleetQuery },
 })
   .make({
-    init: () => ({ namedAll: [] }),
+    init: () => null,
     update: {
-      NamedAll: ($, { id }) => $.evolve({ namedAll: (namedAll) => [...namedAll, id] }),
       Closed: ($) => $.run(closePanel($.props.closesTo)),
     },
-    view: (h, { namedAll }) => {
+    view: (h) => {
       const fleet = currentFleet(h.queries.fleet);
 
       const content = () => {
@@ -170,16 +159,20 @@ export const CompareVersions = Html.component({
                 ? "No coding agents found on your machines yet."
                 : "The versions installed on your machines. FleetFrog doesn’t check for new releases.",
             ),
-          ...differing.map((agent) => differingAgent(h, agent, namedAll)),
-          matching.length > 0 && matchingAgents(h, matching, namedAll),
+          ...differing.map((agent) => differingAgent(h, agent)),
+          matching.length > 0 && matchingAgents(h, matching),
           missing.length > 0 &&
             h.section
               .key("missing")
               .children(
-                h.h3.class("text-base font-semibold").children("Not installed on any machine"),
-                h.p
-                  .class("mt-1 text-ink-muted")
-                  .children(missing.map((tool) => comparedToolNames[tool]).join(", ")),
+                h.h3
+                  .class("text-base font-semibold")
+                  .children(
+                    unreported.length === 0
+                      ? "Not installed on any machine"
+                      : "Not installed on the machines checked so far",
+                  ),
+                h.p.class("mt-1 text-ink-muted").children(listAgents(missing)),
               ),
           unreported.length > 0 &&
             h.section
@@ -189,9 +182,9 @@ export const CompareVersions = Html.component({
                 h.p
                   .class("mt-1 mb-1 text-ink-muted")
                   .children(
-                    "These machines need a newer FleetFrog agent, or haven’t reported since it was updated.",
+                    "The FleetFrog agent on these machines needs an update, or hasn’t finished its first check.",
                   ),
-                machineNames(h, "unreported", unreported, namedAll),
+                machineNames(h, unreported),
               ),
         ];
       };

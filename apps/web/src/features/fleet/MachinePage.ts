@@ -128,7 +128,7 @@ export const MachinePage = Html.component({
               described,
               codingAgents: CodingAgents(h, {
                 machine,
-                fleet,
+                hubVersion: fleet.hubVersion,
                 compare: Message.ComparedVersions(),
               }),
             }),

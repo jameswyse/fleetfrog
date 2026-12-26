@@ -403,10 +403,11 @@ for (const { answer, shown } of [
 }
 
 test(
-  "an agent too old to report coding agents is said to need an update, not to have none",
+  "coding agents that aren't known yet say why, and never that none are installed",
   testEffect(() =>
     Effect.gen(function* () {
       const old = { ...machine, t3CodeVersion: "0.9.1", codingAgents: null };
+      const current = { ...machine.info, agentVersion: fleet.hubVersion };
 
       const reporting = {
         ...machine,
@@ -427,6 +428,13 @@ test(
         });
 
         yield* play.expect(Locator.text("Update the FleetFrog agent to see the rest")).toExist();
+        assert.equal(play.root.query(Locator.text("Not installed")), undefined);
+
+        yield* SubscriptionRef.set(
+          state,
+          live({ ...fleet, machines: [{ ...machine, info: current, codingAgents: null }] }),
+        );
+        yield* play.expect(Locator.text("Waiting for the FleetFrog agent’s first check")).toExist();
         assert.equal(play.root.query(Locator.text("Not installed")), undefined);
 
         yield* SubscriptionRef.set(state, live({ ...fleet, machines: [reporting] }));
