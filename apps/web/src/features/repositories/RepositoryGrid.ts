@@ -287,7 +287,7 @@ export const RepositoryGrid = Html.component({
               .class("mt-2 text-sm text-ink-muted")
               .children(
                 searching
-                  ? "Check that your machines are online."
+                  ? "Repositories appear when a machine finishes its first scan."
                   : admin
                     ? "Check which folders each machine scans."
                     : "Ask an admin to choose other folders in Fleet.",

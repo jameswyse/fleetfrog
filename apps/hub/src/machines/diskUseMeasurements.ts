@@ -144,7 +144,7 @@ export class DiskUseMeasurements extends Context.Service<
           if (session?.capabilities.measuresDiskUse !== true) {
             yield* record(
               machineId,
-              Attempt.Failed({ message: "Try again when the machine is online." }),
+              Attempt.Failed({ message: "The machine is offline. Try again when it reconnects." }),
             );
 
             return;
