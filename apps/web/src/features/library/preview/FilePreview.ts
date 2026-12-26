@@ -17,6 +17,7 @@ import { KeptDraft } from "../editing/KeptDraft.ts";
 import { isEditable, isText } from "../editing/readWholeText.ts";
 import { CurrentTicks, RetryTicks, TickTask, NoteShownVersion } from "../editing/TaskTicks.ts";
 import { refreshItem } from "../libraryQueries.ts";
+import { pictureFit, pictureFrame } from "../pictureFit.ts";
 import { addressIn, FileVersions, followFiles } from "./fileVersions.ts";
 import { FileView } from "./FileView.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
@@ -81,7 +82,7 @@ function imageStrip(h: Html.H<Message>, images: ReadonlyArray<PreviewFile>, show
       "flex shrink-0 gap-2 overflow-x-auto overscroll-x-contain border-t border-line bg-surface p-2.5",
     )
     .children(
-      images.map(({ path, address, missing }) =>
+      images.map(({ path, address, mediaType, missing }) =>
         h.li.key(path).children(
           h.button
             .attrs({
@@ -92,7 +93,8 @@ function imageStrip(h: Html.H<Message>, images: ReadonlyArray<PreviewFile>, show
             })
             .on("click", Message.ChoseFile({ path }))
             .class(
-              "grid h-14 w-20 place-items-center overflow-hidden rounded-md border border-line bg-canvas text-ink-muted hover:border-ink-muted aria-[current=true]:border-accent aria-[current=true]:outline-1 aria-[current=true]:outline-accent",
+              pictureFrame +
+                " h-14 w-20 p-1 rounded-md border border-line bg-canvas text-ink-muted hover:border-ink-muted aria-[current=true]:border-accent aria-[current=true]:outline-1 aria-[current=true]:outline-accent",
             )
             .children(
               missing
@@ -104,7 +106,7 @@ function imageStrip(h: Html.H<Message>, images: ReadonlyArray<PreviewFile>, show
                       loading: "lazy",
                       decoding: "async",
                     })
-                    .class("size-full object-cover"),
+                    .class(pictureFit({ mediaType })),
             ),
         ),
       ),
