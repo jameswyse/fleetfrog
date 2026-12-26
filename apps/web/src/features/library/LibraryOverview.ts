@@ -566,10 +566,8 @@ export const LibraryOverview = Html.component({
             ViewMenu(h, {
               view,
               defaultView: defaultLibraryView,
-              columns:
-                view.layout === "list"
-                  ? libraryTableColumns.filter(({ column }) => offers(column))
-                  : null,
+              columns: view.layout === "list" ? libraryTableColumns : null,
+              offers,
               order: [
                 menuChoice(h, {
                   legend: "Layout",

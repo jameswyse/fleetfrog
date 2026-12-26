@@ -466,6 +466,46 @@ test(
 );
 
 test(
+  "moving an extra column moves it in the table, and Reset view brings back every column in order",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, saves } = yield* openPage(({ by }) => Effect.succeed(report(by)));
+      const savings = button("Move Cache savings");
+
+      const extras = () =>
+        play.root
+          .all(HtmlLocator.role("columnheader"))
+          .map(Locator.textOf)
+          .filter((name) => /^(Input|Cache|Output|Reasoning)/.test(name));
+
+      yield* play.click(button("View options"));
+      assert.equal(play.root.get(button("Reset view")).attrs?.["aria-disabled"], "true");
+      yield* play.click(HtmlLocator.role("checkbox", { name: "Reasoning" }));
+      yield* play.click(savings);
+      yield* play.keydown(savings, "Home");
+      yield* play.click(savings);
+      assert.deepEqual(extras(), ["Cache savings", "Input", "Cache read", "Cache write", "Output"]);
+
+      yield* play.click(button("Reset view"));
+      assert.deepEqual(extras(), [
+        "Input",
+        "Cache read",
+        "Cache write",
+        "Output",
+        "Reasoning",
+        "Cache savings",
+      ]);
+      assert.deepEqual((yield* Queue.takeAll(saves)).at(-1), {
+        usage: {
+          columns: ["input", "cacheRead", "cacheWrite", "output", "reasoning", "cacheSaving"],
+          columnOrder: [],
+        },
+      });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "removing the only filter from a link keeps the 30 days it showed",
   testEffect(() =>
     Effect.gen(function* () {

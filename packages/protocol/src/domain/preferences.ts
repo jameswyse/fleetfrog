@@ -1,4 +1,4 @@
-import { Effect, Schema, Struct } from "effect";
+import { Array, Effect, Schema, SchemaGetter, Struct } from "effect";
 
 import { LibrarySort } from "../library/libraryItem.ts";
 import { ProjectId, SessionOrder } from "./history.ts";
@@ -7,6 +7,20 @@ import { UsageGrouping } from "./usage.ts";
 
 export const ColorScheme = Schema.Literals(["system", "light", "dark"]);
 export type ColorScheme = typeof ColorScheme.Type;
+
+function columnOrder<const Column extends string>(
+  columns: ReadonlyArray<Column>,
+): Schema.Codec<ReadonlyArray<Column>, ReadonlyArray<string>> {
+  const known = Schema.Literals(columns);
+  const isKnown = Schema.is(known);
+
+  return Schema.Array(Schema.String).pipe(
+    Schema.decodeTo(Schema.Array(known), {
+      decode: SchemaGetter.transform((saved) => Array.dedupe(saved.filter(isKnown))),
+      encode: SchemaGetter.passthrough(),
+    }),
+  );
+}
 
 function overviewView<const Column extends string>(columns: ReadonlyArray<Column>) {
   return Schema.Struct({
@@ -20,6 +34,7 @@ function overviewView<const Column extends string>(columns: ReadonlyArray<Column
     grouped: Schema.Boolean,
     hideEmptyGroups: Schema.Boolean,
     hiddenColumns: Schema.Array(Schema.Literals(columns)),
+    columnOrder: columnOrder(columns).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   });
 }
 
@@ -31,6 +46,7 @@ const standardView = {
   grouped: true,
   hideEmptyGroups: false,
   hiddenColumns: [],
+  columnOrder: [],
 } as const;
 
 const fleetColumns = [
@@ -84,6 +100,7 @@ export const SessionsView = Schema.Struct({
   nested: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   compact: Schema.Boolean,
   hiddenColumns: Schema.Array(Schema.Literals(sessionColumns)),
+  columnOrder: columnOrder(sessionColumns).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 });
 export type SessionsView = typeof SessionsView.Type;
 
@@ -92,6 +109,7 @@ export const defaultSessionsView: SessionsView = {
   nested: true,
   compact: true,
   hiddenColumns: ["started", "agent"],
+  columnOrder: [],
 };
 
 export const libraryColumns = ["project", "version", "machine", "files", "size", "saved"] as const;
@@ -109,6 +127,7 @@ export const LibraryView = Schema.Struct({
   sidebar: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   compact: Schema.Boolean,
   hiddenColumns: Schema.Array(Schema.Literals(libraryColumns)),
+  columnOrder: columnOrder(libraryColumns).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 });
 export type LibraryView = typeof LibraryView.Type;
 
@@ -119,6 +138,7 @@ export const defaultLibraryView: LibraryView = {
   sidebar: false,
   compact: true,
   hiddenColumns: ["size"],
+  columnOrder: [],
 };
 
 export const OpenLibraryProjects = Schema.Array(Schema.NullOr(ProjectId)).check(
@@ -157,6 +177,7 @@ export const UsageView = Schema.Struct({
     Schema.NullOr(Schema.Struct({ by: UsageSort, descending: Schema.Boolean })),
   ),
   columns: Schema.optionalKey(Schema.Array(Schema.Literals(usageColumns))),
+  columnOrder: Schema.optionalKey(columnOrder(usageColumns)),
 });
 export type UsageView = typeof UsageView.Type;
 export const defaultUsageView: UsageView = {};

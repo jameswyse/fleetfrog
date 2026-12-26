@@ -155,15 +155,13 @@ export const CloudSandboxes = Html.component({
         headings:
           total === 0
             ? []
-            : machineColumns.flatMap((column) =>
-                columns.includes(column.column)
-                  ? [
-                      isSandboxColumn(column.column)
-                        ? columnHeading(h, column)
-                        : emptyOverviewCell(h, column.column),
-                    ]
-                  : [],
-              ),
+            : columns.map((name) => {
+                const heading = machineColumns.find(({ column }) => column === name);
+
+                return heading !== undefined && isSandboxColumn(name)
+                  ? columnHeading(h, heading)
+                  : emptyOverviewCell(h, name);
+              }),
         content: h.div.class(sectionBody).children(
           rows(shown),
           runners.length > 0 &&

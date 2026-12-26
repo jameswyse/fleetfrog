@@ -113,6 +113,35 @@ describe("preferencesStore", () => {
   );
 
   test(
+    "column orders load from before they existed and with columns that no longer do, and a Usage option saved elsewhere keeps the order",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const preferences = yield* PreferencesStore;
+        const { fleet, projects } = defaultPreferences;
+        const { columnOrder: _, ...earlierFleet } = fleet;
+
+        const saved = JSON.stringify({
+          ...defaultPreferences,
+          fleet: { ...earlierFleet, compact: true },
+          projects: { ...projects, columnOrder: ["retired", "cost", "cost", "repositories"] },
+          usage: { columnOrder: ["output", "retired"] },
+        });
+
+        yield* sql`update users set preferences_json = ${saved} where id = ${ada}`;
+        yield* preferences.update(ada, { usage: { columns: ["input", "output"] } });
+
+        assert.deepEqual(yield* preferences.get(ada), {
+          ...defaultPreferences,
+          fleet: { ...fleet, compact: true, columnOrder: [] },
+          projects: { ...projects, columnOrder: ["cost", "repositories"] },
+          usage: { columns: ["input", "output"], columnOrder: ["output"] },
+        });
+      }).pipe(Effect.provide(WithUser)),
+    ),
+  );
+
+  test(
     "choosing cost or tokens keeps a saved Usage order, unless it orders by either",
     testEffect(() =>
       Effect.gen(function* () {
