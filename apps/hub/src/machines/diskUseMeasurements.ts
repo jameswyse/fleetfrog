@@ -26,7 +26,7 @@ const Attempt = Data.taggedEnum<Attempt>();
 
 type Attempts = ReadonlyMap<MachineId, Attempt>;
 
-const disconnected = "The machine disconnected before it finished measuring.";
+const disconnected = "Measurement stopped. Try again when the machine reconnects.";
 
 const encodeDiskUse = Schema.encodeSync(JsonColumn(DiskUse));
 
@@ -142,7 +142,10 @@ export class DiskUseMeasurements extends Context.Service<
           }
 
           if (session?.capabilities.measuresDiskUse !== true) {
-            yield* record(machineId, Attempt.Failed({ message: "The machine isn't connected." }));
+            yield* record(
+              machineId,
+              Attempt.Failed({ message: "Try again when the machine is online." }),
+            );
 
             return;
           }

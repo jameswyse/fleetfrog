@@ -275,7 +275,7 @@ test(
         );
 
         const error = Locator.text(
-          "Choose a repository folder. The previous folder is no longer listed on this machine.",
+          "That folder is no longer listed. Choose another repository folder.",
         );
 
         yield* play.expect(error).toExist();

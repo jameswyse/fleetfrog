@@ -157,7 +157,7 @@ export const CompareVersions = Html.component({
             .children(
               differing.length + matching.length === 0
                 ? "No coding agents found on your machines yet."
-                : "The versions installed on your machines. FleetFrog doesn’t check for new releases.",
+                : "FleetFrog doesn't check for new releases.",
             ),
           ...differing.map((agent) => differingAgent(h, agent)),
           matching.length > 0 && matchingAgents(h, matching),

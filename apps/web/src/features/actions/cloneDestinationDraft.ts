@@ -63,7 +63,7 @@ export function draftProblem({
   });
 
   if (problem === null && !machine.discoveryRoots.some(({ path }) => path === draft.root)) {
-    return "Choose a repository folder. The previous folder is no longer listed on this machine.";
+    return "That folder is no longer listed. Choose another repository folder.";
   }
 
   return problem;

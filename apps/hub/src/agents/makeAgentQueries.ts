@@ -26,12 +26,16 @@ export function makeAgentQueries<Answer>(options: {
         return yield* send(requestId).pipe(
           Effect.flatMap((sent) =>
             sent === null
-              ? Effect.succeed(options.unanswered("The machine is offline."))
+              ? Effect.succeed(options.unanswered("Try again when the machine is online."))
               : Deferred.await(answer).pipe(
                   Effect.timeoutOrElse({
                     duration: options.timeout,
                     orElse: () =>
-                      Effect.succeed(options.unanswered("The machine didn't answer in time.")),
+                      Effect.succeed(
+                        options.unanswered(
+                          "The machine didn't respond in time. Check its connection.",
+                        ),
+                      ),
                   }),
                 ),
           ),
