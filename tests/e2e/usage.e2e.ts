@@ -44,7 +44,6 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
 
     await browser.setViewport({ width: 390, height: 844 });
     await browser.goto(`${hub.url}/usage`);
-    await expect(screen.getByRole("heading", { name: "Plan limits" })).toBeVisible();
     await expect(screen.getByRole("region", { name: "Usage overview" })).toBeVisible();
     await enlargeText("125%");
     await expect.poll(sidewaysScroll).toBe(0);

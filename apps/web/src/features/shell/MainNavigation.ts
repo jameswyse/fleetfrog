@@ -36,46 +36,63 @@ export const MainNavigation = Html.component({
     const isCurrent = ({ href, current = path === href || path.startsWith(href + "/") }: Section) =>
       current;
 
-    const sections: ReadonlyArray<Section> = [
-      account !== "user" && { href: AppRoute.Fleet.href(), label: "Fleet" },
-      signedIn && { href: AppRoute.Projects.href(), label: "Projects" },
-      { href: AppRoute.Repositories.href(), label: "Repos" },
-      signedIn && { href: AppRoute.Library.href(), label: "Library" },
-      signedIn && { href: AppRoute.Sessions.href(), label: "Sessions" },
-      signedIn && { href: AppRoute.Usage.href(), label: "Usage" },
-      { href: settingsPage(account), current: besideSettingsMenu(route), label: "Settings" },
-    ].filter((section) => section !== false);
+    const everyGroup: ReadonlyArray<ReadonlyArray<Section | false>> = [
+      [
+        account !== "user" && { href: AppRoute.Fleet.href(), label: "Fleet" },
+        signedIn && { href: AppRoute.Projects.href(), label: "Projects" },
+        signedIn && { href: AppRoute.Library.href(), label: "Library" },
+        { href: AppRoute.Repositories.href(), label: "Repos" },
+      ],
+      [
+        signedIn && { href: AppRoute.Sessions.href(), label: "Sessions" },
+        signedIn && { href: AppRoute.Usage.href(), label: "Usage" },
+        signedIn && { href: AppRoute.Limits.href(), label: "Limits" },
+      ],
+      [{ href: settingsPage(account), current: besideSettingsMenu(route), label: "Settings" }],
+    ];
 
-    const nav = (listClass: string, linkClass: string) =>
+    const groups = everyGroup.flatMap((group) => {
+      const permitted = group.filter((section) => section !== false);
+
+      return permitted.length > 0 ? [permitted] : [];
+    });
+
+    const nav = (listClass: string, dividerClass: string, linkClass: string) =>
       h.nav.attr("aria-label", "Main").children(
         h.ul.class(listClass).children(
-          sections.map((section) =>
-            h.li.key(section.label).children(
-              h.a
-                .attrs({
-                  href: section.href,
-                  "aria-current": isCurrent(section) ? "page" : undefined,
-                })
-                .on("click", Message.ChangedMenu({ open: false }))
-                .class(linkClass)
-                .children(section.label),
+          groups.flatMap((group, groupIndex) =>
+            group.map((section, index) =>
+              h.li
+                .key(section.label)
+                .class(groupIndex > 0 && index === 0 ? dividerClass : "")
+                .children(
+                  h.a
+                    .attrs({
+                      href: section.href,
+                      "aria-current": isCurrent(section) ? "page" : undefined,
+                    })
+                    .on("click", Message.ChangedMenu({ open: false }))
+                    .class(linkClass)
+                    .children(section.label),
+                ),
             ),
           ),
         ),
       );
 
-    const shown = sections.find(isCurrent)?.label;
+    const shown = groups.flat().find(isCurrent)?.label;
 
-    return h.div.class("min-w-0 md:shrink-0").children(
+    return h.div.class("min-w-0 @min-[57rem]/page:shrink-0").children(
       h.div
-        .class("max-md:hidden")
+        .class("@max-[57rem]/page:hidden")
         .children(
           nav(
             "flex gap-1",
-            "flex items-center gap-1.5 rounded-md px-2 py-1.5 xl:px-3 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink",
+            "flex items-center before:ms-1.5 before:me-2.5 before:h-5 before:w-px before:bg-line",
+            "relative flex items-center rounded-md px-2 py-1.5 xl:px-3 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2 aria-[current=page]:after:bottom-0.5 aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-accent xl:aria-[current=page]:after:inset-x-3",
           ),
         ),
-      h.div.class("md:hidden").children(
+      h.div.class("@min-[57rem]/page:hidden").children(
         Menu(h, {
           key: "sections",
           label: shown === undefined ? "Menu" : `${shown}, menu`,
@@ -93,6 +110,7 @@ export const MainNavigation = Html.component({
           content: [
             nav(
               "",
+              "mt-1 border-t border-line pt-1",
               menuItemClass + " aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium",
             ),
           ],

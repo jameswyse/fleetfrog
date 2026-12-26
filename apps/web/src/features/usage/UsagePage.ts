@@ -30,8 +30,6 @@ import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { Today } from "../sessions/sessionQueries.ts";
-import { LimitsStrip } from "./LimitsStrip.ts";
-import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
 import { TopSessions } from "./TopSessions.ts";
 import { usageCsv } from "./usageCsv.ts";
@@ -340,10 +338,6 @@ export const UsageView = Html.component({
 
     const page = h.div.class(pageClass).children(
       h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Usage"),
-      LimitsStrip(h, {
-        key: "limits",
-        props: { owner: h.props.owner, holdsPage: !refined && !AsyncResult.isFailure(usage) },
-      }),
       UsageToolbar(h, {
         range: {
           range,
@@ -499,12 +493,5 @@ export const UsageView = Html.component({
 });
 
 export const UsagePage = UsageView.pipe(
-  Component.provide([
-    ReadUsage.layer,
-    ReadLimits.layer,
-    RefreshLimits.layer,
-    LiveProjects.layer,
-    Today.layer,
-    SavePreference.layer,
-  ]),
+  Component.provide([ReadUsage.layer, LiveProjects.layer, Today.layer, SavePreference.layer]),
 );

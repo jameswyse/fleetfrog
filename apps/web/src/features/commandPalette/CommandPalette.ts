@@ -166,13 +166,13 @@ export const CommandPalette = Html.component({
           })
           .on("click", Message.Toggled())
           .class(
-            "flex size-10 shrink-0 items-center justify-center gap-2 rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink max-xs:w-8 lg:h-9 lg:w-auto lg:border lg:border-line lg:px-2.5",
+            "flex size-10 shrink-0 items-center justify-center gap-2 rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink max-xs:w-8 xl:h-9 xl:w-auto xl:border xl:border-line xl:px-2.5",
           )
           .children(
             Icon(h, Search),
             h.kbd
               .attr("aria-hidden", "true")
-              .class("font-sans text-xs max-lg:hidden")
+              .class("font-sans text-xs max-xl:hidden")
               .children(shortcut),
           ),
         DialogFrame(h, {

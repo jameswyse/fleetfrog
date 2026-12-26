@@ -9,7 +9,8 @@ New to FleetFrog? [Install it](install.md), then [connect your coding agents](mc
 - [Repos](repos.md): see and manage every Git repo on every computer
 - [Library](library.md): save and find documents, images, 3D models and other files
 - [Sessions](sessions.md): find and read past conversations with coding agents
-- [Usage](usage.md): what your coding agents cost and how much of each plan is left
+- [Usage](usage.md): what your coding agents cost
+- [Limits](limits.md): how much of each coding agent plan is left
 
 Press `Ctrl K`, or `⌘K` on a Mac, to find a machine, project, repo, session, Library item, setting or problem by name.
 

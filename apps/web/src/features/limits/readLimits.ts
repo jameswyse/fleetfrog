@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { Command, Query } from "effect/ui";
+import { Command, Component, Query } from "effect/ui";
 
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -21,6 +21,10 @@ export class ReadLimits extends Query.Service<ReadLimits>()("web/ReadLimits", {
     ),
   );
 }
+
+export const readLimitsAgain = Command.make("web/ReadLimitsAgain", {}, () =>
+  ReadLimits.invalidate().pipe(Effect.as(Component.noop)),
+);
 
 export class RefreshLimits extends Command.Service<RefreshLimits>()("web/RefreshLimits", {
   args: { owner: Schema.String },

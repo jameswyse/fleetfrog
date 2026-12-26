@@ -1,6 +1,6 @@
 # Usage
 
-How the hub works out tokens, costs and plan limits. The dashboard's [Usage](../usage.md) guide covers what people see.
+How the hub works out tokens, costs and plan limits. The dashboard's [Usage](../usage.md) and [Limits](../limits.md) guides cover what people see.
 
 ## Counting tokens
 
@@ -86,7 +86,7 @@ A limit belongs to an account, not a machine. People in one workspace can each h
 
 The hub keeps this schedule and the agent keeps none, so reconnecting never brings a read forward. The agent reports each folder with the result of any read it just made. The hub answers with one folder to read now, or how long to wait before asking again. It saves the turn as it gives it, holding a lock for the owner, so two machines never get the same turn. The hub doesn't know a folder's account until its first read, so that read can come close to another machine's.
 
-Refresh on the Usage page reads every account shown before it's due. For each account the hub picks one machine that is online and whose agent can refresh. It prefers a machine whose last read worked, then the one with the newest reading. The hub marks that folder on the machine's row and tells the agent to ask for its turn. The mark lasts two minutes and stops the account's other machines from reading it meanwhile. A turn the hub has given lasts one minute. Pressing Refresh again during either, or within a minute of the last read, starts nothing. The page shows ages in whole minutes, so an earlier read would still say "just now". A refreshed account's next scheduled read counts from the refresh. The hub sends the request only to agents that say they understand it.
+Refresh on the Limits page reads every account shown before it's due. For each account the hub picks one machine that is online and whose agent can refresh. It prefers a machine whose last read worked, then the one with the newest reading. The hub marks that folder on the machine's row and tells the agent to ask for its turn. The mark lasts two minutes and stops the account's other machines from reading it meanwhile. A turn the hub has given lasts one minute. Pressing Refresh again during either, or within a minute of the last read, starts nothing. The page shows ages in whole minutes, so an earlier read would still say "just now". A refreshed account's next scheduled read counts from the refresh. The hub sends the request only to agents that say they understand it.
 
 The hub names the tools whose limits it can store when it configures an agent, because it rejects a whole report that names a tool it doesn't know. An agent whose hub names none sends only Codex and Claude Code.
 
