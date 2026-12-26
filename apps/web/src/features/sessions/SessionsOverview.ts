@@ -28,26 +28,17 @@ import {
   type SessionColumn,
 } from "@fleetfrog/protocol/domain/preferences";
 
-import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
+import { FilterBar } from "../overview/filters/FilterBar.ts";
+import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, ViewMenu } from "../overview/overviewMenus.ts";
-import { ChosenGroup } from "../overview/overviewSections.ts";
-import { OverviewToolbar } from "../overview/OverviewToolbar.ts";
+import { overviewSearch } from "../overview/overviewSearch.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { sessionDaySection } from "./sessionDaySection.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
-import {
-  activeFacets,
-  editedFilter,
-  FacetPatch,
-  noFacets,
-  noPath,
-  sessionFilterMenu,
-  SessionsPatch,
-  TypedPath,
-} from "./sessionFilterMenu.ts";
+import { noFilters, sessionFilters, SessionsPatch } from "./sessionFilters.ts";
 import {
   countArgs,
   listArgs,
@@ -70,13 +61,17 @@ import {
 } from "./sessionQueries.ts";
 import { sessionTableColumns } from "./sessionRow.ts";
 import { arrangeRows, HeldRows, holdRows, narrowSections } from "./sessionRows.ts";
-import { describeCounts, describeSearched, sessionFilter, shownGroup } from "./sessionsView.ts";
+import {
+  describeCounts,
+  describeSearched,
+  filterCount,
+  sessionFilter,
+  shownGroup,
+} from "./sessionsView.ts";
 import { OpenedSessions, toggleOpened } from "./SessionTree.ts";
 
 export const SessionsRoute = AppRoute.subset(["Sessions"]);
 export type SessionsRoute = typeof SessionsRoute.Type;
-
-const OpenMenu = Schema.Literals(["filter", "view"]);
 
 const Events = UiSchema.TaggedEnum({
   Searched: { text: SearchText },
@@ -85,20 +80,14 @@ const Events = UiSchema.TaggedEnum({
 });
 
 const Message = UiSchema.TaggedEnum({
-  ChoseGroup: { selection: Schema.NullOr(ChosenGroup) },
   Searched: { text: SearchText },
   RequestedSearch: {},
   ClearedSearch: {},
-  Filtered: { patch: FacetPatch },
-  RemovedFilter: { patch: FacetPatch },
-  FoundProject: { find: Schema.String },
-  TypedFile: { path: Schema.String },
-  EnteredFile: { path: Schema.String },
+  Filtered: { patch: SessionsPatch },
   ShowedAll: {},
-  ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
+  ToggledView: { open: Schema.Boolean },
   ChangedView: { view: SessionsView },
   FinishedSave: { state: SaveState },
-  Folded: { folded: Schema.Boolean },
   ToggledSession: { session: SessionId },
   RequestedMore: {},
   Read: { refused: Schema.Boolean },
@@ -111,7 +100,6 @@ type Message = typeof Message.Type;
 
 const searchRef = Html.ref("Session search", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop);
-const filterButton = Html.ref("Session filter", "button");
 const firstDay = Html.ref("First day of sessions", "h2");
 
 const nestLabel = "Nest sessions agents started";
@@ -121,7 +109,7 @@ const orders = [
   { value: "started", label: "Started" },
 ] as const;
 
-const narrowTo = (search: typeof SessionsPatch.Type) => Events.Narrowed({ search });
+const narrowTo = (search: SessionsPatch) => Events.Narrowed({ search });
 
 function listing({
   props,
@@ -153,11 +141,8 @@ export const SessionsOverview = Html.component({
     project: Schema.NullOr(ProjectId),
   }),
   model: Schema.Struct({
-    menu: Schema.NullOr(OpenMenu),
-    folded: Schema.Boolean,
+    viewing: Schema.Boolean,
     opened: OpenedSessions,
-    find: Schema.String,
-    path: TypedPath,
     refused: Schema.Boolean,
     refined: Schema.Boolean,
     held: Schema.NullOr(HeldRows),
@@ -187,11 +172,8 @@ export const SessionsOverview = Html.component({
 })
   .make({
     init: () => ({
-      menu: null,
-      folded: false,
+      viewing: false,
       opened: [],
-      find: "",
-      path: noPath,
       refused: false,
       refined: false,
       held: null,
@@ -201,33 +183,16 @@ export const SessionsOverview = Html.component({
         ? Message.Refined()
         : undefined,
     update: {
-      ChoseGroup: ($, { selection }) => $.emit(narrowTo({ group: selection ?? undefined })),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
       RequestedSearch: ($) =>
         $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
       ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })).run(focusSearch),
-      Filtered: ($, { patch }) => $.evolve({ path: noPath }).emit(narrowTo(patch)),
-      RemovedFilter: ($, { patch }) =>
-        $.emit(narrowTo(patch)).run(HtmlCommand.focus(filterButton, () => Component.noop)),
-      FoundProject: ($, { find }) => $.evolve({ find }),
-      TypedFile: ($, { path }) => $.evolve({ path: { typed: path, refused: false } }),
-      EnteredFile: ($, { path }) => {
-        const patch = editedFilter(path);
-
-        return patch === null
-          ? $.evolve({ path: { typed: path, refused: true } })
-          : $.evolve({ path: noPath }).emit(narrowTo(patch));
-      },
+      Filtered: ($, { patch }) => $.emit(narrowTo(patch)),
       ShowedAll: ($) =>
         $.emit(Events.Searched({ text: noText }))
-          .emit(narrowTo({ group: undefined, ...noFacets }))
+          .emit(narrowTo(noFilters))
           .run(focusSearch),
-      ToggledMenu: ($, { menu, open }) =>
-        $.evolve({
-          menu: (current) => (open ? menu : current === menu ? null : current),
-          find: "",
-          path: noPath,
-        }),
+      ToggledView: ($, { open }) => $.evolve({ viewing: open }),
       ChangedView: ($, { view }) =>
         $.run(
           Command.map(SavePreference.make({ patch: { sessions: view } }), (state) =>
@@ -235,7 +200,6 @@ export const SessionsOverview = Html.component({
           ),
         ),
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("sessions", state)),
-      Folded: ($, { folded }) => $.evolve({ folded }),
       ToggledSession: ($, { session }) =>
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
       RequestedMore: ($) => $.loadMore("sessions"),
@@ -269,7 +233,7 @@ export const SessionsOverview = Html.component({
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
       HtmlSubscription.onVisibility((visible) => (visible ? Message.Returned() : undefined)),
     ],
-    view: (h, { menu, folded, opened, find, path, refused, refined, held }) => {
+    view: (h, { viewing, opened, refused, refined, held }) => {
       const { owner, purges, route, text, project } = h.props;
       const { projects, preferences } = h.queries;
       const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
@@ -319,8 +283,7 @@ export const SessionsOverview = Html.component({
         project,
       );
 
-      const facets = activeFacets(search, places ?? noPlaces);
-      const narrowed = searchable || facets.length > 0;
+      const narrowed = searchable || filterCount(search) > 0;
 
       const filter =
         day !== null && places !== null
@@ -343,18 +306,11 @@ export const SessionsOverview = Html.component({
       const paused =
         searchedTo === undefined || day === null ? null : describeSearched(searchedTo, day.zone);
 
-      const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
-        Message.ToggledMenu({ menu: name, open });
-
       const isCounted = !searching && !(searchable && h.queries.counts.waiting);
 
       const found = counted.found === null || !isCounted ? null : plural(counted.found, "session");
 
       const status = tooShort ? `Type at least ${minSearchLength} characters to search.` : found;
-
-      const outcome = [found === null ? null : `${found} found`, paused]
-        .filter((part) => part !== null)
-        .join(". ");
 
       const unmatched =
         paused === null ? `No sessions match "${typed}".` : `No matches for "${typed}" yet.`;
@@ -374,17 +330,19 @@ export const SessionsOverview = Html.component({
       const more = list === null || emptied ? { _tag: "End" as const } : list.more;
 
       return page.children(
-        OverviewToolbar(h, {
-          groups: {
-            choices: counted.groups,
-            saved: true,
-            shown: project === null,
-            selection: group,
-            folded,
-            onFold: (value) => Message.Folded({ folded: value }),
-            onChoose: (selection) => Message.ChoseGroup({ selection }),
-          },
-          find: {
+        FilterBar(h, {
+          key: "filters",
+          shown: h.props.shown,
+          status: { text: status, note: tooShort ? null : paused, searching },
+          filters: sessionFilters({
+            search,
+            counts: counted,
+            places: places ?? noPlaces,
+            project,
+            onChange: (patch) => Message.Filtered({ patch }),
+          }),
+          onClear: Message.Filtered({ patch: noFilters }),
+          search: overviewSearch(h, {
             shortcut: project === null,
             inputRef: searchRef,
             label: "Search sessions",
@@ -392,59 +350,37 @@ export const SessionsOverview = Html.component({
             maxLength: maxSearchLength,
             onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
             onClear: Message.ClearedSearch(),
-            filterMenu: sessionFilterMenu(h, {
-              search,
-              counts: counted,
-              find,
-              path,
-              triggerRef: filterButton,
-              open: menu === "filter",
-              onOpenChange: toggleMenu("filter"),
-              onFind: (value) => Message.FoundProject({ find: value }),
-              onTypePath: (value) => Message.TypedFile({ path: value }),
-              onEnterPath: (value) => Message.EnteredFile({ path: value }),
-              onChange: (patch) => Message.Filtered({ patch }),
+          }),
+          actions: [
+            ViewMenu(h, {
+              view,
+              defaultView: defaultSessionsView,
+              columns: sessionTableColumns.filter(({ column }) => offers(column)),
+              order: [
+                menuChoice(h, {
+                  legend: "Order",
+                  choices: orders,
+                  value: view.order,
+                  onChange: (order) => Message.ChangedView({ view: { ...view, order } }),
+                }),
+              ],
+              grouping: [
+                !searchable &&
+                  h.div.class(menuRow).children(
+                    h.span.attr("aria-hidden", "true").children(nestLabel),
+                    Switch(h, {
+                      label: nestLabel,
+                      checked: view.nested,
+                      onToggle: (nested) => Message.ChangedView({ view: { ...view, nested } }),
+                    }),
+                  ),
+              ],
+              open: viewing,
+              onOpenChange: (open) => Message.ToggledView({ open }),
+              onChange: (next) => Message.ChangedView({ view: next }),
             }),
-          },
-          viewMenu: ViewMenu(h, {
-            view,
-            defaultView: defaultSessionsView,
-            columns: sessionTableColumns.filter(({ column }) => offers(column)),
-            order: [
-              menuChoice(h, {
-                legend: "Order",
-                choices: orders,
-                value: view.order,
-                onChange: (order) => Message.ChangedView({ view: { ...view, order } }),
-              }),
-            ],
-            grouping: [
-              !searchable &&
-                h.div.class(menuRow).children(
-                  h.span.attr("aria-hidden", "true").children(nestLabel),
-                  Switch(h, {
-                    label: nestLabel,
-                    checked: view.nested,
-                    onToggle: (nested) => Message.ChangedView({ view: { ...view, nested } }),
-                  }),
-                ),
-            ],
-            open: menu === "view",
-            onOpenChange: toggleMenu("view"),
-            onChange: (next) => Message.ChangedView({ view: next }),
-          }),
+          ],
         }),
-        h.p
-          .attr("role", "status")
-          .class("sr-only")
-          .children(tooShort ? status : searching ? searchingStatus(h) : narrowed && outcome),
-        (narrowed || tooShort) &&
-          facetChips(h, {
-            facets,
-            searching,
-            status,
-            onRemove: (patch) => Message.RemovedFilter({ patch }),
-          }),
         RefreshNotice(h, {
           subject: "the session list",
           results: [h.queries.sessions, h.queries.counts],

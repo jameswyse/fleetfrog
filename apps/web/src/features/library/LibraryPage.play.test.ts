@@ -640,7 +640,7 @@ test(
       yield* follow(link("Back to the Library"));
       const listed = play.root.all(link(/^Pump/)).length;
       const announced = play.root.all(HtmlLocator.role("status")).map(Locator.textOf);
-      assert(announced.includes(`Found ${listed} item${listed === 1 ? "" : "s"}`));
+      assert(announced.includes(`${listed} item${listed === 1 ? "" : "s"}`));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -1410,11 +1410,13 @@ test(
       assert.equal((yield* savedCopy(hub, "Pump report")).folder, "Reports");
 
       yield* visit(AppRoute.Library.href());
-      yield* play.click(button("Filter"));
-      yield* play.expect(Locator.text("Folders")).toBeAbsent();
+      yield* play.click(button("Filters"));
+      yield* play.expect(button("Project")).toExist();
+      yield* play.expect(button("Folder")).toBeAbsent();
       yield* visit(AppRoute.Library.href({ search: { projects: [project] } }));
       yield* play.expect(link("Connector lid")).toExist();
-      yield* play.click(HtmlLocator.role("checkbox", { name: /^Reports/u }));
+      yield* play.click(button("Folder"));
+      yield* play.click(button(/^Reports/u));
       yield* TestHost.settle;
       yield* play.expect(link("Connector lid")).toBeAbsent();
       yield* play.expect(link("Pump report")).toExist();
@@ -1914,19 +1916,23 @@ test(
 
       yield* reopened.expect(link("Old plan 6")).toExist();
 
+      const choices = HtmlLocator.role("group", { name: "Project" });
+
       const filterBy = (name: RegExp) =>
         reopened
-          .click(HtmlLocator.role("checkbox", { name }))
+          .click(button(name).pipe(Locator.inside(choices)))
           .pipe(Effect.andThen(TestHost.settle));
 
-      yield* reopened.click(button("Filter"));
+      yield* reopened.click(button("Filters"));
+      yield* reopened.click(button("Project"));
       yield* filterBy(/^Orchard/u);
       yield* filterBy(/^Workshop/u);
-      yield* reopened.click(group(/^Orchard/u));
+      yield* reopened.click(button("Done"));
+      yield* reopened.click(HtmlLocator.role("button", { name: /^Orchard/u, expanded: false }));
       yield* TestHost.settle;
       yield* reopened.expect(link("Old plan 6")).toBeAbsent();
-      yield* filterBy(/^Orchard/u);
-      yield* filterBy(/^Workshop/u);
+      yield* reopened.click(button("Clear all"));
+      yield* TestHost.settle;
       yield* reopened.expect(link("Old plan 6")).toExist();
 
       const older = () => reopened.root.all(group(/^Unknown project/u));

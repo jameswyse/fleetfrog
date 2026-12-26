@@ -4,8 +4,8 @@ import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 
+import { LibraryPatch } from "../../library/libraryFilters.ts";
 import { LibraryOverview } from "../../library/LibraryOverview.ts";
-import { LibraryPatch } from "../../library/libraryView.ts";
 import { SearchText } from "../../sessions/sessionQueries.ts";
 import { listedIn, OpenProjectList, projectLibrary, Searched } from "../OpenProjectList.ts";
 

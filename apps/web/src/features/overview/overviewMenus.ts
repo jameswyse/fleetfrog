@@ -15,7 +15,7 @@ import type { OverviewView } from "@fleetfrog/protocol/domain/preferences";
 import type { OverviewColumn } from "./OverviewTable.ts";
 
 export const toolClass = (active: boolean) =>
-  "relative inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium max-md:px-2.5 " +
+  "relative inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium max-md:min-h-11 max-md:min-w-11 max-md:justify-center max-md:px-2.5 " +
   (active
     ? "border-accent/50 bg-accent-soft text-accent-text"
     : "border-line bg-surface hover:bg-surface-raised");

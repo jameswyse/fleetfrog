@@ -56,7 +56,7 @@ export function SearchBox<M>(
         { preventDefault: true },
       )
       .class(
-        "peer min-h-9 w-full rounded-md border border-line bg-surface ps-8 pe-9 max-xs:ps-2 max-xs:pe-6 max-sm:placeholder-shown:pe-1 [&::-webkit-search-cancel-button]:hidden",
+        "peer h-full min-h-9 w-full rounded-md border border-line bg-surface ps-8 pe-9 max-xs:ps-2 max-xs:pe-6 max-sm:placeholder-shown:pe-1 [&::-webkit-search-cancel-button]:hidden",
       ),
     h.button
       .attrs({ type: "button", "aria-label": "Clear the search" })

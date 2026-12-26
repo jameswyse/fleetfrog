@@ -125,11 +125,16 @@ test("[deterministic] every page and menu grows and fits the screen with text at
 
     await browser.setViewport({ width: 320, height: 844 });
 
-    for (const list of ["fleet", "projects", "library"]) {
+    for (const [list, menus] of [
+      ["fleet", [/^Filter/, "View options"]],
+      ["projects", [/^Filter/, "View options"]],
+      ["library", ["View options"]],
+      ["sessions", ["View options"]],
+    ] as const) {
       await browser.goto(`${hub.url}/${list}`);
       await enlargeText();
 
-      for (const name of [/^Filter/, "View options"]) {
+      for (const name of menus) {
         await screen.getByRole("button", { name }).click();
         await expect(screen.getByRole("dialog")).toBeVisible();
         await expect.poll(controlsOffScreen).toEqual([]);
@@ -141,6 +146,18 @@ test("[deterministic] every page and menu grows and fits the screen with text at
         await browser.keyboard.press("Escape");
         await expect(screen.getByRole("dialog")).toBeHidden();
       }
+    }
+
+    for (const list of ["library", "sessions"]) {
+      await browser.goto(`${hub.url}/${list}`);
+      await enlargeText();
+      await screen.getByRole("button", { name: "Filters" }).click();
+      await screen.getByRole("button", { name: "Project" }).click();
+      await expect(screen.getByRole("button", { name: /^Lilypad/ })).toBeInViewport();
+      await expect.poll(sidewaysScroll).toBe(0);
+      await screen.getByRole("button", { name: "Project, back to all filters" }).click();
+      await expect(screen.getByRole("button", { name: "Project" })).toBeFocused();
+      await expect(screen.getByRole("button", { name: "Project" })).toBeInViewport();
     }
   } finally {
     await hub.close();
