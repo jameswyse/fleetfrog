@@ -863,7 +863,7 @@ test(
 );
 
 test(
-  "a failed provider sign-in keeps the page to return to, and only a page on this hub",
+  "a failed provider sign-in keeps the page to return to, only on this hub and in the same browser",
   liveEffect(() =>
     Effect.gen(function* () {
       yield* providerSignIn({});
@@ -897,6 +897,14 @@ test(
       assert.equal(yield* failTo(page), signInPage("EmailTaken", page));
       assert.equal(yield* failTo("https://elsewhere.example/page"), signInPage("EmailTaken", "/"));
       assert.equal(yield* failTo("//elsewhere.example/page"), signInPage("EmailTaken", "/"));
+
+      const returned = yield* handler.pipe(
+        startProviderSignInTo(page),
+        Effect.flatMap(returnFromProvider),
+      );
+
+      const elsewhere = yield* handler.pipe(returned("fleetfrog_oidc_state=another"));
+      assert.equal(elsewhere.headers.location, "/login?failure=OtherBrowser");
 
       yield* auth.update((current) => ({ ...current, passwords: true, provider: false }));
       const off = yield* handler.pipe(startProviderSignInTo(page));
