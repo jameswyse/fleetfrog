@@ -84,7 +84,7 @@ import {
   editItem,
   ItemResult,
 } from "./itemRequests.ts";
-import { droppedAt } from "./libraryDrag.ts";
+import { canLeaveFolder, droppedAt } from "./libraryDrag.ts";
 import { describeFailure } from "./libraryFailure.ts";
 import { libraryFilters, LibraryPatch, noFilters } from "./libraryFilters.ts";
 import {
@@ -486,7 +486,12 @@ export const LibraryOverview = Html.component({
           : itemSections(
               h,
               typed === ""
-                ? sectionItems(shownList.items, { view, day, hasFolders: counted.hasFolders })
+                ? sectionItems(shownList.items, {
+                    view,
+                    day,
+                    hasFolders: counted.hasFolders,
+                    offersNoFolder: canLeaveFolder(onlyProject(search, project), drag),
+                  })
                 : [{ key: "items", title: null, items: shownList.items }],
               {
                 ...frame,

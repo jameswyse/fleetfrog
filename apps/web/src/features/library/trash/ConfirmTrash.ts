@@ -51,12 +51,14 @@ export const ConfirmTrash = Html.component({
     },
     view: (h) => {
       const { name, results } = h.props.deletion;
+      const moving = h.isRunning(ChangeItem);
 
       return Dialog(h, {
         key: "confirm",
         title: `Move ${name} to the trash?`,
         subject: h.props.subject,
         open: true,
+        dismissible: !moving,
         onClose: Message.Cancelled(),
         content: [
           h.div.class("space-y-4 text-sm").children(
@@ -76,10 +78,12 @@ export const ConfirmTrash = Html.component({
               "Restore it from Trash within 30 days. After that, the linked files are permanently deleted.",
             ),
             h.div.class("flex flex-wrap justify-end gap-2").children(
-              Button(h, { tone: "quiet", onPress: Message.Cancelled() }).children("Cancel"),
+              Button(h, { tone: "quiet", disabled: moving, onPress: Message.Cancelled() }).children(
+                "Cancel",
+              ),
               Button(h, {
                 tone: "danger",
-                disabled: h.isRunning(ChangeItem),
+                disabled: moving,
                 focusableWhenDisabled: true,
                 onPress: Message.Confirmed(),
               }).children(`Move ${name} to the trash`),

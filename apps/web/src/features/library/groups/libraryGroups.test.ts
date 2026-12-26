@@ -96,6 +96,7 @@ test("folders named after the built-in sections stay apart from them", () => {
       view: { sections: "folder", sort: { by: "saved", descending: true } },
       day,
       hasFolders: true,
+      offersNoFolder: false,
     },
   );
 

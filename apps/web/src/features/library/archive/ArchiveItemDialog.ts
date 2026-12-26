@@ -126,6 +126,7 @@ export const ArchiveItemDialog = Html.component({
         title: "Archive item",
         subject: h.props.subject,
         open: true,
+        dismissible: !archiving,
         onClose: Message.Closed(),
         content: [
           h.form
@@ -161,7 +162,11 @@ export const ArchiveItemDialog = Html.component({
               }),
               h.p.attr("role", "alert").class("text-danger empty:hidden").children(draft.problem),
               h.div.class("flex flex-wrap justify-end gap-2").children(
-                Button(h, { tone: "quiet", onPress: Message.Closed() }).children("Cancel"),
+                Button(h, {
+                  tone: "quiet",
+                  disabled: archiving,
+                  onPress: Message.Closed(),
+                }).children("Cancel"),
                 Button(h, {
                   tone: "primary",
                   type: "submit",

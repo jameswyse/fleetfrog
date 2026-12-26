@@ -107,9 +107,20 @@ export function itemSections<M>(
           options.menu.drag ?? null,
         ),
       }),
-      items: items.map((item) =>
-        grid ? libraryCard(h, item, options) : libraryRow(h, item, options),
-      ),
+      items:
+        items.length === 0 && folder !== undefined
+          ? [
+              h.li
+                .key("drop")
+                .class(
+                  "p-4 text-sm text-ink-muted " +
+                    (grid ? "rounded-xl border border-dashed border-line" : "@min-[68rem]:px-6"),
+                )
+                .children("Drop here"),
+            ]
+          : items.map((item) =>
+              grid ? libraryCard(h, item, options) : libraryRow(h, item, options),
+            ),
     })),
     { id, heading, grid },
   );

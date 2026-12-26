@@ -26,6 +26,7 @@ import { failureOf } from "../../sessions/sessionFailure.ts";
 import { loadedPlaces, noPlaces, noText } from "../../sessions/sessionList.ts";
 import { Today } from "../../sessions/sessionQueries.ts";
 import { ItemMenu, ItemRequest } from "../itemMenu.ts";
+import { canLeaveFolder } from "../libraryDrag.ts";
 import { describeFailure } from "../libraryFailure.ts";
 import { itemsToShow, listArgs, withinProject } from "../libraryListing.ts";
 import { ListItems, ReadStatus, refreshLibrary } from "../libraryQueries.ts";
@@ -130,7 +131,12 @@ export const LibraryGroup = Html.component({
       body.children(
         itemSections(
           h,
-          sectionItems(shown.items, { view, day, hasFolders: hasNamedFolder(folders) }),
+          sectionItems(shown.items, {
+            view,
+            day,
+            hasFolders: hasNamedFolder(folders),
+            offersNoFolder: canLeaveFolder(project, drag),
+          }),
           {
             ...heading,
             places: places ?? noPlaces,

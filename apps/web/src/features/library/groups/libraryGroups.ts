@@ -126,10 +126,12 @@ export function sectionItems(
     view,
     day,
     hasFolders,
+    offersNoFolder,
   }: {
     readonly view: Pick<LibraryView, "sections" | "sort">;
     readonly day: Day;
     readonly hasFolders: boolean;
+    readonly offersNoFolder: boolean;
   },
 ): ReadonlyArray<ItemSection> {
   const by = shownSections(view, hasFolders || hasNamedFolder(items));
@@ -153,6 +155,12 @@ export function sectionItems(
     const section = sections.get(key) ?? { ...heading, items: [] };
     section.items.push(item);
     sections.set(key, section);
+  }
+
+  const { key: outside, ...unfiled } = inFolder(null);
+
+  if (offersNoFolder && by === "folder" && !sections.has(outside)) {
+    sections.set(outside, { ...unfiled, items: [] });
   }
 
   return [...sections].map(([key, section]) => ({ key, ...section }));

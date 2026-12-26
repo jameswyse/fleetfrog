@@ -60,5 +60,16 @@ export function dropPlace(place: ItemPlace, drag: GroupDrag | null) {
   return dropGroup(list, landing ? drag : null);
 }
 
+const draggedItemOf = (drag: GroupDrag | null) =>
+  drag === null ? null : Option.getOrNull(readItem(drag.id));
+
 export const isDraggedFrom = (from: string | null, drag: GroupDrag | null) =>
-  drag !== null && Option.getOrNull(readItem(drag.id))?.project === from;
+  draggedItemOf(drag)?.project === from;
+
+export function canLeaveFolder(shown: string | null | undefined, drag: GroupDrag | null) {
+  const moving = draggedItemOf(drag);
+
+  return (
+    moving !== null && moving.folder !== null && (shown === undefined || shown === moving.project)
+  );
+}

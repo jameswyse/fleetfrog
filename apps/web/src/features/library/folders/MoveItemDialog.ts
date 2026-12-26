@@ -81,12 +81,14 @@ export const MoveItemDialog = Html.component({
     },
     view: (h, { project, folder, problem }) => {
       const { projects } = h.props;
+      const saving = h.isRunning(EditItem);
 
       return Dialog(h, {
         key: "move",
         title: "Move item",
         subject: h.props.subject,
         open: true,
+        dismissible: !saving,
         onClose: Message.Closed(),
         content: [
           h.form
@@ -129,11 +131,15 @@ export const MoveItemDialog = Html.component({
                 .key("actions")
                 .class("flex flex-wrap justify-end gap-2")
                 .children(
-                  Button(h, { tone: "quiet", onPress: Message.Closed() }).children("Cancel"),
+                  Button(h, {
+                    tone: "quiet",
+                    disabled: saving,
+                    onPress: Message.Closed(),
+                  }).children("Cancel"),
                   Button(h, {
                     tone: "primary",
                     type: "submit",
-                    disabled: h.isRunning(EditItem),
+                    disabled: saving,
                     focusableWhenDisabled: true,
                   }).children("Move item"),
                 ),

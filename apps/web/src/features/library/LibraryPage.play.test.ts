@@ -1422,10 +1422,28 @@ test(
   ),
 );
 
+const document = (index: number, title: string, changes = {}) =>
+  savedItem(index, { title, kind: "document", files: [savedFile("a.md")], ...changes });
+
 const savedCopy = (hub: Effect.Success<ReturnType<typeof testLibraryHub>>, title: string) =>
   Ref.get(hub.items).pipe(
     Effect.flatMap((items) => Effect.fromNullishOr(items.find((item) => item.title === title))),
   );
+
+type LibraryPage = Effect.Success<ReturnType<typeof openPage>>;
+
+const staysOpenWhileSaving = Effect.fnUntraced(function* <E>(
+  { play, hub }: Pick<LibraryPage, "play" | "hub">,
+  title: string,
+  save: Effect.Effect<unknown, E>,
+) {
+  yield* hub.answering.close;
+  yield* save;
+  yield* play.expect(button("Cancel").pipe(inDialog(title))).toBeDisabled();
+  yield* play.expect(button("Close").pipe(inDialog(title))).toBeAbsent();
+  yield* hub.answering.open;
+  yield* TestHost.settle;
+});
 
 const moveForm = Locator.tag("form").pipe(inDialog("Move item"));
 const field = (name: string) => Locator.attr("name", name);
@@ -1442,8 +1460,7 @@ test(
       yield* TestHost.settle;
       yield* play.change(field("folder"), "new");
       yield* play.type(field("new-folder"), "Reports");
-      yield* play.submit(moveForm);
-      yield* TestHost.settle;
+      yield* staysOpenWhileSaving({ play, hub }, "Move item", play.submit(moveForm));
       yield* play.expect(moveForm).toBeAbsent();
       yield* play.expect(link("Reports")).toExist();
       assert.equal((yield* savedCopy(hub, "Pump report")).folder, "Reports");
@@ -1712,8 +1729,11 @@ test(
       yield* play.expect(Locator.text("Fits the connector").pipe(confirming)).toExist();
       assert.deepEqual(yield* Ref.get(hub.trashed), []);
 
-      yield* play.click(button("Move item to the trash").pipe(confirming));
-      yield* TestHost.settle;
+      yield* staysOpenWhileSaving(
+        { play, hub },
+        "Move item to the trash?",
+        play.click(button("Move item to the trash").pipe(confirming)),
+      );
       yield* play.expect(button("Restore")).toExist();
       assert.deepEqual(yield* Ref.get(hub.trashed), [{ item: itemId(1), version: null }]);
     }).pipe(Effect.provide(TestHost.layer())),
@@ -1809,8 +1829,11 @@ test(
       yield* play.click(HtmlLocator.role("option", { name: /Connector lid/u }));
       yield* TestHost.settle;
       yield* play.type(HtmlLocator.role("textbox", { name: "Reason (optional)" }), "Wrong pump. ");
-      yield* play.click(button("Archive item").pipe(archiving));
-      yield* TestHost.settle;
+      yield* staysOpenWhileSaving(
+        { play, hub },
+        "Archive item",
+        play.click(button("Archive item").pipe(archiving)),
+      );
 
       assert.deepEqual(yield* Ref.get(hub.archives), [
         { item: itemId(2), reason: "Wrong pump.", replacement: itemId(1), by: null },
@@ -1993,9 +2016,6 @@ test(
   "an open project shows its pinned items, then its folders, or dates when it has none",
   testEffect(() =>
     Effect.gen(function* () {
-      const document = (index: number, title: string, changes = {}) =>
-        savedItem(index, { title, kind: "document", files: [savedFile("a.md")], ...changes });
-
       const { play, follow } = yield* openPage(AppRoute.Library(), {
         items: [
           document(1, "Loose notes"),
@@ -2164,3 +2184,30 @@ for (const { where, narrowed, named } of [
     ),
   );
 }
+
+test(
+  "an item can be dragged out of its folder when everything in the project is in one",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const project = ProjectId.make(orchard);
+
+      const { play, hub } = yield* openPage(AppRoute.Library({ search: { projects: [project] } }), {
+        items: [
+          document(2, "Site report", { folder: "Reports" }),
+          document(3, "Bed drawing", { folder: "Drawings", pinned: true }),
+        ],
+      });
+
+      const noFolder = Locator.attr(
+        "data-sortable-list",
+        JSON.stringify({ shownIn: "list", project, folder: null }),
+      );
+
+      yield* play.expect(noFolder).toBeAbsent();
+      const drop = yield* dragItem(play, "Site report");
+      yield* play.expect(Locator.text("No folder").pipe(Locator.inside(noFolder))).toExist();
+      yield* drop(noFolder);
+      assert.equal((yield* savedCopy(hub, "Site report")).folder, null);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
