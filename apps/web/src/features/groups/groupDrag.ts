@@ -62,16 +62,28 @@ function holdPageWhileDragging<E, R>(events: Stream.Stream<DragEvent, E, R>) {
   );
 }
 
+const TrackGroupDragArgs = Schema.Struct({
+  ...Sortable.TrackDragArgs.fields,
+  holdsPage: Schema.Boolean,
+});
+type TrackGroupDragArgs = typeof TrackGroupDragArgs.Type;
+
+export function trackGroupDrag(
+  lists: HTMLElement,
+  args: TrackGroupDragArgs,
+  changes?: Stream.Stream<TrackGroupDragArgs>,
+) {
+  const drag = Sortable.trackDrag(lists, args, changes);
+
+  return Stream.unwrap(
+    Effect.as(keepAltForSelecting(lists), args.holdsPage ? holdPageWhileDragging(drag) : drag),
+  );
+}
+
 export const TrackGroupDrag = Mount.makeStream(
   "TrackGroupDrag",
-  { args: { ...Sortable.TrackDragArgs.fields, holdsPage: Schema.Boolean } },
-  (lists: HTMLElement, args, changes) => {
-    const drag = Sortable.trackDrag(lists, args, changes);
-
-    return Stream.unwrap(
-      Effect.as(keepAltForSelecting(lists), args.holdsPage ? holdPageWhileDragging(drag) : drag),
-    );
-  },
+  { args: TrackGroupDragArgs },
+  trackGroupDrag,
 );
 
 export const followDrag = <M>(options: {

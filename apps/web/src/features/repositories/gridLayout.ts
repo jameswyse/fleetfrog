@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Data, Effect, Schema } from "effect";
 import { Command } from "effect/ui";
 
 import { HubRequestFailed, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
@@ -10,16 +10,18 @@ import {
   RepositorySort,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
+import { isDraggedHeading, type GroupDrag } from "../groups/groupDrag.ts";
 import {
   deleteGroup,
   dropRepository,
+  moveToGroup,
   placeGroup,
   setCollapsed,
   setPinned,
 } from "./layoutChanges.ts";
 import { repositoryMatches } from "./repositoryFilter.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
-import { arrangeRepositories } from "./repositoryLayout.ts";
+import { arrangeRepositories, pinnedSectionId } from "./repositoryLayout.ts";
 import { RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 
 import type { WriteProblem } from "#/rpc/lateFailures.ts";
@@ -37,32 +39,23 @@ export const GridOptions = Schema.Struct({
   query: Schema.String,
 });
 
-export const Dragged = Schema.TaggedUnion({
-  Repository: { key: RepositoryKey },
-  Group: { groupId: RepositoryGroupId },
-});
+type Dragged = Data.TaggedEnum<{
+  Repository: { readonly repository: Repository };
+  Group: { readonly groupId: RepositoryGroupId };
+}>;
 
-export function gridLayout(
-  { fleet, layout, filter, query }: typeof GridOptions.Type,
-  dragged: typeof Dragged.Type | null,
-) {
-  const searching = query.trim() !== "";
+const Dragged = Data.taggedEnum<Dragged>();
 
-  const dragging =
-    dragged?._tag === "Repository"
-      ? fleet.repositories.find(({ key }) => key === dragged.key)
-      : undefined;
+function findDragged({ fleet, layout }: typeof GridOptions.Type, drag: GroupDrag | null) {
+  const group = layout.groups.find(({ id }) => isDraggedHeading(id, drag));
 
-  const arrangement = arrangeRepositories({
-    repositories: fleet.repositories,
-    layout,
-    matches: (repository) => repositoryMatches({ repository, filter, query }),
-    filtering: searching || filter !== "all",
-    searching,
-    dragging: dragging ?? null,
-  });
+  if (group) {
+    return Dragged.Group({ groupId: group.id });
+  }
 
-  return { arrangement, dragging };
+  const repository = fleet.repositories.find(({ key }) => key === drag?.id);
+
+  return repository ? Dragged.Repository({ repository }) : null;
 }
 
 export const GridEdit = Schema.TaggedUnion({
@@ -70,6 +63,7 @@ export const GridEdit = Schema.TaggedUnion({
   Sort: { sort: RepositorySort },
   GroupByOwner: { groupByOwner: Schema.Boolean },
   Pin: { key: RepositoryKey, pinned: Schema.Boolean },
+  Move: { key: RepositoryKey, groupId: Schema.NullOr(RepositoryGroupId) },
   Collapse: { id: Schema.String, collapsed: Schema.Boolean },
   Place: {
     groupId: RepositoryGroupId,
@@ -88,28 +82,26 @@ export const GridEdit = Schema.TaggedUnion({
   },
 });
 
-export function dropEdit(
-  layout: RepositoryLayout,
-  dragged: typeof Dragged.Type | null,
-  dragging: Repository | undefined,
-  target: ArrangedSection,
-): typeof GridEdit.Type | null {
-  const { id, section } = target;
+export const Placement = Schema.Union([GridEdit.cases.Pin, GridEdit.cases.Move]);
 
-  if (dragging !== undefined && dropRepository(layout, dragging, target) !== null) {
-    return {
-      _tag: "Drop",
-      repository: { key: dragging.key, identity: dragging.identity },
-      id,
-      section,
-    };
+type DropTarget = Pick<ArrangedSection, "id" | "section">;
+
+const pinnedTarget: DropTarget = { id: pinnedSectionId, section: { _tag: "Pinned" } };
+
+function dropEdit(
+  layout: RepositoryLayout,
+  dragged: Dragged,
+  { id, section }: DropTarget,
+): typeof GridEdit.Type | null {
+  if (dragged._tag === "Repository") {
+    const { key, identity } = dragged.repository;
+
+    return dropRepository(layout, dragged.repository, { id, section }) === null
+      ? null
+      : { _tag: "Drop", repository: { key, identity }, id, section };
   }
 
-  if (
-    dragged?._tag !== "Group" ||
-    section._tag !== "Group" ||
-    dragged.groupId === section.group.id
-  ) {
+  if (section._tag !== "Group" || dragged.groupId === section.group.id) {
     return null;
   }
 
@@ -117,6 +109,35 @@ export function dropEdit(
   const side = ids.indexOf(dragged.groupId) < ids.indexOf(section.group.id) ? "After" : "Before";
 
   return { _tag: "Place", groupId: dragged.groupId, targetId: section.group.id, side };
+}
+
+export function gridLayout(options: typeof GridOptions.Type, drag: GroupDrag | null) {
+  const { fleet, layout, filter, query } = options;
+  const searching = query.trim() !== "";
+  const dragged = findDragged(options, drag);
+
+  const arrangement = arrangeRepositories({
+    repositories: fleet.repositories,
+    layout,
+    matches: (repository) => repositoryMatches({ repository, filter, query }),
+    filtering: searching || filter !== "all",
+    searching,
+    dragging: dragged?._tag === "Repository" ? dragged.repository : null,
+  });
+
+  const pinnable =
+    dragged?._tag === "Repository" &&
+    !arrangement.sections.some(({ id }) => id === pinnedSectionId);
+
+  const landing = (list: string | null) => {
+    const target =
+      arrangement.sections.find(({ id }) => id === list) ??
+      (pinnable && list === pinnedSectionId ? pinnedTarget : undefined);
+
+    return dragged && target ? dropEdit(layout, dragged, target) : null;
+  };
+
+  return { arrangement, pinnable, landing };
 }
 
 export const LayoutError = Schema.Union([
@@ -179,6 +200,7 @@ export class EditGrid extends Command.Service<EditGrid>()("web/EditGrid", {
               Sort: ({ sort }) => ({ ...layout, sort }),
               GroupByOwner: ({ groupByOwner }) => ({ ...layout, groupByOwner }),
               Pin: ({ key, pinned }) => setPinned(layout, key, pinned),
+              Move: ({ key, groupId }) => moveToGroup(layout, key, groupId),
               Collapse: ({ id, collapsed }) => setCollapsed(layout, id, collapsed),
               Drop: (target) => dropRepository(layout, target.repository, target) ?? layout,
               Place: (placement) => placeGroup(layout, placement.groupId, placement),

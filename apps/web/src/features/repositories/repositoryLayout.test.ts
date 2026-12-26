@@ -324,7 +324,7 @@ describe("dropRepository", () => {
     assert.equal(dropRepository(deleteGroup(layout, work), shop, workSection), null);
   });
 
-  test("shows an empty Pinned section and the repository's own section while it is dragged", () => {
+  test("shows the repository's own section while it is dragged, even when that is empty", () => {
     const grouped: RepositoryLayout = {
       ...defaultRepositoryLayout,
       groups: [{ id: work, name: "Work", repositories: everything.map(({ key }) => key) }],
@@ -336,14 +336,14 @@ describe("dropRepository", () => {
     );
     assert.deepEqual(
       sectionsOf(grouped, api).map(({ id }) => id),
-      ["pinned", `group:${work}`, "rest"],
+      [`group:${work}`, "rest"],
     );
 
     const byOwner = { ...grouped, groupByOwner: true };
 
     assert.deepEqual(
       sectionsOf(byOwner, blog).map(({ id }) => id),
-      ["pinned", `group:${work}`, "owner:github.com/me"],
+      [`group:${work}`, "owner:github.com/me"],
     );
   });
 });

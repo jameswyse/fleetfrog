@@ -1,73 +1,39 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import {
-  ArrowDownToLine,
-  Check,
-  CloudDownload,
-  Ellipsis,
-  FolderDown,
-  FolderPlus,
-  Pin,
-  PinOff,
-} from "lucide";
+import { Check, Ellipsis } from "lucide";
 
 import { writeProblem } from "#/rpc/Hub.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
-import { MenuItem, moreButtonClass } from "#/ui/MenuItem.ts";
+import { actionButton, MenuItem, moreButtonClass } from "#/ui/MenuItem.ts";
 import { notice } from "#/ui/notice.ts";
 import { Repository } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RepositoryGroupId } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import { canFetch, canPull, cloneBlocker } from "../actions/actionAvailability.ts";
 import { ready, submission } from "../actions/ActionForm.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { LayoutError, layoutFailure, layoutProblem } from "./gridLayout.ts";
-import { moveToGroup, setPinned } from "./layoutChanges.ts";
+import { repositoryActions } from "./gridActions.ts";
+import { EditGrid, LayoutError, layoutFailure, layoutProblem, Placement } from "./gridLayout.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
 import { groupOf } from "./repositoryLayout.ts";
-import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
+import { CurrentLayout } from "./RepositoryLayoutService.ts";
 
 const trigger = Html.ref("Repository actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);
 const placement = notice("repository-placement");
 export const RepositoryTarget = Schema.Struct({ fleet: RepositoryFleet, repository: Repository });
 
-const Change = Schema.TaggedUnion({
-  Pin: { pinned: Schema.Boolean },
-  Move: { groupId: Schema.NullOr(RepositoryGroupId) },
-});
-
-function placementVerb(change: typeof Change.Type) {
-  if (change._tag === "Move") {
+function placementVerb(edit: typeof Placement.Type) {
+  if (edit._tag === "Move") {
     return "move";
   }
 
-  return change.pinned ? "pin" : "unpin";
-}
-
-class PlaceRepository extends Command.Service<PlaceRepository>()("web/PlaceRepository", {
-  args: { key: RepositoryKey, change: Change },
-  success: Schema.Void,
-  error: LayoutError,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      RepositoryLayoutService,
-      (service) =>
-        ({ key, change }) =>
-          service.change((layout) =>
-            change._tag === "Pin"
-              ? setPinned(layout, key, change.pinned)
-              : moveToGroup(layout, key, change.groupId),
-          ),
-    ),
-  );
+  return edit.pinned ? "pin" : "unpin";
 }
 
 export const RepositoryDialog = Schema.Union([
@@ -79,6 +45,12 @@ export const RepositoryDialog = Schema.Union([
   }),
 ]);
 
+export const newGroupWith = (repository: RepositoryKey): typeof RepositoryDialog.Type => ({
+  action: "Create",
+  repository,
+  id: RepositoryGroupId.make(SecureRandom.uuidV4Unsafe()),
+});
+
 const Events = UiSchema.TaggedEnum({ Opened: { dialog: RepositoryDialog } });
 
 const Message = UiSchema.TaggedEnum({
@@ -86,9 +58,10 @@ const Message = UiSchema.TaggedEnum({
   ChangedOpen: { open: Schema.Boolean },
   RequestedFetch: {},
   Opened: { dialog: RepositoryDialog },
+  RequestedGroup: {},
   Closed: {},
-  ChosePlacement: { change: Change },
-  FailedPlacement: { change: Change, error: LayoutError },
+  ChosePlacement: { edit: Placement },
+  FailedPlacement: { edit: Placement, error: LayoutError },
 });
 
 export const RepositoryActionMenu = Html.component({
@@ -112,6 +85,10 @@ export const RepositoryActionMenu = Html.component({
     update: {
       ChangedOpen: ($, { open }) => $.evolve({ open }),
       Opened: ($, { dialog }) => $.evolve({ open: false }).emit(Events.Opened({ dialog })),
+      RequestedGroup: ($) =>
+        $.evolve({ open: false }).emit(
+          Events.Opened({ dialog: newGroupWith($.props.repository.key) }),
+        ),
       Closed: ($) => $.run(focusTrigger),
       RequestedFetch: ($) =>
         $.model.pending
@@ -132,24 +109,24 @@ export const RepositoryActionMenu = Html.component({
               ToastProvider,
               actionStart.unfinished("fetch", writeProblem(error)),
             ),
-      ChosePlacement: ($, { change }) =>
+      ChosePlacement: ($, { edit }) =>
         $.evolve({ error: null, placementError: null })
           .send(ToastProvider, placement.cleared)
           .run(
-            PlaceRepository.make({ key: $.props.repository.key, change }).pipe(
+            EditGrid.make({ edit }).pipe(
               Command.match({
-                onFailure: (error) => Message.FailedPlacement({ change, error }),
+                onFailure: (error) => Message.FailedPlacement({ edit, error }),
                 onSuccess: () => Message.ChangedOpen({ open: false }),
               }),
             ),
           ),
-      FailedPlacement: ($, { change, error }) =>
+      FailedPlacement: ($, { edit, error }) =>
         $.model.open
           ? $.evolve({ placementError: layoutFailure(error) })
           : $.send(
               ToastProvider,
               placement.unfinished(
-                `${placementVerb(change)} ${$.props.repository.label}`,
+                `${placementVerb(edit)} ${$.props.repository.label}`,
                 layoutProblem(error),
               ),
             ),
@@ -157,16 +134,21 @@ export const RepositoryActionMenu = Html.component({
     view: (h, { open, pending, error, placementError }) => {
       const { fleet, repository } = h.props;
       const layout = AsyncResult.isSuccess(h.queries.layout) ? h.queries.layout.value : null;
-      const busy = pending || h.isRunning(PlaceRepository);
-      const pinned = layout?.pinned.includes(repository.key) ?? false;
+      const busy = pending || h.isRunning(EditGrid);
       const current = layout && groupOf(layout, repository);
-      const holders = new Set(repository.checkouts.map(({ machineId }) => machineId));
+      const { key } = repository;
 
-      const canClone = fleet.machines.some(
-        (machine) => !holders.has(machine.id) && cloneBlocker(machine) === null,
+      const actions = repositoryActions(
+        h,
+        { fleet, repository, layout },
+        {
+          onFetch: Message.RequestedFetch(),
+          onPull: Message.Opened({ dialog: { action: "Pull", repository: key } }),
+          onClone: Message.Opened({ dialog: { action: "Clone", repository: key } }),
+          onCreateGroup: Message.RequestedGroup(),
+          onPin: (edit) => Message.ChosePlacement({ edit }),
+        },
       );
-
-      const scope = { _tag: "Repository", repositoryKey: repository.key } as const;
 
       return Menu(h, {
         key: "actions",
@@ -180,35 +162,11 @@ export const RepositoryActionMenu = Html.component({
         content: !open
           ? []
           : [
-              MenuItem(
-                h,
-                CloudDownload,
-                pending ? "Starting…" : "Fetch on every machine",
-                Message.RequestedFetch(),
-                { busy, disabled: !canFetch(fleet, [repository]) },
-              ),
-              MenuItem(
-                h,
-                ArrowDownToLine,
-                "Pull on every machine",
-                Message.Opened({ dialog: { action: "Pull", repository: repository.key } }),
-                { busy, disabled: !canPull(fleet, scope) },
-              ),
-              MenuItem(
-                h,
-                FolderDown,
-                "Clone to another machine",
-                Message.Opened({ dialog: { action: "Clone", repository: repository.key } }),
-                { busy, disabled: !canClone },
-              ),
+              actionButton(h, actions.fetch, { busy, progress: pending ? "Starting…" : null }),
+              actionButton(h, actions.pull, { busy }),
+              actionButton(h, actions.clone, { busy }),
               h.div.class("my-1 border-t border-line"),
-              MenuItem(
-                h,
-                pinned ? PinOff : Pin,
-                pinned ? "Unpin" : "Pin to top",
-                Message.ChosePlacement({ change: { _tag: "Pin", pinned: !pinned } }),
-                { busy, disabled: layout === null },
-              ),
+              actionButton(h, actions.pin, { busy }),
               h.div.class("my-1 border-t border-line"),
               h.p.class("px-3 pt-1 pb-0.5 text-xs font-medium text-ink-muted").children("Group"),
               h.div.class("max-h-56 overflow-auto overscroll-contain").children(
@@ -220,26 +178,13 @@ export const RepositoryActionMenu = Html.component({
                     Check,
                     group.name,
                     Message.ChosePlacement({
-                      change: { _tag: "Move", groupId: member ? null : group.id },
+                      edit: { _tag: "Move", key, groupId: member ? null : group.id },
                     }),
                     { pressed: member, busy },
                   ).key(group.id);
                 }) ?? [],
               ),
-              MenuItem(
-                h,
-                FolderPlus,
-                "New group…",
-                () =>
-                  Message.Opened({
-                    dialog: {
-                      action: "Create",
-                      repository: repository.key,
-                      id: RepositoryGroupId.make(SecureRandom.uuidV4Unsafe()),
-                    },
-                  }),
-                { busy },
-              ),
+              actionButton(h, actions.createGroup, { busy }),
               h.p
                 .attr("role", "status")
                 .class("px-3 text-sm text-danger")
@@ -248,4 +193,4 @@ export const RepositoryActionMenu = Html.component({
       });
     },
   })
-  .pipe(Component.provide(PlaceRepository.layer), Component.provide(StartBatch.layer));
+  .pipe(Component.provide(EditGrid.layer), Component.provide(StartBatch.layer));

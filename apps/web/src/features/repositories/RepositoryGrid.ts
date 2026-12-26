@@ -1,43 +1,45 @@
 import { HashMap, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
+import { Pin } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { keepsPlace } from "#/app/scrollPlace.ts";
-import { LiveRuns } from "#/rpc/Hub.ts";
+import { LiveRuns, writeProblem } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { changedMenu, ContextMenu, OpenContextMenu } from "#/ui/ContextMenu.ts";
+import { Icon } from "#/ui/Icon.ts";
 import { notice } from "#/ui/notice.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
+import { PullDialog } from "../actions/PullDialog.ts";
+import { actionStart, StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { afterDrag, dropGroup, GroupDrag, holdsLiftedRow } from "../groups/groupDrag.ts";
 import { DeleteGroupDialog } from "./DeleteGroupDialog.ts";
 import { FleetActions } from "./FleetActions.ts";
-import {
-  Dragged,
-  dropEdit,
-  EditGrid,
-  layoutFailure,
-  gridLayout,
-  GridOptions,
-} from "./gridLayout.ts";
+import { TrackGridDrag } from "./gridDrag.ts";
+import { EditGrid, layoutFailure, gridLayout, GridOptions, type GridEdit } from "./gridLayout.ts";
+import { gridMenu, menuTarget } from "./gridMenu.ts";
 import {
   cellRef,
   choose,
   groupHeading,
   pinButton,
   GridDialog,
-  dragType,
   GridMessage as Message,
 } from "./gridMessages.ts";
 import { GroupDialog } from "./GroupDialog.ts";
-import { RepositoryActionMenu } from "./RepositoryActionMenu.ts";
+import { newGroupWith, RepositoryActionMenu } from "./RepositoryActionMenu.ts";
 import { RepositoryActionDialog } from "./RepositoryActions.ts";
-import { groupSectionId, visibleRows } from "./repositoryLayout.ts";
+import { batchDialog } from "./repositoryBatch.ts";
+import { groupSectionId, pinnedSectionId, sectionIdOf, visibleRows } from "./repositoryLayout.ts";
 import { columnBackground, RepositoryRow } from "./RepositoryRow.ts";
-import { EmptySection, SectionHeader } from "./RepositorySection.ts";
+import { EmptySection, landingClass, SectionHeader } from "./RepositorySection.ts";
 import { RepositorySelection } from "./RepositorySelection.ts";
+import { RescanFleet, rescanNotice } from "./rescanFleet.ts";
 
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 
@@ -52,9 +54,39 @@ const noRepositories = Html.ref("No repositories", "h2");
 const noMatches = Html.ref("No repositories match", "p");
 const grid = Html.ref("Repositories", "table");
 const focusGrid = HtmlCommand.focus(grid, () => Component.noop);
-const idle = { dragged: null, over: null };
 
 const layoutChange = notice("repository-layout");
+
+const saveLayout = (edit: typeof GridEdit.Type) =>
+  EditGrid.make({ edit }).pipe(
+    Command.match({
+      onSuccess: () => Message.Saved(),
+      onFailure: (error) => Message.Failed({ error: layoutFailure(error) }),
+    }),
+  );
+
+function managedSection(dialog: typeof GridDialog.Type) {
+  switch (dialog.action) {
+    case "Edit":
+    case "Delete":
+    case "Choose":
+      return groupSectionId(dialog.group);
+    case "SectionBatch":
+      return dialog.section;
+
+    case "Create":
+    case "Pull":
+    case "Clone":
+    case "MachinePull":
+      return null;
+
+    default: {
+      const _exhaustive: never = dialog;
+
+      return _exhaustive;
+    }
+  }
+}
 
 export const RepositoryGrid = Html.component({
   name: "RepositoryGrid",
@@ -64,10 +96,11 @@ export const RepositoryGrid = Html.component({
     admin: Schema.Boolean,
   }),
   model: Schema.Struct({
-    dragged: Schema.NullOr(Dragged),
-    over: Schema.NullOr(Schema.String),
+    drag: Schema.NullOr(GroupDrag),
+    actions: Schema.NullOr(OpenContextMenu),
     dialog: Schema.NullOr(GridDialog),
     focusedPin: Schema.NullOr(RepositoryKey),
+    moving: Schema.NullOr(RepositoryKey),
   }),
   message: Message,
   events: Events,
@@ -92,11 +125,9 @@ export const RepositoryGrid = Html.component({
   },
 })
   .make({
-    init: () => ({ ...idle, dialog: null, focusedPin: null }),
+    init: () => ({ drag: null, actions: null, dialog: null, focusedPin: null, moving: null }),
     onPropsChange: (next, prev) =>
-      next.layout.pinned === prev.layout.pinned
-        ? undefined
-        : Message.ChangedPins({ previous: prev.layout.pinned }),
+      next.layout === prev.layout ? undefined : Message.ChangedSections({ previous: prev.layout }),
     update: {
       Selected: ($, { selection }) => $.emit(Events.Selected({ selection })),
       ShowedAll: ($) => $.emit(Events.ShowedAll()),
@@ -109,36 +140,77 @@ export const RepositoryGrid = Html.component({
 
         return $.props.selection === null ? focused : focused.emit(Events.Selected({ selection }));
       },
-      StartedDrag: ($, { dragged }) => $.evolve({ dragged, over: null }),
-      EnteredSection: ($, { id }) => $.evolve({ over: id }),
-      EndedDrag: ($) => $.evolve(idle),
-      ChangedPinFocus: ($, { key }) => $.evolve({ focusedPin: key }),
-      ChangedPins: ($, { previous }) => {
-        const key = $.model.focusedPin;
+      Dragged: ($, { event }) => {
+        const next = $.evolve({ drag: afterDrag(event) });
 
-        if (key === null || previous.includes(key) === $.props.layout.pinned.includes(key)) {
+        const edit =
+          event._tag === "Dropped"
+            ? gridLayout($.props, $.model.drag).landing(event.to.list)
+            : null;
+
+        return edit === null
+          ? next
+          : next
+              .evolve({ moving: edit._tag === "Drop" ? edit.repository.key : null })
+              .send(ToastProvider, layoutChange.cleared)
+              .run(saveLayout(edit));
+      },
+      ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
+      RequestedBatch: ($, { request }) =>
+        $.evolve({ actions: null })
+          .send(ToastProvider, actionStart.cleared)
+          .run(startBatch(request)),
+      Started: ($) => $.model,
+      FailedToConfirm: ($, { error }) =>
+        $.send(ToastProvider, actionStart.unfinished("fetch", writeProblem(error))),
+      RequestedRescan: ($, { machineId }) =>
+        $.evolve({ actions: null })
+          .send(ToastProvider, rescanNotice.cleared)
+          .run(
+            RescanFleet.make({ target: { _tag: "Machine", machineId } }).pipe(
+              Command.match({
+                onSuccess: () => Message.RescanAccepted(),
+                onFailure: (error) => Message.RescanFailed({ error }),
+              }),
+            ),
+          ),
+      RescanAccepted: ($) => $.send(ToastProvider, rescanNotice.confirmed("Rescan requested")),
+      RescanFailed: ($, { error }) =>
+        $.send(ToastProvider, rescanNotice.unfinished("rescan", writeProblem(error))),
+      RequestedGroup: ($, { repository }) =>
+        $.evolve({ actions: null, dialog: newGroupWith(repository) }),
+      ChangedPinFocus: ($, { key }) => $.evolve({ focusedPin: key }),
+      ChangedSections: ($, { previous }) => {
+        const { moving, focusedPin } = $.model;
+        const { fleet, layout } = $.props;
+        const moved = fleet.repositories.find(({ key }) => key === (moving ?? focusedPin));
+
+        if (!moved || sectionIdOf(previous, moved) === sectionIdOf(layout, moved)) {
           return $.model;
         }
 
         const { arrangement } = gridLayout($.props, null);
 
-        return visibleRows(arrangement).some((row) => row.key === key)
-          ? $.run(HtmlCommand.focus(pinButton.at(key), () => Component.noop))
-          : $.evolve({ focusedPin: null }).run(focusGrid);
+        if (!visibleRows(arrangement).includes(moved)) {
+          return $.evolve({ focusedPin: null }).run(focusGrid);
+        }
+
+        const target =
+          moving === null
+            ? pinButton.at(moved.key)
+            : cellRef({ repository: moved.key, machine: null });
+
+        return $.run(HtmlCommand.focus(target, () => Component.noop));
       },
       ChangedLayout: ($, { edit }) =>
-        $.evolve(idle)
+        $.evolve({ actions: null }).send(ToastProvider, layoutChange.cleared).run(saveLayout(edit)),
+      Placed: ($, { edit }) =>
+        $.evolve({ actions: null, moving: edit.key })
           .send(ToastProvider, layoutChange.cleared)
-          .run(
-            EditGrid.make({ edit }).pipe(
-              Command.match({
-                onSuccess: () => Component.noop,
-                onFailure: (error) => Message.Failed({ error: layoutFailure(error) }),
-              }),
-            ),
-          ),
+          .run(saveLayout(edit)),
+      Saved: ($) => $.evolve({ moving: null }),
       Failed: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
-      OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
+      OpenedDialog: ($, { dialog }) => $.evolve({ actions: null, dialog }),
       ClosedDialog: ($) => {
         const closed = $.model.dialog;
         const next = $.evolve({ dialog: null });
@@ -163,7 +235,11 @@ export const RepositoryGrid = Html.component({
           return visible ? next : next.run(focusGrid);
         }
 
-        const section = arrangement.sections.find(({ id }) => id === groupSectionId(closed.group));
+        if (closed.action === "MachinePull") {
+          return next;
+        }
+
+        const section = arrangement.sections.find(({ id }) => id === managedSection(closed));
 
         if (!section) {
           return next.run(focusGrid);
@@ -179,10 +255,12 @@ export const RepositoryGrid = Html.component({
         return next.run(HtmlCommand.focus(target.at(closed.group.id), () => Component.noop));
       },
     },
-    view: (h, { dragged, over, dialog }) => {
+    view: (h, { drag, actions, dialog }) => {
       const { fleet, live, layout, selection, admin, query } = h.props;
       const { machines } = fleet;
-      const { arrangement, dragging } = gridLayout(h.props, dragged);
+      const { arrangement, pinnable, landing } = gridLayout(h.props, drag);
+      const landingOn = landing(drag?.over ?? null) === null ? null : drag;
+      const managed = dialog === null || dialog.action === "Choose" ? null : managedSection(dialog);
       const rows = visibleRows(arrangement);
 
       const runs = AsyncResult.isSuccess(h.queries.runs)
@@ -190,6 +268,8 @@ export const RepositoryGrid = Html.component({
         : { active: [], activeBatches: [], latest: [] };
 
       const searching = machines.some(({ lastDiscoveryAt }) => lastDiscoveryAt === null);
+
+      const menu = gridMenu(h, h.props, arrangement.sections, actions?.target);
 
       let row = 0;
 
@@ -249,84 +329,103 @@ export const RepositoryGrid = Html.component({
                 `relative min-h-0 w-full max-w-repositories max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
               )
               .children(
-                h.table
-                  .ref(grid)
-                  .attr("tabindex", "-1")
-                  .class("w-full border-separate border-spacing-0 text-sm")
+                h.div
+                  .class(holdsLiftedRow(drag))
+                  .onMount(TrackGridDrag().pipe(Mount.map((event) => Message.Dragged({ event }))))
                   .children(
-                    h.caption
-                      .class("sr-only")
-                      .children(
-                        "Repositories by machine. Choose a repository or a cell to see its details.",
-                      ),
-                    h.thead(
-                      h.tr(
-                        h.th
-                          .attr("scope", "col")
-                          .class(
-                            `sticky start-0 top-0 z-[4] w-sm max-xs:start-auto border-e border-b border-line px-4 py-0 max-sm:px-1.5 text-start align-middle font-semibold ${arrangement.headed ? "bg-surface" : "section-heading"}`,
-                          )
-                          .children("Repository"),
-                        machines.map((machine) =>
-                          h.th
-                            .key(machine.id)
-                            .attr("scope", "col")
-                            .class(
-                              "sticky top-0 z-[3] border-b border-line p-0 text-center align-middle font-normal " +
-                                (arrangement.headed
-                                  ? columnBackground(machine)
-                                  : "section-heading"),
-                            )
-                            .children(
-                              FleetActions(h, { key: machine.id, props: { fleet, machine, live } }),
+                    ContextMenu(h, {
+                      key: "grid-actions",
+                      label: menu.label,
+                      open: actions,
+                      sections: menu.sections,
+                      onChange: (change) => Message.ChangedActions({ change }),
+                      view: (area) =>
+                        h.table
+                          .ref(grid)
+                          .attr("tabindex", "-1")
+                          .class("w-full border-separate border-spacing-0 text-sm")
+                          .children(
+                            h.caption
+                              .class("sr-only")
+                              .children(
+                                "Repositories by machine. Choose a repository or a cell to see its details.",
+                              ),
+                            h.thead(
+                              h.tr(
+                                h.th
+                                  .attr("scope", "col")
+                                  .class(
+                                    "sticky start-0 top-0 z-[4] w-sm max-xs:start-auto border-e border-b border-line px-4 py-0 max-sm:px-1.5 text-start align-middle font-semibold",
+                                    landingOn?.over === pinnedSectionId && pinnable
+                                      ? landingClass
+                                      : arrangement.headed
+                                        ? "bg-surface"
+                                        : "section-heading",
+                                  )
+                                  .attrs(pinnable ? dropGroup(pinnedSectionId, landingOn) : {})
+                                  .children(
+                                    pinnable
+                                      ? h.span
+                                          .class("flex items-center gap-2")
+                                          .children(Icon(h, Pin, "text-accent"), "Pin to top")
+                                      : "Repository",
+                                  ),
+                                machines.map((machine) =>
+                                  h.th
+                                    .key(machine.id)
+                                    .attr("scope", "col")
+                                    .class(
+                                      "sticky top-0 z-[3] border-b border-line p-0 text-center align-middle font-normal " +
+                                        (arrangement.headed
+                                          ? columnBackground(machine)
+                                          : "section-heading"),
+                                    )
+                                    .children(
+                                      area(menuTarget.machine(machine.id)).children(
+                                        FleetActions(h, {
+                                          key: machine.id,
+                                          props: { fleet, machine, live },
+                                        }),
+                                      ),
+                                    ),
+                                ),
+                              ),
                             ),
-                        ),
-                      ),
-                    ),
-                    arrangement.sections.map((arranged) => {
-                      const { id, collapsed, repositories } = arranged;
-                      const edit = dropEdit(layout, dragged, dragging, arranged);
-                      const state = edit === null ? "Idle" : over === id ? "Over" : "Available";
-                      const body = h.tbody.key(id).attr("id", id);
+                            arrangement.sections.map((arranged) => {
+                              const { id, collapsed, repositories } = arranged;
 
-                      const target =
-                        edit === null
-                          ? body
-                          : body
-                              .dropTarget({ accepts: [dragType], dropEffect: "move" })
-                              .on("dragenter", Message.EnteredSection({ id }))
-                              .on("dragleave", Message.EnteredSection({ id: null }))
-                              .on("drop", Message.ChangedLayout({ edit }));
-
-                      return target.children(
-                        arrangement.headed &&
-                          SectionHeader(
-                            h,
-                            h.props,
-                            arranged,
-                            state,
-                            dialog?.action === "Edit" || dialog?.action === "Delete"
-                              ? dialog.group.id
-                              : undefined,
-                          ),
-                        !collapsed &&
-                          repositories.length === 0 &&
-                          EmptySection(h, arranged, machines.length + 1),
-                        !collapsed &&
-                          repositories.map((repository) =>
-                            RepositoryRow(h, {
-                              fleet,
-                              actions: h.children.actions(repository.key),
-                              rows,
-                              row: row++,
-                              repository,
-                              selection,
-                              runs,
-                              pinned: layout.pinned.includes(repository.key),
-                              dragging: dragging === repository,
+                              return h.tbody
+                                .key(id)
+                                .attrs({ id, ...dropGroup(id, landingOn) })
+                                .children(
+                                  arrangement.headed &&
+                                    SectionHeader(h, h.props, arranged, {
+                                      area,
+                                      drag,
+                                      landing: landingOn?.over === id,
+                                      managing: managed === id,
+                                    }),
+                                  !collapsed &&
+                                    repositories.length === 0 &&
+                                    EmptySection(h, arranged, machines.length + 1),
+                                  !collapsed &&
+                                    repositories.map((repository) =>
+                                      RepositoryRow(h, {
+                                        fleet,
+                                        actions: h.children.actions(repository.key),
+                                        rows,
+                                        row: row++,
+                                        repository,
+                                        selection,
+                                        runs,
+                                        pinned: layout.pinned.includes(repository.key),
+                                        area,
+                                        drag,
+                                      }),
+                                    ),
+                                );
                             }),
                           ),
-                      );
                     }),
                   ),
               ),
@@ -347,10 +446,31 @@ export const RepositoryGrid = Html.component({
             },
             onEmit: { Closed: () => Message.ClosedDialog() },
           }),
+        dialog?.action === "SectionBatch" &&
+          batchDialog(h, {
+            dialog: dialog.batch,
+            fleet,
+            title: dialog.title,
+            keys: dialog.keys,
+            close: () => Message.ClosedDialog(),
+          }),
+        dialog?.action === "MachinePull" &&
+          PullDialog(h, {
+            key: "pull",
+            props: { fleet, scope: { _tag: "Machine", machineId: dialog.machineId } },
+            onEmit: {
+              Closed: () => Message.ClosedDialog(),
+              Started: () => Message.ClosedDialog(),
+            },
+          }),
         dialog !== null &&
           "repository" in dialog &&
           RepositoryActionDialog(h, fleet, dialog, () => Message.ClosedDialog()),
       );
     },
   })
-  .pipe(Component.provide(EditGrid.layer));
+  .pipe(
+    Component.provide(EditGrid.layer),
+    Component.provide(StartBatch.layer),
+    Component.provide(RescanFleet.layer),
+  );
