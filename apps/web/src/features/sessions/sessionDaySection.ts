@@ -16,6 +16,10 @@ import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 
 import type { Day } from "./sessionQueries.ts";
 
+const nameAndPaddingRem = 17;
+const gapRem = 1;
+const tableBreakpointRem = 49;
+
 export function sessionDaySection<M>(
   h: Html.H<M>,
   { date, items }: { readonly date: string | null; readonly items: ReadonlyArray<ListedSession> },
@@ -31,6 +35,17 @@ export function sessionDaySection<M>(
   const { day, heading, complete, headingRef, onShowLatest, branch } = options;
   const id = "sessions-" + (date ?? "undated");
 
+  const columns = sessionTableColumns.filter(
+    ({ column }) => !branch.view.hiddenColumns.includes(column),
+  );
+
+  const tableRem = columns.reduce(
+    (width, { minimumRem }) => width + minimumRem + gapRem,
+    nameAndPaddingRem,
+  );
+
+  const extraRem = Math.max(0, tableRem - tableBreakpointRem);
+
   const title = h[heading]
     .attr("id", id)
     .class("flex min-w-0 flex-wrap items-baseline gap-x-2 text-base font-semibold")
@@ -45,6 +60,8 @@ export function sessionDaySection<M>(
   return h.section
     .key(id)
     .attr("aria-labelledby", id)
+    .style({ "--table-inset": `${extraRem}rem` })
+    .class("@container @machines/list:pe-(--table-inset) @machines/list:*:-me-(--table-inset)")
     .children(
       h.div.class(`${overviewGrids.wideName} ${sectionHeading}`).children(
         h.div
@@ -59,18 +76,16 @@ export function sessionDaySection<M>(
             onShowLatest !== undefined &&
               Button(h, { size: "compact", onPress: onShowLatest }).children("Show latest"),
           ),
-        sessionTableColumns
-          .filter(({ column }) => !branch.view.hiddenColumns.includes(column))
-          .map(({ column, label }) =>
-            h.span
-              .key(column)
-              .attr("aria-hidden", "true")
-              .class(
-                sessionColumnWidths[column] +
-                  "hidden text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted @machines:block",
-              )
-              .children(label),
-          ),
+        columns.map(({ column, label }) =>
+          h.span
+            .key(column)
+            .attr("aria-hidden", "true")
+            .class(
+              sessionColumnWidths[column] +
+                "hidden text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted @machines:block",
+            )
+            .children(label),
+        ),
       ),
       h.ul
         .class(sectionBody)
