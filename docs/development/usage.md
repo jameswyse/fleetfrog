@@ -64,7 +64,7 @@ Tokens have no price when the model isn't in the list, when its speed has no lis
 
 Fleet and Projects show each machine's and project's cost for the last 30 days, and a machine's or project's own page charts it by model. They read the same report as the Usage page, so the figures agree. Fleet and Projects stop reading it when the Cost column is hidden and the list isn't sorted by cost.
 
-An admin can set a price for a model that isn't in the list. The hub keeps it in its settings under the model's name without a date, and [`pricedUsage`](../../apps/hub/src/usage/pricedUsage.ts) uses it at every speed and prompt size, in place of any price in `modelPrices.ts`. A blank cache price is the input price. So a price added to the list later doesn't change a cost that uses the admin's, and **Settings › Prices** and the note on Usage say that both exist.
+An admin can set a price for a model that isn't in the list. The hub keeps it in its settings under the model's name without a date, and [`pricedUsage`](../../apps/hub/src/usage/pricedUsage.ts) uses it at every speed and prompt size, in place of any price in `modelPrices.ts`. A blank cache price is the input price. So a price added to the list later doesn't change a cost that uses the admin's, and **Settings › Prices** says that both exist.
 
 To price a new model, add it to `modelPrices.ts`. The hub doesn't need to count sessions again unless the model charges by a prompt size other than those steps, which needs a new step and a migration that sets `counted_chain` to null.
 

@@ -127,15 +127,19 @@ export function groupKey(id: GroupId) {
 export const SeriesColors = Schema.Record(Schema.String, SeriesColor);
 export type SeriesColors = typeof SeriesColors.Type;
 
-function chartedKeys({ by, groups }: Pick<UsagePeriod, "by" | "groups">, measure: UsageMeasure) {
-  const largestFirst = groups.toSorted(
-    (left, right) => amountOf(measure, right).value - amountOf(measure, left).value,
+export function largestFirst(groups: ReadonlyArray<UsageGroup>, measure: UsageMeasure) {
+  return groups.toSorted(
+    (left, right) =>
+      amountOf(measure, right).value - amountOf(measure, left).value ||
+      groupKey(left.id).localeCompare(groupKey(right.id)),
   );
+}
 
+function chartedKeys({ by, groups }: Pick<UsagePeriod, "by" | "groups">, measure: UsageMeasure) {
   const most = groups.length === chartedGroups + 1 ? groups.length : chartedGroups;
   const charted = new Map<string, ReadonlyArray<SeriesColor>>();
 
-  for (const { id } of largestFirst) {
+  for (const { id } of largestFirst(groups, measure)) {
     const choices = colorsFor(by, id);
     const sharing = [...charted.values()].filter(([first]) => first === choices[0]).length;
 
@@ -273,6 +277,13 @@ export function chartUsage(
         : charted;
 
   return { series, ...usageSlots(period, { measure, series: series.map(({ ids }) => ids) }) };
+}
+
+export function labelledSlots(count: number, labelsThatFit: number) {
+  const every = Math.min(count, Math.ceil(count / labelsThatFit));
+  const first = Math.floor(((count - 1) % every) / 2);
+
+  return Array.from({ length: Math.ceil(count / every) }, (_, index) => first + index * every);
 }
 
 export function axisTop(peak: number) {
