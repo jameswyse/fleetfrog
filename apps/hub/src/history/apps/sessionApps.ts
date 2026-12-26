@@ -1,3 +1,5 @@
+import { toolFailure } from "../toolFailure.ts";
+import { appArguments } from "./appArguments.ts";
 import { t3Code } from "./t3Code.ts";
 
 import type { AppFacts, SessionApp } from "./sessionApp.ts";
@@ -21,11 +23,15 @@ export function readAppPrompt(prompt: string) {
       const { text, sentBy, thread } = unwrapped;
       const sender = thread === null ? app.server : threadKey(app, thread);
 
-      return { text, sender: sentBy === "agent" ? sender : null };
+      return {
+        text,
+        sender: sentBy === "agent" ? sender : null,
+        message: thread === null ? null : text,
+      };
     }
   }
 
-  return { text: prompt, sender: null };
+  return { text: prompt, sender: null, message: null };
 }
 
 export function readSender(prompt: string) {
@@ -81,31 +87,20 @@ export function readHandoff(prompt: string) {
 }
 
 const offeredTools = apps.flatMap((app) =>
-  app.tools.map((tool) => {
-    const scriptedName = `mcp__${app.server.replaceAll("-", "_")}__${tool}`;
-
-    return {
-      app,
-      tool,
-      name: `mcp__${app.server}__${tool}`,
-      scriptedName,
-      scripted: new RegExp(
-        `${RegExp.escape(scriptedName)}\\s*\\((?:\\s*(\\{[^{}]*\\})\\s*(?:,\\s*)?\\))?`,
-      ),
-      passedToHelper: new RegExp(
-        `(?<=["'\`])${RegExp.escape(tool)}["'\`]\\s*,\\s*(\\{[^{}]*\\})\\s*(?:,\\s*)?\\)`,
-      ),
-    };
-  }),
+  [...app.tools, ...app.sends].map((tool) => ({
+    app,
+    tool,
+    direct: `mcp__${app.server}__${tool}`,
+    scripted: `mcp__${app.server.replaceAll("-", "_")}__${tool}`,
+  })),
 );
 
-export const appToolNames = offeredTools.map(({ name }) => name);
-export const scriptTool = "exec";
+export const appToolNames = offeredTools.flatMap(({ direct, scripted, tool, app }) =>
+  app.sends.includes(tool) ? [direct, scripted, tool] : [direct],
+);
 
-export const scriptedAppCall = [
-  `(${offeredTools.map(({ scriptedName }) => scriptedName).join("|")})\\s*\\(`,
-  `["'\`](${offeredTools.map(({ tool }) => tool).join("|")})["'\`]\\s*,\\s*\\{`,
-].join("|");
+export const scriptTool = "exec";
+export const scriptedAppCall = offeredTools.map(({ tool }) => tool).join("|");
 
 export const stringOrComment =
   /"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\[^])*`?|\/\/.*|\/\*(?:[^]*?\*\/|[^]*)/g;
@@ -116,56 +111,46 @@ interface RecordedCall {
   readonly result: string;
 }
 
-const mentionsOnce = (script: string, name: string) => script.split(name).length === 2;
+const incompleteResult =
+  /^(?:Script (?:running with cell ID|terminated)|The user doesn't want to proceed with this tool use|User rejected tool use|\[Request interrupted by user)/;
 
-function findScriptedCall(script: string, offered: (typeof offeredTools)[number]) {
-  const { tool, scripted, scriptedName, passedToHelper } = offered;
-  const spelledOut = script.includes(scriptedName);
+export function readAppCalls({ name, input, result }: RecordedCall): readonly AppFacts[] {
+  const fromScript = name === scriptTool;
 
-  if (!mentionsOnce(script, spelledOut ? scriptedName : tool)) {
-    return null;
-  }
+  const calls = appArguments(input, fromScript ? null : name).flatMap((call) => {
+    const offered = offeredTools.find(
+      ({ direct, scripted, tool }) =>
+        call.name === direct || call.name === scripted || call.name === tool,
+    );
 
-  const code = script.replace(stringOrComment, (text) =>
-    text.slice(1, -1) === tool ? text : " ".repeat(text.length),
-  );
-
-  return (spelledOut ? scripted : passedToHelper).exec(code);
-}
-
-function callOf({ name, input, result }: RecordedCall, offered: (typeof offeredTools)[number]) {
-  const { tool } = offered;
-
-  if (name === offered.name) {
-    return { tool, input, result };
-  }
-
-  const call = name === scriptTool ? findScriptedCall(input, offered) : null;
-
-  if (call === null) {
-    return null;
-  }
-
-  const { index, 0: made, 1: argument = "" } = call;
-  const start = index + made.indexOf("{");
-
-  return {
-    tool,
-    input: input.slice(start, start + argument.length),
-    result: result.replaceAll('\\"', '"'),
-  };
-}
-
-export function readAppCalls(recorded: RecordedCall): readonly AppFacts[] {
-  return offeredTools.flatMap((offered) => {
-    const call = callOf(recorded, offered);
-
-    if (call === null) {
+    if (!offered || ("helper" in call && call.helper !== offered.app.helper)) {
       return [];
     }
 
-    const { thread, title } = offered.app.readCall(call);
+    return [{ call, offered }];
+  });
 
-    return [{ thread: thread === null ? null : threadKey(offered.app, thread), title }];
+  const byTool = Map.groupBy(calls, ({ offered }) => offered);
+  const output = fromScript ? result.replaceAll('\\"', '"') : result;
+
+  return calls.flatMap(({ call, offered }) => {
+    const { app, tool } = offered;
+
+    if (app.sends.includes(tool)) {
+      if (call.conditional || incompleteResult.test(result) || toolFailure(result) !== null) {
+        return [];
+      }
+    } else if (fromScript && input.split(call.name).length !== 2) {
+      return [];
+    }
+
+    const facts = app.readCall({
+      tool,
+      args: call.args,
+      repeated: byTool.get(offered)?.length !== 1,
+      result: output,
+    });
+
+    return [{ ...facts, thread: facts.thread === null ? null : threadKey(app, facts.thread) }];
   });
 }

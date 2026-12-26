@@ -11,6 +11,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { ChangeNotices } from "../../dashboard/changeNotices.ts";
 import { sessionLibrary } from "../testSessions.ts";
 import { answerT3Code } from "./t3CodeThreads.ts";
+import { sentFromThread } from "./testT3Prompts.ts";
 
 import type { SessionId } from "@fleetfrog/protocol/domain/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -110,7 +111,7 @@ const threadLibrary = Effect.gen(function* () {
             kind: details.kind,
             body,
             prompt: false,
-            details: JSON.stringify(details),
+            details: JSON.stringify({ at: null, turn: null, model: null, ...details }),
           })),
         )}`;
 
@@ -505,6 +506,209 @@ test(
       yield* rpc(owner, { _tag: "Purge", session, otherCopies: 0 });
 
       assert.deepEqual(yield* change((sql) => sql`select title from history_threads`), []);
+    }),
+  ),
+);
+
+test(
+  "a message sent from a script identifies the current thread until the recipient is deleted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, report, shown, owner, rpc, time } = yield* threadLibrary;
+      const message = "Inspect the north orchard's water supply and find the blocked sprinkler.";
+
+      const script = `store("started", await tools.mcp__t3_code__t3_thread_launch({
+        workspaceStrategy: { type: "root" }, message: ${JSON.stringify(message)}
+      }))`;
+
+      const starter = yield* record({
+        events: [
+          prompt("Plan it"),
+          { kind: "call", name: "exec", call: "launch", at: time(1), body: script },
+          { kind: "result", call: "launch", body: "" },
+        ],
+      });
+
+      const child = yield* record({
+        at: time(2),
+        events: [prompt(sentFromThread("orchard", message))],
+      });
+
+      assert.deepEqual(yield* report(), ask("orchard", starter));
+      yield* report(found("orchard", "Prune the orchard"));
+      assert.deepEqual(yield* shown(starter), {
+        title: "Prune the orchard",
+        link: linkTo("orchard"),
+      });
+      yield* rpc(owner, { _tag: "Purge", session: child, otherCopies: 0 });
+      assert.deepEqual(yield* shown(starter), { title: "Plan it", link: null });
+    }),
+  ),
+);
+
+test(
+  "a message match never supplies a restricted reader with a thread title or link",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, report, shown, limitReader, project, time, reader, add } =
+        yield* threadLibrary;
+
+      const message =
+        "Act as the review sub-agent for this task.\n\nInspect the north orchard's water supply and find the blocked sprinkler.";
+
+      const starter = yield* record({
+        events: [
+          prompt("Plan it"),
+          {
+            kind: "call",
+            call: "launch",
+            at: time(1),
+            name: "t3_thread_launch",
+            body: JSON.stringify({ message }),
+          },
+        ],
+      });
+
+      const child = yield* record({
+        at: time(2),
+        events: [prompt(sentFromThread("orchard", message))],
+      });
+
+      assert.deepEqual(yield* report(), nothingDue);
+      yield* add(starter, [
+        { kind: "result", call: "launch", body: '{"threadId":"orchard-child"}' },
+      ]);
+      assert.deepEqual(yield* report(), ask("orchard", starter));
+      yield* report(found("orchard", "Private garden plan"));
+      const search = () => reader.client("Search", { text: "Plan it", session: starter });
+      const page = () => reader.client("Session", { session: starter });
+      assert.equal((yield* page()).session.title, "Private garden plan");
+      assert.match((yield* search()).hits, [{ session: starter, title: "Private garden plan" }]);
+      assert.deepEqual(yield* shown(starter), {
+        title: "Private garden plan",
+        link: linkTo("orchard"),
+      });
+      assert.equal(
+        (yield* reader.client("Sessions", { text: "Private garden plan" })).sessions.length,
+        1,
+      );
+
+      yield* limitReader([project]);
+      assert.deepEqual(yield* shown(starter), { title: "Plan it", link: null });
+      assert.equal((yield* page()).session.title, "Plan it");
+      assert.match((yield* search()).hits, [{ session: starter, title: "Plan it" }]);
+      assert.match((yield* reader.client("Outline", { session: child })).session.startedBy, {
+        session: starter,
+        title: "Plan it",
+      });
+      assert.equal(
+        (yield* reader.client("Sessions", { text: "Private garden plan" })).sessions.length,
+        0,
+      );
+      assert.match((yield* reader.client("Sessions", { startedBy: null })).sessions, [
+        { session: starter, title: "Plan it" },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "extra events in a fork cannot move a copied call past the original's latest thread",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, report, time, change, describer } = yield* threadLibrary;
+      const task = "Inspect the north orchard's water supply and find the blocked sprinkler.";
+
+      const call = {
+        kind: "call",
+        call: "send",
+        at: time(1),
+        name: "delegate_task",
+        body: JSON.stringify({ task }),
+      };
+
+      const result = { kind: "result", call: "send", body: '{"taskId":"helper"}' };
+      const starter = yield* record({ events: [call, result, ...inThread("new")] });
+
+      const fork = yield* record({
+        events: [prompt("One"), prompt("Two"), prompt("Three"), prompt("Four"), call, result],
+      });
+
+      yield* change(
+        (sql) =>
+          sql`update history_sessions set fork_seen_at=now(),read_events=0 where session=${fork}`,
+      );
+      yield* describer.describeUnread;
+      yield* record({ at: time(2), events: [prompt(sentFromThread("old", task))] });
+      assert.deepEqual(yield* report(), ask("new", starter));
+    }),
+  ),
+);
+
+test(
+  "a purged sender cannot expose its private thread through another project's identical request",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        record,
+        report,
+        shown,
+        limitReader,
+        project,
+        otherProject,
+        owner,
+        rpc,
+        time,
+        reader,
+      } = yield* threadLibrary;
+
+      const task = "Inspect the north orchard's water supply and find the blocked sprinkler.";
+
+      const delegate = (title: string) => {
+        const call = randomUUID();
+
+        return [
+          prompt(title),
+          {
+            kind: "call",
+            call,
+            name: "delegate_task",
+            body: JSON.stringify({ task }),
+            at: time(2),
+          },
+          { kind: "result", call, body: '{"taskId":"helper"}' },
+        ];
+      };
+
+      const visible = yield* record({ events: delegate("Public task") });
+
+      const hidden = yield* record({
+        at: time(1),
+        project: otherProject,
+        events: delegate("Private task"),
+      });
+
+      const child = yield* record({
+        at: time(3),
+        project: otherProject,
+        events: [prompt(sentFromThread("garden", task))],
+      });
+
+      assert.deepEqual(yield* report(), nothingDue);
+      yield* rpc(owner, { _tag: "Purge", session: hidden, otherCopies: 0 });
+      assert.deepEqual(yield* report(), ask("garden", visible));
+      yield* report(found("garden", "Private garden"));
+      assert.deepEqual(yield* shown(visible), { title: "Private garden", link: linkTo("garden") });
+
+      yield* limitReader([project]);
+      assert.equal(
+        (yield* Effect.flip(reader.client("Outline", { session: child })))._tag,
+        "Denied",
+      );
+      const names = yield* rpc(owner, { _tag: "FindNames", text: "Private garden" });
+      assert.match(names.value, { sessions: [{ session: visible, title: "Private garden" }] });
+      assert.deepEqual(yield* shown(visible), { title: "Public task", link: null });
+      assert.deepEqual((yield* reader.client("Sessions", { text: "Private garden" })).sessions, []);
     }),
   ),
 );

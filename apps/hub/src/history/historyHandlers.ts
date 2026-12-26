@@ -30,6 +30,7 @@ import { readPromptSteps } from "./timeline/readPromptSteps.ts";
 import { readPromptTotals } from "./timeline/readPromptTotals.ts";
 import { readStartedTotals } from "./timeline/readStartedTotals.ts";
 import { readTimeline } from "./timeline/readTimeline.ts";
+import { historyReader } from "./visibleHistory.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -50,10 +51,9 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const asReader = Effect.fnUntraced(function* <A, E>(
       run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>,
     ) {
-      const caller = yield* CurrentCaller;
-      const projects = yield* caller.history;
+      const reader = yield* historyReader(yield* CurrentCaller);
 
-      return yield* run({ owner: caller.owner, projects });
+      return yield* run(reader);
     });
 
     const read = <A, E>(run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>) =>

@@ -10,6 +10,7 @@ import { JsonColumn } from "../persistence/database.ts";
 import { findMainSession, shareProjectWithSubagents } from "./conversationProject.ts";
 import { recordingsOfConversation } from "./copies/conversationCopies.ts";
 import { lockHistory } from "./lockHistory.ts";
+import { updateThreads } from "./threadEvidence.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -100,6 +101,7 @@ export const purgeSession = Effect.fnUntraced(function* (
 
   yield* sql`select purge_codex_session(${owner},session)
     from unnest(${doomed}::uuid[]) as doomed(session)`;
+  yield* updateThreads(owner, { changed: [], reread: doomed, evidence: [] });
 
   if (collected.length > 0) {
     yield* audit.recordForOwner({
