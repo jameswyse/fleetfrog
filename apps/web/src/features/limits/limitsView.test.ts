@@ -4,9 +4,12 @@ import { assert, test } from "ubqtest";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import {
+  accountRows,
+  type AccountState,
   describeAvailableResets,
   describeBalance,
   describeRunOut,
+  describeReset,
   describeSpending,
   readingStatus,
   tellApart,
@@ -40,9 +43,29 @@ test("Grok Build readings stay current for two hourly checks", () => {
   assert.equal(statusAt(120).muted, true);
 });
 
+test("resets count down inside a day and stop at the reset time", () => {
+  const reset = (seconds: number) =>
+    describeReset(
+      {
+        name: null,
+        minutes: 300,
+        usedPercent: 12,
+        resetsAt: DateTime.makeUnsafe(seconds * 1000),
+      },
+      0,
+    );
+
+  assert.equal(reset(9300).text, "Resets in 2 hours 35 minutes");
+  assert.equal(reset(3660).text, "Resets in 1 hour 1 minute");
+  assert.equal(reset(60).text, "Resets in 1 minute");
+  assert.equal(reset(30).text, "Resets now");
+  assert.equal(reset(0).over, true);
+  assert.notEqual(reset(3 * 86400).text, reset(10 * 86400).text);
+  assert.match(reset(86400).text ?? "", /^Resets (?!in )/);
+});
+
 test("when a limit runs out is rounded down, so it never reads later than the prediction", () => {
-  const runsOutIn = (minutes: number) =>
-    describeRunOut(DateTime.makeUnsafe(minutes * 60_000), 0, "about ");
+  const runsOutIn = (minutes: number) => describeRunOut(DateTime.makeUnsafe(minutes * 60_000), 0);
 
   assert.equal(runsOutIn(9), "Runs out soon");
   assert.match(runsOutIn(19), /about 10 min/);
@@ -81,8 +104,8 @@ test("a balance is never rounded up or shown as nothing while some is left", () 
     describeBalance({ balance: credits, unlimited, paying: false });
 
   assert.deepEqual(
-    [balance(1240.9), balance(0.4), balance(null), balance(null, true)],
-    ["1,240", "<1", "Available", "Unlimited"],
+    [balance(1240.9), balance(0.4), balance(0), balance(null), balance(null, true)],
+    ["1,240", "<1", "0", "Available", "Unlimited"],
   );
 });
 
@@ -92,14 +115,44 @@ test("spending never makes one currency look like another", () => {
   assert.equal(new Set(["USD", "AUD", "CAD"].map(spent)).size, 3);
 });
 
-test("spending names its limit when it has one", () => {
-  const note = (limit: number | null) => describeSpending({ used: 0, limit, currency: "USD" }).note;
+test("spending shows only the part of a known cap still available", () => {
+  const spending = (limit: number | null) =>
+    describeSpending({ used: 12.5, limit, currency: "USD" });
 
-  assert.equal(note(null), "Pay as you go");
-  assert.match(note(50), /^Pay as you go, \D+50\.00 limit$/);
+  assert.equal(spending(null).left, null);
+  assert.match(spending(50).left ?? "", /37\.50$/);
+  assert.match(spending(10).left ?? "", /\D0\.00$/);
 });
 
-test("accounts of one agent are told apart by computer, then by folder", () => {
+test("a new model window leaves the existing reset control in place through rollover", () => {
+  const plan = account("codex", { machine: pond, home: "/pond/.codex" });
+
+  const read = (times: number[], previous: readonly AccountState[]) => {
+    const windows = times.map((at) => ({
+      minutes: 10_080,
+      name: "Review",
+      usedPercent: 24,
+      resetsAt: DateTime.makeUnsafe(at),
+    }));
+
+    return accountRows([{ ...plan, windows }], previous).map(({ state }) => state);
+  };
+
+  const first = read([1000], []);
+  const inserted = read([2000, 1000], first);
+  const renewed = read([2000, 3000], inserted);
+
+  assert.deepEqual(
+    inserted.flatMap(({ windows }) => windows.map((w) => w.slot)),
+    [1, 0],
+  );
+  assert.deepEqual(
+    renewed.flatMap(({ windows }) => windows.map((w) => w.slot)),
+    [1, 0],
+  );
+});
+
+test("accounts of one agent are told apart by folder without listing machines", () => {
   const personal = account("codex", { machine: pond, home: "/pond/.codex" });
 
   const shared = account(
@@ -112,18 +165,27 @@ test("accounts of one agent are told apart by computer, then by folder", () => {
   const sameFolder = account("codex", { machine: pond, home: "/nest/.codex" });
   const claude = account("claude-code", { machine: pond, home: "/pond/.claude" });
 
-  const labels = (accounts: readonly AccountLimits[]) =>
-    accounts.map((one) => tellApart(one, accounts, names));
+  const labels = (accounts: readonly AccountLimits[]) => tellApart(accounts, names);
 
   assert.deepEqual(labels([claude, personal]), [null, null]);
-  assert.deepEqual(labels([claude, personal, shared]), [null, "Pond", "Kiln, Pond"]);
-  assert.deepEqual(labels([personal, sameFolder]), ["Pond pond/.codex", "Pond nest/.codex"]);
-  assert.deepEqual(labels([personal, work]), ["Pond .codex", "Pond .codex-work"]);
+  assert.deepEqual(labels([claude, personal, shared]), [null, "pond/.codex", "kiln/.codex"]);
+  assert.deepEqual(labels([personal, sameFolder]), ["pond/.codex", "nest/.codex"]);
+  assert.deepEqual(labels([personal, work]), [".codex", ".codex-work"]);
+
+  const crossed = [
+    account("codex", ...personal.homes, { machine: kiln, home: "/pond/.codex-work" }),
+    account("codex", ...work.homes, { machine: kiln, home: "/pond/.codex" }),
+  ];
+
+  assert.deepEqual(labels(crossed), ["Pond · .codex", "Pond · .codex-work"]);
+
+  const other = account("codex", { machine: kiln, home: "/pond/.codex" });
+  assert.deepEqual(
+    tellApart([personal, other], () => "Bench"),
+    ["Bench · .codex · 1", "Bench · .codex · 2"],
+  );
 
   const twin = account("codex", { machine: kiln, home: "/kiln/.codex" });
 
-  assert.equal(
-    tellApart(personal, [personal, twin], () => "Pond"),
-    "Pond pond/.codex",
-  );
+  assert.equal(tellApart([personal, twin], () => "Pond")[0], "pond/.codex");
 });

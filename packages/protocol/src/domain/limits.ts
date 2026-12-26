@@ -121,7 +121,7 @@ export function paceWhenRead(
   readAt: DateTime.Utc,
   now: number,
 ) {
-  if (minutes === null || resetsAt === null || Math.round(usedPercent) >= 100) {
+  if (minutes === null || resetsAt === null || usedPercent >= 100) {
     return null;
   }
 
@@ -131,16 +131,17 @@ export function paceWhenRead(
   const elapsed = DateTime.toEpochMillis(readAt) - startedAt;
   const passed = elapsed / length;
 
-  if (endsAt <= now || !(passed > 0 && passed < 1)) {
+  if (endsAt <= now || !(passed >= passedBeforePredicting && passed < 1)) {
     return null;
   }
 
-  const ahead =
-    passed >= passedBeforePredicting && Math.round(usedPercent) > Math.round(passed * 100);
+  const difference = Math.round(usedPercent) - Math.round(passed * 100);
 
   return {
     passed,
-    runsOutAt: ahead ? DateTime.makeUnsafe(startedAt + elapsed / (usedPercent / 100)) : null,
+    difference,
+    runsOutAt:
+      difference > 0 ? DateTime.makeUnsafe(startedAt + elapsed / (usedPercent / 100)) : null,
   };
 }
 

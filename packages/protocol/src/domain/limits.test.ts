@@ -29,19 +29,19 @@ function paceAfter(hoursPassed: number, usedPercent: number, window: Partial<Lim
 }
 
 test("a limit is predicted to run out only when more of it is used than time has passed", () => {
+  assert.equal(paceAfter(4.98, 99.6)?.runsOutAfterHours, 5);
   assert.deepEqual(paceAfter(4, 80), { passed: 0.4, runsOutAfterHours: 5 });
   assert.deepEqual(paceAfter(4, 40.4), { passed: 0.4, runsOutAfterHours: null });
   assert.deepEqual(paceAfter(4, 10), { passed: 0.4, runsOutAfterHours: null });
 });
 
 test("nothing is predicted in the first tenth of a period", () => {
-  assert.deepEqual(paceAfter(0.5, 20), { passed: 0.05, runsOutAfterHours: null });
+  assert.equal(paceAfter(0.5, 20), null);
   assert.deepEqual(paceAfter(1, 20), { passed: 0.1, runsOutAfterHours: 5 });
 });
 
 test("a limit has no pace when it is used up or its place in the period is unknown", () => {
   assert.equal(paceAfter(4, 100), null);
-  assert.equal(paceAfter(4, 99.5), null);
   assert.equal(paceAfter(4, 50, { minutes: null }), null);
   assert.equal(paceAfter(4, 50, { minutes: 0 }), null);
   assert.equal(paceAfter(4, 50, { resetsAt: null }), null);

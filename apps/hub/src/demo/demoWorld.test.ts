@@ -2,11 +2,28 @@ import { DateTime } from "effect";
 import { assert, describe, test } from "ubqtest";
 
 import { demoMachines, demoRepositories } from "./demoFleetData.ts";
+import { sampleLimits } from "./demoLimits.ts";
 import { buildWorld, renderCheckouts } from "./demoWorld.ts";
 
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 
 const now = DateTime.makeUnsafe("2026-10-20T00:00:00Z");
+
+test("demo limits keep their reset through refreshes and roll over each week", () => {
+  const resets = (hours: number) =>
+    demoMachines
+      .flatMap((machine) => sampleLimits(machine, now, DateTime.add(now, { hours })))
+      .flatMap(({ windows }) => windows.map(({ resetsAt }) => resetsAt?.epochMilliseconds));
+
+  const initial = resets(0);
+
+  assert(initial.length > 0);
+  assert.deepEqual(resets(1), initial);
+  assert.deepEqual(
+    resets(7 * 24),
+    initial.map((at) => (at === undefined ? undefined : at + 7 * 24 * 3600000)),
+  );
+});
 
 function listedWorktrees(checkout: Checkout) {
   if (checkout.status._tag !== "Read") {

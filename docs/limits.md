@@ -1,12 +1,14 @@
 # Limits
 
-Limits shows how much of your Claude Code, Codex, Grok Build and Antigravity plans you've used, and when each limit resets. The mark on a bar shows how much of the period had passed when the agent checked. If the bar is ahead of the mark, you may run out before it resets.
+Limits shows how much of each plan you have left. A model can have its own limit as well as the one it shares with other models.
 
-FleetFrog also shows Codex credits, available Codex limit resets and pay-as-you-go spending, if your account has them.
+The mark on each bar shows how much time was left at the last check. If the bar stops short of the mark, you may run out before the reset. For example, if you've used 62% halfway through the week, you're 12% ahead of pace. Forecasts use your average rate so far and start after a tenth of the period.
+
+A missing Codex credit balance doesn't mean zero. For Claude Code, the amount left under the monthly cap tells you how much more you can spend on extra usage. It doesn't tell you how much prepaid credit you have.
 
 To read the limits, the agent on your computer asks the `claude`, `codex` or `grok` program that's already signed in there. It never reads or sends your sign-in. Choose **Refresh** to check again.
 
-If a check fails or a reading gets old, the last figures stay visible without a forecast. Once a reset is due, wait for a new reading before relying on that limit. Choose the account name for exact times and home folders.
+If a check fails or a reading gets old, the last figures stay visible without a forecast. Once a reset is due, wait for a new reading before relying on that limit. Choose the reset time for the exact date and time, or the check time for home folders and details of any spare resets.
 
 Antigravity's limits come from [T3 Code](https://github.com/pingdotgg/t3code) instead, on a machine that has both T3 Code and `agy`. T3 Code checks them on its own schedule, so they can be older than the rest, even after a refresh.
 

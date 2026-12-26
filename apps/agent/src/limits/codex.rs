@@ -125,10 +125,10 @@ fn read_credits(credits: Credits, paying: bool) -> Option<LimitCredits> {
     let spendable =
         credits.unlimited || (credits.has_credits && balance.is_none_or(|left| left > 0.0));
 
-    spendable.then(|| LimitCredits {
+    (spendable || balance == Some(0.0)).then(|| LimitCredits {
         balance: balance.map(|left| left.max(0.0)),
         unlimited: credits.unlimited,
-        paying,
+        paying: paying && spendable,
     })
 }
 
@@ -318,9 +318,15 @@ mod tests {
             found(None, false, true)
         );
 
-        for none in [
+        for empty in [
             json!({"hasCredits": false, "unlimited": false, "balance": "0"}),
             json!({"hasCredits": true, "unlimited": false, "balance": "0.00"}),
+        ] {
+            assert_eq!(credits(Some(false), empty), found(Some(0.0), false, false));
+        }
+
+        for none in [
+            json!({"hasCredits": false, "unlimited": false, "balance": null}),
             Value::Null,
         ] {
             assert_eq!(credits(Some(false), none), None);
