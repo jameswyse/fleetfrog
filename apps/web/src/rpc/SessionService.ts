@@ -216,6 +216,7 @@ const makeSession = Effect.gen(function* () {
     yield* client.get("/auth/session").pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.flatMap(decode),
+      Effect.timeout("15 seconds"),
       Effect.matchEffect({
         onSuccess: (session) => set(session, previous, "Refresh"),
         onFailure: () =>
