@@ -4,6 +4,7 @@ import { TriangleAlert } from "lucide";
 import { formatMinutes } from "#/ui/formatDuration.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { integrationIcons } from "#/ui/integrationIcons.ts";
 import { IconArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { estimatedDollars, type RunningJob } from "@fleetfrog/protocol/domain/runnerPrices";
@@ -13,7 +14,6 @@ import {
   type EndedSandbox,
   type NotAwakeSandbox,
   type SandboxLifetime,
-  type SandboxProvider,
 } from "@fleetfrog/protocol/domain/sandbox";
 
 import {
@@ -40,7 +40,6 @@ import {
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { ShownIcon } from "#/ui/machineIcons/shownIcon.ts";
 import type { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 
 import type { ReadingMetric } from "./readingSeries.ts";
@@ -68,12 +67,6 @@ const hourlyPrice = new Intl.NumberFormat(undefined, {
 });
 
 type AnySandbox = AwakeSandbox | NotAwakeSandbox | EndedSandbox;
-
-const providerIcons = {
-  boat: { _tag: "Logo", name: "boat" },
-  exeDev: { _tag: "Device", name: "vm" },
-  fly: { _tag: "Device", name: "vm" },
-} satisfies Record<SandboxProvider, ShownIcon>;
 
 const vCpus = ({ vcpus }: AnySandbox) => (vcpus === null ? null : plural(vcpus, "vCPU"));
 
@@ -122,7 +115,7 @@ function identity<M>(
       .children(
         IconArt(h, {
           key: id,
-          icon: providerIcons[provider],
+          icon: { _tag: "Integration", node: integrationIcons[provider] },
           className: iconSize(compact) + (awake ? "" : "opacity-60 grayscale"),
         }),
         state !== null && statusDot(h, { running: awake, className: cornerDot }),
@@ -139,13 +132,7 @@ function identity<M>(
           .class(nameStyle(compact) + (awake ? "text-ink" : "text-ink-muted"))
           .children(
             name,
-            h.span
-              .class(
-                providerIcons[provider]._tag === "Logo"
-                  ? "sr-only"
-                  : "text-[0.8125rem] font-normal text-ink-muted",
-              )
-              .children(` on ${sandboxProviderNames[provider]}`),
+            h.span.class("sr-only").children(` on ${sandboxProviderNames[provider]}`),
             sandbox.ciRunner &&
               h.span.class("text-[0.8125rem] font-normal text-ink-muted").children(" · CI runner"),
           ),
