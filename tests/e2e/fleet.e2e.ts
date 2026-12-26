@@ -48,6 +48,76 @@ test("[deterministic] a group let go outside the list in Manage groups moves to 
   }
 });
 
+test("[deterministic] groups reordered from the machine list stay in order, a machine dragged to another group stays there, and closing a dialog from its menu returns to it", async ({
+  app,
+  screen,
+}) => {
+  const [cloud, homelab] = groups;
+  const { machines } = await fleetSnapshot();
+
+  const [open, dragged] = ["E2E machine", "E2E clone machine"].map((name) =>
+    machines.find((machine) => machineLabel(machine) === name),
+  );
+
+  if (!cloud || !homelab || !open || !dragged) {
+    throw new Error("This test needs two groups and both paired machines.");
+  }
+
+  await withDashboard(dashboardUrl(), (client) =>
+    Effect.all([
+      client.SaveMachineGroup({ group: cloud, machines: [open.id] }),
+      client.SaveMachineGroup({ group: homelab, machines: [dragged.id] }),
+    ]),
+  );
+
+  const groupOrder = async () => (await fleetSnapshot()).groups.map(({ name }) => name);
+
+  const groupOf = async () =>
+    (await fleetSnapshot()).machines.find(({ id }) => id === dragged.id)?.groupId;
+
+  try {
+    await app.open(`/fleet/${open.id}`);
+    const sidebar = screen.getByRole("navigation", { name: "Machines", exact: true });
+    const list = sidebar.getByRole("button", { name: "Machine list" });
+    await expect(sidebar).toBeVisible();
+
+    if (await list.isVisible()) {
+      await list.click();
+    }
+
+    const row = sidebar.getByRole("link", { name: "E2E clone machine", exact: true });
+    await expect(sidebar.getByRole("button", { name: /^Homelab/ })).toBeVisible();
+
+    await sidebar.getByRole("button", { name: /^Cloud/ }).press("Shift+F10");
+    await screen.getByRole("menuitem", { name: "Manage groups" }).click();
+    const groupsDialog = screen.getByRole("dialog", { name: "Manage groups" });
+
+    await groupsDialog
+      .getByRole("button", { name: "Move Homelab" })
+      .dragTo(groupsDialog.getByRole("heading", { name: "Manage groups" }));
+    await expect(groupsDialog.getByRole("listitem").first()).toContainText("Homelab");
+    await expect.poll(groupOrder).toEqual(["Homelab", "Cloud"]);
+    await groupsDialog.press("Escape");
+    await expect(groupsDialog).toBeHidden();
+
+    await row.dragTo(sidebar.getByRole("button", { name: /^Cloud/ }));
+    await expect(sidebar.getByRole("button", { name: /^Homelab/ })).toBeHidden();
+    await expect.poll(groupOf).toBe(cloud.id);
+    await expect(screen.getByRole("heading", { name: "E2E machine", exact: true })).toBeVisible();
+
+    await row.press("Shift+F10");
+    await screen.getByRole("menuitem", { name: "Remove machine…" }).click();
+    await expect(screen.getByRole("dialog")).toBeVisible();
+    await screen.getByRole("dialog").press("Escape");
+    await expect(screen.getByRole("dialog")).toBeHidden();
+    await expect(row).toBeFocused();
+  } finally {
+    await withDashboard(dashboardUrl(), (client) =>
+      Effect.forEach([cloud, homelab], ({ id }) => client.DeleteMachineGroup({ groupId: id })),
+    );
+  }
+});
+
 test("[deterministic] a machine leaves Repos while its features are off, and returns with its folders", async ({
   app,
   screen,

@@ -116,7 +116,11 @@ test(
       yield* play.click(group);
       assert.equal(play.root.query(link("nas")), undefined);
 
-      play.root.setProps({ open: openMachine(machine), owner: null, overviewUrl });
+      play.root.setProps({
+        open: openMachine(machine),
+        owner: null,
+        overviewUrl,
+      });
       yield* TestHost.settle;
       yield* play.expect(link("nas")).toBeAbsent();
 

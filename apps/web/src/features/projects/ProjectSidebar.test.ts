@@ -1,17 +1,19 @@
 import { Effect, Layer, Stream } from "effect";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { Story, TestHost } from "effect/ui/testing";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { sharedElement } from "#/ui/sharedElement.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
 import { ArrangeGroups, DeleteGroup, SaveGroup } from "../groups/groupCommands.ts";
-import { Message, ProjectSidebar } from "./ProjectSidebar.ts";
+import { TrackGroupDrag } from "../groups/groupDrag.ts";
+import { ProjectSidebar } from "./ProjectSidebar.ts";
 import { snapshot, projectId, other } from "./testProjects.ts";
 
 import type { Snapshot } from "./directoryModel.ts";
@@ -67,45 +69,94 @@ test(
   ),
 );
 
+const inGarden = {
+  ...snapshot,
+  directory: { revision: 3, groups: [garden], appearances: [] },
+};
+
+const from = { list: "ungrouped", index: 0 };
+
+test("an empty group appears only while a project is dragged, so it can be dropped there", () => {
+  const scene = HtmlScene.start(ProjectSidebar, { ...props, snapshot: inGarden }).loaded(
+    "preferences",
+    defaultPreferences,
+  );
+
+  assert(!scene.query(gardenHeading));
+  scene.mounted(TrackGroupDrag, { _tag: "Started", id: projectId, from });
+  assert(scene.query(gardenHeading));
+  scene
+    .expectMount(sharedElement({ name: `projects-${other}` }))
+    .mounted(TrackGroupDrag, { _tag: "Cancelled", id: projectId });
+  assert(!scene.query(gardenHeading));
+});
+
+for (const [appearance, to, change] of [
+  [
+    { icon: "leaf", revision: 2, groupId: null },
+    { list: other, index: 0 },
+    { icon: "leaf", revision: 2, groupId: other },
+  ],
+  [
+    { icon: "leaf", revision: 2, groupId: other },
+    { list: "ungrouped", index: 1 },
+    { icon: "leaf", revision: 2, groupId: null },
+  ],
+  [{ icon: "leaf", revision: 2, groupId: null }, { list: "ungrouped", index: 1 }, null],
+] as const) {
+  test(`dropping a project ${change === null ? "back in its own group changes nothing" : change.groupId === null ? "outside every group takes it out of its group" : "into a group preserves its icon and checks the current revision"}`, () => {
+    const scene = HtmlScene.start(ProjectSidebar, {
+      ...props,
+      snapshot: {
+        ...snapshot,
+        directory: {
+          revision: 3,
+          groups: [garden],
+          appearances: [{ projectId, ...appearance }],
+        },
+      },
+    }).loaded("preferences", defaultPreferences);
+
+    scene.mounted(TrackGroupDrag, {
+      _tag: "Dropped",
+      id: projectId,
+      from: { list: appearance.groupId ?? "ungrouped", index: 0 },
+      to,
+    });
+    assert.deepEqual(
+      scene.current.emitted,
+      change === null
+        ? []
+        : [
+            {
+              _tag: "Submitted",
+              submission: {
+                _tag: "Directory",
+                change: { _tag: "SetAppearance", projectId, ...change },
+              },
+            },
+          ],
+    );
+  });
+}
+
 test(
-  "an empty group appears only while a project is dragged, so it can be dropped there",
+  "the menu key offers a project's actions, and moves it to a group without dragging",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* openSidebar([]);
+      const play = yield* openSidebar([{ projectId, groupId: null, icon: "leaf", revision: 2 }]);
+      const item = (name: string) => HtmlLocator.role("menuitem", { name });
 
-      yield* play.expect(gardenHeading).toBeAbsent();
-      yield* play.fire(orchard, "dragstart");
-      yield* play.expect(gardenHeading).toExist();
-      yield* play.fire(orchard, "dragend");
-      assert(!play.root.query(gardenHeading));
+      yield* play.focus(orchard);
+      yield* play.press("ContextMenu");
+      yield* play.expect(item("Delete project")).toExist();
+      yield* play.focus(item("Move to group"));
+      yield* play.press("ArrowRight");
+      yield* play.click(HtmlLocator.role("menuitemradio", { name: "Garden" }));
+      yield* play.expect(item("Delete project")).toBeAbsent();
+      assert.match(play.root.emitted.at(-1), {
+        submission: { change: { projectId, groupId: other, icon: "leaf", revision: 2 } },
+      });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
-
-test("dropping a project into a group preserves its icon and checks the current revision", () => {
-  const scene = Story.start(ProjectSidebar, {
-    ...props,
-    snapshot: {
-      ...snapshot,
-      directory: {
-        revision: 3,
-        groups: [{ id: other, name: "Garden", icon: null, color: null }],
-        appearances: [{ projectId, revision: 2, icon: "leaf", groupId: null }],
-      },
-    },
-  });
-
-  scene
-    .loaded("preferences", defaultPreferences)
-    .send(Message.StartedDrag({ id: projectId }))
-    .send(Message.Dropped({ groupId: other }));
-  assert.deepEqual(scene.current.emitted, [
-    {
-      _tag: "Submitted",
-      submission: {
-        _tag: "Directory",
-        change: { _tag: "SetAppearance", projectId, icon: "leaf", revision: 2, groupId: other },
-      },
-    },
-  ]);
-});

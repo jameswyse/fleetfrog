@@ -6,6 +6,8 @@ While you have Fleet or a machine's page open, CPU, memory, network speed and te
 
 You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**. **View** chooses which columns to show, and you can drag them into another order there.
 
+Open a machine to see the others beside it. Right-click a machine or group in that list for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**.
+
 ## Add a machine
 
 The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. The computer needs Git, curl and OpenSSH, and Linux needs systemd. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
@@ -74,12 +76,12 @@ FleetFrog recognises a machine by the device its agent reports, not by name, so 
 
 You decide what the hub can ask each computer's agent to do. Everything is allowed by default.
 
-| Permission | What it allows                                                                              |
-| ---------- | ------------------------------------------------------------------------------------------- |
-| `git`      | Fetch, pull, clone, switch branches and stash                                               |
-| `cleanup`  | Archive, move to the trash and delete                                                       |
-| `update`   | Update the agent to the hub's version                                                       |
-| `sessions` | Collect coding agent sessions, their T3 Code titles and [plan limits](usage.md#plan-limits) |
+| Permission | What it allows                                                                   |
+| ---------- | -------------------------------------------------------------------------------- |
+| `git`      | Fetch, pull, clone, switch branches and stash                                    |
+| `cleanup`  | Archive, move to the trash and delete                                            |
+| `update`   | Update the agent to the hub's version                                            |
+| `sessions` | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md) |
 
 Change them on the computer itself:
 

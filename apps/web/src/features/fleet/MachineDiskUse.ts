@@ -6,6 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
+import { Gauge } from "#/ui/Gauge.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
@@ -22,7 +23,6 @@ import {
   measuredCopies,
   unchangedCopies,
 } from "./diskUseView.ts";
-import { Gauge } from "./Gauge.ts";
 import { formatDiskSize } from "./systemFormat.ts";
 
 import type {

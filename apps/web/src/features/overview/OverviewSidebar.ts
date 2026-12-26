@@ -9,13 +9,18 @@ import { SearchBox } from "#/ui/SearchBox.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 
+import { dropGroup } from "../groups/groupDrag.ts";
 import { groupIcon } from "../groups/groupIcon.ts";
 import { memberWords, type MemberKind } from "../groups/groupMembers.ts";
+import { ungrouped } from "./overviewSections.ts";
 
 import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { MenuArea } from "#/ui/ContextMenu.ts";
+
 import type { Group } from "../groups/groupCommands.ts";
+import type { GroupDrag } from "../groups/groupDrag.ts";
 
 export const revealCurrent = Mount.make(
   "RevealCurrent",
@@ -110,10 +115,13 @@ export function OverviewSidebar<M, R>(
             .attr("role", "status")
             .class("px-4 py-6 text-center text-ink-muted empty:sr-only empty:p-0")
             .children(searching && sections.length === 0 && words.noMatch),
-          sections,
+          h.div.class(sidebarList.sections).children(sections),
         ),
     );
 }
+
+export const withoutGroup = (groupId: string | null) => (folded: ReadonlyArray<string>) =>
+  folded.filter((id) => id !== (groupId ?? ungrouped));
 
 export function SidebarGroup<M, R>(
   h: Html.H<M>,
@@ -123,36 +131,43 @@ export function SidebarGroup<M, R>(
     readonly count: number;
     readonly folded: boolean;
     readonly searching: boolean;
+    readonly drag: GroupDrag | null;
+    readonly area: MenuArea<M>;
     readonly foldedNote?: View.Content<M> | false;
     readonly rows: ReadonlyArray<View.Content<M, R>>;
     readonly onToggle: M;
   },
 ) {
-  const { kind, group, count, folded, searching, foldedNote, rows, onToggle } = options;
-  const id = group?.id ?? "other";
+  const { kind, group, count, folded, searching, drag, area, foldedNote, rows, onToggle } = options;
+  const id = group?.id ?? ungrouped;
   const listId = "sidebar-group-" + id;
   const open = searching || !folded;
 
-  return [
-    h.button
-      .key("heading")
-      .attrs({
-        type: "button",
-        "aria-expanded": open ? "true" : "false",
-        "aria-controls": open ? listId : undefined,
-      })
-      .on("click", onToggle)
-      .class(sidebarList.heading)
-      .children(
-        groupIcon(h, group ?? { id, icon: null }, "size-4"),
-        h.span
-          .class("shared-element min-w-0 truncate")
-          .onMount(sharedElement({ name: `${kind}s-${id}` }))
-          .children(group?.name ?? memberWords[kind].others),
-        !open && foldedNote,
-        h.span.class(sidebarList.headingCount).children(String(count)),
-        Icon(h, ChevronDown, open ? "" : "-rotate-90 rtl:rotate-90"),
-      ),
-    open && h.ul.key("rows").attr("id", listId).class(sidebarList.rows).children(rows),
-  ];
+  const heading = h.button
+    .attrs({
+      type: "button",
+      "aria-expanded": open ? "true" : "false",
+      "aria-controls": open ? listId : undefined,
+    })
+    .on("click", onToggle)
+    .class(sidebarList.heading)
+    .children(
+      groupIcon(h, group ?? { id, icon: null }, "size-4"),
+      h.span
+        .class("shared-element min-w-0 truncate")
+        .onMount(sharedElement({ name: `${kind}s-${group?.id ?? "other"}` }))
+        .children(group?.name ?? memberWords[kind].others),
+      !open && foldedNote,
+      h.span.class(sidebarList.headingCount).children(String(count)),
+      Icon(h, ChevronDown, open ? "" : "-rotate-90 rtl:rotate-90"),
+    );
+
+  return h.div
+    .key(id)
+    .attrs({ ...dropGroup(id, drag), "data-color": group?.color ?? "none" })
+    .class(group ? sidebarList.group : sidebarList.ungrouped)
+    .children(
+      group === null ? heading : area(id).children(heading),
+      open && h.ul.key("rows").attr("id", listId).class(sidebarList.rows).children(rows),
+    );
 }
