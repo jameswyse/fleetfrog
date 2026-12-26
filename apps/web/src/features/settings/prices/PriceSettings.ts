@@ -291,7 +291,7 @@ export const PriceSettingsView = Html.component({
                   h.p
                     .class("text-sm text-ink-muted")
                     .children(
-                      "Set a price for a model FleetFrog doesn’t know, in US dollars per million tokens. It applies to past usage too.",
+                      "For unpriced models, enter US dollars per million tokens. Prices apply to past usage too.",
                     ),
                   field("model", "Model"),
                   h.div

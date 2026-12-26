@@ -18,7 +18,7 @@ function newTokenAddress(owner: string | null) {
 }
 
 const access =
-  "The token can only read pull requests. Under Repository access on GitHub, choose All repositories or pick some.";
+  "Give the token read-only access to pull requests. Under Repository access, choose All repositories or select specific ones.";
 
 export const { Connect: ConnectGithub, Form: TokenForm } = connectionForm({
   service: "GitHub",
@@ -33,8 +33,8 @@ export const { Connect: ConnectGithub, Form: TokenForm } = connectionForm({
   explain: ({ account }) =>
     account === null
       ? [
-          "Repos can then show open pull requests for branches no machine has, and while every machine is asleep.",
-          "Start with a token for your own account. This page then shows which organisations need their own.",
+          "See open pull requests for all branches, even when your machines are offline.",
+          "Connect your account first to see which organisations need separate tokens.",
           access,
         ]
       : [

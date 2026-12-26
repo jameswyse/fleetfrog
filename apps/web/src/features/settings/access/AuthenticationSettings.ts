@@ -98,7 +98,7 @@ export const AuthenticationSettings = Html.component({
 
       const failure = signInFailureMessage(h.props.route.search.failure);
       const only = [passwords, provider, tailscale].filter(Boolean).length === 1;
-      const keptOn = "The only way to sign in. To turn it off, turn on another first.";
+      const keptOn = "Turn on another sign-in method before turning this one off.";
       const ask = (method: typeof Method.Type) => Message.RequestedChange({ method });
       const wanted = model.wanted && oidc === null;
 
