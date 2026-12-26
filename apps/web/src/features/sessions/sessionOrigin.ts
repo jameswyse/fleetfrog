@@ -26,7 +26,10 @@ export function backFrom({
 
   switch (from) {
     case "insights":
-      return { route: AppRoute.Insights(), label: "Back to Insights" };
+      return {
+        route: AppRoute.Insights({ search: route.search.insights ?? {} }),
+        label: "Back to Insights",
+      };
     case "usage":
       return project === undefined
         ? { route: AppRoute.Usage(), label: "Back to Usage" }

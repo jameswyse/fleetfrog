@@ -1,18 +1,20 @@
-import { Schema, Struct } from "effect";
+import { Option, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, insightNames } from "#/app/routes.ts";
+import { isFinal } from "#/rpc/clientFailure.ts";
 import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
-import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { loadedValue, type LoadResult } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
+import { PageTabs } from "#/ui/PageTabs.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
-import { previousPeriod } from "@fleetfrog/protocol/domain/insights";
+import { InsightSection, previousPeriod } from "@fleetfrog/protocol/domain/insights";
 import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 import { UsageRange } from "@fleetfrog/protocol/domain/preferences";
 import { UsageDay } from "@fleetfrog/protocol/domain/usage";
@@ -24,10 +26,12 @@ import { LoadFailed } from "../overview/LoadFailed.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { Today } from "../sessions/sessionQueries.ts";
 import { usagePeriodFilter } from "../usage/usageFilters.ts";
-import { describeDates, describeDays, groupName } from "../usage/usageLabels.ts";
+import { describeDays, describeUnpriced, groupName } from "../usage/usageLabels.ts";
 import { chosenDays, defaultRange, groupKey, isSameScope } from "../usage/usageView.ts";
 import { Comparisons } from "./Comparisons.ts";
-import { ReadInsights, ReadSkills, refreshInsights } from "./readInsights.ts";
+import { InsightTotals } from "./InsightTotals.ts";
+import { ReadOverview, ReadInsights, ReadSkills, refreshInsights } from "./readInsights.ts";
+import { ReportPreview, skillFindings, toolFindings, turnFindings } from "./ReportPreview.ts";
 import { Skills } from "./Skills.ts";
 import { TurnTimes } from "./TurnTimes.ts";
 
@@ -67,13 +71,30 @@ export const InsightsView = Html.component({
     fleet: repositoryQuery,
     projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner }) },
     day: { query: Today, args: () => ({}) },
+    overview: {
+      query: ReadOverview,
+      args: ({ props: { owner, route } }) =>
+        route.search.tab ? undefined : { owner, ...scopeOf(route) },
+    },
+    tools: {
+      query: ReadInsights,
+      args: ({ props: { owner, route } }) =>
+        route.search.tab ? undefined : { owner, section: "tools" as const, ...scopeOf(route) },
+    },
     insights: {
       query: ReadInsights,
-      args: ({ props: { owner, route } }) => ({ owner, ...scopeOf(route) }),
+      args: ({ props: { owner, route } }) => ({
+        owner,
+        section: route.search.tab ?? "turns",
+        ...scopeOf(route),
+      }),
     },
     skills: {
       query: ReadSkills,
-      args: ({ props: { owner, route } }) => ({ owner, ...scopeOf(route) }),
+      args: ({ props: { owner, route } }) =>
+        !route.search.tab || route.search.tab === "skills"
+          ? { owner, ...scopeOf(route) }
+          : undefined,
     },
   },
 }).make({
@@ -112,36 +133,76 @@ export const InsightsView = Html.component({
   view: (h) => {
     const { route } = h.props;
     const scope = scopeOf(route);
-    const { projects, insights, skills } = h.queries;
-    const report = loadedValue(insights);
-    const changing = report !== null && !isSameScope(scope, report.scope);
+    const { tab } = route.search;
+    const { projects, insights, skills, tools, overview } = h.queries;
+    const reads: readonly LoadResult[] = [overview, insights, tools, skills];
+    const refused = reads.some((read) => Option.exists(AsyncResult.error(read), isFinal));
+    const report = refused ? null : loadedValue(insights);
+    const totals = refused ? null : loadedValue(overview);
+    const calls = refused ? null : loadedValue(tools);
+    const result = refused ? null : loadedValue(skills);
+    const primary = tab ? report : totals;
+    const changing = primary !== null && !isSameScope(scope, primary.scope);
+    const selected = primary?.scope ?? scope;
+
+    const samePeriod = (value: NonNullable<typeof primary> | NonNullable<typeof result>) =>
+      isSameScope(selected, value.scope) &&
+      (!primary || (value.from === primary.from && value.to === primary.to));
+
+    const matching = report && samePeriod(report) ? report : null;
+    const toolsReport = calls && samePeriod(calls) ? calls : null;
+    const facets = changing ? null : matching;
+    const toolFacets = changing ? null : toolsReport;
     const snapshot = AsyncResult.isSuccess(projects) ? projects.value : null;
     const fleet = currentFleet(h.queries.fleet);
     const names = { snapshot, fleet };
 
+    const failed =
+      AsyncResult.isFailure(insights) ||
+      Boolean(report && !matching && !insights.waiting && !overview.waiting);
+
+    const toolsFailed =
+      AsyncResult.isFailure(tools) ||
+      Boolean(calls && !toolsReport && !tools.waiting && !overview.waiting);
+
+    const models = [
+      { source: facets, failed },
+      ...(!tab
+        ? [
+            { source: toolFacets, failed: toolsFailed },
+            { source: changing ? null : totals, failed: AsyncResult.isFailure(overview) },
+          ]
+        : []),
+    ];
+
     const choices = {
       agent: HistoryTool.literals,
-      model: report?.modelChoices ?? [],
+      model: models.flatMap(({ source }) => source?.modelChoices ?? []),
       machine: [
         ...machinesWith(snapshot?.machines ?? [], "sessions").map(({ machineId }) => machineId),
-        ...(report?.machines ?? []),
+        ...(facets?.machines ?? []),
       ],
-      repository: report?.repositories ?? [],
+      repository: facets?.repositories ?? [],
       project: [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null],
     };
 
-    const failed = AsyncResult.isFailure(insights);
-
     const fromReport = (problem: string) => ({
-      loading: report === null && !failed,
-      problem: report === null && failed ? problem : null,
+      loading: facets === null && !failed,
+      problem: facets === null && failed ? problem : null,
     });
 
     const projectsLoading = AsyncResult.isInitial(projects);
 
     const fetched = {
       agent: null,
-      model: fromReport("Unable to load models."),
+      model: {
+        loading: models.some((entry) => !entry.source && !entry.failed),
+        problem: models.some((entry) => entry.failed)
+          ? models.some(({ source }) => source)
+            ? "Some models could not be loaded."
+            : "Unable to load models."
+          : null,
+      },
       project: {
         loading: projectsLoading,
         problem: snapshot === null && !projectsLoading ? "Unable to load projects." : null,
@@ -170,14 +231,47 @@ export const InsightsView = Html.component({
 
     const clear = Message.ClearedFilters();
     const retry = Message.Retried();
-    const total = report?.current.time.find((row) => row.by === "total");
+
+    const href = (section?: InsightSection, preview = false) =>
+      AppRoute.Insights.href({
+        search: {
+          ...Struct.omit(route.search, preview ? ["tab", "sort", "skillSort"] : ["tab"]),
+          ...(section && { tab: section }),
+        },
+      });
+
+    const usage = AppRoute.Usage.href({
+      search: {
+        ...Struct.pick(route.search, Field.literals),
+        ...(chosenDays(route.search) ?? { range: scope.range }),
+        measure: "cost",
+      },
+    });
+
+    const sessions =
+      totals && scope.repository === undefined && scope.model === undefined && !changing
+        ? AppRoute.Sessions.href({
+            search: {
+              from: totals.from,
+              to: totals.to,
+              ...(scope.project !== undefined && { projects: [scope.project] }),
+              ...(scope.machine && { machines: [scope.machine] }),
+              ...(scope.agent && { agents: [scope.agent] }),
+            },
+          })
+        : null;
+
+    const comparison =
+      primary && `${describeDays(primary)} vs ${describeDays(previousPeriod(primary))}`;
+
+    const title = tab ? insightNames[tab] : "Insights";
 
     const page = h.div
       .class(
         `${clearsAppHeader} @container/page w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6`,
       )
       .children(
-        h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Insights"),
+        h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children(title),
         FilterBar(h, {
           key: "insights-filters",
           shown: true,
@@ -185,9 +279,8 @@ export const InsightsView = Html.component({
           onClear: clear,
           actions: [],
           status: {
-            text:
-              report && total ? `${plural(total.count, "turn")} · ${describeDates(report)}` : null,
-            hint: null,
+            text: comparison,
+            hint: comparison,
             note: null,
             searching: false,
             outdated: changing,
@@ -201,140 +294,251 @@ export const InsightsView = Html.component({
             onDays: (days) => Message.ChoseDays(days),
           }),
         }),
-        RefreshNotice(h, { subject: "insights", results: [insights, skills], onRetry: retry }),
+        h.div
+          .class(
+            "flex border-b border-line @max-[21rem]/page:[&_nav]:-mx-1 @max-[21rem]/page:[&_nav]:text-[0.8125rem] @max-[21rem]/page:[&_nav]:gap-0 @max-[21rem]/page:[&_nav_a]:px-1 @max-[21rem]/page:[&_nav_a]:after:inset-x-1",
+          )
+          .children(
+            PageTabs(h, {
+              label: "Insights",
+              tabs: [
+                { label: "Overview", href: href(), current: !tab },
+                ...InsightSection.literals.map((section) => ({
+                  label: insightNames[section],
+                  href: href(section),
+                  current: tab === section,
+                })),
+              ],
+            }),
+          ),
+        RefreshNotice(h, {
+          subject: "insights",
+          results: reads,
+          onRetry: retry,
+        }),
       );
+
+    const failure = (key: string, message: string, waiting: boolean) =>
+      LoadFailed(h, {
+        key,
+        props: { message, waiting },
+        onEmit: () => retry,
+      });
+
+    if (refused) {
+      return page.children(
+        failure(
+          "failure",
+          "Unable to load insights.",
+          reads.some((read) => read.waiting),
+        ),
+      );
+    }
+
+    const uncounted = Math.max(primary?.uncounted ?? 0, matching?.uncounted ?? 0);
+
+    const pending = uncounted > 0;
+    const filtered = isFiltered(filters);
+    const skillReport = result && samePeriod(result) ? result : null;
+
+    const datesDiffer =
+      result && !skillReport && !skills.waiting && !insights.waiting && !overview.waiting;
+
+    const skillFailure = Boolean(datesDiffer) || AsyncResult.isFailure(skills);
+
+    const content = h.div
+      .attr("aria-busy", changing ? "true" : undefined)
+      .class(tab ? "space-y-4 aria-busy:opacity-50" : "aria-busy:opacity-50");
+
+    const empty = (message: string) =>
+      h.div
+        .class("flex flex-col items-center gap-3 py-12 text-center text-ink-muted")
+        .children(
+          h.p.children(
+            pending
+              ? "Insights will appear as sessions are read."
+              : filtered
+                ? "No results match these filters."
+                : message,
+          ),
+          filtered && Button(h, { onPress: clear }).children("Clear filters"),
+        );
+
+    const noResults =
+      !tab &&
+      totals &&
+      !totals.current.sessions &&
+      !totals.current.tokens &&
+      matching &&
+      !matching.current.models.length &&
+      toolsReport &&
+      !toolsReport.current.tools.length &&
+      skillReport &&
+      !skillReport.skills.length;
+
+    const notice = h.div
+      .attr("role", "status")
+      .class(
+        tab
+          ? "space-y-1 text-ink-muted empty:hidden"
+          : "flex min-h-9 flex-wrap items-center gap-x-4 py-2 text-ink-muted @max-[21rem]/page:min-h-14",
+      )
+      .children(
+        pending &&
+          h.p.children(
+            `Still reading ${plural(uncounted, "session")} across both periods. Figures may change.`,
+          ),
+        noResults &&
+          !pending &&
+          h.p.children(
+            filtered
+              ? "No results match these filters."
+              : "No activity in this period. Try a longer date range.",
+          ),
+        matching?.incomplete &&
+          h.p.children("Some sessions have incomplete activity. Times and results may be missing."),
+        totals?.incomplete && h.p.children("Some Claude Code usage may be missing."),
+        totals &&
+          totals.current.unpriced > 0 &&
+          h.p.children(describeUnpriced(totals.current.unpriced)),
+      );
+
+    if (!tab) {
+      const turns = matching;
+
+      const retryPreviews =
+        (failed && !turns) || (toolsFailed && !toolsReport) || (skillFailure && !skillReport);
+
+      return page.children(
+        content.children(
+          !totals && AsyncResult.isFailure(overview)
+            ? failure("overview-failure", "Unable to load totals.", overview.waiting)
+            : InsightTotals(h, {
+                report: totals,
+                calls: toolsReport,
+                callsFailed: toolsFailed,
+                usage,
+                sessions,
+                trends: scope.from && scope.to ? scope.from !== scope.to : scope.range !== "today",
+              }),
+          notice,
+          h.div.class("grid gap-4 @min-[48rem]/page:grid-cols-3").children(
+            ReportPreview(h, {
+              label: insightNames.turns,
+              href: href("turns"),
+              findings: turns && turnFindings(turns),
+              failed,
+            }),
+            ReportPreview(h, {
+              label: insightNames.tools,
+              href: href("tools", true),
+              findings: toolsReport && toolFindings(toolsReport),
+              failed: toolsFailed,
+            }),
+            ReportPreview(h, {
+              label: insightNames.skills,
+              href: href("skills", true),
+              findings: skillReport && skillFindings(skillReport.skills),
+              failed: skillFailure,
+            }),
+          ),
+          retryPreviews &&
+            Button(h, { onPress: retry, size: "compact" }).children("Retry previews"),
+        ),
+      );
+    }
 
     if (!report) {
       return page.children(
-        AsyncResult.isFailure(insights)
-          ? LoadFailed(h, {
-              key: "failure",
-              props: { message: "Unable to load insights.", waiting: insights.waiting },
-              onEmit: () => retry,
-            })
+        failed
+          ? failure("failure", "Unable to load insights.", insights.waiting)
           : PanelLoading(h, "Loading insights…", "min-h-64"),
       );
     }
 
-    const { current, previous, uncounted } = report;
-    const pending = uncounted > 0;
-    const filtered = isFiltered(filters);
-    const result = loadedValue(skills);
+    if (tab === "skills") {
+      if (!skillReport) {
+        const message = datesDiffer
+          ? "Skills cover a different period. Refresh Insights."
+          : "Unable to load skills.";
 
-    const selected = result && isSameScope(result.scope, report.scope) ? result : null;
+        return page.children(
+          content.children(
+            notice,
+            skillFailure
+              ? failure("skill-failure", message, skills.waiting)
+              : PanelLoading(h, "Loading skills…", "min-h-64"),
+          ),
+        );
+      }
 
-    const skillReport =
-      selected?.from === report.from && selected.to === report.to ? selected : null;
+      return page.children(
+        content.children(
+          notice,
+          skillReport.skills.length
+            ? Skills(h, {
+                names,
+                skills: skillReport.skills,
+                order: route.search.skillSort ?? "characters",
+                all: route.search.skills === "all",
+                onSort: (by) => Message.SortedSkills({ by }),
+                onToggle: Message.Expanded({ section: "skills" }),
+              })
+            : empty("No skill loads in this period. Try a longer date range."),
+        ),
+      );
+    }
 
-    const datesDiffer = selected && !skillReport && !skills.waiting && !insights.waiting;
+    const { current, previous } = report;
 
-    const skillFailure = datesDiffer || AsyncResult.isFailure(skills);
-
-    const problem = datesDiffer
-      ? "Skills cover a different period. Refresh Insights."
-      : "Unable to load skills.";
-
-    const skillTable = skillReport
-      ? Skills(h, {
-          names,
-          skills: skillReport.skills,
-          order: route.search.skillSort ?? "characters",
-          all: route.search.skills === "all",
-          onSort: (by) => Message.SortedSkills({ by }),
-          onToggle: Message.Expanded({ section: "skills" }),
-        })
-      : skillFailure
-        ? LoadFailed(h, {
-            key: "skill-failure",
-            props: { message: problem, waiting: skills.waiting },
-            onEmit: () => retry,
-          })
-        : !AsyncResult.isFailure(insights) && PanelLoading(h, "Loading skills…", "min-h-24");
-
-    const empty = pending
-      ? "Insights will appear as sessions are read."
-      : filtered
-        ? "No turns or tool calls match these filters."
-        : "No turns or tool calls in this period. Try a longer date range.";
+    if (!current.tools.length && !current.models.length && !current.time.length) {
+      return page.children(
+        content.children(
+          notice,
+          empty(
+            tab === "tools"
+              ? "No tool calls in this period. Try a longer date range."
+              : "No turns in this period. Try a longer date range.",
+          ),
+        ),
+      );
+    }
 
     return page.children(
-      h.div
-        .attr("aria-busy", changing ? "true" : undefined)
-        .class("space-y-4 aria-busy:opacity-50")
-        .children(
-          pending &&
-            h.p
-              .attr("role", "status")
-              .class("text-ink-muted")
-              .children(
-                `Still reading ${plural(uncounted, "session")} across both periods. Figures may change.`,
-              ),
-          report.incomplete &&
-            h.p
-              .class("text-ink-muted")
-              .children(
-                "Some sessions have incomplete activity. Times and results may be missing.",
-              ),
-          !total && current.tools.length === 0 && !skillReport?.skills.length && !skillFailure
-            ? h.div
-                .class("flex flex-col items-center gap-3 py-16 text-center text-ink-muted")
-                .children(
-                  h.p.children(empty),
-                  filtered && Button(h, { onPress: clear }).children("Clear filters"),
-                )
-            : [
-                TurnTimes(h, {
-                  names,
-                  time: current.time,
-                  previous: previous.time,
-                  comparison: describeDays(previousPeriod(report)),
-                  by: route.search.by ?? "project",
-                  all: route.search.time === "all",
-                  onGroup: (by) => Message.Grouped({ by }),
-                  onToggle: Message.Expanded({ section: "time" }),
-                }),
-                Comparisons(h, {
-                  current,
-                  previous,
-                  order: route.search.sort ?? "duration",
-                  tools: route.search.tools === "all",
-                  models: route.search.models === "all",
-                  onSort: (by) => Message.Sorted({ by }),
-                  onToggle: (section) => Message.Expanded({ section }),
-                }),
-                skillTable,
-                h.details
-                  .class("text-ink-muted")
-                  .children(
-                    h.summary
-                      .class("w-fit cursor-pointer py-2 font-medium text-ink")
-                      .children("How these numbers work"),
-                    h.div
-                      .class("max-w-prose space-y-2 pb-4")
-                      .children(
-                        h.p.children(
-                          "Time adds up turns across agents, including subagents. Parallel calls count once within a turn. Other time includes model responses and waits that sessions don’t separate. Turns with incomplete timing stay out of the split.",
-                        ),
-                        h.p.children(
-                          "Tool times exclude background calls. They add parallel calls separately and can include waiting for approval. A search with no matches can report a failure. Providers split commands differently.",
-                        ),
-                        h.p.children(
-                          "Skills count successful reads and recognised activations. For Codex scripts, the skill name in the output must match a folder in the script. Claude Code’s Skill calls and Grok Build’s file reads lack text sizes. Grok Build and DeepSeek don’t record compactions. Unknown repeats have no reliable compaction history.",
-                        ),
-                        h.p.children(
-                          "Model time is the median for finished turns, including tools. Failures use known outcomes only. Cost averages prompts with complete usage and known API prices for a single model.",
-                        ),
-                        h.p.children(
-                          `Changes compare with ${describeDays(previousPeriod(report))}. Rates and comparisons need at least 10 observations. Failure changes are in percentage points (pp). Links open the largest contributor to a time total, the latest failure or the most expensive prompt.`,
-                        ),
-                      ),
-                  ),
-              ],
-        ),
+      content.children(
+        notice,
+        tab === "turns" &&
+          TurnTimes(h, {
+            names,
+            time: current.time,
+            previous: previous.time,
+            comparison: describeDays(previousPeriod(report)),
+            by: route.search.by ?? "project",
+            all: route.search.time === "all",
+            onGroup: (by) => Message.Grouped({ by }),
+            onToggle: Message.Expanded({ section: "time" }),
+          }),
+        Comparisons(h, {
+          section: tab === "turns" ? "models" : "tools",
+          current,
+          previous,
+          order: route.search.sort ?? "duration",
+          tools: route.search.tools === "all",
+          models: route.search.models === "all",
+          onSort: (by) => Message.Sorted({ by }),
+          onToggle: (section) => Message.Expanded({ section }),
+        }),
+      ),
     );
   },
 });
 
 export const InsightsPage = InsightsView.pipe(
-  Component.provide([ReadInsights.layer, ReadSkills.layer, LiveProjects.layer, Today.layer]),
+  Component.provide([
+    ReadOverview.layer,
+    ReadInsights.layer,
+    ReadSkills.layer,
+    LiveProjects.layer,
+    Today.layer,
+  ]),
 );

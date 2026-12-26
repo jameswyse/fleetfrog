@@ -37,7 +37,7 @@ export function ComparisonTable<M>(
           count > 1 &&
           h.div
             .attrs({ role: "group", "aria-label": "Sort " + title.toLowerCase() + " by" })
-            .class("-me-2 flex flex-wrap text-ink-muted")
+            .class("-mx-2 flex flex-wrap text-ink-muted")
             .children(
               sort.map(({ label, active, message }) =>
                 h.button

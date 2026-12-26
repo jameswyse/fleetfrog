@@ -3,9 +3,9 @@ import { plural } from "#/ui/plural.ts";
 import { groupName, GroupPicture, shortStart, type UsageNames } from "../usage/usageLabels.ts";
 import { change, duration, example, sampleSize } from "./measures.ts";
 
-import type { Html } from "effect/ui/html";
-
 import type { TurnTime } from "@fleetfrog/protocol/domain/insights";
+
+import type { ReportView } from "./measures.ts";
 
 const groupings = ["project", "week"] as const;
 type By = (typeof groupings)[number];
@@ -13,7 +13,7 @@ const initial = 5;
 const barSize = (value: number, maximum: number) => `${(100 * value) / Math.max(1, maximum)}%`;
 
 export function TurnTimes<M>(
-  h: Html.H<M>,
+  h: ReportView<M>,
   {
     names,
     time,

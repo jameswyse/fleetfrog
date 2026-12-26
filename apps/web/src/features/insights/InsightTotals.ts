@@ -1,0 +1,142 @@
+import { forwardLink } from "#/ui/forwardLink.ts";
+
+import { AmountFigure } from "../usage/AmountFigure.ts";
+import { amountText, compactNumber } from "../usage/usageLabels.ts";
+import { InsightTrend } from "./InsightTrend.ts";
+import { change, duration, missing } from "./measures.ts";
+
+import type { Html } from "effect/ui/html";
+
+import type { InsightOverview, InsightsReport } from "@fleetfrog/protocol/domain/insights";
+
+import type { UsageDays } from "../usage/usageView.ts";
+
+const labels = { worked: "Time worked", cost: "Estimated API cost" };
+
+export function InsightTotals<M>(
+  h: Html.H<M>,
+  {
+    report,
+    calls,
+    callsFailed,
+    usage,
+    sessions,
+    trends,
+  }: {
+    report: (InsightOverview & UsageDays) | null;
+    calls: InsightsReport | null;
+    callsFailed: boolean;
+    usage: string;
+    sessions: string | null;
+    trends: boolean;
+  },
+) {
+  const now = report?.current;
+  const prior = report?.previous;
+
+  const comparison = (value: string | null) =>
+    h.p.class("min-h-5 text-[0.8125rem] text-ink-muted").children(value);
+
+  const pending = h.span
+    .class("inline-block h-5 w-16 rounded bg-fill-hover")
+    .children(h.span.class("sr-only").children("Loading"));
+
+  const count = (
+    label: string,
+    value: number | null | undefined,
+    before: number | undefined,
+    { format, href }: { format?: Intl.NumberFormat; href?: string | null } = {},
+  ) => {
+    const figure =
+      typeof value === "number" ? (format?.format(value) ?? value.toLocaleString()) : null;
+
+    return h.div
+      .key(label)
+      .class("min-w-0 space-y-1")
+      .children(
+        h.dt
+          .class("inline-flex min-h-7 items-center")
+          .children(href ? forwardLink(h, href, label) : label),
+        h.dd
+          .class("text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl")
+          .attr("title", value?.toLocaleString())
+          .children(figure ?? (value === null ? missing : pending)),
+        h.dd.children(comparison(value !== undefined ? change(value, before) : null)),
+      );
+  };
+
+  const headline = (measure: keyof typeof labels) => {
+    const cost = measure === "cost";
+    const amount = { value: now?.cost ?? 0, unpriced: now?.unpriced ?? 0 };
+
+    const estimate = now?.cost === null && !now.unpriced ? null : amount;
+    const costFigure = estimate ? AmountFigure(h, { measure: "cost", amount: estimate }) : missing;
+
+    const delta =
+      !now || !prior || (cost && (now.unpriced || prior.unpriced))
+        ? null
+        : change(now[measure], prior[measure]);
+
+    return h.div
+      .key(measure)
+      .class("@container flex-1 min-w-0 p-4 sm:p-5")
+      .children(
+        h.div
+          .class(
+            "flex flex-wrap items-center gap-x-6 gap-y-2 @max-[17rem]:flex-col @max-[17rem]:items-stretch",
+          )
+          .children(
+            h.div.class("min-w-0 space-y-1").children(
+              h.h2.class("font-medium").children(labels[measure]),
+              h.p
+                .class("text-2xl font-semibold tracking-tight wrap-anywhere @min-[22rem]:text-3xl")
+                .attr("title", cost && now && estimate ? amountText("cost", estimate) : undefined)
+                .children(now ? (cost ? costFigure : duration(now.worked)) : pending),
+              h.div
+                .class("flex min-h-7 flex-wrap items-center gap-x-2")
+                .children(comparison(delta), cost && forwardLink(h, usage, "Usage")),
+            ),
+            trends &&
+              h.div.class("min-w-0 flex-1 min-h-22").children(
+                report &&
+                  InsightTrend(h, {
+                    key: measure,
+                    props: { measure, from: report.from, to: report.to, days: report.days },
+                  }),
+              ),
+          ),
+      );
+  };
+
+  const sum = (period: InsightsReport["current"] | undefined) =>
+    period?.tools.reduce((total, row) => total + row.count, 0);
+
+  const threads = now === undefined || now.threads > 0;
+
+  return h.section
+    .attr("aria-label", "Activity totals")
+    .attr("aria-busy", report ? undefined : "true")
+    .class("rounded-xl border border-line bg-surface tabular-nums")
+    .children(
+      h.div
+        .class(
+          "flex flex-col divide-y divide-line @min-[48rem]/page:flex-row @min-[48rem]/page:divide-x @min-[48rem]/page:divide-y-0",
+        )
+        .children(headline("worked"), headline("cost")),
+      h.dl
+        .class(
+          "grid grid-cols-2 gap-4 border-t border-line p-4 sm:p-5 @max-[15rem]/page:grid-cols-1 @max-[15rem]/page:grid-rows-4 " +
+            (threads ? "@min-[36rem]/page:grid-cols-4" : "@min-[36rem]/page:grid-cols-3"),
+        )
+        .children(
+          count("Sessions", now?.sessions, prior?.sessions, { href: sessions }),
+          threads && count("T3 threads", now?.threads, prior?.threads),
+          count(
+            "Tool calls",
+            sum(calls?.current) ?? (callsFailed ? null : undefined),
+            sum(calls?.previous),
+          ),
+          count("Tokens", now?.tokens, prior?.tokens, { format: compactNumber }),
+        ),
+    );
+}

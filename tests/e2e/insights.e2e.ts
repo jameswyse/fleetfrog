@@ -19,28 +19,41 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
     await browser.goto(`${hub.url}/sessions`);
     await openPage(screen, "Insights");
     await expect(screen.getByRole("heading", { name: "Insights", exact: true })).toBeFocused();
+
+    const tab = (name: string) =>
+      screen.getByRole("navigation", { name: "Insights" }).getByRole("link", { name, exact: true });
+
+    await expect(screen.getByRole("heading", { name: "Time worked" })).toBeVisible();
+    await expect(screen.getByRole("link", { name: "Usage", exact: true }).last()).toBeVisible();
+    await tab("Skills").press("Enter");
+    await expect(browser).toHaveURL(/tab=skills/);
     await screen.getByRole("button", { name: "Repeats", exact: true }).press("Enter");
     await expect(browser).toHaveURL(/skillSort=repeats/);
     await screen.getByRole("link", { name: /Open a repeat load of checkout-forms/ }).click();
     await expect(browser).toHaveURL(/\/sessions\/.+\?at=\d+.*from=insights/);
     await screen.getByRole("link", { name: "Back to Insights" }).click();
     await expect(browser).toHaveURL(/skillSort=repeats/);
+    await tab("Turns & models").click();
     await screen.getByRole("button", { name: "Week", exact: true }).press("Enter");
     await expect(screen.getByRole("heading", { name: "Week starting" })).toBeVisible();
     await screen.getByRole("button", { name: "Filters", exact: true }).click();
     await screen.getByRole("button", { name: "Provider", exact: true }).click();
     await screen.getByRole("button", { name: "Claude Code", exact: true }).click();
     await expect(browser).toHaveURL(/agent=claude-code/);
-    await expect(screen.getByRole("heading", { name: "demo-data" })).toBeVisible();
-    await expect(screen.getByRole("heading", { name: "checkout-forms" })).toHaveCount(0);
     await screen.getByRole("button", { name: "Filters, 1 active", expanded: true }).click();
     await expect(
       screen.getByRole("button", { name: "Filters, 1 active", expanded: false }),
     ).toBeVisible();
+    await tab("Skills").click();
+    await expect(screen.getByRole("heading", { name: "demo-data" })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "checkout-forms" })).toHaveCount(0);
+    await tab("Tools").click();
     await screen.getByRole("button", { name: "Failed", exact: true }).click();
     await screen.getByRole("link", { name: /latest failure for Bash with Claude Code/ }).click();
     await expect(browser).toHaveURL(/\/sessions\/.+\?at=\d+.*from=insights/);
     await screen.getByRole("link", { name: "Back to Insights" }).click();
+    await expect(browser).toHaveURL(/tab=tools/);
+    await tab("Turns & models").click();
     await expect(screen.getByRole("heading", { name: "Models" })).toBeVisible();
     await expect(screen.getByRole("heading", { name: "Week starting" })).toBeVisible();
     await expect(browser).toHaveURL(/agent=claude-code/);

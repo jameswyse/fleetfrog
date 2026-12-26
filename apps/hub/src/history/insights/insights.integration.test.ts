@@ -104,6 +104,13 @@ test(
       yield* prepare;
       const report = yield* read;
       const { time, tools, models } = report.current;
+      const calls = yield* reader.client("Insights", { ...period, section: "tools" });
+      const prompts = yield* reader.client("Insights", { ...period, section: "turns" });
+      const filters = yield* reader.client("Insights", { ...period, section: "skills" });
+      assert.deepEqual(calls.current, { time: [], models: [], tools });
+      assert.deepEqual(prompts.current, { time, models, tools: [] });
+      assert.deepEqual(filters.current, { time: [], models: [], tools: [] });
+      assert.deepEqual(filters.repositories, report.repositories);
       assert.equal(report.uncounted, 0);
       assert.match(
         time.find((row) => row.by === "project"),

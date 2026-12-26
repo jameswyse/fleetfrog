@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -84,18 +84,56 @@ export const readToolInsights = Effect.fnUntraced(function* (
   return report;
 });
 
+const insightContext = Effect.fnUntraced(function* (reader: HistoryReader, read: InsightsRead) {
+  const sql = yield* SqlClient.SqlClient;
+  const visible = yield* visibleHistory(reader);
+  const selected = yield* visibleHistory(reader, read.project ? [read.project] : undefined);
+  const range = { ...read, from: previousPeriod(read).from };
+  const sessions = sql.and([selected, periodOf(sql, range).overlaps, ...chosenSessions(sql, read)]);
+
+  const context = sql`
+      array(select distinct repository from retained_history_sessions s where ${visible} and ${periodOf(sql, read).overlaps}) as repositories,
+      array(select distinct machine from retained_history_sessions s where ${visible} and ${periodOf(sql, read).overlaps} and machine is not null) as machines,
+      (select count(*)::int from retained_history_sessions s
+        where ${sessions} and not s.calls_prepared) as uncounted,
+      exists(select 1 from retained_history_sessions s
+        where ${sessions} and s.calls_prepared and (not s.has_activity or s.events<s.target
+          or exists(select 1 from history_sessions h where h.owner=s.owner and h.session=s.session
+            and h.activity_events<h.events))) as incomplete`;
+
+  return { context, sessions };
+});
+
+export const readInsightFilters = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  read: InsightsRead,
+  skills: boolean,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { context } = yield* insightContext(reader, read);
+
+  const calls = skills
+    ? yield* chosenCalls(reader, Struct.omit(read, ["model"]), sql`true`, "history_skill_loads")
+    : null;
+
+  const models = calls
+    ? sql`array(select distinct c.model from ${calls.from} where ${calls.areChosen})`
+    : sql`'{}'::text[]`;
+
+  const [filters] = yield* sql`select ${models} as "modelChoices", '[]'::json as time,
+    '[]'::json as models, ${context}`.pipe(Effect.flatMap(decodeTurns));
+
+  return filters;
+});
+
 export const readTurnInsights = Effect.fnUntraced(function* (
   reader: HistoryReader,
   read: InsightsRead,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const range = { ...read, from: previousPeriod(read).from };
-  const { localTime, holds, overlaps } = periodOf(sql, range);
-  const visible = yield* visibleHistory(reader);
-
-  const selected = yield* visibleHistory(reader, read.project ? [read.project] : undefined);
-
-  const sessions = sql.and([selected, overlaps, ...chosenSessions(sql, read)]);
+  const { localTime, holds } = periodOf(sql, range);
+  const { context, sessions } = yield* insightContext(reader, read);
   const inCurrent = (at: Statement.Fragment) => sql`${localTime(at)}::date>=${read.from}::date`;
 
   const turns = activityCopies(sql, reader, "turn", sql`c.details->>'outcome'`, holds, sessions);
@@ -139,16 +177,9 @@ export const readTurnInsights = Effect.fnUntraced(function* (
       from measured group by current,agent,model
     )
     select array(select distinct model from available where current) as "modelChoices",
-      array(select distinct repository from retained_history_sessions s where ${visible} and ${periodOf(sql, read).overlaps}) as repositories,
-      array(select distinct machine from retained_history_sessions s where ${visible} and ${periodOf(sql, read).overlaps} and machine is not null) as machines,
       coalesce((select json_agg(times) from times),'[]') as time,
       coalesce((select json_agg(models) from models),'[]') as models,
-      (select count(*)::int from retained_history_sessions s
-        where ${sessions} and not s.calls_prepared) as uncounted,
-      exists(select 1 from retained_history_sessions s
-        where ${sessions} and s.calls_prepared and (not s.has_activity or s.events<s.target
-          or exists(select 1 from history_sessions h where h.owner=s.owner and h.session=s.session
-            and h.activity_events<h.events))) as incomplete`.pipe(Effect.flatMap(decodeTurns));
+      ${context}`.pipe(Effect.flatMap(decodeTurns));
 
   return report;
 });

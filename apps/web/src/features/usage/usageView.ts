@@ -195,7 +195,7 @@ const mostDailySlots = 124;
 
 export type ChartStep = "hour" | "day" | "month";
 
-function chartStep({ from, to }: UsageDays): ChartStep {
+export function chartStep({ from, to }: UsageDays): ChartStep {
   if (from === to) {
     return "hour";
   }
@@ -205,7 +205,7 @@ function chartStep({ from, to }: UsageDays): ChartStep {
 
 const monthOf = (day: string) => day.slice(0, 7);
 
-function slotStarts({ from, to }: UsageDays, step: ChartStep) {
+export function slotStarts({ from, to }: UsageDays, step: ChartStep) {
   if (step === "hour") {
     return Array.from({ length: 24 }, (_, hour) => `${from}T${String(hour).padStart(2, "0")}:00`);
   }

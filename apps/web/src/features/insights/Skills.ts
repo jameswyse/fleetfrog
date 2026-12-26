@@ -4,11 +4,10 @@ import { agentName, groupName } from "../usage/usageLabels.ts";
 import { ComparisonTable } from "./ComparisonTable.ts";
 import { example } from "./measures.ts";
 
-import type { Html } from "effect/ui/html";
-
 import type { SkillInsight } from "@fleetfrog/protocol/domain/insights";
 
 import type { UsageNames } from "../usage/usageLabels.ts";
+import type { ReportView } from "./measures.ts";
 
 type Order = "characters" | "loads" | "repeats" | "latest";
 
@@ -25,7 +24,7 @@ const number = (value: number | null) => (value === null ? "Unknown" : value.toL
 const signed = new Intl.NumberFormat(undefined, { signDisplay: "always" });
 
 export function Skills<M>(
-  h: Html.H<M>,
+  h: ReportView<M>,
   model: {
     skills: readonly SkillInsight[];
     names: UsageNames;
@@ -56,9 +55,14 @@ export function Skills<M>(
     message: model.onSort(by),
   });
 
-  const metric = (label: string, value: ReturnType<typeof example<M>>, detail?: string | null) =>
+  const metric = (
+    label: string,
+    value: ReturnType<typeof example<M>>,
+    detail?: string | null,
+    display = "",
+  ) =>
     h.div
-      .class("flex flex-col min-w-0 wrap-anywhere @min-[52rem]:items-end")
+      .class("flex flex-col min-w-0 wrap-anywhere @min-[52rem]:items-end " + display)
       .children(
         h.span.class("text-xs text-ink-muted @min-[52rem]:sr-only").children(label),
         h.span.class("inline-flex min-h-7 items-center font-medium").children(value),
@@ -121,7 +125,7 @@ export function Skills<M>(
     return h.li
       .key("skill-" + skill)
       .class(
-        "grid grid-cols-3 @max-[23rem]:grid-cols-2 @max-[15rem]:grid-cols-1 gap-x-3 gap-y-2 border-t border-line px-4 py-3 @min-[52rem]:grid-cols-subgrid @min-[52rem]:col-span-full @min-[52rem]:items-center @min-[52rem]:gap-x-5",
+        "grid grid-cols-3 @max-[17rem]:grid-cols-1 gap-x-3 gap-y-2 border-t border-line px-4 py-3 @min-[52rem]:grid-cols-subgrid @min-[52rem]:col-span-full @min-[52rem]:items-center @min-[52rem]:gap-x-5",
       )
       .children(
         h.div
@@ -131,7 +135,7 @@ export function Skills<M>(
           "Loads",
           example(h, number(loads), repeats === 0 ? item.example : null, `Open a load of ${skill}`),
         ),
-        metric("Conversations", number(conversations)),
+        metric("Conversations", number(conversations), null, "@max-[52rem]:hidden"),
         metric(
           "Repeats",
           example(
@@ -141,6 +145,7 @@ export function Skills<M>(
             `Open a repeat load of ${skill}`,
           ),
           detail,
+          "@max-[52rem]:hidden",
         ),
         measured === 0
           ? h.span
@@ -156,13 +161,22 @@ export function Skills<M>(
                   : number(latest),
                 change,
               ),
-              metric("Per conversation", number(average)),
+              metric("Per conversation", number(average), null, "@max-[52rem]:hidden"),
               metric(
-                "Total characters",
+                "Total text",
                 number(characters),
                 measured < loads ? `${number(measured)} of ${number(loads)} measured` : null,
               ),
             ],
+        repeats > 0 &&
+          h.div
+            .class(
+              "col-span-full flex flex-wrap items-center gap-x-2 text-[0.8125rem] text-ink-muted @min-[52rem]:hidden",
+            )
+            .children(
+              example(h, plural(repeats, "repeat"), item.example, `Open a repeat load of ${skill}`),
+              detail,
+            ),
       );
   }
 
@@ -182,6 +196,6 @@ export function Skills<M>(
       sort("Size", "latest"),
     ],
     empty: "No skill loads recorded for this selection.",
-    note: "A repeat follows an earlier load in the same conversation, even before the selected period. Size changes compare the first and last full loads from a single provider. With only excerpts, Codex shows a minimum.",
+    note: "A repeat can follow a load before this period.",
   });
 }
