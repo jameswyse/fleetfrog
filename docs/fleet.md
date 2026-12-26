@@ -6,6 +6,8 @@ While you have Fleet or a machine's page open, CPU, memory, network speed and te
 
 You can search, filter and sort the list, choose which columns to show, and organise machines into groups.
 
+Open a machine to see the others beside it. Right-click a machine or group in that list for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**.
+
 ## Add a machine
 
 The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. The computer needs Git, curl and OpenSSH, and Linux needs systemd. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.

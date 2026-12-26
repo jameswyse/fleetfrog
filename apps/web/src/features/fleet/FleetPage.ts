@@ -1,19 +1,34 @@
 import { Schema } from "effect";
-import { Component, UiSchema } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
+import { notice } from "#/ui/notice.ts";
+import { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { CompareVersions } from "./CompareVersions.ts";
 import { FleetOverview, OverviewRoute } from "./FleetOverview.ts";
+import { copySshCommand, machineOutcomes, Rescan } from "./machineCommands.ts";
 import { MachinePage } from "./MachinePage.ts";
+import { MachineRequest } from "./machineRequests.ts";
 import { MachineSidebar } from "./MachineSidebar.ts";
 import { PairMachine } from "./PairMachine.ts";
+import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
 
 export const FleetRoute = AppRoute.subset(["Fleet", "Machine", "Pair", "Versions"]);
 
-const Message = UiSchema.TaggedEnum({ LeftOverview: { overview: OverviewRoute } });
+const Message = UiSchema.TaggedEnum({
+  LeftOverview: { overview: OverviewRoute },
+  Requested: { request: MachineRequest },
+  ...machineOutcomes,
+  CancelledRemoval: {},
+  RemovedMachine: {},
+});
+
+const rescan = notice("rescan");
+const sshCopy = notice("ssh-copy");
 
 function overviewRoute({ overview }: { overview: OverviewRoute }, route: typeof FleetRoute.Type) {
   return route._tag === "Fleet" ? route : overview;
@@ -22,56 +37,99 @@ function overviewRoute({ overview }: { overview: OverviewRoute }, route: typeof 
 export const FleetPage = Html.component({
   name: "FleetPage",
   props: Schema.Struct({ route: FleetRoute, owner: Schema.NullOr(Schema.String) }),
-  model: Schema.Struct({ overview: OverviewRoute }),
+  model: Schema.Struct({ overview: OverviewRoute, removing: Schema.NullOr(Machine) }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   children: ({ model, props: { route, owner } }) => ({
     overview: Component.child(FleetOverview, {
       props: { route: overviewRoute(model, route), owner, shown: route._tag === "Fleet" },
     }),
   }),
-}).make({
-  init: ({ props }) => ({ overview: overviewRoute({ overview: AppRoute.Fleet() }, props.route) }),
-  onPropsChange: ({ route }, previous) =>
-    route._tag !== "Fleet" && previous.route._tag === "Fleet"
-      ? Message.LeftOverview({ overview: previous.route })
-      : undefined,
-  update: { LeftOverview: ($, { overview }) => $.set({ overview }) },
-  view: (h, model) => {
-    const { route: current, owner } = h.props;
+})
+  .make({
+    init: ({ props }) => ({
+      overview: overviewRoute({ overview: AppRoute.Fleet() }, props.route),
+      removing: null,
+    }),
+    onPropsChange: ({ route }, previous) =>
+      route._tag !== "Fleet" && previous.route._tag === "Fleet"
+        ? Message.LeftOverview({ overview: previous.route })
+        : undefined,
+    update: {
+      LeftOverview: ($, { overview }) => $.evolve({ overview }),
+      Requested: ($, { request }) =>
+        MachineRequest.match(request, {
+          RequestedRescan: ({ machineId }) =>
+            $.send(ToastProvider, rescan.cleared).run(Rescan.make({ machineId })),
+          CopiedSshCommand: ({ command }) => $.run(copySshCommand.make({ command })),
+          RequestedRemoval: ({ machine }) => $.evolve({ removing: machine }),
+        }),
+      RescanAccepted: ($) => $.send(ToastProvider, rescan.confirmed("Rescan requested")),
+      RescanFailed: ($, { message }) => $.send(ToastProvider, rescan.failed(message)),
+      CopyFinished: ($, { command, copied }) =>
+        $.send(
+          ToastProvider,
+          copied
+            ? sshCopy.confirmed(`Copied "${command}"`)
+            : sshCopy.failed(`Couldn't copy. To connect, run ${command}`),
+        ),
+      CancelledRemoval: ($) => $.evolve({ removing: null }),
+      RemovedMachine: ($) => {
+        const { route } = $.props;
+        const { overview, removing } = $.model;
+        const removed = $.evolve({ removing: null });
 
-    const heading = h.h1
-      .attrs({ tabindex: "-1", autofocus: current._tag === "Fleet" ? "" : undefined })
-      .class("sr-only")
-      .children("Fleet");
+        return route._tag === "Machine" && route.params.machineId === removing?.id
+          ? removed.run(Command.asNoop(Router.push(AppRoute, overview)))
+          : removed;
+      },
+    },
+    view: (h, { overview, removing }) => {
+      const { route: current, owner } = h.props;
+      const rescanning = h.isRunning(Rescan);
 
-    if (current._tag === "Fleet") {
-      return h.div.class("flex flex-1 flex-col").children(heading, h.children.overview());
-    }
+      const heading = h.h1
+        .attrs({ tabindex: "-1", autofocus: current._tag === "Fleet" ? "" : undefined })
+        .class("sr-only")
+        .children("Fleet");
 
-    return ListPanelLayout(h, {
-      heading,
-      list: MachineSidebar(h, {
-        key: "machines",
-        props: {
-          open: current._tag === "Machine" ? current : null,
-          owner,
-          overviewUrl: AppRoute.print(model.overview),
-        },
-      }),
-      layout: "padded",
-      panel: [
-        current._tag === "Machine"
-          ? MachinePage(h, {
-              key: current.params.machineId,
-              props: { route: current, owner, overview: model.overview },
-            })
-          : current._tag === "Versions"
-            ? CompareVersions(h, { key: "versions", props: { route: current, owner } })
-            : PairMachine(h, {
-                key: current.search.machine ?? "new",
-                props: { route: current },
-              }),
-      ],
-    });
-  },
-});
+      if (current._tag === "Fleet") {
+        return h.div.class("flex flex-1 flex-col").children(heading, h.children.overview());
+      }
+
+      return ListPanelLayout(h, {
+        heading,
+        list: MachineSidebar(h, {
+          key: "machines",
+          props: {
+            open: current._tag === "Machine" ? current : null,
+            owner,
+            overviewUrl: AppRoute.print(overview),
+          },
+          onEmit: (request) => Message.Requested({ request }),
+        }),
+        layout: "padded",
+        panel: [
+          current._tag === "Machine"
+            ? MachinePage(h, {
+                key: current.params.machineId,
+                props: { route: current, owner, rescanning, removing },
+                onEmit: (request) => Message.Requested({ request }),
+              })
+            : current._tag === "Versions"
+              ? CompareVersions(h, { key: "versions", props: { route: current, owner } })
+              : PairMachine(h, {
+                  key: current.search.machine ?? "new",
+                  props: { route: current },
+                }),
+          removing !== null &&
+            RemoveMachineDialog(h, {
+              key: "remove",
+              props: { machine: removing },
+              onEmit: (event) => event,
+            }),
+        ],
+      });
+    },
+  })
+  .pipe(Component.provide(Rescan.layer));

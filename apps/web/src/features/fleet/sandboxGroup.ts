@@ -11,6 +11,7 @@ import type {
   SandboxProvider,
 } from "@fleetfrog/protocol/domain/sandbox";
 
+import type { BuiltInGroup } from "../groups/builtInGroup.ts";
 import type { Group } from "../groups/groupCommands.ts";
 import type { FleetSection } from "./fleetView.ts";
 
@@ -158,6 +159,17 @@ export const describeSandboxStatus = (status: CloudSandboxesStatus | null) =>
   (status?.connected ?? []).map(sandboxNotice).filter(Boolean).join(" ");
 
 export const describeAwake = (awake: number) => (awake === 0 ? "None awake" : `${awake} awake`);
+
+const providerList = new Intl.ListFormat("en-AU", { type: "conjunction" });
+
+export const describeSandboxGroup = (status: CloudSandboxesStatus): BuiltInGroup => ({
+  group: sandboxGroup,
+  before: status.before,
+  count: describeAwake(listSandboxes(status).awake.length),
+  source: `From ${providerList.format(
+    status.connected.map(({ provider }) => sandboxProviderNames[provider]),
+  )}`,
+});
 
 export const stateWords = (state: string) => state.replaceAll("_", " ").toLowerCase();
 

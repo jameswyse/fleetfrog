@@ -19,7 +19,6 @@ import {
   FleetView,
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
-import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
 import { overviewFilterMenu, overviewViewMenu } from "../overview/overviewMenus.ts";
@@ -29,7 +28,7 @@ import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/Ov
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
-import { AnsweredSandboxes } from "../settings/sandboxes/liveSandboxes.ts";
+import { AnsweredSandboxes, connectedSandboxes } from "../settings/sandboxes/liveSandboxes.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
@@ -39,7 +38,7 @@ import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts
 import { hasColumn, machineColumns, machineRow } from "./machineTable.ts";
 import {
   choicesWithSandboxes,
-  describeAwake,
+  describeSandboxGroup,
   isActive,
   listSandboxes,
   sandboxGroup,
@@ -90,8 +89,6 @@ function narrow(route: OverviewRoute, search: Router.SearchPatch<OverviewRoute>)
 function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
   return AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
 }
-
-const providerList = new Intl.ListFormat("en-AU", { type: "conjunction" });
 
 const usualColumns = 6;
 
@@ -199,12 +196,7 @@ export const FleetOverview = Html.component({
         clearsAppHeader,
       );
 
-      const status =
-        AsyncResult.isSuccess(sandboxes) &&
-        sandboxes.value._tag === "Ready" &&
-        sandboxes.value.value.connected.length > 0
-          ? sandboxes.value.value
-          : null;
+      const status = connectedSandboxes(sandboxes);
 
       const announcement = h.p
         .key("sandbox-status")
@@ -438,17 +430,7 @@ export const FleetOverview = Html.component({
           dialog,
           kind: "machine",
           groups: fleet.groups,
-          builtIn:
-            status !== null
-              ? {
-                  group: sandboxGroup,
-                  before: status.before,
-                  count: describeAwake(awake),
-                  source: `From ${providerList.format(
-                    status.connected.map(({ provider }) => sandboxProviderNames[provider]),
-                  )}`,
-                }
-              : undefined,
+          builtIn: status === null ? undefined : describeSandboxGroup(status),
           members: groupedMachines(fleet),
           finished: Message.ReturnedToToolbar(),
           closedEditor: Message.ClosedDialog(),

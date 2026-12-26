@@ -44,6 +44,9 @@ import { focusHeading, focusStatus, projectView } from "./projectView.ts";
 
 import type { ProjectCommand, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
+const movedInSidebar = ({ pending }: Model) =>
+  pending?._tag === "Directory" && pending.change._tag === "SetAppearance";
+
 const forgottenEdit =
   "Your last change may not have saved. Open the project you were editing to check it.";
 
@@ -340,14 +343,20 @@ export const Projects = Html.component({
 
         const created = creating && receipt ? receipt.projectId : null;
 
-        return $.evolve({
+        const arranged = $.evolve({
           ...closed,
           target: created,
           edit:
             current && current.directory.revision >= revision
               ? Edit.Saved()
               : Edit.Arranged({ revision }),
-        }).run(created === null ? focusPage($.props.route) : openProject(created));
+        });
+
+        if (movedInSidebar($.model)) {
+          return arranged;
+        }
+
+        return arranged.run(created === null ? focusPage($.props.route) : openProject(created));
       },
       Committed: ($, { receipt }) => {
         const { route } = $.props;

@@ -11,6 +11,7 @@ import { sidebarList } from "#/ui/sidebarList.ts";
 
 import { groupIcon } from "../groups/groupIcon.ts";
 import { memberWords, type MemberKind } from "../groups/groupMembers.ts";
+import { ungrouped } from "./overviewSections.ts";
 
 import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -110,10 +111,13 @@ export function OverviewSidebar<M, R>(
             .attr("role", "status")
             .class("px-4 py-6 text-center text-ink-muted empty:sr-only empty:p-0")
             .children(searching && sections.length === 0 && words.noMatch),
-          sections,
+          h.div.class(sidebarList.sections).children(sections),
         ),
     );
 }
+
+export const withoutGroup = (groupId: string | null) => (folded: ReadonlyArray<string>) =>
+  folded.filter((id) => id !== (groupId ?? ungrouped));
 
 export function SidebarGroup<M, R>(
   h: Html.H<M>,
