@@ -149,6 +149,10 @@ export function localWorkRows<M>(
             page.rows.map((row) => {
               const machine = names.get(row.machine) ?? "Unknown machine";
               const branch = row.kind === "stashes" ? "Stashes" : (row.branch ?? "Detached HEAD");
+
+              const showFolder =
+                row.duplicateBranch || (row.branch === null && row.kind !== "stashes");
+
               const warning = warnings.get(row.machine);
               const id = rowId(row);
               const readingId = `reading-${id}`;
@@ -179,7 +183,7 @@ export function localWorkRows<M>(
                       h.span.class("truncate font-mono").attr("title", branch).children(branch),
                       row.kind === "parked" && h.span.class("shrink-0").children("· parked"),
                     ),
-                  row.multipleClones &&
+                  showFolder &&
                     h.span
                       .class("block text-[0.8125rem] wrap-anywhere text-ink-muted")
                       .children(row.path),
@@ -190,9 +194,12 @@ export function localWorkRows<M>(
                 id,
                 ...(!showMachine && warning && { describedBy: readingId }),
                 href: checkoutHref(row),
-                label: [row.label, branch, machine, ...(row.multipleClones ? [row.path] : [])].join(
-                  ", ",
-                ),
+                label: [
+                  row.label,
+                  row.kind === "stashes" ? "Stashes in clone" : branch,
+                  machine,
+                  ...(showFolder ? [row.path] : []),
+                ].join(", "),
                 identity,
                 compact: view.compact,
                 menu: { area },

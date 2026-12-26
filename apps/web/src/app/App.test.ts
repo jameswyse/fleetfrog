@@ -1008,7 +1008,7 @@ test("a page the hub can no longer talk to reloads by itself", () => {
 });
 
 test(
-  "Local work requests the signed-in account and clears folder sessions on disconnect",
+  "Local work distinguishes folders, requests the signed-in account and clears sessions on disconnect",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, requests, write, settle, hubState } = yield* dashboard(
@@ -1021,6 +1021,19 @@ test(
       assert(request);
       assert.equal(request.headers["x-fleetfrog-owner"], admin.id);
       const title = "Review the seedlings";
+
+      const row = {
+        repository: repository.key,
+        label: "Pond",
+        machine: machine.id,
+        kind: "checkout" as const,
+        changes: 1,
+        ahead: 0,
+        stashes: 0,
+        upstream: null,
+        lastSession: null,
+      };
+
       yield* write({
         _tag: "Chunk",
         requestId: request.id,
@@ -1029,16 +1042,9 @@ test(
           {
             rows: [
               {
-                repository: repository.key,
-                label: "Pond",
-                machine: machine.id,
+                ...row,
                 path: "/pond",
-                branch: "main",
-                kind: "checkout",
-                changes: 1,
-                ahead: 0,
-                stashes: 0,
-                upstream: null,
+                branch: null,
                 lastSession: {
                   session: SessionId.make(crypto.randomUUID()),
                   title,
@@ -1046,14 +1052,31 @@ test(
                   activeAt: machine.pairedAt,
                 },
               },
+              { ...row, path: "/east", branch: "main", duplicateBranch: true },
+              { ...row, path: "/west", branch: "main", duplicateBranch: true },
+              { ...row, path: "/south", branch: "Stashes" },
+              { ...row, path: "/east", kind: "stashes", branch: null, changes: 0, stashes: 1 },
             ],
             warnings: [],
-            counts: { all: 1, changes: 1, push: 0, stashes: 0, cleanup: 0, untracked: 0 },
+            counts: { all: 5, changes: 4, push: 0, stashes: 1, cleanup: 0, untracked: 0 },
           },
         ],
       });
       yield* settle;
       assert(play.root.query(Locator.text(title)));
+      assert(play.root.query(Locator.text("/pond")));
+      assert(
+        play.root.query(HtmlLocator.role("link", { name: /^Pond, Detached HEAD, .*, \/pond$/ })),
+      );
+      assert(play.root.query(Locator.text("/east")));
+      assert(play.root.query(Locator.text("/west")));
+      assert(play.root.query(HtmlLocator.role("link", { name: /^Pond, main, .*, \/east$/ })));
+      assert(play.root.query(HtmlLocator.role("link", { name: /^Pond, main, .*, \/west$/ })));
+      assert.equal(play.root.query(Locator.text("/south")), undefined);
+      assert(play.root.query(HtmlLocator.role("link", { name: /^Pond, Stashes, [^,]+$/ })));
+      assert(
+        play.root.query(HtmlLocator.role("link", { name: /^Pond, Stashes in clone, [^,]+$/ })),
+      );
       yield* SubscriptionRef.update(hubState, (state) => ({
         ...state,
         status: "Reconnecting" as const,

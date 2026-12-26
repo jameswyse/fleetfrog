@@ -267,5 +267,26 @@ test("copies remain distinguishable when search only matches one folder", () => 
   const second = { ...first, path: "/other/shop" };
   const fleet = buildFleet(testFleet([machine, [first, second]]));
   const page = localWork(fleet, { ...input, query: "/other" }, at, "admin");
-  assert.match(page.rows, [{ path: "/other/shop", multipleClones: true }]);
+  assert.match(page.rows, [{ path: "/other/shop", duplicateBranch: true }]);
+});
+
+test("only repeated branch names need a folder when a machine holds multiple clones", () => {
+  const edits = { untracked: { items: ["new"], total: 1 } };
+  const main = copy(edits);
+  const other = { ...main, path: "/other" };
+
+  const topic = {
+    ...copy({ ...edits, head: { _tag: "Branch", name: "topic", upstream } }),
+    path: "/topic",
+  };
+
+  const fleet = buildFleet(testFleet([machine, [main, other, topic]]));
+  const page = localWork(fleet, input, at, "admin");
+  assert.deepEqual(
+    page.rows
+      .filter((row) => row.duplicateBranch)
+      .map((row) => row.path)
+      .toSorted(),
+    ["/other", "/shop"],
+  );
 });

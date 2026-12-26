@@ -89,7 +89,9 @@ export function localWork(
   const counts = { all: 0, changes: 0, push: 0, untracked: 0, stashes: 0, cleanup: 0 };
   const matches: Array<{ row: LocalWorkRow; time: number }> = [];
 
-  function add(row: LocalWorkRow, time: number) {
+  const duplicates = new Set<LocalWorkRow>();
+
+  function collect(row: LocalWorkRow, time: number) {
     if (
       query &&
       ![row.label, row.repository, row.branch, row.path, names.get(row.machine)].some((value) =>
@@ -148,10 +150,28 @@ export function localWork(
         continue;
       }
 
-      const clones = outlineCell({ entries, ignoredBranches: fleet.cleanup.ignoredBranches });
+      const firstByBranch = new Map<string | null, LocalWorkRow>();
+
+      const add = (row: LocalWorkRow, time: number) => {
+        if (
+          entries.length > 1 &&
+          (row.branch !== null || row.kind === "stashes") &&
+          (row.kind === "cleanup") === (input.filter === "cleanup")
+        ) {
+          const first = firstByBranch.get(row.branch);
+
+          if (first) {
+            duplicates.add(first);
+            duplicates.add(row);
+          } else {
+            firstByBranch.set(row.branch, row);
+          }
+        }
+
+        collect(row, time);
+      };
 
       const base = {
-        ...(clones.length > 1 && { multipleClones: true }),
         repository: key,
         label,
         machine,
@@ -162,7 +182,10 @@ export function localWork(
         upstream: null,
       };
 
-      for (const clone of clones) {
+      for (const clone of outlineCell({
+        entries,
+        ignoredBranches: fleet.cleanup.ignoredBranches,
+      })) {
         if (clone.unreportedBranches > 0 || !clone.main) {
           partial.add(machine);
         }
@@ -266,6 +289,8 @@ export function localWork(
   return {
     counts,
     warnings,
-    rows: matches.slice(start, start + localWorkPageSize).map(({ row }) => row),
+    rows: matches
+      .slice(start, start + localWorkPageSize)
+      .map(({ row }) => (duplicates.has(row) ? { ...row, duplicateBranch: true } : row)),
   };
 }
