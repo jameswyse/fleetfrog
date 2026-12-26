@@ -1,10 +1,10 @@
 import { Schema, Struct } from "effect";
 
+import { CodingAgentProgram } from "../domain/codingAgent.ts";
 import { Connection } from "../domain/fleet.ts";
 import { MachineInfo, SystemUsage } from "../domain/machine.ts";
 import { MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
 import { MachineLinks } from "../domain/machineLink.ts";
-import { SessionVersion } from "../domain/sessionVersion.ts";
 import { Id } from "./projectFields.ts";
 
 export const VisibleMachine = Schema.Struct({
@@ -26,8 +26,6 @@ export const VisibleMachine = Schema.Struct({
   ]),
   usage: Schema.NullOr(SystemUsage),
   t3CodeVersion: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  sessionVersions: Schema.optionalKey(
-    Schema.Array(SessionVersion.mapFields(Struct.omit(["machine"]))),
-  ),
+  codingAgents: Schema.optionalKey(Schema.NullOr(Schema.Array(CodingAgentProgram))),
 });
 export type VisibleMachine = typeof VisibleMachine.Type;

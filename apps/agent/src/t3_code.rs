@@ -1,12 +1,10 @@
-use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::Output;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
-use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -14,9 +12,9 @@ use tokio::time::Instant;
 use crate::history::permitted_tools;
 use crate::history::private_sessions::are_shared;
 use crate::hub::rpc::HubClient;
+use crate::installed_programs::{self, PATIENCE, Patience, find_installed, is_version};
 use crate::log;
-use crate::paths;
-use crate::process::{Cancel, ToolProcesses, signal_group};
+use crate::process::Cancel;
 use crate::protocol::{AgentRequest, HistoryTool, T3CodeTurn, T3ThreadAnswer};
 
 const VERSION_INTERVAL: Duration = Duration::from_secs(10 * 60);
@@ -24,20 +22,7 @@ const REPORT_RETRY_DELAY: Duration = Duration::from_secs(10 * 60);
 const FIRST_FAILURE_REST: Duration = Duration::from_secs(60);
 const LONGEST_FAILURE_REST: Duration = Duration::from_secs(60 * 60);
 const RESTS_PER_READ: u32 = 40;
-const OUTPUT_LIMIT: u64 = 1024 * 1024;
 const LONGEST_THREAD_ID: usize = 200;
-const LONGEST_VERSION: usize = 64;
-
-#[derive(Clone, Copy)]
-struct Patience {
-    answer: Duration,
-    exit: Duration,
-}
-
-const PATIENCE: Patience = Patience {
-    answer: Duration::from_secs(30),
-    exit: Duration::from_secs(5),
-};
 
 #[derive(Deserialize)]
 struct Shown {
@@ -53,24 +38,6 @@ struct ShownThread {
     link: Option<String>,
 }
 
-fn find_program(name: &str, path: Option<&OsStr>, home: &Path) -> Option<PathBuf> {
-    path.map(std::env::split_paths)
-        .into_iter()
-        .flatten()
-        .filter(|directory| directory.is_absolute())
-        .chain([home.join(".local/bin")])
-        .map(|directory| directory.join(name))
-        .find(|program| program.is_file())
-}
-
-pub fn find_installed(name: &str) -> Option<PathBuf> {
-    find_program(
-        name,
-        std::env::var_os("PATH").as_deref(),
-        Path::new(&paths::home()),
-    )
-}
-
 fn is_thread_id(id: &str) -> bool {
     id.len() <= LONGEST_THREAD_ID
         && id.starts_with(|first: char| first.is_ascii_alphanumeric())
@@ -84,33 +51,8 @@ fn parse_version(output: &[u8]) -> Option<String> {
         .ok()?
         .trim()
         .strip_prefix("t3 v")?;
-    let is_version = version.len() <= LONGEST_VERSION
-        && version.starts_with(|first: char| first.is_ascii_digit())
-        && version
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b".+-".contains(&byte));
 
-    is_version.then(|| version.to_string())
-}
-
-async fn read_output(mut pipe: impl AsyncRead + Unpin) -> io::Result<Vec<u8>> {
-    let mut output = Vec::new();
-
-    (&mut pipe)
-        .take(OUTPUT_LIMIT + 1)
-        .read_to_end(&mut output)
-        .await?;
-    tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
-
-    Ok(output)
-}
-
-fn within_limit(output: Output) -> io::Result<Output> {
-    if output.stdout.len().max(output.stderr.len()) as u64 > OUTPUT_LIMIT {
-        return Err(io::ErrorKind::FileTooLarge.into());
-    }
-
-    Ok(output)
+    is_version(version).then(|| version.to_string())
 }
 
 async fn run(
@@ -119,35 +61,10 @@ async fn run(
     patience: Patience,
     stop: &Cancel,
 ) -> io::Result<Output> {
-    if stop.is_cancelled() {
-        return Err(io::ErrorKind::Interrupted.into());
-    }
+    let mut command = Command::new(launcher);
 
-    let processes = ToolProcesses::start(
-        Command::new(launcher)
-            .args(args)
-            .current_dir("/")
-            .stdin(Stdio::null()),
-    )?;
-    let leader = processes.leader();
-    let finishing = processes.finish(read_output, read_output);
-
-    tokio::pin!(finishing);
-
-    let stopped = tokio::select! {
-        biased;
-        finished = &mut finishing => return finished.and_then(within_limit),
-        () = stop.cancelled() => io::ErrorKind::Interrupted,
-        () = tokio::time::sleep(patience.answer) => io::ErrorKind::TimedOut,
-    };
-
-    if let Some(leader) = leader {
-        signal_group(leader, libc::SIGTERM);
-    }
-
-    let _ = tokio::time::timeout(patience.exit, finishing).await;
-
-    Err(stopped.into())
+    command.args(args).current_dir("/");
+    installed_programs::run(&mut command, patience, stop).await
 }
 
 pub async fn read_limits(stop: &Cancel) -> io::Result<Vec<u8>> {
