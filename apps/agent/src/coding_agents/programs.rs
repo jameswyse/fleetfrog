@@ -15,6 +15,8 @@ const DEEPEST_PACKAGE_ENTRY: usize = 4;
 const PNPM_TARGET: &str = "# cmd-shim-target=";
 const ZCODE_COMMAND: &str = "exec node \"";
 const ZCODE_APP: &str = "Applications/ZCode.app/Contents";
+const GROK_NPM_LAUNCHER: &str = "@xai-official/grok/bin/grok";
+const GROK_LAUNCHER: &str = ".grok/bin/grok";
 const APP_INFORMATION: &str = "Info.plist";
 const APP_VERSION: &str = "<key>CFBundleShortVersionString</key>";
 
@@ -72,6 +74,8 @@ fn distribution(tool: HistoryTool) -> Distribution {
             &[],
             &[
                 "grok",
+                "grok-native",
+                "agent-host",
                 "grok-linux-x86_64",
                 "grok-linux-aarch64",
                 "grok-macos-x86_64",
@@ -132,6 +136,19 @@ fn behind_script(script: &Path) -> Option<PathBuf> {
     fs::canonicalize(script.parent()?.join(target)).ok()
 }
 
+fn behind_grok_npm_launcher(launcher: &Path, home: &Path) -> Option<PathBuf> {
+    if !launcher.ends_with(GROK_NPM_LAUNCHER) {
+        return None;
+    }
+
+    [
+        launcher.with_file_name("grok-native"),
+        home.join(GROK_LAUNCHER),
+    ]
+    .iter()
+    .find_map(|program| fs::canonicalize(program).ok())
+}
+
 fn package_version(entry: &Path, names: &[&str]) -> Option<String> {
     #[derive(Deserialize)]
     struct Package {
@@ -188,10 +205,6 @@ fn installer_version(tool: HistoryTool, entry: &Path) -> Option<String> {
             .and_then(|release| release.file_name()?.to_str())
             .and_then(|release| before_platform(release, &["-x86_64", "-aarch64"]))
             .map(String::from),
-        HistoryTool::GrokBuild => name
-            .strip_prefix("agent-host-")
-            .and_then(|build| before_platform(build, &["-linux", "-macos", "-darwin"]))
-            .map(String::from),
         HistoryTool::Pi => read_text(
             &entry.parent()?.parent()?.join("install/current-version"),
             LARGEST_VERSION_FILE,
@@ -220,10 +233,16 @@ fn is_native(program: &Path) -> bool {
         })
 }
 
+fn without_version(file: &str) -> &str {
+    file.match_indices('-')
+        .find(|(dash, _)| file[dash + 1..].starts_with(|next: char| next.is_ascii_digit()))
+        .map_or(file, |(dash, _)| &file[..dash])
+}
+
 fn answering_program(entry: &Path, names: &[&str]) -> Option<Program> {
     let file = entry.file_name()?.to_str()?;
 
-    if names.contains(&file) && is_native(entry) {
+    if names.contains(&without_version(file)) && is_native(entry) {
         Program::at(entry)
     } else {
         None
@@ -272,6 +291,7 @@ pub fn find(tool: HistoryTool, folders: &[PathBuf], home: &Path) -> Found {
         };
     };
     let entry = behind_script(&resolved).unwrap_or(resolved);
+    let entry = behind_grok_npm_launcher(&entry, home).unwrap_or(entry);
 
     versioned(package_version(&entry, npm))
         .or_else(|| versioned(homebrew_version(&entry, homebrew)))
@@ -284,6 +304,8 @@ pub fn find(tool: HistoryTool, folders: &[PathBuf], home: &Path) -> Found {
 mod tests {
     use super::*;
     use crate::test_support::Sandbox;
+
+    const NATIVE: &[u8] = b"\x7fELF\x02\x01";
 
     struct Machine(Sandbox);
 
@@ -351,12 +373,6 @@ mod tests {
                 "codex",
                 ".codex/packages/standalone/releases/0.181.0-alpha.2-aarch64-apple-darwin/bin/codex",
                 "0.181.0-alpha.2",
-            ),
-            (
-                HistoryTool::GrokBuild,
-                "grok",
-                ".grok/downloads/agent-host-2.0.25-linux-x86_64",
-                "2.0.25",
             ),
             (
                 HistoryTool::Opencode,
@@ -480,9 +496,41 @@ mod tests {
     }
 
     #[test]
-    fn never_offers_a_script_or_another_program_to_be_run() {
-        const NATIVE: &[u8] = b"\x7fELF\x02\x01";
+    fn asks_the_grok_that_each_installer_would_start() {
+        const NPM: &str = "lib/node_modules/@xai-official/grok/bin";
+        let asks = |machine: &Machine, program: &str| match machine.find(HistoryTool::GrokBuild) {
+            Found::Answers(asked) => assert_eq!(asked.path, machine.path(program)),
+            found => panic!("{program}: {found:?}"),
+        };
 
+        for program in [
+            ".grok/downloads/agent-host-2.0.25-linux-x86_64",
+            ".grok/downloads/grok-macos-aarch64",
+            ".grok/bin/grok-1.0.116",
+            &format!("{NPM}/grok-native"),
+        ] {
+            let machine = Machine::new();
+
+            machine.write(program, NATIVE);
+            machine.link("grok", program);
+            asks(&machine, program);
+        }
+
+        let machine = Machine::new();
+        let native = format!("{NPM}/grok-native");
+
+        machine.install("grok", &format!("{NPM}/grok"));
+        assert_eq!(machine.find(HistoryTool::GrokBuild), Found::Unversioned);
+
+        machine.write(".grok/bin/grok", NATIVE);
+        asks(&machine, ".grok/bin/grok");
+
+        machine.write(&native, NATIVE);
+        asks(&machine, &native);
+    }
+
+    #[test]
+    fn never_offers_a_script_or_another_program_to_be_run() {
         let machine = Machine::new();
 
         assert_eq!(machine.find(HistoryTool::KimiCode), Found::Nothing);

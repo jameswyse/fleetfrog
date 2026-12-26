@@ -10,7 +10,7 @@ const servers: ReadonlyArray<DemoMachineKey> = ["homelab", "nas", "dns-primary",
 const otherVersions: Partial<Record<HistoryTool, Partial<Record<DemoMachineKey, string | null>>>> =
   {
     deepseek: { macbook: "0.3.0", studio: "0.3.0", workstation: "0.3.0-rc.4" },
-    "grok-build": { macbook: "2.0.25", studio: "2.0.25" },
+    "grok-build": { macbook: "1.0.116", studio: "1.0.116" },
     opencode: { macbook: "2.6.7", workstation: "2.6.7", homelab: "2.6.7" },
     "kimi-code": { workstation: null },
   };

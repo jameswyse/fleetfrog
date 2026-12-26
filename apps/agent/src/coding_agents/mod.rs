@@ -19,6 +19,7 @@ use crate::silent_drives::ask;
 use programs::{Found, Program};
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(10 * 60);
+const SHARED_BY_EVERY_GROK_INSTALLER: &str = ", public ";
 const PLACES: &str = "A folder with a coding agent";
 
 #[derive(Clone)]
@@ -31,10 +32,13 @@ struct Answer {
 pub struct AnsweredVersions(Arc<Mutex<HashMap<HistoryTool, Answer>>>);
 
 fn parse_version(output: &[u8]) -> Option<String> {
-    std::str::from_utf8(output)
-        .ok()?
+    let printed = std::str::from_utf8(output).ok()?;
+
+    printed
+        .split_once(SHARED_BY_EVERY_GROK_INSTALLER)
+        .map_or(printed, |(_, version)| version)
         .split_whitespace()
-        .map(|word| word.strip_prefix('v').unwrap_or(word))
+        .map(|word| word.trim_start_matches('v').trim_end_matches(')'))
         .find(|word| is_version(word))
         .map(String::from)
 }
@@ -275,8 +279,9 @@ mod tests {
             ("opencode v2.6.7\n", Some("2.6.7")),
             (
                 "grok 2.0.25 (d45bc0d81417, public 1.0.116) [unified]\n",
-                Some("2.0.25"),
+                Some("1.0.116"),
             ),
+            ("grok 1.0.116 (d45bc0d81417)\n", Some("1.0.116")),
             ("1.6.4\n", Some("1.6.4")),
             ("Sign in to continue\n", None),
         ] {
