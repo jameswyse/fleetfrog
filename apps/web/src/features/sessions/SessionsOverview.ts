@@ -512,8 +512,8 @@ export const SessionsOverview = Html.component({
                     .class("max-w-md")
                     .children(
                       project === null
-                        ? "Sessions from the machines you add appear here. Admins can add machines in Fleet, and choose what each one collects in Settings › Sessions."
-                        : "Start one in a linked repo or folder.",
+                        ? "Admins can add machines in Fleet and choose what to collect in Settings › Sessions."
+                        : "Start one in a linked repository or folder.",
                     ),
                 )),
         showMore(h, {

@@ -57,7 +57,7 @@ function NoLimits<M>(h: Html.H<M>) {
       h.p
         .class("text-ink-muted")
         .children(
-          "Limits appear here for Claude Code, Codex and Grok Build plans you’ve used in the last week, and for Antigravity plans that T3 Code shows. Their machines need to allow sessions.",
+          "Limits appear for Claude Code, Codex and Grok Build plans used in the last week, and for Antigravity plans shown in T3 Code. Their machines must allow sessions.",
         ),
       guideLink(h, "Find a missing plan", "limits.md#if-a-plan-is-missing"),
     );

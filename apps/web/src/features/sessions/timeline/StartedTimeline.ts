@@ -158,7 +158,7 @@ export const StartedTimeline = Html.component({
           .key("note")
           .class("max-w-prose text-xs text-pretty text-ink-muted")
           .children(
-            "Bars show when each session was working. Each group has its own scale, and a new one starts after 5 minutes with no started sessions running.",
+            "Bars show working time. Each group has its own scale. A gap of 5 minutes or more starts a new group.",
             started.value.some(({ cost }) => briefCost(cost).minimum) && ` ${plusMeaning}`,
           ),
         isOutdated([h.queries.started]) &&

@@ -154,7 +154,7 @@ function splitBar<M>(h: Html.H<M>, steps: PromptSteps, length: number) {
       h.p
         .class("max-w-prose text-xs text-pretty text-ink-muted")
         .children(
-          "Reply times start at the end of the previous step because agents omit start times. Tool times include waits for approval.",
+          "Reply times are estimates from the end of the previous step. Tool times include approval waits.",
           overlaps &&
             " Time when several steps ran at once counts once: as a reply, then a subagent, then a tool.",
         ),
