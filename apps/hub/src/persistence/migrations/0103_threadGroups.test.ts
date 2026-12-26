@@ -118,7 +118,7 @@ const stored: ReadonlyArray<Stored> = [
 ];
 
 const upgrade = upgradedTestDatabase(
-  "9000",
+  "0103",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 

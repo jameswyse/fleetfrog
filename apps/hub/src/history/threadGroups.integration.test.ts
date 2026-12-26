@@ -248,36 +248,6 @@ test(
   ),
 );
 
-test(
-  "a copy that only repeats an earlier session's calls stays in that session's thread",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { reader, record, database, describer, copyFinder } = yield* sessionLibrary;
-      const { client } = reader;
-      const original = ran("Plan the orchard", [0, 20], namesThread("orchard"));
-
-      const [, latest] = yield* record([original, ran(handedOver("orchard", 3), [30, 90])]);
-
-      const [copy] = yield* record([
-        { ...original, events: [...(original.events ?? []), said("Compacted.", 25)] },
-      ]);
-
-      yield* SqlClient.SqlClient.use(
-        (sql) => sql`update history_sessions set fork_seen_at=now(),read_events=0
-          where session=${copy}`,
-      ).pipe(Effect.provide(database));
-      yield* describer.describeUnread;
-      yield* copyFinder.findCopies;
-
-      assert(latest);
-      assert.deepEqual(yield* topLevel(client), [{ session: latest, started: 1 }]);
-      assert.deepEqual(yield* listed(client, { startedBy: latest }), [
-        { session: copy, started: 0 },
-      ]);
-    }),
-  ),
-);
-
 const goOn = Effect.fnUntraced(function* (
   { database, describer, copyFinder }: Effect.Success<typeof sessionLibrary>,
   session: string,
@@ -307,6 +277,31 @@ const copyIsFork = Effect.fnUntraced(function* (
   yield* describer.describeUnread;
   yield* copyFinder.findCopies;
 });
+
+test(
+  "a copy that only repeats an earlier session's calls stays in that session's thread",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* sessionLibrary;
+      const { client } = library.reader;
+      const original = ran("Plan the orchard", [0, 20], namesThread("orchard"));
+
+      const [, latest] = yield* library.record([original, ran(handedOver("orchard", 3), [30, 90])]);
+
+      const [copy] = yield* library.record([
+        { ...original, events: [...(original.events ?? []), said("Compacted.", 25)] },
+      ]);
+
+      yield* copyIsFork(library, copy);
+
+      assert(latest);
+      assert.deepEqual(yield* topLevel(client), [{ session: latest, started: 1 }]);
+      assert.deepEqual(yield* listed(client, { startedBy: latest }), [
+        { session: copy, started: 0 },
+      ]);
+    }),
+  ),
+);
 
 test(
   "a fork stays in its own thread when the thread it was forked from changes provider",
