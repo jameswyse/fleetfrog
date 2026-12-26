@@ -319,7 +319,7 @@ testOwner(
     await expect(screen.getByRole("button", { name: /^Claude Code/, pressed: true })).toBeVisible();
     await screen.getByRole("button", { name: /^Codex/, pressed: true }).click();
     await browser.keyboard.press("Escape");
-    await expect(button(screen, "Remove filter: Orchard")).toBeVisible();
+    await expect(button(screen, "Remove filter: Orchard, project")).toBeVisible();
     await expect(screen.getByText("No sessions match.")).toBeVisible();
     await expect
       .poll(async () => new URL(await browser.url()).searchParams.get("agents"))

@@ -30,7 +30,7 @@ test("[deterministic] action history opens details and filters by repository and
   await choice(screen, "Failed").press("Space");
   await choice(screen, "Failed").press("Escape");
   await expect(choice(screen, "Failed")).toBeHidden();
-  await expect(choice(screen, "Remove filter: Failed")).toBeVisible();
+  await expect(choice(screen, "Remove filter: Failed, outcome")).toBeVisible();
   await expect(screen.getByText("Nothing matches these filters", { exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Clear filters", exact: true }).click();
   await openFilter(screen, "Repository");
