@@ -1,7 +1,6 @@
 import { Component } from "effect/ui";
 
 import { FleetPage, type FleetRoute } from "#/features/fleet/FleetPage.ts";
-import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts";
 
 import { PageFallback } from "./PageFallback.ts";
 import { startPage } from "./redirectFor.ts";
@@ -109,6 +108,12 @@ const ScanningSettings = Component.lazy("ScanningSettings", () =>
   ),
 );
 
+const SessionSettings = Component.lazy("SessionSettings", () =>
+  import("#/features/settings/sessions/SessionSettings.ts").then(
+    (module) => module.SessionSettings,
+  ),
+);
+
 const TailscalePage = Component.lazy("TailscalePage", () =>
   import("#/features/settings/tailscale/TailscalePage.ts").then((module) => module.TailscalePage),
 );
@@ -167,7 +172,7 @@ export function page<M>(
     Scanning: (route) => ScanningSettings(h, { fallback, key, props: { route } }),
     CleanupSettings: (route) => CleanupSettings(h, { fallback, key, props: { route } }),
     AutomationSettings: (route) => AutomationSettings(h, { fallback, key, props: { route } }),
-    SessionSettings: () => owner && h.div.key(key).children(SessionSettings(h, { owner })),
+    SessionSettings: () => owner && SessionSettings(h, { fallback, key, props: { owner } }),
     PriceSettings: () => owner && PriceSettings(h, { fallback, key, props: { owner } }),
     LibrarySettings: () => owner && LibrarySettings(h, { fallback, key, props: { owner } }),
     BackupSettings: () => BackupsPage(h, { fallback, key, props: {} }),
