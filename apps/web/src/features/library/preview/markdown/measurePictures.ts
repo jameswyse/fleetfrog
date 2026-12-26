@@ -26,7 +26,7 @@ const loadPicture = (address: string) =>
     return Effect.sync(() => {
       picture.src = "";
     });
-  });
+  }).pipe(Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed(null) }));
 
 const statesItsSize = Effect.fnUntraced(
   function* (address: string) {
@@ -46,6 +46,7 @@ const statesItsSize = Effect.fnUntraced(
       /^\s*[\d.]+\s*[a-z]*\s*$/iu.test(documentElement.getAttribute(side) ?? ""),
     );
   },
+  Effect.timeoutOrElse({ duration: "500 millis", orElse: () => Effect.succeed(true) }),
   Effect.catchDefect(() => Effect.succeed(true)),
 );
 
@@ -60,7 +61,6 @@ const measurePicture = Effect.fnUntraced(
       }
     );
   },
-  Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed(null) }),
   Effect.catchDefect(() => Effect.succeed(null)),
 );
 
