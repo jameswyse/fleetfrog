@@ -71,6 +71,7 @@ export type SandboxLifetime = typeof SandboxLifetime.Type;
 export const EndedSandbox = Schema.Struct({
   ...sandboxFields,
   endedAt: Schema.DateTimeUtc,
+  estimatedEnd: Schema.optionalKey(Schema.Boolean),
   lifetime: Schema.NullOr(SandboxLifetime),
   disk: Schema.NullOr(SandboxDisk),
 });

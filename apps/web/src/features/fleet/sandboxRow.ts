@@ -143,6 +143,10 @@ function identity<M>(
                     : "text-[0.8125rem] font-normal text-ink-muted",
                 )
                 .children(` on ${sandboxProviderNames[provider]}`),
+              sandbox.ciRunner &&
+                h.span
+                  .class("text-[0.8125rem] font-normal text-ink-muted")
+                  .children(" · CI runner"),
             ),
           provider !== "fly" &&
             h.span
@@ -217,8 +221,8 @@ const stateLabel = ({ state }: NotAwakeSandbox) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-const endedAgo = ({ endedAt }: EndedSandbox, now: number) =>
-  `Ended ${formatRelative(endedAt, now)}`;
+const endedAgo = ({ endedAt, estimatedEnd }: EndedSandbox, now: number) =>
+  `${estimatedEnd ? "Last seen" : "Ended"} ${formatRelative(endedAt, now)}`;
 
 const ranFor = ({ ranSeconds }: SandboxLifetime) => `Ran ${formatMinutes(ranSeconds * 1000)}`;
 
@@ -356,7 +360,8 @@ function pastReading<M>(
   });
 }
 
-const rowId = ({ from: { provider }, sandbox: { id } }: Listed<AnySandbox>) => `${provider}:${id}`;
+export const sandboxRowId = ({ from: { provider }, sandbox: { id } }: Listed<AnySandbox>) =>
+  `${provider}:${id}`;
 
 export function awakeRow<M>(h: Html.H<M>, listed: Listed<AwakeSandbox>, options: RowOptions) {
   const { columns, compact, now } = options;
@@ -372,7 +377,7 @@ export function awakeRow<M>(h: Html.H<M>, listed: Listed<AwakeSandbox>, options:
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
   return OverviewPlainRow(h, {
-    id: rowId(listed),
+    id: sandboxRowId(listed),
     compact,
     identity: identity(h, listed, {
       awake: true,
@@ -414,7 +419,7 @@ export function notAwakeRow<M>(
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
   return OverviewPlainRow(h, {
-    id: rowId(listed),
+    id: sandboxRowId(listed),
     compact,
     identity: identity(h, listed, {
       awake: false,
@@ -465,7 +470,7 @@ export function endedRow<M>(
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
   return OverviewPlainRow(h, {
-    id: rowId(listed),
+    id: sandboxRowId(listed),
     compact,
     identity: identity(h, listed, {
       awake: false,

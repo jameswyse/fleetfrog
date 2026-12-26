@@ -321,6 +321,8 @@ test(
         dollarsThisMonth: 0.144,
         lifetime: { ranSeconds: 14_400 },
       });
+      assert.equal(deleted.reading?.ended[0]?.estimatedEnd, undefined);
+      assert.equal(deleted.reading?.ended[1]?.estimatedEnd, true);
       assert.deepEqual(endings(yield* nextReading(boat)), endings(deleted));
     }),
   ),
@@ -344,8 +346,10 @@ test(
       yield* nextReading(boat);
 
       boat.answerAgain();
-      const { reading } = yield* nextReading(boat);
-      assert.match(reading?.ended[0], {
+      const recovered = yield* nextReading(boat);
+      assert.deepEqual(endings(recovered), [["greenhouse", "2026-12-05T09:30:14.000Z"]]);
+      assert.match(recovered.reading?.ended[0], {
+        estimatedEnd: false,
         name: "greenhouse",
         lifetime: { ranSeconds: 14_400 },
         disk: measuredDisk,

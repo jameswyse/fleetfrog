@@ -28,7 +28,7 @@ import {
   sandboxGroup,
   sandboxNotice,
 } from "./sandboxGroup.ts";
-import { awakeRow, endedRow, isSandboxColumn, notAwakeRow } from "./sandboxRow.ts";
+import { awakeRow, endedRow, isSandboxColumn, notAwakeRow, sandboxRowId } from "./sandboxRow.ts";
 
 const dashboards = {
   boat: "https://boat.dev/dashboard?tab=sandboxes",
@@ -44,8 +44,7 @@ const settings = {
 
 const month = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
 
-const fewestRows = 5;
-const mostRows = 10;
+const inactiveAfter = 15 * 60 * 1000;
 
 function failedProvider<M>(h: Html.H<M>, { provider, reading }: ConnectedSandboxProvider) {
   const name = sandboxProviderNames[provider];
@@ -65,9 +64,15 @@ function failedProvider<M>(h: Html.H<M>, { provider, reading }: ConnectedSandbox
   );
 }
 
+const Hover = Schema.Struct({
+  at: Schema.Int,
+  positions: Schema.ReadonlyMap(Schema.String, Schema.Int),
+});
+
 const Message = UiSchema.TaggedEnum({
-  ToggledAll: {},
-  ToggledRunners: {},
+  ToggledInactive: {},
+  Entered: { hover: Hover },
+  Left: {},
 });
 
 export const CloudSandboxes = Html.component({
@@ -80,40 +85,52 @@ export const CloudSandboxes = Html.component({
     compact: Schema.Boolean,
     drag: Schema.optionalKey(Schema.NullOr(GroupDrag)),
   }),
-  model: Schema.Struct({ all: Schema.Boolean, runners: Schema.Boolean }),
+  model: Schema.Struct({ expanded: Schema.Boolean, hover: Schema.NullOr(Hover) }),
   message: Message,
   queries: { now: { query: Now, args: () => ({}) } },
 })
   .make({
-    init: () => ({ all: false, runners: false }),
+    init: () => ({ expanded: false, hover: null }),
     update: {
-      ToggledAll: ($) => $.evolve({ all: !$.model.all }),
-      ToggledRunners: ($) => $.evolve({ runners: !$.model.runners }),
+      ToggledInactive: ($) => $.evolve({ expanded: !$.model.expanded }),
+      Entered: ($, { hover }) => $.evolve({ hover }),
+      Left: ($) => $.evolve({ hover: null }),
     },
     view: (h, model) => {
       const { status, search, narrowed, columns, compact } = h.props;
       const { connected } = status;
-      const { awake, notAwake, ended, total } = listSandboxes(status, search);
-
-      const listed = [...awake, ...notAwake, ...ended];
-      const searching = search.trim() !== "";
-
-      const { ordinary = [], runners = [] } = Object.groupBy(listed, ({ sandbox }) =>
-        !searching && sandbox.ciRunner ? "runners" : "ordinary",
-      );
-
-      const running = awake.filter(({ sandbox }) => sandbox.ciRunner).length;
-      const most = Math.max(fewestRows, Math.min(mostRows, awake.length - running));
-      const shown = model.all || narrowed || searching ? ordinary : ordinary.slice(0, most);
+      const { awake, notAwake, ended } = listSandboxes(status, search);
 
       const readings = connected.flatMap(({ reading }) => (reading === null ? [] : [reading]));
       const latest = Math.max(0, ...readings.map(({ readAt }) => DateTime.toEpochMillis(readAt)));
       const now = AsyncResult.getOrElse(h.queries.now, () => latest);
 
+      const showAll = narrowed || search.trim() !== "";
+
+      const { hover } = model;
+
+      const { recent = [], inactive = [] } = Object.groupBy(ended, (row) =>
+        showAll ||
+        row.sandbox.estimatedEnd ||
+        hover?.positions.has(sandboxRowId(row)) ||
+        (hover?.at ?? now) - DateTime.toEpochMillis(row.sandbox.endedAt) < inactiveAfter
+          ? "recent"
+          : "inactive",
+      );
+
+      const shown = [...awake, ...notAwake, ...recent];
+
+      if (hover !== null) {
+        const position = (row: (typeof shown)[number]) =>
+          hover.positions.get(sandboxRowId(row)) ?? hover.positions.size;
+
+        shown.sort((a, b) => position(a) - position(b));
+      }
+
       const lastKnown = ({ failure, reading }: ConnectedSandboxProvider) =>
         failure === null || reading === null ? now : DateTime.toEpochMillis(reading.readAt);
 
-      const rows = (items: typeof listed) =>
+      const rows = (items: typeof shown) =>
         items.length > 0 &&
         h.ul.class("border-b border-line").children(
           items.map(({ from, sandbox }) => {
@@ -149,6 +166,22 @@ export const CloudSandboxes = Html.component({
 
       const populated = answered.filter(({ reading }) => hasSandboxes(reading));
 
+      const body = h.div
+        .class(sectionBody)
+        .on("pointerenter", ({ pointerType }) =>
+          pointerType === "touch"
+            ? undefined
+            : Message.Entered({
+                hover: {
+                  at: now,
+                  positions: new Map(shown.map((row, index) => [sandboxRowId(row), index])),
+                },
+              }),
+        )
+        .on("pointerleave", ({ pointerType }) =>
+          pointerType === "touch" ? undefined : Message.Left(),
+        );
+
       return overviewGroup(h, {
         id: "cloud-sandboxes",
         group: sandboxGroup,
@@ -157,7 +190,7 @@ export const CloudSandboxes = Html.component({
         dropAttributes: dropHeadings,
         count: listSandboxes(status).awake.length,
         headings:
-          total === 0
+          shown.length === 0 && (!model.expanded || inactive.length === 0)
             ? []
             : columns.map((name) => {
                 const heading = machineColumns.find(({ column }) => column === name);
@@ -166,13 +199,13 @@ export const CloudSandboxes = Html.component({
                   ? columnHeading(h, heading)
                   : emptyOverviewCell(h, name);
               }),
-        content: h.div.class(sectionBody).children(
+        content: body.children(
           rows(shown),
-          runners.length > 0 &&
+          inactive.length > 0 &&
             h.button
-              .key("ci-runners")
-              .attrs({ type: "button", "aria-expanded": model.runners ? "true" : "false" })
-              .on("click", Message.ToggledRunners())
+              .key("inactive")
+              .attrs({ type: "button", "aria-expanded": model.expanded ? "true" : "false" })
+              .on("click", Message.ToggledInactive())
               .class(
                 "flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 text-start text-sm hover:bg-surface-raised focus-visible:-outline-offset-2 @min-[68rem]:px-6",
               )
@@ -180,30 +213,18 @@ export const CloudSandboxes = Html.component({
                 Icon(
                   h,
                   ChevronDown,
-                  "size-4 text-ink-muted " + (model.runners ? "" : "-rotate-90"),
+                  "size-4 text-ink-muted " + (model.expanded ? "" : "-rotate-90 rtl:rotate-90"),
                 ),
-                h.span.class("font-medium text-accent-text").children("Boat CI runners"),
                 h.span
-                  .class("text-[0.8125rem] text-ink-muted tabular-nums")
-                  .children(`${running} awake · ${runners.length - running} ended`),
+                  .class("font-medium text-accent-text tabular-nums")
+                  .children(`${inactive.length} inactive`),
               ),
-          model.runners && rows(runners),
+          model.expanded && rows(inactive),
           h.div
             .class(
               "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[0.8125rem] text-ink-muted @min-[68rem]:px-6",
             )
             .children(
-              ordinary.length > most &&
-                !narrowed &&
-                !searching &&
-                h.button
-                  .attr("type", "button")
-                  .on("click", Message.ToggledAll())
-                  .class("min-h-6 font-medium text-accent-text hover:underline")
-                  .children(
-                    model.all ? "Show fewer" : `Show all ${ordinary.length}`,
-                    h.span.class("sr-only").children(" sandboxes"),
-                  ),
               ...(failed
                 ? populated.map(({ provider, reading }) =>
                     h.p

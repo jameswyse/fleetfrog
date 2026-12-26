@@ -54,7 +54,7 @@ To archive repos you're finished with, set an **Archive folder** there too.
 
 Fleet can show your sandboxes from [Boat](https://boat.dev), your VMs from [exe.dev](https://exe.dev) and your [Fly.io Sprites](https://docs.fly.io/sprites) in a **Cloud sandboxes** group. Connect Boat in **Settings › Boat**, with a key that has only the `sandbox.read` action. Connect the others in **Settings › exe.dev** and **Settings › Fly.io**, each with a read-only token made by the command on that page.
 
-Fleet keeps Boat sandboxes for 24 hours after they end. Fleet groups GitHub Actions runners by Boat's `ci=github` label. If you have a paired machine, you can also search Fleet by name to find a runner without opening the group.
+Fleet keeps Boat sandboxes for 24 hours and folds them away 15 minutes after a confirmed stop, including GitHub Actions runners. Sandboxes without a known stop time stay visible, including exe.dev VMs and Fly.io Sprites.
 
 exe.dev updates its CPU, memory and disk readings about every 10 minutes. If Fleet shows no VMs, compare `ssh exe.dev ls` with the VMs the token can see. A token made with `--tag` can only see VMs with that tag.
 

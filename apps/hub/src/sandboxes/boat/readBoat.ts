@@ -75,6 +75,8 @@ const readEnding = Effect.fnUntraced(function* (key: string, sandbox: EndedSandb
 
   return {
     ...sandbox,
+    ...(sandbox.estimatedEnd &&
+      usage?.deletedAt && { endedAt: usage.deletedAt, estimatedEnd: false }),
     lifetime: usage && lifetimeOf(usage, sandbox.memoryBytes),
     disk: (lastSample && diskIn(lastSample)) ?? sandbox.disk,
   } satisfies EndedSandbox;
@@ -171,6 +173,7 @@ const readEnded = Effect.fnUntraced(function* (
           ...sandbox,
           dollarsThisMonth: usage?.dollars ?? sandbox.dollarsThisMonth,
           endedAt: usage?.deletedAt ?? earlier.readAt,
+          ...((usage === null || usage.deletedAt === null) && { estimatedEnd: true }),
           lifetime: null,
         });
       }),
@@ -180,15 +183,15 @@ const readEnded = Effect.fnUntraced(function* (
 
   const oldest = DateTime.subtractDuration(readAt, endedStayFor);
 
-  const recent = [...ended.values()]
-    .filter(({ endedAt }) => DateTime.isGreaterThan(endedAt, oldest))
-    .toSorted(latestEndFirst);
+  const recent = ({ endedAt }: EndedSandbox) => DateTime.isGreaterThan(endedAt, oldest);
 
-  return yield* Effect.forEach(
-    recent,
+  const measured = yield* Effect.forEach(
+    [...ended.values()].filter(recent),
     (sandbox) => (sandbox.lifetime === null ? readEnding(key, sandbox) : Effect.succeed(sandbox)),
     { concurrency: askedAtOnce },
   );
+
+  return measured.filter(recent).toSorted(latestEndFirst);
 });
 
 export const checkBoatKey = Effect.fn("Boat.checkKey")(
