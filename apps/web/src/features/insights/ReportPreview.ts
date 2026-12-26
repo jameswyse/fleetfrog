@@ -127,7 +127,13 @@ export function skillFindings(skills: readonly SkillInsight[]) {
     findings.push({
       label: "Most measured text",
       name: largest.skill,
-      detail: `${compactNumber.format(largest.characters)} characters · ${coverage}`,
+      detail: [
+        `${compactNumber.format(largest.characters)} characters`,
+        largest.loads > 0 && coverage,
+        largest.additions > 0 && plural(largest.additions, "added copy", "added copies"),
+      ]
+        .filter(Boolean)
+        .join(" · "),
     });
   } else if (most) {
     findings.push({ label: "Most loads", name: most.skill, detail: plural(most.loads, "load") });

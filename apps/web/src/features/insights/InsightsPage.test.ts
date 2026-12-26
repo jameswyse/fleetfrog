@@ -174,6 +174,25 @@ test(
   ),
 );
 
+const addedCopy = {
+  skill: "prune",
+  loads: 0,
+  conversations: 1,
+  measured: 0,
+  additions: 1,
+  addedCharacters: 240,
+  average: null,
+  characters: 240,
+  first: null,
+  latest: null,
+  minimum: null,
+  repeats: 0,
+  compacted: 0,
+  unknown: 0,
+  example: null,
+  sources: [{ agent: "claude-code", machine: null, loads: 0 }],
+} as const;
+
 test("Skills only shows matching results and a partial total never stands in for the average", () => {
   const page = HtmlScene.start(InsightsView, {
     owner: "tester",
@@ -236,23 +255,7 @@ test("Skills only shows matching results and a partial total never stands in for
   assert(page.query(Locator.text("1 of 7 measured")));
   assert(averageUnknown());
   assert.equal(page.query(Locator.text("-31 from first")), undefined);
-  page.loaded("skills", {
-    ...result,
-    skills: [
-      {
-        ...skill,
-        loads: 0,
-        measured: 0,
-        conversations: 1,
-        additions: 1,
-        addedCharacters: 240,
-        repeats: 0,
-        compacted: 0,
-        latest: null,
-        first: null,
-      },
-    ],
-  });
+  page.loaded("skills", { ...result, skills: [addedCopy] });
   assert(averageUnknown());
   assert(page.query(Locator.text("Added again by Claude Code 1 time · 240 characters")));
   page.loaded("insights", { ...report, current: { time: [], models: [], tools: [] } });
@@ -290,6 +293,24 @@ const overview = {
   uncounted: 0,
   incomplete: false,
 };
+
+test("the overview explains measured text when Claude Code adds a copy without a new load", () => {
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights(),
+  }).loaded("overview", overview);
+
+  const selection = { from: report.from, to: report.to, scope: report.scope };
+
+  page.loaded("skills", { ...selection, skills: [addedCopy] });
+  assert(page.query(Locator.text("Most measured text")));
+  assert(page.query(Locator.text("240 characters · 1 added copy")));
+  page.loaded("skills", {
+    ...selection,
+    skills: [{ ...addedCopy, loads: 2, measured: 1, characters: 360, additions: 2 }],
+  });
+  assert(page.query(Locator.text("360 characters · 1 of 2 loads · 2 added copies")));
+});
 
 test("totals and report links work before tools arrive and a refusal removes the numbers", () => {
   const page = HtmlScene.start(InsightsView, {

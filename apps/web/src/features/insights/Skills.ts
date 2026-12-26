@@ -209,6 +209,6 @@ export function Skills<M>(
       sort("Size", "latest"),
     ],
     empty: "No skill loads recorded for this selection.",
-    note: "A repeat can follow a load before this period. Claude Code sizes and slash command loads start with agent 1.3.0. Grok Build file reads have no sizes. Grok Build and DeepSeek don’t report compactions.",
+    note: "A repeat can follow a load before this period. From agent 1.3.0, Insights measures text from Claude Code’s Skill tool and counts skill slash commands. Grok Build file reads have no sizes. Grok Build and DeepSeek don’t report compactions.",
   });
 }
