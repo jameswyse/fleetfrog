@@ -54,7 +54,9 @@ export function RepositoryTallies<M>(
         ),
       total > 0 &&
         h.span
-          .class("flex items-center gap-x-3 truncate text-[0.8125rem] leading-snug font-medium")
+          .class(
+            "flex items-center gap-x-3 max-xs:gap-x-1 truncate text-[0.8125rem] leading-snug @machines:leading-4 font-medium",
+          )
           .children(
             cloned === 0
               ? h.span.class("text-ink-muted").children("Not cloned")
