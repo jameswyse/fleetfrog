@@ -973,6 +973,8 @@ pub struct Configuration {
     pub reads_t3_threads: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub saves_session_titles: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub records_coding_agents: bool,
 }
 
 fn first_limit_tools() -> Vec<HistoryTool> {
@@ -1448,6 +1450,19 @@ pub struct ThreadSession {
     pub session: String,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(tag = "_tag")]
+pub enum CodingAgentProgram {
+    Installed {
+        tool: HistoryTool,
+        version: Option<String>,
+    },
+    NotInstalled {
+        tool: HistoryTool,
+    },
+}
+
 #[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize)]
 #[serde(tag = "_tag")]
@@ -1520,6 +1535,9 @@ pub enum AgentRequest {
         version: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         answer: Option<T3ThreadAnswer>,
+    },
+    ReportCodingAgents {
+        programs: Vec<CodingAgentProgram>,
     },
     HistoryPositions {
         version: u8,

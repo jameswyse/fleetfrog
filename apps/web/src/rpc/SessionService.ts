@@ -25,8 +25,13 @@ import type { WriteProblem } from "./lateFailures.ts";
 const Owner = Schema.NullOr(Schema.Union([UserId, Schema.Literal("open")]));
 const checking = Schema.optionalKey(Schema.Struct({ previous: UserId, expected: Owner }));
 
+const { Open, NotSetUp, SignedOut, SignedIn } = Session.cases;
+
 export const SessionState = Schema.Union([
-  Session,
+  Open,
+  NotSetUp,
+  SignedIn,
+  Schema.Struct({ ...SignedOut.fields, sessionEnded: Schema.optionalKey(Schema.Literal(true)) }),
   Schema.TaggedStruct("Loading", { checking }),
   Schema.TaggedStruct("Unreachable", { checking }),
   Schema.TaggedStruct("AccountChanged", { owner: Schema.NullOr(UserId) }),
@@ -78,6 +83,7 @@ class SessionFailure extends Schema.TaggedError<
     "StorageUnavailable",
     "MissingCredentials",
     "PasswordsOff",
+    "NoAccount",
     "Unconfirmed",
     "StorageUnconfirmed",
   ]),
@@ -191,7 +197,13 @@ const makeSession = Effect.gen(function* () {
         return [true, { _tag: "AccountChanged" as const, owner: session.user.id }];
       }
 
-      return [prior !== owner, session];
+      const sessionEnded =
+        (prior && prior !== "open") || (current._tag === "SignedOut" && current.sessionEnded);
+
+      return [
+        prior !== owner,
+        session._tag === "SignedOut" && sessionEnded ? { ...session, sessionEnded } : session,
+      ];
     });
 
     if (changed) {
@@ -204,6 +216,7 @@ const makeSession = Effect.gen(function* () {
     yield* client.get("/auth/session").pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.flatMap(decode),
+      Effect.timeout("15 seconds"),
       Effect.matchEffect({
         onSuccess: (session) => set(session, previous, "Refresh"),
         onFailure: () =>
@@ -390,6 +403,10 @@ const makeSession = Effect.gen(function* () {
 
     if (response.status >= 200 && response.status < 300) {
       return yield* applySubmission(previous, response, "Rejected");
+    }
+
+    if (response.status === 422) {
+      return yield* new SessionFailure({ reason: "NoAccount" });
     }
 
     yield* refresh();

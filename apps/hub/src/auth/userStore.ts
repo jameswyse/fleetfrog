@@ -18,6 +18,7 @@ import { AuditLog } from "../activity/auditLog.ts";
 import { isStorageError, type StorageError } from "../persistence/storageFailure.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
+import { isLinkedToProvider } from "./isLinkedToProvider.ts";
 
 import type { AccountField, HubEvent } from "@fleetfrog/protocol/domain/hubEvent";
 import type { AuthSettings, Avatar, Email, User } from "@fleetfrog/protocol/domain/user";
@@ -123,14 +124,9 @@ function changedFields(fields: ReadonlyArray<readonly [AccountField, boolean]>) 
   return fields.flatMap(([field, changed]) => (changed ? [field] : []));
 }
 
-interface Describing {
-  readonly gravatar: boolean;
-  readonly providerInUse: boolean;
-}
-
-function avatarOf(record: UserRecord, { gravatar, providerInUse }: Describing) {
-  if (providerInUse && record.providerPicture !== null) {
-    return { _tag: "Provider", url: record.providerPicture } satisfies Avatar;
+function avatarOf(record: UserRecord, picture: string | null, gravatar: boolean) {
+  if (picture !== null) {
+    return { _tag: "Provider", url: picture } satisfies Avatar;
   }
 
   if (record.avatarId !== null) {
@@ -144,18 +140,25 @@ function avatarOf(record: UserRecord, { gravatar, providerInUse }: Describing) {
   ) satisfies Avatar;
 }
 
-function describeUser(record: UserRecord, describing: Describing): User {
-  const providerName = describing.providerInUse ? record.providerName : null;
+function describeUser(
+  record: UserRecord,
+  settings: AuthSettings,
+  { providerInUse }: { readonly providerInUse: boolean },
+): User {
+  const linkedToProvider = isLinkedToProvider(record.oidc?.issuer ?? null, settings);
+  const followsProvider = providerInUse && linkedToProvider;
+  const providerName = followsProvider ? record.providerName : null;
+  const picture = followsProvider ? record.providerPicture : null;
 
   return {
     id: record.id,
     email: record.email,
     displayName: providerName ?? record.displayName,
     role: record.role,
-    avatar: avatarOf(record, describing),
+    avatar: avatarOf(record, picture, settings.gravatar),
     displayNameFromProvider: providerName !== null,
     hasPassword: record.passwordHash !== null,
-    linkedToProvider: record.oidc !== null,
+    linkedToProvider,
     linkedToTailscale: record.tailscaleLogin !== null,
     createdAt: record.createdAt,
     lastSignedInAt: record.lastSignedInAt,
@@ -180,7 +183,7 @@ export class UserStore extends Context.Service<
     readonly update: (update: {
       readonly userId: UserId;
       readonly email: Email;
-      readonly displayName: string;
+      readonly displayName: string | undefined;
       readonly role: Role;
       readonly actorId: UserId | null;
     }) => Effect.Effect<
@@ -416,22 +419,16 @@ export class UserStore extends Context.Service<
 
       const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
-      const describing = (settings: AuthSettings) => ({
-        gravatar: settings.gravatar,
-        providerInUse: !auth.overridden && settings.provider,
-      });
+      const describe = (record: UserRecord, settings: AuthSettings) =>
+        describeUser(record, settings, { providerInUse: !auth.overridden && settings.provider });
 
       return {
         watch: Stream.zipLatest(
           SubscriptionRef.changes(changed).pipe(Stream.mapEffect(() => records)),
           SubscriptionRef.changes(auth.settings),
-        ).pipe(
-          Stream.map(([all, settings]) =>
-            all.map((record) => describeUser(record, describing(settings))),
-          ),
-        ),
+        ).pipe(Stream.map(([all, settings]) => all.map((record) => describe(record, settings)))),
         describe: Effect.fn("UserStore.describe")((record) =>
-          auth.current.pipe(Effect.map((settings) => describeUser(record, describing(settings)))),
+          auth.current.pipe(Effect.map((settings) => describe(record, settings))),
         ),
         find,
         passwordIsCurrent: Effect.fn("UserStore.passwordIsCurrent")(({ id, email, passwordHash }) =>
@@ -486,7 +483,7 @@ export class UserStore extends Context.Service<
               }
 
               const roleChanged = record.role !== role;
-              const shown = describeUser(record, describing(yield* auth.current));
+              const shown = describe(record, yield* auth.current);
 
               if (roleChanged && actorId !== null && (yield* rolesManagedByGroup)) {
                 return yield* new RoleManagedByGroup();
@@ -501,12 +498,12 @@ export class UserStore extends Context.Service<
               }
 
               yield* sql`
-                update users set email = ${email}, display_name = ${displayName}, role = ${role}
+                update users set email = ${email}, display_name = ${displayName ?? record.displayName}, role = ${role}
                 where id = ${userId}
               `;
 
               return changedFields([
-                ["Name", shown.displayName !== displayName],
+                ["Name", displayName !== undefined && shown.displayName !== displayName],
                 ["Email", record.email !== email],
                 ["Role", roleChanged],
               ]);

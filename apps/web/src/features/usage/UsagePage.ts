@@ -25,6 +25,7 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 import { totalTokens, UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
+import { inColumnOrder } from "../overview/columnOrder.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -33,10 +34,10 @@ import { Today } from "../sessions/sessionQueries.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
 import { TopSessions } from "./TopSessions.ts";
 import { usageCsv } from "./usageCsv.ts";
-import { countingText, describeCoverage, describeDays } from "./usageLabels.ts";
+import { countingText, describeCoverage, describeDays, extraColumns } from "./usageLabels.ts";
 import { UsagePanel } from "./UsagePanel.ts";
 import { UsageTable } from "./UsageTable.ts";
-import { UsageToolbar } from "./UsageToolbar.ts";
+import { ColumnArrangement, UsageToolbar } from "./UsageToolbar.ts";
 import {
   assignColors,
   chartedColors,
@@ -74,7 +75,7 @@ const Message = UiSchema.TaggedEnum({
   Refined: {},
   ShowedMore: {},
   ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
-  ChoseColumns: { columns: Schema.Array(Schema.Literals(usageColumns)) },
+  ArrangedColumns: { arrangement: ColumnArrangement },
   FinishedSave: { state: SaveState },
   Retried: {},
 });
@@ -307,7 +308,7 @@ export const UsageView = Html.component({
     ShowedMore: ($) => $.evolve({ rows: (rows) => rows + rowsAtOnce }),
     ToggledMenu: ($, { menu, open }) =>
       $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
-    ChoseColumns: ($, { columns }) => $.run(remember({ columns })),
+    ArrangedColumns: ($, { arrangement }) => $.run(remember(arrangement)),
     FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("usage", state)),
     Retried: ($) => $.run(refreshUsage.make({})),
   },
@@ -326,7 +327,7 @@ export const UsageView = Html.component({
       fleet: currentFleet(h.queries.details) ?? currentFleet(h.queries.fleet),
     };
 
-    const { columns = usageColumns } = AsyncResult.isSuccess(preferences)
+    const { columns = usageColumns, columnOrder = [] } = AsyncResult.isSuccess(preferences)
       ? preferences.value.usage
       : defaultUsageView;
 
@@ -376,9 +377,10 @@ export const UsageView = Html.component({
         },
         view: {
           columns,
+          columnOrder,
           open: menu === "view",
           onOpenChange: toggle("view"),
-          onChange: (next) => Message.ChoseColumns({ columns: next }),
+          onChange: (arrangement) => Message.ArrangedColumns({ arrangement }),
           csv:
             menu === "view" && period !== null && isCurrent && period.groups.length > 0
               ? usageCsv(period, {
@@ -475,7 +477,9 @@ export const UsageView = Html.component({
           measure,
           names,
           colors,
-          columns,
+          columns: inColumnOrder(extraColumns, columnOrder)
+            .map(({ column }) => column)
+            .filter((column) => columns.includes(column)),
           ...sorting,
           onSort: (sort) =>
             Message.Sorted({

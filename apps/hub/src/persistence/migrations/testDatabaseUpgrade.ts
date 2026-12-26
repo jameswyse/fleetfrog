@@ -15,6 +15,7 @@ export const upgradedFleetView: FleetView = {
   grouped: true,
   hideEmptyGroups: false,
   hiddenColumns: ["network", "temperature", "status"],
+  columnOrder: [],
 };
 
 export const upgradedProjectsView: ProjectsView = {
@@ -23,6 +24,7 @@ export const upgradedProjectsView: ProjectsView = {
   grouped: true,
   hideEmptyGroups: false,
   hiddenColumns: [],
+  columnOrder: [],
 };
 
 export function upgradedTestDatabase<E>(

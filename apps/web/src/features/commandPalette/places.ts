@@ -5,6 +5,7 @@ import {
   ChartColumn,
   FolderGit2,
   Gauge,
+  GitCompareArrows,
   LibraryBig,
   MessagesSquare,
   Moon,
@@ -23,6 +24,7 @@ import { AppRoute, titles } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
+import { compareVersionsTitle } from "../fleet/agentVersions.ts";
 import { kinds } from "../library/libraryTypes.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
 import { sessionTitle } from "../sessions/sessionsView.ts";
@@ -87,6 +89,13 @@ const mainPages = [
 ].map(({ route, mark, words = "" }) =>
   pageAt(route, { name: titles[route._tag], within: "", words: `page ${words}`, mark }),
 );
+
+const compareVersions = pageAt(AppRoute.Fleet({ search: { compare: true } }), {
+  name: compareVersionsTitle,
+  within: "Fleet",
+  words: "installed outdated behind",
+  mark: icon(GitCompareArrows),
+});
 
 const settingsPlaces = (access: Known["access"]) =>
   visibleSettings(access).flatMap(({ pages }) =>
@@ -206,6 +215,7 @@ const isOpenTo = (access: Known["access"]) => (place: Place) =>
 export function knownPlaces(known: Known): ReadonlyArray<Place> {
   return [
     ...mainPages,
+    compareVersions,
     ...machinePlaces(known),
     ...projectPlaces(known),
     ...repositoryPlaces(known),

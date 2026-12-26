@@ -1,20 +1,25 @@
-import { Effect, Option } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
 import { UserStore } from "./userStore.ts";
 
-import type { NewAdmin } from "@fleetfrog/protocol/dashboard/auth";
+import type { SetUpRequest } from "@fleetfrog/protocol/dashboard/auth";
 import type { Viewer } from "@fleetfrog/protocol/dashboard/rpcs";
 
 type SignedIn = Extract<Viewer, { readonly _tag: "SignedIn" }>;
+
+export class NoAccount extends Schema.TaggedError<NoAccount, { readonly brand: unique symbol }>()(
+  "NoAccount",
+  {},
+) {}
 
 export const saveAdmin = Effect.fnUntraced(function* (
   {
     email,
     displayName,
     passwordHash,
-  }: Omit<NewAdmin, "password"> & { readonly passwordHash: string },
+  }: Omit<SetUpRequest, "code" | "password"> & { readonly passwordHash: string },
   actor: SignedIn | null,
 ) {
   const users = yield* UserStore;
@@ -22,6 +27,10 @@ export const saveAdmin = Effect.fnUntraced(function* (
   const existing = yield* users.findByEmail(email);
 
   if (Option.isNone(existing)) {
+    if (displayName === undefined) {
+      return yield* new NoAccount();
+    }
+
     const user = yield* users.create({ email, displayName, role: "admin", passwordHash });
 
     yield* audit.record(
@@ -48,7 +57,7 @@ export const saveAdmin = Effect.fnUntraced(function* (
     {
       _tag: "AccountChanged",
       userId,
-      name: displayName,
+      name: displayName ?? (yield* users.describe(existing.value)).displayName,
       role: "admin",
       fields: [...fields, "Password"],
     },

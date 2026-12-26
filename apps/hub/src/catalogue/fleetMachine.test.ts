@@ -39,6 +39,7 @@ const record: MachineRecord = {
   features: { repositories: true, sessions: true },
   sessionCollection: [],
   t3CodeVersion: null,
+  codingAgents: null,
   update: null,
   tailscaleNode: null,
 };

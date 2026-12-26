@@ -4,6 +4,7 @@ import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { sectionBody, sectionHeading } from "#/ui/sectionBand.ts";
 
+import { shownColumns } from "../overview/columnOrder.ts";
 import { overviewCell, overviewGrids } from "../overview/OverviewTable.ts";
 import { dayName } from "./sessionDates.ts";
 import { sessionColumnWidths, sessionNameWidth, sessionTableColumns } from "./sessionRow.ts";
@@ -35,9 +36,7 @@ export function sessionDaySection<M>(
   const { day, heading, complete, headingRef, onShowLatest, branch } = options;
   const id = "sessions-" + (date ?? "undated");
 
-  const columns = sessionTableColumns.filter(
-    ({ column }) => !branch.view.hiddenColumns.includes(column),
-  );
+  const columns = shownColumns(sessionTableColumns, branch.view);
 
   const tableRem = columns.reduce(
     (width, { minimumRem }) => width + minimumRem + gapRem,

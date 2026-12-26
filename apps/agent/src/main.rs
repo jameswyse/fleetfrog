@@ -3,6 +3,7 @@ mod agent;
 #[cfg(target_os = "macos")]
 mod apple_sensors;
 mod audit;
+mod coding_agents;
 mod config;
 mod cpu_temperature;
 mod cpu_usage;
@@ -17,6 +18,7 @@ mod history;
 mod http;
 mod hub;
 mod inspect;
+mod installed_programs;
 mod instance;
 mod limits;
 mod live_usage;

@@ -6,6 +6,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 
 import { OpenLibraryList } from "../library/OpenLibraryList.ts";
+import { loadFailed } from "../overview/overviewFeedback.ts";
 import {
   listedIn,
   OpenProjectList,
@@ -16,7 +17,7 @@ import { AskedSearch } from "./askedSearch.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { SessionsPatch } from "./sessionFilters.ts";
 import { noText } from "./sessionList.ts";
-import { isSearchable, Purges, SearchText } from "./sessionQueries.ts";
+import { isSearchable, Purges, refreshSessions, SearchText } from "./sessionQueries.ts";
 import { SessionReader } from "./SessionReader.ts";
 import { HeldRows } from "./sessionRows.ts";
 import { SessionsOverview, SessionsRoute } from "./SessionsOverview.ts";
@@ -36,6 +37,7 @@ const Message = UiSchema.TaggedEnum({
   Searched: { text: SearchText },
   Narrowed: { search: SessionsPatch },
   Held: { held: Schema.NullOr(HeldRows) },
+  Retried: {},
 });
 
 function overviewRoute({ overview }: { overview: SessionsRoute }, route: SessionsPageRoute) {
@@ -102,6 +104,7 @@ export const SessionsPage = Html.component({
           ? $.run(Router.patchSearch(AppRoute, $.props.route, search).pipe(Command.asNoop))
           : $.model,
       Held: ($, { held }) => $.evolve({ held }),
+      Retried: ($) => $.run(refreshSessions.make({})),
     },
     view: (h, { overview, text, held }) => {
       const { route, owner } = h.props;
@@ -119,12 +122,10 @@ export const SessionsPage = Html.component({
 
       if (failure !== undefined) {
         return page.children(
-          h.p
-            .key("failure")
-            .attr("role", "alert")
-            .class("px-4 pt-4 text-sm text-danger sm:px-8")
-            .children(describeFailure(failure, "load sessions")),
           heading,
+          h.div
+            .class("mx-auto w-full max-w-repositories px-4 pt-4 sm:px-8")
+            .children(loadFailed(h, describeFailure(failure, "load sessions"), Message.Retried())),
         );
       }
 

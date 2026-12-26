@@ -128,6 +128,12 @@ export const AgentHandlers = AgentRpcs.toLayer(
           Effect.provideService(SqlClient.SqlClient, sql),
           rpcStorage,
         ),
+      ReportCodingAgents: ({ programs }) =>
+        CurrentMachine.use(({ id }) =>
+          machines
+            .recordCodingAgents({ machineId: id, programs })
+            .pipe(Effect.flatMap((changed) => (changed ? feed.invalidate : Effect.void))),
+        ).pipe(rpcStorage),
       HistoryPositions: (payload) => CurrentMachine.use(({ id }) => history.positions(id, payload)),
       HistoryBatch: (payload) => CurrentMachine.use(({ id }) => history.append(id, payload)),
       HistoryActivity: (payload) =>
