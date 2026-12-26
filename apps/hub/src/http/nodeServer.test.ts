@@ -21,7 +21,7 @@ const socketRoute = HttpRouter.add(
   }),
 );
 
-function browser(url: string) {
+function browser(url: string, ready: "open" | "message" = "open") {
   return Effect.callback<Effect.Effect<number>>((resume) => {
     const socket = new WebSocket(url);
 
@@ -29,7 +29,7 @@ function browser(url: string) {
       socket.addEventListener("close", (event) => done(event.code));
     });
 
-    socket.addEventListener("open", () => resume(Effect.succeed(Effect.promise(() => closed))));
+    socket.addEventListener(ready, () => resume(Effect.succeed(Effect.promise(() => closed))));
   });
 }
 
@@ -84,6 +84,60 @@ test(
 
       assert.lessThan((yield* Clock.currentTimeMillis) - start, 2000);
       assert.notEqual(yield* closed, 1006);
+    }),
+  ),
+);
+
+const busyRoute = HttpRouter.add(
+  "GET",
+  "/busy",
+  Effect.gen(function* () {
+    const socket = yield* (yield* HttpServerRequest.HttpServerRequest).upgrade;
+
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { write } = yield* socket.writer;
+
+        yield* write("reading ".repeat(50_000)).pipe(
+          Effect.repeat({ times: 4 }),
+          Effect.forkScoped,
+        );
+
+        return yield* Effect.flatMap(socket.reader, (reader) => Effect.forever(reader.pull));
+      }),
+    );
+  }),
+);
+
+test(
+  "tells a page it's still sending data to that the hub is going away",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.fork(yield* Scope.Scope);
+
+      const context = yield* Layer.buildWithScope(
+        HttpRouter.serve(busyRoute).pipe(
+          Layer.provideMerge(
+            nodeServer(createServer(), {
+              port: 0,
+              shutdownGrace: Duration.millis(500),
+              websocket: { maxPayload: 1024, perMessageDeflate: true },
+            }),
+          ),
+        ),
+        scope,
+      );
+
+      const { address } = Context.get(context, HttpServer.HttpServer);
+      const port = address._tag === "UnixPathAddress" ? 0 : address.port;
+
+      const closed = yield* Effect.all(
+        Array.from({ length: 5 }, () => browser(`ws://localhost:${port}/busy`, "message")),
+        { concurrency: "unbounded" },
+      );
+
+      yield* Scope.close(scope, Exit.void);
+      assert.deepEqual(yield* Effect.all(closed), [1001, 1001, 1001, 1001, 1001]);
     }),
   ),
 );

@@ -4,6 +4,8 @@ import { Duration, Effect, Layer } from "effect";
 import type { Server } from "node:http";
 import type { Socket } from "node:net";
 
+const closeFrameWait = Duration.seconds(1);
+
 export function nodeServer(
   server: Server,
   options: {
@@ -14,6 +16,7 @@ export function nodeServer(
   },
 ) {
   const connections = new Set<Socket>();
+  const shutdownGrace = options.shutdownGrace ?? Duration.seconds(3);
 
   server.on("connection", (socket: Socket) => {
     connections.add(socket);
@@ -22,7 +25,7 @@ export function nodeServer(
 
   const cutOff = Layer.effectDiscard(
     Effect.addFinalizer(() =>
-      Effect.sleep(options.shutdownGrace ?? Duration.seconds(3)).pipe(
+      Effect.sleep(shutdownGrace).pipe(
         Effect.andThen(
           Effect.sync(() => {
             for (const socket of connections) {
@@ -41,7 +44,7 @@ export function nodeServer(
       NodeHttpServer.layer(() => server, {
         port: options.port,
         host: options.host,
-        disablePreemptiveShutdown: true,
+        gracefulShutdownTimeout: Duration.min(shutdownGrace, closeFrameWait),
         websocket: options.websocket,
       }),
     ),

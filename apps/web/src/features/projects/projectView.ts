@@ -3,6 +3,7 @@ import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Dialog } from "#/ui/Dialog.ts";
+import { holdsPage } from "#/ui/isEditing.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
 
@@ -132,6 +133,7 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
     edit._tag === "Retryable" &&
       snapshot !== null &&
       h.button
+        .attr(holdsPage, "")
         .class(action)
         .on(
           "click",

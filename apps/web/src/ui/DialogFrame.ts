@@ -16,6 +16,8 @@ export function DialogFrame<M, R>(
     returnFocus?: boolean | undefined;
     describedBy?: string | undefined;
     className: string;
+    backdropClass?: string;
+    popupAttrs?: Readonly<Record<string, string>>;
     content: (parts: Parts<M>) => View.Children<M, R>;
   },
 ) {
@@ -65,7 +67,7 @@ export function DialogFrame<M, R>(
             ?.children(
               p.backdrop(
                 part.class(
-                  "fixed inset-0 select-none bg-(--scrim) data-closed:pointer-events-none",
+                  `fixed inset-0 select-none data-closed:pointer-events-none ${options.backdropClass ?? "bg-(--scrim)"}`,
                 ),
               ),
               p
@@ -74,7 +76,7 @@ export function DialogFrame<M, R>(
                   p
                     .popup(
                       part
-                        .attr("aria-describedby", options.describedBy)
+                        .attrs({ ...options.popupAttrs, "aria-describedby": options.describedBy })
                         .class("border-line bg-surface text-ink shadow-2xl " + options.className),
                     )
                     .children(options.content(p)),
