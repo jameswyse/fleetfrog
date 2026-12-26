@@ -21,6 +21,7 @@ import {
   unconfirmedHub,
   unconfirmed,
   takeRequest,
+  tailscaleDevice,
 } from "./testFleet.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -224,6 +225,7 @@ test(
         "studio",
         "CPU",
         "System",
+        "Tailscale",
         "FleetFrog agent",
         "Coding agents",
       ]);
@@ -249,6 +251,7 @@ test(
                   links: [{ name: "Runbook", address: "https://wiki.example.test/pump" }],
                   features: { repositories: false, sessions: false },
                   t3CodeVersion: "0.9.1",
+                  tailscale: tailscaleDevice,
                 },
               ],
             }),

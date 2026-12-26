@@ -132,31 +132,39 @@ export function MachineFacts<M, R>(
   const { system } = info;
   const disks = usage?.disks ?? [];
 
+  const column = h.div.class("min-w-0 space-y-6");
+
   return h.div.class("grid gap-x-7 gap-y-6 @min-[52rem]:grid-cols-2").children(
-    FactTable(h, "System", [
-      ["Hostname", info.hostname],
-      ["Model", system && describeModel(system)],
-      [
-        "Processor",
-        system &&
-          h.span
-            .attr("title", system.cpu.model)
-            .children(`${shortProcessorName(system.cpu.model)}, ${describeProcessorCount(system)}`),
-      ],
-      ["Memory", system && formatMemory(system.memoryBytes)],
-      [disks.length > 1 ? "Disks" : "Disk", disks.length > 0 && describeDisks(disks)],
-      ["Operating system", system && `${system.os}, ${system.architecture}`],
-    ]),
-    h.div
-      .class("min-w-0 space-y-6")
-      .children(
-        FactTable(h, "FleetFrog agent", [
-          ["Version", buildName(info.agentVersion, info.agentCommit)],
-          ...(machine.features.repositories ? repositoryFacts(h, machine) : []),
-        ]),
-        codingAgents,
-      ),
-    machine.tailscale !== null &&
-      FactTable(h, "Tailscale", tailscaleFacts(h, machine.tailscale, endingKey?.expired ?? false)),
+    column.children(
+      FactTable(h, "System", [
+        ["Hostname", info.hostname],
+        ["Model", system && describeModel(system)],
+        [
+          "Processor",
+          system &&
+            h.span
+              .attr("title", system.cpu.model)
+              .children(
+                `${shortProcessorName(system.cpu.model)}, ${describeProcessorCount(system)}`,
+              ),
+        ],
+        ["Memory", system && formatMemory(system.memoryBytes)],
+        [disks.length > 1 ? "Disks" : "Disk", disks.length > 0 && describeDisks(disks)],
+        ["Operating system", system && `${system.os}, ${system.architecture}`],
+      ]),
+      machine.tailscale !== null &&
+        FactTable(
+          h,
+          "Tailscale",
+          tailscaleFacts(h, machine.tailscale, endingKey?.expired ?? false),
+        ),
+    ),
+    column.children(
+      FactTable(h, "FleetFrog agent", [
+        ["Version", buildName(info.agentVersion, info.agentCommit)],
+        ...(machine.features.repositories ? repositoryFacts(h, machine) : []),
+      ]),
+      codingAgents,
+    ),
   );
 }
