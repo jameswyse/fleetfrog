@@ -3,11 +3,13 @@ import { Option, Schema } from "effect";
 import {
   defaultFleetView,
   defaultLibraryView,
+  defaultMachineView,
   defaultProjectsView,
   defaultSessionsView,
   defaultUsageView,
   FleetView,
   LibraryView,
+  MachineView,
   OpenLibraryProjects,
   ProjectsView,
   SessionsView,
@@ -54,6 +56,7 @@ function viewCopy<View>(key: string, view: Schema.Codec<View, unknown>, defaultV
 }
 
 const fleetCopy = viewCopy("fleetfrog.fleetView", FleetView, defaultFleetView);
+const machineCopy = viewCopy("fleetfrog.machineView", MachineView, defaultMachineView);
 const projectsCopy = viewCopy("fleetfrog.projectsView", ProjectsView, defaultProjectsView);
 const sessionsCopy = viewCopy("fleetfrog.sessionsView", SessionsView, defaultSessionsView);
 const libraryCopy = viewCopy("fleetfrog.libraryView", LibraryView, defaultLibraryView);
@@ -70,6 +73,7 @@ export function loadCopy(): Preferences {
     colorScheme: colorScheme === "light" || colorScheme === "dark" ? colorScheme : "system",
     blurPersonal: readItem(blurPersonalKey) === "on",
     fleet: fleetCopy.load(),
+    machine: machineCopy.load(),
     projects: projectsCopy.load(),
     sessions: sessionsCopy.load(),
     library: libraryCopy.load(),
@@ -86,6 +90,7 @@ export function saveCopy(preferences: Preferences) {
   writeItem(colorSchemeKey, colorScheme === "system" ? null : colorScheme);
   writeItem(blurPersonalKey, blurPersonal ? "on" : null);
   fleetCopy.save(fleet);
+  machineCopy.save(preferences.machine);
   projectsCopy.save(projects);
   sessionsCopy.save(sessions);
   libraryCopy.save(library);
@@ -113,6 +118,7 @@ export function preferenceKey(key: string | null) {
       colorSchemeKey,
       blurPersonalKey,
       fleetCopy.key,
+      machineCopy.key,
       projectsCopy.key,
       sessionsCopy.key,
       libraryCopy.key,

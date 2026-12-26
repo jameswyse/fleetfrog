@@ -87,6 +87,11 @@ struct Reading<T> {
     contents: Arc<T>,
 }
 
+pub(super) struct LastReading<T> {
+    pub contents: Option<Arc<T>>,
+    pub is_current: bool,
+}
+
 pub(super) struct Readings<T>(Mutex<HashMap<PathBuf, Reading<T>>>);
 
 impl<T> Default for Readings<T> {
@@ -125,12 +130,22 @@ impl<T> Readings<T> {
         &self,
         path: &Path,
         read: impl FnOnce(&Connection) -> rusqlite::Result<T>,
-    ) -> Option<Arc<T>> {
-        self.read(path, read).ok().or_else(|| {
-            let readings = self.0.lock().unwrap();
-
-            readings.get(path).map(|reading| reading.contents.clone())
-        })
+    ) -> LastReading<T> {
+        match self.read(path, read) {
+            Ok(contents) => LastReading {
+                contents: Some(contents),
+                is_current: true,
+            },
+            Err(_) => LastReading {
+                contents: self
+                    .0
+                    .lock()
+                    .unwrap()
+                    .get(path)
+                    .map(|reading| reading.contents.clone()),
+                is_current: false,
+            },
+        }
     }
 }
 

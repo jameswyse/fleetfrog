@@ -2,13 +2,18 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { plural } from "#/ui/plural.ts";
+import { SaveState } from "#/ui/SaveState.ts";
+import { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
+import { SavePreference } from "../preferences/SavePreference.ts";
+import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { ReadUsage } from "./readUsage.ts";
 import { recentUsage } from "./recentCosts.ts";
 import { countingText, refreshFailureText } from "./usageLabels.ts";
@@ -16,10 +21,8 @@ import { UsagePanel } from "./UsagePanel.ts";
 import {
   assignColors,
   chartedColors,
-  defaultMeasure,
   SeriesColors,
   shownMeasure,
-  UsageMeasure,
   UsagePeriod,
 } from "./usageView.ts";
 
@@ -28,6 +31,7 @@ type SummarizedRoute = typeof SummarizedRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
   Measured: { measure: UsageMeasure },
+  FinishedSave: { state: SaveState },
   Received: { period: UsagePeriod },
 });
 
@@ -46,6 +50,7 @@ export const UsageSummary = Html.component({
   }),
   model: Schema.Struct({ colors: SeriesColors }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     usage: {
       query: ReadUsage,
@@ -60,10 +65,12 @@ export const UsageSummary = Html.component({
     update: {
       Measured: ($, { measure }) =>
         $.run(
-          Router.patchSearch(AppRoute, $.props.route, {
-            measure: measure === defaultMeasure ? undefined : measure,
-          }).pipe(Command.asNoop),
+          Router.patchSearch(AppRoute, $.props.route, { measure }).pipe(Command.asNoop),
+          Command.map(SavePreference.make({ patch: { usage: { measure } } }), (state) =>
+            Message.FinishedSave({ state }),
+          ),
         ),
+      FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("usage", state)),
       Received: ($, { period }) =>
         $.evolve({
           colors: assignColors(
@@ -137,4 +144,4 @@ export const UsageSummary = Html.component({
       );
     },
   })
-  .pipe(Component.provide(ReadUsage.layer));
+  .pipe(Component.provide([ReadUsage.layer, SavePreference.layer]));

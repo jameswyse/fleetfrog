@@ -21,13 +21,13 @@ import {
 } from "../overview/overviewSections.ts";
 import { costRank } from "../usage/recentCosts.ts";
 import { describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
-import { valuesOf, type ChartedMetric } from "./readingSeries.ts";
+import { valuesOf } from "./readingSeries.ts";
 import { shortHardwareName, shortProcessorName } from "./systemFormat.ts";
 import { endingKey, type EndingKey } from "./tailscaleKey.ts";
 
 import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { NetworkSpeed } from "@fleetfrog/protocol/domain/machine";
-import type { FleetColumn, FleetView } from "@fleetfrog/protocol/domain/preferences";
+import type { ChartedMetric, FleetColumn, FleetView } from "@fleetfrog/protocol/domain/preferences";
 
 import type { RecentCosts } from "../usage/recentCosts.ts";
 

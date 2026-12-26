@@ -1,14 +1,14 @@
-import { Effect, Equal, Schema, Stream } from "effect";
-import { Command, Component, Mount, UiSchema } from "effect/ui";
+import { Equal, Schema } from "effect";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { SortableList } from "effect/ui/kit";
-import { GripVertical, Plus } from "lucide";
+import { Plus } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
+import { SortableRows } from "#/ui/SortableRows.ts";
 
 import { BuiltInGroup, withBuiltInGroup } from "./builtInGroup.ts";
 import { ArrangeGroups, Group } from "./groupCommands.ts";
@@ -52,55 +52,6 @@ function inOrder(groups: ReadonlyArray<Group>, order: typeof Order.Type | null) 
 
   return groups.toSorted((left, right) => place(left) - place(right));
 }
-
-function moved(groups: ReadonlyArray<Group>, { from, to }: { from: number; to: number }) {
-  const ids = idsOf(groups);
-
-  return ids.toSpliced(from, 1).toSpliced(to, 0, ...ids.slice(from, from + 1));
-}
-
-function dragLayout({ from, to }: { from: number; to: number }, index: number) {
-  const above = index < from;
-  const displaced = above ? index >= to : index <= to;
-
-  if (index === from) {
-    return { row: "", content: "" };
-  }
-
-  return above
-    ? {
-        row: "translate-y-1/2",
-        content: "[transform:translateY(-50%)] " + (displaced ? "translate-y-full" : ""),
-      }
-    : {
-        row: "-translate-y-1/2",
-        content: "[transform:translateY(50%)] " + (displaced ? "-translate-y-full" : ""),
-      };
-}
-
-const limitDragToList = Mount.make(
-  "LimitDragToList",
-  { args: { above: Schema.Int, below: Schema.Int } },
-  (row: HTMLElement, _args, changes) =>
-    changes.pipe(
-      Stream.runForEach(({ above, below }) =>
-        Effect.sync(() => {
-          row.style.setProperty("--rows-above", String(above));
-          row.style.setProperty("--rows-below", String(below));
-        }),
-      ),
-      Effect.as(Component.noop),
-    ),
-);
-
-const moves = {
-  PickedUp: ({ name, place }: { name: string; place: string }) =>
-    `${name} picked up, ${place}. Use the arrow keys to move it, Enter to drop it or Escape to cancel.`,
-  Moved: ({ name, place }: { name: string; place: string }) => `${name}, ${place}.`,
-  Dropped: ({ name, place }: { name: string; place: string }) => `${name} dropped, ${place}.`,
-  Cancelled: ({ name, place }: { name: string; place: string }) =>
-    `Move cancelled. ${name}, ${place}.`,
-};
 
 export const ManageGroups = Html.component({
   name: "ManageGroups",
@@ -148,10 +99,7 @@ export const ManageGroups = Html.component({
   view: (h, { order, error, editor }) => {
     const { kind, members, builtIn } = h.props;
     const groups = inOrder(listed(h.props), order);
-    const nameOf = (id: string) => groups.find((group) => group.id === id)?.name ?? "";
     const several = groups.length > 1;
-
-    const handle = h.button.forward((node) => node.attr("style", undefined));
 
     return Dialog(h, {
       key: "manage",
@@ -162,116 +110,57 @@ export const ManageGroups = Html.component({
         h.div.class("space-y-4 text-sm").children(
           groups.length === 0
             ? h.p.class("text-ink-muted").children(memberWords[kind].noGroups)
-            : SortableList(h, {
-                props: { items: idsOf(groups), disabled: !several },
-                onEmit: (move) => Message.Arranged({ order: moved(groups, move) }),
-                view: (sortable) => {
-                  const { moving, dragging, announcement } = sortable;
-
-                  return h.div.class("space-y-4").children(
-                    several &&
-                      h.p
-                        .class("text-ink-muted")
-                        .children(
-                          moving !== undefined && !dragging
-                            ? `Select the handle where ${nameOf(moving.id)} should go, or use the arrow keys and Enter.`
-                            : "Drag to reorder groups.",
-                        ),
-                    sortable
-                      .list(h.ul)
-                      .class(
-                        "rounded-xl border border-line p-1 " +
-                          (dragging
-                            ? "bg-fill before:fixed before:inset-0 before:z-20 before:cursor-grabbing"
-                            : ""),
-                      )
+            : SortableRows(h, {
+                className: "space-y-4",
+                listClass: "rounded-xl border border-line p-1",
+                rowClass: "min-h-13 gap-3 max-sm:gap-2 py-1.5 pe-2 max-xs:flex-wrap",
+                heading: (moving) => [
+                  several &&
+                    h.p
+                      .class("text-ink-muted")
                       .children(
-                        groups.map((group, index) => {
-                          const layout =
-                            moving !== undefined && dragging
-                              ? dragLayout(moving, index)
-                              : { row: "", content: "" };
-
-                          const count = members.filter(
-                            ({ groupId }) => groupId === group.id,
-                          ).length;
-
-                          const isBuiltIn = group.id === builtIn?.group.id;
-
-                          return sortable
-                            .item({ element: h.li, id: group.id })
-                            .attr("data-color", group.color ?? "none")
-                            .onMount(
-                              limitDragToList({ above: index, below: groups.length - 1 - index }),
-                            )
-                            .class(
-                              "group/row relative data-dragging:z-10 data-dragging:translate-y-[clamp(-100%*var(--rows-above),var(--sortable-drag-y),100%*var(--rows-below))] " +
-                                (dragging
-                                  ? layout.row
-                                  : "data-drop-position:before:absolute data-drop-position:before:inset-x-0 data-drop-position:before:z-20 data-drop-position:before:h-0.5 data-drop-position:before:bg-accent data-[drop-position=after]:before:-bottom-px data-[drop-position=before]:before:-top-px"),
-                            )
-                            .children(
-                              h.div
-                                .class(
-                                  "flex min-h-13 items-center gap-3 max-sm:gap-2 rounded-lg bg-surface py-1.5 pe-2 max-xs:flex-wrap group-data-moving/row:bg-accent-soft group-data-dragging/row:shadow-xl " +
-                                    (several ? "cursor-grab ps-1 " : "ps-3 ") +
-                                    (dragging
-                                      ? "motion-safe:transition-[translate] motion-safe:duration-150 motion-safe:ease-out " +
-                                        layout.content
-                                      : ""),
-                                )
-                                .children(
-                                  several &&
-                                    sortable
-                                      .handle({ element: handle, id: group.id })
-                                      .attr("aria-label", `Move ${group.name}`)
-                                      .class(
-                                        "grid size-9 shrink-0 cursor-grab touch-none place-items-center rounded-md text-ink-muted select-none hover:bg-surface-raised hover:text-ink",
-                                      )
-                                      .children(Icon(h, GripVertical)),
-                                  groupIcon(h, group, "size-4.5"),
-                                  h.span
-                                    .class(
-                                      "flex min-w-0 flex-1 items-baseline gap-x-2 max-sm:flex-col max-xs:basis-full max-xs:ps-2",
-                                    )
-                                    .children(
-                                      h.span
-                                        .class("max-w-full truncate font-medium")
-                                        .children(group.name),
-                                      h.span
-                                        .class("shrink-0 text-ink-muted")
-                                        .children(
-                                          isBuiltIn
-                                            ? builtIn.count
-                                            : count === 0
-                                              ? "Empty"
-                                              : plural(count, kind),
-                                        ),
-                                    ),
-                                  isBuiltIn
-                                    ? h.span
-                                        .class("shrink-0 pe-1.5 text-ink-muted")
-                                        .children(builtIn.source)
-                                    : Button(h, {
-                                        size: "compact",
-                                        onPress: Message.OpenedEditor({ group }),
-                                      })
-                                        .attr("aria-label", `Edit ${group.name}`)
-                                        .children("Edit"),
-                                ),
-                            );
-                        }),
+                        moving === null
+                          ? "Drag to reorder groups."
+                          : `Select the handle where ${moving} should go, or use the arrow keys and Enter.`,
                       ),
-                    sortable.status(h.p.class("sr-only")).children(
-                      announcement === undefined
-                        ? ""
-                        : moves[announcement._tag]({
-                            name: nameOf(announcement.id),
-                            place: `position ${announcement.position} of ${announcement.count}`,
-                          }),
-                    ),
-                  );
-                },
+                ],
+                onOrder: (arranged) => Message.Arranged({ order: arranged }),
+                rows: groups.map((group) => {
+                  const count = members.filter(({ groupId }) => groupId === group.id).length;
+                  const isBuiltIn = group.id === builtIn?.group.id;
+
+                  return {
+                    id: group.id,
+                    name: group.name,
+                    content: [
+                      groupIcon(h, group, "size-4.5").attr("data-color", group.color ?? "none"),
+                      h.span
+                        .class(
+                          "flex min-w-0 flex-1 items-baseline gap-x-2 max-sm:flex-col max-xs:basis-full max-xs:ps-2",
+                        )
+                        .children(
+                          h.span.class("max-w-full truncate font-medium").children(group.name),
+                          h.span
+                            .class("shrink-0 text-ink-muted")
+                            .children(
+                              isBuiltIn
+                                ? builtIn.count
+                                : count === 0
+                                  ? "Empty"
+                                  : plural(count, kind),
+                            ),
+                        ),
+                      isBuiltIn
+                        ? h.span.class("shrink-0 pe-1.5 text-ink-muted").children(builtIn.source)
+                        : Button(h, {
+                            size: "compact",
+                            onPress: Message.OpenedEditor({ group }),
+                          })
+                            .attr("aria-label", `Edit ${group.name}`)
+                            .children("Edit"),
+                    ],
+                  };
+                }),
               }),
           h.p.attr("role", "status").class("text-danger empty:sr-only").children(error),
           h.button
