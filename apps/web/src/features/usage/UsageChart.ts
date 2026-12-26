@@ -3,6 +3,7 @@ import { Mount } from "effect/ui";
 import { followPointer } from "#/ui/followPointer.ts";
 
 import { AmountFigure } from "./AmountFigure.ts";
+import { countLabelsThatFit } from "./countLabelsThatFit.ts";
 import { seriesPaint } from "./seriesColors.ts";
 import {
   amountText,
@@ -14,7 +15,7 @@ import {
   measureLabels,
   shortStart,
 } from "./usageLabels.ts";
-import { addAmounts, axisTop, chartUsage } from "./usageView.ts";
+import { addAmounts, axisTop, chartUsage, labelledSlots } from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -29,7 +30,6 @@ const stepLabels = {
   month: "Monthly",
 } satisfies Record<ChartStep, string>;
 
-const axisLabels = { hour: 5, day: 5, month: 4 } satisfies Record<ChartStep, number>;
 const percentage = (part: number) => `${(part * 100).toFixed(3)}%`;
 
 function seriesName(
@@ -83,18 +83,22 @@ function bar<M>(
   );
 }
 
-function timeAxis<M>(h: Html.H<M>, step: ChartStep, slots: ReadonlyArray<ChartSlot>) {
-  const every = Math.ceil(slots.length / axisLabels[step]);
-  const first = Math.floor(((slots.length - 1) % every) / 2);
-
-  const labelled = Array.from(
-    { length: Math.ceil(slots.length / every) },
-    (_, index) => first + index * every,
-  );
+function timeAxis<M>(
+  h: Html.H<M>,
+  options: {
+    readonly slots: ReadonlyArray<ChartSlot>;
+    readonly labelsThatFit: number | null;
+    readonly onFit: (count: number) => M;
+  },
+) {
+  const { slots, labelsThatFit, onFit } = options;
+  const labels = slots.map(({ start }) => shortStart(start));
+  const labelled = labelsThatFit === null ? [] : labelledSlots(slots.length, labelsThatFit);
 
   return h.svg
     .attr("aria-hidden", "true")
     .class("col-start-2 h-4 w-full overflow-visible")
+    .onMount(countLabelsThatFit({ labels }).pipe(Mount.map(onFit)))
     .children(
       labelled.map((index) =>
         h.svgText
@@ -104,8 +108,8 @@ function timeAxis<M>(h: Html.H<M>, step: ChartStep, slots: ReadonlyArray<ChartSl
             y: "12",
             "text-anchor": "middle",
           })
-          .class("fill-ink-muted @max-[18.25rem]:nth-[2n]:hidden @max-[11rem]:nth-[n+2]:hidden")
-          .children(shortStart(slots[index]?.start ?? "")),
+          .class("fill-ink-muted")
+          .children(labels[index]),
       ),
     );
 }
@@ -118,10 +122,12 @@ export function UsageChart<M>(
     readonly names: UsageNames;
     readonly colors: SeriesColors;
     readonly cursor: number | null;
+    readonly labelsThatFit: number | null;
     readonly onPoint: (position: number | null) => M;
+    readonly onFit: (count: number) => M;
   },
 ) {
-  const { period, measure, names, colors, cursor, onPoint } = options;
+  const { period, measure, names, colors, cursor, labelsThatFit, onPoint, onFit } = options;
   const { by } = period;
   const { step, series, slots } = chartUsage(period, { colors, measure });
   const top = axisTop(Math.max(...slots.map(({ total }) => total.value)));
@@ -228,7 +234,7 @@ export function UsageChart<M>(
                 .on("input", ({ value }) => onPoint((Number(value) + 0.5) / count))
                 .class("pointer-events-none absolute inset-0 size-full opacity-0"),
             ),
-          timeAxis(h, step, slots),
+          timeAxis(h, { slots, labelsThatFit, onFit }),
         ),
       by !== "day" &&
         h.ul

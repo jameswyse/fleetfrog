@@ -9,7 +9,7 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { SavedPage, type PageScripts } from "@fleetfrog/protocol/library/savedPage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { orchard, workshop } from "../sessions/testSessions.ts";
+import { orchard, studioPicture, workshop } from "../sessions/testSessions.ts";
 import { filesFromInput } from "./adding/chosenFiles.ts";
 import { droppedFiles } from "./adding/droppedFiles.ts";
 import { watchFrame } from "./preview/page/watchFrame.ts";
@@ -84,6 +84,40 @@ test(
       yield* follow(link("Back to the Library"));
       assert.equal(address(), "/library?type=documents");
       assert.equal(HtmlLocator.value(play.root.get(searchBox)), "pump");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "items show the picture of the machine that made them, in groups and in search results",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const document = { kind: "document", files: [savedFile("report.md")] } as const;
+      const removed = itemId(900);
+
+      const { play } = yield* openPage(AppRoute.Library(), {
+        items: [
+          savedItem(1, { ...document, title: "Pump report" }),
+          savedItem(2, { ...document, title: "Pump list", byHand: true }),
+          savedItem(3, { ...document, title: "Pump plan", machine: removed }),
+        ],
+      });
+
+      const picturesShown = Effect.gen(function* () {
+        const inside = (title: string, part: ReturnType<typeof link>) =>
+          part.pipe(Locator.inside(link(title)));
+
+        yield* play.expect(inside("Pump report", studioPicture)).toExist();
+        yield* play.expect(inside("Pump list", Locator.text("Saved manually"))).toExist();
+        yield* play.expect(inside("Pump plan", Locator.text("Unknown machine"))).toExist();
+        assert.equal(play.root.all(studioPicture).length, 1);
+      });
+
+      yield* picturesShown;
+      yield* play.type(searchBox, "pump");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* picturesShown;
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

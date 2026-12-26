@@ -7,7 +7,7 @@ import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
 import { formatMinutes } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
+import { MachineCell } from "#/ui/machineIcons/MachineCell.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -272,7 +272,6 @@ export function sessionLink<M>(
   const { session, match, startedBy, latest } = item;
   const nested = depth > 0;
   const marksProviders = hiddenColumns.includes("agent");
-  const icon = icons.find(({ id }) => id === item.machine);
   const started = instant(item.startedAt);
   const startedOn = dayOf(item.startedAt, zone);
   const active = instant(item.activeAt);
@@ -290,13 +289,12 @@ export function sessionLink<M>(
         .key("machine")
         .class(cellClass + wideOnly + sessionColumnWidths.machine + "text-ink-muted")
         .children(
-          h.span
-            .class("flex items-center gap-2")
-            .children(
-              icon !== undefined &&
-                MachineArt(h, { key: item.session, machine: icon, className: "w-6" }),
-              h.span.class("truncate").children(machineName(places, item.machine)),
-            ),
+          MachineCell(h, {
+            key: item.session,
+            id: item.machine,
+            name: [machineName(places, item.machine)],
+            machines: icons,
+          }),
         ),
     agent: () =>
       h.span

@@ -4,6 +4,7 @@ import { libraryFileAddress, libraryPreviewAddress } from "@fleetfrog/protocol/l
 import { excerptLines, type ExcerptLine } from "./excerptLines.ts";
 import { showsFileCount } from "./libraryLabels.ts";
 import { kinds } from "./libraryTypes.ts";
+import { pictureFit, pictureFrame } from "./pictureFit.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -137,10 +138,10 @@ export function libraryPicture<M>(
     h.img
       .key(address)
       .attrs({ src: address, alt: "", loading: "lazy", decoding: "async", draggable: "false" })
-      .class("size-full " + fit);
+      .class(fit);
 
   if (preview && options.available) {
-    return image(libraryPreviewAddress(item.item, version), "object-contain");
+    return image(libraryPreviewAddress(item.item, version), "size-full object-contain");
   }
 
   if (excerpt !== null && (kind === "document" || kind === "tasks")) {
@@ -148,7 +149,7 @@ export function libraryPicture<M>(
   }
 
   if (readable && lead.mediaType.startsWith("image/") && lead.size <= largestThumbnail) {
-    return image(libraryFileAddress(item.item, version, lead.path), "object-cover");
+    return image(libraryFileAddress(item.item, version, lead.path), pictureFit(lead));
   }
 
   return Icon(h, kinds[kind].icon, options.iconClass);
@@ -161,7 +162,8 @@ export function rowPicture<M>(
 ) {
   return h.span
     .class(
-      "grid shrink-0 place-items-center overflow-hidden border border-line bg-canvas text-ink-muted " +
+      pictureFrame +
+        " shrink-0 border border-line bg-canvas text-ink-muted " +
         (compact ? "h-7 w-11.5 rounded" : "h-11.5 w-19 rounded-md"),
     )
     .children(libraryPicture(h, item, { available, iconClass: compact ? "size-4" : "size-5" }));

@@ -43,7 +43,7 @@ async function addItem(
     screen,
   }: { fleet: { url: string; directory: string }; browser: Browser; screen: Screen },
   title: string,
-  contents: Readonly<Record<string, string>>,
+  contents: Readonly<Record<string, string | Uint8Array>>,
 ) {
   const files = Object.entries(contents).map(([name, content]) => {
     const file = path.join(fleet.directory, name);
@@ -414,6 +414,87 @@ testOwner(
 );
 
 const lowerDam = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200"/></svg>`;
+
+const dot = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+testOwner(
+  "[deterministic] pictures show whole, and a small photo is never enlarged",
+  async ({ fleet, screen, browser }) => {
+    const drawing = (size: string) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" ${size}><rect width="100%" height="100%" fill="#2f7a45"/></svg>`;
+
+    const fits = (pictures: string) =>
+      browser.evaluate<ReadonlyArray<string>>(`Promise.all(
+        Array.from(document.querySelectorAll(${JSON.stringify(pictures)}), async (image) => {
+          await image.decode();
+          const shown = image.getBoundingClientRect();
+          const frame = image.parentElement.getBoundingClientRect();
+
+          const whole =
+            shown.top >= frame.top &&
+            shown.bottom <= frame.bottom &&
+            shown.left >= frame.left &&
+            shown.right <= frame.right;
+
+          return whole ? getComputedStyle(image).objectFit : "cut off";
+        }),
+      )`);
+
+    const savedPictures = 'a[href^="/library/"] img[src^="/library-files/"]';
+
+    await addItem({ fleet, browser, screen }, "Dam survey", {
+      "dot.png": dot,
+      "tall.svg": drawing('width="400" height="1800"'),
+      "wide.svg": drawing('width="2400" height="500"'),
+    });
+
+    await button(screen, "Show dot.png").click();
+    await expect(screen.getByRole("img", { name: "Dam survey: dot.png" })).toBeVisible();
+    assert.deepEqual(await fits('[role="region"] img'), ["scale-down"]);
+    assert.deepEqual(await fits('ul[aria-label="Images"] img'), [
+      "scale-down",
+      "contain",
+      "contain",
+    ]);
+
+    await addItem({ fleet, browser, screen }, "Spillway", {
+      "tall.svg": drawing('width="400" height="1800"'),
+    });
+
+    for (const layout of ["Grid", "List"]) {
+      await browser.goto(`${fleet.url}/library`);
+      await button(screen, "View options").click();
+      await screen.getByText(layout, { exact: true }).click();
+      await expect(link(screen, "Spillway")).toBeVisible();
+      assert.deepEqual((await fits(savedPictures)).toSorted(), ["contain", "scale-down"]);
+    }
+
+    await addItem({ fleet, browser, screen }, "Dam notes", {
+      "notes.md": "![Plan](plan.svg)\n\n![Mark](mark.svg)",
+      "plan.svg": drawing('viewBox="0 0 40 20"'),
+      "mark.svg": drawing('width="24" height="24"'),
+    });
+
+    const widthOf = (name: string) =>
+      browser.evaluate<number>(
+        `document.querySelector('[role="region"] img[alt="${name}"]').getBoundingClientRect().width`,
+      );
+
+    await expect(screen.getByRole("img", { name: "Mark" })).toBeVisible();
+    assert.equal(await widthOf("Mark"), 24);
+    assert.equal(
+      await widthOf("Plan"),
+      await browser.evaluate<number>(`(() => {
+      const paragraph = document.querySelector('[role="region"] img[alt="Plan"]').parentElement;
+
+      return Math.min(paragraph.getBoundingClientRect().width, 1.4 * innerHeight);
+    })()`),
+    );
+  },
+);
 
 testOwner(
   "[deterministic] a saved document shows its pictures and sections, and its links lead around it",

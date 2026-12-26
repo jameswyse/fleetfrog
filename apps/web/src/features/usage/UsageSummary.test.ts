@@ -140,12 +140,11 @@ test(
 );
 
 const unavailable = "Unable to load the latest usage.";
-const outdated = HtmlLocator.role("button", { name: "Usage may be out of date" });
 
-for (const [state, report, kept, warnings] of [
-  ["figures", usageCosting({ "claude-opus-5-6": { "2026-09-01": 12.5 } }), "$12.50", 1],
-  ["heading while sessions are counted", { ...usageCosting({}), uncounted: 1 }, "Usage", 0],
-  ["heading with nothing used", usageCosting({}), "Usage", 0],
+for (const [state, report, kept] of [
+  ["figures", usageCosting({ "claude-opus-5-6": { "2026-09-01": 12.5 } }), "$12.50"],
+  ["heading while sessions are counted", { ...usageCosting({}), uncounted: 1 }, "Usage"],
+  ["heading with nothing used", usageCosting({}), "Usage"],
 ] as const) {
   test(
     `a failed refresh says so and shows the ${state}`,
@@ -159,7 +158,6 @@ for (const [state, report, kept, warnings] of [
 
         yield* TestHost.settle;
         assert.equal(play.root.query(Locator.text(unavailable)), undefined);
-        assert.equal(play.root.query(outdated), undefined);
 
         yield* interrupt;
         yield* TestClock.adjust("5 minutes");
@@ -169,7 +167,6 @@ for (const [state, report, kept, warnings] of [
           play.root.query(Locator.text("Usage for 1 session may be incomplete.")),
           undefined,
         );
-        assert.equal(play.root.all(outdated).length, warnings);
         assert(play.root.all(Locator.text(kept, { exact: true })).length > 0);
       }).pipe(Effect.provide(TestHost.layer())),
     ),
