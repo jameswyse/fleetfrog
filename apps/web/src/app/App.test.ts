@@ -1043,7 +1043,7 @@ test(
             rows: [
               {
                 ...row,
-                path: "/pond",
+                path: "/trees/one",
                 branch: null,
                 lastSession: {
                   session: SessionId.make(crypto.randomUUID()),
@@ -1052,21 +1052,30 @@ test(
                   activeAt: machine.pairedAt,
                 },
               },
+              { ...row, path: "/trees/two", branch: null },
               { ...row, path: "/east", branch: "main", duplicateBranch: true },
               { ...row, path: "/west", branch: "main", duplicateBranch: true },
               { ...row, path: "/south", branch: "Stashes" },
               { ...row, path: "/east", kind: "stashes", branch: null, changes: 0, stashes: 1 },
             ],
             warnings: [],
-            counts: { all: 5, changes: 4, push: 0, stashes: 1, cleanup: 0, untracked: 0 },
+            counts: { all: 6, changes: 5, push: 0, stashes: 1, cleanup: 0, untracked: 0 },
           },
         ],
       });
       yield* settle;
       assert(play.root.query(Locator.text(title)));
-      assert(play.root.query(Locator.text("/pond")));
+      assert(play.root.query(Locator.text("/trees/one")));
+      assert(play.root.query(Locator.text("/trees/two")));
       assert(
-        play.root.query(HtmlLocator.role("link", { name: /^Pond, Detached HEAD, .*, \/pond$/ })),
+        play.root.query(
+          HtmlLocator.role("link", { name: /^Pond, Detached HEAD, .*, \/trees\/one$/ }),
+        ),
+      );
+      assert(
+        play.root.query(
+          HtmlLocator.role("link", { name: /^Pond, Detached HEAD, .*, \/trees\/two$/ }),
+        ),
       );
       assert(play.root.query(Locator.text("/east")));
       assert(play.root.query(Locator.text("/west")));
