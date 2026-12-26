@@ -94,6 +94,7 @@ export const LimitsCheck = Schema.Literals([
 export type LimitsCheck = typeof LimitsCheck.Type;
 
 export const AccountLimits = Schema.Struct({
+  key: Schema.String,
   tool: LimitTool,
   ...reading,
   readAt: Schema.DateTimeUtc,

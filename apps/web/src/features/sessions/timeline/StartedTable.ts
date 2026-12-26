@@ -3,13 +3,13 @@ import { Html } from "effect/ui/html";
 import { AppRoute, type SessionOrigin } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
+import { chevron } from "#/ui/disclosureRow.ts";
 import { formatShortDuration } from "#/ui/formatDuration.ts";
 import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
 
 import { providersOn } from "../otherProviders.ts";
 import { startedCount } from "../sessionRow.ts";
-import { chevron } from "../SessionSteps.ts";
 import { machineName, sessionTitle } from "../sessionsView.ts";
 import { clockTicks } from "./axisTicks.ts";
 import { BriefCost } from "./BriefCost.ts";
@@ -225,7 +225,7 @@ function startedRow<M>(
                 .class(
                   "relative z-[1] -mx-1 grid size-8 shrink-0 scroll-mt-32 scroll-mb-4 place-items-center rounded text-ink-muted hover:bg-fill-hover hover:text-ink",
                 )
-                .children(chevron(h, isOpen(session)))
+                .children(chevron(h, { open: isOpen(session) }))
             : nests && h.span.class("w-6 shrink-0"),
           h.div.class("min-w-0 flex-1").children(
             level > 1 && h.span.class("sr-only").children(`Level ${level}: `),

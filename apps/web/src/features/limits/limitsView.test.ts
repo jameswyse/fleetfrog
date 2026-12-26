@@ -8,6 +8,7 @@ import {
   describeBalance,
   describeRunOut,
   describeSpending,
+  readingStatus,
   tellApart,
 } from "./limitsView.ts";
 
@@ -18,8 +19,26 @@ const kiln = MachineId.make("00000000-0000-4000-8000-000000000002");
 const names = (machine: MachineId) => (machine === pond ? "Pond" : "Kiln");
 
 function account(tool: AccountLimits["tool"], ...homes: AccountLimits["homes"]): AccountLimits {
-  return { tool, plan: null, windows: [], readAt: DateTime.makeUnsafe(0), check: "ready", homes };
+  return {
+    key: homes[0].home,
+    tool,
+    plan: null,
+    windows: [],
+    readAt: DateTime.makeUnsafe(0),
+    check: "ready",
+    homes,
+  };
 }
+
+test("Grok Build readings stay current for two hourly checks", () => {
+  const grok = account("grok-build", { machine: pond, home: "/pond/.grok" });
+
+  const statusAt = (minutes: number) =>
+    readingStatus(grok, { now: minutes * 60_000, hubUnavailable: false, outcome: grok.check });
+
+  assert.equal(statusAt(119).muted, false);
+  assert.equal(statusAt(120).muted, true);
+});
 
 test("when a limit runs out is rounded down, so it never reads later than the prediction", () => {
   const runsOutIn = (minutes: number) =>
@@ -90,6 +109,7 @@ test("accounts of one agent are told apart by computer, then by folder", () => {
   );
 
   const work = account("codex", { machine: pond, home: "/pond/.codex-work" });
+  const sameFolder = account("codex", { machine: pond, home: "/nest/.codex" });
   const claude = account("claude-code", { machine: pond, home: "/pond/.claude" });
 
   const labels = (accounts: readonly AccountLimits[]) =>
@@ -97,5 +117,13 @@ test("accounts of one agent are told apart by computer, then by folder", () => {
 
   assert.deepEqual(labels([claude, personal]), [null, null]);
   assert.deepEqual(labels([claude, personal, shared]), [null, "Pond", "Kiln, Pond"]);
+  assert.deepEqual(labels([personal, sameFolder]), ["Pond pond/.codex", "Pond nest/.codex"]);
   assert.deepEqual(labels([personal, work]), ["Pond .codex", "Pond .codex-work"]);
+
+  const twin = account("codex", { machine: kiln, home: "/kiln/.codex" });
+
+  assert.equal(
+    tellApart(personal, [personal, twin], () => "Pond"),
+    "Pond pond/.codex",
+  );
 });

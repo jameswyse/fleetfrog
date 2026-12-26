@@ -1,3 +1,5 @@
+import { createHmac, randomBytes } from "node:crypto";
+
 import { Array, DateTime, Duration, Effect, Order, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -330,11 +332,22 @@ function latestReading(homes: AccountHomes) {
   };
 }
 
+const limitsKey = randomBytes(32);
+
+function accountKey(owner: UserId, { machine, held, reading }: AccountHomes[number]) {
+  const group = reading.account ?? [machine, held.home];
+
+  return createHmac("sha256", limitsKey)
+    .update(JSON.stringify([owner, held.tool, group]))
+    .digest("base64url");
+}
+
 export const readLimits = Effect.fnUntraced(function* (owner: UserId, online: OnlineMachines) {
   const now = yield* DateTime.now;
   const { accounts } = yield* readAccounts(owner, now);
 
   return accounts.map((homes): AccountLimits => ({
+    key: accountKey(owner, homes[0]),
     ...latestReading(homes),
     check: checkOf(homes, online, now),
     homes: Array.map(homes, ({ machine, held: { home } }) => ({ machine, home })),

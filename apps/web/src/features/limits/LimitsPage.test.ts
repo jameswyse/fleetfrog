@@ -19,6 +19,7 @@ import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
 
 const account: AccountLimits = {
+  key: "alpha",
   tool: "claude-code",
   plan: "Ultra",
   readAt: DateTime.makeUnsafe(0),
@@ -50,11 +51,19 @@ test(
   "a window shows what is used until it resets and when it was checked, even if later checks fail",
   testEffect(() =>
     Effect.gen(function* () {
+      const ahead = {
+        minutes: 300,
+        name: null,
+        usedPercent: 93,
+        resetsAt: DateTime.makeUnsafe(9_000_000),
+      };
+
+      const current = { ...account, windows: [...account.windows, ahead] };
       let reads = 0;
 
       const context = yield* showing(
         Effect.suspend(() =>
-          reads++ === 0 ? Effect.succeed([account]) : Effect.fail(new ProjectsUnavailable()),
+          reads++ === 0 ? Effect.succeed([current]) : Effect.fail(new ProjectsUnavailable()),
         ),
       );
 
@@ -67,7 +76,13 @@ test(
       yield* play.expect(Locator.text("Ultra")).toExist();
       yield* play.expect(Locator.text("just now")).toExist();
 
-      yield* TestClock.adjust("2 minutes");
+      yield* TestClock.adjust("15 seconds");
+      yield* play.expect(Locator.text("Resets within a minute")).toExist();
+      yield* play.expect(Locator.text("Runs out in about")).toExist();
+      yield* TestClock.adjust("105 seconds");
+      yield* play.expect(Locator.text("Hub unavailable")).toExist();
+      yield* play.expect(Locator.text("93% used")).toExist();
+      yield* play.expect(Locator.text("Runs out in about")).toBeAbsent();
       yield* play.expect(Locator.text("Has reset")).toExist();
       yield* play.expect(Locator.text("42% used")).toBeAbsent();
       yield* play.expect(Locator.text("8% used")).toExist();
@@ -83,6 +98,7 @@ test(
     Effect.gen(function* () {
       const ahead: AccountLimits = {
         ...account,
+        tool: "grok-build",
         windows: [
           { minutes: 25, name: null, usedPercent: 50, resetsAt: DateTime.makeUnsafe(900_000) },
         ],
@@ -105,6 +121,76 @@ test(
       yield* play.expect(Locator.text("Has reset")).toExist();
       yield* play.expect(Locator.text("May have run out")).toBeAbsent();
       yield* play.expect(Locator.text("40% of the time passed")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a scheduled check keeps warnings and forecasts until the reading gets old or the check fails",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const recent: AccountLimits = {
+        ...account,
+        tool: "codex",
+        windows: [
+          { minutes: 300, name: null, usedPercent: 93, resetsAt: DateTime.makeUnsafe(9_000_000) },
+          { minutes: 10_080, name: null, usedPercent: 100, resetsAt: null },
+        ],
+        credits: { balance: 1240, unlimited: false, paying: true },
+      };
+
+      let reading = recent;
+      const context = yield* showing(Effect.sync(() => [reading]));
+
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* play.expect(Locator.text("Runs out in about")).toExist();
+      const usingCredits = Locator.text("Using credits");
+      yield* play.expect(usingCredits).toHaveAttribute("aria-hidden", "false");
+      reading = { ...recent, check: "reading" };
+      yield* TestClock.adjust("11 minutes");
+      yield* play.expect(Locator.text("Checking…")).toExist();
+      yield* play.expect(Locator.text("Runs out soon")).toExist();
+      yield* play.expect(Locator.text("Near limit")).toExist();
+      reading = recent;
+      yield* TestClock.adjust("9 minutes");
+      yield* play.expect(Locator.text("Old reading")).toExist();
+
+      const lastKnown = () => {
+        assert(play.root.query(Locator.text("93% used")));
+        assert(play.root.query(Locator.text("100% used")));
+        assert(play.root.query(Locator.text("1,240")));
+        assert(!play.root.query(Locator.text("Runs out")));
+        assert(!play.root.query(Locator.text("May have run out")));
+        assert(play.root.query(Locator.and(usingCredits, Locator.attr("aria-hidden", "true"))));
+        assert(!play.root.query(Locator.text("Limit reached")));
+        assert(!play.root.query(Locator.text("Near limit")));
+      };
+
+      lastKnown();
+      reading = { ...recent, check: "failed", readAt: DateTime.makeUnsafe(1_200_000) };
+      yield* TestClock.adjust("1 minute");
+      yield* play.expect(Locator.text("Couldn’t check")).toExist();
+      lastKnown();
+
+      reading = { ...reading, check: "reading" };
+      yield* TestClock.adjust("1 minute");
+      yield* play.expect(Locator.text("Couldn’t check")).toExist();
+      lastKnown();
+
+      reading = { ...reading, check: "machine-offline" };
+      yield* TestClock.adjust("2 seconds");
+      yield* play.expect(Locator.text("Machine offline")).toExist();
+      reading = { ...reading, check: "reading" };
+      yield* TestClock.adjust("1 minute");
+      lastKnown();
+
+      reading = { ...reading, check: "ready", readAt: DateTime.makeUnsafe(1_380_000) };
+      yield* TestClock.adjust("1 minute");
+      yield* play.expect(Locator.text("Runs out in about")).toExist();
+      yield* play.expect(usingCredits).toHaveAttribute("aria-hidden", "false");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -143,16 +229,21 @@ test(
       );
 
       yield* play.expect(Locator.text("1,240")).toExist();
-      yield* play.expect(Locator.text("Plan limit reached, using credits")).toExist();
-      yield* play.expect(Locator.text("1 available")).toExist();
+      yield* play.expect(Locator.text("Using credits")).toExist();
+      yield* play.expect(Locator.text("1 reset available")).toExist();
+      const details = HtmlLocator.role("button", { name: /Codex/ });
+      yield* play.click(details);
       yield* play.expect(Locator.text("Full reset, expires ")).toExist();
+      yield* play.expect(Locator.text("/pond/.claude")).toExist();
 
       yield* TestClock.adjust("1 minute");
-      yield* play.expect(Locator.text("1 available")).toBeAbsent();
-      yield* play.expect(Locator.text("Plan limit reached, using credits")).toExist();
+      yield* play.expect(Locator.text("1 reset available")).toBeAbsent();
+      yield* play.expect(Locator.text("Full reset, expires ")).toBeAbsent();
+      yield* play.expect(details).toHaveAttribute("aria-expanded", "true");
+      yield* play.expect(Locator.text("Using credits")).toExist();
 
       yield* TestClock.adjust("1 minute");
-      yield* play.expect(Locator.text("Plan limit reached, using credits")).toBeAbsent();
+      yield* play.expect(Locator.text("Using credits")).toBeAbsent();
       assert(play.root.query(Locator.text("1,240")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -168,7 +259,7 @@ test(
       const context = yield* showing(
         Effect.succeed([
           { ...account, payAsYouGo },
-          { ...account, tool: "grok-build", plan: "Heron" },
+          { ...account, key: "heron", tool: "grok-build", plan: "Heron" },
         ]),
       );
 
@@ -208,8 +299,17 @@ test(
   "a refresh shows each new reading as it arrives, and says why an account couldn't be read",
   testEffect(() =>
     Effect.gen(function* () {
-      const grok: AccountLimits = { ...account, tool: "grok-build", plan: "Heron" };
-      const codex: AccountLimits = { ...account, tool: "codex", plan: "Pro" };
+      const grok: AccountLimits = { ...account, key: "heron", tool: "grok-build", plan: "Heron" };
+
+      const codex: AccountLimits = {
+        ...account,
+        tool: "codex",
+        key: "orbit",
+        plan: "Pro",
+        windows: [
+          { minutes: 300, name: null, usedPercent: 90, resetsAt: DateTime.makeUnsafe(9_000_000) },
+        ],
+      };
 
       let limits: readonly AccountLimits[] = [
         account,
@@ -235,11 +335,12 @@ test(
       );
 
       yield* play.expect(Locator.text("Grok Build")).toExist();
-      yield* play.expect(Locator.text("Machine offline")).toBeAbsent();
+      yield* play.expect(Locator.text("Machine offline")).toExist();
 
       yield* play.click(refreshButton);
       yield* play.expect(Locator.text("Machine offline")).toExist();
       yield* play.expect(refreshButton).toHaveAttribute("aria-disabled", "true");
+      yield* play.expect(Locator.text("Runs out in about")).toExist();
 
       limits = [
         { ...account, windows: [{ minutes: 300, name: null, usedPercent: 88, resetsAt: null }] },
@@ -249,6 +350,7 @@ test(
       yield* TestClock.adjust("2 seconds");
 
       yield* play.expect(Locator.text("88% used")).toExist();
+      yield* play.expect(Locator.text("Runs out in about")).toBeAbsent();
       yield* play.expect(Locator.text("Couldn’t check", { exact: true })).toExist();
       yield* play.expect(refreshButton).toHaveAttribute("aria-disabled", false);
       assert(
@@ -260,15 +362,15 @@ test(
       );
 
       limits = [
-        { ...account, check: "reading" },
+        account,
         { ...codex, readAt: DateTime.makeUnsafe(60_000), check: "machine-offline" },
-        grok,
+        { ...grok, check: "reading" },
       ];
       yield* TestClock.adjust("1 minute");
       yield* play.expect(refreshButton).toHaveAttribute("aria-disabled", false);
       yield* play.expect(Locator.text("Couldn’t check", { exact: true })).toBeAbsent();
       yield* play.expect(Locator.text("Machine offline")).toExist();
-      yield* play.expect(Locator.text("Checking…")).toBeAbsent();
+      yield* play.expect(Locator.text("Checking…")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -309,11 +411,21 @@ test(
 );
 
 test(
-  "an account that falls back to another computer's older reading says it couldn't be checked",
+  "an older reading from another home stays muted without reporting a failed check",
   testEffect(() =>
     Effect.gen(function* () {
       const [{ machine }] = account.homes;
       const older = { machine, home: "/pond/.claude-old" };
+      const pending: AccountLimits = { ...account, key: "other", tool: "codex", check: "reading" };
+
+      const fallback: AccountLimits = {
+        ...account,
+        readAt: DateTime.makeUnsafe(-120_000),
+        homes: [older],
+        windows: [
+          { minutes: 300, name: null, usedPercent: 93, resetsAt: DateTime.makeUnsafe(9_000_000) },
+        ],
+      };
 
       let limits: readonly AccountLimits[] = [
         { ...account, readAt: DateTime.makeUnsafe(0), homes: [...account.homes, older] },
@@ -322,7 +434,7 @@ test(
       const context = yield* showing(
         Effect.sync(() => limits),
         Effect.sync(() => {
-          limits = [{ ...account, readAt: DateTime.makeUnsafe(-3_600_000), homes: [older] }];
+          limits = [fallback, pending];
 
           return { asked: true };
         }),
@@ -333,9 +445,14 @@ test(
       );
 
       yield* play.click(refreshButton);
-      yield* play.expect(Locator.text("1 hour ago")).toExist();
-      yield* play.expect(Locator.text("Couldn’t check", { exact: true })).toExist();
-      assert(play.root.query(Locator.text("Couldn’t check Claude Code.")));
+      yield* play.expect(Locator.text("2 minutes ago")).toExist();
+      yield* play.expect(Locator.text("Checking…")).toExist();
+      yield* play.expect(Locator.text("Runs out")).toBeAbsent();
+      limits = [fallback, { ...pending, check: "ready" }];
+      yield* TestClock.adjust("2 seconds");
+      yield* play.expect(Locator.text("Older reading", { exact: true })).toExist();
+      assert(play.root.query(Locator.text("Showing an older reading for Claude Code.")));
+      yield* play.expect(Locator.text("Couldn’t check")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -380,6 +497,119 @@ test(
       yield* play.click(HtmlLocator.role("button", { name: "Try again" }));
       yield* play.expect(Locator.text("42% used")).toExist();
       assert(!play.root.query(Locator.text("Unable to load plan limits.")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a check that reorders homes keeps accounts in place and details open",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const [first] = account.homes;
+      const second = { ...first, home: "/pond/.claude-work" };
+
+      const other = {
+        ...account,
+        key: "beta",
+        plan: "Nest",
+        homes: [{ ...first, home: "/pond/.claude-lab" }],
+      } satisfies AccountLimits;
+
+      let limits: readonly AccountLimits[] = [{ ...account, homes: [first, second] }, other];
+      const context = yield* showing(Effect.sync(() => limits));
+
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      const accounts = HtmlLocator.role("button", { name: /Claude Code/ });
+      const details = HtmlLocator.role("button", { name: /Ultra/ });
+      yield* play.click(details);
+      const before = play.root.all(accounts).map(Locator.textOf);
+      limits = [other, { ...account, homes: [second, first], check: "reading" }];
+      yield* TestClock.adjust("1 minute");
+      yield* play.expect(Locator.text("Checking…")).toExist();
+      assert.deepEqual(play.root.all(accounts).map(Locator.textOf), before);
+      yield* play.expect(details).toHaveAttribute("aria-expanded", "true");
+
+      const fallback: AccountLimits = {
+        ...account,
+        homes: [second],
+        readAt: DateTime.makeUnsafe(-60_000),
+        windows: [
+          { minutes: 300, name: null, usedPercent: 93, resetsAt: DateTime.makeUnsafe(9_000_000) },
+        ],
+      };
+
+      limits = [{ ...other, homes: [first, ...other.homes] }, fallback];
+      yield* TestClock.adjust("2 seconds");
+      yield* play.expect(details).toHaveAttribute("aria-expanded", "true");
+      yield* play.expect(Locator.text("Runs out")).toBeAbsent();
+      assert.match(play.root.all(accounts).map(Locator.textOf).join(" "), /Ultra.*Nest/);
+
+      limits = [{ ...account, key: "delta", plan: "New" }, other, fallback];
+      yield* TestClock.adjust("1 minute");
+      yield* play.expect(details).toHaveAttribute("aria-expanded", "true");
+      assert.match(play.root.all(accounts).map(Locator.textOf).join(" "), /Ultra.*Nest.*New/);
+
+      limits = [other, { ...account, homes: [second] }];
+      yield* TestClock.adjust("1 minute");
+      yield* play.expect(Locator.text("Checking…")).toBeAbsent();
+      assert.match(play.root.all(accounts).map(Locator.textOf).join(" "), /Ultra.*Nest/);
+      yield* play.expect(details).toHaveAttribute("aria-expanded", "true");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a successful Antigravity check can return the same T3 Code reading after a failure",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const current: AccountLimits = { ...account, tool: "antigravity" };
+      let reading = current;
+
+      const context = yield* showing(
+        Effect.sync(() => [reading]),
+        Effect.sync(() => {
+          reading = { ...current, check: "failed" };
+
+          return { asked: true };
+        }),
+      );
+
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* play.click(refreshButton);
+      const failed = Locator.text("Couldn’t check", { exact: true });
+      yield* play.expect(failed).toExist();
+      reading = current;
+      yield* TestClock.adjust("1 minute");
+      yield* play.expect(failed).toBeAbsent();
+      assert(play.root.query(Locator.text("Checked 1 minute ago")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a nearly spent plan warns without saying it has reached its limit",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const current = {
+        ...account,
+        windows: [{ minutes: 300, name: null, usedPercent: 99.9, resetsAt: null }],
+      };
+
+      const context = yield* showing(Effect.succeed([current]));
+
+      const play = yield* HtmlPlay.make(LimitsView, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      assert(!play.root.query(Locator.text("Limit reached")));
+      assert(!play.root.query(Locator.text("100% used")));
+      assert(play.root.query(Locator.text("Near limit")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

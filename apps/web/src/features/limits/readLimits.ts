@@ -30,11 +30,6 @@ export class RefreshLimits extends Command.Service<RefreshLimits>()("web/Refresh
   args: { owner: Schema.String },
   success: Schema.Struct({ asked: Schema.Boolean }),
   invalidates: ({ owner }) => [ReadLimits.entry({ owner })],
-  optimistic: ({ owner }) => [
-    ReadLimits.patch({ owner }, (accounts) =>
-      accounts.map((account) => ({ ...account, check: "reading" as const })),
-    ),
-  ],
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
