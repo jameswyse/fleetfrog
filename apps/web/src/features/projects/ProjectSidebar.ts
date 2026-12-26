@@ -30,7 +30,7 @@ import { OverviewSidebar, SidebarGroup, withoutGroup } from "../overview/Overvie
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
-import { Page, Snapshot, Submission } from "./directoryModel.ts";
+import { opensDialog, Page, Snapshot, Submission } from "./directoryModel.ts";
 import { groupedProjects } from "./projectGroupCommands.ts";
 import { projectIdentity } from "./projectIdentity.ts";
 import { groupOf, projectGroupMenu, projectMenu } from "./projectMenu.ts";
@@ -39,6 +39,12 @@ import { describeProjects, projectSections, type OverviewProject } from "./proje
 const Move = Schema.Struct({
   projectId: Schema.String,
   groupId: Schema.NullOr(Schema.String),
+});
+
+const Change = Schema.Struct({
+  projectId: Schema.String,
+  from: Schema.String,
+  groupId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 const opened = { page: Page, projectId: Schema.optionalKey(Schema.String) };
@@ -121,7 +127,7 @@ export const ProjectSidebar = Html.component({
     folded: Schema.Array(Schema.String),
     menu: Schema.NullOr(OpenContextMenu),
     drag: Schema.NullOr(GroupDrag),
-    moving: Schema.NullOr(Move),
+    changing: Schema.NullOr(Change),
     dialog: Schema.NullOr(GroupDialog),
   }),
   message: Message,
@@ -151,7 +157,7 @@ export const ProjectSidebar = Html.component({
       folded: [],
       menu: null,
       drag: null,
-      moving: null,
+      changing: null,
       dialog: null,
     }),
     onPropsChange: ({ projectId, snapshot, blocked }, previous) => {
@@ -165,10 +171,18 @@ export const ProjectSidebar = Html.component({
         : Message.OpenedProject();
     },
     update: {
-      Opened: ($, event) =>
-        $.evolve({ menu: null, ...(event.page._tag === "Browse" && { listed: false }) }).emit(
-          event,
-        ),
+      Opened: ($, event) => {
+        const { page, projectId } = event;
+        const { projectId: from } = $.props;
+        const dialog = opensDialog(page);
+
+        return $.evolve({
+          menu: null,
+          changing:
+            dialog && projectId !== undefined && projectId !== from ? { projectId, from } : null,
+          ...(!dialog && { listed: false }),
+        }).emit(event);
+      },
       ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog, menu: null }),
       ClosedDialog: ($) => $.evolve({ dialog: null }),
@@ -184,7 +198,7 @@ export const ProjectSidebar = Html.component({
 
         return $.evolve({
           drag: null,
-          moving: { projectId, groupId },
+          changing: { projectId, from: $.props.projectId, groupId },
           folded: withoutGroup(groupId),
         }).emit(
           Events.Submitted({
@@ -201,12 +215,15 @@ export const ProjectSidebar = Html.component({
         );
       },
       FinishedChange: ($) => {
-        const { moving } = $.model;
-        const finished = $.evolve({ moving: null });
+        const { changing } = $.model;
+        const { snapshot, projectId } = $.props;
+        const finished = $.evolve({ changing: null });
 
-        return moving && groupOf($.props.snapshot, moving.projectId) === moving.groupId
+        return changing?.from === projectId &&
+          (changing.groupId === undefined ||
+            groupOf(snapshot, changing.projectId) === changing.groupId)
           ? finished.run(
-              HtmlCommand.focus(projectLinkRef.at(moving.projectId), ({ found }) =>
+              HtmlCommand.focus(projectLinkRef.at(changing.projectId), ({ found }) =>
                 found ? Component.noop : Message.RequestedSearch(),
               ),
             )

@@ -44,8 +44,11 @@ import { focusHeading, focusStatus, projectView } from "./projectView.ts";
 
 import type { ProjectCommand, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-const movedInSidebar = ({ pending }: Model) =>
-  pending?._tag === "Directory" && pending.change._tag === "SetAppearance";
+function startedInSidebar({ page, target, pending }: Model, route: ProjectsRoute) {
+  const moved = pending?._tag === "Directory" && pending.change._tag === "SetAppearance";
+
+  return moved || (opensDialog(page) && target !== null && target !== namedProject(route));
+}
 
 const forgottenEdit =
   "Your last change may not have saved. Open the project you were editing to check it.";
@@ -62,10 +65,6 @@ function focusesItself(page: Page) {
   return opensDialog(page) || page._tag === "Repository";
 }
 
-function shownOn({ page, target, openedFrom }: Model) {
-  return opensDialog(page) ? openedFrom : target;
-}
-
 function changedElsewhere(
   { page, openedFrom }: Model,
   { projectId }: ProjectCommand,
@@ -74,8 +73,8 @@ function changedElsewhere(
   return page._tag !== "Create" && (opensDialog(page) ? openedFrom : projectId) !== named;
 }
 
-function showsElsewhere(model: Model, projectId: string | null) {
-  return model.target !== null && shownOn(model) !== projectId;
+function showsElsewhere({ page, target, openedFrom }: Model, named: string | null) {
+  return target !== null && (opensDialog(page) ? openedFrom : target) !== named;
 }
 
 function focusPage(route: ProjectsRoute, page: Page = Page.Browse()) {
@@ -102,7 +101,11 @@ function deletedHere({ page, target }: Model, route: ProjectsRoute) {
 }
 
 function leaveRemoved(model: Model, route: ProjectsRoute) {
-  return deletedHere(model, route) ? leaveProject(model.overview) : focusPage(route);
+  return deletedHere(model, route)
+    ? [leaveProject(model.overview)]
+    : startedInSidebar(model, route)
+      ? []
+      : [focusPage(route)];
 }
 
 export const Projects = Html.component({
@@ -148,7 +151,9 @@ export const Projects = Html.component({
           ...model,
           overview: overviewRoute(model, previous),
           ...(unconfirmedElsewhere && { ...closed, edit: Edit.Problem({ text: forgottenEdit }) }),
-          ...((moved ? shownOn(model) !== named : switched && isEditorPage(model.page)) &&
+          ...((moved
+            ? opensDialog(model.page) || model.target !== named
+            : switched && model.page._tag !== "Browse") &&
             !locked(model) &&
             model.edit._tag !== "Denied" &&
             closed),
@@ -256,7 +261,9 @@ export const Projects = Html.component({
                 }).run(
                   Arrange.make({ owner, change, ...(created && { receipt: created.receipt }) }),
                 )
-              : $.evolve(closed).run(focusProject);
+              : $.evolve(closed).run(
+                  ...(startedInSidebar($.model, $.props.route) ? [] : [focusProject]),
+                );
           }
 
           case "Project":
@@ -303,9 +310,7 @@ export const Projects = Html.component({
         const edited = target ?? (edit._tag === "Waiting" ? edit.receipt.projectId : null);
 
         if (edit._tag !== "Saving" && isRemoved($.model, snapshot, [named, edited])) {
-          return deletedHere($.model, route)
-            ? $.evolve(closed).run(leaveProject($.model.overview))
-            : $.evolve(closed).run(...(opensDialog(page) ? [focusPage(route)] : []));
+          return $.evolve(closed).run(...(opensDialog(page) ? leaveRemoved($.model, route) : []));
         }
 
         return $.evolve({ edit: progress });
@@ -325,7 +330,7 @@ export const Projects = Html.component({
         }
 
         if (isRemoved($.model, snapshotOf($.queries.projects), [$.model.target])) {
-          return $.evolve(closed).run(leaveRemoved($.model, route));
+          return $.evolve(closed).run(...leaveRemoved($.model, route));
         }
 
         return showsElsewhere($.model, namedProject(route))
@@ -336,11 +341,13 @@ export const Projects = Html.component({
           : $.evolve(directoryFailure($.model, error, receipt)).run(focusStatus);
       },
       SavedDirectory: ($, { revision, receipt }) => {
+        const { route } = $.props;
         const creating = $.model.page._tag === "Create";
+        const inSidebar = startedInSidebar($.model, route);
         const current = snapshotOf($.queries.projects);
 
         if (isRemoved($.model, current, [receipt?.projectId])) {
-          return $.evolve(closed).run(leaveRemoved($.model, $.props.route));
+          return $.evolve(closed).run(...leaveRemoved($.model, route));
         }
 
         if (
@@ -353,7 +360,7 @@ export const Projects = Html.component({
             ...closed,
             page: creating ? $.model.page : Page.Browse(),
             edit: Edit.Waiting({ receipt, directoryRevision: revision }),
-          }).run(creating ? focusStatus : focusProject);
+          }).run(...(inSidebar ? [] : [creating ? focusStatus : focusProject]));
         }
 
         const created = creating && receipt ? receipt.projectId : null;
@@ -367,11 +374,11 @@ export const Projects = Html.component({
               : Edit.Arranged({ revision }),
         });
 
-        if (movedInSidebar($.model)) {
+        if (inSidebar) {
           return arranged;
         }
 
-        return arranged.run(created === null ? focusPage($.props.route) : openProject(created));
+        return arranged.run(created === null ? focusPage(route) : openProject(created));
       },
       Committed: ($, { receipt }) => {
         const { route } = $.props;
@@ -380,7 +387,7 @@ export const Projects = Html.component({
         const snapshot = snapshotOf($.queries.projects);
 
         if (isRemoved($.model, snapshot, [receipt.projectId])) {
-          return $.evolve(closed).run(leaveRemoved($.model, route));
+          return $.evolve(closed).run(...leaveRemoved($.model, route));
         }
 
         if (receipt.status === "Unchanged" && pending?._tag !== "Links") {
@@ -400,7 +407,13 @@ export const Projects = Html.component({
           ...closed,
           target: creating ? receipt.projectId : null,
           edit,
-        }).run(...(creating ? [openProject(receipt.projectId)] : focusLeft(page)));
+        }).run(
+          ...(creating
+            ? [openProject(receipt.projectId)]
+            : startedInSidebar($.model, route)
+              ? []
+              : focusLeft(page)),
+        );
       },
       Failed: ($, { _tag, error, ...write }) => {
         const { route } = $.props;
@@ -413,7 +426,7 @@ export const Projects = Html.component({
         }
 
         if (isRemoved($.model, snapshot, [command.projectId])) {
-          return $.evolve(closed).run(leaveRemoved($.model, route));
+          return $.evolve(closed).run(...leaveRemoved($.model, route));
         }
 
         if (changedElsewhere($.model, command, namedProject(route))) {

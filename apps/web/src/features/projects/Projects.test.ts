@@ -484,6 +484,25 @@ test("a project's dialogs open over the page they were chosen on, and act on tha
   assert.match(pendingChange(scene), { _tag: "Delete", projectId: other });
 });
 
+test("Back to another tab of the open project dismisses another project's dialog", () => {
+  const scene = HtmlScene.start(Projects, {
+    ...at(projectId),
+    route: AppRoute.Project({ params: { projectId }, search: { tab: "resources" } }),
+  })
+    .loaded("projects", snapshot)
+    .resolve(HtmlCommand.Focus, { found: true })
+    .childEmit(ProjectSidebar, {
+      _tag: "Opened",
+      page: Page.Delete({ revision: orchard.revision }),
+      projectId: other,
+    });
+
+  const dialog = HtmlLocator.role("dialog", { name: "Delete project?" });
+  assert(scene.query(dialog));
+  scene.props(at(projectId));
+  assert(!scene.query(dialog));
+});
+
 for (const leftFirst of [false, true]) {
   test(
     leftFirst

@@ -381,3 +381,26 @@ testOwner(
     await expect(screen.getByRole("heading", { name: "Garden" })).toBeVisible();
   },
 );
+
+testOwner(
+  "[deterministic] renaming a project from the list beside another returns to its row",
+  async ({ fleet, browser, screen }) => {
+    for (const name of ["Garden", "Orchard"]) {
+      await browser.goto(`${fleet.url}/projects`);
+      await createProject(screen, name);
+    }
+
+    const orchard = await browser.url();
+    const sidebar = screen.getByRole("navigation", { name: "Projects" });
+    await showProjectList(screen);
+    await sidebar.getByRole("link", { name: "Garden", exact: true }).press("Shift+F10");
+    await screen.getByRole("menuitem", { name: "Edit project" }).click();
+    const dialog = screen.getByRole("dialog", { name: "Edit project" });
+    await dialog.getByRole("textbox", { name: "Project name" }).fill("Vegetable garden");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(
+      sidebar.getByRole("link", { name: "Vegetable garden", exact: true }),
+    ).toBeFocused();
+    expect(await browser.url()).toBe(orchard);
+  },
+);
