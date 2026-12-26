@@ -2,7 +2,6 @@ import { Option, Predicate, Schema, SchemaGetter } from "effect";
 import { Route } from "effect/ui";
 
 import { MachineFilter } from "#/features/fleet/fleetView.ts";
-import { ChartedMetric } from "#/features/fleet/readingSeries.ts";
 import { ComparedTool } from "#/features/fleet/versionGroups.ts";
 import { LibraryType } from "#/features/library/libraryTypes.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
@@ -10,7 +9,6 @@ import { ProjectFilter } from "#/features/projects/projectsView.ts";
 import { ProjectTab } from "#/features/projects/projectTabs.ts";
 import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
 import { StepName } from "#/features/sessions/timeline/timelineRows.ts";
-import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.ts";
 import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clientSignIn";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
@@ -28,6 +26,12 @@ import {
 import { ActivityKind } from "@fleetfrog/protocol/domain/hubEvent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
+import {
+  ChartedMetric,
+  UsageMeasure,
+  UsageRange,
+  UsageSort,
+} from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";

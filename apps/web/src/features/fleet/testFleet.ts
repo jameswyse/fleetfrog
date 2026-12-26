@@ -18,7 +18,7 @@ import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
-import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { changePreferences, defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { TailscaleNodeId } from "@fleetfrog/protocol/domain/tailscale";
 
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
@@ -140,7 +140,7 @@ export const testPreferences = Effect.gen(function* () {
       change: (patch) =>
         Effect.gen(function* () {
           const previous = yield* SubscriptionRef.get(state);
-          yield* SubscriptionRef.set(state, { ...previous, ...patch });
+          yield* SubscriptionRef.set(state, changePreferences(previous, patch));
           yield* Queue.offer(saves, patch);
           yield* Effect.flatten(Ref.get(outcome)).pipe(
             Effect.onError(() => SubscriptionRef.set(state, previous)),

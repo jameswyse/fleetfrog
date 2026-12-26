@@ -65,6 +65,7 @@ test(
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         openLibraryProjects: [],
+        machine: {},
         usage: defaultUsageView,
         libraryScripts: false,
       });
@@ -75,6 +76,7 @@ test(
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         openLibraryProjects: [],
+        machine: {},
         usage: defaultUsageView,
         libraryScripts: false,
       });
