@@ -17,6 +17,9 @@ const Props = Schema.Struct({
   connected: Schema.Boolean,
   account: Schema.NullOr(Schema.String),
   dialog: Schema.NullOr(Schema.String),
+  permissions: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ name: Schema.String, label: Schema.String, hint: Schema.String })),
+  ),
 });
 
 const Events = UiSchema.TaggedEnum({ Done: {} });
@@ -41,7 +44,10 @@ export function connectionForm({
   readonly explain: (props: typeof Props.Type) => ReadonlyArray<string>;
   readonly risk?: (props: typeof Props.Type) => string | null;
   readonly command?: string | null;
-  readonly create: (account: string | null) => { readonly text: string; readonly href: string };
+  readonly create: (
+    account: string | null,
+    permissions: ReadonlyArray<string>,
+  ) => { readonly text: string; readonly href: string };
   readonly connect: (
     client: DashboardClient,
     secret: string,
@@ -54,6 +60,7 @@ export function connectionForm({
   const Secret = Schema.Redacted(secret);
 
   const Message = UiSchema.TaggedEnum({
+    ChosePermission: { name: Schema.String, checked: Schema.Boolean },
     Refused: {},
     Submitted: { secret: Secret },
     Finished: { state: SaveState },
@@ -89,20 +96,32 @@ export function connectionForm({
   const Form = Html.component({
     name: `${service}Form`,
     props: Props,
-    model: Schema.Struct({ refused: Schema.Boolean, state: SaveState, saves: Schema.Int }),
+    model: Schema.Struct({
+      selected: Schema.Array(Schema.String),
+      refused: Schema.Boolean,
+      state: SaveState,
+      saves: Schema.Int,
+    }),
     message: Message,
     events: Events,
   })
     .make({
-      init: () => ({ refused: false, state: SaveState.Idle(), saves: 0 }),
+      init: () => ({ selected: [], refused: false, state: SaveState.Idle(), saves: 0 }),
       onPropsChange: ({ connected }, previous) =>
         previous.connected && !connected ? Message.Disconnected() : undefined,
       update: {
+        ChosePermission: ($, { name, checked }) =>
+          $.evolve({
+            selected: checked
+              ? [...$.model.selected, name]
+              : $.model.selected.filter((other) => other !== name),
+          }),
         Closed: ($) => $.emit(Events.Done()),
         Disconnected: ($) =>
-          ($.model.state._tag === "Saving" ? $ : $.evolve({ state: SaveState.Idle() })).run(
-            focusInput($.props.account),
-          ),
+          $.evolve({
+            selected: [],
+            state: $.model.state._tag === "Saving" ? $.model.state : SaveState.Idle(),
+          }).run(focusInput($.props.account)),
         Refused: ($) =>
           $.evolve({ refused: true, state: SaveState.Idle() }).run(focusInput($.props.account)),
         Submitted: ($, args) =>
@@ -118,9 +137,9 @@ export function connectionForm({
             ? $.evolve({ state }).run(focusInput($.props.account))
             : $.evolve({ state, saves: $.model.saves + 1 }).emit(Events.Done()),
       },
-      view: (h, { refused, state, saves }) => {
+      view: (h, { refused, state, saves, selected }) => {
         const { connected, account, dialog } = h.props;
-        const { text, href } = create(account);
+        const { text, href } = create(account, selected);
         const warning = risk(h.props);
         const saving = state._tag === "Saving";
 
@@ -148,6 +167,19 @@ export function connectionForm({
                     props: { label: "Copy command", text: command },
                   }),
                 ),
+            h.props.permissions?.map(({ name, label: description, hint }) =>
+              h.label
+                .key(name)
+                .class("flex min-h-10 cursor-pointer items-start gap-2 text-sm")
+                .children(
+                  h.input
+                    .attrs({ type: "checkbox" })
+                    .class("mt-0.5 size-4 shrink-0 accent-accent")
+                    .checked(selected.includes(name))
+                    .on("change", ({ checked }) => Message.ChosePermission({ name, checked })),
+                  h.span.children(description, h.span.class("block text-ink-muted").children(hint)),
+                ),
+            ),
             externalLink(h, text, href),
             h.div.key(String(saves)).children(
               TextField(h, {

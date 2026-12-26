@@ -273,7 +273,11 @@ export const FleetOverview = Html.component({
 
       const active = status !== null && isActive(status) ? status : null;
       const view = savedView(h.queries.preferences);
-      const awake = status === null ? 0 : listSandboxes(status).awake.length;
+
+      const awake =
+        status === null || status.connected.length === 0
+          ? null
+          : listSandboxes(status).awake.length;
 
       const offered = new Set(
         machineColumns
@@ -420,7 +424,7 @@ export const FleetOverview = Html.component({
         !onlySandboxes && plural(foundMachines, "machine"),
         shownSandboxes !== null &&
           (onlySandboxes || foundSandboxes > 0) &&
-          plural(foundSandboxes, "sandbox", "sandboxes"),
+          (awake === null ? "GitHub Actions cost" : plural(foundSandboxes, "sandbox", "sandboxes")),
       ].filter((text) => text !== false);
 
       const sectionsBefore = view.grouped

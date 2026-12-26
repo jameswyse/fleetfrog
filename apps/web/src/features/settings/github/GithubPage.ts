@@ -19,7 +19,7 @@ import {
 import { disconnectDialog } from "../connections/disconnectDialog.ts";
 import { unreadSettings } from "../unreadSettings.ts";
 import { disconnectButton, GithubOwners, tokenButton } from "./GithubOwners.ts";
-import { TokenForm } from "./TokenForm.ts";
+import { githubPermissions, TokenForm } from "./TokenForm.ts";
 
 class LiveGithub extends Query.StreamService<LiveGithub>()("web/LiveGithub", {
   args: {},
@@ -140,7 +140,12 @@ export const GithubPage = Html.component({
                   h.div.class("px-5 py-4 max-xs:px-3").children(
                     TokenForm(h, {
                       key: "first",
-                      props: { connected: status !== null, account: null, dialog: null },
+                      props: {
+                        connected: status !== null,
+                        account: null,
+                        dialog: null,
+                        permissions: githubPermissions("personal"),
+                      },
                       onEmit: { Done: () => Message.Connected() },
                     }),
                   ),
@@ -153,6 +158,15 @@ export const GithubPage = Html.component({
               props: {
                 connected: replacing,
                 account: dialog.owner,
+                permissions: githubPermissions(
+                  status?.owners.some(
+                    ({ token }) => token?.login.toLowerCase() === dialog.owner.toLowerCase(),
+                  )
+                    ? "personal"
+                    : replacing
+                      ? "organisation"
+                      : "unknown",
+                ),
                 dialog: replacing
                   ? `Replace the token for ${dialog.owner}`
                   : `Connect ${dialog.owner}`,

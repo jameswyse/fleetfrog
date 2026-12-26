@@ -56,6 +56,14 @@ test(
       const { searchParams } = new URL(link.attrs?.href ?? "");
       assert.equal(searchParams.get("target_name"), "orchard");
       assert.equal(searchParams.get("pull_requests"), "read");
+      assert.equal(searchParams.has("organization_administration"), false);
+      yield* play.change(HtmlLocator.role("checkbox", { name: /Administration/ }), {
+        checked: true,
+      });
+      const updated = play.root.get(HtmlLocator.role("link", { name: /orchard on GitHub/u }));
+      const permissions = new URL(updated.attrs?.href ?? "").searchParams;
+      assert.equal(permissions.get("organization_administration"), "read");
+      assert.equal(permissions.has("plan"), false);
 
       yield* play.click(button("Close"));
       yield* play.expect(button("Connect for orchard")).toBeFocused();

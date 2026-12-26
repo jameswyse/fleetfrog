@@ -20,6 +20,7 @@ import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { ChangeNotices } from "./dashboard/changeNotices.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
+import { GithubBilling } from "./github/githubBilling.ts";
 import { GithubReadings } from "./github/githubReadings.ts";
 import { GithubStore } from "./github/githubStore.ts";
 import { CallPreparer } from "./history/activity/callPreparer.ts";
@@ -84,7 +85,9 @@ const Pairing = PairingOffers.layer.pipe(Layer.provideMerge(AgentCertificate.lay
 const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(AgentUpdates.layer),
   Layer.provide(ReleaseCheck.layer),
-  Layer.provideMerge(Layer.merge(GithubReadings.layer, TailscaleReadings.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(GithubBilling.layer, GithubReadings.layer, TailscaleReadings.layer),
+  ),
   Layer.provideMerge(AgentSessions.layer),
   Layer.provideMerge(Layer.merge(DashboardPresence.layer, LiveUsage.layer)),
 );

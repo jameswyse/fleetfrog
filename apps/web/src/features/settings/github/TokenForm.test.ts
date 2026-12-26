@@ -6,7 +6,7 @@ import { assert, test } from "ubqtest";
 import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { ConnectGithub, TokenForm } from "./TokenForm.ts";
+import { ConnectGithub, githubPermissions, TokenForm } from "./TokenForm.ts";
 
 test(
   "a password or classic token never leaves the browser, and the hub's refusal of a real one is shown",
@@ -57,4 +57,28 @@ test("disconnecting GitHub leaves a token that is still being checked in progres
     .props({ connected: false, account: null, dialog: null });
 
   assert(scene.query(HtmlLocator.role("button", { name: "Checking the token…" })));
+});
+
+test("billing access is optional again after disconnecting a personal account", () => {
+  const props = {
+    connected: false,
+    account: null,
+    dialog: null,
+    permissions: githubPermissions("personal"),
+  };
+
+  const scene = HtmlScene.start(TokenForm, props);
+  const permission = HtmlLocator.role("checkbox", { name: /GitHub Actions cost/ });
+
+  const plan = () =>
+    new URL(
+      scene.get(HtmlLocator.role("link", { name: /Create a token/ })).attrs?.href ?? "",
+    ).searchParams.get("plan");
+
+  assert.equal(plan(), null);
+  scene.change(permission, { checked: true });
+  assert.equal(plan(), "read");
+  scene.props({ ...props, connected: true }).props(props);
+  assert.equal(plan(), null);
+  assert.equal(HtmlLocator.checked(scene.get(permission)), false);
 });
