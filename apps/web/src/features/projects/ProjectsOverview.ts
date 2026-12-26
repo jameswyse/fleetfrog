@@ -421,7 +421,7 @@ export const ProjectsOverview = Html.component({
                 disabled: busy,
                 onChange: (change) => Message.ChangedActions({ change }),
                 view: (area) =>
-                  h.div.class("space-y-5", allColumns && "md:-me-32").children(
+                  h.div.class("isolate space-y-5", allColumns && "md:-me-32").children(
                     (grouped ? withDropTargets(sections, groups, drag) : sections).map((section) =>
                       OverviewTable(h, {
                         kind: "project",

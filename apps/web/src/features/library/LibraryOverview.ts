@@ -772,6 +772,7 @@ export const LibraryOverview = Html.component({
                   ),
                 )
                 .class(
+                  "isolate",
                   showsPanel &&
                     "lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6",
                 )

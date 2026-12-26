@@ -501,7 +501,7 @@ export const FleetOverview = Html.component({
               onChange: (change) => Message.ChangedActions({ change }),
               view: (area) =>
                 h.div
-                  .class("space-y-5 " + width.table)
+                  .class("isolate space-y-5 " + width.table)
                   .onMount(keepRowFocus())
                   .children(
                     (grouped ? withDropTargets(sections, fleet.groups, drag) : sections)
