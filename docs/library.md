@@ -16,7 +16,7 @@ Items are grouped by project, with the latest activity first. Open a project to 
 
 **View** changes the layout, the order, and whether a project's items are split by folder, by date or not at all. On a wide screen it can also show a **Project panel** beside the list, for moving between projects and folders quickly.
 
-Filter by type, project or machine, or search by title, file name and the text inside common text files. A search lists the best matches first, from every project your filters allow.
+Filter by type, project, folder, machine or date, or search by title, file name and the text inside common text files. A search lists the best matches first, from every project your filters allow.
 
 Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else. When an item has several files, **Download all** puts them in one zip.
 
@@ -54,7 +54,7 @@ Ask your agent to show an item, such as "Show me the lid that fitted". In a clie
 
 Archive an item that's been replaced or turned out to be wrong, so people and agents stop finding it. Open it, choose **Archive item**, and pick its replacement if it has one. Agents can archive and restore items too.
 
-Archived items are kept until you restore or delete them, and their links still work. To see them, choose **Archived** in the Library's **Filter** menu.
+Archived items are kept until you restore or delete them, and their links still work. To see them, open the Library's **Filters** and choose **Archived**.
 
 ## Delete an item
 

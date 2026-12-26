@@ -103,7 +103,7 @@ test(
       yield* follow(link(/Which pump/));
       assert.equal(address(), `/sessions/${pumpSession}?at=502`);
       yield* follow(link(/All sessions/));
-      yield* play.click(button("Remove filter: Edited …/src/valve.ts"));
+      yield* play.click(button(`Remove filter: Edited ${valvePath}`));
       yield* play.expect(link(/Print a lid/)).toExist();
       assert.equal(address(), "/sessions");
     }).pipe(Effect.provide(TestHost.layer())),
@@ -157,24 +157,31 @@ test(
 );
 
 test(
-  "typing a path in the filter menu shows the sessions that edited that file",
+  "typing a path in the filter row shows the sessions that edited that file",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub } = yield* openPage(list);
-      yield* play.click(button(/^Filter/));
       const field = HtmlLocator.role("textbox", { name: "Edited file" });
-      yield* play.change(field, { value: " src/valve.ts " });
+      const apply = button("Apply");
+      yield* play.click(button(/^Filters/));
+      yield* play.click(button("Edited file"));
+      yield* play.type(field, " src/valve.ts ");
+      yield* play.click(apply);
       yield* play.expect(link(/Print a lid/)).toBeAbsent();
+      yield* play.expect(field).toBeAbsent();
       assert.match(filtersAsked(hub.requests).at(-1), { edited: "src/valve.ts" });
 
+      yield* play.click(button("Edited src/valve.ts, change edited file filter"));
+      assert.equal(HtmlLocator.value(play.root.get(field)), "src/valve.ts");
       yield* play.type(field, "src/");
-      assert.equal(HtmlLocator.value(play.root.get(field)), "src/");
-      yield* play.change(field, { value: "src/" });
+      yield* play.click(apply);
       yield* play
         .expect(Locator.text("Enter a file name, or a path that ends with one."))
         .toExist();
-      yield* play.expect(button(/^Remove filter: Edited/)).toExist();
-      yield* play.change(field, { value: "" });
+      assert.equal(HtmlLocator.value(play.root.get(field)), "src/");
+      assert.match(filtersAsked(hub.requests).at(-1), { edited: "src/valve.ts" });
+      yield* play.type(field, "");
+      yield* play.click(apply);
       yield* play.expect(link(/Print a lid/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -648,8 +655,9 @@ test(
     Effect.gen(function* () {
       const { play, hub } = yield* openPage(list);
       const { release } = yield* hub.hold("Sessions");
-      yield* play.click(button(/Filter/));
-      yield* play.click(HtmlLocator.role("checkbox", { name: /Orchard/ }));
+      yield* play.click(button(/^Filters/));
+      yield* play.click(button("Project"));
+      yield* play.click(button(/^Orchard/));
       assert(play.root.query(link(/Which pump/)));
       assert.equal(play.root.query(link(/Print a lid/)), undefined);
 
@@ -666,8 +674,9 @@ test(
     Effect.gen(function* () {
       const { play, hub } = yield* openPage(list);
       const { release } = yield* hub.hold("Sessions");
-      yield* play.click(button(/Filter/));
-      yield* play.click(HtmlLocator.role("checkbox", { name: /Claude Code/ }));
+      yield* play.click(button(/^Filters/));
+      yield* play.click(button("Provider"));
+      yield* play.click(button(/^Claude Code/));
       assert.equal(play.root.query(link(/Which pump|Print a lid/)), undefined);
       assert(play.root.query(Locator.text("Loading sessions…")));
       assert.equal(play.root.query(Locator.text("No sessions match.")), undefined);
@@ -1085,8 +1094,9 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, pass, address } = yield* openPage(list);
-      yield* play.click(button(/Filter/));
-      yield* play.click(HtmlLocator.role("checkbox", { name: /No project/ }));
+      yield* play.click(button(/^Filters/));
+      yield* play.click(button("Project"));
+      yield* play.click(button(/^No project/));
       yield* pass("300 millis");
       assert.equal(address(), "/sessions?projects=" + encodeURIComponent("[null]"));
       const last = hub.requests.findLast(({ tag }) => tag === "Sessions");
@@ -1399,7 +1409,7 @@ test(
       yield* play.expect(Locator.text("Searched back to ")).toExist();
 
       yield* play
-        .expect(Locator.and(HtmlLocator.role("status"), Locator.text("Searched back to ")))
+        .expect(Locator.text("Searched back to ").pipe(Locator.inside(HtmlLocator.role("status"))))
         .toExist();
 
       yield* play.click(button("Search older sessions"));
@@ -1420,8 +1430,9 @@ test(
       yield* play.expect(button("Search older sessions")).toExist();
 
       yield* hub.hold("Sessions");
-      yield* play.click(button(/Filter/));
-      yield* play.click(HtmlLocator.role("checkbox", { name: /Claude Code/ }));
+      yield* play.click(button(/^Filters/));
+      yield* play.click(button("Provider"));
+      yield* play.click(button(/^Claude Code/));
       assert.equal(play.root.query(button("Search older sessions")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -1435,7 +1446,7 @@ test(
       const before = countsAsked(hub.requests);
       yield* play.type(searchBox, "sent. order");
       yield* pass("300 millis");
-      yield* play.expect(Locator.text("2 sessions found")).toExist();
+      yield* play.expect(Locator.text("2 sessions")).toExist();
       assert.equal(countsAsked(hub.requests), before);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -1448,28 +1459,29 @@ test(
       const { play, hub, pass } = yield* openPage(list);
       yield* play.type(searchBox, "sent. order");
       yield* pass("300 millis");
-      yield* play.expect(button(/^All ?2$/)).toExist();
+      yield* play.click(button(/^Filters/));
+      yield* play.click(button("Project"));
+      yield* play.expect(button(/^Orchard ?2$/)).toExist();
 
       const before = countsAsked(hub.requests);
       const listing = yield* hub.hold("Sessions");
       const counting = yield* hub.hold("SessionCounts");
-      yield* play.click(button(/Filter/));
-      yield* play.click(HtmlLocator.role("checkbox", { name: /Orchard/ }));
+      yield* play.click(button(/^Orchard/));
       yield* pass("300 millis");
       assert.equal(countsAsked(hub.requests), before);
 
       yield* listing.release;
       yield* TestHost.settle;
       yield* play.expect(link(/Compare the valves/)).toExist();
-      yield* play.expect(Locator.text("sessions found")).toBeAbsent();
-      yield* play.expect(button(/^All ?2$/)).toExist();
+      yield* play.expect(Locator.text("2 sessions")).toBeAbsent();
+      yield* play.expect(button(/^Orchard ?2$/)).toExist();
       assert.equal(countsAsked(hub.requests), before + 1);
       const asked = hub.requests.findLast(({ tag }) => tag === "SessionCounts");
       assert.deepEqual(asked?.payload, { text: "sent. order" });
 
       yield* counting.release;
       yield* TestHost.settle;
-      yield* play.expect(Locator.text("2 sessions found")).toExist();
+      yield* play.expect(Locator.text("2 sessions")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -1484,8 +1496,9 @@ test(
       yield* play.expect(link(/Check the stock/)).toExist();
 
       yield* hub.hold("Sessions");
-      yield* play.click(button(/Filter/));
-      yield* play.click(HtmlLocator.role("checkbox", { name: /Codex/ }));
+      yield* play.click(button(/^Filters/));
+      yield* play.click(button("Provider"));
+      yield* play.click(button(/^Codex/));
       assert(play.root.query(link(/Compare the valves/)));
       assert.equal(play.root.query(link(/Check the stock/)), undefined);
     }).pipe(Effect.provide(TestHost.layer())),

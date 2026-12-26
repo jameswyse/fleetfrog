@@ -27,7 +27,7 @@ const counts = (
 test("galleries count and filter as images", () => {
   const { types, found } = describeCounts(rows, { type: "images" }, places, null);
   assert.equal(found, 19);
-  assert.deepEqual(counts(types), { All: 31, Documents: 4, Images: 19, "3D models": 8 });
+  assert.deepEqual(counts(types), { Documents: 4, Images: 19, "3D models": 8 });
   assert.deepEqual(libraryFilter({ type: "images" }, day).kinds?.toSorted(), ["gallery", "image"]);
 });
 
@@ -36,7 +36,13 @@ test("each filter counts what choosing it would show alongside the other filters
   assert.equal(described.found, 3);
   assert.deepEqual(counts(described.projects), { "No project": 16, Orchard: 3, Workshop: 0 });
   assert.deepEqual(counts(described.machines), { Studio: 3, Unknown: 0 });
-  assert.deepEqual(counts(described.types), { All: 7, Documents: 4, Images: 3, "3D models": 0 });
+  assert.deepEqual(counts(described.types), { Documents: 4, Images: 3, "3D models": 0 });
+});
+
+test("known names stay in the choices when the Library can't be counted", () => {
+  const { projects, types } = describeCounts(null, {}, places, null);
+  assert.deepEqual(counts(projects), { "No project": null, Orchard: null, Workshop: null });
+  assert.equal(counts(types).Documents, null);
 });
 
 test("a project counts what it holds outside the chosen folder, because choosing it clears the folder", () => {
@@ -57,7 +63,6 @@ test("a folder chosen in another spelling counts its items under that spelling",
 
 test("a type with no items stays in the list while it is chosen", () => {
   assert.deepEqual(counts(describeCounts(rows, { type: "video" }, places, null).types), {
-    All: 31,
     Documents: 4,
     Images: 19,
     Video: 0,
