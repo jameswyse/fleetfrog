@@ -1,5 +1,10 @@
-import { Schema } from "effect";
+import { FolderCog } from "lucide";
 
+import { AppRoute } from "#/app/routes.ts";
+import { openInNewTab, type MenuSections } from "#/ui/ContextMenu.ts";
+import { Icon } from "#/ui/Icon.ts";
+
+import { moveToGroup } from "../groups/moveToGroup.ts";
 import { detailsPage } from "./detailsPage.ts";
 import { icon } from "./directoryIcons.ts";
 import { Page, type Snapshot } from "./directoryModel.ts";
@@ -7,115 +12,93 @@ import { Page, type Snapshot } from "./directoryModel.ts";
 import type { Html } from "effect/ui/html";
 
 import type { DirectoryGroup } from "@fleetfrog/protocol/dashboard/projectDirectory";
+import type { Project } from "@fleetfrog/protocol/projects";
 
-const Target = Schema.Struct({ kind: Schema.Literals(["project", "group"]), id: Schema.String });
-type Target = typeof Target.Type;
-export const Menu = Schema.Struct({ ...Target.fields, x: Schema.Finite, y: Schema.Finite });
+type Open<M> = (event: { page: Page; projectId?: string }) => M;
 
-export function menuArea<M>(
-  h: Html.H<M>,
-  target: Target,
-  { blocked, opened }: { blocked: boolean; opened: (menu: typeof Menu.Type) => M },
-) {
-  const area = h.div;
-
-  return blocked
-    ? area
-    : area
-        .on("contextmenu", ({ x, y }) => opened({ ...target, x, y }), { preventDefault: true })
-        .on(
-          "keydown",
-          ({ key, shift }) =>
-            key === "ContextMenu" || (key === "F10" && shift)
-              ? opened({ ...target, x: 0, y: 0 })
-              : undefined,
-          { preventDefault: true },
-        );
+export function groupOf(snapshot: Snapshot | null, projectId: string) {
+  return (
+    snapshot?.directory.appearances.find((item) => item.projectId === projectId)?.groupId ?? null
+  );
 }
 
 export function projectMenu<M>(
   h: Html.H<M>,
-  menu: typeof Menu.Type | null,
-  snapshot: Snapshot,
+  project: Project,
   options: {
-    opened: (event: { page: Page; projectId?: string }) => M;
-    editGroup: (group: DirectoryGroup) => M;
-    manageGroups: M;
-    closed: M;
+    readonly snapshot: Snapshot;
+    readonly onOpen: Open<M>;
+    readonly onMove: (groupId: string | null) => M;
   },
-) {
-  if (!menu) {
-    return null;
-  }
+): MenuSections<M> {
+  const { snapshot, onOpen, onMove } = options;
+  const { projectId } = project;
 
-  const project =
-    menu.kind === "project" ? snapshot.projects.find((p) => p.projectId === menu.id) : undefined;
+  return [
+    [
+      {
+        kind: "action",
+        label: "Open project",
+        icon: icon(h, "project"),
+        onPick: onOpen({ page: Page.Browse(), projectId }),
+      },
+      openInNewTab(h, AppRoute.Project.href({ params: { projectId } })),
+    ],
+    [
+      {
+        kind: "action",
+        label: "Edit project",
+        opensDialog: true,
+        icon: icon(h, "edit"),
+        onPick: onOpen({ page: detailsPage(snapshot, project), projectId }),
+      },
+      ...moveToGroup(h, {
+        groups: snapshot.directory.groups,
+        groupId: groupOf(snapshot, projectId),
+        onMove,
+      }),
+    ],
+    [
+      {
+        kind: "action",
+        label: "Delete project",
+        opensDialog: true,
+        icon: icon(h, "trash"),
+        destructive: true,
+        onPick: onOpen({ page: Page.Delete({ revision: project.revision }), projectId }),
+      },
+    ],
+  ];
+}
 
-  const group =
-    menu.kind === "group" ? snapshot.directory.groups.find((g) => g.id === menu.id) : undefined;
-
-  if (!project && !group) {
-    return null;
-  }
-
-  const row = "flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-ink/5";
-
-  return h.dialog
-    .modal(true)
-    .attr("aria-label", "Actions for " + (group?.name ?? project?.name ?? ""))
-    .attr("closedby", "any")
-    .class(
-      "fixed inset-auto left-[calc(50vw-7rem)] top-[25dvh] data-[x]:left-[clamp(8px,attr(data-x_px),100vw-15rem)] data-[y]:top-[clamp(8px,attr(data-y_px),100dvh-15rem)] m-0 w-56 max-w-[95vw] overflow-auto overscroll-contain rounded-xl border border-line bg-surface p-1.5 text-sm text-ink shadow-xl backdrop:bg-transparent",
-    )
-    .attrs({
-      "data-x": menu.x ? String(menu.x) : undefined,
-      "data-y": menu.y ? String(menu.y) : undefined,
-    })
-    .on("cancel", options.closed)
-    .children(
-      h.p
-        .class("truncate px-2 py-1.5 text-xs font-medium text-ink-muted")
-        .children(project?.name ?? group?.name),
-      project && [
-        h.button
-          .class(row)
-          .on("click", options.opened({ page: Page.Browse(), projectId: project.projectId }))
-          .children(icon(h, "project"), "Open project"),
-        h.button
-          .class(row)
-          .on(
-            "click",
-            options.opened({ page: detailsPage(snapshot, project), projectId: project.projectId }),
-          )
-          .children(icon(h, "edit"), "Edit project"),
-        h.button
-          .class(row + " text-danger")
-          .on(
-            "click",
-            options.opened({
-              page: Page.Delete({ revision: project.revision }),
-              projectId: project.projectId,
-            }),
-          )
-          .children(icon(h, "trash"), "Delete project"),
-      ],
-      group && [
-        h.button
-          .class(row)
-          .on("click", options.opened({ page: Page.Create({ groupId: group.id }) }))
-          .children(icon(h, "plus"), "Create project here"),
-        h.button
-          .class(row)
-          .on("click", options.editGroup(group))
-          .children(icon(h, "edit"), "Edit group"),
-        h.button
-          .class(row)
-          .on("click", options.manageGroups)
-          .children(icon(h, "groups"), "Manage groups"),
-      ],
-      h.button
-        .class(row + " border-t border-line text-ink-muted")
-        .on("click", options.closed)
-        .children(icon(h, "close"), "Cancel"),
-    );
+export function projectGroupMenu<M>(
+  h: Html.H<M>,
+  group: DirectoryGroup,
+  options: { readonly onOpen: Open<M>; readonly onEdit: M; readonly onManage: M },
+): MenuSections<M> {
+  return [
+    [
+      {
+        kind: "action",
+        label: "Create project here",
+        opensDialog: true,
+        icon: icon(h, "plus"),
+        onPick: options.onOpen({ page: Page.Create({ groupId: group.id }) }),
+      },
+      {
+        kind: "action",
+        label: "Edit group",
+        opensDialog: true,
+        icon: icon(h, "edit"),
+        onPick: options.onEdit,
+      },
+      {
+        kind: "action",
+        label: "Manage groups",
+        opensDialog: true,
+        icon: Icon(h, FolderCog),
+        onPick: options.onManage,
+      },
+    ],
+  ];
 }

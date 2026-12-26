@@ -92,6 +92,8 @@ export const Submission = UiSchema.TaggedEnum({
 
 export const Model = Schema.Struct({
   target: Schema.NullOr(Schema.String),
+  openedFrom: Schema.NullOr(Schema.String),
+  inSidebar: Schema.Boolean,
   page: Page,
   edit: Edit,
   pending: Schema.NullOr(
@@ -104,7 +106,11 @@ export type Model = typeof Model.Type;
 export const Message = UiSchema.TaggedEnum({
   Received: {},
   ChangedRoute: { previous: ProjectsRoute },
-  Opened: { page: Page, projectId: Schema.optionalKey(Schema.String) },
+  Opened: {
+    page: Page,
+    projectId: Schema.optionalKey(Schema.String),
+    inSidebar: Schema.optionalKey(Schema.Boolean),
+  },
   Cancelled: {},
   CreatingSeveral: {},
   RefusedSeveral: {},
@@ -128,6 +134,8 @@ export const editorProps = { snapshot: Schema.NullOr(Snapshot), blocked: Schema.
 
 export const closed = {
   target: null,
+  openedFrom: null,
+  inSidebar: false,
   page: Page.Browse(),
   pending: null,
   edit: Edit.Idle(),

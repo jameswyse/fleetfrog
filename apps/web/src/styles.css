@@ -626,7 +626,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   color: var(--group-color, inherit);
 }
 
-.project-group[data-drop="true"] {
+[data-sortable-list][data-drop] {
   box-shadow: inset 0 0 0 2px var(--color-accent);
 }
 .floating-notice {

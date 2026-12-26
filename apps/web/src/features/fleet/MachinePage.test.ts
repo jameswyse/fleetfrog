@@ -12,7 +12,6 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { FleetPage } from "./FleetPage.ts";
-import { MachineHeader } from "./MachineHeader.ts";
 import { MachinePage } from "./MachinePage.ts";
 import {
   machine,
@@ -20,6 +19,7 @@ import {
   live,
   fleet,
   controlledHub,
+  homelab,
   unconfirmedHub,
   unconfirmed,
   takeRequest,
@@ -46,7 +46,8 @@ test(
         const play = yield* HtmlPlay.make(MachinePage, {
           route: settings(machine.id),
           owner: null,
-          overview: AppRoute.Fleet(),
+          rescanning: false,
+          removing: null,
         });
 
         const address = HtmlLocator.role("textbox", { name: "Address" });
@@ -75,7 +76,8 @@ test(
       const play = yield* HtmlPlay.make(MachinePage, {
         route: AppRoute.Machine({ params: { machineId: machine.id }, search: { tab: "repos" } }),
         owner: null,
-        overview: AppRoute.Fleet(),
+        rescanning: false,
+        removing: null,
       });
 
       assert(play.root.query(HtmlLocator.role("link", { name: "Overview" })));
@@ -95,7 +97,8 @@ test(
       const play = yield* HtmlPlay.make(MachinePage, {
         route: settings(machine.id),
         owner: null,
-        overview: AppRoute.Fleet(),
+        rescanning: false,
+        removing: null,
       });
 
       const folder = HtmlLocator.role("textbox", { name: "Archive folder" });
@@ -156,16 +159,14 @@ test(
         const router = yield* Router.Router;
         const overview = AppRoute.Fleet({ search: { filters: ["offline"] } });
 
-        const play = yield* HtmlPlay.make(MachinePage, {
-          route: settings(machine.id),
-          owner: null,
-          overview,
-        });
+        const play = yield* HtmlPlay.make(FleetPage, { route: overview, owner: null });
+
+        play.root.setProps({ route: settings(machine.id), owner: null });
+        yield* TestHost.settle;
 
         yield* play.click(HtmlLocator.role("button", { name: "Remove machine…" }));
         yield* play.click(HtmlLocator.role("button", { name: "Remove machine" }));
-        const remove = yield* Queue.take(sent);
-        assert.equal(remove.tag, "RemoveMachine");
+        const remove = yield* takeRequest(sent, "RemoveMachine");
         yield* SubscriptionRef.set(state, live({ ...fleet, machines: [] }));
         yield* TestHost.settle;
         yield* write({ _tag: "Exit", clientId: 0, requestId: remove.id, exit: Exit.void });
@@ -189,12 +190,13 @@ test(
       const play = yield* HtmlPlay.make(MachinePage, {
         route: summary,
         owner: null,
-        overview: AppRoute.Fleet(),
+        rescanning: false,
+        removing: null,
       });
 
       assert.equal(play.root.get(tab(/^Repos/)).attrs?.href, AppRoute.print(repos));
 
-      play.root.setProps({ route: repos, owner: null, overview: AppRoute.Fleet() });
+      play.root.setProps({ route: repos, owner: null, rescanning: false, removing: null });
       yield* TestHost.settle;
       assert.equal(play.root.get(tab(/^Overview/)).attrs?.href, AppRoute.print(summary));
     }).pipe(Effect.provide(unconfirmedHub())),
@@ -206,12 +208,12 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const params = { machineId: machine.id };
-      const overview = AppRoute.Fleet();
 
       const play = yield* HtmlPlay.make(MachinePage, {
         route: AppRoute.Machine({ params, search: { tab: "repos" } }),
         owner: "tester",
-        overview,
+        rescanning: false,
+        removing: null,
       });
 
       yield* play
@@ -232,7 +234,12 @@ test(
         "Coding agents",
       ]);
 
-      play.root.setProps({ route: settings(machine.id), owner: "tester", overview });
+      play.root.setProps({
+        route: settings(machine.id),
+        owner: "tester",
+        rescanning: false,
+        removing: null,
+      });
       yield* TestHost.settle;
       assert(play.root.query(HtmlLocator.role("switch", { name: "Repositories" })));
       assert.equal(
@@ -274,7 +281,8 @@ test(
         const play = yield* HtmlPlay.make(MachinePage, {
           route: settings(machine.id),
           owner: null,
-          overview: AppRoute.Fleet(),
+          rescanning: false,
+          removing: null,
         });
 
         const sessions = HtmlLocator.role("switch", { name: "Agent sessions" });
@@ -308,7 +316,8 @@ test(
         const play = yield* HtmlPlay.make(MachinePage, {
           route: settings(machine.id),
           owner: null,
-          overview: AppRoute.Fleet(),
+          rescanning: false,
+          removing: null,
         });
 
         const folder = HtmlLocator.role("textbox", { name: "Archive folder" });
@@ -348,7 +357,8 @@ test(
         const play = yield* HtmlPlay.make(MachinePage, {
           route: settings(machine.id),
           owner: null,
-          overview: AppRoute.Fleet(),
+          rescanning: false,
+          removing: null,
         });
 
         const folder = HtmlLocator.role("textbox", { name: "Archive folder" });
@@ -390,7 +400,15 @@ for (const { answer, shown } of [
         const { sent, write, hub } = yield* controlledHub;
 
         yield* Effect.gen(function* () {
-          const play = yield* playWithToasts((h) => MachineHeader(h, { props: { machine } }));
+          const play = yield* playWithToasts((h) =>
+            FleetPage(h, {
+              props: {
+                route: AppRoute.Machine({ params: { machineId: machine.id } }),
+                owner: null,
+              },
+            }),
+          );
+
           yield* play.click(HtmlLocator.role("button", { name: "Rescan" }));
           const request = yield* takeRequest(sent, "Refresh");
           yield* write({ _tag: "Exit", clientId: 0, requestId: request.id, exit: answer });
@@ -401,6 +419,111 @@ for (const { answer, shown } of [
     ),
   );
 }
+
+test(
+  "a machine moves to a group at once, and goes back with an explanation if the hub refuses",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { sent, write, hub, state } = yield* controlledHub;
+      yield* SubscriptionRef.set(state, live({ ...fleet, groups: [homelab] }));
+
+      yield* Effect.gen(function* () {
+        const play = yield* playWithToasts((h) =>
+          FleetPage(h, {
+            props: {
+              route: AppRoute.Machine({ params: { machineId: machine.id } }),
+              owner: null,
+            },
+          }),
+        );
+
+        const row = HtmlLocator.role("link", { name: "studio" });
+        const inHomelab = Locator.inside(Locator.attr("data-sortable-list", homelab.id), row);
+
+        yield* play.focus(row);
+        yield* play.press("ContextMenu");
+        yield* play.focus(HtmlLocator.role("menuitem", { name: "Move to group" }));
+        yield* play.press("ArrowRight");
+        yield* play.click(HtmlLocator.role("menuitemradio", { name: homelab.name }));
+        yield* play.expect(inHomelab).toBeFocused();
+
+        const { id } = yield* takeRequest(sent, "SetMachineGroup");
+
+        yield* write({
+          _tag: "Exit",
+          clientId: 0,
+          requestId: id,
+          exit: Exit.fail(new MachineNotFound({ machineId: machine.id })),
+        });
+
+        yield* TestHost.settle;
+        yield* play.expect(inHomelab).toBeAbsent();
+        yield* play.expect(row).toBeFocused();
+        assert(play.root.query(Locator.text("Couldn't move studio")));
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "moving a machine out of the group a search found it by leaves the focus on the search",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, state } = yield* controlledHub;
+
+      yield* SubscriptionRef.set(
+        state,
+        live({ ...fleet, groups: [homelab], machines: [{ ...machine, groupId: homelab.id }] }),
+      );
+
+      yield* Effect.gen(function* () {
+        const play = yield* playWithToasts((h) =>
+          FleetPage(h, {
+            props: {
+              route: AppRoute.Machine({ params: { machineId: machine.id } }),
+              owner: null,
+            },
+          }),
+        );
+
+        const row = HtmlLocator.role("link", { name: "studio" });
+        const search = HtmlLocator.role("searchbox", { name: "Search machines" });
+
+        yield* play.type(search, homelab.name);
+        yield* play.focus(row);
+        yield* play.press("ContextMenu");
+        yield* play.focus(HtmlLocator.role("menuitem", { name: "Move to group" }));
+        yield* play.press("ArrowRight");
+        yield* play.click(HtmlLocator.role("menuitemradio", { name: "No group" }));
+        yield* play.expect(search).toBeFocused();
+        assert(!play.root.query(row));
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "going back from a machine's removal leaves it behind",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, state } = yield* controlledHub;
+      yield* SubscriptionRef.set(state, live({ ...fleet, machines: [machine, offline] }));
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(FleetPage, { route: settings(machine.id), owner: null });
+        const removal = HtmlLocator.role("dialog", { name: /^Remove/ });
+
+        yield* play.click(HtmlLocator.role("button", { name: "Remove machine…" }));
+        yield* play.expect(removal).toExist();
+        play.root.setProps({ route: AppRoute.Fleet(), owner: null });
+        yield* TestHost.settle;
+        play.root.setProps({ route: settings(offline.id), owner: null });
+        yield* TestHost.settle;
+        assert(!play.root.query(removal));
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "coding agents that aren't known yet say why, and never that none are installed",
@@ -424,7 +547,8 @@ test(
         const play = yield* HtmlPlay.make(MachinePage, {
           route: AppRoute.Machine({ params: { machineId: machine.id } }),
           owner: null,
-          overview: AppRoute.Fleet(),
+          rescanning: false,
+          removing: null,
         });
 
         yield* play.expect(Locator.text("Update the FleetFrog agent to see the rest")).toExist();

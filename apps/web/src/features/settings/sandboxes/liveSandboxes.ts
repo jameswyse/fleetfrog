@@ -1,4 +1,5 @@
 import { Duration, Effect, Stream } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
 import { Hub, watchResult } from "#/rpc/Hub.ts";
@@ -70,3 +71,12 @@ export class AnsweredSandboxes extends Query.StreamService<AnsweredSandboxes>()(
     ),
   );
 }
+
+export const connectedSandboxes = (
+  sandboxes: AsyncResult.AsyncResult<typeof AnsweredSandboxes.success.Type, unknown>,
+) =>
+  AsyncResult.isSuccess(sandboxes) &&
+  sandboxes.value._tag === "Ready" &&
+  sandboxes.value.value.connected.length > 0
+    ? sandboxes.value.value
+    : null;
