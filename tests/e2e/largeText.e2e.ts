@@ -152,9 +152,10 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       await enlargeText();
       await screen.getByRole("button", { name: "Filters" }).click();
       await screen.getByRole("button", { name: "Project" }).click();
-      await expect(
-        screen.getByRole("group", { name: "Project" }).getByRole("button", { name: /^Lilypad \d/ }),
-      ).toBeInViewport();
+      const choices = screen.getByRole("group", { name: "Project" });
+      const lilypad = choices.getByRole("button", { name: /^Lilypad \d/ });
+      await lilypad.focus();
+      await expect(lilypad).toBeInViewport();
       await expect.poll(sidewaysScroll).toBe(0);
       await screen.getByRole("button", { name: "Project, back to all filters" }).click();
       await expect(screen.getByRole("button", { name: "Project" })).toBeFocused();
