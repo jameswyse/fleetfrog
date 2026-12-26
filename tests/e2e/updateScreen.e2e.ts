@@ -70,7 +70,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] an update leaves a page alone while someone is choosing repos to link",
+  "[deterministic] an update leaves a page alone while someone is linking repos or adding a machine",
   async ({ fleet, browser, screen }) => {
     await browser.addInitScript(servesNewVersionWhenAsked);
     await browser.goto(`${fleet.url}/projects`);
@@ -82,6 +82,16 @@ testOwner(
     await repo.check();
     await updateHub({ fleet, browser, screen });
     await expect(repo).toBeChecked();
+    expect(await runsOldVersion(browser)).toBe(true);
+
+    await browser.goto(`${fleet.url}/fleet/pair`);
+
+    const sessions = screen.getByRole("switch", { name: "Agent sessions" });
+
+    await sessions.click();
+    await expect(sessions).not.toBeChecked();
+    await updateHub({ fleet, browser, screen });
+    await expect(sessions).not.toBeChecked();
     expect(await runsOldVersion(browser)).toBe(true);
   },
 );

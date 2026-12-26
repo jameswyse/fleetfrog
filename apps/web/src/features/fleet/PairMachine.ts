@@ -9,6 +9,7 @@ import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { CopyButton } from "#/ui/CopyButton.ts";
 import { guideLink } from "#/ui/guideLink.ts";
+import { holdsPage } from "#/ui/isEditing.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { NewMachineSettings } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -410,31 +411,34 @@ export const PairMachine = Html.component({
             onChoosePurpose: (purpose) => PairMessage.ChosePurpose({ purpose }),
             onSwitch: (feature, enabled) => PairMessage.SwitchedFeature({ feature, enabled }),
           }),
-        h.div.class("space-y-4 rounded-xl border border-line bg-surface p-5").children(
-          machine === undefined
-            ? instructions(
-                h,
-                model.pairing,
-                fleet.hubVersion,
-                known,
-                known?.features ?? model.settings.features,
-              )
-            : null,
-          h.p
-            .attr("role", "status")
-            .class(machine === undefined ? "text-ink-muted" : "")
-            .children(
-              machine === undefined ? pairingStatus(model.pairing) : pairedStatus(h, machine),
-            ),
-          machine !== undefined &&
-            h.a
-              .ref(openMachine)
-              .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
-              .class(
-                "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
-              )
-              .children("Open " + machineLabel(machine)),
-        ),
+        h.div
+          .attrs({ [holdsPage]: machine === undefined ? "" : undefined })
+          .class("space-y-4 rounded-xl border border-line bg-surface p-5")
+          .children(
+            machine === undefined
+              ? instructions(
+                  h,
+                  model.pairing,
+                  fleet.hubVersion,
+                  known,
+                  known?.features ?? model.settings.features,
+                )
+              : null,
+            h.p
+              .attr("role", "status")
+              .class(machine === undefined ? "text-ink-muted" : "")
+              .children(
+                machine === undefined ? pairingStatus(model.pairing) : pairedStatus(h, machine),
+              ),
+            machine !== undefined &&
+              h.a
+                .ref(openMachine)
+                .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
+                .class(
+                  "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
+                )
+                .children("Open " + machineLabel(machine)),
+          ),
       );
     },
   })
