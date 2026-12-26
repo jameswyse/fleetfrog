@@ -119,17 +119,23 @@ export function pullRequestRows<M>(
                         h.span
                           .class("block text-changes")
                           .children("Local commit differs from GitHub"),
-                      copy.matches === null &&
+                      copy.parked === null &&
+                        h.span
+                          .class("block text-changes")
+                          .children("Worktree unavailable · Branch location unknown"),
+                      copy.parked !== null &&
+                        !copy.unavailable &&
+                        copy.matches === null &&
                         h.span
                           .class("block text-ink-muted")
                           .children(
                             copy.branchVerified ? "Commit not compared" : "Branch match unverified",
                           ),
-                      !copy.online &&
+                      (!copy.online || copy.unavailable) &&
                         h.span
-                          .class("block text-ink-muted")
+                          .class(copy.unavailable ? "block text-changes" : "block text-ink-muted")
                           .children(
-                            "Scanned ",
+                            copy.unavailable ? "Unavailable · Last read " : "Scanned ",
                             RelativeTime(h, { key, props: { at: copy.scannedAt } }),
                           ),
                     );

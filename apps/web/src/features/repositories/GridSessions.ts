@@ -48,6 +48,7 @@ export function sessionCell<M>(
   entries: ReadonlyArray<MachineCheckout>,
 ) {
   let latest: GridSession | undefined;
+  const unavailable = entries.find(({ checkout }) => checkout.unavailable)?.checkout;
 
   for (const { machineId, checkout } of entries) {
     const session = sessions.folders?.get(JSON.stringify([machineId, checkout.path]));
@@ -60,6 +61,21 @@ export function sessionCell<M>(
     }
   }
 
+  const warning =
+    unavailable &&
+    h.span
+      .class(
+        "mt-0.5 block text-xs text-changes max-sm:-mx-1 max-sm:text-[0.6875rem] max-sm:tracking-tight",
+      )
+      .children(
+        "Unavailable · Last read ",
+        RelativeTime(h, {
+          key: unavailable.path,
+          props: { at: unavailable.scannedAt, format: "age" },
+        }),
+        h.span.class("sr-only").children(" " + unavailable.path),
+      );
+
   if (!latest) {
     return h.span
       .class("text-xs text-ink-muted")
@@ -70,6 +86,7 @@ export function sessionCell<M>(
               h.span.class("sr-only").children(sessions.empty),
             ]
           : sessions.empty,
+        warning,
       );
   }
 
@@ -77,16 +94,21 @@ export function sessionCell<M>(
 
   return h.span
     .class("block w-full min-w-0")
-    .attr("title", title + "\n" + latest.folder)
+    .attr(
+      "title",
+      title + "\n" + latest.folder + (unavailable ? "\nUnavailable: " + unavailable.path : ""),
+    )
     .children(
       h.span
-        .class("block truncate text-[0.8125rem]")
+        .class("line-clamp-1 text-[0.8125rem]")
         .children(
           agentNames[latest.tool],
           " · ",
           RelativeTime(h, { key: latest.session, props: { at: latest.activeAt, format: "age" } }),
+          warning && " · " + title,
         ),
-      h.span.class("mt-0.5 block truncate text-xs text-ink-muted").children(title),
+      !warning && h.span.class("mt-0.5 line-clamp-1 text-xs text-ink-muted").children(title),
       h.span.class("sr-only").children(" in " + latest.folder),
+      warning,
     );
 }

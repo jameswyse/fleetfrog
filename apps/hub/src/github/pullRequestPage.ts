@@ -14,26 +14,76 @@ import type {
   PullRequestQuery,
   PullRequestRow,
 } from "@fleetfrog/protocol/dashboard/pullRequests";
-import type { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { LinkedWorktree, PullRequest } from "@fleetfrog/protocol/domain/checkout";
+import type { Fleet, MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
 
 import type { GithubViewer } from "../auth/userStore.ts";
 import type { Readings } from "./githubReadings.ts";
 import type { GithubSettings } from "./githubStore.ts";
+
+function unscannedWorktree(
+  repository: Repository,
+  machineId: string,
+  worktrees: ReadonlyArray<LinkedWorktree>,
+  branch: string,
+) {
+  for (const tree of worktrees) {
+    if (tree.branch !== branch) {
+      continue;
+    }
+
+    const scan = repository.checkouts.find(
+      (entry) => entry.machineId === machineId && entry.checkout.path === tree.path,
+    )?.checkout;
+
+    if (scan?.unavailable || (tree.state === "Present" && scan?.status._tag !== "Read")) {
+      return { path: tree.path, lastReading: scan?.unavailable ? scan : undefined };
+    }
+  }
+
+  return undefined;
+}
+
+function cloneKey({ machineId, checkout }: MachineCheckout) {
+  return JSON.stringify([machineId, clonePath(checkout)]);
+}
 
 function branchCopies(
   repository: Repository,
   machines: Map<string, Fleet["machines"][number]>,
   branch: string,
   sha: string | undefined,
+  reportedPull: PullRequest | undefined,
 ) {
   const copies: PullRequestCopy[] = [];
   const reported = new Map<string, PullRequestCopy>();
   const active = new Set<string>();
 
-  for (const { machineId, checkout } of repository.checkouts) {
-    const machine = machines.get(machineId);
+  const reportingClones =
+    reportedPull &&
+    new Set(
+      repository.checkouts.flatMap((entry) =>
+        entry.checkout.github?.pullRequests.some(
+          (pull) =>
+            pull.number === reportedPull.number &&
+            pull.branch === branch &&
+            pull.url.toLowerCase() === reportedPull.url.toLowerCase(),
+        )
+          ? [cloneKey(entry)]
+          : [],
+      ),
+    );
 
-    if (!machine || checkout.status._tag !== "Read") {
+  for (const copyEntry of repository.checkouts) {
+    const { machineId, checkout } = copyEntry;
+    const machine = machines.get(machineId);
+    const clone = cloneKey(copyEntry);
+
+    if (
+      !machine ||
+      checkout.status._tag !== "Read" ||
+      (reportingClones && !reportingClones.has(clone))
+    ) {
       continue;
     }
 
@@ -43,23 +93,27 @@ function branchCopies(
 
     const linked =
       !current && checkout.worktree._tag === "Main"
-        ? git.worktrees.find(
-            (tree) =>
-              tree.branch === branch &&
-              tree.state === "Present" &&
-              !repository.checkouts.some(
-                (entry) =>
-                  entry.machineId === machineId &&
-                  entry.checkout.path === tree.path &&
-                  entry.checkout.status._tag === "Read",
-              ),
-          )
+        ? unscannedWorktree(repository, machineId, git.worktrees, branch)
         : undefined;
 
     if (!current && !local && !linked) {
       continue;
     }
 
+    const locationUnknown =
+      !current &&
+      !linked &&
+      repository.checkouts.some(
+        (entry) =>
+          entry.machineId === machineId &&
+          entry.checkout.unavailable &&
+          entry.checkout.status._tag === "Failed" &&
+          entry.checkout.worktree._tag === "Linked" &&
+          entry.checkout.worktree.mainPath === clonePath(checkout) &&
+          !git.worktrees.some((tree) => tree.path === entry.checkout.path),
+      );
+
+    const { unavailable, scannedAt } = linked?.lastReading ?? checkout;
     const commit = current ? git.lastCommit?.sha : local?.tip?.sha;
 
     const copy = {
@@ -67,15 +121,14 @@ function branchCopies(
       machine: machineId,
       name: machineLabel(machine),
       path: linked?.path ?? checkout.path,
-      awaitingScan: Boolean(linked),
+      awaitingScan: Boolean(linked && !linked.lastReading),
       online: machine.connection._tag === "Online",
-      scannedAt: checkout.scannedAt,
+      scannedAt,
       branchVerified: sha !== undefined,
-      matches: sha && commit ? sha === commit : null,
-      parked: !current && !linked,
+      ...(unavailable && { unavailable }),
+      matches: !unavailable && !locationUnknown && sha && commit ? sha === commit : null,
+      parked: locationUnknown ? null : !current && !linked,
     };
-
-    const clone = JSON.stringify([machineId, clonePath(checkout)]);
 
     if (current) {
       copies.push(copy);
@@ -234,22 +287,16 @@ export function pullRequestPage(
             ? "opened"
             : "other";
 
-      const head = detail
-        ? detail.path && byPath.get(detail.path)
-        : {
-            ...repo,
-            checkouts: repo.checkouts.filter(({ checkout }) =>
-              checkout.github?.pullRequests.some(
-                (pull) =>
-                  pull.number === pr.number &&
-                  pull.branch === pr.branch &&
-                  pull.url.toLowerCase() === url,
-              ),
-            ),
-          };
+      const head = detail ? detail.path && byPath.get(detail.path) : repo;
 
       const copies = head
-        ? branchCopies(head, machines, detail?.branch ?? pr.branch, detail?.sha)
+        ? branchCopies(
+            head,
+            machines,
+            detail?.branch ?? pr.branch,
+            detail?.sha,
+            detail ? undefined : pr,
+          )
         : [];
 
       if (
