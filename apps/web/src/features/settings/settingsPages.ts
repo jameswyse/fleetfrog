@@ -1,13 +1,10 @@
 import {
   BrushCleaning,
   CircleDollarSign,
-  Cloud,
   DatabaseBackup,
-  GitPullRequest,
   KeyRound,
   LibraryBig,
   MessagesSquare,
-  Network,
   Plug,
   RefreshCw,
   ScrollText,
@@ -19,6 +16,7 @@ import {
 
 import { redirectFor } from "#/app/redirectFor.ts";
 import { AppRoute } from "#/app/routes.ts";
+import { integrationIcons } from "#/ui/integrationIcons.ts";
 import { wordsIn } from "@fleetfrog/protocol/domain/wordsIn";
 
 import type { IconNode } from "lucide";
@@ -160,7 +158,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
       {
         route: AppRoute.GithubSettings(),
         name: "GitHub",
-        icon: GitPullRequest,
+        icon: integrationIcons.github,
         synonyms:
           "pull requests prs owners organisations organizations actions billing costs jobs runners",
         settings: [
@@ -171,28 +169,28 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
       {
         route: AppRoute.BoatSettings(),
         name: "Boat",
-        icon: Cloud,
+        icon: integrationIcons.boat,
         synonyms: "cloud sandboxes",
         settings: [{ name: "Key", synonyms: "api token connect" }],
       },
       {
         route: AppRoute.ExeDevSettings(),
         name: "exe.dev",
-        icon: Cloud,
+        icon: integrationIcons.exeDev,
         synonyms: "cloud sandboxes vms virtual machines",
         settings: [{ name: "Token", synonyms: "api key connect" }],
       },
       {
         route: AppRoute.FlySettings(),
         name: "Fly.io",
-        icon: Cloud,
+        icon: integrationIcons.fly,
         synonyms: "cloud sandboxes sprites flyctl",
         settings: [{ name: "Token", synonyms: "api key connect" }],
       },
       {
         route: AppRoute.TailscaleSettings(),
         name: "Tailscale",
-        icon: Network,
+        icon: integrationIcons.tailscale,
         synonyms: "tailnet vpn devices",
         settings: [
           { name: "Client secret", synonyms: "oauth connect" },
