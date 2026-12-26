@@ -4,7 +4,7 @@ import { owner } from "../../tools/e2e/environment.ts";
 import { startIdentityProvider } from "../../tools/e2e/oidc.ts";
 import { startSignInClient } from "../../tools/e2e/signInClient.ts";
 import { mainNavigation, openPage, settingsNavigation } from "./testFleet.ts";
-import { setUpOwner, testOwner } from "./testOwner.ts";
+import { button, testOwner } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
 import type { Screen } from "e2e";
@@ -238,7 +238,17 @@ testOwner(
   async ({ fleet, app, browser, screen }) => {
     await app.clearState();
     await browser.goto(`${fleet.url}/set-up`);
-    await setUpOwner({ fleet, screen });
+    const email = screen.getByRole("textbox", { name: "Your email" });
+    await screen.getByRole("textbox", { name: "Set-up code" }).fill(await fleet.createSetUpCode());
+    await email.fill("typo@e2e.example.test");
+    await screen.getByLabel("Password", { exact: true }).fill(owner.password);
+    await screen.getByLabel("Confirm password", { exact: true }).fill(owner.password);
+    await button(screen, "Set up account").click();
+    await expect(email).toHaveAttribute("aria-invalid", "true");
+    await expect(email).toBeFocused();
+    await email.fill(owner.email);
+    await button(screen, "Set up account").click();
+    await expect(button(screen, "Account menu for E2E owner")).toBeVisible();
     await browser.goto(`${fleet.url}/settings/authentication/users`);
     await expect(screen.getByRole("heading", { name: "1 user" })).toBeVisible();
     await browser.goto(`${fleet.url}/settings/authentication`);

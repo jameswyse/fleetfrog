@@ -113,6 +113,7 @@ test(
           nested: true,
           compact: true,
           hiddenColumns: [...hidden, "agent"],
+          columnOrder: [],
         });
       }
 

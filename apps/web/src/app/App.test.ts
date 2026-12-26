@@ -201,6 +201,27 @@ test(
 );
 
 test(
+  "the notice about an admin's page stays where it leads and goes when they open something",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, router, settle } = yield* dashboard(AppRoute.Users(), signedIn("user"));
+      const refusal = Locator.text("Only admins can open that page.");
+      const closing = Locator.attr("data-ending-style", "");
+      const visit = (address: string) => router.navigate(address).pipe(Effect.andThen(settle));
+      yield* settle;
+      assert.equal(router.location().url, "/repos");
+      yield* play.expect(refusal).toExist();
+      yield* play.expect(closing).toBeAbsent();
+      yield* visit("/repos?repo=github.com/orchard/pond");
+      yield* play.expect(closing).toExist();
+      yield* visit(AppRoute.Users.href());
+      yield* play.expect(refusal).toExist();
+      assert.equal(play.root.query(closing), undefined);
+    }),
+  ),
+);
+
+test(
   "someone whose session ends is told so on the sign-in page, which returns them to where they were",
   testEffect(() =>
     Effect.gen(function* () {

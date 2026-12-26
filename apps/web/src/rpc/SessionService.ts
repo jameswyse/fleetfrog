@@ -84,6 +84,7 @@ class SessionFailure extends Schema.TaggedError<
     "StorageUnavailable",
     "MissingCredentials",
     "PasswordsOff",
+    "NoAccount",
     "Unconfirmed",
     "StorageUnconfirmed",
   ]),
@@ -223,6 +224,7 @@ const makeSession = Effect.gen(function* () {
     return yield* client.get("/auth/session").pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.flatMap(decode),
+      Effect.timeout("15 seconds"),
       Effect.matchEffect({
         onSuccess: (session) =>
           set(session, previous, "Refresh").pipe(Effect.as({ hubAway: false })),
@@ -410,6 +412,10 @@ const makeSession = Effect.gen(function* () {
 
     if (response.status >= 200 && response.status < 300) {
       return yield* applySubmission(previous, response, "Rejected");
+    }
+
+    if (response.status === 422) {
+      return yield* new SessionFailure({ reason: "NoAccount" });
     }
 
     yield* refresh();

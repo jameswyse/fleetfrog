@@ -46,6 +46,24 @@ test(
   ),
 );
 
+test(
+  "a project's Sessions tab that can't load offers another try",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const hub = yield* testSessionHub;
+      yield* hub.interrupt;
+      const { play } = yield* open(hub);
+      const retry = HtmlLocator.role("button", { name: "Try again" });
+      assert(play.root.query(Locator.text("Couldn’t load sessions.")));
+      yield* hub.recover;
+      yield* play.click(retry);
+      yield* play.expect(HtmlLocator.role("link", { name: /Which pump/u })).toExist();
+      assert.equal(play.root.query(retry), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 for (const { reason, change, message, kept } of [
   {
     reason: "a session list that can't refresh stays and says it may be out of date",

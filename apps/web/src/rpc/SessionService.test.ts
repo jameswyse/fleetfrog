@@ -104,9 +104,26 @@ test(
       const { refused } = yield* startSession(() => answer);
 
       answer = Effect.never;
+      yield* Effect.forkChild(Effect.forever(TestClock.adjust("1 second")));
+      assert.equal((yield* refused)._tag, "Denied");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session check that stalls doesn't stop the next one finding that the session ended",
+  testEffect(() =>
+    Effect.gen(function* () {
+      let answer: Effect.Effect<Session> = Effect.succeed(signedIn);
+      const { session, refused } = yield* startSession(() => answer);
+
+      answer = Effect.never;
+      yield* Effect.forkChild(session.refresh(), { startImmediately: true });
+      answer = Effect.succeed({ _tag: "SignedOut", methods });
       const pending = yield* Effect.forkChild(refused);
       yield* TestClock.adjust("15 seconds");
       assert.equal((yield* Fiber.join(pending))._tag, "Denied");
+      assert.equal((yield* session.current)._tag, "SignedOut");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
