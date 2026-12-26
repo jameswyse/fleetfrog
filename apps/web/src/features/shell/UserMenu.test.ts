@@ -1,7 +1,7 @@
 import { Deferred, Effect, Layer, Stream } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -110,12 +110,11 @@ test(
       const session = yield* SessionService;
       const before = yield* currentUser;
 
-      const play = yield* HtmlPlay.make(UserMenu, {
-        user: before.user,
-        colorScheme: "system",
-        version: null,
-        commit: null,
-      });
+      const play = yield* playWithToasts((h) =>
+        UserMenu(h, {
+          props: { user: before.user, colorScheme: "system", version: null, commit: null },
+        }),
+      );
 
       const menu = HtmlLocator.role("button", { name: /Account menu/ });
       const signOut = HtmlLocator.role("button", { name: /sign out|retry sign-out/i });
@@ -126,13 +125,21 @@ test(
       yield* play.click(menu);
       yield* TestClock.adjust("1 minute");
       yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
-      const failure = Locator.text("Couldn't confirm sign-out. Try again.");
-      assert(play.root.query(failure));
+      const failure = "Couldn't confirm sign-out. Try again.";
+      assert(play.root.query(noticeSaying(failure)));
       yield* play.click(menu);
+      const inMenu = Locator.text(failure).pipe(Locator.inside(HtmlLocator.role("dialog")));
+      assert(play.root.query(inMenu));
+      assert(!play.root.query(noticeSaying(failure)));
       yield* play.click(signOut);
       assert.equal(attempts, 2);
-      assert(play.root.query(HtmlLocator.role("dialog")));
-      assert(play.root.query(failure));
+      assert(play.root.query(inMenu));
+      yield* play.click(menu);
+      assert(play.root.query(noticeSaying(failure)));
+      yield* play.click(menu);
+      assert(play.root.query(inMenu));
+      yield* play.click(menu);
+      assert(!play.root.query(noticeSaying(failure)));
       assert.deepEqual(yield* session.current, before);
     }).pipe(
       Effect.provide(
