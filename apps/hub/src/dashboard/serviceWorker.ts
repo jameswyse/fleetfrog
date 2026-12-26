@@ -1,5 +1,7 @@
 import { HttpRouter, HttpServerResponse } from "effect/http";
 
+import { hubHeader } from "@fleetfrog/protocol/dashboard/hubHeader";
+
 import { waitingPage } from "./waitingPage.ts";
 
 const page = waitingPage({
@@ -20,7 +22,9 @@ async function open(request) {
   try {
     const response = await fetch(request);
 
-    return response.status === 502 || response.status === 504 ? unreachable() : response;
+    return response.status >= 502 && !response.headers.has(${JSON.stringify(hubHeader)})
+      ? unreachable()
+      : response;
   } catch {
     return unreachable();
   }

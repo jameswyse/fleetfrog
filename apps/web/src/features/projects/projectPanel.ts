@@ -2,6 +2,7 @@ import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
+import { holdsPage } from "#/ui/isEditing.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 
 import { groupIcon } from "../groups/groupIcon.ts";
@@ -195,6 +196,7 @@ export function projectPanel<EditorServices>(
           .children(projectTabContent(h, { owner, route, project, snapshot, blocked, resources }))
       : h.div
           .key("editor")
+          .attr(holdsPage, "")
           .class("mx-auto w-full max-w-xl space-y-5 pt-6")
           .children(
             h.h3

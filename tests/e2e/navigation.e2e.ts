@@ -260,7 +260,7 @@ test("[deterministic] a page left open through a hub update waits to be reloaded
   expect(await browser.evaluate<number>("() => attempts")).toBe(attempts);
 });
 
-test("[deterministic] an incompatible dashboard reloads when the hub serves a new version", async ({
+test("[deterministic] an incompatible dashboard reloads at the same place when the hub serves a new version", async ({
   app,
   screen,
   browser,
@@ -268,7 +268,12 @@ test("[deterministic] an incompatible dashboard reloads when the hub serves a ne
   await browser.addInitScript(`
     if (performance.getEntriesByType("navigation")[0]?.type !== "reload") {
       globalThis.attempts = 0;
-      ${incompatibleFleet}
+      globalThis.WebSocket = class extends WebSocket {
+        constructor(url) {
+          super(url);
+          globalThis.hubSocket = this;
+        }
+      };
       const request = globalThis.fetch;
 
       globalThis.fetch = (...args) =>
@@ -277,9 +282,18 @@ test("[deterministic] an incompatible dashboard reloads when the hub serves a ne
           : request(...args);
     }
   `);
-  await app.open("/repos");
-  await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toBeVisible();
-  expect(
-    await browser.evaluate<string>('() => performance.getEntriesByType("navigation")[0].type'),
-  ).toBe("reload");
+  await browser.setViewport({ width: 390, height: 320 });
+  await app.open("/fleet");
+  await expect(screen.getByRole("link", { name: "E2E clone machine" })).toBeVisible();
+  await browser.evaluate("() => scrollTo(0, 150)");
+  await browser.evaluate(`(() => {
+    ${incompatibleFleet}
+    hubSocket.close();
+  })()`);
+  await expect
+    .poll(() =>
+      browser.evaluate<string>('() => performance.getEntriesByType("navigation")[0].type'),
+    )
+    .toBe("reload");
+  await expect.poll(() => browser.evaluate<number>("() => Math.round(scrollY)")).toBe(150);
 });

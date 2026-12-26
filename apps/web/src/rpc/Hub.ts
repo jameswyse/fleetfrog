@@ -302,7 +302,11 @@ const makeHub = Effect.gen(function* () {
       return yield* Effect.never;
     }
 
-    yield* session.refresh();
+    const { hubAway } = yield* session.refresh();
+
+    if (hubAway) {
+      return yield* SubscriptionRef.update(state, (s) => ({ ...s, status: "Restarting" as const }));
+    }
 
     return yield* viewer(yield* session.current) === null ? Effect.never : connect;
   });

@@ -1,5 +1,5 @@
 import { Effect, Exit, Fiber, Layer, Queue, Schema, Stream } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { RpcClient } from "effect/rpc";
 import { TestClock } from "effect/testing";
 import { TestHost } from "effect/ui/testing";
@@ -137,5 +137,50 @@ test(
 
       assert.deepEqual(yield* session.current, signedOut);
     }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const refreshedThrough = (answer: () => Response | null) => {
+  const client = HttpClient.make((request) => {
+    const response = answer();
+
+    return response === null
+      ? Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request }),
+          }),
+        )
+      : Effect.succeed(HttpClientResponse.fromWeb(request, response));
+  }).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+
+  return SessionService.use((session) => session.refresh()).pipe(
+    Effect.provide(
+      SessionService.layer.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, client))),
+    ),
+  );
+};
+
+const answeredWith = (status: number, headers: HeadersInit = {}) =>
+  refreshedThrough(() => new Response(null, { status, headers }));
+
+test(
+  "the hub is away while a proxy or the starting page answers for it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      assert.equal((yield* answeredWith(502)).hubAway, true);
+      assert.equal((yield* answeredWith(503)).hubAway, true);
+      assert.equal((yield* answeredWith(503, { "x-fleetfrog-hub": "starting" })).hubAway, true);
+    }),
+  ),
+);
+
+test(
+  "the hub isn't away when it answers with an error or the connection is lost",
+  testEffect(() =>
+    Effect.gen(function* () {
+      assert.equal((yield* answeredWith(503, { "x-fleetfrog-hub": "ready" })).hubAway, false);
+      assert.equal((yield* answeredWith(429)).hubAway, false);
+      assert.equal((yield* refreshedThrough(() => null)).hubAway, false);
+    }),
   ),
 );
