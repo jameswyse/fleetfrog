@@ -13,7 +13,7 @@ const wait = Command.make("LoadFailed/wait", {}, () =>
   Effect.as(Effect.sleep("500 millis"), Message.Waited()),
 );
 
-const placesAbove = 'main :is(h1, h2, [role="region"])[tabindex="-1"]';
+const places = 'main :is(h1, h2, [role="region"])[tabindex="-1"]';
 
 const focusPlaceAbove = Mount.make("FocusPlaceAbove", {}, (panel: HTMLElement) =>
   Effect.addFinalizer(() =>
@@ -22,12 +22,13 @@ const focusPlaceAbove = Mount.make("FocusPlaceAbove", {}, (panel: HTMLElement) =
         return;
       }
 
-      const place = [...document.querySelectorAll<HTMLElement>(placesAbove)].findLast(
+      const above = [...document.querySelectorAll<HTMLElement>(places)].findLast(
         (candidate) => candidate.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING,
       );
 
       requestAnimationFrame(() => {
         if (document.activeElement === document.body) {
+          const place = above?.isConnected ? above : document.querySelector<HTMLElement>(places);
           place?.focus({ preventScroll: true });
         }
       });
@@ -57,6 +58,11 @@ export const LoadFailed = Html.component({
           .attr("role", retrying ? undefined : "alert")
           .class("max-w-lg text-ink")
           .children(h.props.message),
+        h.p
+          .key("status")
+          .attr("role", "status")
+          .class("sr-only")
+          .children(retrying && "Trying again…"),
         Button(h, {
           disabled: retrying,
           focusableWhenDisabled: true,

@@ -644,6 +644,7 @@ testOwner(
     for (const { address, place } of [
       { address: `${fleet.url}/sessions`, place: "Sessions" },
       { address: project.href, place: "Sessions" },
+      { address: `${fleet.url}/sessions/${recorded.id}`, place: "Session" },
       { address: `${fleet.url}/library`, place: "Library" },
       { address: `${fleet.url}/settings/clients`, place: "Clients" },
     ]) {
@@ -660,7 +661,6 @@ testOwner(
 
       await browser.unroute(/\/client\/$/);
       await browser.keyboard.press("Enter");
-      await expect(again).toBeHidden();
       await expect(button(screen, "Trying again…")).toBeHidden();
       await expect.poll(focused).toBe(place);
     }

@@ -216,12 +216,13 @@ test(
   ),
 );
 
-for (const { failure, message } of [
-  { failure: "interrupt", message: "Couldn’t load your clients." },
-  { failure: "refuse", message: "The hub refused this request." },
+for (const { failure, message, slow } of [
+  { failure: "interrupt", message: "Couldn’t load your clients.", slow: "ListGrants" },
+  { failure: "refuse", message: "The hub refused this request.", slow: "ListGrants" },
+  { failure: "refuseProjects", message: "The hub refused this request.", slow: "WatchProjects" },
 ] as const) {
   test(
-    `trying again after "${message}" shows each try until it ends, then the clients`,
+    `trying Clients again shows each try until ${slow} answers, then the clients (${failure})`,
     testEffect(() =>
       Effect.gen(function* () {
         yield* browserPage;
@@ -247,7 +248,7 @@ for (const { failure, message } of [
         yield* TestHost.settle;
         assert(shows("Try again"));
 
-        const { release } = yield* hub.hold("ListGrants");
+        const { release } = yield* hub.hold(slow);
         yield* play.click(HtmlLocator.role("button", { name: "Try again" }));
         yield* TestClock.adjust("5 seconds");
         yield* TestHost.settle;

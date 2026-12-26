@@ -14,7 +14,7 @@ import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 
 import { LoadFailed } from "../../overview/LoadFailed.ts";
-import { LiveProjects } from "../../projects/projectCommands.ts";
+import { LiveProjects, reopenRefused } from "../../projects/projectCommands.ts";
 import { action } from "./accessStyles.ts";
 import { ClientEditor, ClientResult, ClientTask } from "./ClientEditor.ts";
 import { clientList } from "./clientList.ts";
@@ -41,9 +41,7 @@ class ClientGrants extends Query.Service<ClientGrants>()("Clients/grants", {
 }
 
 const refreshClients = Command.make("Clients/refresh", {}, () =>
-  Effect.all([ClientGrants.invalidate(), LiveProjects.invalidate()]).pipe(
-    Effect.as(Component.noop),
-  ),
+  ClientGrants.invalidate().pipe(Effect.as(Component.noop)),
 );
 
 const clientAccess = notice("client-access");
@@ -81,7 +79,7 @@ export const ClientSettings = Html.component({
     init: () => ({ client: null, lastResult: "", revision: 0 }),
     update: {
       Denied: ($) => ($.model.client ? $.evolve({ client: null }).run(focusHeading) : $.model),
-      Retried: ($) => $.run(refreshClients.make({})),
+      Retried: ($) => $.run(refreshClients.make({}), ...reopenRefused($.queries.projects)),
       OpenedClient: ($, { task }) =>
         $.evolve({ client: task, lastResult: "" }).send(ToastProvider, clientAccess.cleared),
       ClosedClient: ($, { result }) =>
@@ -115,7 +113,7 @@ export const ClientSettings = Html.component({
       const retry = (message: string) =>
         LoadFailed(h, {
           key: "failure",
-          props: { message, waiting: grants.waiting },
+          props: { message, waiting: projects.waiting || grants.waiting },
           onEmit: () => Message.Retried(),
         });
 

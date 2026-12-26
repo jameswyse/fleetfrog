@@ -37,7 +37,7 @@ import { overviewSearch } from "../overview/overviewSearch.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
-import { LiveProjects } from "../projects/projectCommands.ts";
+import { LiveProjects, reopenRefused } from "../projects/projectCommands.ts";
 import { sessionDaySection } from "./sessionDaySection.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { noFilters, sessionFilters, SessionsPatch } from "./sessionFilters.ts";
@@ -221,7 +221,7 @@ export const SessionsOverview = Html.component({
 
         return $.evolve({ held }).emit(Events.Held({ held }));
       },
-      Retried: ($) => $.run(refreshSessions.make({})),
+      Retried: ($) => $.run(refreshSessions.make({}), ...reopenRefused($.queries.projects)),
     },
     subscriptions: ({ props }) => [
       props.shown &&
@@ -263,7 +263,7 @@ export const SessionsOverview = Html.component({
           key: "failure",
           props: {
             message: describeFailure(failure, "load sessions"),
-            waiting: sessions.waiting,
+            waiting: projects.waiting || sessions.waiting,
           },
           onEmit: () => Message.Retried(),
         });

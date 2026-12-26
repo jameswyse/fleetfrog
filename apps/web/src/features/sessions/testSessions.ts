@@ -355,6 +355,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
   const signedOut = yield* Ref.make(false);
+  const projectsRefused = yield* Ref.make(false);
   const interrupted = yield* Ref.make<(tag: string, payload: unknown) => boolean>(() => false);
   const older = yield* Ref.make(false);
   const lidTitled = yield* Ref.make(true);
@@ -594,9 +595,13 @@ export const makeTestHub = Effect.fnUntraced(function* (
       SessionVersions: () => Effect.succeed([]),
       ReadRepositories: unexpected,
       WatchProjects: () =>
-        Stream.fromEffect(answer("WatchProjects", () => Effect.succeed(snapshot))({})).pipe(
-          Stream.concat(Stream.never),
-        ),
+        Stream.fromEffect(
+          answer("WatchProjects", () =>
+            Effect.flatMap(Ref.get(projectsRefused), (refused) =>
+              refused ? Effect.fail(new Denied()) : Effect.succeed(snapshot),
+            ),
+          )({}),
+        ).pipe(Stream.concat(Stream.never)),
       Create: unexpected,
       Rename: unexpected,
       Delete: unexpected,
@@ -980,6 +985,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     hold,
     copyPump: Ref.set(copied, true),
     refuse: Ref.set(signedOut, true),
+    refuseProjects: Ref.set(projectsRefused, true),
     interrupt: Ref.set(interrupted, () => true),
     interruptOnly: (only: string) => Ref.set(interrupted, (tag) => tag === only),
     interruptConversationFrom: (from: number) =>
@@ -994,10 +1000,11 @@ export const makeTestHub = Effect.fnUntraced(function* (
         (tag, payload) =>
           tag === "Event" && Predicate.isObject(payload) && payload.offset === offset,
       ),
-    recover: Effect.andThen(
+    recover: Effect.all([
       Ref.set(interrupted, () => false),
       Ref.set(signedOut, false),
-    ),
+      Ref.set(projectsRefused, false),
+    ]),
     keepOlder: Ref.set(older, true),
     pauseSearches: Ref.set(pausesSearches, true),
     addLidHelpers: (count: number) => Ref.set(helpers, count),
