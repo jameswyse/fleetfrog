@@ -24,6 +24,7 @@ export const ToolbarEvents = {
   Searched: { query: Schema.String },
   Filtered: { filter: Filter },
   OpenedSummary: {},
+  ToggledSessions: {},
 };
 
 const Events = UiSchema.TaggedEnum(ToolbarEvents);
@@ -104,6 +105,7 @@ export const RepositoryToolbar = Html.component({
     ...GridOptions.fields,
     archived: Schema.Int,
     covered: Schema.Boolean,
+    sessions: Schema.optionalKey(Schema.Boolean),
   }),
   model: Schema.Null,
   message: Message,
@@ -113,6 +115,7 @@ export const RepositoryToolbar = Html.component({
   update: {
     Searched: ($, { query }) => $.emit(Events.Searched({ query })),
     Filtered: ($, { filter }) => $.emit(Events.Filtered({ filter })),
+    ToggledSessions: ($) => $.emit(Events.ToggledSessions()),
     OpenedSummary: ($) => $.emit(Events.OpenedSummary()),
     Cleared: ($) =>
       $.emit(Events.Searched({ query: "" })).run(
@@ -151,7 +154,16 @@ export const RepositoryToolbar = Html.component({
             .key("actions")
             .class("contents")
             .children(
-              ViewControls(h, { key: "views", props: { repositories, layout, archived } }),
+              ViewControls(h, {
+                key: "views",
+                props: {
+                  repositories,
+                  layout,
+                  archived,
+                  ...(h.props.sessions !== undefined && { sessions: h.props.sessions }),
+                },
+                onEmit: { ToggledSessions: () => Message.ToggledSessions() },
+              }),
               archived > 0 &&
                 h.a
                   .key("archive")

@@ -1,7 +1,6 @@
 import { Effect, Schema } from "effect";
 
-import { FolderSession } from "@fleetfrog/protocol/dashboard/localWork";
-import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { GridSession } from "@fleetfrog/protocol/dashboard/localWork";
 
 import { isoTime } from "./sessionHeader.ts";
 import { readableBy, setHistoryOwner } from "./visibleHistory.ts";
@@ -9,28 +8,25 @@ import { readableBy, setHistoryOwner } from "./visibleHistory.ts";
 import type { SqlClient } from "effect/sql";
 
 import type { LocalWorkPage } from "@fleetfrog/protocol/dashboard/localWork";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const decode = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
-      ...FolderSession.fields,
+      ...GridSession.fields,
       activeAt: Schema.DateTimeUtcFromString,
-      machine: MachineId,
-      folder: Schema.String,
     }),
   ),
 );
 
-export const withFolderSessions = Effect.fn("LocalWork.withFolderSessions")(function* (
+export const folderSessions = Effect.fn("History.folderSessions")(function* (
   sql: SqlClient.SqlClient,
   owner: UserId,
-  page: LocalWorkPage,
+  checkouts: ReadonlyArray<{ readonly machine: MachineId; readonly path: string }>,
 ) {
-  const checkouts = page.rows.filter(({ kind }) => kind === "checkout" || kind === "cleanup");
-
   if (checkouts.length === 0) {
-    return page;
+    return [];
   }
 
   const reader = { owner, projects: "all" } as const;
@@ -45,9 +41,19 @@ export const withFolderSessions = Effect.fn("LocalWork.withFolderSessions")(func
     order by s.machine, s.folder, s.active_at desc, s.session
   `;
 
-  const sessions = yield* sql
+  return yield* sql
     .withTransaction(Effect.andThen(setHistoryOwner(sql, reader), lookup))
     .pipe(Effect.flatMap(decode));
+});
+
+export const withFolderSessions = Effect.fn("LocalWork.withFolderSessions")(function* (
+  sql: SqlClient.SqlClient,
+  owner: UserId,
+  page: LocalWorkPage,
+) {
+  const checkouts = page.rows.filter(({ kind }) => kind === "checkout" || kind === "cleanup");
+
+  const sessions = yield* folderSessions(sql, owner, checkouts);
 
   return {
     ...page,

@@ -89,6 +89,7 @@ test(
         TestHost.layer(),
         Layer.mock(SessionService, {}),
         Layer.mock(Hub, {
+          watch: () => Stream.never,
           write: () => Effect.fail(new HubRequestFailed({ message: "Try again." })),
         }),
       ]),

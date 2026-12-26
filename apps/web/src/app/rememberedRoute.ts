@@ -12,6 +12,7 @@ export const RememberingRoute = AppRoute.subset([
   "Repositories",
   "RepositoryGrid",
   "LocalWork",
+  "PullRequests",
 ]);
 export type RememberingRoute = typeof RememberingRoute.Type;
 
@@ -36,8 +37,11 @@ export function withRememberedOptions(
     case "Repositories":
       return repositoryView === "grid" || Object.keys(route.search).length > 0
         ? AppRoute.RepositoryGrid({ search: route.search })
-        : AppRoute.LocalWork();
+        : repositoryView === "pull-requests"
+          ? AppRoute.PullRequests()
+          : AppRoute.LocalWork();
     case "RepositoryGrid":
+    case "PullRequests":
     case "LocalWork":
       return route;
     case "Usage":

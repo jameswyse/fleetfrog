@@ -2,6 +2,7 @@ import { Array as Arr, DateTime, Effect, Schema, Struct } from "effect";
 
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { wholeDays } from "@fleetfrog/protocol/domain/calendarDay";
+import { Count } from "@fleetfrog/protocol/domain/count";
 import {
   BodyWindow,
   HistoryRead,
@@ -166,35 +167,43 @@ export const operations = [
     "repos-local",
     "read",
     [],
-    "Show repository copies with uncommitted or unpushed work, on every machine or just machine. In state, uncommitted counts changed and untracked files, ahead unpushed commits, including any only a detached HEAD holds, and behind unpulled ones. Linked worktrees leave out the clone's stashes and unpushedBranches. A null state or unpushedBranches couldn't be read. When unavailable is true the drive can't be read. For unavailable copies and offline machines, state is the last reading from observedAt. clean counts the rest.",
-    Schema.Struct({ machine: machineFilter }),
-    (client, { machine: chosen }) =>
-      client("ReadRepositories", {}).pipe(
-        requestResult,
-        Effect.map((repositories) => {
-          const copies = repositories.flatMap((repository) =>
-            repository.copies.filter(
-              ({ machineId }) => chosen === undefined || machineId === chosen,
-            ),
-          );
+    "Show repository copies with uncommitted or unpushed work, on every machine or just machine. In state, uncommitted counts changed and untracked files, ahead unpushed commits, including any only a detached HEAD holds, and behind unpulled ones. Linked worktrees leave out the clone's stashes and unpushedBranches. A null state or unpushedBranches couldn't be read. When unavailable is true the drive can't be read. For unavailable copies and offline machines, state is the last reading from observedAt. clean counts the rest. Set pullRequests to list open pull requests instead, 50 per page from page 0, including direct review requests without a local branch.",
+    Schema.Struct({
+      machine: machineFilter,
+      pullRequests: Schema.optionalKey(Schema.Boolean),
+      page: Schema.optionalKey(Count),
+    }),
+    (client, { machine: chosen, pullRequests, page }) =>
+      pullRequests
+        ? client("ReadPullRequests", { machine: chosen ?? null, page: page ?? 0 }).pipe(
+            requestResult,
+          )
+        : client("ReadRepositories", {}).pipe(
+            requestResult,
+            Effect.map((repositories) => {
+              const copies = repositories.flatMap((repository) =>
+                repository.copies.filter(
+                  ({ machineId }) => chosen === undefined || machineId === chosen,
+                ),
+              );
 
-          const unfinished = new Set(
-            copies.filter(
-              ({ state, unavailable }) => unavailable || state === null || hasLocalWork(state),
-            ),
-          );
+              const unfinished = new Set(
+                copies.filter(
+                  ({ state, unavailable }) => unavailable || state === null || hasLocalWork(state),
+                ),
+              );
 
-          return {
-            repositories: repositories
-              .map((repository) => ({
-                ...repository,
-                copies: repository.copies.filter((copy) => unfinished.has(copy)),
-              }))
-              .filter((repository) => repository.copies.length > 0),
-            clean: copies.length - unfinished.size,
-          };
-        }),
-      ),
+              return {
+                repositories: repositories
+                  .map((repository) => ({
+                    ...repository,
+                    copies: repository.copies.filter((copy) => unfinished.has(copy)),
+                  }))
+                  .filter((repository) => repository.copies.length > 0),
+                clean: copies.length - unfinished.size,
+              };
+            }),
+          ),
   ),
   operation(
     "machines-list",
