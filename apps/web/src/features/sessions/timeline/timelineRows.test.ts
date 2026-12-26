@@ -141,8 +141,10 @@ describe("a subagent whose events all carry one time", () => {
 describe("where a prompt's time went", () => {
   test("time counts once: replies, then subagents, then tools", () => {
     assert.deepEqual(splitTime(steps, 100), {
-      parts: { replies: 30, subagents: 60, tools: 10, unrecorded: 0 },
-      overlaps: true,
+      replies: 30,
+      subagents: 60,
+      tools: 10,
+      unrecorded: 0,
     });
   });
 
@@ -153,8 +155,10 @@ describe("where a prompt's time went", () => {
     };
 
     assert.deepEqual(splitTime(gaps, 100), {
-      parts: { replies: 40, subagents: 0, tools: 30, unrecorded: 30 },
-      overlaps: false,
+      replies: 40,
+      subagents: 0,
+      tools: 30,
+      unrecorded: 30,
     });
   });
 });

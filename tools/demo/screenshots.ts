@@ -60,7 +60,7 @@ const screens = {
     link: 'main a[href^="/library/"]',
     ready: "How Lilypad sends webhooks",
   },
-  usage: { path: "/usage", ready: "Estimated cost" },
+  usage: { path: "/usage", ready: "Estimated API cost" },
   sessions: { path: "/sessions", ready: "A customer's endpoint was down" },
   session: {
     path: "/sessions",

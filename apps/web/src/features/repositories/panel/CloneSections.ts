@@ -191,10 +191,8 @@ export const CloneForm = Html.component({
               onChange: (next) => Message.ChangedDestination({ draft: next }),
               onAcceptFolder: (next) => Message.AcceptedFolder({ draft: next }),
             }),
-            h.p
-              .attr("id", `${inputId}-help`)
-              .class(`mt-1 ${problem === null ? "text-ink-muted" : "text-danger"}`)
-              .children(problem ?? "A new folder for the clone to create."),
+            problem !== null &&
+              h.p.attr("id", `${inputId}-help`).class("mt-1 text-danger").children(problem),
             problem === null &&
               rootMissing &&
               h.p

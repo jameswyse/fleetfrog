@@ -299,13 +299,7 @@ export const AuditLogPage = Html.component({
                 h.p
                   .class("font-medium")
                   .children(filtered ? "Nothing matches these filters" : "Nothing recorded yet"),
-                filtered
-                  ? clearFilters
-                  : h.p
-                      .class("mt-1 text-ink-muted")
-                      .children(
-                        "Git actions and changes to machines, projects, the Library and settings appear here.",
-                      ),
+                filtered && clearFilters,
               ),
           state?._tag === "Ready" &&
             oldest !== undefined &&

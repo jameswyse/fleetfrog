@@ -84,7 +84,7 @@ export const RepositoryPanel = Html.component({
 
       return panel.children(
         PanelHeader(h, { focusKey: key, title, onClose }),
-        h.div.class("px-5").children(reason),
+        reason && h.div.class("px-5").children(reason),
       );
     }
 

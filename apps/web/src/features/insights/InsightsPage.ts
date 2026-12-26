@@ -348,7 +348,7 @@ export const InsightsView = Html.component({
 
     const content = h.div
       .attr("aria-busy", changing ? "true" : undefined)
-      .class(tab ? "space-y-4 aria-busy:opacity-50" : "aria-busy:opacity-50");
+      .class("space-y-4 aria-busy:opacity-50");
 
     const empty = (message: string) =>
       h.div
@@ -381,7 +381,7 @@ export const InsightsView = Html.component({
       .class(
         tab
           ? "space-y-1 text-ink-muted empty:hidden"
-          : "flex min-h-9 flex-wrap items-center gap-x-4 py-2 text-ink-muted @max-[21rem]/page:min-h-14",
+          : "flex flex-wrap gap-x-4 text-ink-muted empty:sr-only",
       )
       .children(
         pending &&
@@ -397,7 +397,6 @@ export const InsightsView = Html.component({
           ),
         matching?.incomplete &&
           h.p.children("Some sessions have incomplete activity. Times and results may be missing."),
-        totals?.incomplete && h.p.children("Some Claude Code usage may be missing."),
         totals &&
           totals.current.unpriced > 0 &&
           h.p.children(describeUnpriced(totals.current.unpriced)),
@@ -520,7 +519,6 @@ export const InsightsView = Html.component({
             names,
             time: current.time,
             previous: previous.time,
-            comparison: describeDays(previousPeriod(report)),
             by: route.search.by ?? "project",
             all: route.search.time === "all",
             onGroup: (by) => Message.Grouped({ by }),

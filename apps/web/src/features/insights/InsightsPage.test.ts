@@ -229,7 +229,7 @@ test("Skills only shows matching results and a partial total never stands in for
     page
       .all(HtmlLocator.role("listitem"))
       .map(Locator.textOf)
-      .some((text) => /Per conversation\s*Unknown/.test(text));
+      .some((text) => /Chars per conversation\s*Unknown/.test(text));
 
   assert(averageUnknown());
   assert(page.all(Locator.text("1 after compaction")).length > 0);

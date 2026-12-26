@@ -43,16 +43,11 @@ export const showProject = HtmlCommand.scrollIntoView(projectHeading, () => Comp
 const headingFocus = "scroll-mt-20";
 
 export function missingProject(h: Html.H<Message>) {
-  return h.div
-    .class("py-16 text-center")
-    .children(
-      h.h2
-        .attr("tabindex", "-1")
-        .ref(projectHeading)
-        .class("text-xl font-semibold tracking-tight")
-        .children("This project isn't in your list"),
-      h.p.class("mt-1 text-ink-muted").children("It may have been deleted."),
-    );
+  return h.h2
+    .attr("tabindex", "-1")
+    .ref(projectHeading)
+    .class("py-16 text-center text-xl font-semibold tracking-tight")
+    .children("This project isn't in your list");
 }
 
 function editorTitle(page: EditorPage) {

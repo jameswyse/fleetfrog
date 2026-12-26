@@ -13,11 +13,9 @@ import {
   describeUnpriced,
   groupingLabels,
   groupName,
-  isMinimum,
   GroupPicture,
   measureLabels,
   money,
-  plusMeaning,
   shareText,
   shortMoney,
   wholeNumber,
@@ -350,7 +348,5 @@ export function UsageTable<M>(
         Button(h, { onPress: onShowMore }).children(
           `Show more, ${wholeNumber.format(ordered.length - rows)} left`,
         ),
-      isMinimum(amountOf("cost", total)) &&
-        h.p.class("text-[0.8125rem] text-ink-muted").children(plusMeaning),
     );
 }
