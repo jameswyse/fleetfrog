@@ -4,6 +4,7 @@ import { libraryRow } from "../libraryRow.ts";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 import type { LibraryView } from "@fleetfrog/protocol/domain/preferences";
 
@@ -24,6 +25,7 @@ interface FramedSection<M> {
 
 interface SectionOptions extends Omit<SectionFrame, "grid"> {
   readonly places: SessionPlaces;
+  readonly icons: ReadonlyArray<PicturedMachine>;
   readonly view: LibraryView;
   readonly available: boolean;
   readonly project: typeof ProjectId.Type | null;
