@@ -31,6 +31,12 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
     await expect(browser).toHaveURL(/skillSort=repeats/);
     await screen.getByRole("link", { name: /Open a repeat load of checkout-forms/ }).click();
     await expect(browser).toHaveURL(/\/sessions\/.+\?at=\d+.*from=insights/);
+    const timeline = screen.getByRole("link", { name: "Timeline", exact: true });
+    await timeline.press("Enter");
+    await expect(timeline).toHaveAttribute("aria-current", "page");
+    await expect(timeline).toBeFocused();
+    await expect(screen.getByRole("button", { name: "Reply (step 1)", exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Reply (step 2)", exact: true })).toBeVisible();
     await screen.getByRole("link", { name: "Back to Insights" }).click();
     await expect(browser).toHaveURL(/skillSort=repeats/);
     await tab("Turns & models").click();
@@ -81,6 +87,20 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
       await expect(screen.getByRole("button", { name, expanded: false })).toBeVisible();
       await expect.poll(figuresTop).toBe(figures);
     }
+
+    await browser.setViewport({ width: 1280, height: 800 });
+    await browser.goto(`${hub.url}/sessions`);
+    await screen.getByRole("link", { name: /^A customer's endpoint was down/ }).click();
+    await browser.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)");
+    await timeline.press("Enter");
+    await expect(screen.getByRole("heading", { name: "Whole session", exact: true })).toBeVisible();
+    await expect(timeline).toBeFocused();
+    await expect(timeline).toBeInViewport();
+    await browser.back();
+    await expect(screen.getByRole("link", { name: "Conversation", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   } finally {
     await hub.close();
   }

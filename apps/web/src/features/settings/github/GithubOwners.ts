@@ -90,7 +90,8 @@ function ownerRow<M>(
             key: owner,
             items: unreadable,
             total: unreadable.length,
-            noun: "repositories",
+            noun: "repository",
+            pluralNoun: "repositories",
             movesFocus: true,
             render: (name) =>
               h.li

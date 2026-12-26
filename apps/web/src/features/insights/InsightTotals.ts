@@ -111,8 +111,6 @@ export function InsightTotals<M>(
   const sum = (period: InsightsReport["current"] | undefined) =>
     period?.tools.reduce((total, row) => total + row.count, 0);
 
-  const threads = now === undefined || now.threads > 0;
-
   return h.section
     .attr("aria-label", "Activity totals")
     .attr("aria-busy", report ? undefined : "true")
@@ -125,12 +123,10 @@ export function InsightTotals<M>(
         .children(headline("worked"), headline("cost")),
       h.dl
         .class(
-          "grid grid-cols-2 gap-4 border-t border-line p-4 sm:p-5 @max-[15rem]/page:grid-cols-1 @max-[15rem]/page:grid-rows-4 " +
-            (threads ? "@min-[36rem]/page:grid-cols-4" : "@min-[36rem]/page:grid-cols-3"),
+          "grid grid-cols-2 gap-4 border-t border-line p-4 sm:p-5 @max-[15rem]/page:grid-cols-1 @min-[36rem]/page:grid-cols-3",
         )
         .children(
           count("Sessions", now?.sessions, prior?.sessions, { href: sessions }),
-          threads && count("T3 threads", now?.threads, prior?.threads),
           count(
             "Tool calls",
             sum(calls?.current) ?? (callsFailed ? null : undefined),

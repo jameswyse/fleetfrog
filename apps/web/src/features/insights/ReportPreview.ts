@@ -157,7 +157,8 @@ export function ReportPreview<M>(
     href,
     findings,
     failed,
-  }: { label: string; href: string; findings: Finding[] | null; failed: boolean },
+    empty,
+  }: { label: string; href: string; findings: Finding[] | null; failed: boolean; empty?: string },
 ) {
   return h.a
     .key(label)
@@ -180,6 +181,7 @@ export function ReportPreview<M>(
             h.p
               .class("text-sm text-ink-muted")
               .children(failed ? "Preview unavailable" : "Loading…"),
+          findings?.length === 0 && empty && h.p.class("text-sm text-ink-muted").children(empty),
           findings?.map(({ label: title, name, detail }, i) =>
             h.div
               .key(title)

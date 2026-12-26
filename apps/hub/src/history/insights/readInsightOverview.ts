@@ -9,11 +9,9 @@ import { pricedUsage } from "../../usage/pricedUsage.ts";
 import { usageSelection } from "../../usage/readUsage.ts";
 import { periodOf } from "../activity/activityGroups.ts";
 import { measuredRuns } from "../addedWorkingTime.ts";
-import { threadKey } from "../apps/sessionApps.ts";
-import { t3Code } from "../apps/t3Code.ts";
 import { isEarlierCopy, latestCopy } from "../copies/conversationCopies.ts";
 import { workingTime } from "../timeline/promptActivity.ts";
-import { readableBy, visibleHistory } from "../visibleHistory.ts";
+import { visibleHistory } from "../visibleHistory.ts";
 
 import type { InsightsRead } from "@fleetfrog/protocol/domain/insights";
 
@@ -28,7 +26,6 @@ const decode = Schema.decodeUnknownEffect(
         Schema.Struct({
           current: Schema.Boolean,
           sessions: fields.sessions,
-          threads: fields.threads,
           tokens: fields.tokens,
           cost: fields.cost,
           unpriced: fields.unpriced,
@@ -79,30 +76,23 @@ export const readInsightOverview = Effect.fnUntraced(function* (
         coalesce(${latestCopy(sql, reader, "s")},s.session) as conversation
       from (${pricedUsage(sql)}) u join retained_history_sessions s using(owner,session)
       where ${where}
-    ), threads as (
-      select distinct on (conversation) coalesce(${latestCopy(sql, reader, "s")},s.session) as conversation,t.thread
-      from history_threads t join retained_history_sessions s using(owner,session)
-      where ${readableBy(sql, reader, "s")} and t.current and (not t.inferred or ${reader.projects === "all"})
-        and starts_with(t.thread,${threadKey(t3Code, "")})
-      order by conversation,s.copy_of is null desc,s.active_at desc nulls last,s.session
     ), selected as materialized (
       select p.current,s.session,h.read_events as events,case when h.read_events>0 then s.worked else 0 end as worked,
         ${first}::date as day,
         case when p.current then ${first}::date<>${last}::date
           else ${first}::date<p.first or ${last}::date>p.last end as spanning,
-        extract(epoch from s.started_at)*1000 as started,
-        t.thread
+        extract(epoch from s.started_at)*1000 as started
       from retained_history_sessions s join history_sessions h using(owner,session)
-      cross join periods p left join threads t on t.conversation=s.session
+      cross join periods p
       where ${sql.and([visible, ...chosen])} and not ${isEarlierCopy(sql, reader, "s")}
         and ${first}::date<=p.last and ${last}::date>=p.first ${model}
     ), counts as (
-      select current,count(*) as sessions,count(distinct thread) as threads from selected group by current
+      select current,count(*) as sessions from selected group by current
     ), amounts as (
       select p.current,sum(u.tokens) as tokens,sum(u.cost) as cost,sum(u.unpriced) as unpriced
       from periods p join usage u on u.day between p.first and p.last group by p.current
     ), summary as (
-      select current,coalesce(sessions,0) as sessions,coalesce(threads,0) as threads,
+      select current,coalesce(sessions,0) as sessions,
         coalesce(tokens,0) as tokens,cost,coalesce(unpriced,0) as unpriced
       from periods left join counts using(current) left join amounts using(current)
     ), daily as (

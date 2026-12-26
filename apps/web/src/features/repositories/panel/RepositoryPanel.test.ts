@@ -270,7 +270,7 @@ test(
     Effect.gen(function* () {
       const checkout = checkoutWith({ ...mainGit, untracked: { items: ["todo"], total: 1 } });
 
-      const repositories = Array.from({ length: 10 }, (_, index) => ({
+      const repositories = Array.from({ length: 9 }, (_, index) => ({
         ...repository,
         key: RepositoryKey.make(`remote:github.com/pond/shop-${index}`),
         label: `shop-${index}`,
@@ -301,10 +301,10 @@ test(
       });
 
       const play = yield* HtmlPlay.make(Page, {});
-      const last = button(/^shop-9.*1 changed file/);
+      const last = button(/^shop-8.*1 changed file/);
 
       yield* play.expect(last).toBeAbsent();
-      yield* play.click(button("Show 2 more repositories"));
+      yield* play.click(button("Show 1 more repository"));
       yield* play.click(last);
       yield* play.expect(last).toBeAbsent();
       yield* play.click(button("Close"));

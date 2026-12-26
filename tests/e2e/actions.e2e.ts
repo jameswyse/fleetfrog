@@ -100,6 +100,57 @@ test("[deterministic] Git failure appears in checkout status and the audit log",
   }
 });
 
+test("[deterministic] Clone shows distinct folder paths at 320 px", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const machine = (await fleetSnapshot()).machines.find(
+    ({ customName }) => customName === "E2E clone machine",
+  );
+
+  if (!machine) {
+    throw new Error("The clone test machine is missing");
+  }
+
+  const folder = `${fixtures.secondProjects}-backup`;
+
+  const changeFolder = (action: "Add" | "Remove") =>
+    withDashboard(app.baseUrl, (client) =>
+      client.SetDiscoveryRoots({ machineId: machine.id, action, path: folder }),
+    );
+
+  mkdirSync(folder, { recursive: true });
+  await changeFolder("Add");
+
+  try {
+    await browser.setViewport({ width: 320, height: 844 });
+    await app.open("/repos");
+    await screen.getByRole("button", { name: "Actions for dirty-project", exact: true }).click();
+    await screen.getByRole("button", { name: "Clone to another machine", exact: true }).click();
+    const dialog = screen.getByRole("dialog", { name: "Clone dirty-project", exact: true });
+
+    await dialog.getByRole("checkbox", { name: "E2E clone machine" }).press("Space");
+    await dialog.getByRole("combobox", { name: "Repository folder" }).selectOption(folder);
+    await expect(
+      dialog.getByRole("textbox", { name: `New folder inside ${folder}` }),
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        browser.evaluate<boolean>(`(() => {
+          const select = document.querySelector('select[aria-label="Repository folder"]');
+          const label = select?.previousElementSibling;
+          const input = select?.closest('fieldset')?.querySelector('input');
+          return label?.textContent === select?.value && label?.scrollWidth === label?.clientWidth
+            && input?.getBoundingClientRect().top >= select?.getBoundingClientRect().bottom;
+        })()`),
+      )
+      .toBe(true);
+  } finally {
+    await changeFolder("Remove");
+  }
+});
+
 test("[deterministic] clone validates destination and creates a real checkout on another agent", async ({
   app,
   screen,

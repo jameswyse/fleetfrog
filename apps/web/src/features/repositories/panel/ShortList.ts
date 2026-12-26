@@ -3,6 +3,7 @@ import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { focusNewRows, rowControls } from "#/ui/focusNewRows.ts";
+import { plural } from "#/ui/plural.ts";
 
 const limit = 8;
 const Expanded = UiSchema.TaggedEnum({ Expanded: {} });
@@ -13,6 +14,7 @@ const ExpandableList = Html.component({
     length: Schema.Int,
     total: Schema.Int,
     noun: Schema.String,
+    pluralNoun: Schema.String,
     listClassName: Schema.String,
     footerClassName: Schema.String,
     initialExpanded: Schema.Boolean,
@@ -26,7 +28,8 @@ const ExpandableList = Html.component({
   init: ({ props }) => props.initialExpanded,
   update: ($, event) => $.set(true).emit(event),
   view: (h, expanded) => {
-    const { length, total, noun, listClassName, footerClassName, movesFocus } = h.props;
+    const { length, total, noun, pluralNoun, listClassName, footerClassName, movesFocus } = h.props;
+    const more = (count: number) => plural(count, `more ${noun}`, `more ${pluralNoun}`);
 
     return h.div.class("contents").children(
       h.ul.class(listClassName).children(h.slots.first, expanded && h.slots.rest),
@@ -37,11 +40,11 @@ const ExpandableList = Html.component({
             .class(
               `mt-2 text-sm text-accent-text underline-offset-2 hover:underline ${footerClassName}`,
             )
-            .children(`Show ${length - limit} more ${noun}`)
+            .children(`Show ${more(length - limit)}`)
         : total > length &&
             h.p
               .class(`mt-2 text-xs text-ink-muted ${footerClassName}`)
-              .children(`${total - length} more ${noun} not listed`),
+              .children(`${more(total - length)} not listed`),
     );
   },
 });
@@ -53,6 +56,7 @@ export function ShortList<M, Item>(
     items,
     total,
     noun,
+    pluralNoun = `${noun}s`,
     render,
     listClassName = "space-y-1",
     footerClassName = "",
@@ -64,6 +68,7 @@ export function ShortList<M, Item>(
     readonly items: ReadonlyArray<Item>;
     readonly total: number;
     readonly noun: string;
+    readonly pluralNoun?: string;
     readonly render: (item: Item) => View.Content<M>;
     readonly listClassName?: string;
     readonly footerClassName?: string;
@@ -78,6 +83,7 @@ export function ShortList<M, Item>(
       length: items.length,
       total,
       noun,
+      pluralNoun,
       listClassName,
       footerClassName,
       initialExpanded,
