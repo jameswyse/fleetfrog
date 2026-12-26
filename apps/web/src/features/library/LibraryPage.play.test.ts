@@ -1931,7 +1931,11 @@ test(
       yield* reopened.click(HtmlLocator.role("button", { name: /^Orchard/u, expanded: false }));
       yield* TestHost.settle;
       yield* reopened.expect(link("Old plan 6")).toBeAbsent();
-      yield* reopened.click(button("Clear all"));
+      yield* reopened.click(
+        button("Clear all").pipe(
+          Locator.inside(HtmlLocator.role("group", { name: "Active filters" })),
+        ),
+      );
       yield* TestHost.settle;
       yield* reopened.expect(link("Old plan 6")).toExist();
 
