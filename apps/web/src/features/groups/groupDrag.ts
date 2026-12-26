@@ -153,7 +153,9 @@ export function withDropTargets<Item>(
     : [
         ...sections,
         ...[...groups, null].flatMap((group) =>
-          sections.some((section) => section.group === group) ? [] : [{ group, items: [] }],
+          sections.some((section) => section.group === group)
+            ? []
+            : [{ group, items: [], onlyTakesDrops: true }],
         ),
       ];
 }
@@ -174,7 +176,7 @@ export const dropHeadings = (id: string, drag: GroupDrag | null) =>
   drag === null || dragsHeading(drag) ? dropGroup(id, drag) : {};
 
 export const draggedClass =
-  "z-10 translate-y-(--sortable-drag-y) cursor-grabbing bg-accent-soft! shadow-xl";
+  "relative z-10 translate-y-(--sortable-drag-y) cursor-grabbing bg-accent-soft! shadow-xl";
 
 export const draggedAcross = draggedClass + " translate-x-(--sortable-drag-x)";
 

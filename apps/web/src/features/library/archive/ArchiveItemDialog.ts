@@ -52,7 +52,11 @@ const blank: typeof Draft.Type = {
 
 export const ArchiveItemDialog = Html.component({
   name: "ArchiveItemDialog",
-  props: Schema.Struct({ owner: Schema.String, item: Id }),
+  props: Schema.Struct({
+    owner: Schema.String,
+    item: Id,
+    subject: Schema.optionalKey(Schema.String),
+  }),
   model: Draft,
   message: Message,
   events: Events,
@@ -120,6 +124,7 @@ export const ArchiveItemDialog = Html.component({
       return Dialog(h, {
         key: "archive",
         title: "Archive item",
+        subject: h.props.subject,
         open: true,
         onClose: Message.Closed(),
         content: [

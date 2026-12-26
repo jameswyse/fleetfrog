@@ -128,7 +128,7 @@ export function SidebarGroup<M, R>(
   options: {
     readonly kind: MemberKind;
     readonly group: Group | null;
-    readonly count: number;
+    readonly count: number | null;
     readonly folded: boolean;
     readonly searching: boolean;
     readonly drag: GroupDrag | null;
@@ -159,7 +159,7 @@ export function SidebarGroup<M, R>(
         .onMount(sharedElement({ name: `${kind}s-${group?.id ?? "other"}` }))
         .children(group?.name ?? memberWords[kind].others),
       !open && foldedNote,
-      h.span.class(sidebarList.headingCount).children(String(count)),
+      count !== null && h.span.class(sidebarList.headingCount).children(String(count)),
       Icon(h, ChevronDown, open ? "" : "-rotate-90 rtl:rotate-90"),
     );
 

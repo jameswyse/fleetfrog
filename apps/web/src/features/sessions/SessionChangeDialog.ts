@@ -19,6 +19,7 @@ import { linkedFolders, ProjectCommand, ProjectSnapshot } from "@fleetfrog/proto
 
 import { projectTitleById } from "../projects/projectLabels.ts";
 import { repositoriesWithoutProject } from "../projects/repositoriesWithoutProject.ts";
+import { sessionTitle } from "./sessionsView.ts";
 
 const Session = SessionOutline.fields.session;
 
@@ -267,6 +268,7 @@ export const SessionChangeDialog = Html.component({
         Dialog(h, {
           key: title,
           title,
+          subject: session === null ? undefined : sessionTitle(session),
           open: true,
           onClose: Message.Cancelled(),
           dismissible: !saving,

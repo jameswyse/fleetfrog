@@ -227,7 +227,7 @@ function groupHeading<M>(
     readonly id: string;
     readonly group: Group | null;
     readonly title: string;
-    readonly count: number;
+    readonly count: number | null;
   },
 ) {
   const { id, group, title, count } = options;
@@ -246,7 +246,8 @@ function groupHeading<M>(
             .class("shared-element truncate")
             .onMount(sharedElement({ name: id }))
             .children(title),
-          h.span.class("text-sm font-normal text-ink-muted tabular-nums").children(String(count)),
+          count !== null &&
+            h.span.class("text-sm font-normal text-ink-muted tabular-nums").children(String(count)),
         ),
     );
 }
@@ -257,7 +258,7 @@ export function overviewGroup<M, R = never>(
     readonly id: string;
     readonly group: Group | null;
     readonly title: string;
-    readonly count: number;
+    readonly count: number | null;
     readonly headings: ReadonlyArray<View.Content<M>>;
     readonly content: View.Content<M, R>;
     readonly area?: MenuArea<M>;
@@ -329,7 +330,7 @@ export function OverviewTable<
     menu,
   } = options;
 
-  const { group, items } = section;
+  const { group, items, onlyTakesDrops = false } = section;
   const words = memberWords[kind];
   const headingId = `${kind}s-${group?.id ?? "other"}`;
 
@@ -337,7 +338,7 @@ export function OverviewTable<
     id: headingId,
     group,
     title,
-    count: items.length,
+    count: onlyTakesDrops ? null : items.length,
     ...menu,
     headings:
       items.length === 0
@@ -354,7 +355,7 @@ export function OverviewTable<
               "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-b-xl border border-dashed border-line px-4 py-4 text-sm text-ink-muted",
             )
             .children(
-              group === null
+              group === null || onlyTakesDrops
                 ? "Drop here"
                 : [
                     words.emptyGroup,

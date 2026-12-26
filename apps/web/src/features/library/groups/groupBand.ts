@@ -14,6 +14,7 @@ import type { Html } from "effect/ui/html";
 import type { GroupDrag } from "../../groups/groupDrag.ts";
 import type { SessionProject } from "../../sessions/sessionsView.ts";
 import type { ProjectGroup } from "./libraryGroups.ts";
+import type { ProjectArea } from "./projectMenu.ts";
 
 const folded =
   "section-heading flex min-h-10.5 items-center gap-x-2.5 rounded-xl border border-line px-4 py-0.5 max-xs:flex-wrap";
@@ -26,9 +27,10 @@ export function groupBand<M, R>(
     readonly body: View.Content<M, R> | null;
     readonly onToggle: M | null;
     readonly drag: GroupDrag | null;
+    readonly area: ReturnType<ProjectArea<M>>;
   },
 ) {
-  const { place, body, onToggle, drag } = options;
+  const { place, body, onToggle, drag, area } = options;
   const { key, items } = group;
   const id = "library-group-" + key;
   const open = body !== null;
@@ -50,6 +52,36 @@ export function groupBand<M, R>(
 
   const line = "flex min-h-9 w-full min-w-0 items-center gap-2.5 text-start ";
 
+  const band = h.div
+    .key("band")
+    .class("relative " + (open ? titleHeading : folded))
+    .children(
+      h.h2
+        .attr("id", id)
+        .class("min-w-0 flex-1 text-base font-semibold max-xs:basis-full")
+        .children(
+          onToggle === null
+            ? h.span.class(line).children(name)
+            : h.button
+                .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
+                .on("click", onToggle)
+                .class(line + "after:absolute after:inset-0 after:rounded-xl")
+                .children(
+                  Icon(
+                    h,
+                    ChevronDown,
+                    "size-4 shrink-0 " + (open ? "" : "-rotate-90 rtl:rotate-90"),
+                  ),
+                  name,
+                ),
+        ),
+      latest !== null &&
+        h.span
+          .key("latest")
+          .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
+          .children(RelativeTime(h, { key: "latest-" + key, props: { at: latest } })),
+    );
+
   return h.section
     .key(key)
     .attrs({
@@ -61,36 +93,5 @@ export function groupBand<M, R>(
       "@container rounded-xl data-drop:outline-2 data-drop:outline-accent",
       isDraggedFrom(group.project, drag) && "relative z-10",
     )
-    .children(
-      h.div
-        .key("band")
-        .class("relative " + (open ? titleHeading : folded))
-        .children(
-          h.h2
-            .attr("id", id)
-            .class("min-w-0 flex-1 text-base font-semibold max-xs:basis-full")
-            .children(
-              onToggle === null
-                ? h.span.class(line).children(name)
-                : h.button
-                    .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
-                    .on("click", onToggle)
-                    .class(line + "after:absolute after:inset-0 after:rounded-xl")
-                    .children(
-                      Icon(
-                        h,
-                        ChevronDown,
-                        "size-4 shrink-0 " + (open ? "" : "-rotate-90 rtl:rotate-90"),
-                      ),
-                      name,
-                    ),
-            ),
-          latest !== null &&
-            h.span
-              .key("latest")
-              .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
-              .children(RelativeTime(h, { key: "latest-" + key, props: { at: latest } })),
-        ),
-      body,
-    );
+    .children(area === null ? band : area.key("menu").children(band), body);
 }

@@ -28,7 +28,11 @@ const Events = UiSchema.TaggedEnum({ Cancelled: {}, Finished: { outcome: ChangeO
 
 export const ConfirmTrash = Html.component({
   name: "ConfirmTrash",
-  props: Schema.Struct({ owner: Schema.String, deletion: Deletion }),
+  props: Schema.Struct({
+    owner: Schema.String,
+    deletion: Deletion,
+    subject: Schema.optionalKey(Schema.String),
+  }),
   model: Schema.Null,
   message: Message,
   events: Events,
@@ -51,6 +55,7 @@ export const ConfirmTrash = Html.component({
       return Dialog(h, {
         key: "confirm",
         title: `Move ${name} to the trash?`,
+        subject: h.props.subject,
         open: true,
         onClose: Message.Cancelled(),
         content: [

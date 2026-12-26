@@ -300,13 +300,13 @@ export const MachineSidebar = Html.component({
             }),
           );
 
-        const section = ({ group, items }: FleetSection) => {
+        const section = ({ group, items, onlyTakesDrops }: FleetSection) => {
           const id = group?.id ?? ungrouped;
 
           return SidebarGroup(h, {
             kind: "machine",
             group,
-            count: items.length,
+            count: onlyTakesDrops ? null : items.length,
             folded: folded.includes(id),
             searching,
             drag,

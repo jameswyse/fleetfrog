@@ -302,13 +302,13 @@ export const ProjectSidebar = Html.component({
             }),
           );
 
-        const section = ({ group, items }: OverviewSection<OverviewProject>) => {
+        const section = ({ group, items, onlyTakesDrops }: OverviewSection<OverviewProject>) => {
           const id = group?.id ?? ungrouped;
 
           return SidebarGroup(h, {
             kind: "project",
             group,
-            count: items.length,
+            count: onlyTakesDrops ? null : items.length,
             folded: folded.includes(id),
             searching,
             drag,

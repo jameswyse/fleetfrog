@@ -24,7 +24,7 @@ export function itemDialog<M>(
     case "Move":
       return MoveItemDialog(h, {
         key: "move",
-        props: { owner, item, project, folder, projects },
+        props: { owner, item, project, folder, projects, subject: title },
         onEmit: {
           Closed: () => onClose,
           Moved: () => onFinish({ done: `Moved ${title}`, problem: null }),
@@ -34,7 +34,7 @@ export function itemDialog<M>(
     case "Archive":
       return ArchiveItemDialog(h, {
         key: "archive",
-        props: { owner, item },
+        props: { owner, item, subject: title },
         onEmit: {
           Closed: () => onClose,
           Archived: () => onFinish({ done: `Archived ${title}`, problem: null }),
@@ -46,6 +46,7 @@ export function itemDialog<M>(
         key: "trash",
         props: {
           owner,
+          subject: title,
           deletion: {
             target: { item, version: null },
             name: "item",

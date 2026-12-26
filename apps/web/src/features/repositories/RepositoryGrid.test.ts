@@ -271,6 +271,20 @@ const mountGrid = Effect.fnUntraced(function* (initial: Component.Props<typeof R
 });
 
 test(
+  "the menu key on a repository's name opens its actions",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* mountGrid(props);
+
+      yield* play.focus(shop);
+      yield* play.press("ContextMenu");
+      const menu = play.root.get(HtmlLocator.role("menu", { name: "Actions for shop" }));
+      assert.equal(menu.attrs?.["data-open"], "");
+    }),
+  ),
+);
+
+test(
   "pin, drop and collapse save consecutive layout revisions through the hub",
   testEffect(() =>
     Effect.gen(function* () {

@@ -36,6 +36,7 @@ export const MoveItemDialog = Html.component({
     project: Project,
     folder: Schema.NullOr(LibraryFolder),
     projects: ProjectChoices,
+    subject: Schema.optionalKey(Schema.String),
   }),
   model: Schema.Struct({
     project: Project,
@@ -84,6 +85,7 @@ export const MoveItemDialog = Html.component({
       return Dialog(h, {
         key: "move",
         title: "Move item",
+        subject: h.props.subject,
         open: true,
         onClose: Message.Closed(),
         content: [

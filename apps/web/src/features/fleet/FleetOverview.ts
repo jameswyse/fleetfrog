@@ -12,6 +12,7 @@ import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { changedMenu, ContextMenu, ContextMenuChange, OpenContextMenu } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { keepRowFocus } from "#/ui/keepRowFocus.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -498,54 +499,57 @@ export const FleetOverview = Html.component({
               sections: menuSections,
               onChange: (change) => Message.ChangedActions({ change }),
               view: (area) =>
-                h.div.class("space-y-5 " + width.table).children(
-                  (grouped ? withDropTargets(sections, fleet.groups, drag) : sections)
-                    .map<View.Content<Message, Hub>>((section) =>
-                      OverviewTable(h, {
-                        kind: "machine",
-                        section,
-                        title: sectionTitle(section),
-                        columns,
-                        hasColumn: ({ machine }, column) => hasColumn(machine, column),
-                        sort: view.sort,
-                        defaultSort: defaultFleetView.sort,
-                        menu: { area, drag },
-                        row: (machine) =>
-                          machineRow(h, machine, {
-                            compact: view.compact,
-                            live: h.props.shown,
-                            columns,
-                            costs,
-                            menu: { area, drag, link: machineLinkRef },
-                          }),
-                        onSort: (sort) => changeView({ ...view, sort }),
-                        onChooseMembers: (group) =>
-                          Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
-                      }),
-                    )
-                    .toSpliced(
-                      sectionsBefore,
-                      0,
-                      ...(shownSandboxes === null
-                        ? []
-                        : [
-                            CloudSandboxes(h, {
-                              key: "sandboxes",
-                              props: { ...shownSandboxes, ...(grouped && { drag }) },
+                h.div
+                  .class("space-y-5 " + width.table)
+                  .onMount(keepRowFocus())
+                  .children(
+                    (grouped ? withDropTargets(sections, fleet.groups, drag) : sections)
+                      .map<View.Content<Message, Hub>>((section) =>
+                        OverviewTable(h, {
+                          kind: "machine",
+                          section,
+                          title: sectionTitle(section),
+                          columns,
+                          hasColumn: ({ machine }, column) => hasColumn(machine, column),
+                          sort: view.sort,
+                          defaultSort: defaultFleetView.sort,
+                          menu: { area, drag },
+                          row: (machine) =>
+                            machineRow(h, machine, {
+                              compact: view.compact,
+                              live: h.props.shown,
+                              columns,
+                              costs,
+                              menu: { area, drag, link: machineLinkRef },
                             }),
-                          ]),
-                    ),
-                  sections.length === 0 &&
-                    shownSandboxes === null &&
-                    h.div
-                      .class(
-                        "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
+                          onSort: (sort) => changeView({ ...view, sort }),
+                          onChooseMembers: (group) =>
+                            Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
+                        }),
                       )
-                      .children(
-                        "No machines match.",
-                        Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
+                      .toSpliced(
+                        sectionsBefore,
+                        0,
+                        ...(shownSandboxes === null
+                          ? []
+                          : [
+                              CloudSandboxes(h, {
+                                key: "sandboxes",
+                                props: { ...shownSandboxes, ...(grouped && { drag }) },
+                              }),
+                            ]),
                       ),
-                ),
+                    sections.length === 0 &&
+                      shownSandboxes === null &&
+                      h.div
+                        .class(
+                          "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
+                        )
+                        .children(
+                          "No machines match.",
+                          Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
+                        ),
+                  ),
             }),
           ),
         GroupDialogs(h, {

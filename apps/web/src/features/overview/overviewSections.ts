@@ -24,6 +24,7 @@ interface Grouped {
 export interface OverviewSection<Item> {
   readonly group: Group | null;
   readonly items: ReadonlyArray<Item>;
+  readonly onlyTakesDrops?: boolean;
 }
 
 type Sort<Column extends string> = NonNullable<OverviewView<Column>["sort"]>;

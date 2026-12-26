@@ -72,6 +72,7 @@ import {
   sectionItems,
   shownSections,
 } from "./groups/libraryGroups.ts";
+import { ProjectMenu, type ProjectArea } from "./groups/projectMenu.ts";
 import { projectPanel } from "./groups/projectPanel.ts";
 import { itemDialog } from "./itemDialog.ts";
 import { ItemMenu, ItemRequest } from "./itemMenu.ts";
@@ -498,7 +499,7 @@ export const LibraryOverview = Html.component({
 
       const opened = loadedValue(preferences)?.openLibraryProjects ?? [];
 
-      const groupList = (today: Day) => {
+      const groupList = (today: Day, headingArea: ProjectArea<Message>) => {
         const folds = foldOlder(counted.groups, today);
 
         const showsOlder =
@@ -522,6 +523,7 @@ export const LibraryOverview = Html.component({
                   older: showsOlder,
                 }),
             drag,
+            area: headingArea(group.project),
           });
         };
 
@@ -547,7 +549,7 @@ export const LibraryOverview = Html.component({
           );
       };
 
-      const results = (area: MenuArea<Message>) => [
+      const results = (area: MenuArea<Message>, headingArea: ProjectArea<Message>) => [
         failed,
         failure === undefined &&
           !loaded &&
@@ -556,7 +558,7 @@ export const LibraryOverview = Html.component({
             : project === null
               ? pageLoadingMark(h)
               : paneLoadingMark(h)),
-        grouped && loaded && day !== null && groupList(day),
+        grouped && loaded && day !== null && groupList(day, headingArea),
         !grouped &&
           list !== null &&
           !empty &&
@@ -725,44 +727,54 @@ export const LibraryOverview = Html.component({
           results: [h.queries.items, h.queries.counts],
           onRetry: Message.Retried(),
         }),
-        h.div
-          .key("panels")
-          .onMount(
-            TrackGroupDrag({ disabled: false, holdsPage: false }).pipe(
-              Mount.map((event) =>
-                event._tag === "Dropped"
-                  ? Message.Dropped({ id: event.id, list: event.to.list })
-                  : Message.Dragged({ event }),
-              ),
-            ),
-          )
-          .class(showsPanel && "lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6")
-          .children(
-            showsPanel &&
-              projectPanel(h, {
-                search,
-                counted,
-                places,
-                menu: actions,
-                onMenu: (change) => Message.ChangedActions({ change }),
-                drag,
-              }),
-            ItemMenu(h, {
-              key: "items",
-              items: shownList?.items ?? [],
-              project,
-              available,
-              open: itemActions,
-              onChange: (change) => Message.ChangedItemActions({ change }),
-              send: (request) => Message.Requested({ request }),
-              view: (area) =>
-                h.div
-                  .attr(Sortable.list, "results")
-                  .class("space-y-4")
-                  .onMount(keepRowFocus())
-                  .children(results(area)),
-            }),
-          ),
+        h.div.key("panels").children(
+          ProjectMenu(h, {
+            search,
+            projects: places.projects,
+            open: actions,
+            onChange: (change) => Message.ChangedActions({ change }),
+            view: (areas) =>
+              h.div
+                .onMount(
+                  TrackGroupDrag({ disabled: false, holdsPage: false }).pipe(
+                    Mount.map((event) =>
+                      event._tag === "Dropped"
+                        ? Message.Dropped({ id: event.id, list: event.to.list })
+                        : Message.Dragged({ event }),
+                    ),
+                  ),
+                )
+                .class(
+                  showsPanel &&
+                    "lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6",
+                )
+                .children(
+                  showsPanel &&
+                    projectPanel(h, {
+                      search,
+                      counted,
+                      places,
+                      area: areas.panel,
+                      drag,
+                    }),
+                  ItemMenu(h, {
+                    key: "items",
+                    items: shownList?.items ?? [],
+                    project,
+                    available,
+                    open: itemActions,
+                    onChange: (change) => Message.ChangedItemActions({ change }),
+                    send: (request) => Message.Requested({ request }),
+                    view: (area) =>
+                      h.div
+                        .attr(Sortable.list, "results")
+                        .class("space-y-4")
+                        .onMount(keepRowFocus())
+                        .children(results(area, areas.heading)),
+                  }),
+                ),
+          }),
+        ),
         dialog !== null &&
           itemDialog(h, {
             owner: h.props.owner,

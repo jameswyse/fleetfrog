@@ -169,21 +169,21 @@ export const RepositoryActionMenu = Html.component({
               actionButton(h, actions.pin, { busy }),
               h.div.class("my-1 border-t border-line"),
               h.p.class("px-3 pt-1 pb-0.5 text-xs font-medium text-ink-muted").children("Group"),
-              h.div.class("max-h-56 overflow-auto overscroll-contain").children(
-                layout?.groups.map((group) => {
-                  const member = group.id === current?.id;
-
-                  return MenuItem(
-                    h,
-                    Check,
-                    group.name,
-                    Message.ChosePlacement({
-                      edit: { _tag: "Move", key, groupId: member ? null : group.id },
-                    }),
-                    { pressed: member, busy },
-                  ).key(group.id);
-                }) ?? [],
-              ),
+              h.div
+                .class("max-h-56 overflow-auto overscroll-contain")
+                .children(
+                  layout !== null &&
+                    layout.groups.length > 0 &&
+                    [...layout.groups, { id: null, name: "No group" }].map(({ id, name }) =>
+                      MenuItem(
+                        h,
+                        Check,
+                        name,
+                        Message.ChosePlacement({ edit: { _tag: "Move", key, groupId: id } }),
+                        { pressed: id === (current?.id ?? null), busy },
+                      ).key(id ?? "none"),
+                    ),
+                ),
               actionButton(h, actions.createGroup, { busy }),
               h.p
                 .attr("role", "status")
