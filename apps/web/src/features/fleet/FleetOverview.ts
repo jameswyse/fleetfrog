@@ -17,11 +17,13 @@ import { waitingForHub } from "#/ui/waitingForHub.ts";
 import {
   defaultFleetView,
   FleetView,
+  type FleetColumn,
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
+import { shownColumns } from "../overview/columnOrder.ts";
 import { overviewFilterMenu, overviewViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup, groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
@@ -33,7 +35,7 @@ import { AnsweredSandboxes } from "../settings/sandboxes/liveSandboxes.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
-import { CloudSandboxes } from "./CloudSandboxes.ts";
+import { CloudSandboxes, sandboxColumns } from "./CloudSandboxes.ts";
 import { countPassing, describeFleet, fleetSections, MachineFilter } from "./fleetView.ts";
 import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts";
 import { hasColumn, machineColumns, machineRow } from "./machineTable.ts";
@@ -43,7 +45,6 @@ import {
   isActive,
   listSandboxes,
   sandboxGroup,
-  sandboxColumns,
   sandboxesIndex,
   describeSandboxStatus,
 } from "./sandboxGroup.ts";
@@ -249,7 +250,7 @@ export const FleetOverview = Html.component({
                   status: active,
                   search: "",
                   narrowed: false,
-                  columns: sandboxColumns(view.hiddenColumns, machineColumns),
+                  columns: sandboxColumns(view, () => true),
                   compact: view.compact,
                 },
               }),
@@ -264,13 +265,18 @@ export const FleetOverview = Html.component({
       const filters = (searchable && route.search.filters) || [];
       const costs = recentCosts(h.queries.usage);
 
-      const offeredColumns = machineColumns.filter(
-        (column) =>
-          (column.column !== "cost" || h.props.owner !== null) &&
-          fleet.machines.some((machine) => hasColumn(machine, column)),
+      const offered = new Set(
+        machineColumns
+          .filter(
+            (column) =>
+              (column.column !== "cost" || h.props.owner !== null) &&
+              fleet.machines.some((machine) => hasColumn(machine, column)),
+          )
+          .map(({ column }) => column),
       );
 
-      const columns = offeredColumns.filter(({ column }) => !view.hiddenColumns.includes(column));
+      const offers = (column: FleetColumn) => offered.has(column);
+      const columns = shownColumns(machineColumns, view).filter(({ column }) => offers(column));
 
       const width = measuredWidth(columns.length);
 
@@ -313,7 +319,7 @@ export const FleetOverview = Html.component({
               status: active,
               search,
               narrowed: narrowed || onlySandboxes,
-              columns: sandboxColumns(view.hiddenColumns, offeredColumns),
+              columns: sandboxColumns(view, offers),
               compact: view.compact,
             }
           : null;
@@ -368,7 +374,8 @@ export const FleetOverview = Html.component({
             view,
             hasGroups,
             defaultView: defaultFleetView,
-            columns: offeredColumns,
+            columns: machineColumns,
+            offers,
             open: menu === "view",
             onOpenChange: toggleMenu("view"),
             onChange: changeView,

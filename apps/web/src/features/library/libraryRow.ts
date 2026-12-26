@@ -4,8 +4,8 @@ import { MachineCell } from "#/ui/machineIcons/MachineCell.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionHeading } from "#/ui/sectionBand.ts";
-import { libraryColumns } from "@fleetfrog/protocol/domain/preferences";
 
+import { shownColumns } from "../overview/columnOrder.ts";
 import {
   overviewCell,
   overviewGrids,
@@ -100,11 +100,7 @@ export function libraryHeader<M>(
             .class("text-sm font-normal text-ink-muted tabular-nums")
             .children(found.toLocaleString()),
       ),
-    libraryTableColumns.flatMap(({ column, label }) => {
-      if (view.hiddenColumns.includes(column)) {
-        return [];
-      }
-
+    shownColumns(libraryTableColumns, view).map(({ column, label }) => {
       const sorted = sortOf(column);
 
       return sorted === undefined || onSort === null
@@ -139,8 +135,9 @@ interface ItemRowOptions {
 export function libraryRow<M>(
   h: Html.H<M>,
   item: LibraryListing,
-  { places, icons, view: { compact, hiddenColumns }, available, project, typed }: ItemRowOptions,
+  { places, icons, view, available, project, typed }: ItemRowOptions,
 ) {
+  const { compact } = view;
   const result = latestResults(item).find(({ confirmed }) => confirmed || !compact);
   const decision = latestDecision(item);
   const saved = instant(item.savedAt);
@@ -182,7 +179,7 @@ export function libraryRow<M>(
       ),
   } satisfies Record<LibraryColumn, () => View.Content<M>>;
 
-  const shown = libraryColumns.filter((column) => !hiddenColumns.includes(column));
+  const shown = shownColumns(libraryTableColumns, view);
 
   return OverviewRow(h, {
     id: item.item,
@@ -242,7 +239,7 @@ export function libraryRow<M>(
                     ? "@max-machines:-mt-1 @max-machines:ps-15 max-xs:ps-0"
                     : "@max-machines:-mt-2 @max-machines:ps-22.5 max-xs:ps-0"),
               )
-              .children(shown.map((column) => cells[column]())),
+              .children(shown.map(({ column }) => cells[column]())),
           ],
   });
 }

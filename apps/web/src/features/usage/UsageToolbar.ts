@@ -1,15 +1,16 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import { CalendarRange, Check, ChevronDown, Download, ListFilter, Settings2, X } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
-import { UsageRange, usageColumns } from "@fleetfrog/protocol/domain/preferences";
+import { UsageRange, UsageView, usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
+import { ColumnList } from "../overview/ColumnList.ts";
 import { dateField } from "../overview/facetFields.ts";
-import { menuDivider, menuLegend } from "../overview/overviewMenus.ts";
-import { describeDates, groupingLabels, groupName, columnLabels } from "./usageLabels.ts";
+import { menuDivider, menuLegend, resetView } from "../overview/overviewMenus.ts";
+import { describeDates, groupingLabels, groupName, extraColumns } from "./usageLabels.ts";
 import { daysIn, filterNames, groupKey } from "./usageView.ts";
 
 import type { Renderer } from "effect/ui";
@@ -21,6 +22,11 @@ import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 import type { usageCsv } from "./usageCsv.ts";
 import type { UsageNames } from "./usageLabels.ts";
 import type { FilterName, UsageDays } from "./usageView.ts";
+
+export const ColumnArrangement = Schema.Struct(
+  Struct.pick(UsageView.fields, ["columns", "columnOrder"]),
+);
+type ColumnArrangement = typeof ColumnArrangement.Type;
 
 const rangeLabels = {
   today: "Today",
@@ -192,9 +198,10 @@ export function UsageToolbar<M>(
     readonly filter: Parameters<typeof filterMenu<M>>[1];
     readonly view: {
       readonly columns: ReadonlyArray<UsageColumn>;
+      readonly columnOrder: ReadonlyArray<UsageColumn>;
       readonly open: boolean;
       readonly onOpenChange: (open: boolean) => M;
-      readonly onChange: (columns: ReadonlyArray<UsageColumn>) => M;
+      readonly onChange: (arrangement: ColumnArrangement) => M;
       readonly csv: ReturnType<typeof usageCsv> | null;
     };
     readonly onGroup: (by: UsageGrouping) => M;
@@ -248,30 +255,19 @@ export function UsageToolbar<M>(
           triggerClass: toolClass(false),
           trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
           content: [
-            h.fieldset.children(
-              h.legend.class("px-3 pt-2 pb-1 text-xs text-ink-muted").children("Extra columns"),
-              usageColumns.map((column) =>
-                h.label
-                  .key(column)
-                  .class(
-                    "flex min-h-9 cursor-pointer items-center gap-2.5 rounded px-3 text-sm hover:bg-surface-raised",
-                  )
-                  .children(
-                    h.input
-                      .attr("type", "checkbox")
-                      .checked(view.columns.includes(column))
-                      .on("change", ({ checked }) =>
-                        view.onChange(
-                          usageColumns.filter((other) =>
-                            other === column ? checked : view.columns.includes(other),
-                          ),
-                        ),
-                      )
-                      .class("size-4 shrink-0 accent-accent"),
-                    columnLabels[column],
+            ColumnList(h, {
+              title: "Extra columns",
+              columns: extraColumns,
+              order: view.columnOrder,
+              shows: (column) => view.columns.includes(column),
+              onToggle: (column, shown) =>
+                view.onChange({
+                  columns: usageColumns.filter((other) =>
+                    other === column ? shown : view.columns.includes(other),
                   ),
-              ),
-            ),
+                }),
+              onOrder: (columnOrder) => view.onChange({ columnOrder }),
+            }),
             view.csv !== null &&
               h.div
                 .key("csv")
@@ -286,6 +282,8 @@ export function UsageToolbar<M>(
                     .class(menuItemClass)
                     .children(Icon(h, Download), "Download as CSV"),
                 ),
+            (view.columnOrder.length > 0 || view.columns.length < usageColumns.length) &&
+              resetView(h, view.onChange({ columns: usageColumns, columnOrder: [] })),
           ],
         }),
       ),

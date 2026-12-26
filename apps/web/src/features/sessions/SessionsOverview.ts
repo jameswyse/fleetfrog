@@ -409,7 +409,8 @@ export const SessionsOverview = Html.component({
           viewMenu: ViewMenu(h, {
             view,
             defaultView: defaultSessionsView,
-            columns: sessionTableColumns.filter(({ column }) => offers(column)),
+            columns: sessionTableColumns,
+            offers,
             order: [
               menuChoice(h, {
                 legend: "Order",

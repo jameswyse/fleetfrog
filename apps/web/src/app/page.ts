@@ -1,13 +1,12 @@
 import { Component } from "effect/ui";
 
-import { FleetPage, type FleetRoute } from "#/features/fleet/FleetPage.ts";
-
 import { PageFallback } from "./PageFallback.ts";
 import { startPage } from "./redirectFor.ts";
 import { AppRoute } from "./routes.ts";
 
 import type { Html } from "effect/ui/html";
 
+import type { FleetRoute } from "#/features/fleet/FleetPage.ts";
 import type { LibraryPageRoute } from "#/features/library/LibraryPage.ts";
 import type { ProjectsRoute } from "#/features/projects/projectSelection.ts";
 import type { AskedSearch } from "#/features/sessions/askedSearch.ts";
@@ -20,6 +19,10 @@ const AccountPage = Component.lazy("AccountPage", () =>
 
 const ArchivePage = Component.lazy("ArchivePage", () =>
   import("#/features/archive/ArchivePage.ts").then((module) => module.ArchivePage),
+);
+
+const FleetPage = Component.lazy("FleetPage", () =>
+  import("#/features/fleet/FleetPage.ts").then((module) => module.FleetPage),
 );
 
 const LibraryPage = Component.lazy("LibraryPage", () =>
@@ -140,7 +143,7 @@ export function page<M>(
     PageFallback(h, { key: `${key}:${_tag}`, props: { route: current, status: _tag } });
 
   const fleet = (route: typeof FleetRoute.Type) =>
-    FleetPage(h, { key: `${revision}:fleet`, props: { route, owner } });
+    FleetPage(h, { fallback, key: `${revision}:fleet`, props: { route, owner } });
 
   const projects = (route: ProjectsRoute) =>
     owner === null

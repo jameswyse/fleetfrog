@@ -1220,6 +1220,7 @@ test(
 
       yield* play.click(button("View options"));
       yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
+      yield* play.click(button("View options"));
       yield* TestHost.settle;
 
       for (let helper = 50; helper < 100; helper += 1) {
