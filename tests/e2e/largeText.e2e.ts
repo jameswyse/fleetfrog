@@ -113,7 +113,7 @@ test("[deterministic] every page and menu grows and fits the screen with text at
 
     for (const height of [844, 568]) {
       await browser.setViewport({ width: 320, height });
-      await browser.goto(`${hub.url}/repos`);
+      await browser.goto(`${hub.url}/repos/grid`);
       await enlargeText();
       await expect(screen.getByRole("rowheader").last()).toBeAttached();
       await browser.evaluate(
@@ -176,7 +176,7 @@ test("[deterministic] a repo and the summary take focus when large text makes th
   screen,
 }) => {
   await browser.setViewport({ width: 1280, height: 844 });
-  await app.open("/repos");
+  await app.open("/repos/grid");
   const repo = screen.getByRole("rowheader").getByRole("button", { name: /^dirty-project/ });
   await expect(repo).toBeVisible();
   await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);

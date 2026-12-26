@@ -108,7 +108,7 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
     await expect(name).toHaveValue("Renamed E2E machine");
     await changeIcon.click();
     await expect(screen.getByRole("radio", { name: "NAS, four bays", exact: true })).toBeChecked();
-    await app.open("/repos");
+    await app.open("/repos/grid");
     await expect(
       screen.getByRole("columnheader").filter({ hasText: "Renamed E2E machine" }),
     ).toBeVisible();

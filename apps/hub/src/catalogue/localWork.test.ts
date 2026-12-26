@@ -1,0 +1,225 @@
+import { DateTime } from "effect";
+import { assert, test } from "ubqtest";
+
+import { localWorkPageSize } from "@fleetfrog/protocol/dashboard/localWork";
+import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
+import {
+  desktop,
+  laptop,
+  testCheckout,
+  testFleet,
+  testMachine,
+} from "@fleetfrog/protocol/domain/testFleet";
+
+import { localWork } from "./localWork.ts";
+
+import type { Checkout, GitStatus } from "@fleetfrog/protocol/domain/checkout";
+
+const at = DateTime.makeUnsafe("2026-10-03T12:00:00Z");
+const none = { items: [], total: 0 };
+const upstream = { name: "origin/main", ahead: 0, behind: 0, gone: false };
+const base = testCheckout("/shop", { _tag: "Remote", host: "example.test", path: "team/shop" });
+const input = { query: "", filter: null, machine: null, repositories: null, page: 0 };
+
+const machine = {
+  ...testMachine(laptop),
+  lastDiscoveryAt: at,
+  lastStatusAt: at,
+  connection: {
+    _tag: "Online",
+    since: at,
+    capabilities: { allowedTiers: [], policyReadable: true, updatesItself: false },
+  },
+} as const;
+
+function copy(git: Partial<GitStatus>): Checkout {
+  return {
+    ...base,
+    scannedAt: at,
+    status: {
+      _tag: "Read",
+      git: {
+        head: { _tag: "Branch", name: "main", upstream },
+        operation: null,
+        lastCommit: null,
+        changed: none,
+        untracked: none,
+        stashes: none,
+        branches: none,
+        defaultBranch: "main",
+        deletedBranches: none,
+        droppedStashes: none,
+        worktrees: [],
+        lastFetchedAt: null,
+        ...git,
+      },
+    },
+  };
+}
+
+test("a linked branch combines edits with commits, parked branches stay visible and stashes count once per clone", () => {
+  const shared = {
+    branches: {
+      items: [
+        { name: "work", upstream: null, tip: null },
+        { name: "parked", upstream: { ...upstream, ahead: 3 }, tip: null },
+        { name: "local", upstream: null, tip: null },
+      ],
+      total: 3,
+    },
+    stashes: { items: [], total: 2 },
+  };
+
+  const main = copy(shared);
+
+  const linked: Checkout = {
+    ...copy({
+      ...shared,
+      head: { _tag: "Branch", name: "work", upstream: { ...upstream, ahead: 2 } },
+      untracked: { items: ["new"], total: 1 },
+    }),
+    path: "/work",
+    worktree: { _tag: "Linked", mainPath: main.path },
+  };
+
+  const fleet = buildFleet(testFleet([machine, [main, linked]]));
+  const page = localWork(fleet, input, at, "admin");
+  assert.deepEqual(page.counts, {
+    all: 4,
+    changes: 1,
+    push: 2,
+    untracked: 1,
+    stashes: 1,
+    cleanup: 0,
+  });
+  assert.deepEqual(page.warnings, []);
+  assert.match(
+    page.rows.find(({ branch }) => branch === "work"),
+    { changes: 1, ahead: 2, path: "/work" },
+  );
+  assert.match(
+    page.rows.find(({ kind }) => kind === "stashes"),
+    { branch: null, stashes: 2 },
+  );
+  assert.match(localWork(fleet, { ...input, query: "PARK", filter: "push" }, at, "admin").rows, [
+    { branch: "parked", kind: "parked", ahead: 3 },
+  ]);
+  assert.equal(localWork(fleet, { ...input, repositories: [] }, at, "admin").rows.length, 0);
+});
+
+test("reports incomplete, failed, offline, old and missing scans even without work", () => {
+  for (const checkout of [base, copy({ branches: { items: [], total: 1 } })]) {
+    const fleet = buildFleet(testFleet([machine, [checkout]], [testMachine(desktop), []]));
+    assert.deepEqual(
+      localWork(fleet, input, at, "admin")
+        .warnings.map(({ reason }) => reason)
+        .toSorted(),
+      ["offline", "partial"],
+    );
+  }
+
+  const fleet = buildFleet(testFleet([machine, [copy({})]]));
+  assert.match(localWork(fleet, input, DateTime.add(at, { hours: 2 }), "admin").warnings, [
+    { reason: "stale" },
+  ]);
+  assert.match(
+    localWork(
+      buildFleet(testFleet([{ ...machine, lastDiscoveryAt: null }, []])),
+      input,
+      at,
+      "admin",
+    ).warnings,
+    [{ reason: "unread" }],
+  );
+});
+
+test("only the requested page of matching branches leaves the hub", () => {
+  const items = Array.from({ length: localWorkPageSize + 1 }, (_, index) => ({
+    name: `topic/${index}`,
+    upstream: null,
+    tip: null,
+  }));
+
+  const fleet = buildFleet(
+    testFleet([machine, [copy({ branches: { items, total: items.length } })]]),
+  );
+
+  const first = localWork(fleet, input, at, "admin");
+  const next = localWork(fleet, { ...input, page: 1 }, at, "admin");
+  assert.equal(first.rows.length, localWorkPageSize);
+  assert.equal(first.counts.all, items.length);
+  assert.equal(next.rows.length, 1);
+  assert.equal(
+    new Set([...first.rows, ...next.rows].map(({ branch }) => branch)).size,
+    items.length,
+  );
+});
+
+test("Clean up lists merged linked worktrees for admins and keeps subsequent edits in Local work", () => {
+  const lastCommit = { sha: "f1", subject: "Header", committedAt: at };
+  const tip = { ...lastCommit, merged: true, pushed: true, localCommits: 0 };
+  const deleted = { ...upstream, name: "origin/header", gone: true };
+  const branches = { items: [{ name: "header", upstream: deleted, tip }], total: 1 };
+  const main = copy({ branches });
+
+  function worktree(changes: number) {
+    const linked: Checkout = {
+      ...copy({
+        head: { _tag: "Branch", name: "header", upstream: deleted },
+        lastCommit,
+        branches,
+        untracked: { items: [], total: changes },
+      }),
+      path: "/header",
+      worktree: { _tag: "Linked", mainPath: main.path },
+    };
+
+    return buildFleet(testFleet([machine, [main, linked]]));
+  }
+
+  const cleanup = { ...input, filter: "cleanup" } as const;
+  const clean = worktree(0);
+  assert.equal(localWork(clean, input, at, "admin").counts.all, 0);
+  assert.match(localWork(clean, cleanup, at, "admin").rows, [
+    { kind: "cleanup", branch: "header", path: "/header" },
+  ]);
+  assert.equal(localWork(clean, cleanup, at, "user").counts.cleanup, 0);
+  assert.match(localWork(worktree(1), input, at, "admin").rows, [
+    { kind: "checkout", changes: 1, branch: "header" },
+  ]);
+});
+
+test("rescanning older edits and undated stashes leaves the newest commit first", () => {
+  const lastCommit = {
+    sha: "abc",
+    subject: "First",
+    committedAt: DateTime.subtract(at, { days: 2 }),
+  };
+
+  const recent = {
+    ...lastCommit,
+    sha: "def",
+    subject: "Next",
+    committedAt: DateTime.subtract(at, { days: 1 }),
+  };
+
+  const old = copy({
+    lastCommit,
+    untracked: { items: ["edit"], total: 1 },
+    stashes: { items: [], total: 1 },
+  });
+
+  const next = {
+    ...copy({
+      lastCommit: recent,
+      head: { _tag: "Branch", name: "review", upstream: { ...upstream, ahead: 1 } },
+    }),
+    path: "/review",
+  };
+
+  const page = localWork(buildFleet(testFleet([machine, [old, next]])), input, at, "admin");
+  assert.deepEqual(
+    page.rows.map(({ branch }) => branch),
+    ["review", "main", null],
+  );
+});

@@ -1,0 +1,62 @@
+import { Schema } from "effect";
+
+import { Count } from "../domain/count.ts";
+import { HistoryTool, SessionId } from "../domain/history.ts";
+import { MachineId } from "../domain/machine.ts";
+import { RepositoryKey } from "../domain/repositoryIdentity.ts";
+
+export const localWorkPageSize = 50;
+export const WorkFilter = Schema.Literals(["changes", "push", "untracked", "stashes", "cleanup"]);
+export type WorkFilter = typeof WorkFilter.Type;
+
+export const LocalWorkQuery = Schema.Struct({
+  query: Schema.String,
+  machine: Schema.NullOr(MachineId),
+  repositories: Schema.NullOr(Schema.Array(RepositoryKey)),
+  filter: Schema.NullOr(WorkFilter),
+  page: Count,
+});
+export type LocalWorkQuery = typeof LocalWorkQuery.Type;
+
+export const FolderSession = Schema.Struct({
+  session: SessionId,
+  title: Schema.NullOr(Schema.String),
+  tool: HistoryTool,
+  activeAt: Schema.DateTimeUtc,
+});
+export type FolderSession = typeof FolderSession.Type;
+
+export const LocalWorkRow = Schema.Struct({
+  repository: RepositoryKey,
+  label: Schema.String,
+  machine: MachineId,
+  path: Schema.String,
+  branch: Schema.NullOr(Schema.String),
+  kind: Schema.Literals(["checkout", "parked", "stashes", "cleanup"]),
+  changes: Count,
+  ahead: Count,
+  upstream: Schema.NullOr(Schema.Literals(["none", "gone"])),
+  stashes: Count,
+  lastSession: Schema.NullOr(FolderSession),
+});
+export type LocalWorkRow = typeof LocalWorkRow.Type;
+
+export const LocalWorkPage = Schema.Struct({
+  rows: Schema.Array(LocalWorkRow),
+  counts: Schema.Struct({
+    all: Count,
+    changes: Count,
+    push: Count,
+    untracked: Count,
+    stashes: Count,
+    cleanup: Count,
+  }),
+  warnings: Schema.Array(
+    Schema.Struct({
+      machine: MachineId,
+      reason: Schema.Literals(["offline", "unread", "partial", "stale"]),
+      readAt: Schema.NullOr(Schema.DateTimeUtc),
+    }),
+  ),
+});
+export type LocalWorkPage = typeof LocalWorkPage.Type;

@@ -60,7 +60,7 @@ testOwner(
         return Math.round(scrollLeft) + "," + Math.round(scrollTop);
       })()`);
 
-    await browser.goto(`${fleet.url}/repos`);
+    await browser.goto(`${fleet.url}/repos/grid`);
     await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toBeVisible();
     await browser.evaluate(
       `document.querySelector("table").closest("[data-keeps-place]").scrollTo(60, 30)`,

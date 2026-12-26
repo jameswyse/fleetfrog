@@ -6,6 +6,11 @@ import { ToastProvider } from "effect/ui/kit";
 import { canRun } from "#/rpc/viewerRole.ts";
 import { folderName } from "#/ui/folderName.ts";
 import { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import {
+  outlineCell,
+  workingTreesOf,
+  type CloneOutline,
+} from "@fleetfrog/protocol/domain/workingTrees";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { CheckoutActionProps } from "../../actions/ActionForm.ts";
@@ -15,7 +20,6 @@ import { CleanUpWorktreesDialog } from "../../cleanup/CleanUpWorktreesDialog.ts"
 import { RemoveWorktreeDialog } from "../../cleanup/RemoveWorktreeDialog.ts";
 import { ReviewProps } from "../../cleanup/worktreeReview.ts";
 import { cellFor } from "../cellSummary.ts";
-import { outlineCell, workingTreesOf, type CloneOutline } from "../workingTrees.ts";
 import { panelQueries, runsOf } from "./panelQueries.ts";
 import { ParkedBranches } from "./ParkedBranches.ts";
 import { StashesSection } from "./StashesSection.ts";

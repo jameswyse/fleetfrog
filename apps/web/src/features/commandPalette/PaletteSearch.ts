@@ -85,7 +85,11 @@ function visitedIds(visits: ReadonlyArray<string>) {
 
 const isRepository = (key: string) =>
   AppRoute.parse(key).pipe(
-    Option.exists((route) => route._tag === "Repositories" && route.search.repo !== undefined),
+    Option.exists(
+      (route) =>
+        (route._tag === "Repositories" || route._tag === "RepositoryGrid") &&
+        route.search.repo !== undefined,
+    ),
   );
 
 function newestOf<Named>(

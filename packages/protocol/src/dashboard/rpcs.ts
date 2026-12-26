@@ -61,6 +61,7 @@ import {
 import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
 import { ChangeTopic } from "./changeTopic.ts";
 import { ClientAuthentication, ProjectsUnavailable, WatchProjects } from "./clientRpcs.ts";
+import { LocalWorkPage, LocalWorkQuery } from "./localWork.ts";
 
 export const Access = Context.Reference<Role | "signedInAdmin">("fleetfrog/Access", {
   defaultValue: () => "admin",
@@ -266,6 +267,11 @@ export type PairingOffer = typeof PairingOffer.Type;
 
 export const FleetRpcs = RpcGroup.make(
   Rpc.make("WatchFleet", { success: FleetChange, stream: true }).annotate(Access, "user"),
+  Rpc.make("WatchLocalWork", {
+    payload: LocalWorkQuery.fields,
+    success: LocalWorkPage,
+    stream: true,
+  }).annotate(Access, "user"),
   Rpc.make("StayPresent", { success: Schema.Void, stream: true }).annotate(Access, "user"),
   Rpc.make("WatchChanges", { success: Schema.Array(ChangeTopic), stream: true }).annotate(
     Access,

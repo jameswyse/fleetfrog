@@ -1,6 +1,10 @@
 # Repos
 
-Repos shows every Git repo down the side and every machine across the top. Each cell is the copy of that repo on that machine.
+Open **Repos** before switching machines. **Local work** shows edits, commits to push, branches without an upstream and stashes. Repos remembers the last view you used.
+
+A parked branch isn't checked out in a folder. Stashes belong to the whole clone. The last session in a folder may have used a different branch. Check the scan times before relying on an offline machine's results.
+
+Choose **Grid** to find a clean copy or compare machines. Each cell is the copy of that repo on that machine.
 
 | Symbol        | Meaning                                             |
 | ------------- | --------------------------------------------------- |
@@ -41,6 +45,8 @@ Git uses the sign-in that's already on the machine. If it would need to ask for 
 You can also switch branches and stash changes from a repo's panel.
 
 ## Clean up
+
+In **Local work**, choose **Clean up** to find merged worktrees. Open a checkout to review what would be removed.
 
 Admins can also discard changes, delete branches, stashes and worktrees, and remove whole copies.
 

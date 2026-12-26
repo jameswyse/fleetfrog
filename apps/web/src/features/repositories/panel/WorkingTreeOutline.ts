@@ -5,11 +5,11 @@ import { folderName } from "#/ui/folderName.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { commitsToSync } from "@fleetfrog/protocol/domain/checkoutSummary";
+import { workingTreesOf } from "@fleetfrog/protocol/domain/workingTrees";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { SyncGlyphs } from "../../branches/BranchState.ts";
 import { Glyph } from "../CellContent.ts";
-import { workingTreesOf } from "../workingTrees.ts";
 import { CountPill, ListCard, ListSection } from "./ListSection.ts";
 import { WorkingTreeDetail } from "./WorkingTreeDetail.ts";
 
@@ -17,8 +17,7 @@ import type { DateTime } from "effect";
 import type { Html } from "effect/ui/html";
 
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
-
-import type { CloneOutline, WorkingTree } from "../workingTrees.ts";
+import type { CloneOutline, WorkingTree } from "@fleetfrog/protocol/domain/workingTrees";
 
 const presenceWords = {
   Present: null,

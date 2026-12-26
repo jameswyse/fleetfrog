@@ -7,6 +7,7 @@ import { keepTabInView } from "#/ui/PageTabs.ts";
 import { isPlainClick } from "#/ui/plainClick.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { outlineCell } from "@fleetfrog/protocol/domain/workingTrees";
 
 import { cellFor } from "../../repositories/cellSummary.ts";
 import { githubSummary } from "../../repositories/githubSummary.ts";
@@ -19,7 +20,6 @@ import { RepositoryLink } from "../../repositories/panel/RepositoryLink.ts";
 import { WorkingTreesTab } from "../../repositories/panel/WorkingTreesTab.ts";
 import { RepositoryActions } from "../../repositories/RepositoryActions.ts";
 import { selectionKey } from "../../repositories/RepositorySelection.ts";
-import { outlineCell } from "../../repositories/workingTrees.ts";
 import { machineName } from "./machineName.ts";
 
 import type { DateTime } from "effect";

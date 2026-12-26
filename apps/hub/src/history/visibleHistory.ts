@@ -14,12 +14,16 @@ export interface HistoryReader {
   readonly projects: ProjectSelection;
 }
 
+export function setHistoryOwner(sql: SqlClient.SqlClient, { owner, projects }: HistoryReader) {
+  return sql`select set_config('fleetfrog.history_owner',${projects === "all" ? owner : ""},true)`;
+}
+
 export const historyReader = Effect.fnUntraced(function* (caller: CurrentCaller["Service"]) {
   const sql = yield* SqlClient.SqlClient;
   const projects = yield* caller.history;
   const owner = caller.owner;
 
-  yield* sql`select set_config('fleetfrog.history_owner',${projects === "all" ? owner : ""},true)`;
+  yield* setHistoryOwner(sql, { owner, projects });
 
   return { owner, projects };
 });

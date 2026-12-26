@@ -15,11 +15,13 @@ import { Button, Spinner } from "#/ui/Button.ts";
 import { Logo } from "#/ui/Logo.ts";
 import { notice } from "#/ui/notice.ts";
 import { SidebarLayout } from "#/ui/SidebarLayout.ts";
+import { RepositoryView } from "@fleetfrog/protocol/domain/preferences";
 import { User } from "@fleetfrog/protocol/domain/user";
 
 import { CommandPalette } from "../commandPalette/CommandPalette.ts";
 import { OpenLibraryList } from "../library/OpenLibraryList.ts";
 import { LoadedPreferences } from "../preferences/PreferencesService.ts";
+import { SavePreference } from "../preferences/SavePreference.ts";
 import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { AskedSearch } from "../sessions/askedSearch.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
@@ -39,6 +41,7 @@ const Message = UiSchema.TaggedEnum({
   ChangedViewer: {},
   AskedSessions: { text: SearchText },
   LeftSessions: {},
+  RememberView: { selected: Schema.NullOr(RepositoryView) },
 });
 
 const isSessionsPage = (route: AppRoute) => route._tag === "Sessions" || route._tag === "Session";
@@ -75,19 +78,43 @@ const ShellProps = Schema.Struct({
   account: Schema.Union([User, Schema.Literals(["Open", "Unreachable"])]),
 });
 
+function selectedView(route: AppRoute) {
+  return route._tag === "LocalWork"
+    ? "local-work"
+    : route._tag === "RepositoryGrid" && route.search.repo === undefined
+      ? "grid"
+      : null;
+}
+
 export const AppShell = Html.component({
   name: "AppShell",
-  model: Schema.Struct({ pageRevision: Schema.Int, asked: Schema.NullOr(AskedSearch) }),
+  model: Schema.Struct({
+    pageRevision: Schema.Int,
+    asked: Schema.NullOr(AskedSearch),
+    pendingView: Schema.NullOr(RepositoryView),
+  }),
   message: Message,
   props: ShellProps,
   queries: {
-    hub: { query: LiveFleet, args },
+    hub: {
+      query: LiveFleet,
+      args,
+      onChange: (hub) =>
+        AsyncResult.isSuccess(hub) && hub.value.status === "Live"
+          ? Message.RememberView({ selected: null })
+          : undefined,
+    },
     runs: { query: LiveRuns, args },
-    preferences: { query: LoadedPreferences, args },
+    preferences: {
+      query: LoadedPreferences,
+      args,
+      onChange: (loaded) =>
+        AsyncResult.isSuccess(loaded) ? Message.RememberView({ selected: null }) : undefined,
+    },
   },
 })
   .make({
-    init: () => ({ pageRevision: 0, asked: null }),
+    init: ($) => ({ pageRevision: 0, asked: null, pendingView: selectedView($.props.route) }),
     onPropsChange: ({ route, account }, previous) => {
       if (
         previous.account !== "Open" &&
@@ -97,12 +124,50 @@ export const AppShell = Html.component({
         return Message.ChangedViewer();
       }
 
+      const selected = selectedView(route);
+
+      if (selected !== null && selected !== selectedView(previous.route)) {
+        return Message.RememberView({ selected });
+      }
+
       return isSessionsPage(previous.route) && !isSessionsPage(route)
         ? Message.LeftSessions()
         : undefined;
     },
     update: {
-      ChangedViewer: ($) => $.set({ pageRevision: $.model.pageRevision + 1, asked: null }),
+      ChangedViewer: ($) =>
+        $.set({ pageRevision: $.model.pageRevision + 1, asked: null, pendingView: null }),
+      RememberView: ($, { selected }) => {
+        const pendingView = selected ?? $.model.pendingView;
+
+        if (pendingView === null) {
+          return $.model;
+        }
+
+        const { preferences, hub } = $.queries;
+        const account = $.props.account;
+        const next = selected === null ? $.model : { ...$.model, asked: null };
+
+        if (
+          account === "Unreachable" ||
+          !AsyncResult.isSuccess(preferences) ||
+          preferences.value.owner !== (account === "Open" ? "open" : account.id)
+        ) {
+          return { ...next, pendingView };
+        }
+
+        const cleared = { ...next, pendingView: null };
+
+        if (pendingView === preferences.value.preferences.repositoryView) {
+          return cleared;
+        }
+
+        return AsyncResult.isSuccess(hub) && hub.value.status === "Live"
+          ? $.set(cleared).run(
+              SavePreference.make({ patch: { repositoryView: pendingView } }).pipe(Command.asNoop),
+            )
+          : { ...next, pendingView };
+      },
       AskedSessions: ($, { text }) =>
         $.evolve({ asked: { text, times: ($.model.asked?.times ?? 0) + 1 } }).run(
           Router.push(AppRoute, AppRoute.Sessions()).pipe(Command.asNoop),
@@ -110,7 +175,7 @@ export const AppShell = Html.component({
       LeftSessions: ($) => $.evolve({ asked: null }),
       RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
     },
-    view: (h, { pageRevision, asked }) => {
+    view: (h, { pageRevision, asked, pendingView }) => {
       const { route, account } = h.props;
       const { hub, runs, preferences } = h.queries;
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
@@ -141,11 +206,15 @@ export const AppShell = Html.component({
       const active = AsyncResult.isSuccess(runs) ? runs.value.active.length : 0;
       const loaded = AsyncResult.isSuccess(preferences) ? preferences.value : null;
 
+      const ownsPreferences = loaded?.owner === (user?.id ?? "open");
       const remembering = isLeavingOptionsOut(route) ? route : null;
 
       const remembered =
-        remembering !== null && loaded?.owner === (user?.id ?? "open")
-          ? withRememberedOptions(remembering, loaded.preferences)
+        remembering !== null && ownsPreferences
+          ? withRememberedOptions(remembering, {
+              ...loaded.preferences,
+              repositoryView: pendingView ?? loaded.preferences.repositoryView,
+            })
           : null;
 
       const withSidebar = besideSettingsMenu(route);
@@ -273,13 +342,18 @@ export const AppShell = Html.component({
                 ),
               BatchResults(h, { key: "batch-results", props: { route, userId: user?.id ?? null } }),
               LateFailures(h, { key: "late-failures" }),
-              remembering !== null &&
+              !h.props.denied &&
+                remembering !== null &&
                 remembered !== null &&
                 NameOptions(h, {
                   key: AppRoute.print(remembering),
                   props: { address: remembering, opened: remembered },
                 }),
-              AdminOnlyNotice(h, { key: "admin-only", props: { denied: h.props.denied, route } }),
+              (remembering === null || remembered !== null) &&
+                AdminOnlyNotice(h, {
+                  key: "admin-only",
+                  props: { denied: h.props.denied, route: remembered ?? route },
+                }),
               ReloadNotice(h, { key: "reload-notice" }),
               UpdateScreen(h, {
                 key: "update-screen",
@@ -293,6 +367,7 @@ export const AppShell = Html.component({
   })
   .pipe(
     Component.provide([
+      SavePreference.layer,
       {
         provider: OpenProjectList,
         props: ({ route, account }: typeof ShellProps.Type) => ({

@@ -7,10 +7,12 @@ import { assert, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { testCheckout } from "@fleetfrog/protocol/domain/testFleet";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { execute, installation, installationWithMachine } from "../client/testInstallation.ts";
+import { sessionLibrary } from "../history/testSessions.ts";
 
 const openSocket = Effect.fnUntraced(function* (url: string, headers: Record<string, string>) {
   const address = new URL("/rpc", url);
@@ -191,6 +193,80 @@ test(
       const again = `${sessions.cookie}=${yield* sessions.start(gardener.id)}`;
       const after = yield* watchProjects(url, again);
       assert.equal((yield* Queue.take(after.seen)).copies, 0);
+    }),
+  ),
+);
+
+test(
+  "Local work binds folder sessions to the account the tab opened and shows its inferred thread title",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { account, owner, record, machineId, checkouts, feed, sql, url, signIn, users } =
+        yield* sessionLibrary;
+
+      const [session] = yield* record([{ machine: machineId, at: "2026-10-05T00:00:00Z" }]);
+      assert(session);
+      yield* sql`insert into history_threads (owner, thread, session, current, inferred, title)
+        values (${account}, 't3-code:orchard', ${session}, true, true, 'Prune the orchard')`;
+      const none = { items: [], total: 0 };
+      yield* checkouts.replace({
+        machineId,
+        checkouts: [
+          {
+            ...testCheckout("/pond", { _tag: "Remote", host: "example.test", path: "pond" }),
+            status: {
+              _tag: "Read",
+              git: {
+                head: { _tag: "Branch", name: "work", upstream: null },
+                operation: null,
+                lastCommit: null,
+                changed: none,
+                untracked: none,
+                stashes: none,
+                branches: none,
+                defaultBranch: "main",
+                deletedBranches: none,
+                droppedStashes: none,
+                worktrees: [],
+                lastFetchedAt: null,
+              },
+            },
+          },
+        ],
+      });
+      yield* feed.invalidate;
+      const headers = { "x-fleetfrog-owner": account };
+      const input = { query: "", machine: null, filter: null, repositories: null, page: 0 };
+      const socket = yield* openSocket(url, { cookie: owner });
+      const page = yield* Stream.runHead(socket.WatchLocalWork(input, { headers }));
+      assert.equal(Option.getOrThrow(page).rows[0]?.lastSession?.title, "Prune the orchard");
+
+      const other = yield* openSocket(url, { cookie: yield* signIn("other") });
+      const member = Option.getOrThrow(yield* users.findByEmail(Email.make("other@example.test")));
+
+      const visible = yield* Stream.runHead(
+        other.WatchLocalWork(input, {
+          headers: { "x-fleetfrog-owner": member.id },
+        }),
+      );
+
+      assert.equal(Option.getOrThrow(visible).rows[0]?.lastSession, null);
+
+      const wrongAccount = yield* Effect.flip(
+        other.SetPreferences({ patch: { repositoryView: "grid" } }, { headers }),
+      );
+
+      assert.equal(wrongAccount._tag, "NotSignedIn");
+
+      const saved = yield* other.SetPreferences(
+        { patch: { colorScheme: "dark" } },
+        { headers: { "x-fleetfrog-owner": member.id } },
+      );
+
+      assert.equal(saved.repositoryView, "local-work");
+
+      const refused = yield* Effect.flip(Stream.runHead(other.WatchLocalWork(input, { headers })));
+      assert.equal(refused._tag, "NotSignedIn");
     }),
   ),
 );

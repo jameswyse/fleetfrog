@@ -41,6 +41,7 @@ import {
   type ActionRun,
   type RunsSnapshot,
 } from "@fleetfrog/protocol/domain/activity";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
@@ -111,7 +112,13 @@ const dashboard = Effect.fnUntraced(function* (
       replaceUser: (user) =>
         SubscriptionRef.update(session, (s) => (s._tag === "SignedIn" ? { ...s, user } : s)),
     }),
-    Layer.mock(PreferencesService, {}),
+    Layer.mock(PreferencesService, {
+      change: (patch) =>
+        SubscriptionRef.update(preferences, (before) => ({
+          ...before,
+          preferences: { ...before.preferences, ...patch },
+        })),
+    }),
     Layer.mock(RepositoryLayoutService, {}),
     Layer.mock(Hub, {
       ...hub,
@@ -209,7 +216,7 @@ test(
       const closing = Locator.attr("data-ending-style", "");
       const visit = (address: string) => router.navigate(address).pipe(Effect.andThen(settle));
       yield* settle;
-      assert.equal(router.location().url, "/repos");
+      assert.equal(router.location().url, "/repos/local-work");
       yield* play.expect(refusal).toExist();
       yield* play.expect(closing).toBeAbsent();
       yield* visit("/repos?repo=github.com/orchard/pond");
@@ -292,7 +299,8 @@ test(
   "losing admin access closes pairing and removes Fleet from navigation",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, session } = yield* dashboard(AppRoute.Pair());
+      const { play, session, preferences } = yield* dashboard(AppRoute.Pair());
+      yield* SubscriptionRef.set(preferences, { owner: admin.id, preferences: defaultPreferences });
       const create = HtmlLocator.role("button", { name: "Create pairing code" });
       const fleetLink = HtmlLocator.role("link", { name: /^Fleet\b/ });
       yield* SubscriptionRef.set(session, signedIn("admin"));
@@ -708,7 +716,7 @@ test(
 
       yield* router.navigate(AppRoute.Account.href());
       yield* settle;
-      yield* play.expect(link).toHaveAttribute("href", AppRoute.Repositories.href());
+      yield* play.expect(link).toHaveAttribute("href", AppRoute.LocalWork.href());
       yield* TestClock.adjust("1 minute");
       yield* play.expect(refusedFetch).toHaveCount(1);
     }),
@@ -998,3 +1006,152 @@ test("a page the hub can no longer talk to reloads by itself", () => {
     ["web/ReloadUnlessEditing"],
   );
 });
+
+test(
+  "Local work requests the signed-in account and clears folder sessions on disconnect",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, requests, write, settle, hubState } = yield* dashboard(
+        AppRoute.LocalWork(),
+        signedIn("user"),
+      );
+
+      yield* settle;
+      const request = (yield* Queue.takeAll(requests)).find(({ tag }) => tag === "WatchLocalWork");
+      assert(request);
+      assert.equal(request.headers["x-fleetfrog-owner"], admin.id);
+      const title = "Review the seedlings";
+      yield* write({
+        _tag: "Chunk",
+        requestId: request.id,
+        clientId: 0,
+        values: [
+          {
+            rows: [
+              {
+                repository: repository.key,
+                label: "Pond",
+                machine: machine.id,
+                path: "/pond",
+                branch: "main",
+                kind: "checkout",
+                changes: 1,
+                ahead: 0,
+                stashes: 0,
+                upstream: null,
+                lastSession: {
+                  session: SessionId.make(crypto.randomUUID()),
+                  title,
+                  tool: "codex",
+                  activeAt: machine.pairedAt,
+                },
+              },
+            ],
+            warnings: [],
+            counts: { all: 1, changes: 1, push: 0, stashes: 0, cleanup: 0, untracked: 0 },
+          },
+        ],
+      });
+      yield* settle;
+      assert(play.root.query(Locator.text(title)));
+      yield* SubscriptionRef.update(hubState, (state) => ({
+        ...state,
+        status: "Reconnecting" as const,
+      }));
+      yield* settle;
+      assert.equal(play.root.query(Locator.text(title)), undefined);
+    }),
+  ),
+);
+
+test(
+  "a Grid visit waits for the connection before saving the view from a loaded account",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { preferences, hubState, router, settle } = yield* dashboard(AppRoute.Fleet());
+      const connected = yield* SubscriptionRef.get(hubState);
+      yield* SubscriptionRef.set(hubState, { status: "Connecting", snapshot: null });
+      yield* router.navigate("/repos/grid");
+      yield* settle;
+      assert.equal(
+        (yield* SubscriptionRef.get(preferences)).preferences.repositoryView,
+        "local-work",
+      );
+      yield* router.navigate("/fleet");
+      yield* settle;
+      yield* SubscriptionRef.set(hubState, connected);
+      yield* settle;
+      yield* router.navigate("/repos");
+      yield* settle;
+      assert.equal(router.location().url, "/repos/grid");
+    }),
+  ),
+);
+
+test(
+  "reconnecting keeps a newer Repos choice from a different tab",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { preferences, hubState, router, settle } = yield* dashboard(AppRoute.RepositoryGrid());
+      yield* settle;
+      assert.equal((yield* SubscriptionRef.get(preferences)).preferences.repositoryView, "grid");
+      yield* SubscriptionRef.set(preferences, { owner: "open", preferences: defaultPreferences });
+      yield* settle;
+      const connected = yield* SubscriptionRef.get(hubState);
+      yield* SubscriptionRef.set(hubState, { ...connected, status: "Reconnecting" as const });
+      yield* settle;
+      yield* SubscriptionRef.set(hubState, connected);
+      yield* settle;
+      yield* router.navigate("/repos");
+      yield* settle;
+      assert.equal(router.location().url, "/repos/local-work");
+    }),
+  ),
+);
+
+test(
+  "Repos uses a pending view when reopened before reconnecting",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hubState, router, settle } = yield* dashboard(AppRoute.Fleet());
+      const connected = yield* SubscriptionRef.get(hubState);
+      yield* SubscriptionRef.set(hubState, { status: "Connecting", snapshot: null });
+      yield* router.navigate("/repos/grid");
+      yield* settle;
+      yield* router.navigate("/fleet");
+      yield* settle;
+      yield* router.navigate("/repos");
+      yield* settle;
+      assert.equal(router.location().url, "/repos/grid");
+      yield* SubscriptionRef.set(hubState, connected);
+      yield* settle;
+      yield* router.navigate("/repos");
+      yield* settle;
+      assert.equal(router.location().url, "/repos/grid");
+    }),
+  ),
+);
+
+test(
+  "opening Repos offline leaves a later choice from another tab intact",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hubState, preferences, router, settle } = yield* dashboard(AppRoute.Fleet());
+      const connected = yield* SubscriptionRef.get(hubState);
+      yield* SubscriptionRef.set(hubState, { status: "Connecting", snapshot: null });
+      yield* router.navigate("/repos");
+      yield* settle;
+      assert.equal(router.location().url, "/repos/local-work");
+      yield* SubscriptionRef.set(preferences, {
+        owner: "open",
+        preferences: { ...defaultPreferences, repositoryView: "grid" as const },
+      });
+      yield* settle;
+      yield* SubscriptionRef.set(hubState, connected);
+      yield* settle;
+      yield* router.navigate("/repos");
+      yield* settle;
+      assert.equal(router.location().url, "/repos/grid");
+    }),
+  ),
+);

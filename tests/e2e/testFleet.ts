@@ -7,7 +7,7 @@ import { dashboardUrl, withDashboard } from "../../tools/e2e/dashboard.ts";
 import type { App, Screen } from "e2e";
 
 export async function openCheckout(app: App, screen: Screen, name: string) {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   const row = screen.getByRole("row", { name: new RegExp(`^${RegExp.escape(name)} `) });
   await row.getByRole("button", { name: /main/ }).first().click();
   await expect(

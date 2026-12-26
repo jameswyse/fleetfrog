@@ -1,7 +1,7 @@
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { workingTreesOf } from "@fleetfrog/protocol/domain/workingTrees";
 
-import { workingTreesOf } from "../workingTrees.ts";
 import { ListSection } from "./ListSection.ts";
 import { Fact, Facts } from "./PanelSection.ts";
 import { PathText } from "./PathText.ts";
@@ -10,8 +10,7 @@ import type { Html } from "effect/ui/html";
 
 import type { GithubState } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
-
-import type { CloneOutline } from "../workingTrees.ts";
+import type { CloneOutline } from "@fleetfrog/protocol/domain/workingTrees";
 
 function RemoteState<M>(h: Html.H<M>, { github }: { readonly github: GithubState }) {
   if (github.trackingSha === null) {

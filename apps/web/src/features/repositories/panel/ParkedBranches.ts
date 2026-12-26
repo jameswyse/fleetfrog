@@ -15,8 +15,7 @@ import { ShortList } from "./ShortList.ts";
 import type { Html } from "effect/ui/html";
 
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
-
-import type { CloneOutline } from "../workingTrees.ts";
+import type { CloneOutline } from "@fleetfrog/protocol/domain/workingTrees";
 
 function branchTidying({
   repository,

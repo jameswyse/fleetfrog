@@ -6,6 +6,7 @@ import {
   DashboardAuthentication,
   Forbidden,
   isSignedInAdmin,
+  NotSignedIn,
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 
@@ -32,6 +33,15 @@ const ViewerAuthenticationLive = Layer.effect(DashboardAuthentication)(
     return (effect, { headers, rpc, remoteParentSpan }) =>
       Effect.gen(function* () {
         const viewer = yield* sessions.viewer(headers);
+
+        const expected = headers["x-fleetfrog-owner"];
+
+        if (
+          expected !== undefined &&
+          expected !== (viewer._tag === "SignedIn" ? viewer.userId : "open")
+        ) {
+          return yield* new NotSignedIn();
+        }
 
         if (!mayUse(viewer, Context.get(rpc.annotations, Access))) {
           return yield* new Forbidden();

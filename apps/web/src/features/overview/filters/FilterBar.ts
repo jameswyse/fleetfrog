@@ -150,11 +150,12 @@ const Bar = Html.component({
     searchable: Schema.Boolean,
     oneLine: Schema.Boolean,
     grouped: Schema.Boolean,
+    navigation: Schema.Boolean,
     status: Status,
     fields: Schema.Array(FilterField),
     period: Schema.NullOr(DatesField),
   }),
-  slots: ["search", "grouping", "actions"],
+  slots: ["search", "grouping", "actions", "navigation"],
   model: Schema.Struct({
     open: Schema.Boolean,
     field: Schema.NullOr(FieldId),
@@ -313,7 +314,12 @@ const Bar = Html.component({
     const besideTools =
       status.hint === null && period === null ? "@max-[24rem]/page:sr-only" : "max-md:sr-only";
 
-    const spaceForChips = oneLine ? "max-lg:sr-only" : besideTools;
+    const spaceForChips = h.props.navigation
+      ? "max-sm:absolute max-sm:end-0 max-sm:bottom-full max-sm:mb-2 max-sm:flex max-sm:h-11 max-sm:items-center"
+      : oneLine
+        ? "max-lg:sr-only"
+        : besideTools;
+
     const shortcuts = fields.find(hasShortcuts);
     const offered = offeredFields(fields, folded);
     const only = onlyField(offered);
@@ -425,7 +431,7 @@ const Bar = Html.component({
       .key("lead")
       .attr("data-filter-part", "")
       .class(
-        `@container/lead relative flex flex-1 items-center gap-2 ${searchable ? "min-w-32" : "min-w-0"} ${grouped ? "max-md:basis-full" : period === null ? "" : "max-xs:basis-full"}`,
+        `@container/lead relative flex flex-1 items-center gap-2 ${searchable && !h.props.navigation ? "min-w-32" : "min-w-0"} ${grouped ? "max-md:basis-full" : period === null ? "" : "max-xs:basis-full"}`,
       )
       .children(
         period !== null && periodPicker(h, period, draft),
@@ -487,6 +493,8 @@ const Bar = Html.component({
       .class(
         "relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:h-auto max-xs:min-h-15 max-xs:basis-full" +
           (listed ? " max-xs:flex-wrap" : ""),
+        h.props.navigation && "min-[80rem]:col-span-full",
+        h.props.navigation && (open || active.length > 0) && "max-sm:col-span-full",
       )
       .children(
         h.p
@@ -522,9 +530,25 @@ const Bar = Html.component({
     const bar = oneLine
       ? root.class("flex items-center gap-2 max-xs:flex-wrap").children(tools, row)
       : root
-          .class("space-y-2")
+          .class(
+            h.props.navigation
+              ? "grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 max-md:[&_nav]:my-1"
+              : "space-y-2",
+          )
           .children(
-            h.div.key("toolbar").class("flex flex-wrap items-center gap-2").children(lead, tools),
+            h.props.navigation &&
+              h.div
+                .key("navigation")
+                .class("row-start-2 min-[80rem]:row-start-1 max-sm:self-start")
+                .children(h.slots.navigation),
+            h.div
+              .key("toolbar")
+              .class(
+                "flex min-w-0 flex-wrap items-center gap-2",
+                h.props.navigation &&
+                  "col-span-full row-start-1 min-[80rem]:col-span-1 min-[80rem]:col-start-2",
+              )
+              .children(lead, tools),
             row,
           );
 
@@ -542,6 +566,7 @@ export function FilterBar<M, R = never>(
     readonly period?: PageFilter<M, DatesField>;
     readonly search: View.Content<M, R> | null;
     readonly grouping?: View.Children<M, R>;
+    readonly navigation?: View.Content<M, R>;
     readonly actions: View.Children<M, R> | null;
     readonly onClear: M;
     readonly onOpened?: (field: FieldId | null) => M;
@@ -567,11 +592,17 @@ export function FilterBar<M, R = never>(
       searchable: search !== null,
       oneLine: search === null && actions === null,
       grouped: grouping !== undefined,
+      navigation: options.navigation !== undefined,
       status,
       fields: filters.map(({ field }) => field),
       period: period?.field ?? null,
     },
-    slots: { search, grouping: grouping ?? [], actions: actions ?? [] },
+    slots: {
+      search,
+      navigation: options.navigation ?? [],
+      grouping: grouping ?? [],
+      actions: actions ?? [],
+    },
     onEmit: {
       Changed: ({ field, change }) =>
         [...filters, ...(period ? [period] : [])]

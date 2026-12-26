@@ -193,7 +193,26 @@ export const MachineView = Schema.Struct({
 export type MachineView = typeof MachineView.Type;
 export const defaultMachineView: MachineView = {};
 
+export const RepositoryView = Schema.Literals(["local-work", "grid"]);
+export const localWorkColumns = ["machine", "work", "session"] as const;
+export type LocalWorkColumn = (typeof localWorkColumns)[number];
+
+export const LocalWorkView = Schema.Struct({
+  compact: Schema.Boolean,
+  hiddenColumns: Schema.Array(Schema.Literals(localWorkColumns)),
+  columnOrder: columnOrder(localWorkColumns),
+});
+export type LocalWorkView = typeof LocalWorkView.Type;
+
+export const defaultLocalWorkView: LocalWorkView = {
+  compact: false,
+  hiddenColumns: [],
+  columnOrder: [],
+};
+
 const preferences = {
+  repositoryView: RepositoryView,
+  localWork: LocalWorkView,
   colorScheme: ColorScheme,
   blurPersonal: Schema.Boolean,
   fleet: FleetView,
@@ -208,6 +227,12 @@ const preferences = {
 
 export const Preferences = Schema.Struct({
   ...preferences,
+  repositoryView: RepositoryView.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("local-work" as const)),
+  ),
+  localWork: LocalWorkView.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(defaultLocalWorkView)),
+  ),
   machine: MachineView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultMachineView))),
   sessions: SessionsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultSessionsView))),
   library: LibraryView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultLibraryView))),
@@ -223,6 +248,8 @@ export const PreferencesPatch = Schema.Struct(Struct.map(preferences, Schema.opt
 export type PreferencesPatch = typeof PreferencesPatch.Type;
 
 export const defaultPreferences: Preferences = {
+  repositoryView: "local-work",
+  localWork: defaultLocalWorkView,
   colorScheme: "system",
   blurPersonal: false,
   fleet: defaultFleetView,

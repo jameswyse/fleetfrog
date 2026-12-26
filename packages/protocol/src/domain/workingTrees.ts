@@ -1,15 +1,9 @@
-import { clonePath, conflictedFiles } from "@fleetfrog/protocol/domain/checkout";
-import { mergeProof } from "@fleetfrog/protocol/domain/checkoutSummary";
+import { clonePath, conflictedFiles } from "./checkout.ts";
+import { mergeProof } from "./checkoutSummary.ts";
 
-import type {
-  Checkout,
-  GitStatus,
-  LinkedWorktree,
-  LocalBranch,
-  Operation,
-} from "@fleetfrog/protocol/domain/checkout";
-import type { MergeProof } from "@fleetfrog/protocol/domain/checkoutSummary";
-import type { MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
+import type { Checkout, GitStatus, LinkedWorktree, LocalBranch, Operation } from "./checkout.ts";
+import type { MergeProof } from "./checkoutSummary.ts";
+import type { MachineCheckout } from "./fleet.ts";
 
 type WorkingTreeLifecycle =
   | { readonly _tag: "Active" }

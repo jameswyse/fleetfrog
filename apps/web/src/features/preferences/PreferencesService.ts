@@ -85,7 +85,11 @@ const makePreferences = Effect.gen(function* () {
           return yield* new WriteRejected("ViewerChanged");
         }
 
-        const saved = yield* client.SetPreferences({ patch });
+        const saved = yield* client.SetPreferences(
+          { patch },
+          { headers: { "x-fleetfrog-owner": owner } },
+        );
+
         saveCopy(saved);
         yield* update((latest) => ({ ...forget(latest), saved }));
 

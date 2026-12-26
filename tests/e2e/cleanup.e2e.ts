@@ -180,7 +180,7 @@ test("[deterministic] permanently delete one sandbox trash entry", async ({ app,
   await expect(entry).toBeHidden();
   await expect.poll(() => existsSync(payload)).toBe(false);
   expect(existsSync(fixtures.purge)).toBe(false);
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await expect(screen.getByRole("row").filter({ hasText: "purge-project" })).toHaveCount(0);
 });
 

@@ -7,12 +7,12 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { makeTabs } from "#/ui/Tabs.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { Machine, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { outlineCell } from "@fleetfrog/protocol/domain/workingTrees";
 
 import { cellFor } from "../cellSummary.ts";
 import { RepositoryActions } from "../RepositoryActions.ts";
 import { RepositoryFleet } from "../repositoryFleet.ts";
 import { RepositorySelection } from "../RepositorySelection.ts";
-import { outlineCell } from "../workingTrees.ts";
 import { AboutTab } from "./AboutTab.ts";
 import { CloneSections } from "./CloneSections.ts";
 import { PanelHeader } from "./PanelHeader.ts";
