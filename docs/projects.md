@@ -24,6 +24,12 @@ Right-click a project or group for its actions, or hold it on a touchscreen. To 
 
 When you link a repo, sessions that ran in any copy of it join the project. Sessions that ran in one of the project's folders join too. If FleetFrog gets one wrong, open the session and move it.
 
+## Work in a project
+
+In **Repos**, search by name or purpose. Fetch and Pull apply to the repos that match your search and filters.
+
+**Usage** starts with the last 30 days by model. Changing the period, grouping or sort order here leaves your main [Usage](usage.md) view unchanged. Both views share your columns and choice of cost or tokens.
+
 ## Records
 
 A record is something worth remembering, so the next person or agent doesn't have to work it out again.

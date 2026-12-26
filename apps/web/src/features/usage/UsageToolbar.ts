@@ -1,5 +1,5 @@
 import { Schema, Struct } from "effect";
-import { Download, Settings2 } from "lucide";
+import { ArrowRight, Download, Settings2 } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
@@ -31,10 +31,16 @@ interface ViewOptions<M> {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => M;
   readonly onChange: (arrangement: ColumnArrangement) => M;
+  readonly usageHref: string | null;
   readonly csv: ReturnType<typeof usageCsv> | null;
 }
 
-function groupBy<M>(h: Html.H<M>, by: UsageGrouping, onGroup: (by: UsageGrouping) => M) {
+function groupBy<M>(
+  h: Html.H<M>,
+  by: UsageGrouping,
+  onGroup: (by: UsageGrouping) => M,
+  withinProject: boolean,
+) {
   return h.label
     .key("grouping")
     .class("flex min-w-0 items-center gap-2 text-sm text-ink-muted max-md:me-auto")
@@ -49,9 +55,11 @@ function groupBy<M>(h: Html.H<M>, by: UsageGrouping, onGroup: (by: UsageGrouping
           .on("change", ({ value }) =>
             onGroup(UsageGrouping.literals.find((literal) => literal === value) ?? by),
           ),
-        children: UsageGrouping.literals.map((grouping) =>
-          h.option.key(grouping).attr("value", grouping).children(groupingLabels[grouping].label),
-        ),
+        children: UsageGrouping.literals
+          .filter((value) => !withinProject || value !== "project")
+          .map((grouping) =>
+            h.option.key(grouping).attr("value", grouping).children(groupingLabels[grouping].label),
+          ),
       }),
     );
 }
@@ -78,6 +86,12 @@ function viewMenu<M>(h: Html.H<M>, view: ViewOptions<M>) {
           }),
         onOrder: (columnOrder) => view.onChange({ columnOrder }),
       }),
+      view.usageHref !== null &&
+        h.a
+          .key("usage")
+          .attr("href", view.usageHref)
+          .class(menuItemClass)
+          .children(Icon(h, ArrowRight), "Open Usage"),
       view.csv !== null &&
         h.div
           .key("csv")
@@ -123,7 +137,7 @@ export function UsageToolbar<M>(
     period,
     filters,
     search: null,
-    grouping: [groupBy(h, by, onGroup)],
+    grouping: [groupBy(h, by, onGroup, view.usageHref !== null)],
     actions: [viewMenu(h, view)],
     onClear,
     onOpened,

@@ -20,6 +20,7 @@ import {
   HistoryTool,
   ProjectId,
   SessionId,
+  identifier,
   maxSearchLength,
 } from "@fleetfrog/protocol/domain/history";
 import { ActivityKind } from "@fleetfrog/protocol/domain/hubEvent";
@@ -124,8 +125,16 @@ const reportFilters = {
   project: Schema.optionalKey(orNone(ProjectId)),
   repository: Schema.optionalKey(orNone(RepositoryKey)),
   machine: Schema.optionalKey(MachineId),
-  model: Schema.optionalKey(orNone(Schema.String)),
+  model: Schema.optionalKey(orNone(identifier)),
   agent: Schema.optionalKey(HistoryTool),
+};
+
+const usageOptions = {
+  by: Schema.optionalKey(UsageGrouping),
+  measure: Schema.optionalKey(UsageMeasure),
+  branch: Schema.optionalKey(orNone(BranchKey)),
+  sort: Schema.optionalKey(UsageSort),
+  order: Schema.optionalKey(Schema.Literal("ascending")),
 };
 
 const insightSearch = {
@@ -173,6 +182,11 @@ export const AppRoute = Route.union({
     params: { projectId: ProjectId },
     search: {
       ...shownRepository,
+      ...usageOptions,
+      range: reportFilters.range,
+      repository: reportFilters.repository,
+      model: reportFilters.model,
+      agent: reportFilters.agent,
       tab: Schema.optionalKey(ProjectTab),
       kind: Schema.optionalKey(ProjectRecord.fields.kind),
       record: Schema.optionalKey(RecordTarget.fields.recordId),
@@ -188,7 +202,6 @@ export const AppRoute = Route.union({
       edited: HistoryRead.Sessions.fields.edited,
       folder: HistoryRead.Sessions.fields.folder,
       archived: Schema.optionalKey(Schema.Literal(true)),
-      measure: Schema.optionalKey(UsageMeasure),
     },
   }),
   History: Route.make("/history", { search: retiredHistory }),
@@ -250,14 +263,7 @@ export const AppRoute = Route.union({
   }),
   Insights: Route.make("/insights", { search: insightSearch }),
   Usage: Route.make("/usage", {
-    search: {
-      by: Schema.optionalKey(UsageGrouping),
-      measure: Schema.optionalKey(UsageMeasure),
-      ...reportFilters,
-      branch: Schema.optionalKey(orNone(BranchKey)),
-      sort: Schema.optionalKey(UsageSort),
-      order: Schema.optionalKey(Schema.Literal("ascending")),
-    },
+    search: { ...usageOptions, ...reportFilters },
   }),
   Limits: Route.make("/limits"),
   Account: Route.make("/account", { search: { failure } }),

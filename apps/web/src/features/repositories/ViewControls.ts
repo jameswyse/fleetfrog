@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { Archive, FolderPlus, Settings2 } from "lucide";
@@ -69,6 +69,58 @@ function changeView(edit: typeof GridEdit.Type) {
   );
 }
 
+export function repositoryViewMenu<M>(
+  h: Html.H<M>,
+  options: {
+    readonly open: boolean;
+    readonly sort: RepositorySort;
+    readonly onOpenChange: (open: boolean) => M;
+    readonly onSort: (sort: RepositorySort) => M;
+    readonly extra?: View.Children<M, never>;
+  },
+) {
+  const { open, sort, onOpenChange, onSort, extra } = options;
+
+  return Menu(h, {
+    key: "view",
+    label: "View options",
+    open,
+    initialFocus: false,
+    triggerRef: trigger,
+    onOpenChange,
+    triggerClass: toolClass(false),
+    trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
+    content: !open
+      ? []
+      : [
+          h.fieldset.children(
+            h.legend.class(menuLegend).children("Sort by"),
+            sorts.map(({ value, label, description }) =>
+              h.label
+                .key(value)
+                .class(
+                  "flex cursor-pointer items-start gap-2.5 rounded px-3 py-2 hover:bg-surface-raised has-focus-visible:outline-2 has-focus-visible:outline-accent",
+                )
+                .children(
+                  h.input
+                    .attrs({ type: "radio", name: "repository-sort", value })
+                    .checked(sort === value)
+                    .on("change", onSort(value))
+                    .class("mt-0.5 size-4 shrink-0 accent-accent"),
+                  h.span
+                    .class("grid")
+                    .children(
+                      h.span.class("text-sm").children(label),
+                      h.span.class("text-xs text-ink-muted").children(description),
+                    ),
+                ),
+            ),
+          ),
+          ...(extra ?? []),
+        ],
+  });
+}
+
 export const ViewControls = Html.component({
   name: "ViewControls",
   props: Props,
@@ -100,41 +152,14 @@ export const ViewControls = Html.component({
       const { layout, repositories, archived } = h.props;
 
       return h.div.class("contents").children(
-        Menu(h, {
-          key: "view",
-          label: "View options",
+        repositoryViewMenu(h, {
           open,
-          initialFocus: false,
-          triggerRef: trigger,
+          sort: layout.sort,
           onOpenChange: (next) => Message.ChangedMenu({ open: next }),
-          triggerClass: toolClass(false),
-          trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
-          content: !open
+          onSort: (sort) => Message.ChoseSort({ sort }),
+          extra: !open
             ? []
             : [
-                h.fieldset.children(
-                  h.legend.class(menuLegend).children("Sort by"),
-                  sorts.map(({ value, label, description }) =>
-                    h.label
-                      .key(value)
-                      .class(
-                        "flex cursor-pointer items-start gap-2.5 rounded px-3 py-2 hover:bg-surface-raised has-focus-visible:outline-2 has-focus-visible:outline-accent",
-                      )
-                      .children(
-                        h.input
-                          .attrs({ type: "radio", name: "repository-sort", value })
-                          .checked(layout.sort === value)
-                          .on("change", Message.ChoseSort({ sort: value }))
-                          .class("mt-0.5 size-4 shrink-0 accent-accent"),
-                        h.span
-                          .class("grid")
-                          .children(
-                            h.span.class("text-sm").children(label),
-                            h.span.class("text-xs text-ink-muted").children(description),
-                          ),
-                      ),
-                  ),
-                ),
                 h.div.class(menuDivider).children(
                   h.div.class("flex items-start justify-between gap-3 px-3 py-2").children(
                     h.label

@@ -1,4 +1,4 @@
-import { Equal, Predicate, Schema } from "effect";
+import { Equal, Predicate, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -64,7 +64,7 @@ import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageScope } from "./usageView.ts";
 
-const UsageRoute = AppRoute.subset(["Usage"]);
+const UsageRoute = AppRoute.subset(["Usage", "Project"]);
 type UsageRoute = typeof UsageRoute.Type;
 const FilterName = Schema.Literals(filterNames);
 const GroupId = Schema.NullOr(Schema.String);
@@ -104,9 +104,18 @@ const nothingFiltered = {
   agent: undefined,
 };
 
-function filtersOf({
-  search: { project, repository, branch, machine, model, agent },
-}: UsageRoute): UsageFilters {
+function groupingOf(route: UsageRoute) {
+  const { by } = route.search;
+
+  return route._tag === "Project" && (by === undefined || by === "project")
+    ? "model"
+    : (by ?? defaultGrouping);
+}
+
+function filtersOf(route: UsageRoute): UsageFilters {
+  const { repository, branch, machine, model, agent } = route.search;
+  const project = route._tag === "Project" ? route.params.projectId : route.search.project;
+
   return {
     ...(project !== undefined && { project }),
     ...(repository !== undefined && { repository }),
@@ -121,14 +130,21 @@ function periodOf(route: UsageRoute) {
   return { range: route.search.range ?? defaultRange, ...chosenDays(route.search) };
 }
 
+function choicesFor(route: UsageRoute) {
+  return {
+    ...periodOf(route),
+    ...(route._tag === "Project" && { project: route.params.projectId }),
+  };
+}
+
 function scopeOf(route: UsageRoute): UsageScope {
   return { ...periodOf(route), ...filtersOf(route) };
 }
 
-function sortOf(
-  { search: { by = defaultGrouping, sort, order } }: UsageRoute,
-  measure: UsageMeasure,
-) {
+function sortOf(route: UsageRoute, measure: UsageMeasure) {
+  const { sort, order } = route.search;
+  const by = groupingOf(route);
+
   return {
     sort: sort ?? (by === "day" ? "name" : measure),
     ascending: order === "ascending",
@@ -137,7 +153,7 @@ function sortOf(
 
 function patch(
   route: UsageRoute,
-  search: Router.SearchPatch<UsageRoute>,
+  search: Router.SearchPatch<Extract<UsageRoute, { _tag: "Usage" }>>,
   history: "push" | "replace" = "replace",
 ) {
   const period = chosenDays(route.search) === null && { range: route.search.range ?? defaultRange };
@@ -197,7 +213,7 @@ export const UsageView = Html.component({
       query: ReadUsage,
       args: ({ props: { owner, route } }) => ({
         owner,
-        by: route.search.by ?? defaultGrouping,
+        by: groupingOf(route),
         ...scopeOf(route),
       }),
       onChange: (result) =>
@@ -209,18 +225,18 @@ export const UsageView = Html.component({
       query: ReadUsage,
       args: ({ props: { owner, route }, model: { field } }) =>
         field === "repository"
-          ? { owner, ...periodOf(route), by: "repository" as const }
+          ? { owner, ...choicesFor(route), by: "repository" as const }
           : undefined,
     },
     models: {
       query: ReadUsage,
       args: ({ props: { owner, route }, model: { field } }) =>
-        field === "model" ? { owner, ...periodOf(route), by: "model" as const } : undefined,
+        field === "model" ? { owner, ...choicesFor(route), by: "model" as const } : undefined,
     },
     machines: {
       query: ReadUsage,
       args: ({ props: { owner, route }, model: { field } }) =>
-        field === "machine" ? { owner, ...periodOf(route), by: "machine" as const } : undefined,
+        field === "machine" ? { owner, ...choicesFor(route), by: "machine" as const } : undefined,
     },
   },
 }).make({
@@ -236,12 +252,15 @@ export const UsageView = Html.component({
     Equal.equals(route, previous.route) ? undefined : Message.Refined(),
   update: {
     ChoseRange: ($, { range }) =>
-      $.run(patch($.props.route, { range, from: undefined, to: undefined }), remember({ range })),
+      $.run(
+        patch($.props.route, { range, from: undefined, to: undefined }),
+        ...($.props.route._tag === "Usage" ? [remember({ range })] : []),
+      ),
     ChoseDays: ($, { from, to }) => $.run(patch($.props.route, { range: undefined, from, to })),
     Grouped: ($, { by }) =>
       $.run(
         patch($.props.route, { by, sort: undefined, order: undefined }),
-        remember({ by, sort: null }),
+        ...($.props.route._tag === "Usage" ? [remember({ by, sort: null })] : []),
       ),
     Measured: ($, { measure }) => {
       const { route } = $.props;
@@ -279,7 +298,9 @@ export const UsageView = Html.component({
     Sorted: ($, { sort, ascending }) =>
       $.run(
         patch($.props.route, { sort, order: ascending ? "ascending" : undefined }),
-        remember({ sort: { by: sort, descending: !ascending } }),
+        ...($.props.route._tag === "Usage"
+          ? [remember({ sort: { by: sort, descending: !ascending } })]
+          : []),
       ),
     Received: ($, { period }) =>
       $.evolve({
@@ -300,11 +321,13 @@ export const UsageView = Html.component({
   },
   view: (h, { viewing, colored, colors: held, refined, rows }) => {
     const { route } = h.props;
-    const { by = defaultGrouping, range = defaultRange } = route.search;
+    const { range = defaultRange } = route.search;
+    const by = groupingOf(route);
+    const project = route._tag === "Project" ? route.params.projectId : null;
     const { projects, repositories, models, machines, preferences } = h.queries;
     const usage = keepLoaded(h.queries.usage);
     const filters = filtersOf(route);
-    const filtering = Object.keys(filters).length > 0;
+    const filtering = Object.keys(filters).some((name) => name !== "project" || project === null);
     const period = loadedValue(usage);
     const projectsLoading = AsyncResult.isInitial(projects);
     const snapshot = AsyncResult.isSuccess(projects) ? projects.value : null;
@@ -321,10 +344,10 @@ export const UsageView = Html.component({
     const isCurrent =
       period !== null && period.by === by && isSameScope(period.scope, scopeOf(route));
 
-    const page = h.div.class(pageClass).children(
-      h.h1
+    const page = h.div.class(project === null ? pageClass : "space-y-4 text-sm").children(
+      (project === null ? h.h1 : h.h3)
         .ref(headingRef)
-        .attrs({ tabindex: "-1", autofocus: "" })
+        .attrs({ tabindex: "-1", autofocus: project === null ? "" : undefined })
         .class("sr-only")
         .children("Usage"),
       UsageToolbar(h, {
@@ -338,6 +361,7 @@ export const UsageView = Html.component({
         }),
         outdated: usage.waiting && !isCurrent,
         filters: usageFilters({
+          withinProject: project !== null,
           filters,
           names,
           projectsLoading,
@@ -348,6 +372,16 @@ export const UsageView = Html.component({
         view: {
           columns,
           columnOrder,
+          usageHref:
+            project === null
+              ? null
+              : AppRoute.Usage.href({
+                  search: {
+                    ...scopeOf(route),
+                    by,
+                    ...Struct.pick(route.search, ["measure", "sort", "order"]),
+                  },
+                }),
           open: viewing,
           onOpenChange: (open) => Message.ToggledView({ open }),
           onChange: (arrangement) => Message.ArrangedColumns({ arrangement }),
@@ -464,7 +498,8 @@ export const UsageView = Html.component({
           onShowMore: Message.ShowedMore(),
           onDrill: drillable ? (id) => Message.Drilled({ by: period.by, id }) : null,
         }),
-        TopSessions(h, { period, measure, names, project: null }),
+        (project === null || period.topSessions[measure].length > 0) &&
+          TopSessions(h, { period, measure, names, project }),
       ),
     );
   },

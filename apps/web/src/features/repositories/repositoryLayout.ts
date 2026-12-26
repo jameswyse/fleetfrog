@@ -28,7 +28,7 @@ interface Arrangement {
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-function latestCommitAt(repository: Repository) {
+export function latestCommitAt(repository: Repository) {
   const times = repository.checkouts.flatMap(({ checkout }) => {
     if (checkout.status._tag !== "Read") {
       return [];

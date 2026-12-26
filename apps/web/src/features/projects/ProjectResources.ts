@@ -1,8 +1,20 @@
-import { Schema } from "effect";
-import { UiSchema } from "effect/ui";
+import { Effect, Schema } from "effect";
+import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
+import {
+  changedMenu,
+  ContextMenu,
+  ContextMenuChange,
+  OpenContextMenu,
+  openInNewTab,
+  type MenuArea,
+  type MenuSections,
+} from "#/ui/ContextMenu.ts";
 import { CopyIconButton } from "#/ui/CopyIconButton.ts";
+import { copyText } from "#/ui/copyText.ts";
+import { notice } from "#/ui/notice.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 
 import { serviceTarget } from "./destinations.ts";
@@ -17,10 +29,19 @@ const Events = UiSchema.TaggedEnum({
   Opened: { page: Page },
 });
 
+const copiedPath = notice("project-copy-path");
+
 const Message = UiSchema.TaggedEnum({
+  ChangedMenu: { change: ContextMenuChange },
+  Copied: { copied: Schema.Boolean },
+  RequestedCopy: { path: Schema.String },
   Opened: { page: Page },
 });
 type Message = typeof Message.Type;
+
+const copyPath = Command.make("Projects/copyPath", { args: { path: Schema.String } }, ({ path }) =>
+  Effect.map(copyText(path), (copied) => Message.Copied({ copied })),
+);
 
 function editButton(h: Html.H<Message>, name: string, message: Message, blocked: boolean) {
   return h.button
@@ -62,11 +83,43 @@ function resource(
 const row = "flex items-center gap-3 px-4 py-3.5 max-xs:flex-wrap @lg:gap-5 @lg:px-5";
 const provider = "flex w-24 shrink-0 items-center gap-2 text-[0.8125rem] text-ink-muted @lg:w-32";
 
+const editReference = (item: ProjectReference) =>
+  Message.Opened({ page: Page.Reference({ value: draft(item) }) });
+
+function resourceActions(
+  h: Html.H<Message>,
+  item: ProjectReference,
+  blocked: boolean,
+): MenuSections<Message> {
+  const { target } = item;
+
+  return [
+    [
+      target._tag === "Folder"
+        ? {
+            kind: "action",
+            label: "Copy path",
+            icon: icon(h, "copy"),
+            onPick: Message.RequestedCopy({ path: target.path }),
+          }
+        : openInNewTab(h, serviceTarget(target).href),
+      {
+        kind: "action",
+        label: "Edit",
+        icon: icon(h, "edit"),
+        onPick: editReference(item),
+        disabled: blocked,
+      },
+    ],
+  ];
+}
+
 function referenceRow(
   h: Html.H<Message>,
   item: ProjectReference,
   snapshot: ProjectSnapshot,
   blocked: boolean,
+  area: MenuArea<Message>,
 ) {
   const { target, label } = item;
 
@@ -76,11 +129,11 @@ function referenceRow(
     editButton(
       h,
       [label, identifier, scope].filter(Boolean).join(" · "),
-      Message.Opened({ page: Page.Reference({ value: draft(item) }) }),
+      editReference(item),
       blocked,
     );
 
-  const li = h.li.key(item.linkId).class(row);
+  const li = area(item.linkId).class(row);
 
   if (target._tag === "Folder") {
     const machine = snapshot.machines.find((m) => m.machineId === target.machineId);
@@ -149,16 +202,12 @@ function directory(
   project: Project,
   snapshot: ProjectSnapshot,
   blocked: boolean,
+  area: MenuArea<Message>,
 ) {
   const services = project.references.filter((item) => item.target._tag !== "Folder");
   const folders = project.references.filter((item) => item.target._tag === "Folder");
 
-  const section = (
-    name: string,
-    rows: ReadonlyArray<ReturnType<typeof referenceRow>>,
-    add: string,
-    page: Page,
-  ) =>
+  const section = (name: string, rows: ReadonlyArray<ProjectReference>, add: string, page: Page) =>
     h.section
       .class("@container")
       .children(
@@ -180,7 +229,13 @@ function directory(
               .children(icon(h, "plus"), add),
           ),
         rows.length
-          ? h.ul.class(`${unclippedBody} divide-y divide-line`).children(rows)
+          ? h.ul
+              .class(`${unclippedBody} divide-y divide-line`)
+              .children(
+                rows.map((item) =>
+                  h.li.key(item.linkId).children(referenceRow(h, item, snapshot, blocked, area)),
+                ),
+              )
           : h.p
               .class(`${unclippedBody} px-4 py-4 text-ink-muted`)
               .children("No " + name.toLowerCase() + " added yet."),
@@ -189,16 +244,11 @@ function directory(
   return h.div.class("space-y-6 text-sm").children(
     section(
       "Services",
-      services.map((item) => referenceRow(h, item, snapshot, blocked)),
+      services,
       "Add service",
       Page.Reference({ value: { ...draft(), kind: "Jira" } }),
     ),
-    section(
-      "Working folders",
-      folders.map((item) => referenceRow(h, item, snapshot, blocked)),
-      "Add folder",
-      Page.Reference({ value: draft() }),
-    ),
+    section("Working folders", folders, "Add folder", Page.Reference({ value: draft() })),
     h.div.class("flex flex-wrap items-center gap-x-2 text-[0.8125rem] text-ink-muted").children(
       h.span.children("Project ID"),
       h.span.class("flex min-w-0 items-center gap-x-2").children(
@@ -219,18 +269,41 @@ export const ProjectResources = Html.component({
     snapshot: Schema.NullOr(Snapshot),
     blocked: Schema.Boolean,
   }),
-  model: Schema.Null,
+  model: Schema.Struct({ menu: Schema.NullOr(OpenContextMenu) }),
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   message: Message,
   events: Events,
 }).make({
-  init: () => null,
+  init: () => ({ menu: null }),
   update: {
-    Opened: ($, { page }) => $.emit(Events.Opened({ page })),
+    Opened: ($, { page }) => $.evolve({ menu: null }).emit(Events.Opened({ page })),
+    ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
+    RequestedCopy: ($, { path }) => $.run(copyPath.make({ path })),
+    Copied: ($, { copied }) =>
+      $.send(
+        ToastProvider,
+        copied
+          ? copiedPath.confirmed("Copied path")
+          : copiedPath.failed("Couldn't copy. Select the path and copy it yourself."),
+      ),
   },
-  view: (h) => {
+  view: (h, { menu }) => {
     const { snapshot, projectId, blocked } = h.props;
     const project = snapshot?.projects.find((p) => p.projectId === projectId);
 
-    return snapshot && project ? directory(h, project, snapshot, blocked) : h.div();
+    if (!snapshot || !project) {
+      return h.div();
+    }
+
+    const target = project.references.find((item) => item.linkId === menu?.target);
+
+    return ContextMenu(h, {
+      key: "resources",
+      label: target?.label || "Resource actions",
+      open: target ? menu : null,
+      onChange: (change) => Message.ChangedMenu({ change }),
+      sections: target ? resourceActions(h, target, blocked) : [],
+      view: (area) => directory(h, project, snapshot, blocked, area),
+    });
   },
 });

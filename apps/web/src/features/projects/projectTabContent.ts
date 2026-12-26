@@ -1,10 +1,10 @@
+import { UsagePage } from "../usage/UsagePage.ts";
 import { ProjectOverview } from "./overview/ProjectOverview.ts";
 import { ProjectProblems } from "./ProjectProblems.ts";
 import { ProjectRecords } from "./ProjectRecords.ts";
 import { ProjectRepositories } from "./repositories/ProjectRepositories.ts";
 import { ProjectLibrary } from "./tabs/ProjectLibrary.ts";
 import { ProjectSessions } from "./tabs/ProjectSessions.ts";
-import { ProjectUsage } from "./tabs/ProjectUsage.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -48,7 +48,7 @@ export function projectTabContent(
       }),
     sessions: () => ProjectSessions(h, { key: projectId, props: { owner, route } }),
     library: () => ProjectLibrary(h, { key: projectId, props: { owner, route } }),
-    usage: () => ProjectUsage(h, { key: projectId, props: { owner, route, snapshot } }),
+    usage: () => UsagePage(h, { key: projectId, props: { owner, route } }),
     resources: () => resources,
   };
 

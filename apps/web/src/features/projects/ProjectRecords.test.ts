@@ -409,3 +409,25 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "the row menu confirms only the selected result",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const result = testRecord("Use blue filament", { kind: "result" });
+
+      const { play, hub } = yield* open([
+        testRecord("Keep the clearance", { kind: "result" }),
+        result,
+      ]);
+
+      yield* play.focus(button("Edit Use blue filament"));
+      yield* play.press("ContextMenu");
+      yield* play.click(HtmlLocator.role("menuitem", { name: "Confirm" }));
+      yield* TestHost.settle;
+      assert.deepEqual(changes(hub.requests), [
+        { tag: "ConfirmRecord", payload: { projectId: orchard, recordId: result.recordId } },
+      ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

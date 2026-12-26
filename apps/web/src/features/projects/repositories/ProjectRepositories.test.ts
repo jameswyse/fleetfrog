@@ -326,3 +326,27 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "search limits batch actions and clearing it keeps the chosen order",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openRepositories({});
+      const rows = () => play.root.all(HtmlLocator.role("rowheader")).map(Locator.textOf);
+      const search = HtmlLocator.role("searchbox", { name: "Search repositories" });
+      assert.deepEqual(rows(), ["edited", "clean"]);
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("radio", { name: /^Name/ }));
+      yield* play.type(search, " CLE ");
+      assert.deepEqual(rows(), ["clean"]);
+      yield* play.expect(button("Fetch 1 repo")).toExist();
+      yield* play.click(button("Clear the search"));
+      yield* play.expect(search).toBeFocused();
+      assert.deepEqual(rows(), ["clean", "edited"]);
+      yield* play.focus(link("edited"));
+      yield* play.press("ContextMenu");
+      const open = HtmlLocator.role("menuitem", { name: "Open in new tab" });
+      assert.equal(play.root.get(open).attrs?.href, play.root.get(link("edited")).attrs?.href);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

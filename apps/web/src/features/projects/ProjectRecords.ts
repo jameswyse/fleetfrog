@@ -7,6 +7,14 @@ import { FileText } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
+import {
+  changedMenu,
+  ContextMenu,
+  ContextMenuChange,
+  type MenuSections,
+  OpenContextMenu,
+  type MenuArea,
+} from "#/ui/ContextMenu.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
@@ -16,7 +24,6 @@ import { ProjectRecord, ProjectSnapshot, RecordTarget } from "@fleetfrog/protoco
 
 import { versionLabel } from "../library/libraryLabels.ts";
 import { withInlineCode } from "../markdown/withInlineCode.ts";
-import { OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import { addTo } from "./addTo.ts";
@@ -25,6 +32,8 @@ import { chosenRow, revealChosen } from "./chosenRow.ts";
 import { clientNames, ReadClients } from "./clientNames.ts";
 import { icon } from "./directoryIcons.ts";
 import { subtle } from "./directoryModel.ts";
+import { recordActions } from "./recordActions.ts";
+import { recordChoices } from "./recordChoices.ts";
 import { describeLoadFailure } from "./recordFields.ts";
 import { RecordForm } from "./RecordForm.ts";
 import { recordOrigin } from "./recordOrigin.ts";
@@ -62,7 +71,7 @@ const showKind = (route: ProjectRoute, kind: Kind | null) =>
 
 const Message = UiSchema.TaggedEnum({
   ChoseKind: { kind: Schema.NullOr(Kind) },
-  Folded: { folded: Schema.Boolean },
+  ChangedMenu: { change: ContextMenuChange },
   ToggledEarlier: { recordId: Schema.NullOr(RecordTarget.fields.recordId) },
   OpenedForm: { editing: Schema.NullOr(ProjectRecord) },
   ClosedForm: {},
@@ -82,7 +91,7 @@ export const ProjectRecords = Html.component({
     route: AppRoute.subset(["Project"]),
   }),
   model: Schema.Struct({
-    folded: Schema.Boolean,
+    menu: Schema.NullOr(OpenContextMenu),
     announcement: Schema.String,
     form: Schema.NullOr(Schema.Struct({ editing: Schema.NullOr(ProjectRecord) })),
     deleting: Schema.NullOr(Schema.String),
@@ -99,7 +108,7 @@ export const ProjectRecords = Html.component({
 })
   .make({
     init: () => ({
-      folded: false,
+      menu: null,
       announcement: "",
       form: null,
       deleting: null,
@@ -107,7 +116,7 @@ export const ProjectRecords = Html.component({
     }),
     update: {
       ChoseKind: ($, { kind }) => $.run(showKind($.props.route, kind)),
-      Folded: ($, { folded }) => $.evolve({ folded }),
+      ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
       ToggledEarlier: ($, { recordId }) =>
         $.run(
           Router.patchSearch(
@@ -118,7 +127,7 @@ export const ProjectRecords = Html.component({
           ).pipe(Command.asNoop),
         ),
       OpenedForm: ($, { editing }) =>
-        $.evolve({ form: { editing }, announcement: "", error: null }),
+        $.evolve({ menu: null, form: { editing }, announcement: "", error: null }),
       ClosedForm: ($) => $.evolve({ form: null }),
       Saved: ($, { recordId, announcement }) => {
         const added = $.model.form?.editing === null;
@@ -132,7 +141,8 @@ export const ProjectRecords = Html.component({
         return added ? saved.run(showKind($.props.route, null)) : saved;
       },
       LostRow: ($) => $.run(HtmlCommand.focus(heading, () => Component.noop)),
-      RequestedDeletion: ($, { recordId }) => $.evolve({ deleting: recordId, error: null }),
+      RequestedDeletion: ($, { recordId }) =>
+        $.evolve({ menu: null, deleting: recordId, error: null }),
       Cancelled: ($) => $.evolve({ deleting: null, error: null }),
       Submitted: ($, { operation, recordId }) =>
         $.evolve({ form: null, announcement: "", error: null }).run(
@@ -151,7 +161,7 @@ export const ProjectRecords = Html.component({
           HtmlCommand.focus(heading, () => Component.noop),
         ),
     },
-    view: (h, { folded, form, deleting, error, announcement }) => {
+    view: (h, { menu, form, deleting, error, announcement }) => {
       const query = h.queries.records;
       const loading = AsyncResult.isInitial(query) || AsyncResult.isInitial(h.queries.clients);
       const records = loading ? [] : (loadedValue(query) ?? []);
@@ -221,7 +231,7 @@ export const ProjectRecords = Html.component({
           .on("click", Message.RequestedDeletion({ recordId }))
           .children(icon(h, "trash"));
 
-      const row = (record: ProjectRecord) => {
+      const row = (record: ProjectRecord, area: MenuArea<typeof Message.Type>) => {
         const { recordId, title, kind, confirmedAt } = record;
         const earlier = earlierThan(record);
         const versions = plural(earlier.length, "earlier version");
@@ -230,83 +240,114 @@ export const ProjectRecords = Html.component({
         return h.li
           .key(recordId)
           .attrs({ tabindex: "-1", "aria-current": open ? "true" : undefined })
-          .class(
-            chosenRow +
-              " grid items-center gap-x-4 gap-y-1 px-4 py-3 @lg:px-5 @3xl:grid-cols-[5rem_minmax(0,1fr)_auto]",
-          )
+          .class(chosenRow)
           .children(
-            h.span
-              .class("self-start text-ink-muted @max-3xl:col-start-1 @max-3xl:row-start-1")
-              .children(kind === "result" ? "Result" : "Decision"),
-            h.div.class("min-w-0 wrap-anywhere max-xs:wrap-break-word").children(
-              says(record, "font-semibold"),
-              details.children(
-                origin(record),
-                earlier.length > 0 &&
-                  h.button
-                    .class("min-h-6 text-accent-text hover:underline")
-                    .attrs({
-                      "aria-expanded": open ? "true" : "false",
-                      "aria-label": `${versions} of ${title}`,
-                    })
-                    .on("click", Message.ToggledEarlier({ recordId: open ? null : recordId }))
-                    .children(versions),
-              ),
-              open &&
-                earlier.length > 0 &&
-                h.ol
-                  .attr("aria-label", `Earlier versions of ${title}`)
-                  .class("mt-2 space-y-3 border-s-2 border-line ps-3")
-                  .children(
-                    earlier.map((before) =>
-                      h.li
-                        .key(before.recordId)
-                        .class("flex items-start justify-between gap-3 max-xs:flex-wrap")
-                        .children(
-                          h.div
-                            .class("min-w-0 max-xs:basis-full")
-                            .children(
-                              says(before, "text-ink-muted"),
-                              details.children(before.confirmedAt && confirmed, origin(before)),
-                            ),
-                          h.span.class("-my-2").children(deleteButton(before)),
-                        ),
-                    ),
-                  ),
-            ),
-            h.div
+            area(recordId)
               .class(
-                "flex min-h-9 items-center gap-2 self-start text-ink-muted @max-3xl:-me-2.5 @max-3xl:justify-between @3xl:-my-2" +
-                  (kind === "decision"
-                    ? " @max-3xl:col-start-1 @max-3xl:row-start-1 @max-3xl:-my-2 @max-3xl:justify-self-end"
-                    : ""),
+                "grid items-center gap-x-4 gap-y-1 px-4 py-3 @lg:px-5 @3xl:grid-cols-[5rem_minmax(0,1fr)_auto]",
               )
               .children(
-                kind === "result" &&
-                  (confirmedAt
-                    ? confirmed
-                    : h.span.class("inline-flex items-center gap-3").children(
-                        "Claimed",
-                        Button(h, {
-                          disabled: pending,
-                          onPress: Message.Submitted({ recordId, operation: "ConfirmRecord" }),
+                h.span
+                  .class("self-start text-ink-muted @max-3xl:col-start-1 @max-3xl:row-start-1")
+                  .children(kind === "result" ? "Result" : "Decision"),
+                h.div.class("min-w-0 wrap-anywhere max-xs:wrap-break-word").children(
+                  says(record, "font-semibold"),
+                  details.children(
+                    origin(record),
+                    earlier.length > 0 &&
+                      h.button
+                        .class("min-h-6 text-accent-text hover:underline")
+                        .attrs({
+                          "aria-expanded": open ? "true" : "false",
+                          "aria-label": `${versions} of ${title}`,
                         })
-                          .attr("aria-label", `Confirm ${title}`)
-                          .children("Confirm"),
-                      )),
-                h.span.class("ml-auto flex").children(
-                  h.button
-                    .ref(editButton.at(recordId))
-                    .class(subtle)
-                    .attrs({ "aria-label": `Edit ${title}`, title: "Edit" })
-                    .disabled(pending)
-                    .on("click", Message.OpenedForm({ editing: record }))
-                    .children(icon(h, "edit")),
-                  deleteButton(record),
+                        .on("click", Message.ToggledEarlier({ recordId: open ? null : recordId }))
+                        .children(versions),
+                  ),
                 ),
+                h.div
+                  .class(
+                    "flex min-h-9 items-center gap-2 self-start text-ink-muted @max-3xl:-me-2.5 @max-3xl:justify-between @3xl:-my-2" +
+                      (kind === "decision"
+                        ? " @max-3xl:col-start-1 @max-3xl:row-start-1 @max-3xl:-my-2 @max-3xl:justify-self-end"
+                        : ""),
+                  )
+                  .children(
+                    kind === "result" &&
+                      (confirmedAt
+                        ? confirmed
+                        : h.span.class("inline-flex items-center gap-3").children(
+                            "Claimed",
+                            Button(h, {
+                              disabled: pending,
+                              onPress: Message.Submitted({ recordId, operation: "ConfirmRecord" }),
+                            })
+                              .attr("aria-label", `Confirm ${title}`)
+                              .children("Confirm"),
+                          )),
+                    h.span.class("ml-auto flex").children(
+                      h.button
+                        .ref(editButton.at(recordId))
+                        .class(subtle)
+                        .attrs({ "aria-label": `Edit ${title}`, title: "Edit" })
+                        .disabled(pending)
+                        .on("click", Message.OpenedForm({ editing: record }))
+                        .children(icon(h, "edit")),
+                      deleteButton(record),
+                    ),
+                  ),
               ),
+            open &&
+              earlier.length > 0 &&
+              h.ol
+                .attr("aria-label", `Earlier versions of ${title}`)
+                .class(
+                  "mx-4 mb-3 space-y-3 border-s-2 border-line ps-3 wrap-anywhere @lg:mx-5 @3xl:ms-29",
+                )
+                .children(
+                  earlier.map((before) =>
+                    h.li
+                      .key(before.recordId)
+                      .class("flex items-start justify-between gap-3 max-xs:flex-wrap")
+                      .children(
+                        h.div
+                          .class("min-w-0 max-xs:basis-full")
+                          .children(
+                            says(before, "text-ink-muted"),
+                            details.children(before.confirmedAt && confirmed, origin(before)),
+                          ),
+                        h.span.class("-my-2").children(deleteButton(before)),
+                      ),
+                  ),
+                ),
           );
       };
+
+      const target = shown.find(({ recordId }) => recordId === menu?.target);
+
+      const sections: MenuSections<typeof Message.Type> = target
+        ? [
+            target.kind === "result" && !target.confirmedAt
+              ? [
+                  {
+                    kind: "action",
+                    label: "Confirm",
+                    icon: icon(h, "done"),
+                    disabled: pending,
+                    onPick: Message.Submitted({
+                      recordId: target.recordId,
+                      operation: "ConfirmRecord",
+                    }),
+                  },
+                ]
+              : [],
+            recordActions(h, {
+              edit: Message.OpenedForm({ editing: target }),
+              remove: Message.RequestedDeletion({ recordId: target.recordId }),
+              disabled: pending,
+            }),
+          ]
+        : [];
 
       return h.section
         .attr("aria-busy", loading ? "true" : "false")
@@ -317,7 +358,7 @@ export const ProjectRecords = Html.component({
             .attr("tabindex", "-1")
             .class("sr-only scroll-mt-20")
             .children("Records"),
-          OverviewToolbar(h, {
+          recordChoices(h, {
             label: "Show records",
             choices: kinds.map(({ selection, label }) => ({
               selection,
@@ -328,8 +369,6 @@ export const ProjectRecords = Html.component({
                   : current.filter(({ kind }) => selection === null || kind === selection).length,
             })),
             selection: chosenKind,
-            folded,
-            onFold: (next) => Message.Folded({ folded: next }),
             onChoose: (kind) => Message.ChoseKind({ kind }),
             add: addTo(h, {
               label: "Add record",
@@ -338,12 +377,20 @@ export const ProjectRecords = Html.component({
             }).ref(addButton),
           }),
           shown.length > 0
-            ? h.ul
-                .onMount(revealChosen({}))
-                .class(
-                  "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
-                )
-                .children(shown.map(row))
+            ? ContextMenu(h, {
+                key: "records",
+                label: target?.title ?? "Record actions",
+                open: target ? menu : null,
+                onChange: (change) => Message.ChangedMenu({ change }),
+                sections,
+                view: (area) =>
+                  h.ul
+                    .onMount(revealChosen({}))
+                    .class(
+                      "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
+                    )
+                    .children(shown.map((record) => row(record, area))),
+              })
             : loading
               ? paneLoadingMark(h)
               : !AsyncResult.isFailure(query) &&
