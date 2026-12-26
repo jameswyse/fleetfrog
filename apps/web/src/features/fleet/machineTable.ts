@@ -10,6 +10,7 @@ import {
   OverviewRow,
   stackedNameCell,
   type OverviewColumn,
+  type RowMenu,
 } from "../overview/OverviewTable.ts";
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
 import { CostCell } from "../usage/CostCell.ts";
@@ -117,11 +118,13 @@ export function machineRow<M>(
     live,
     columns,
     costs,
+    menu,
   }: {
     readonly compact: boolean;
     readonly live: boolean;
     readonly columns: ReadonlyArray<MachineColumn>;
     readonly costs: RecentCosts | null;
+    readonly menu: RowMenu<M>;
   },
 ) {
   const { id } = machine.machine;
@@ -158,6 +161,7 @@ export function machineRow<M>(
     href: AppRoute.Machine.href({ params: { machineId: id } }),
     label: machine.name,
     describedBy: "machine-note-" + id,
+    menu,
     compact,
     identity: h.span
       .class(stackedNameCell + (marksStatus ? "col-span-6" : "col-span-4"))

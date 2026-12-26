@@ -57,22 +57,23 @@ function holdPageWhileDragging<E, R>(events: Stream.Stream<DragEvent, E, R>) {
 
 export const TrackGroupDrag = Mount.makeStream(
   "TrackGroupDrag",
-  { args: Sortable.TrackDragArgs },
-  (lists: HTMLElement, args, changes) =>
-    Stream.unwrap(
-      Effect.as(
-        keepAltForSelecting(lists),
-        holdPageWhileDragging(Sortable.trackDrag(lists, args, changes)),
-      ),
-    ),
+  { args: { ...Sortable.TrackDragArgs.fields, holdsPage: Schema.Boolean } },
+  (lists: HTMLElement, args, changes) => {
+    const drag = Sortable.trackDrag(lists, args, changes);
+
+    return Stream.unwrap(
+      Effect.as(keepAltForSelecting(lists), args.holdsPage ? holdPageWhileDragging(drag) : drag),
+    );
+  },
 );
 
 export const followDrag = <M>(options: {
   readonly disabled: boolean;
+  readonly holdsPage: boolean;
   readonly onDrag: (event: DragEvent) => M;
   readonly onMove: (id: string, groupId: string | null) => M;
 }) =>
-  TrackGroupDrag({ disabled: options.disabled }).pipe(
+  TrackGroupDrag({ disabled: options.disabled, holdsPage: options.holdsPage }).pipe(
     Mount.map((event) =>
       event._tag === "Dropped" && event.to.list !== event.from.list
         ? options.onMove(event.id, event.to.list === ungrouped ? null : event.to.list)

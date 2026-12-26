@@ -6,13 +6,16 @@ import { ToastProvider } from "effect/ui/kit";
 import { Layers, Plus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { HubRequestError } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
+import { changedMenu, ContextMenu, ContextMenuChange, OpenContextMenu } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import {
   defaultFleetView,
   FleetView,
@@ -21,6 +24,14 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
+import {
+  afterDrag,
+  DragEvent,
+  followDrag,
+  GroupDrag,
+  withDropTargets,
+} from "../groups/groupDrag.ts";
+import { memberWords } from "../groups/groupMembers.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { overviewFilterMenu, overviewViewMenu, ViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup, groupChoices } from "../overview/overviewSections.ts";
@@ -34,9 +45,18 @@ import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
 import { CloudSandboxes } from "./CloudSandboxes.ts";
-import { countPassing, describeFleet, fleetSections, MachineFilter } from "./fleetView.ts";
+import {
+  countPassing,
+  describeFleet,
+  fleetSections,
+  MachineFilter,
+  type FleetSection,
+} from "./fleetView.ts";
 import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts";
+import { machineGroupMenu, machineMenu } from "./machineMenu.ts";
+import { MachineRequest } from "./machineRequests.ts";
 import { hasColumn, machineColumns, machineRow } from "./machineTable.ts";
+import { machineMove, moveMachine, unfinishedMove } from "./moveMachine.ts";
 import {
   choicesWithSandboxes,
   describeSandboxGroup,
@@ -47,6 +67,7 @@ import {
   describeSandboxStatus,
 } from "./sandboxGroup.ts";
 import { isSandboxColumn } from "./sandboxRow.ts";
+import { SaveMachine } from "./SaveMachine.ts";
 
 import type { View } from "effect/ui";
 
@@ -71,10 +92,21 @@ const Message = UiSchema.TaggedEnum({
   OpenedDialog: { dialog: GroupDialog },
   ClosedDialog: {},
   ReturnedToToolbar: {},
+  ChangedActions: { change: ContextMenuChange },
+  Dragged: { event: DragEvent },
+  Moved: { machineId: Schema.String, groupId: Schema.NullOr(Schema.String) },
+  FailedMove: { machine: Machine, error: HubRequestError },
+  Requested: { request: MachineRequest },
 });
 type Message = typeof Message.Type;
 
 const searchRef = Html.ref("Machine search", "input");
+const machineLinkRef = Html.ref("Listed machine", "a");
+
+const focusMachine = (id: string) =>
+  HtmlCommand.focus(machineLinkRef.at(id), ({ found }) =>
+    found ? Component.noop : Message.RequestedSearch(),
+  );
 
 const filterLabels = {
   online: "Online",
@@ -120,8 +152,11 @@ export const FleetOverview = Html.component({
     menu: Schema.NullOr(OpenMenu),
     folded: Schema.Boolean,
     dialog: Schema.NullOr(GroupDialog),
+    actions: Schema.NullOr(OpenContextMenu),
+    drag: Schema.NullOr(GroupDrag),
   }),
   message: Message,
+  events: MachineRequest,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: fleetQuery,
@@ -143,7 +178,7 @@ export const FleetOverview = Html.component({
   },
 })
   .make({
-    init: () => ({ menu: null, folded: false, dialog: null }),
+    init: () => ({ menu: null, folded: false, dialog: null, actions: null, drag: null }),
     update: {
       ChoseGroup: ($, { selection }) =>
         $.run(narrow($.props.route, { group: selection ?? undefined })),
@@ -182,11 +217,27 @@ export const FleetOverview = Html.component({
       ClosedDialog: ($) => $.evolve({ dialog: null }),
       ReturnedToToolbar: ($) =>
         $.evolve({ dialog: null }).run(HtmlCommand.focus(manageGroupsRef, () => Component.noop)),
+      ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
+      Dragged: ($, { event }) => $.evolve({ drag: afterDrag(event) }),
+      Moved: ($, { machineId, groupId }) => {
+        const machine = currentFleet($.queries.fleet)?.machines.find(({ id }) => id === machineId);
+        const next = $.evolve({ drag: null });
+
+        return !machine || machine.groupId === groupId
+          ? next
+          : next.send(ToastProvider, machineMove.cleared).run(
+              moveMachine(machine, groupId, (error) => Message.FailedMove({ machine, error })),
+              focusMachine(machine.id),
+            );
+      },
+      FailedMove: ($, { machine, error }) =>
+        $.send(ToastProvider, unfinishedMove(machine, error)).run(focusMachine(machine.id)),
+      Requested: ($, { request }) => $.emit(request),
     },
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, folded, dialog }) => {
+    view: (h, { menu, folded, dialog, actions, drag }) => {
       const { sandboxes } = h.queries;
       const snapshot = currentSnapshot(h.queries.fleet);
       const readingSandboxes = h.props.owner !== null && AsyncResult.isInitial(sandboxes);
@@ -332,6 +383,31 @@ export const FleetOverview = Html.component({
             }
           : null;
 
+      const openedMachine = fleet.machines.find(({ id }) => id === actions?.target);
+      const openedGroup = fleet.groups.find(({ id }) => id === actions?.target);
+
+      const menuSections = openedMachine
+        ? machineMenu(h, openedMachine, {
+            href: AppRoute.Machine.href({ params: { machineId: openedMachine.id } }),
+            groups: fleet.groups,
+            send: (request) => Message.Requested({ request }),
+            onMove: (groupId) => Message.Moved({ machineId: openedMachine.id, groupId }),
+          })
+        : openedGroup
+          ? machineGroupMenu(h, {
+              onEdit: Message.OpenedDialog({ dialog: { _tag: "Edit", group: openedGroup } }),
+              onManage: Message.OpenedDialog({ dialog: { _tag: "Manage" } }),
+            })
+          : [];
+
+      const grouped = view.grouped && hasGroups;
+
+      const sectionTitle = ({ group }: FleetSection) =>
+        group?.name ??
+        (grouped && machineChoices.length > 0
+          ? memberWords.machine.others
+          : (chosenGroup?.label ?? "Machines"));
+
       const sectionsBefore = view.grouped
         ? sandboxesIndex(sections, fleet.groups, active?.before ?? null)
         : sections.length;
@@ -394,52 +470,71 @@ export const FleetOverview = Html.component({
                 ? `${plural(found, "machine")} and ${plural(foundSandboxes, "sandbox", "sandboxes")} found`
                 : `${plural(found, "machine")} found`),
           ),
-        h.div.class("@container " + width.container).children(
-          h.div.class("space-y-5 " + width.table).children(
-            sections
-              .map<View.Content<Message, Hub>>((section) =>
-                OverviewTable(h, {
-                  kind: "machine",
-                  section,
-                  title:
-                    section.group?.name ??
-                    chosenGroup?.label ??
-                    (view.grouped && machineChoices.length > 0 ? "Other machines" : "Machines"),
-                  columns,
-                  hasColumn: ({ machine }, column) => hasColumn(machine, column),
-                  sort: view.sort,
-                  defaultSort: defaultFleetView.sort,
-                  row: (machine) =>
-                    machineRow(h, machine, {
-                      compact: view.compact,
-                      live: h.props.shown,
-                      columns,
-                      costs,
-                    }),
-                  onSort: (sort) => changeView({ ...view, sort }),
-                  onChooseMembers: (group) =>
-                    Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
-                }),
-              )
-              .toSpliced(
-                sectionsBefore,
-                0,
-                ...(shownSandboxes === null
-                  ? []
-                  : [CloudSandboxes(h, { key: "sandboxes", props: shownSandboxes })]),
-              ),
-            sections.length === 0 &&
-              shownSandboxes === null &&
-              h.div
-                .class(
-                  "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
-                )
-                .children(
-                  "No machines match.",
-                  Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
+        h.div
+          .class("@container " + width.container)
+          .onMount(
+            followDrag<Message>({
+              disabled: !grouped,
+              holdsPage: false,
+              onDrag: (event) => Message.Dragged({ event }),
+              onMove: (machineId, groupId) => Message.Moved({ machineId, groupId }),
+            }),
+          )
+          .children(
+            ContextMenu(h, {
+              key: "machine-actions",
+              label:
+                "Actions for " +
+                (openedGroup?.name ?? (openedMachine ? machineLabel(openedMachine) : "machine")),
+              open: actions,
+              sections: menuSections,
+              onChange: (change) => Message.ChangedActions({ change }),
+              view: (area) =>
+                h.div.class("space-y-5 " + width.table).children(
+                  (grouped ? withDropTargets(sections, fleet.groups, drag) : sections)
+                    .map<View.Content<Message, Hub>>((section) =>
+                      OverviewTable(h, {
+                        kind: "machine",
+                        section,
+                        title: sectionTitle(section),
+                        columns,
+                        hasColumn: ({ machine }, column) => hasColumn(machine, column),
+                        sort: view.sort,
+                        defaultSort: defaultFleetView.sort,
+                        menu: { area, drag },
+                        row: (machine) =>
+                          machineRow(h, machine, {
+                            compact: view.compact,
+                            live: h.props.shown,
+                            columns,
+                            costs,
+                            menu: { area, drag, link: machineLinkRef },
+                          }),
+                        onSort: (sort) => changeView({ ...view, sort }),
+                        onChooseMembers: (group) =>
+                          Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
+                      }),
+                    )
+                    .toSpliced(
+                      sectionsBefore,
+                      0,
+                      ...(shownSandboxes === null
+                        ? []
+                        : [CloudSandboxes(h, { key: "sandboxes", props: shownSandboxes })]),
+                    ),
+                  sections.length === 0 &&
+                    shownSandboxes === null &&
+                    h.div
+                      .class(
+                        "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
+                      )
+                      .children(
+                        "No machines match.",
+                        Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
+                      ),
                 ),
+            }),
           ),
-        ),
         GroupDialogs(h, {
           dialog,
           kind: "machine",
@@ -457,6 +552,7 @@ export const FleetOverview = Html.component({
       SavePreference.layer,
       ReadUsage.layer,
       AnsweredSandboxes.layer,
+      SaveMachine.layer,
       machineGroupCommands,
     ]),
   );

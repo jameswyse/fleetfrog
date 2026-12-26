@@ -1,13 +1,13 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
-import { HubRequestError, writeProblem } from "#/rpc/Hub.ts";
+import { HubRequestError } from "#/rpc/Hub.ts";
 import {
   changedMenu,
   ContextMenu,
@@ -16,10 +16,8 @@ import {
   type MenuArea,
 } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { notice } from "#/ui/notice.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 
 import { GroupDialog, GroupDialogs } from "../groups/GroupDialogs.ts";
@@ -44,6 +42,7 @@ import { machineIdentity } from "./machineIdentity.ts";
 import { machineGroupMenu, machineMenu } from "./machineMenu.ts";
 import { MachineRequest } from "./machineRequests.ts";
 import { shownTab } from "./machineTabs.ts";
+import { machineMove, moveMachine, unfinishedMove } from "./moveMachine.ts";
 import { describeSandboxGroup } from "./sandboxGroup.ts";
 import { SaveMachine } from "./SaveMachine.ts";
 
@@ -69,8 +68,6 @@ type Message = typeof Message.Type;
 
 const MachineRoute = AppRoute.subset(["Machine"]);
 type MachineRoute = typeof MachineRoute.Type;
-
-const machineMove = notice("machine-move");
 
 const searchRef = Html.ref("Sidebar search", "input");
 const machineLinkRef = Html.ref("Sidebar machine", "a");
@@ -225,28 +222,15 @@ export const MachineSidebar = Html.component({
           return $.evolve({ drag: null });
         }
 
-        const change = {
-          _tag: "Group" as const,
-          groupId: groupId === null ? null : MachineGroupId.make(groupId),
-        };
-
         return $.evolve({ drag: null, folded: withoutGroup(groupId) })
           .send(ToastProvider, machineMove.cleared)
           .run(
-            SaveMachine.make({ machineId: machine.id, change }).pipe(
-              Command.match({
-                onSuccess: () => Component.noop,
-                onFailure: (error) => Message.FailedMove({ machine, error }),
-              }),
-            ),
+            moveMachine(machine, groupId, (error) => Message.FailedMove({ machine, error })),
             focusMachine(machine.id),
           );
       },
       FailedMove: ($, { machine, error }) =>
-        $.send(
-          ToastProvider,
-          machineMove.unfinished(`move ${machineLabel(machine)}`, writeProblem(error)),
-        ).run(focusMachine(machine.id)),
+        $.send(ToastProvider, unfinishedMove(machine, error)).run(focusMachine(machine.id)),
       Requested: ($, { request }) => $.emit(request),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
       ClosedDialog: ($) => $.evolve({ dialog: null }),
@@ -356,6 +340,7 @@ export const MachineSidebar = Html.component({
           .onMount(
             followDrag<Message>({
               disabled: !grouped,
+              holdsPage: true,
               onDrag: (event) => Message.Dragged({ event }),
               onMove: (machineId, groupId) => Message.Moved({ machineId, groupId }),
             }),
