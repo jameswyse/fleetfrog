@@ -12,6 +12,11 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
   const sidewaysScroll = () =>
     browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
 
+  const shownDates = () =>
+    browser.evaluate<number>(
+      `document.querySelectorAll("[aria-label='Usage overview'] svg text").length`,
+    );
+
   const overlappingDates = () =>
     browser.evaluate<number>(`(() => {
       const dates = [...document.querySelectorAll("[aria-label='Usage overview'] svg text")]
@@ -22,6 +27,21 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     })()`);
 
   try {
+    await browser.setViewport({ width: 1440, height: 900 });
+    await browser.goto(`${hub.url}/usage?range=week`);
+    await expect.poll(shownDates).toBe(7);
+    await expect.poll(overlappingDates).toBe(0);
+
+    await browser.goto(`${hub.url}/usage`);
+    await expect.poll(shownDates).toBeGreaterThanOrEqual(10);
+    await expect.poll(overlappingDates).toBe(0);
+    const roomyDates = await shownDates();
+
+    await browser.setViewport({ width: 390, height: 844 });
+    await expect.poll(shownDates).toBeLessThan(roomyDates);
+    await expect.poll(shownDates).toBeGreaterThan(1);
+    await expect.poll(overlappingDates).toBe(0);
+
     await browser.setViewport({ width: 390, height: 844 });
     await browser.goto(`${hub.url}/usage`);
     await expect(screen.getByRole("heading", { name: "Plan limits" })).toBeVisible();
@@ -35,7 +55,7 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await expect.poll(sidewaysScroll).toBe(0);
     await expect.poll(overlappingDates).toBe(0);
 
-    for (const name of [/^Time range/, /^Filter/, "View options", /How cost is estimated/]) {
+    for (const name of [/^Time range/, /^Filter/, "View options"]) {
       await screen.getByRole("button", { name }).click();
       await expect(screen.getByRole("dialog")).toBeVisible();
       await expect.poll(sidewaysScroll).toBe(0);

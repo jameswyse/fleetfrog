@@ -7,7 +7,7 @@ import { ChartNoAxesColumn } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery, repositoryQuery } from "#/rpc/fleetQuery.ts";
-import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
+import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -468,12 +468,10 @@ export const UsageView = Html.component({
       report.children(
         UsagePanel(h, {
           props: {
-            owner: h.props.owner,
             period,
             measure,
             names,
             colors,
-            outdated: isOutdated([h.queries.usage]),
           },
           onEmit: (event) => event,
         }),

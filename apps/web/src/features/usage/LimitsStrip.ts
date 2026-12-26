@@ -61,14 +61,15 @@ function FactHeading<M>(
       value !== null &&
         h.span
           .class(
-            "flex shrink-0 items-center gap-1 font-semibold whitespace-nowrap tabular-nums " +
+            "flex shrink-0 items-baseline gap-1 font-semibold whitespace-nowrap tabular-nums " +
               (problem ? "text-danger" : ""),
           )
-          .children(problem && Icon(h, TriangleAlert, "size-3.5"), value),
+          .children(problem && Icon(h, TriangleAlert, "size-3.5 self-center"), value),
     );
 }
 
-const factNote = "text-[0.8125rem] text-ink-muted";
+const fact = "row-span-3 grid min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid gap-y-1";
+const factNote = "row-start-3 text-[0.8125rem] leading-5";
 
 function TimePassedMark<M>(h: Html.H<M>, passed: number) {
   const x = `${passed * 100}%`;
@@ -94,7 +95,7 @@ function WindowFact<M>(
   const pace = paceWhenRead(window, readAt, now);
   const problem = !over && window.usedPercent >= nearlyUsed;
 
-  return h.li.class("min-w-0 space-y-1").children(
+  return h.li.class(fact).children(
     FactHeading(
       h,
       limitWindowName(window),
@@ -112,7 +113,7 @@ function WindowFact<M>(
       pace &&
         h.span.class("sr-only").children(`${wholePercent.format(pace.passed)} of the time passed`),
     ),
-    h.div.class(`${factNote} leading-5 ${window.minutes === null ? "" : "min-h-10"}`).children(
+    h.div.class(`${factNote} text-ink-muted ${window.minutes === null ? "" : "min-h-10"}`).children(
       h.p.children(text),
       pace?.runsOutAt &&
         h.p.class("font-medium text-ink").children(
@@ -128,10 +129,10 @@ function WindowFact<M>(
 
 function CreditsFact<M>(h: Html.H<M>, credits: LimitCredits) {
   return h.li
-    .class("min-w-0")
+    .class(fact)
     .children(
       FactHeading(h, "Credits", describeBalance(credits)),
-      credits.paying && h.p.class("text-[0.8125rem]").children("Plan limit reached, using credits"),
+      credits.paying && h.p.class(factNote).children("Plan limit reached, using credits"),
     );
 }
 
@@ -139,16 +140,19 @@ function SpendingFact<M>(h: Html.H<M>, spending: LimitSpending) {
   const { spent, note } = describeSpending(spending);
 
   return h.li
-    .class("min-w-0")
-    .children(FactHeading(h, "Spent", spent), h.p.class(factNote).children(note));
+    .class(fact)
+    .children(
+      FactHeading(h, "Spent", spent),
+      h.p.class(`${factNote} text-ink-muted`).children(note),
+    );
 }
 
 function ResetsFact<M>(h: Html.H<M>, resets: readonly LimitReset[], now: number) {
   const { available, detailed, undetailed } = describeAvailableResets(resets, now);
 
-  return h.li.class("min-w-0").children(
+  return h.li.class(fact).children(
     FactHeading(h, "Resets", `${wholeNumber.format(available)} available`),
-    h.ul.class(factNote + " wrap-anywhere").children(
+    h.ul.class(`${factNote} wrap-anywhere text-ink-muted`).children(
       detailed.map(({ name, expiry }, index) =>
         h.li
           .key(String(index))

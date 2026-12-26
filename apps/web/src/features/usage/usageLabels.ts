@@ -145,12 +145,6 @@ export function isMinimum({ value, unpriced }: Amount) {
   return value > 0 && unpriced > 0;
 }
 
-export function explainUnpriced(cost: Amount) {
-  const leftOut = describeUnpriced(cost.unpriced);
-
-  return isMinimum(cost) ? `${leftOut} ${plusMeaning}` : leftOut;
-}
-
 export function amountFigure(measure: UsageMeasure, amount: Amount, size: "compact" | "whole") {
   const { value, unpriced } = amount;
 
