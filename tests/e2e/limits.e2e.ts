@@ -18,8 +18,14 @@ test("[deterministic] Limits opens from the menu and fits a small screen with la
     await openPage(screen, "Limits");
     await expect(browser).toHaveURL(/\/limits$/);
     await expect(screen.getByRole("heading", { name: "Limits", exact: true })).toBeFocused();
-    await expect(screen.getByRole("heading", { name: "Claude Code" })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: /^Claude Code .* on / })).toBeVisible();
     await expect(screen.getByRole("button", { name: "Refresh" })).toBeVisible();
+
+    const account = screen.getByRole("button", { name: /^Codex/ });
+
+    await account.press("Enter");
+    await expect(screen.getByRole("button", { name: /^Codex/, expanded: true })).toBeVisible();
+    await expect(screen.getByText(/\/\.codex$/).first()).toBeVisible();
 
     for (const [width, size] of [
       [390, "125%"],
