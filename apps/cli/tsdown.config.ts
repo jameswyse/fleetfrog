@@ -4,6 +4,7 @@ import { defineConfig } from "tsdown";
 
 export default defineConfig({
   entry: { "fleetfrog-cli": "src/main.ts" },
+  inputOptions: { resolve: { conditionNames: ["fleetfrog-cli"] } },
   platform: "node",
   target: "node26",
   format: "esm",

@@ -1,12 +1,14 @@
 import { Schema } from "effect";
 
+import { replyName } from "#replyName";
+
 import { Operation } from "../domain/checkout.ts";
 import { Count } from "../domain/count.ts";
 
 export const WorkingState = Schema.Struct({
   uncommitted: Count,
   conflicts: Count,
-  operation: Schema.NullOr(Operation),
+  operation: Schema.NullOr(replyName(Operation)),
   ahead: Schema.NullOr(Count),
   behind: Schema.NullOr(Count),
   stashes: Schema.optionalKey(Count),

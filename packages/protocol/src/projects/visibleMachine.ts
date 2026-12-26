@@ -1,5 +1,7 @@
 import { Schema, Struct } from "effect";
 
+import { replyName } from "#replyName";
+
 import { CodingAgentProgram } from "../domain/codingAgent.ts";
 import { Connection } from "../domain/fleet.ts";
 import { MachineInfo, SystemUsage } from "../domain/machine.ts";
@@ -10,7 +12,7 @@ import { Id } from "./projectFields.ts";
 export const VisibleMachine = Schema.Struct({
   machineId: Id,
   label: Schema.String,
-  purpose: Schema.NullOr(MachinePurpose),
+  purpose: Schema.NullOr(replyName(MachinePurpose)),
   links: MachineLinks,
   features: MachineFeatures,
   ...Struct.pick(MachineInfo.fields, [

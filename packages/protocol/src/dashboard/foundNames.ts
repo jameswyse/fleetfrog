@@ -1,9 +1,8 @@
 import { Schema } from "effect";
 
-import { HistoryTool, ProjectId, SessionId } from "../domain/history.ts";
+import { HistoryToolName, ProjectId, SessionId } from "../domain/history.ts";
 import { isStorableText } from "../domain/storableText.ts";
-import { LibraryKind } from "../library/libraryFiles.ts";
-import { LibraryRead } from "../library/libraryItem.ts";
+import { LibraryKindName, LibraryRead } from "../library/libraryItem.ts";
 import { ProjectProblem } from "../projects/projectProblem.ts";
 
 export const longestName = 200;
@@ -27,7 +26,7 @@ export const NamedSession = Schema.Struct({
   session: SessionId,
   title: Schema.NullOr(Schema.String),
   project,
-  tool: HistoryTool,
+  tool: HistoryToolName,
 });
 export type NamedSession = typeof NamedSession.Type;
 
@@ -35,7 +34,7 @@ export const NamedItem = Schema.Struct({
   item,
   title: Schema.String,
   project,
-  kind: LibraryKind,
+  kind: LibraryKindName,
 });
 export type NamedItem = typeof NamedItem.Type;
 

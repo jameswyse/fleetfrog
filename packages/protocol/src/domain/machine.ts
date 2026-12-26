@@ -1,5 +1,7 @@
 import { Schema, Struct } from "effect";
 
+import { replyName } from "#replyName";
+
 import { Amount, Count } from "./count.ts";
 import { Disk } from "./disk.ts";
 import { ReportedList, ReportedText } from "./reported.ts";
@@ -40,7 +42,7 @@ const MachineModel = Schema.Struct({
 export const SystemInfo = Schema.Struct({
   os: ReportedText,
   model: Schema.NullOr(MachineModel),
-  kind: Schema.NullOr(MachineKind),
+  kind: Schema.NullOr(replyName(MachineKind)),
   hypervisor: Schema.NullOr(ReportedText),
   architecture: ReportedText,
   cpu: Schema.Struct({ model: ReportedText, cores: Count }),
@@ -77,7 +79,7 @@ const AgentRuntime = Schema.Literals(["node", "rust"]);
 export const MachineInfo = Schema.Struct({
   hostname: ReportedText,
   prettyName: Schema.NullOr(ReportedText),
-  platform: Platform,
+  platform: replyName(Platform),
   homeDirectory: ReportedText,
   agentVersion: ReportedText,
   agentCommit: Schema.optionalKey(ReportedText),

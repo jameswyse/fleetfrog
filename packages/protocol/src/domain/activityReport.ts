@@ -1,8 +1,11 @@
 import { Schema, Struct } from "effect";
 
+import { replyName } from "#replyName";
+
 import { Count } from "./count.ts";
 import {
   HistoryTool,
+  HistoryToolName,
   datedMatchCursor,
   ordinal,
   phrase,
@@ -189,7 +192,7 @@ export type FailedCallsRead = typeof FailedCallsRead.Type;
 const FailedCall = Schema.Struct({
   session: SessionId,
   title: Schema.NullOr(Schema.String),
-  agent: HistoryTool,
+  agent: HistoryToolName,
   project: Schema.NullOr(ProjectId),
   machine: Schema.String,
   ordinal,
@@ -203,11 +206,11 @@ const FailedCall = Schema.Struct({
   exitCode: ToolFailure.fields.exitCode,
   error: Schema.NullOr(Schema.String),
   output: Schema.NullOr(Schema.String),
-  reason: Schema.optionalKey(Schema.NullOr(FailureReason)),
+  reason: Schema.optionalKey(Schema.NullOr(replyName(FailureReason))),
 });
 
 const ReasonCount = Schema.Struct({
-  reason: Schema.NullOr(FailureReason),
+  reason: Schema.NullOr(replyName(FailureReason)),
   calls: Count,
   example: FailedCall.mapFields(
     Struct.pick(["session", "numbering", "ordinal", "tool", "input", "output"]),

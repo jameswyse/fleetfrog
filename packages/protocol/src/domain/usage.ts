@@ -3,7 +3,15 @@ import { Schema } from "effect";
 import { BranchKey } from "./branchKey.ts";
 import { CalendarDay } from "./calendarDay.ts";
 import { Amount, Count } from "./count.ts";
-import { HistoryTool, ProjectId, SessionCost, SessionId, TokenCounts, Usage } from "./history.ts";
+import {
+  HistoryTool,
+  HistoryToolName,
+  ProjectId,
+  SessionCost,
+  SessionId,
+  TokenCounts,
+  Usage,
+} from "./history.ts";
 import { MachineId } from "./machine.ts";
 import { RepositoryKey } from "./repositoryIdentity.ts";
 
@@ -77,7 +85,7 @@ const SessionUsage = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   project: Schema.NullOr(ProjectId),
   machine: Schema.String,
-  agent: HistoryTool,
+  agent: HistoryToolName,
   tokens: Amount,
   cost: Schema.NullOr(Amount),
   unpriced: Amount,
