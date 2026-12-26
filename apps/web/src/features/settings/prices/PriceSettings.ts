@@ -12,6 +12,7 @@ import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import {
+  hasBuiltInPriceOnly,
   highestPrice,
   listedPrice,
   PriceChange,
@@ -20,8 +21,8 @@ import {
   type SetPrice,
   type SetPrices,
 } from "@fleetfrog/protocol/domain/modelPrices";
+import { unpricedModels } from "@fleetfrog/protocol/domain/modelPricing";
 
-import { unpricedModels } from "../../usage/modelPricing.ts";
 import { ReadUsage } from "../../usage/readUsage.ts";
 import { compactNumber, wholeNumber } from "../../usage/usageLabels.ts";
 import { priceText } from "./priceText.ts";
@@ -79,7 +80,7 @@ function modelProblem(model: string, prices: SetPrices) {
     return "Enter the model's name as your agent reports it, such as acme/large-2.";
   }
 
-  return listedPrice(model) !== undefined && !prices.some((set) => set.model === model)
+  return hasBuiltInPriceOnly(model, prices)
     ? `FleetFrog already has a price for ${model}.`
     : undefined;
 }

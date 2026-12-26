@@ -8,6 +8,7 @@ import { makeOwnerClient, OwnerClient, type OwnerConnection } from "#/rpc/OwnerC
 import { testProjectHub } from "#/rpc/testProjectHub.ts";
 import {
   ClientAuthentication,
+  ActionRpcs,
   ClientRpcs,
   Conflict,
   CurrentCaller,
@@ -460,8 +461,10 @@ export const makeTestHub = Effect.fnUntraced(function* (
     return (yield* Ref.get(signedOut)) ? yield* new Denied() : yield* visible;
   });
 
-  const handlers = ProjectRpcs.merge(HistoryRpcs, NameRpcs).toLayer(
+  const handlers = ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs).toLayer(
     ProjectRpcs.merge(HistoryRpcs).of({
+      Actions: () => Effect.fail(new Denied()),
+      Act: () => Effect.fail(new Denied()),
       ReadProjects: answer("ReadProjects", () => Effect.succeed(snapshot)),
       ReadRecords: () => Effect.succeed([...records]),
       Record: answer(

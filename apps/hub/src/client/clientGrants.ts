@@ -24,7 +24,7 @@ export const hashGrant = (token: string) => createHash("sha256").update(token).d
 export const listGrants = Effect.fnUntraced(function* (owner: UserId, id?: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select id,label,access,revision,history_read as "historyRead",
+  return yield* sql`select id,label,access,revision,history_read as "historyRead",settings_write as "settingsWrite",
       coalesce(to_json(project_ids),'"all"'::json) as projects,
       case when resource is null then null
         else json_build_object('through',signed_in_through,'at',signed_in_at) end as "signedIn",
@@ -44,13 +44,19 @@ const validateSelection = Effect.fnUntraced(function* (owner: UserId, ids: reado
 
 export const issueGrant = Effect.fnUntraced(function* (
   caller: Owner,
-  { id, label, access, projects }: Extract<GrantChange, { _tag: "IssueGrant" }>,
+  {
+    id,
+    label,
+    access,
+    projects,
+    settingsWrite = false,
+  }: Extract<GrantChange, { _tag: "IssueGrant" }>,
 ) {
   const { owner, write } = caller;
   const sql = yield* SqlClient.SqlClient;
   const audit = yield* AuditLog;
 
-  if (access === "edit" && projects !== "all") {
+  if ((access === "edit" || settingsWrite) && projects !== "all") {
     return yield* new InvalidSelection();
   }
 
@@ -71,8 +77,8 @@ export const issueGrant = Effect.fnUntraced(function* (
       }
 
       const [created] =
-        yield* sql`insert into project_grants (id,owner,token_hash,access,label,project_ids)
-          values (${id},${owner},${hashGrant(token)},${access},${label},${selected}::text[])
+        yield* sql`insert into project_grants (id,owner,token_hash,access,label,project_ids,settings_write)
+          values (${id},${owner},${hashGrant(token)},${access},${label},${selected}::text[],${settingsWrite})
           on conflict (owner, id) do nothing returning id`;
 
       if (!created) {
@@ -83,7 +89,7 @@ export const issueGrant = Effect.fnUntraced(function* (
         owner,
         by: requesterOf(caller),
         event: { _tag: "ClientConnected", through: "Token" },
-        detail: nameOf(label),
+        detail: { ...nameOf(label), ...(settingsWrite && { settingsAccess: true }) },
       });
 
       return { id, token: Redacted.make(token) };
@@ -138,7 +144,10 @@ export const updateGrant = Effect.fnUntraced(function* (
     return yield* conflict;
   }
 
-  if (grant.access === "edit" && change.projects !== "all") {
+  const settingsWrite =
+    change.settingsWrite ?? (change.projects === "all" && grant.settingsWrite === true);
+
+  if ((grant.access === "edit" || settingsWrite) && change.projects !== "all") {
     return yield* new InvalidSelection();
   }
 
@@ -147,6 +156,7 @@ export const updateGrant = Effect.fnUntraced(function* (
   const reselected = previous?.toSorted().join() !== selected?.join();
   const renamed = grant.label !== change.label;
   const sessionAccessChanged = grant.historyRead !== change.historyRead;
+  const settingsChanged = grant.settingsWrite !== settingsWrite;
   const added = selected?.filter((id) => !previous?.includes(id)) ?? [];
 
   if (added.length) {
@@ -158,7 +168,7 @@ export const updateGrant = Effect.fnUntraced(function* (
       yield* write;
 
       const [updated] = yield* sql`update project_grants
-        set label=${change.label},project_ids=${selected}::text[],history_read=${change.historyRead},revision=revision+1
+        set label=${change.label},project_ids=${selected}::text[],history_read=${change.historyRead},settings_write=${settingsWrite},revision=revision+1
         where owner=${owner} and id=${change.id} and revision=${change.revision}
         and access=${grant.access} and project_ids is not distinct from ${previous}::text[]
         returning id`;
@@ -169,7 +179,7 @@ export const updateGrant = Effect.fnUntraced(function* (
 
       yield* validateSelection(owner, added);
 
-      if (renamed || reselected || sessionAccessChanged) {
+      if (renamed || reselected || sessionAccessChanged || settingsChanged) {
         yield* audit.recordForOwner({
           owner,
           by: requesterOf(caller),
@@ -179,6 +189,7 @@ export const updateGrant = Effect.fnUntraced(function* (
             ...(renamed && grant.label !== null && { previousName: grant.label }),
             ...(reselected && { projectsChanged: true }),
             ...(sessionAccessChanged && { sessionAccess: change.historyRead }),
+            ...(settingsChanged && { settingsAccess: settingsWrite }),
           },
         });
       }

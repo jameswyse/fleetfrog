@@ -44,6 +44,8 @@ const summaries: Record<CommandName, readonly [Group, string]> = {
   "library-archive": ["Library", "Archive an item that's out of date"],
   "library-restore": ["Library", "Bring an archived item back"],
   "library-download": ["Library", "Download a saved item's files"],
+  actions: ["Agents", "Read dashboard settings and available actions"],
+  act: ["Agents", "Apply one dashboard action"],
   guide: ["Agents", "Read how agents should use FleetFrog"],
   mcp: ["Agents", "Start the MCP server on standard input and output"],
 };

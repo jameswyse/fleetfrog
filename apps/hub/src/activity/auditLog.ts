@@ -49,7 +49,11 @@ export class AuditLog extends Context.Service<
   {
     readonly changes: PubSub.PubSub<void>;
     readonly person: (userId: UserId) => Effect.Effect<Person | null, StorageError>;
-    readonly record: (event: SharedEvent, by: Actor) => Effect.Effect<void, StorageError>;
+    readonly record: (
+      event: SharedEvent,
+      by: Actor,
+      client?: string,
+    ) => Effect.Effect<void, StorageError>;
     readonly recordForOwner: (entry: {
       readonly owner: UserId;
       readonly by: Requester | null;
@@ -87,12 +91,14 @@ export class AuditLog extends Context.Service<
         event: HubEvent,
         by: Actor,
         owned: { readonly owner: UserId; readonly detail: OwnerDetail } | null,
+        client?: string,
       ) {
         yield* sql`insert into hub_events ${sql.insert({
           at: DateTime.formatIso(yield* DateTime.now),
           machine_id: "machineId" in event ? event.machineId : null,
           event_json: encodeEvent(event),
           actor_json: by === null ? null : encodeActor(by),
+          client_label: client ?? null,
           owner: owned?.owner ?? null,
           detail_json: owned === null ? null : encodeDetail(owned.detail),
         })}`;
@@ -114,7 +120,15 @@ export class AuditLog extends Context.Service<
         record: Effect.fn(
           "AuditLog.record",
           diagnostic("renameStep"),
-        )((event, by) => insert(event, by, null)),
+        )(function* (event, by, client) {
+          if (client === undefined || !by || !("userId" in by)) {
+            return yield* insert(event, by, null);
+          }
+
+          const label = yield* clientLabel(by.userId, client);
+
+          return yield* insert(event, { ...by, viaClient: true }, null, label ?? undefined);
+        }),
         recordForOwner: Effect.fn("AuditLog.recordForOwner")(function* ({
           owner,
           by,

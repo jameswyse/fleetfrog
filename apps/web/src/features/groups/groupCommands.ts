@@ -8,7 +8,14 @@ export const Group = DirectoryGroup;
 export type Group = typeof Group.Type;
 
 export class SaveGroup extends Command.Service<SaveGroup>()("web/SaveGroup", {
-  args: { group: Group, members: Schema.Array(Schema.String) },
+  args: {
+    group: Group,
+    expected: Schema.optionalKey(Group),
+    membershipChanges: Schema.optionalKey(
+      Schema.Array(Schema.Struct({ id: Schema.String, groupId: Schema.NullOr(Schema.String) })),
+    ),
+    members: Schema.Array(Schema.String),
+  },
   success: SaveState,
 }) {}
 

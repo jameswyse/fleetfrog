@@ -18,6 +18,7 @@ import {
 
 import type { RpcClientError } from "effect/rpc";
 
+import type { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 import type {
   Conflict,
@@ -85,23 +86,22 @@ export interface Connection {
   readonly origin: string;
 }
 
-export function requestResult<A>(
+export function requestResult<
+  A,
+  E extends Conflict | Denied | SearchTimeout | LibraryRefusal | ActionChanged | InvalidAction =
+    never,
+>(
   call: Effect.Effect<
     A,
-    | Conflict
-    | EditRejection
-    | Denied
-    | StorageUnavailable
-    | ProjectsUnavailable
-    | SearchTimeout
-    | LibraryRefusal
-    | RpcClientError.RpcClientError
+    E | EditRejection | StorageUnavailable | ProjectsUnavailable | RpcClientError.RpcClientError
   >,
 ) {
   return call.pipe(
     Effect.timeout("15 seconds"),
     Effect.mapError((error) => {
       switch (error._tag) {
+        case "ActionChanged":
+        case "InvalidAction":
         case "Conflict":
         case "Denied":
         case "SearchTimeout":

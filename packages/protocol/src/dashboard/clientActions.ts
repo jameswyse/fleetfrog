@@ -1,0 +1,29 @@
+import { Schema } from "effect";
+
+export const ActionsQuery = Schema.Struct({
+  area: Schema.optionalKey(Schema.String),
+  target: Schema.optionalKey(Schema.String),
+});
+
+export const ActionRequest = Schema.Struct({
+  action: Schema.String,
+  revision: Schema.String,
+  input: Schema.Record(Schema.String, Schema.Unknown),
+});
+
+export const ActionsPage = Schema.Struct({
+  areas: Schema.Array(Schema.String),
+  revision: Schema.optionalKey(Schema.String),
+  current: Schema.optionalKey(Schema.Unknown),
+  inputs: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  help: Schema.optionalKey(Schema.String),
+});
+
+export class ActionChanged extends Schema.TaggedError<
+  ActionChanged,
+  { readonly brand: unique symbol }
+>()("ActionChanged", {}) {}
+export class InvalidAction extends Schema.TaggedError<
+  InvalidAction,
+  { readonly brand: unique symbol }
+>()("InvalidAction", { reason: Schema.String }) {}

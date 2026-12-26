@@ -188,6 +188,7 @@ test(
           id,
           access: "read",
           historyRead: false,
+          settingsWrite: false,
           label: "Test client",
           revision: 1,
           projects: "all",

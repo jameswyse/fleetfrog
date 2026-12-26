@@ -335,7 +335,7 @@ test(
       );
 
       const told = yield* ChangeNotices.use((notices) =>
-        notices.watch(owner).pipe(Stream.take(1), Stream.runCollect),
+        notices.watch(owner).pipe(Stream.take(2), Stream.runCollect),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
 
       yield* Deferred.await(gate);
@@ -343,6 +343,7 @@ test(
       assert.equal((yield* Effect.flip(store.execute(caller, remove)))._tag, "ProjectsUnavailable");
       assert.deepEqual(yield* Fiber.join(watching).pipe(Effect.timeout("4 seconds")), [1, 0]);
       assert.deepEqual(yield* Fiber.join(told).pipe(Effect.timeout("4 seconds")), [
+        ["repositoryLayout"],
         ["saves", "sessions"],
       ]);
       assert.deepEqual(yield* store.list(owner), []);
@@ -396,7 +397,14 @@ test(
       const id = randomUUID();
       yield* sql`insert into project_grants(id,owner,token_hash,access,label)
         values(${id},${owner},'hash','edit','Notebook')`;
-      const client = { ...caller, _tag: "Grant", id, access: "edit" } as const;
+
+      const client = {
+        ...caller,
+        _tag: "Grant",
+        id,
+        access: "edit",
+        settings: Effect.die("Unexpected settings access"),
+      } as const;
 
       const failure = yield* ProjectStore.use((store) => store.execute(client, create)).pipe(
         Effect.provide(offline),

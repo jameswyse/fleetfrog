@@ -5,7 +5,6 @@ import {
   CurrentViewer,
   FleetRpcs,
   InvalidArchiveFolder,
-  InvalidImage,
   RefreshTarget,
   isSignedInAdmin,
   viewerRole,
@@ -22,18 +21,14 @@ import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { localWork } from "../catalogue/localWork.ts";
 import { withFolderSessions } from "../history/folderSessions.ts";
-import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
-import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { searchedFolders } from "../machines/searchedFolders.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
-import { AutomationStore } from "../settings/automationStore.ts";
-import { CleanupStore } from "../settings/cleanupStore.ts";
-import { PollingStore } from "../settings/pollingStore.ts";
-import { PriceStore } from "../settings/priceStore.ts";
+import { changeMachineSettings } from "../settings/changeMachineSettings.ts";
+import { changeSettings } from "../settings/changeSettings.ts";
 import { ChangeNotices } from "./changeNotices.ts";
 import { dashboardActor } from "./dashboardActor.ts";
 import { DashboardPresence } from "./dashboardPresence.ts";
@@ -49,11 +44,6 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const notices = yield* ChangeNotices;
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
-    const groups = yield* MachineGroupStore;
-    const polling = yield* PollingStore;
-    const cleanup = yield* CleanupStore;
-    const automation = yield* AutomationStore;
-    const prices = yield* PriceStore;
     const offers = yield* PairingOffers;
     const audit = yield* AuditLog;
     const folders = yield* FolderRequests;
@@ -68,6 +58,9 @@ export const FleetHandlers = FleetRpcs.toLayer(
 
     const recordChange = (event: SharedEvent) =>
       dashboardActor.pipe(Effect.flatMap((by) => audit.record(event, by)));
+
+    const updatesToSettings = (yield* changeSettings)(recordChange);
+    const machineSettings = (yield* changeMachineSettings)(recordChange);
 
     const recordCompleted = (event: SharedEvent, machineId: MachineId) =>
       recordChange(event).pipe(
@@ -155,61 +148,20 @@ export const FleetHandlers = FleetRpcs.toLayer(
           Machine: ({ machineId }) =>
             machines.find(machineId).pipe(Effect.andThen(sessions.refresh([machineId]))),
         }).pipe(rpcStorage),
-      RenameMachine: (rename) =>
-        Effect.gen(function* () {
-          const before = yield* machines.findForChange(rename.machineId);
-
-          yield* machines.rename(rename);
-          yield* recordChange({
-            _tag: "MachineRenamed",
-            machineId: rename.machineId,
-            from: machineLabel(before),
-            to: machineLabel({ ...before, customName: rename.customName }),
-          });
-        }).pipe(commitMachineChange(), rpcStorage),
-      SetMachineIcon: (update) =>
-        Effect.gen(function* () {
-          if (update.icon?._tag === "Upload" && !isSupportedImage(update.icon.image)) {
-            return yield* new InvalidImage();
-          }
-
-          return yield* machines.setIcon(update);
-        }).pipe(commitMachineChange(), rpcStorage),
-      SaveMachineGroup: (saved) => groups.save(saved).pipe(commitMachineChange(), rpcStorage),
-      ArrangeMachineGroups: ({ groupIds }) =>
-        groups.arrange(groupIds).pipe(commitMachineChange(), rpcStorage),
-      SetMachineGroup: (update) =>
-        machines.setGroup(update).pipe(commitMachineChange(), rpcStorage),
-      SetMachinePurpose: (update) =>
-        Effect.gen(function* () {
-          const machine = yield* machines.findForChange(update.machineId);
-
-          if (machine.purpose === update.purpose) {
-            return;
-          }
-
-          yield* machines.setPurpose(update);
-          yield* recordChange({
-            _tag: "MachinePurposeChanged",
-            machineName: machineLabel(machine),
-            ...update,
-          });
-        }).pipe(commitMachineChange(), rpcStorage),
-      SetMachineLinks: (update) =>
-        Effect.gen(function* () {
-          const machine = yield* machines.findForChange(update.machineId);
-
-          if (Equal.equals(machine.links, update.links)) {
-            return;
-          }
-
-          yield* machines.setLinks(update);
-          yield* recordChange({
-            _tag: "MachineLinksChanged",
-            machineName: machineLabel(machine),
-            ...update,
-          });
-        }).pipe(commitMachineChange(), rpcStorage),
+      RenameMachine: (input) =>
+        machineSettings.RenameMachine(input).pipe(commitMachineChange(), rpcStorage),
+      SetMachineIcon: (input) =>
+        machineSettings.SetMachineIcon(input).pipe(commitMachineChange(), rpcStorage),
+      SaveMachineGroup: (input) =>
+        machineSettings.SaveMachineGroup(input).pipe(commitMachineChange(), rpcStorage),
+      ArrangeMachineGroups: (input) =>
+        machineSettings.ArrangeMachineGroups(input).pipe(commitMachineChange(), rpcStorage),
+      SetMachineGroup: (input) =>
+        machineSettings.SetMachineGroup(input).pipe(commitMachineChange(), rpcStorage),
+      SetMachinePurpose: (input) =>
+        machineSettings.SetMachinePurpose(input).pipe(commitMachineChange(), rpcStorage),
+      SetMachineLinks: (input) =>
+        machineSettings.SetMachineLinks(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineFeature: (update) =>
         Effect.gen(function* () {
           const machine = yield* machines.findForChange(update.machineId);
@@ -225,16 +177,16 @@ export const FleetHandlers = FleetRpcs.toLayer(
             ...update,
           });
         }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
-      SetMachineDiskFigure: (update) =>
-        machines.setDiskFigure(update).pipe(commitMachineChange(), rpcStorage),
+      SetMachineDiskFigure: (input) =>
+        machineSettings.SetMachineDiskFigure(input).pipe(commitMachineChange(), rpcStorage),
       WatchLiveReadings: () => liveUsage.watch,
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),
       ReadDiskReadings: ({ machineId }) => machines.diskReadings(machineId).pipe(rpcStorage),
       WatchDiskUse: ({ machineId }) => diskUse.watch(machineId).pipe(streamStorage),
       MeasureDiskUse: ({ machineId }) => diskUse.measure(machineId),
       StopMeasuringDiskUse: ({ machineId }) => diskUse.stop(machineId),
-      DeleteMachineGroup: ({ groupId }) =>
-        groups.remove(groupId).pipe(commitMachineChange(), rpcStorage),
+      DeleteMachineGroup: (input) =>
+        machineSettings.DeleteMachineGroup(input).pipe(commitMachineChange(), rpcStorage),
       SetDiscoveryRoots: ({ machineId, ...change }) =>
         Effect.gen(function* () {
           const machine = yield* machines.findForChange(machineId);
@@ -320,22 +272,10 @@ export const FleetHandlers = FleetRpcs.toLayer(
           yield* feed.invalidate;
           yield* recordCompleted(started, machineId);
         }).pipe(rpcStorage),
-      UpdatePolling: ({ patch }) =>
-        polling
-          .update(patch, (applied) => recordChange({ _tag: "PollingChanged", patch: applied }))
-          .pipe(rpcStorage),
-      UpdateCleanup: ({ change }) =>
-        cleanup
-          .update(change, (applied) => recordChange({ _tag: "CleanupChanged", change: applied }))
-          .pipe(rpcStorage),
-      UpdateAutomation: ({ patch }) =>
-        automation
-          .update(patch, (applied) => recordChange({ _tag: "AutomationChanged", patch: applied }))
-          .pipe(rpcStorage),
-      UpdatePrice: ({ change }) =>
-        prices
-          .update(change, (applied) => recordChange({ _tag: "PriceChanged", ...applied }))
-          .pipe(Effect.andThen(notices.publish("everyone", ["sessions"])), rpcStorage),
+      UpdatePolling: ({ patch }) => updatesToSettings.UpdatePolling(patch).pipe(rpcStorage),
+      UpdateCleanup: ({ change }) => updatesToSettings.UpdateCleanup(change).pipe(rpcStorage),
+      UpdateAutomation: ({ patch }) => updatesToSettings.UpdateAutomation(patch).pipe(rpcStorage),
+      UpdatePrice: ({ change }) => updatesToSettings.UpdatePrice(change).pipe(rpcStorage),
       SetArchiveFolder: ({ machineId, folder }) =>
         Effect.gen(function* () {
           const machine = yield* machines.findForChange(machineId);

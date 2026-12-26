@@ -134,3 +134,77 @@ test(
     }).pipe(Effect.provide(Stores)),
   ),
 );
+
+test(
+  "a group rename preserves newer moves and a stale membership change rolls back the edit",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const groups = yield* MachineGroupStore;
+      const nas = yield* pair("nas");
+      const first = group("Work");
+      const second = group("Home");
+      yield* groups.save({ group: first, machines: [nas] });
+      yield* groups.save({ group: second, machines: [nas] });
+      const renamed = { ...first, name: "Office" };
+      yield* groups.save({
+        group: renamed,
+        expected: first,
+        machines: [nas],
+        membershipChanges: [],
+      });
+      assert.equal(yield* groupOf(nas), second.id);
+
+      const stale = yield* Effect.flip(
+        groups.save({
+          group: first,
+          expected: renamed,
+          machines: [],
+          membershipChanges: [{ machineId: nas, groupId: first.id }],
+        }),
+      );
+
+      assert.equal(stale._tag, "MachineGroupChanged");
+      assert.deepEqual(yield* saved, [renamed, second]);
+      assert.equal(yield* groupOf(nas), second.id);
+      yield* groups.save({
+        group: renamed,
+        expected: renamed,
+        machines: [nas],
+        membershipChanges: [{ machineId: nas, groupId: second.id }],
+      });
+      assert.equal(yield* groupOf(nas), first.id);
+      yield* groups.save({
+        group: renamed,
+        expected: renamed,
+        machines: [],
+        membershipChanges: [{ machineId: nas, groupId: first.id }],
+      });
+      assert.equal(yield* groupOf(nas), null);
+    }).pipe(Effect.provide(Stores)),
+  ),
+);
+
+test(
+  "an open editor cannot revert another writer's changes or bring back a deleted machine group",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const groups = yield* MachineGroupStore;
+      const expected = group("Work");
+      const updated = { ...expected, color: null };
+
+      const rename = groups.save({
+        group: { ...expected, name: "Office" },
+        expected,
+        machines: [],
+      });
+
+      yield* groups.save({ group: expected, machines: [] });
+      yield* groups.save({ group: updated, expected, machines: [] });
+      assert.equal((yield* Effect.flip(rename))._tag, "MachineGroupChanged");
+      assert.deepEqual(yield* saved, [updated]);
+      yield* groups.remove(expected.id);
+      assert.equal((yield* Effect.flip(rename))._tag, "MachineGroupChanged");
+      assert.deepEqual(yield* saved, []);
+    }).pipe(Effect.provide(Stores)),
+  ),
+);

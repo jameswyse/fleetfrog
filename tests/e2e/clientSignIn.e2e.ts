@@ -28,10 +28,12 @@ testOwner(
       await screen
         .getByRole("checkbox", { name: "Allow editing projects and saving to the Library" })
         .check();
+      await screen.getByRole("checkbox", { name: "Allow changing settings" }).check();
       await button(screen, "Allow access").click();
       await expect(screen.getByText("The client got its answer.")).toBeVisible();
       await client.finishSignIn();
       expect(await client.listTools()).toContain("history-sessions");
+      expect(await client.listTools()).toContain("act");
 
       await browser.goto(`${fleet.url}/settings/clients`);
 
@@ -40,6 +42,7 @@ testOwner(
         .filter({ has: screen.getByRole("heading", { name: "Orchard notebook" }) });
 
       await expect(connected).toContainText("Can edit all projects · Can’t read sessions");
+      await expect(connected).toContainText("Can change settings");
       await expect(connected).toContainText("Signed in through 127.0.0.1");
       await connected.getByRole("button", { name: /Revoke access/ }).click();
       await button(screen, "Revoke access").click();

@@ -18,11 +18,13 @@ import {
 import { User } from "@fleetfrog/protocol/domain/user";
 
 import { choice, control } from "../settings/clients/accessStyles.ts";
+import { settingsChoice } from "../settings/clients/settingsChoice.ts";
 
 const href = Schema.Redacted(Schema.String);
 
 export const ClientSignInMessage = UiSchema.TaggedEnum({
   Retried: {},
+  CheckedSettings: { checked: Schema.Boolean },
   CheckedHistory: { checked: Schema.Boolean },
   CheckedEditing: { checked: Schema.Boolean },
   Allowed: {},
@@ -116,6 +118,7 @@ export const ClientSignInPage = Html.component({
   model: Schema.Struct({
     attempt: Schema.Int,
     historyRead: Schema.Boolean,
+    settingsWrite: Schema.Boolean,
     editing: Schema.Boolean,
     stage: Schema.Literals(["Choosing", "Approving", "Leaving"]),
     failure: Schema.NullOr(ClientFailure),
@@ -137,11 +140,13 @@ export const ClientSignInPage = Html.component({
         attempt: 0,
         historyRead: false,
         editing: false,
+        settingsWrite: false,
         stage: "Choosing",
         failure: null,
       }).run(focusHeading),
     update: {
       Retried: ($) => $.evolve({ attempt: $.model.attempt + 1 }),
+      CheckedSettings: ($, { checked }) => $.evolve({ settingsWrite: checked }),
       CheckedHistory: ($, { checked }) => $.evolve({ historyRead: checked }),
       CheckedEditing: ($, { checked }) => $.evolve({ editing: checked }),
       Allowed: ($) => {
@@ -157,6 +162,7 @@ export const ClientSignInPage = Html.component({
                   request: route.search,
                   access: editing ? "edit" : "read",
                   historyRead,
+                  ...($.model.settingsWrite && { settingsWrite: true }),
                 },
               }),
             );
@@ -248,6 +254,7 @@ export const ClientSignInPage = Html.component({
                 .children(
                   "Includes creating projects, saving new versions of items and archiving them.",
                 ),
+              settingsChoice(h, model, ClientSignInMessage.CheckedSettings),
             ),
           h.p
             .class("text-ink-muted")

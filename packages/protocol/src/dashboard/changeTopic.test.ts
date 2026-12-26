@@ -10,6 +10,8 @@ test("open pages hear about every request except the agreed ones", () => {
     .toSorted();
 
   assert.deepEqual(quiet, [
+    "Act",
+    "Actions",
     "Activity",
     "AddReference",
     "ApproveSignIn",

@@ -18,7 +18,7 @@ import { GithubStore } from "../github/githubStore.ts";
 import { demoJobs, withoutBoat } from "../github/runningJob.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
-import { RunnerPriceStore } from "../settings/runnerPriceStore.ts";
+import { RunnerPriceStore, saveRunnerPrice } from "../settings/runnerPriceStore.ts";
 import { checkBoatKey } from "./boat/readBoat.ts";
 import { checkExeDevToken } from "./exeDev/readExeDev.ts";
 import { checkFlyToken } from "./fly/readFly.ts";
@@ -58,17 +58,9 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
     return {
       WatchRunnerPrices: () => rates,
       UpdateRunnerPrice: ({ change }) =>
-        prices
-          .update(
-            change,
-            Effect.fnUntraced(function* (applied) {
-              return yield* audit.record(
-                { _tag: "RunnerPriceChanged", ...applied },
-                yield* dashboardActor,
-              );
-            }),
-          )
-          .pipe(rpcStorage),
+        saveRunnerPrice(prices, change, (event) =>
+          dashboardActor.pipe(Effect.flatMap((by) => audit.record(event, by))),
+        ).pipe(rpcStorage),
       WatchSandboxes: () =>
         Stream.zipLatestAll(
           SubscriptionRef.changes(sandboxes.before),

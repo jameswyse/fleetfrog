@@ -1,5 +1,6 @@
 {
   "events": [
+    { "_tag": "ClientSettingChanged", "setting": "groups" },
     {
       "_tag": "MachinePaired",
       "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
@@ -403,6 +404,7 @@
     }
   ],
   "details": [
+    { "settingsAccess": true },
     {},
     {
       "name": "Garden",

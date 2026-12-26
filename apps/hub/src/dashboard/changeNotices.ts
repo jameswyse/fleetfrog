@@ -64,7 +64,10 @@ export class ChangeNotices extends Context.Service<
         Stream.unwrap(
           openPage(owner).pipe(
             Effect.map((page) =>
-              Stream.fromEffect(tell(page)).pipe(Stream.repeat(Schedule.spaced("1 second"))),
+              Stream.fromEffect(tell(page)).pipe(
+                Stream.repeat(Schedule.spaced("1 second")),
+                Stream.prepend([["repositoryLayout"] as const]),
+              ),
             ),
           ),
         ),

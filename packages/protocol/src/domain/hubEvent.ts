@@ -152,6 +152,9 @@ export const HubEvent = Schema.TaggedUnion({
   LibraryErased: {},
   ClientConnected: { through: Schema.Literals(["SignIn", "Token"]) },
   ClientChanged: {},
+  ClientSettingChanged: {
+    setting: Schema.Literals(["icon", "disk", "groups", "repos", "tailscale"]),
+  },
   ClientRevoked: { reason: Schema.Literals(["Owner", "SignedOut", "CodeReused"]) },
   SessionMoved: {},
   SessionDeleted: {},
@@ -187,6 +190,7 @@ export const OwnerDetail = Schema.Struct({
   folder: Schema.optionalKey(Schema.NullOr(Schema.String)),
   pinned: Schema.optionalKey(Schema.Boolean),
   sessionAccess: Schema.optionalKey(Schema.Boolean),
+  settingsAccess: Schema.optionalKey(Schema.Boolean),
   viaClient: Schema.optionalKey(Schema.String),
 });
 export type OwnerDetail = typeof OwnerDetail.Type;
@@ -245,6 +249,7 @@ const eventRules = {
   LibraryRestored: { kind: "Library", audience: "Owner" },
   LibraryErased: { kind: "Library", audience: "Owner" },
   ClientConnected: { kind: "Clients", audience: "Owner" },
+  ClientSettingChanged: { kind: "Settings", audience: "Owner" },
   ClientChanged: { kind: "Clients", audience: "Owner" },
   ClientRevoked: { kind: "Clients", audience: "Owner" },
   SessionMoved: { kind: "Sessions", audience: "Owner" },

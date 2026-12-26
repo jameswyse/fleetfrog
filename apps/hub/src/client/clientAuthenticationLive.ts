@@ -134,12 +134,22 @@ export const authenticateClient = Effect.fn(
 
   const useDue = sql`(last_used_at is null or last_used_at < now() - ${usesRecordedEvery}::interval)`;
 
-  const lookup = Effect.fnUntraced(function* (operation: "projects" | "history") {
-    const permission = operation === "history" ? sql`and history_read ` : sql``;
+  const lookup = Effect.fnUntraced(function* (operation: "projects" | "history" | "settings") {
+    const permission =
+      operation === "history"
+        ? sql`and history_read`
+        : operation === "settings"
+          ? sql`and settings_write and project_ids is null`
+          : sql``;
+
+    const lock =
+      operation === "settings"
+        ? sql`for share of project_grants, users`
+        : sql`for share of project_grants`;
 
     const [grant] = yield* sql`select project_grants.id,owner,role,access,
       coalesce(to_json(project_ids),'"all"'::json) as projects,${useDue} as use_due from project_grants join users on users.id=project_grants.owner
-       where token_hash=${digest} and (resource is null or resource=${resource}) ${permission} for share of project_grants`.pipe(
+       where token_hash=${digest} and (resource is null or resource=${resource}) ${permission} ${lock}`.pipe(
       Effect.flatMap(decodeGrant),
     );
 
@@ -165,7 +175,7 @@ export const authenticateClient = Effect.fn(
     yield* sql.afterCommit(notices.publish(owner, ["clients"]));
   }
 
-  const check = (operation: "projects" | "history") =>
+  const check = (operation: "projects" | "history" | "settings") =>
     lookup(operation).pipe(
       Effect.filterOrFail(
         (grant) => grant.owner === owner && grant.role === role,
@@ -183,6 +193,7 @@ export const authenticateClient = Effect.fn(
     access,
     projects: check("projects"),
     history: check("history"),
+    settings: check("settings").pipe(Effect.asVoid),
   });
 });
 

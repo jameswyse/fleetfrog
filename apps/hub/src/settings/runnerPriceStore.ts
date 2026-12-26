@@ -1,4 +1,4 @@
-import { Context, Equal, Layer } from "effect";
+import { Context, Equal, Layer, type Effect } from "effect";
 
 import {
   RunnerPrices,
@@ -8,6 +8,21 @@ import {
 
 import { JsonColumn } from "../persistence/database.ts";
 import { storedSettings, type StoredSettings } from "./storedSettings.ts";
+
+import type { RecordChange } from "./changeSettings.ts";
+
+export function saveRunnerPrice<R, E = never>(
+  store: StoredSettings<RunnerPrices, RunnerPriceChange>,
+  change: RunnerPriceChange,
+  record: RecordChange<R>,
+  check?: (current: RunnerPrices) => Effect.Effect<void, E>,
+) {
+  return store.update(
+    change,
+    (applied) => record({ _tag: "RunnerPriceChanged", ...applied }),
+    check,
+  );
+}
 
 export class RunnerPriceStore extends Context.Service<
   RunnerPriceStore,

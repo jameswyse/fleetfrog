@@ -1,4 +1,4 @@
-import { Context, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 
 import { GithubOwner, GithubToken } from "@fleetfrog/protocol/domain/github";
 
@@ -7,6 +7,7 @@ import { makeConnectionStore } from "../connections/connectionStore.ts";
 import type { IgnoredGithubOwnerChange } from "@fleetfrog/protocol/domain/github";
 
 import type { ConnectionStore } from "../connections/connectionStore.ts";
+import type { RecordChange } from "../settings/changeSettings.ts";
 
 const GithubConnection = Schema.Struct({
   owner: GithubOwner,
@@ -39,6 +40,26 @@ export function changeIgnoredOwners(
       ? [...settings.ignored, owner]
       : settings.ignored.filter((other) => other !== owner),
   };
+}
+
+export function saveIgnoredOwners<R, E = never>(
+  store: ConnectionStore<GithubSettings>,
+  change: IgnoredGithubOwnerChange,
+  record: RecordChange<R>,
+  check?: (previous: GithubSettings | null) => Effect.Effect<void, E>,
+) {
+  return store.save(
+    (settings) => changeIgnoredOwners(settings, change),
+    Effect.fnUntraced(function* (previous) {
+      if (check) {
+        yield* check(previous);
+      }
+
+      if (changeIgnoredOwners(previous, change) !== previous) {
+        yield* record({ _tag: "IgnoredGithubOwnersChanged", ...change });
+      }
+    }),
+  );
 }
 
 export class GithubStore extends Context.Service<GithubStore, ConnectionStore<GithubSettings>>()(

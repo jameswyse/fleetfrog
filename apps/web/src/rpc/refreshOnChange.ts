@@ -4,6 +4,7 @@ import { Query } from "effect/ui";
 
 import { Hub } from "./Hub.ts";
 import { OwnerClient } from "./OwnerClient.ts";
+import { SessionService } from "./SessionService.ts";
 import { whileVisible } from "./tabVisible.ts";
 
 import type { ChangeTopic } from "@fleetfrog/protocol/dashboard/changeTopic";
@@ -13,6 +14,7 @@ const shortestRest = Duration.seconds(1);
 export const refreshOnChange = Layer.effectDiscard(
   Effect.gen(function* () {
     const { watch } = yield* Hub;
+    const session = yield* SessionService;
     const { idle } = yield* OwnerClient;
     const visibility = yield* Query.Visibility;
     const changed = new Set<ChangeTopic>();
@@ -33,6 +35,10 @@ export const refreshOnChange = Layer.effectDiscard(
 
       if (topics.length === 0) {
         return;
+      }
+
+      if (topics.includes("repositoryLayout")) {
+        yield* session.refresh();
       }
 
       const [took] = yield* Reactivity.invalidate(topics).pipe(Effect.andThen(idle), Effect.timed);

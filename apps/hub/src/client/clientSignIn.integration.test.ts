@@ -43,6 +43,7 @@ const Approval = Schema.Struct({ redirect: Schema.String });
 interface Choices {
   readonly access?: ClientGrant["access"];
   readonly historyRead?: boolean;
+  readonly settingsWrite?: boolean;
 }
 
 const setupWith = Effect.fnUntraced(function* (hub: Effect.Success<typeof installation>) {
@@ -344,6 +345,7 @@ test(
       for (const choices of [
         { access: "read", historyRead: false },
         { access: "edit", historyRead: true },
+        { access: "read", historyRead: false, settingsWrite: true },
       ] as const) {
         const { redirect, exchange } = yield* approved(choices);
         assert.equal(redirect.origin + redirect.pathname, callback);

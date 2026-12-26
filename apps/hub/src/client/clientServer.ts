@@ -16,6 +16,7 @@ import { diagnostic } from "../hubTracing.ts";
 import { LibraryHandlers } from "../library/libraryHandlers.ts";
 import { LibraryRoutes } from "../library/libraryRoutes.ts";
 import { NameHandlers } from "../names/nameHandlers.ts";
+import { ActionHandlers } from "./actionHandlers.ts";
 import { ClientAuthenticationLive } from "./clientAuthenticationLive.ts";
 import { HttpProjectHandlers } from "./httpProjectHandlers.ts";
 import { HubMcpServer } from "./mcpServer.ts";
@@ -62,6 +63,7 @@ const ClientApi = Layer.effectDiscard(
   Layer.merge(LibraryRoutes),
   Layer.provide([
     HttpProjectHandlers,
+    ActionHandlers,
     HistoryHandlers,
     LibraryHandlers,
     NameHandlers,

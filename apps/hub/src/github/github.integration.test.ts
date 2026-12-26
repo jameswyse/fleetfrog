@@ -143,6 +143,51 @@ test(
 );
 
 test(
+  "a settings client gets the same refusal for unknown and connected owners",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { fetch } = github();
+
+      const hub = yield* installationWithMachine.pipe(
+        Effect.provideService(FetchHttpClient.Fetch, fetch),
+      );
+
+      const cookie = yield* hub.signIn("owner");
+      const { client, id } = yield* hub.grant(cookie, "read");
+      yield* hub.rpc(cookie, {
+        _tag: "Update",
+        id,
+        revision: 1,
+        label: "Workshop",
+        projects: "all",
+        settingsWrite: true,
+        historyRead: false,
+      });
+      yield* hub.dashboard
+        .ConnectGithub({ owner: GithubOwner.make("orchard"), token }, { headers: { cookie } })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+      const { revision } = yield* client("Actions", { area: "github" });
+      assert(revision);
+
+      for (const owner of ["orchard", "unknown"]) {
+        const refusal = yield* Effect.flip(
+          client("Act", {
+            action: "ChangeIgnoredGithubOwners",
+            revision,
+            input: { owner, ignored: true },
+          }),
+        );
+
+        assert.match(refusal, {
+          _tag: "InvalidAction",
+          reason: "Choose an owner from the GitHub area.",
+        });
+      }
+    }),
+  ),
+);
+
+test(
   "an ignored owner stays ignored without a token, until someone stops ignoring or connects it",
   liveEffect(() => {
     const { fetch } = github();

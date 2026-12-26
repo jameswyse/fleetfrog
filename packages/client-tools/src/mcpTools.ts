@@ -32,7 +32,7 @@ const tools = everyOperation.map((operation) => {
     help.push(`Use new lowercase UUIDs for ${ids}. Retry with the same IDs and input.`);
   }
 
-  if ("target" in schema.fields) {
+  if ("target" in schema.fields && name !== "actions") {
     help.push("Use a hostname for a Jira site and a slug for a Sentry organization.");
   }
 
@@ -51,6 +51,8 @@ const tools = everyOperation.map((operation) => {
   });
 });
 
+const readTools = tools.filter(({ name }) => name !== "act");
+
 const text = (value: unknown) => [
   McpSchema.TextContent.make({ text: Predicate.isString(value) ? value : JSON.stringify(value) }),
 ];
@@ -62,7 +64,13 @@ export function clientTools<E extends ClientFailure, R>(
   connection: Effect.Effect<Connection, E, R>,
 ) {
   const source = McpServer.toolSource({
-    list: Effect.succeed(tools),
+    list: connection.pipe(
+      Effect.flatMap(({ client }) => client("Actions", {})),
+      Effect.timeout("5 seconds"),
+      Effect.map(({ areas }) => (areas.length > 0 ? tools : readTools)),
+      Effect.catchCause(() => Effect.succeed(readTools)),
+      Effect.scoped,
+    ),
     call: Effect.fnUntraced(function* (name: string, args: unknown) {
       const operation = everyOperation.find((tool) => tool.name === name);
 

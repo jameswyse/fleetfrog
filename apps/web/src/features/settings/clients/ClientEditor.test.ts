@@ -45,6 +45,7 @@ const nameField = HtmlLocator.role("textbox", { name: "Client name" });
 const all = HtmlLocator.role("radio", { name: "All projects" });
 const selected = HtmlLocator.role("radio", { name: "Selected projects" });
 const orchard = HtmlLocator.role("checkbox", { name: /Orchard/ });
+const settings = HtmlLocator.role("checkbox", { name: "Allow changing settings" });
 const history = HtmlLocator.role("checkbox", { name: "Allow reading sessions" });
 const tokenField = HtmlLocator.role("textbox", { name: "Token" });
 const planLimits = Locator.text("your plan limits, credits and spending");
@@ -74,6 +75,7 @@ test("a new token needs a name and an explicit selection, and only shows on requ
   assert.equal(HtmlLocator.checked(scene.get(selected)), true);
   assert.equal(HtmlLocator.checked(scene.get(all)), false);
   assert.equal(scene.query(history), undefined);
+  assert.equal(scene.query(settings), undefined);
   assert(scene.query(Locator.text("It can’t read sessions")));
   assert(scene.query(selectionError));
   scene
@@ -246,6 +248,34 @@ test("a second click while creating cannot issue another token and a lost reply 
           kind: "failed",
           title: `The hub didn’t confirm whether it created this token. If client ID ${grant.id} is in the list, revoke it before trying again.`,
         },
+      }),
+    );
+});
+
+test("changing settings is a separate choice for an all-project token", () => {
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    origin,
+    task: { _tag: "Connect", id: grant.id },
+    data,
+  }).resolve(focusEditor, { found: true });
+
+  assert.equal(HtmlLocator.checked(scene.get(settings)), false);
+  scene
+    .type(nameField, "Workshop")
+    .change(settings, { checked: true })
+    .click(button("Create token"))
+    .expectExact(
+      SaveAccess.make({
+        owner,
+        change: Redacted.make({
+          _tag: "IssueGrant",
+          id: grant.id,
+          label: "Workshop",
+          access: "read",
+          projects: "all",
+          settingsWrite: true,
+        }),
       }),
     );
 });

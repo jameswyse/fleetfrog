@@ -24,11 +24,23 @@ export const machineGroupCommands = Layer.mergeAll(
     Effect.map(
       Hub,
       (hub) =>
-        ({ group: { id, ...group }, members }) =>
+        ({ group: { id, ...group }, members, expected, membershipChanges }) =>
           save(
             hub.write((client) =>
               client.SaveMachineGroup({
                 group: MachineGroup.make({ id: MachineGroupId.make(id), ...group }),
+                ...(expected && {
+                  expected: MachineGroup.make({
+                    ...expected,
+                    id: MachineGroupId.make(expected.id),
+                  }),
+                }),
+                ...(membershipChanges && {
+                  membershipChanges: membershipChanges.map(({ id: memberId, groupId }) => ({
+                    machineId: MachineId.make(memberId),
+                    groupId: groupId === null ? null : MachineGroupId.make(groupId),
+                  })),
+                }),
                 machines: members.map((member) => MachineId.make(member)),
               }),
             ),

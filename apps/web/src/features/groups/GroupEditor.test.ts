@@ -59,6 +59,9 @@ test(
         assert(payload && "group" in payload && "machines" in payload);
         assert.equal(payload.group.name, "Office");
         assert.deepEqual(payload.machines, [machine.id]);
+        assert.match(payload, {
+          membershipChanges: [{ machineId: machine.id, groupId: homelab.id }],
+        });
       }),
     ),
   ),
@@ -84,6 +87,77 @@ test(
         yield* write({ _tag: "Exit", clientId: 0, requestId: request.id, exit: Exit.void });
         yield* TestHost.settle;
         assert.deepEqual(play.root.emitted, [{ _tag: "Deleted" }]);
+      }),
+    ),
+  ),
+);
+
+test(
+  "a machine group edit sends the values the person started with",
+  testEffect(() =>
+    withEditor(homelab, ({ play, sent }) =>
+      Effect.gen(function* () {
+        play.root.setProps({
+          kind: "machine",
+          group: homelab,
+          groups: [cloud, { ...homelab, color: null }],
+          members,
+        });
+        yield* play.type(nameField, "Workshop");
+        yield* play.submit(Locator.tag("form"));
+        const { payload } = yield* Queue.take(sent);
+        assert.match(payload, {
+          expected: homelab,
+          membershipChanges: [],
+          group: { name: "Workshop" },
+        });
+      }),
+    ),
+  ),
+);
+
+test(
+  "a live update between selection and save keeps the machine's original group as the expected value",
+  testEffect(() =>
+    withEditor(cloud, ({ play, sent }) =>
+      Effect.gen(function* () {
+        yield* play.click(HtmlLocator.role("checkbox", { name: /studio/ }));
+        play.root.setProps({
+          kind: "machine",
+          group: cloud,
+          groups,
+          members: groupedMachines({ ...fleet, machines: [{ ...machine, groupId: null }] }),
+        });
+        yield* TestHost.settle;
+        yield* play.submit(Locator.tag("form"));
+        const { payload } = yield* Queue.take(sent);
+        assert.match(payload, {
+          membershipChanges: [{ machineId: machine.id, groupId: homelab.id }],
+        });
+      }),
+    ),
+  ),
+);
+
+test(
+  "undoing a checkbox change leaves newer assignments alone",
+  testEffect(() =>
+    withEditor(cloud, ({ play, sent }) =>
+      Effect.gen(function* () {
+        const checkbox = HtmlLocator.role("checkbox", { name: /studio/ });
+        yield* play.click(checkbox);
+        yield* play.click(checkbox);
+        play.root.setProps({
+          kind: "machine",
+          group: cloud,
+          groups,
+          members: groupedMachines({ ...fleet, machines: [{ ...machine, groupId: cloud.id }] }),
+        });
+        yield* TestHost.settle;
+        yield* play.type(nameField, "Hosted");
+        yield* play.submit(Locator.tag("form"));
+        const { payload } = yield* Queue.take(sent);
+        assert.match(payload, { membershipChanges: [], machines: [machine.id] });
       }),
     ),
   ),

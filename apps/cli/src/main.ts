@@ -52,7 +52,13 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
     const type = SchemaAST.toEncoded(field.ast);
     const flagName = String.kebabCase(key);
 
-    if (key === "target") {
+    if (key === "input") {
+      return json(flagName).pipe(
+        Flag.withDescription("JSON object with the fields shown by actions."),
+      );
+    }
+
+    if (key === "target" && name !== "actions") {
       return json(flagName).pipe(
         Flag.withDescription(
           'JSON with "_tag" and string fields. Use Folder with machineId and absolute path, JiraProject with site hostname and key, JiraBoard with site hostname and boardId, SentryProject with organization slug and projectId, or AwsAccount with accountId and optional region.',

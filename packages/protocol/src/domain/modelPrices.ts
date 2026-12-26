@@ -156,5 +156,11 @@ export type SetPrice = typeof SetPrice.Type;
 export const SetPrices = Schema.Array(SetPrice);
 export type SetPrices = typeof SetPrices.Type;
 
+export function hasBuiltInPriceOnly(model: string, overrides: SetPrices) {
+  const name = undatedModel(model);
+
+  return listedPrice(name) !== undefined && !overrides.some((set) => set.model === name);
+}
+
 export const PriceChange = Schema.Struct({ model: identifier, price: Schema.NullOr(TokenPrices) });
 export type PriceChange = typeof PriceChange.Type;

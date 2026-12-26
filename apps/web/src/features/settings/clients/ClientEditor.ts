@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { CopyButton } from "#/ui/CopyButton.ts";
 import { guideLink } from "#/ui/guideLink.ts";
 import { holdsPage } from "#/ui/isEditing.ts";
@@ -14,6 +15,7 @@ import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { projectTitleById } from "../../projects/projectLabels.ts";
 import { choice, control } from "./accessStyles.ts";
+import { settingsChoice } from "./settingsChoice.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 
@@ -37,6 +39,7 @@ const Model = Schema.Struct({
   scope: Scope,
   selected: Schema.Array(Schema.String),
   historyRead: Schema.Boolean,
+  settingsWrite: Schema.Boolean,
   stage: Stage,
 });
 type Model = typeof Model.Type;
@@ -46,6 +49,7 @@ export const ClientMessage = UiSchema.TaggedEnum({
   Named: { label: Schema.String },
   ChoseScope: { scope: Scope },
   CheckedProject: { id: Schema.String, checked: Schema.Boolean },
+  CheckedSettings: { checked: Schema.Boolean },
   CheckedHistory: { checked: Schema.Boolean },
   Submitted: {},
   Issued: { token: Schema.Redacted(Schema.String) },
@@ -123,6 +127,7 @@ function start(task: ClientTask): Model {
     scope: projects === "all" ? "all" : "selected",
     selected: projects === "all" ? [] : projects,
     historyRead: client?.historyRead ?? false,
+    settingsWrite: client?.settingsWrite ?? false,
     stage: { _tag: "Editing", validate: false },
   };
 }
@@ -332,6 +337,7 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
                 .children(
                   "It can’t read sessions. To allow that, edit it after you create the token.",
                 ),
+          model.scope === "all" && settingsChoice(h, model, ClientMessage.CheckedSettings),
         ),
       saveButtons(h, model, client ? "Save access" : "Create token", "primary"),
     );
@@ -353,13 +359,15 @@ export const ClientEditor = Html.component({
     init: ($) => $.set(start($.props.task)).run(focusEditor),
     update: {
       Named: ($, { label }) => $.evolve({ label }),
-      ChoseScope: ($, { scope }) => $.evolve({ scope }),
+      ChoseScope: ($, { scope }) =>
+        $.evolve({ scope, settingsWrite: scope === "all" && $.model.settingsWrite }),
       CheckedProject: ($, { id, checked }) =>
         $.evolve({
           selected: checked
             ? Arr.append($.model.selected, id)
             : $.model.selected.filter((item) => item !== id),
         }),
+      CheckedSettings: ($, { checked }) => $.evolve({ settingsWrite: checked }),
       CheckedHistory: ($, { checked }) => $.evolve({ historyRead: checked }),
       Submitted: ($) => {
         const { task, owner } = $.props;
@@ -391,12 +399,22 @@ export const ClientEditor = Html.component({
 
         const change: GrantChange =
           task._tag === "Connect"
-            ? { _tag: "IssueGrant", id: task.id, label, access: "read", projects }
+            ? {
+                _tag: "IssueGrant",
+                id: task.id,
+                label,
+                access: "read",
+                projects,
+                ...($.model.settingsWrite && { settingsWrite: true }),
+              }
             : {
                 _tag: "Update",
                 label,
                 projects,
                 historyRead,
+                ...(($.model.settingsWrite || task.grant.settingsWrite) && {
+                  settingsWrite: $.model.settingsWrite,
+                }),
                 id: task.grant.id,
                 revision: task.grant.revision,
               };
@@ -468,7 +486,10 @@ export const ClientEditor = Html.component({
 
       const box = h.section
         .attr(holdsPage, "")
-        .class("mx-auto max-w-xl space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5");
+        .class(
+          "mx-auto max-w-xl space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5 " +
+            clearsAppHeader,
+        );
 
       const readOnly = h.input.class(field + " font-mono").attrs({
         type: "text",
