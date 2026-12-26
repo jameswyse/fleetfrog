@@ -205,12 +205,12 @@ test(
   "what a thread started stays beneath it when two of its sessions could have started it",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, record } = yield* sessionLibrary;
+      const { reader, record, project, otherProject, limitReader } = yield* sessionLibrary;
       const { client } = reader;
 
       const [resumed, between, planting] = yield* record([
         ran("Plan the orchard", [0, 90], namesThread("orchard")),
-        ran(handedOver("orchard", 3), [30, 50]),
+        { ...ran(handedOver("orchard", 3), [30, 50]), project: otherProject },
         ran(sentFromThread("orchard", "Plant them"), [40, 45]),
       ]);
 
@@ -223,6 +223,12 @@ test(
 
       const { session } = yield* client("Session", { session: planting });
       assert.deepEqual(session.startedBy, { kind: "app", session: null, title: null });
+
+      yield* limitReader([project]);
+      assert.deepEqual(yield* topLevel(client), [
+        { session: planting, started: 0 },
+        { session: resumed, started: 0 },
+      ]);
     }),
   ),
 );
@@ -231,7 +237,7 @@ test(
   "a thread that two sessions could have launched stays beneath them after changing provider",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, record } = yield* sessionLibrary;
+      const { reader, record, project, otherProject, limitReader } = yield* sessionLibrary;
       const { client } = reader;
 
       const [before, after] = yield* record([
@@ -243,7 +249,7 @@ test(
 
       const [resumed, between] = yield* record([
         ran("Plan it all", [0, 90], namesThread("orchard")),
-        ran(handedOver("orchard", 3), [30, 50]),
+        { ...ran(handedOver("orchard", 3), [30, 50]), project: otherProject },
       ]);
 
       assert(between);
@@ -254,6 +260,34 @@ test(
       ]);
       assert.deepEqual(yield* listed(client, { startedBy: after }), [
         { session: before, started: 0 },
+      ]);
+
+      yield* limitReader([project]);
+      assert.deepEqual(yield* topLevel(client), [
+        { session: after, started: 1 },
+        { session: resumed, started: 0 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a session keeps its own row when one that could have started it has moved to another thread",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+
+      const [stayed, moved, planting] = yield* record([
+        ran("Plan the orchard", [0, 90], namesThread("orchard")),
+        ran(handedOver("orchard", 3), [30, 50], namesThread("meadow")),
+        ran(sentFromThread("orchard", "Plant them"), [40, 45]),
+      ]);
+
+      assert(moved && planting);
+      assert.deepEqual(yield* topLevel(reader.client), [
+        { session: planting, started: 0 },
+        { session: moved, started: 0 },
+        { session: stayed, started: 0 },
       ]);
     }),
   ),
@@ -390,32 +424,74 @@ test(
   ),
 );
 
+const hideOriginal = Effect.fnUntraced(function* (
+  { database, project, otherProject, limitReader }: Effect.Success<typeof sessionLibrary>,
+  original: string,
+) {
+  yield* SqlClient.SqlClient.use(
+    (sql) => sql`update history_sessions set project=${otherProject} where session=${original}`,
+  ).pipe(Effect.provide(database));
+  yield* limitReader([project]);
+});
+
 test(
-  "a session grouped by what a copy says keeps its own row for someone who can't open that copy",
+  "sessions placed by what a copy of the thread's first session says keep their own rows for someone who can't open it",
   liveEffect(() =>
     Effect.gen(function* () {
       const library = yield* sessionLibrary;
-      const { reader, project, otherProject } = library;
-      const { client } = reader;
-      const plan = ran("Plan the orchard", [0, 20], namesThread("orchard"));
+      const { client } = library.reader;
 
-      const [original, copy, latest] = yield* library.record([
+      const plan = ran(
+        sentFromThread("garden", "Plan the orchard"),
+        [10, 20],
+        namesThread("orchard"),
+      );
+
+      const [launcher, original, copy, latest] = yield* library.record([
+        ran("Plan it all", [0, 95], namesThread("garden")),
         plan,
         { ...plan, events: [...(plan.events ?? []), said("Compacted.", 25)] },
         ran(handedOver("orchard", 3), [30, 90]),
       ]);
 
-      assert(copy && latest);
+      assert(original && copy && latest);
       yield* copyIsFork(library, copy);
-      assert.deepEqual(yield* topLevel(client), [{ session: latest, started: 1 }]);
+      assert.deepEqual(yield* topLevel(client), [{ session: launcher, started: 1 }]);
+      assert.deepEqual(yield* listed(client, { startedBy: launcher }), [
+        { session: latest, started: 1 },
+      ]);
 
-      yield* SqlClient.SqlClient.use(
-        (sql) => sql`update history_sessions set project=${otherProject} where session=${original}`,
-      ).pipe(Effect.provide(library.database));
-      yield* library.limitReader([project]);
-
+      yield* hideOriginal(library, original);
       assert.deepEqual(yield* topLevel(client), [
         { session: latest, started: 0 },
+        { session: copy, started: 0 },
+        { session: launcher, started: 0 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a session beneath one that is in front by what a copy says keeps its own row for someone who can't open that copy",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* sessionLibrary;
+      const { client } = library.reader;
+      const plan = ran("Plan the orchard", [0, 20], namesThread("orchard"));
+
+      const [original, copy, earlier] = yield* library.record([
+        plan,
+        { ...plan, events: [...(plan.events ?? []), said("Compacted.", 90)] },
+        ran(handedOver("orchard", 3), [30, 50]),
+      ]);
+
+      assert(copy && earlier);
+      yield* copyIsFork(library, copy);
+      assert.deepEqual(yield* topLevel(client), [{ session: copy, started: 1 }]);
+
+      yield* hideOriginal(library, original);
+      assert.deepEqual(yield* topLevel(client), [
+        { session: earlier, started: 0 },
         { session: copy, started: 0 },
       ]);
     }),

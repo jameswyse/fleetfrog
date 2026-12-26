@@ -42,7 +42,8 @@ export const groupThreads = Effect.fnUntraced(function* (
         m.proof,
         first_value(m.conversation) over newest as latest,
         first_value(m.proof) over newest as latest_proof,
-        first_value(coalesce(s.started_by,s.sender_session)) over oldest as launcher,
+        first_value(coalesce(s.started_by,s.possible_starters[1])) over oldest as launcher,
+        first_value(s.possible_starters) over oldest as launchers,
         first_value(m.conversation) over oldest as first,
         first_value(m.proof) over oldest as first_proof
       from members m join history_sessions s on s.owner=${owner} and s.session=m.conversation
@@ -54,7 +55,7 @@ export const groupThreads = Effect.fnUntraced(function* (
         case when size>1 then case when conversation=latest then 'latest' else 'earlier' end end as role,
         case when size>1 then case when conversation=latest then launcher else latest end end as under,
         case when size>1 then case when conversation=latest
-          then array[proof,first,first_proof] else array[proof,latest_proof] end end as evidence
+          then array[proof,first,first_proof]||launchers else array[proof,latest_proof] end end as evidence
       from (
         select conversation from members union select conversation from changed
       ) touched left join grouped using(conversation)

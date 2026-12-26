@@ -26,9 +26,9 @@ export const threadGroups = Effect.gen(function* () {
     add column thread_role text check (thread_role in ('latest','earlier')),
     add column placed_under uuid,
     add column place_evidence uuid[],
-    add column sender_session uuid,
+    add column possible_starters uuid[],
     add column listed_under uuid generated always as (
-      case when thread_role is null then coalesce(parent,started_by,sender_session) else placed_under end
+      case when thread_role is null then coalesce(parent,started_by,possible_starters[1]) else placed_under end
     ) stored`;
   yield* sql`create index history_sessions_by_place
     on history_sessions(owner,listed_under) where listed_under is not null`;
@@ -50,7 +50,8 @@ export const threadGroups = Effect.gen(function* () {
       activity_reader>0 as has_activity,
       calls_prepared_from is not distinct from (chain || '/' || activity_events::text || '/' || activity_chain) as calls_prepared,
       jsonb_array_length(moves) as numbering,${fromCurrentThread(sql, linkWhileInstalled)} as thread_link,
-      listed_under,place_evidence
+      listed_under,
+      case when thread_role is null then possible_starters else place_evidence end as place_evidence
     from history_sessions h where not purged`;
 
   yield* sql`create or replace function clear_session_metadata() returns trigger language plpgsql as $$
@@ -73,7 +74,7 @@ export const threadGroups = Effect.gen(function* () {
     new.thread_role := null;
     new.placed_under := null;
     new.place_evidence := null;
-    new.sender_session := null;
+    new.possible_starters := null;
     new.responded_at := null;
     new.read_events := 0;
     new.folder := null;
@@ -108,8 +109,8 @@ export const threadGroups = Effect.gen(function* () {
     on conflict(owner,session) do update set purged=true,project=null,machine=null,
       pieces=0,chain='',events=0,target=0,pending=0;
     update history_sessions set started_by=null where owner=account and started_by=any(doomed);
-    update history_sessions set sender_session=null
-      where owner=account and sender_session=any(doomed);
+    update history_sessions set possible_starters=null
+      where owner=account and possible_starters && doomed;
     update history_sessions set placed_under=null
       where owner=account and listed_under=any(doomed) and thread_role is not null;
     update history_sessions set read_events=0

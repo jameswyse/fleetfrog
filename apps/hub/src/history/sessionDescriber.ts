@@ -201,14 +201,14 @@ const placeSessions = Effect.fnUntraced(function* (
   });
 
   const placed = yield* sql`update history_sessions h
-    set started_by=placed.known,sender_session=placed.front
+    set started_by=placed.known,possible_starters=placed.possible
     from (
       select c.session,starters.* from history_sessions c cross join lateral ${starters} starters
       where c.owner=${owner}
         and (c.session=any(${sessions}::uuid[]) or c.sender=any(${threads}::text[]))
     ) placed
     where h.owner=${owner} and h.session=placed.session
-      and (h.started_by,h.sender_session) is distinct from (placed.known,placed.front)
+      and (h.started_by,h.possible_starters) is distinct from (placed.known,placed.possible)
     returning h.session`.pipe(Effect.flatMap(decodePlaced));
 
   return placed.map(({ session }) => session);
