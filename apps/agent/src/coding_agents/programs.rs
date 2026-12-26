@@ -13,8 +13,9 @@ const LARGEST_LAUNCHER_SCRIPT: u64 = 64 * 1024;
 const LARGEST_VERSION_FILE: u64 = 1024 * 1024;
 const DEEPEST_PACKAGE_ENTRY: usize = 4;
 const PNPM_TARGET: &str = "# cmd-shim-target=";
-const ZCODE_RUNTIME: &str = ".zcode/runtime/current/bin/zcode.mjs";
-const ZCODE_APP: &str = "Applications/ZCode.app/Contents/Info.plist";
+const ZCODE_COMMAND: &str = "exec node \"";
+const ZCODE_APP: &str = "Applications/ZCode.app/Contents";
+const APP_INFORMATION: &str = "Info.plist";
 const APP_VERSION: &str = "<key>CFBundleShortVersionString</key>";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,10 +66,24 @@ fn distribution(tool: HistoryTool) -> Distribution {
             &["claude"],
         ),
         HistoryTool::Deepseek => ("dsh", &["@deepseek-ai/dsh"], &[], &[]),
-        HistoryTool::GrokBuild => ("grok", &[], &[], &["grok"]),
+        HistoryTool::GrokBuild => (
+            "grok",
+            &[],
+            &[],
+            &[
+                "grok",
+                "grok-linux-x86_64",
+                "grok-linux-aarch64",
+                "grok-macos-x86_64",
+                "grok-macos-aarch64",
+            ],
+        ),
         HistoryTool::Pi => (
             "pi",
-            &["@earendil-works/pi-coding-agent"],
+            &[
+                "@earendil-works/pi-coding-agent",
+                "@mariozechner/pi-coding-agent",
+            ],
             &["pi-coding-agent"],
             &[],
         ),
@@ -104,14 +119,17 @@ fn read_text(path: &Path, largest: u64) -> Option<String> {
     Some(text)
 }
 
-fn behind_script(tool: HistoryTool, script: &Path, home: &Path) -> Option<PathBuf> {
+fn behind_script(script: &Path) -> Option<PathBuf> {
     let text = read_text(script, LARGEST_LAUNCHER_SCRIPT)?;
-
-    text.lines()
+    let target = text
+        .lines()
         .find_map(|line| line.strip_prefix(PNPM_TARGET))
-        .map(PathBuf::from)
-        .or_else(|| (tool == HistoryTool::Zcode).then(|| home.join(ZCODE_RUNTIME)))
-        .and_then(|target| fs::canonicalize(target).ok())
+        .or_else(|| {
+            text.lines()
+                .find_map(|line| line.strip_prefix(ZCODE_COMMAND)?.split('"').next())
+        })?;
+
+    fs::canonicalize(script.parent()?.join(target)).ok()
 }
 
 fn package_version(entry: &Path, names: &[&str]) -> Option<String> {
@@ -179,6 +197,12 @@ fn installer_version(tool: HistoryTool, entry: &Path) -> Option<String> {
             LARGEST_VERSION_FILE,
         )
         .map(|version| version.trim().trim_start_matches('v').to_string()),
+        HistoryTool::Deepseek => app_version(
+            &entry
+                .ancestors()
+                .find(|folder| folder.ends_with("Contents"))?
+                .join(APP_INFORMATION),
+        ),
         _ => None,
     }
 }
@@ -198,31 +222,31 @@ fn is_native(program: &Path) -> bool {
 
 fn answering_program(entry: &Path, names: &[&str]) -> Option<Program> {
     let file = entry.file_name()?.to_str()?;
-    let expected = names.iter().any(|name| {
-        file.strip_prefix(name)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
-    });
 
-    if !expected || !is_native(entry) {
-        return None;
+    if names.contains(&file) && is_native(entry) {
+        Program::at(entry)
+    } else {
+        None
     }
-
-    Program::at(entry)
 }
 
-fn zcode_app_version(home: &Path) -> Option<Option<String>> {
-    [Path::new("/"), home]
-        .map(|folder| folder.join(ZCODE_APP))
+fn app_version(information: &Path) -> Option<String> {
+    read_text(information, LARGEST_VERSION_FILE)?
+        .split_once(APP_VERSION)?
+        .1
+        .split_once("<string>")?
+        .1
+        .split_once("</string>")
+        .map(|(version, _)| version.trim().to_string())
+}
+
+fn find_zcode_app(home: &Path) -> Found {
+    [home, Path::new("/")]
+        .map(|folder| folder.join(ZCODE_APP).join(APP_INFORMATION))
         .into_iter()
         .find(|information| information.is_file())
-        .map(|information| {
-            read_text(&information, LARGEST_VERSION_FILE)?
-                .split_once(APP_VERSION)?
-                .1
-                .split_once("<string>")?
-                .1
-                .split_once("</string>")
-                .map(|(version, _)| version.trim().to_string())
+        .map_or(Found::Nothing, |information| {
+            versioned(app_version(&information)).unwrap_or(Found::Unversioned)
         })
 }
 
@@ -242,15 +266,12 @@ pub fn find(tool: HistoryTool, folders: &[PathBuf], home: &Path) -> Found {
     let installed = find_in(folders, launcher).and_then(|launcher| fs::canonicalize(launcher).ok());
 
     let Some(resolved) = installed else {
-        return match (tool == HistoryTool::Zcode)
-            .then(|| zcode_app_version(home))
-            .flatten()
-        {
-            None => Found::Nothing,
-            Some(version) => versioned(version).unwrap_or(Found::Unversioned),
+        return match tool {
+            HistoryTool::Zcode => find_zcode_app(home),
+            _ => Found::Nothing,
         };
     };
-    let entry = behind_script(tool, &resolved, home).unwrap_or(resolved);
+    let entry = behind_script(&resolved).unwrap_or(resolved);
 
     versioned(package_version(&entry, npm))
         .or_else(|| versioned(homebrew_version(&entry, homebrew)))
@@ -374,6 +395,12 @@ mod tests {
             package("@earendil-works/pi-coding-agent", "1.12.0"),
         );
         assert_eq!(machine.version(HistoryTool::Pi).as_deref(), Some("1.12.0"));
+
+        machine.write(
+            &format!("{modules}/package.json"),
+            package("@mariozechner/pi-coding-agent", "0.73.1"),
+        );
+        assert_eq!(machine.version(HistoryTool::Pi).as_deref(), Some("0.73.1"));
     }
 
     #[test]
@@ -386,23 +413,28 @@ mod tests {
             &format!("{codex}/package.json"),
             package("@openai/codex", "0.180.0"),
         );
-        machine.write(
-            "bin/codex",
-            format!(
-                "#!/bin/sh\nexec node\n# cmd-shim-target={}\n",
-                machine.path(&format!("{codex}/bin/codex.js")).display()
-            ),
-        );
-        assert_eq!(
-            machine.version(HistoryTool::Codex).as_deref(),
-            Some("0.180.0")
-        );
+        for target in [
+            machine.path(&format!("{codex}/bin/codex.js")),
+            PathBuf::from(format!("../{codex}/bin/codex.js")),
+        ] {
+            machine.write(
+                "bin/codex",
+                format!(
+                    "#!/bin/sh\nexec node\n# cmd-shim-target={}\n",
+                    target.display()
+                ),
+            );
+            assert_eq!(
+                machine.version(HistoryTool::Codex).as_deref(),
+                Some("0.180.0"),
+                "{target:?}"
+            );
+        }
 
         machine.install("pi", ".pi/agent/bin/pi");
         machine.write(".pi/agent/install/current-version", "1.11.0\n");
         assert_eq!(machine.version(HistoryTool::Pi).as_deref(), Some("1.11.0"));
 
-        machine.write("bin/zcode", "#!/bin/sh\nexec node\n");
         machine.write(".zcode/runtime/releases/4.2.0/bin/zcode.mjs", "");
         machine.write(
             ".zcode/runtime/releases/4.2.0/package.json",
@@ -413,6 +445,18 @@ mod tests {
             machine.path(".zcode/runtime/current"),
         )
         .unwrap();
+        machine.write("bin/zcode", "#!/bin/sh\nexec node \"/opt/zcode.mjs\"\n");
+        assert_eq!(machine.find(HistoryTool::Zcode), Found::Unversioned);
+
+        machine.write(
+            "bin/zcode",
+            format!(
+                "#!/usr/bin/env sh\n# was \"/opt/zcode/current/bin/zcode.mjs\"\nexec node \"{}\" \"$@\"\n",
+                machine
+                    .path(".zcode/runtime/current/bin/zcode.mjs")
+                    .display()
+            ),
+        );
         assert_eq!(
             machine.version(HistoryTool::Zcode).as_deref(),
             Some("4.2.0")
@@ -420,18 +464,19 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_zcode_apps_version_when_there_is_no_command() {
+    fn reads_the_version_of_a_mac_app_that_brings_its_own_agent() {
+        const INFORMATION: &str = "<dict>\n\t<key>CFBundleShortVersionString</key>\n\t<string>4.0.0</string>\n\t<key>CFBundleVersion</key>\n\t<string>4.0.0.1961</string>\n</dict>";
+
         let machine = Machine::new();
+        let harness = "Applications/DeepSeek Harness.app/Contents";
 
-        machine.write(
-            "Applications/ZCode.app/Contents/Info.plist",
-            "<dict>\n\t<key>CFBundleShortVersionString</key>\n\t<string>4.0.0</string>\n\t<key>CFBundleVersion</key>\n\t<string>4.0.0.1961</string>\n</dict>",
-        );
+        machine.write("Applications/ZCode.app/Contents/Info.plist", INFORMATION);
+        machine.write(&format!("{harness}/Info.plist"), INFORMATION);
+        machine.install("dsh", &format!("{harness}/Resources/runtime/cli/bin/dsh"));
 
-        assert_eq!(
-            machine.version(HistoryTool::Zcode).as_deref(),
-            Some("4.0.0")
-        );
+        for tool in [HistoryTool::Zcode, HistoryTool::Deepseek] {
+            assert_eq!(machine.version(tool).as_deref(), Some("4.0.0"), "{tool:?}");
+        }
     }
 
     #[test]
@@ -444,8 +489,8 @@ mod tests {
 
         machine.write("bin/opencode", "#!/bin/sh\nmise exec opencode\n");
         machine.write("bin/kimi", NATIVE);
-        machine.write("mise", NATIVE);
-        machine.link("claude", "mise");
+        machine.write("claude-wrapper", NATIVE);
+        machine.link("claude", "claude-wrapper");
         machine.write("antigravity-cli/antigravity", NATIVE);
         machine.link("agy", "antigravity-cli/antigravity");
 

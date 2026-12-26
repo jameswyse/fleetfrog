@@ -1,10 +1,18 @@
 #[expect(dead_code, reason = "history tests use the rest")]
 mod support;
 
-use std::fs;
-
 use serde_json::{Value, json};
 use support::World;
+
+const WITHOUT_A_VERSION: [(&str, &str); 7] = [
+    ("claude", "claude-code"),
+    ("dsh", "deepseek"),
+    ("grok", "grok-build"),
+    ("pi", "pi"),
+    ("kimi", "kimi-code"),
+    ("agy", "antigravity"),
+    ("zcode", "zcode"),
+];
 
 fn program<'a>(report: &'a Value, tool: &str) -> &'a Value {
     report["programs"]
@@ -25,7 +33,9 @@ async fn a_hub_that_records_coding_agents_hears_about_every_one() {
         20,
     );
     world.write("tools/codex/bin/codex.js", "", 20);
-    fs::create_dir_all(world.path("bin")).unwrap();
+    for (launcher, _) in WITHOUT_A_VERSION {
+        world.write(&format!("bin/{launcher}"), "", 20);
+    }
     std::os::unix::fs::symlink(
         world.path("tools/codex/bin/codex.js"),
         world.path("bin/codex"),
@@ -51,6 +61,12 @@ async fn a_hub_that_records_coding_agents_hears_about_every_one() {
     };
 
     assert_eq!(report["programs"].as_array().unwrap().len(), 9);
+    for (_, tool) in WITHOUT_A_VERSION {
+        assert_eq!(
+            *program(report, tool),
+            json!({"_tag": "Installed", "tool": tool, "version": null})
+        );
+    }
     assert_eq!(
         *program(report, "codex"),
         json!({"_tag": "Installed", "tool": "codex", "version": "0.180.0"})

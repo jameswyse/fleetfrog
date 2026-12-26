@@ -24,7 +24,7 @@ const PLACES: &str = "A folder with a coding agent";
 #[derive(Clone)]
 struct Answer {
     program: Program,
-    version: Option<String>,
+    version: String,
 }
 
 #[derive(Clone, Default)]
@@ -82,21 +82,13 @@ impl AnsweredVersions {
         if let Some(answer) = known
             && answer.program == program
         {
-            return answer.version;
+            return Some(answer.version);
         }
 
-        let version = match ask_in_empty_home(&program.path, PATIENCE, stop).await {
-            Ok(version) => version,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::Interrupted | io::ErrorKind::TimedOut
-                ) =>
-            {
-                return None;
-            }
-            Err(_) => None,
-        };
+        let version = ask_in_empty_home(&program.path, PATIENCE, stop)
+            .await
+            .ok()
+            .flatten()?;
 
         self.0.lock().unwrap().insert(
             tool,
@@ -105,7 +97,7 @@ impl AnsweredVersions {
                 version: version.clone(),
             },
         );
-        version
+        Some(version)
     }
 }
 
@@ -243,6 +235,20 @@ mod tests {
             assert_ne!(temporary, crate::paths::home());
             assert!(!Path::new(temporary).exists(), "{temporary}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_program_that_did_not_answer_is_asked_again() {
+        let home = Sandbox::new();
+        let asked = home.path("asked");
+        let program = fake_opencode(
+            &home,
+            &format!("[ -e '{asked}' ] || {{ touch '{asked}'; kill -9 $$; }}\necho 2.6.7"),
+        );
+        let answered = AnsweredVersions::default();
+
+        assert_eq!(version(&answered, program.clone()).await, None);
+        assert_eq!(version(&answered, program).await.as_deref(), Some("2.6.7"));
     }
 
     #[tokio::test]
