@@ -1,8 +1,10 @@
-import { Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { Mount } from "effect/ui";
 import { Sortable } from "effect/ui/kit";
 
-import { ungrouped } from "../overview/overviewSections.ts";
+import { ungrouped, type OverviewSection } from "../overview/overviewSections.ts";
+
+import type { Group } from "./groupCommands.ts";
 
 export const GroupDrag = Schema.Struct({
   id: Schema.String,
@@ -14,12 +16,57 @@ export type GroupDrag = typeof GroupDrag.Type;
 export const DragEvent = Sortable.Event;
 export type DragEvent = typeof DragEvent.Type;
 
+const keepAltForSelecting = (lists: HTMLElement) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const listening = new AbortController();
+
+      lists.addEventListener(
+        "pointerdown",
+        (event) => {
+          if (event.altKey) {
+            event.stopPropagation();
+          }
+        },
+        { capture: true, signal: listening.signal },
+      );
+
+      return listening;
+    }),
+    (listening) => Effect.sync(() => listening.abort()),
+  );
+
+const releasePage = () => Reflect.deleteProperty(document.documentElement, "scrollBy");
+
+function holdPage({ _tag }: DragEvent) {
+  if (_tag === "Started") {
+    document.documentElement.scrollBy = () => undefined;
+  } else if (_tag === "Dropped" || _tag === "Cancelled") {
+    releasePage();
+  }
+}
+
+export const TrackGroupDrag = Mount.makeStream(
+  "TrackGroupDrag",
+  { args: Sortable.TrackDragArgs },
+  (lists: HTMLElement, args, changes) =>
+    Stream.unwrap(
+      Effect.as(
+        keepAltForSelecting(lists),
+        Sortable.trackDrag(lists, args, changes).pipe(
+          Stream.tap((event) => Effect.sync(() => holdPage(event))),
+          Stream.ensuring(Effect.sync(releasePage)),
+        ),
+      ),
+    ),
+);
+
 export const followDrag = <M>(options: {
   readonly disabled: boolean;
   readonly onDrag: (event: DragEvent) => M;
   readonly onMove: (id: string, groupId: string | null) => M;
 }) =>
-  Sortable.TrackDrag({ disabled: options.disabled }).pipe(
+  TrackGroupDrag({ disabled: options.disabled }).pipe(
     Mount.map((event) =>
       event._tag === "Dropped" && event.to.list !== event.from.list
         ? options.onMove(event.id, event.to.list === ungrouped ? null : event.to.list)
@@ -52,6 +99,21 @@ export const afterDrag =
     }
   };
 
+export function withDropTargets<Item>(
+  sections: ReadonlyArray<OverviewSection<Item>>,
+  groups: ReadonlyArray<Group>,
+  drag: GroupDrag | null,
+): ReadonlyArray<OverviewSection<Item>> {
+  return drag === null
+    ? sections
+    : [
+        ...sections,
+        ...[...groups, null].flatMap((group) =>
+          sections.some((section) => section.group === group) ? [] : [{ group, items: [] }],
+        ),
+      ];
+}
+
 export const draggedItem = (id: string) => ({ [Sortable.item]: id });
 
 export const dropGroup = (id: string, drag: GroupDrag | null) => ({
@@ -60,4 +122,4 @@ export const dropGroup = (id: string, drag: GroupDrag | null) => ({
 });
 
 export const draggedClass =
-  "z-10 translate-y-(--sortable-drag-y) cursor-grabbing bg-accent-soft shadow-xl";
+  "z-10 translate-y-(--sortable-drag-y) cursor-grabbing bg-accent-soft! shadow-xl";

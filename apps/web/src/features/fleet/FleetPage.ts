@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Equal, Schema } from "effect";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
@@ -20,7 +20,7 @@ import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
 export const FleetRoute = AppRoute.subset(["Fleet", "Machine", "Pair", "Versions"]);
 
 const Message = UiSchema.TaggedEnum({
-  LeftOverview: { overview: OverviewRoute },
+  ChangedRoute: { previous: FleetRoute },
   Requested: { request: MachineRequest },
   ...machineOutcomes,
   CancelledRemoval: {},
@@ -52,11 +52,12 @@ export const FleetPage = Html.component({
       removing: null,
     }),
     onPropsChange: ({ route }, previous) =>
-      route._tag !== "Fleet" && previous.route._tag === "Fleet"
-        ? Message.LeftOverview({ overview: previous.route })
-        : undefined,
+      Equal.equals(route, previous.route)
+        ? undefined
+        : Message.ChangedRoute({ previous: previous.route }),
     update: {
-      LeftOverview: ($, { overview }) => $.evolve({ overview }),
+      ChangedRoute: ($, { previous }) =>
+        $.evolve({ overview: overviewRoute($.model, previous), removing: null }),
       Requested: ($, { request }) =>
         MachineRequest.match(request, {
           RequestedRescan: ({ machineId }) =>

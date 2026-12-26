@@ -62,12 +62,20 @@ function focusesItself(page: Page) {
   return opensDialog(page) || page._tag === "Repository";
 }
 
-function changedElsewhere({ page }: Model, command: ProjectCommand, projectId: string | null) {
-  return page._tag !== "Create" && command.projectId !== projectId;
+function shownOn({ page, target, openedFrom }: Model) {
+  return opensDialog(page) ? openedFrom : target;
 }
 
-function showsElsewhere({ target }: Model, projectId: string | null) {
-  return target !== null && target !== projectId;
+function changedElsewhere(
+  { page, openedFrom }: Model,
+  { projectId }: ProjectCommand,
+  named: string | null,
+) {
+  return page._tag !== "Create" && (opensDialog(page) ? openedFrom : projectId) !== named;
+}
+
+function showsElsewhere(model: Model, projectId: string | null) {
+  return model.target !== null && shownOn(model) !== projectId;
 }
 
 function focusPage(route: ProjectsRoute, page: Page = Page.Browse()) {
@@ -140,7 +148,7 @@ export const Projects = Html.component({
           ...model,
           overview: overviewRoute(model, previous),
           ...(unconfirmedElsewhere && { ...closed, edit: Edit.Problem({ text: forgottenEdit }) }),
-          ...((moved ? model.target !== named : switched && isEditorPage(model.page)) &&
+          ...((moved ? shownOn(model) !== named : switched && isEditorPage(model.page)) &&
             !locked(model) &&
             model.edit._tag !== "Denied" &&
             closed),
@@ -163,7 +171,12 @@ export const Projects = Html.component({
           ...closed,
           page,
           target: needsProject(page) ? chosen : null,
+          openedFrom: current,
         });
+
+        if (opensDialog(page)) {
+          return next;
+        }
 
         return chosen !== null && chosen !== current
           ? next.run(openProject(chosen))
@@ -174,7 +187,9 @@ export const Projects = Html.component({
       Cancelled: ($) => {
         const next = $.evolve(closed);
 
-        return $.props.route._tag === "Project" ? next.run(...focusLeft($.model.page)) : next;
+        return $.props.route._tag === "Project" && !opensDialog($.model.page)
+          ? next.run(...focusLeft($.model.page))
+          : next;
       },
       CreatingSeveral: ($) => $.evolve({ edit: Edit.Saving() }),
       RefusedSeveral: ($) => $.evolve({ edit: Edit.Idle() }),
@@ -290,7 +305,7 @@ export const Projects = Html.component({
         if (edit._tag !== "Saving" && isRemoved($.model, snapshot, [named, edited])) {
           return deletedHere($.model, route)
             ? $.evolve(closed).run(leaveProject($.model.overview))
-            : $.evolve(closed);
+            : $.evolve(closed).run(...(opensDialog(page) ? [focusPage(route)] : []));
         }
 
         return $.evolve({ edit: progress });

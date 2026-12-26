@@ -456,7 +456,68 @@ test(
 
         yield* TestHost.settle;
         yield* play.expect(inHomelab).toBeAbsent();
+        yield* play.expect(row).toBeFocused();
         assert(play.root.query(Locator.text("Couldn't move studio")));
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "moving a machine out of the group a search found it by leaves the focus on the search",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, state } = yield* controlledHub;
+
+      yield* SubscriptionRef.set(
+        state,
+        live({ ...fleet, groups: [homelab], machines: [{ ...machine, groupId: homelab.id }] }),
+      );
+
+      yield* Effect.gen(function* () {
+        const play = yield* playWithToasts((h) =>
+          FleetPage(h, {
+            props: {
+              route: AppRoute.Machine({ params: { machineId: machine.id } }),
+              owner: null,
+            },
+          }),
+        );
+
+        const row = HtmlLocator.role("link", { name: "studio" });
+        const search = HtmlLocator.role("searchbox", { name: "Search machines" });
+
+        yield* play.type(search, homelab.name);
+        yield* play.focus(row);
+        yield* play.press("ContextMenu");
+        yield* play.focus(HtmlLocator.role("menuitem", { name: "Move to group" }));
+        yield* play.press("ArrowRight");
+        yield* play.click(HtmlLocator.role("menuitemradio", { name: "No group" }));
+        yield* play.expect(search).toBeFocused();
+        assert(!play.root.query(row));
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "going back from a machine's removal leaves it behind",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, state } = yield* controlledHub;
+      yield* SubscriptionRef.set(state, live({ ...fleet, machines: [machine, offline] }));
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(FleetPage, { route: settings(machine.id), owner: null });
+        const removal = HtmlLocator.role("dialog", { name: /^Remove/ });
+
+        yield* play.click(HtmlLocator.role("button", { name: "Remove machine…" }));
+        yield* play.expect(removal).toExist();
+        play.root.setProps({ route: AppRoute.Fleet(), owner: null });
+        yield* TestHost.settle;
+        play.root.setProps({ route: settings(offline.id), owner: null });
+        yield* TestHost.settle;
+        assert(!play.root.query(removal));
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),

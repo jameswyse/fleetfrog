@@ -70,7 +70,10 @@ export function projectChildren(
           return event._tag !== "RequestedDelete"
             ? event
             : project
-              ? Message.Opened({ page: Page.Delete({ revision: project.revision }) })
+              ? Message.Opened({
+                  page: Page.Delete({ revision: project.revision }),
+                  projectId: project.projectId,
+                })
               : Message.Cancelled();
         },
       }),

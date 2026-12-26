@@ -57,6 +57,6 @@ export function menuButton<M>(h: Html.H<M>, entry: MenuAction<M> | MenuLink<M>, 
         .key(entry.label)
         .attr("type", "button")
         .on("click", entry.onPick)
-        .class(menuItemClass, entry.destructive && "text-danger")
+        .class(menuItemClass, entry.destructive && "text-danger!")
         .children(content);
 }

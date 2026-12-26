@@ -28,9 +28,9 @@ import {
   DragEvent,
   draggedClass,
   draggedItem,
-  dropGroup,
   followDrag,
   GroupDrag,
+  withDropTargets,
 } from "../groups/groupDrag.ts";
 import { ungrouped } from "../overview/overviewSections.ts";
 import { OverviewSidebar, SidebarGroup, withoutGroup } from "../overview/OverviewSidebar.ts";
@@ -74,6 +74,11 @@ const machineMove = notice("machine-move");
 
 const searchRef = Html.ref("Sidebar search", "input");
 const machineLinkRef = Html.ref("Sidebar machine", "a");
+
+const focusMachine = (id: string) =>
+  HtmlCommand.focus(machineLinkRef.at(id), ({ found }) =>
+    found ? Component.noop : Message.RequestedSearch(),
+  );
 
 function machineHref(machine: Machine, open: MachineRoute | null) {
   const { tab: openTab, ...charted } = open?.search ?? {};
@@ -234,14 +239,14 @@ export const MachineSidebar = Html.component({
                 onFailure: (error) => Message.FailedMove({ machine, error }),
               }),
             ),
-            HtmlCommand.focus(machineLinkRef.at(machine.id), () => Component.noop),
+            focusMachine(machine.id),
           );
       },
       FailedMove: ($, { machine, error }) =>
         $.send(
           ToastProvider,
           machineMove.unfinished(`move ${machineLabel(machine)}`, writeProblem(error)),
-        ),
+        ).run(focusMachine(machine.id)),
       Requested: ($, { request }) => $.emit(request),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
       ClosedDialog: ($) => $.evolve({ dialog: null }),
@@ -270,13 +275,6 @@ export const MachineSidebar = Html.component({
 
       const groups = fleet?.groups ?? [];
       const grouped = view.grouped && groups.length > 0;
-
-      const emptyTargets =
-        drag === null
-          ? []
-          : [...groups, null].flatMap((group) =>
-              sections.some((section) => section.group === group) ? [] : [{ group, items: [] }],
-            );
 
       const openedMachine = fleet?.machines.find(({ id }) => id === menu?.target);
       const openedGroup = groups.find(({ id }) => id === menu?.target);
@@ -308,12 +306,14 @@ export const MachineSidebar = Html.component({
         const section = ({ group, items }: FleetSection) => {
           const id = group?.id ?? ungrouped;
 
-          const [heading, listedRows] = SidebarGroup(h, {
+          return SidebarGroup(h, {
             kind: "machine",
             group,
             count: items.length,
             folded: folded.includes(id),
             searching,
+            drag,
+            area,
             foldedNote:
               items.some(({ nearlyFullDisks }) => nearlyFullDisks.length > 0) &&
               h.span
@@ -325,12 +325,6 @@ export const MachineSidebar = Html.component({
             rows: rows(items),
             onToggle: Message.ToggledGroup({ id }),
           });
-
-          return h.div
-            .key(id)
-            .attrs({ ...dropGroup(id, drag), "data-color": group?.color ?? "none" })
-            .class(group ? sidebarList.group : sidebarList.ungrouped)
-            .children(group === null ? heading : area(id).children(heading), listedRows);
         };
 
         return OverviewSidebar(h, {
@@ -345,7 +339,7 @@ export const MachineSidebar = Html.component({
           onClearSearch: Message.ClearedSearch(),
           onToggleList: Message.ToggledList(),
           sections: grouped
-            ? [...sections, ...emptyTargets].map(section)
+            ? withDropTargets(sections, groups, drag).map(section)
             : sections.map(({ items }) =>
                 h.ul
                   .key("all")

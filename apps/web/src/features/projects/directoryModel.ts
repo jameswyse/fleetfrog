@@ -92,6 +92,7 @@ export const Submission = UiSchema.TaggedEnum({
 
 export const Model = Schema.Struct({
   target: Schema.NullOr(Schema.String),
+  openedFrom: Schema.NullOr(Schema.String),
   page: Page,
   edit: Edit,
   pending: Schema.NullOr(
@@ -128,6 +129,7 @@ export const editorProps = { snapshot: Schema.NullOr(Snapshot), blocked: Schema.
 
 export const closed = {
   target: null,
+  openedFrom: null,
   page: Page.Browse(),
   pending: null,
   edit: Edit.Idle(),

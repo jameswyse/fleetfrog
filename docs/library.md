@@ -14,7 +14,7 @@ An item can have one file or several. FleetFrog doesn't collect files by itself,
 
 Items are grouped by project, with the latest activity first. Open a project to see its items, and FleetFrog remembers which ones you left open. When there are many projects, the ones with nothing saved in the last 30 days fold into one line at the bottom.
 
-**View** changes the layout, the order, and whether a project's items are split by folder, by date or not at all. On a wide screen it can also show a **Project panel** beside the list, for moving between projects and folders quickly.
+**View** changes the layout, the order, and whether a project's items are split by folder, by date or not at all. On a wide screen it can also show a **Project panel** beside the list, for moving between projects and folders quickly. Right-click a project in the panel to open the project itself, or hold it on a touchscreen.
 
 Filter by type, project or machine, or search by title, file name and the text inside common text files. A search lists the best matches first, from every project your filters allow.
 

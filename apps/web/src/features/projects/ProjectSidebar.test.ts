@@ -1,6 +1,5 @@
 import { Effect, Layer, Stream } from "effect";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
-import { Sortable } from "effect/ui/kit";
 import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -13,6 +12,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
 import { ArrangeGroups, DeleteGroup, SaveGroup } from "../groups/groupCommands.ts";
+import { TrackGroupDrag } from "../groups/groupDrag.ts";
 import { ProjectSidebar } from "./ProjectSidebar.ts";
 import { snapshot, projectId, other } from "./testProjects.ts";
 
@@ -83,11 +83,11 @@ test("an empty group appears only while a project is dragged, so it can be dropp
   );
 
   assert(!scene.query(gardenHeading));
-  scene.mounted(Sortable.TrackDrag, { _tag: "Started", id: projectId, from });
+  scene.mounted(TrackGroupDrag, { _tag: "Started", id: projectId, from });
   assert(scene.query(gardenHeading));
   scene
     .expectMount(sharedElement({ name: `projects-${other}` }))
-    .mounted(Sortable.TrackDrag, { _tag: "Cancelled", id: projectId });
+    .mounted(TrackGroupDrag, { _tag: "Cancelled", id: projectId });
   assert(!scene.query(gardenHeading));
 });
 
@@ -117,7 +117,7 @@ for (const [appearance, to, change] of [
       },
     }).loaded("preferences", defaultPreferences);
 
-    scene.mounted(Sortable.TrackDrag, {
+    scene.mounted(TrackGroupDrag, {
       _tag: "Dropped",
       id: projectId,
       from: { list: appearance.groupId ?? "ungrouped", index: 0 },

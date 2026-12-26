@@ -1,5 +1,8 @@
+import { FolderCog } from "lucide";
+
 import { AppRoute } from "#/app/routes.ts";
 import { openInNewTab, type MenuSections } from "#/ui/ContextMenu.ts";
+import { Icon } from "#/ui/Icon.ts";
 
 import { moveToGroup } from "../groups/moveToGroup.ts";
 import { detailsPage } from "./detailsPage.ts";
@@ -93,7 +96,7 @@ export function projectGroupMenu<M>(
         kind: "action",
         label: "Manage groups",
         opensDialog: true,
-        icon: icon(h, "groups"),
+        icon: Icon(h, FolderCog),
         onPick: options.onManage,
       },
     ],

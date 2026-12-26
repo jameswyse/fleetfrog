@@ -33,18 +33,21 @@ export function projectPanel<M>(
   const { projects = [], folders = [] } = search;
   const only = projects.length === 1 ? projects[0] : undefined;
 
+  const { projects: _projects, folders: _folders, ...kept } = search;
+
+  const hrefOf = (patch: Pick<LibrarySearch, "projects" | "folders">) =>
+    AppRoute.Library.href({ search: { ...kept, ...patch } });
+
   const entry = (
     key: string,
     chosen: boolean,
     { indent = false, count }: { readonly indent?: boolean; readonly count: number | null },
     patch: Pick<LibrarySearch, "projects" | "folders">,
   ) => {
-    const { projects: _projects, folders: _folders, ...kept } = search;
-
     return (label: string, icon?: View.Content<M>, area?: ReturnType<MenuArea<M>>) => {
       const link = h.a
         .attrs({
-          href: AppRoute.Library.href({ search: { ...kept, ...patch } }),
+          href: hrefOf(patch),
           "aria-current": chosen ? "true" : undefined,
         })
         .class(
@@ -67,8 +70,6 @@ export function projectPanel<M>(
   };
 
   const opened = counted.projects.find(({ value }) => value !== null && value === menu?.target);
-
-  const href = opened?.value && AppRoute.Project.href({ params: { projectId: opened.value } });
 
   const list = (area: MenuArea<M>) =>
     h.nav
@@ -103,7 +104,7 @@ export function projectPanel<M>(
                     }),
                   ),
                 ),
-              value === null ? undefined : area(value),
+              value !== null && places.projects.has(value) ? area(value) : undefined,
             );
 
             return value === only
@@ -127,11 +128,16 @@ export function projectPanel<M>(
     key: "library-projects",
     label: "Actions for " + (opened?.label ?? "project"),
     open: menu,
-    sections: href
+    sections: opened?.value
       ? [
+          [openInNewTab(h, hrefOf({ projects: [opened.value] }))],
           [
-            { kind: "link", label: "Open project", icon: directoryIcon(h, "project"), href },
-            openInNewTab(h, href),
+            {
+              kind: "link",
+              label: "Open project",
+              icon: directoryIcon(h, "project"),
+              href: AppRoute.Project.href({ params: { projectId: opened.value } }),
+            },
           ],
         ]
       : [],

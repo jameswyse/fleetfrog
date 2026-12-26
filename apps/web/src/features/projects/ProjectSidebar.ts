@@ -21,9 +21,9 @@ import {
   DragEvent,
   draggedClass,
   draggedItem,
-  dropGroup,
   followDrag,
   GroupDrag,
+  withDropTargets,
 } from "../groups/groupDrag.ts";
 import { ungrouped, type OverviewSection } from "../overview/overviewSections.ts";
 import { OverviewSidebar, SidebarGroup, withoutGroup } from "../overview/OverviewSidebar.ts";
@@ -165,7 +165,10 @@ export const ProjectSidebar = Html.component({
         : Message.OpenedProject();
     },
     update: {
-      Opened: ($, event) => $.evolve({ menu: null, listed: false }).emit(event),
+      Opened: ($, event) =>
+        $.evolve({ menu: null, ...(event.page._tag === "Browse" && { listed: false }) }).emit(
+          event,
+        ),
       ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog, menu: null }),
       ClosedDialog: ($) => $.evolve({ dialog: null }),
@@ -203,7 +206,9 @@ export const ProjectSidebar = Html.component({
 
         return moving && groupOf($.props.snapshot, moving.projectId) === moving.groupId
           ? finished.run(
-              HtmlCommand.focus(projectLinkRef.at(moving.projectId), () => Component.noop),
+              HtmlCommand.focus(projectLinkRef.at(moving.projectId), ({ found }) =>
+                found ? Component.noop : Message.RequestedSearch(),
+              ),
             )
           : finished;
       },
@@ -259,15 +264,6 @@ export const ProjectSidebar = Html.component({
         },
       );
 
-      const emptyTargets =
-        drag === null
-          ? []
-          : [...groups, null].flatMap((group) =>
-              listedSections.some((section) => section.group === group)
-                ? []
-                : [{ group, items: [] }],
-            );
-
       const openedProject = snapshot.projects.find((item) => item.projectId === menu?.target);
       const openedGroup = groups.find(({ id }) => id === menu?.target);
 
@@ -299,21 +295,17 @@ export const ProjectSidebar = Html.component({
         const section = ({ group, items }: OverviewSection<OverviewProject>) => {
           const id = group?.id ?? ungrouped;
 
-          const [heading, listedRows] = SidebarGroup(h, {
+          return SidebarGroup(h, {
             kind: "project",
             group,
             count: items.length,
             folded: folded.includes(id),
             searching,
+            drag,
+            area,
             rows: rows(items),
             onToggle: Message.ToggledGroup({ id }),
           });
-
-          return h.div
-            .key(id)
-            .attrs({ ...dropGroup(id, drag), "data-color": group?.color ?? "none" })
-            .class(group ? sidebarList.group : sidebarList.ungrouped)
-            .children(group === null ? heading : area(id).children(heading), listedRows);
         };
 
         return OverviewSidebar(h, {
@@ -328,7 +320,7 @@ export const ProjectSidebar = Html.component({
           onClearSearch: Message.ClearedSearch(),
           onToggleList: Message.ToggledList(),
           sections: grouped
-            ? [...listedSections, ...emptyTargets].map(section)
+            ? withDropTargets(listedSections, groups, drag).map(section)
             : listedSections.map(({ items }) =>
                 h.ul
                   .key("all")

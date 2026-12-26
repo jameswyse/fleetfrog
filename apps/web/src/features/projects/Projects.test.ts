@@ -16,6 +16,7 @@ import { ProjectEditor } from "./ProjectEditor.ts";
 import { ProjectResources } from "./ProjectResources.ts";
 import { Projects } from "./Projects.ts";
 import { ProjectsRoute } from "./projectSelection.ts";
+import { ProjectSidebar } from "./ProjectSidebar.ts";
 import { ProjectsOverview } from "./ProjectsOverview.ts";
 import { RepositoryPicker } from "./RepositoryPicker.ts";
 import { snapshot, other, projectId } from "./testProjects.ts";
@@ -465,6 +466,23 @@ for (const refused of [false, true]) {
     },
   );
 }
+
+test("a project's dialogs open over the page they were chosen on, and act on that project", () => {
+  const scene = HtmlScene.start(Projects, at(projectId))
+    .loaded("projects", snapshot)
+    .resolve(HtmlCommand.Focus, { found: true })
+    .childEmit(ProjectSidebar, {
+      _tag: "Opened",
+      page: detailsPage(snapshot, orchard),
+      projectId: other,
+    });
+
+  assert.deepEqual(scene.pending, []);
+  scene
+    .childEmit(ProjectEditor, "Details", { _tag: "RequestedDelete" })
+    .click(HtmlLocator.role("button", { name: "Delete project" }));
+  assert.match(pendingChange(scene), { _tag: "Delete", projectId: other });
+});
 
 for (const leftFirst of [false, true]) {
   test(
