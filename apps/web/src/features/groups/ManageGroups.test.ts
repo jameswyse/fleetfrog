@@ -31,6 +31,21 @@ const shown = ({ root }: Groups) =>
     .map((row) => /Cloud|Homelab/.exec(Locator.textOf(row))?.[0]);
 
 test(
+  "a group being moved by its handle says where it is",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* openGroups;
+      const said = () => play.root.all(HtmlLocator.role("status")).map(Locator.textOf).join(" ");
+
+      yield* play.click(handle("Homelab"));
+      assert.match(said(), /Homelab.*position 2 of 2/);
+      yield* play.keydown(handle("Homelab"), "ArrowUp");
+      assert.match(said(), /Homelab.*position 1 of 2/);
+    }).pipe(Effect.provide(machineGroupCommands.pipe(Layer.provideMerge(unconfirmedHub())))),
+  ),
+);
+
+test(
   "a second order is saved after the first, even when the dialog closes in between",
   testEffect(() =>
     Effect.gen(function* () {
