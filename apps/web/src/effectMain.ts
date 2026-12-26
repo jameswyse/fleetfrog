@@ -7,7 +7,6 @@ import { BrowserHost, BrowserRouter } from "effect/ui/html";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 
 import { App } from "./app/App.ts";
-import { holdChangedForms } from "./app/holdChangedForms.ts";
 import { registerServiceWorker } from "./app/registerServiceWorker.ts";
 import { AppRoute, routing } from "./app/routes.ts";
 import { restorePlace } from "./app/scrollPlace.ts";
@@ -83,7 +82,7 @@ BrowserHost.mount(
   root,
 ).pipe(
   Layer.provide([BrowserRouter.layer(routing), dashboard]),
-  Layer.merge(Layer.mergeAll(registerServiceWorker, restorePlace, holdChangedForms)),
+  Layer.merge(Layer.merge(registerServiceWorker, restorePlace)),
   Layer.launch,
   Effect.withTracerEnabled(false),
   Effect.runFork,

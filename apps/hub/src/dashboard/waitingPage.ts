@@ -88,8 +88,8 @@ export function waitingPage({
       button:hover {
         color: var(--ink);
       }
-      main[data-paused] svg * {
-        animation-play-state: paused !important;
+      main[data-paused] :is(.frog, .ripple) {
+        animation-play-state: paused;
       }
       @media (prefers-reduced-motion: reduce) {
         button {

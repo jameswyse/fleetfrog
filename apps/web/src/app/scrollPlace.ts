@@ -40,22 +40,18 @@ const takePlace = Effect.try({
   catch: () => "StorageBlocked" as const,
 }).pipe(Effect.flatMap(decode), Effect.option);
 
-function scrollOnceFilled(scroller: Element | null, { left, top }: typeof Offset.Type) {
+function reachesOffset(scroller: Element | null, { left, top }: typeof Offset.Type) {
   if (left === 0 && top === 0) {
     return true;
   }
 
-  if (
-    scroller === null ||
-    scroller.scrollWidth - scroller.clientWidth < Math.floor(left) ||
-    scroller.scrollHeight - scroller.clientHeight < Math.floor(top)
-  ) {
-    return false;
-  }
+  scroller?.scrollTo({ left, top, behavior: "instant" });
 
-  scroller.scrollTo({ left, top, behavior: "instant" });
-
-  return true;
+  return (
+    scroller !== null &&
+    scroller.scrollLeft >= Math.floor(left) &&
+    scroller.scrollTop >= Math.floor(top)
+  );
 }
 
 const personMoved = Stream.suspend(() =>
@@ -78,7 +74,7 @@ export const restorePlace = Layer.effectDiscard(
     const { page, scroller } = place.value;
 
     yield* Effect.sync(() =>
-      [scrollOnceFilled(markedScroller(), scroller), scrollOnceFilled(pageScroller(), page)].every(
+      [reachesOffset(markedScroller(), scroller), reachesOffset(pageScroller(), page)].every(
         Boolean,
       ),
     ).pipe(

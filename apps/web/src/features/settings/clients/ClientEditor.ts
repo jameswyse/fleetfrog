@@ -7,6 +7,7 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
 import { CopyButton } from "#/ui/CopyButton.ts";
 import { guideLink } from "#/ui/guideLink.ts";
+import { holdsPage } from "#/ui/isEditing.ts";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientGrant, ClientLabel, GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
@@ -465,9 +466,9 @@ export const ClientEditor = Html.component({
         .attr("tabindex", "-1")
         .class("scroll-mt-20 text-lg font-semibold");
 
-      const box = h.section.class(
-        "mx-auto max-w-xl space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5",
-      );
+      const box = h.section
+        .attr(holdsPage, "")
+        .class("mx-auto max-w-xl space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5");
 
       const readOnly = h.input.class(field + " font-mono").attrs({
         type: "text",

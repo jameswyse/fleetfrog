@@ -50,6 +50,7 @@ testOwner(
     await updateHub({ fleet, browser, screen });
     await expect.poll(() => runsOldVersion(browser)).toBe(false);
     await expect.poll(pageTop).toBe(150);
+    expect(await browser.evaluate<string>("() => location.pathname")).toBe("/fleet");
 
     const gridPlace = () =>
       browser.evaluate<string>(`(() => {
