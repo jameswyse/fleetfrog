@@ -6,7 +6,7 @@ import type { CheckoutSummary } from "@fleetfrog/protocol/domain/checkoutSummary
 import type { MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-export type CellProblem = "Unreadable" | "Conflicts" | "Operation" | "UpstreamGone";
+export type CellProblem = "Unavailable" | "Unreadable" | "Conflicts" | "Operation" | "UpstreamGone";
 
 export interface CellSummary {
   readonly entries: ReadonlyArray<MachineCheckout>;

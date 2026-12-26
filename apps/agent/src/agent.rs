@@ -287,8 +287,16 @@ impl Session {
     async fn status(&self, current: &Configuration) -> Duration {
         if let Err(error) = self.scanner.status(&current.schedule).await {
             log::warning("Status scan failed", error);
+            return Duration::from_secs(current.schedule.status_seconds);
         }
 
+        if let Some(retry) = self.scanner.retry_archives() {
+            self.track(tokio::spawn(async move {
+                if let Err(error) = retry.await {
+                    log::warning("Archive status scan failed", error);
+                }
+            }));
+        }
         self.scanner.until_next_pass(&current.schedule)
     }
 
@@ -381,18 +389,25 @@ impl Session {
             HubCommand::CreateFolder { request_id, path } => {
                 let folders = self.folders.lock().unwrap().clone();
                 let home = self.home.clone();
-                let outcome = ask(&path.clone(), move || {
-                    create_repository_folder(
-                        &path,
-                        &folders.roots,
-                        folders.archive_folder.as_deref(),
-                        &home,
-                    )
-                })
-                .await
-                .unwrap_or_else(|Silent| FolderOutcome::Failed {
-                    message: NOT_ANSWERING.into(),
-                });
+                let outcome =
+                    if !crate::checkout_disks::destinations_available(&[path.as_str()]).await {
+                        FolderOutcome::Failed {
+                            message: NOT_ANSWERING.into(),
+                        }
+                    } else {
+                        ask(&path.clone(), move || {
+                            create_repository_folder(
+                                &path,
+                                &folders.roots,
+                                folders.archive_folder.as_deref(),
+                                &home,
+                            )
+                        })
+                        .await
+                        .unwrap_or_else(|Silent| FolderOutcome::Failed {
+                            message: NOT_ANSWERING.into(),
+                        })
+                    };
                 let answered = self
                     .client
                     .call(AgentRequest::ReportFolder {

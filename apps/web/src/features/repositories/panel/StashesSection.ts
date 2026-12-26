@@ -98,7 +98,7 @@ export const StashesSection = Html.component({
   update: { RequestedDrop: (_$, { stashes }) => stashes, Closed: () => null },
   view: (h, dropping) => {
     const { machine, checkout, git } = h.props;
-    const mayDrop = canRun(h.queries.session, "DropStashes");
+    const mayDrop = !checkout.unavailable && canRun(h.queries.session, "DropStashes");
     const runs = runsOf(h.queries.runs);
     const setDropping = (stashes: typeof Stashes.Type) => Message.RequestedDrop({ stashes });
 

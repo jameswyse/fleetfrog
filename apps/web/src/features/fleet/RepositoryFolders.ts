@@ -38,6 +38,10 @@ function folderNote(status: FolderStatus | null | undefined, repositories: numbe
     return { text: "Not checked yet", problem: false } satisfies FolderNote;
   }
 
+  if (status === "Unavailable") {
+    return { text: "Unavailable", problem: true };
+  }
+
   if (status === "Folder") {
     const text =
       repositories === 0 ? "No repositories" : plural(repositories, "repository", "repositories");

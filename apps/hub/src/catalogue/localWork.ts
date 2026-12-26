@@ -150,9 +150,22 @@ export function localWork(
         continue;
       }
 
+      const unavailable = new Map(
+        entries.flatMap(({ checkout }) =>
+          checkout.unavailable ? [[checkout.path, checkout.scannedAt] as const] : [],
+        ),
+      );
+
+      if (unavailable.size) {
+        partial.add(machine);
+      }
+
       const firstByBranch = new Map<string | null, LocalWorkRow>();
 
-      const add = (row: LocalWorkRow, time: number) => {
+      const add = (work: LocalWorkRow, time: number) => {
+        const at = unavailable.get(work.path);
+        const row = at ? { ...work, unavailableSinceRead: at } : work;
+
         if (
           entries.length > 1 &&
           (row.branch !== null || row.kind === "stashes") &&

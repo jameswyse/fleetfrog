@@ -225,6 +225,11 @@ pub async fn delete_checkout(
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
 
+    if let Some(message) =
+        git::registration_problem(&location.common_directory, worktrees.len()).await?
+    {
+        return Ok(failed(message));
+    }
     for worktree in worktrees
         .iter()
         .filter(|tree| tree.state == WorktreeState::Present)
@@ -414,6 +419,11 @@ async fn purge_problem(
     id: &str,
 ) -> Result<Option<ActionOutcome>, GitError> {
     let item = &trashed.item;
+    if let Some(message) =
+        git::registration_problem(&paths::join(&trashed.checkout, ".git"), worktrees.len()).await?
+    {
+        return Ok(Some(failed(message)));
+    }
     git::check_broken_worktrees(&trashed.checkout, worktrees)?;
     if let Some(problem) = worktree_problem(item, worktrees, false) {
         return Ok(Some(problem));

@@ -374,6 +374,9 @@ export const FleetRpcs = RpcGroup.make(
     success: FolderOutcome,
     error: MachineNotFound,
   }),
+  Rpc.make("ForgetCheckout", {
+    payload: { machineId: MachineId, path: Schema.String, scannedAt: Schema.DateTimeUtc },
+  }),
   Rpc.make("RemoveMachine", { payload: { machineId: MachineId }, error: MachineNotFound }),
   Rpc.make("UpdateAgent", {
     payload: { machineId: MachineId },

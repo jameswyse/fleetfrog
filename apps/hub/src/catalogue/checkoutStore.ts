@@ -1,7 +1,7 @@
-import { Cache, Context, Duration, Effect, Exit, Layer, Schema } from "effect";
+import { Cache, Context, DateTime, Duration, Effect, Exit, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { Checkout } from "@fleetfrog/protocol/domain/checkout";
+import { ReportedCheckout, type Checkout } from "@fleetfrog/protocol/domain/checkout";
 import { maximumReportedItems } from "@fleetfrog/protocol/domain/reported";
 
 import { JsonColumn } from "../persistence/database.ts";
@@ -12,7 +12,7 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 
 const rereadAfter = Duration.minutes(5);
 
-const CheckoutJson = JsonColumn(Checkout);
+const CheckoutJson = JsonColumn(ReportedCheckout);
 const encodeCheckout = Schema.encodeSync(CheckoutJson);
 
 const decodePaths = Schema.decodeUnknownEffect(
@@ -20,13 +20,14 @@ const decodePaths = Schema.decodeUnknownEffect(
 );
 
 const decodeRows = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ checkout_json: CheckoutJson })),
+  Schema.Array(Schema.Struct({ checkout_json: CheckoutJson, unavailable: Schema.Boolean })),
 );
 
 interface StatusChanges {
   readonly machineId: MachineId;
   readonly changed: ReadonlyArray<Checkout>;
   readonly removedPaths: ReadonlyArray<string>;
+  readonly unavailablePaths?: ReadonlyArray<string>;
 }
 
 export class CheckoutStore extends Context.Service<
@@ -38,6 +39,11 @@ export class CheckoutStore extends Context.Service<
     readonly replace: (inventory: {
       readonly machineId: MachineId;
       readonly checkouts: ReadonlyArray<Checkout>;
+    }) => Effect.Effect<void, StorageError>;
+    readonly forget: (selection: {
+      readonly machineId: MachineId;
+      readonly path: string;
+      readonly scannedAt: DateTime.Utc;
     }) => Effect.Effect<void, StorageError>;
     readonly apply: (changes: StatusChanges) => Effect.Effect<void, StorageError>;
   }
@@ -54,17 +60,22 @@ export class CheckoutStore extends Context.Service<
               machine_id: machineId,
               path: checkout.path,
               checkout_json: encodeCheckout(checkout),
-            })} on conflict (machine_id, path) do update set checkout_json = excluded.checkout_json`,
+            })} on conflict (machine_id, path) do update set checkout_json = excluded.checkout_json, unavailable = false`,
           { discard: true },
         );
 
       const checkoutsByMachine = yield* Cache.makeWith(
         (machineId: MachineId) =>
-          sql`select checkout_json from checkouts where machine_id = ${machineId}`.pipe(
+          sql`select checkout_json, unavailable from checkouts where machine_id = ${machineId}`.pipe(
             Effect.flatMap(decodeRows),
             Effect.map(
               (rows) =>
-                new Map(rows.map(({ checkout_json }) => [checkout_json.path, checkout_json])),
+                new Map<string, Checkout>(
+                  rows.map(({ checkout_json, unavailable }) => [
+                    checkout_json.path,
+                    unavailable ? { ...checkout_json, unavailable: true } : checkout_json,
+                  ]),
+                ),
             ),
           ),
         {
@@ -86,11 +97,17 @@ export class CheckoutStore extends Context.Service<
         machineId,
         changed,
         removedPaths,
+        unavailablePaths = [],
       }: StatusChanges) {
         yield* sql`select id from machines where id = ${machineId} for no key update`;
 
         if (removedPaths.length > 0) {
           yield* sql`delete from checkouts where machine_id = ${machineId} and ${sql.in("path", removedPaths)}`;
+        }
+
+        if (unavailablePaths.length > 0) {
+          yield* sql`update checkouts set unavailable = true where machine_id = ${machineId}
+            and not unavailable and ${sql.in("path", unavailablePaths)}`;
         }
 
         const stored = new Set(
@@ -123,8 +140,15 @@ export class CheckoutStore extends Context.Service<
           yield* sql`delete from checkouts where machine_id = ${machineId}`;
           yield* upsert(machineId, checkouts);
         }, write),
+        forget: Effect.fn("CheckoutStore.forget")(function* ({ machineId, path, scannedAt }) {
+          yield* sql`select id from machines where id = ${machineId} for no key update`;
+          yield* sql`delete from checkouts where machine_id = ${machineId} and path = ${path}
+            and unavailable and checkout_json::json->>'scannedAt' = ${DateTime.formatIso(scannedAt)}`;
+        }, write),
         apply: (report) =>
-          report.changed.length === 0 && report.removedPaths.length === 0
+          report.changed.length === 0 &&
+          report.removedPaths.length === 0 &&
+          !report.unavailablePaths?.length
             ? Effect.void
             : applyChanges(report),
       };

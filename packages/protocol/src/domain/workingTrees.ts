@@ -71,7 +71,7 @@ function lifecycleOf(options: {
   const { checkout, merge } = options;
   const git = gitOf(checkout);
 
-  if (git === null || git.head._tag !== "Branch") {
+  if (checkout.unavailable || git === null || git.head._tag !== "Branch") {
     return active;
   }
 
@@ -192,10 +192,11 @@ function outlineClone(options: {
 
   const trees = main === null ? linked : [main, ...linked];
 
-  const [anchor] = trees.flatMap(({ entry, git }) =>
+  const anchors = trees.flatMap(({ entry, git }) =>
     entry === null || git === null ? [] : [{ checkout: entry.checkout, git }],
   );
 
+  const anchor = anchors.find(({ checkout }) => !checkout.unavailable) ?? anchors[0];
   const branches = anchor?.git.branches;
 
   return {

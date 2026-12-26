@@ -1,4 +1,4 @@
-import { summariseCheckout } from "@fleetfrog/protocol/domain/checkoutSummary";
+import { problemOf, summariseCheckout } from "@fleetfrog/protocol/domain/checkoutSummary";
 
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryIdentity } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -47,12 +47,7 @@ export function latestCommitAt(repository: Repository) {
 function attentionRank(repository: Repository) {
   const summaries = repository.checkouts.map(({ checkout }) => summariseCheckout(checkout));
 
-  if (
-    summaries.some(
-      (summary) =>
-        summary._tag === "Unreadable" || summary.conflicts || summary.upstream === "gone",
-    )
-  ) {
+  if (problemOf(summaries) !== null) {
     return 0;
   }
 

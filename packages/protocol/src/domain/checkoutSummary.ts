@@ -2,24 +2,26 @@ import { conflictedFiles } from "./checkout.ts";
 
 import type { Checkout, Head, MergedPullRequest, Operation, Upstream } from "./checkout.ts";
 
-export type CheckoutSummary =
-  | { readonly _tag: "Unreadable"; readonly message: string }
-  | {
-      readonly _tag: "Read";
-      readonly branch: string;
-      readonly changed: number;
-      readonly untracked: number;
-      readonly stashes: number;
-      readonly conflicts: boolean;
-      readonly operation: Operation | null;
-      readonly ahead: number;
-      readonly behind: number;
-      readonly upstream: "tracking" | "none" | "gone";
-      readonly merged: boolean;
-      readonly remoteMoved: boolean;
-      readonly hasChanges: boolean;
-      readonly outOfSync: boolean;
-    };
+export type CheckoutSummary = Pick<Checkout, "unavailable"> &
+  (
+    | { readonly _tag: "Unreadable"; readonly message: string }
+    | {
+        readonly _tag: "Read";
+        readonly branch: string;
+        readonly changed: number;
+        readonly untracked: number;
+        readonly stashes: number;
+        readonly conflicts: boolean;
+        readonly operation: Operation | null;
+        readonly ahead: number;
+        readonly behind: number;
+        readonly upstream: "tracking" | "none" | "gone";
+        readonly merged: boolean;
+        readonly remoteMoved: boolean;
+        readonly hasChanges: boolean;
+        readonly outOfSync: boolean;
+      }
+  );
 
 function trackingState(upstream: Upstream | null) {
   if (upstream === null) {
@@ -71,7 +73,11 @@ export function mergeProof(checkout: Checkout): MergeProof | null {
 
 export function summariseCheckout(checkout: Checkout): CheckoutSummary {
   if (checkout.status._tag === "Failed") {
-    return { _tag: "Unreadable", message: checkout.status.message };
+    return {
+      ...(checkout.unavailable && { unavailable: checkout.unavailable }),
+      _tag: "Unreadable",
+      message: checkout.status.message,
+    };
   }
 
   const { git } = checkout.status;
@@ -96,6 +102,7 @@ export function summariseCheckout(checkout: Checkout): CheckoutSummary {
   const merged = mergeProof(checkout) !== null;
 
   return {
+    ...(checkout.unavailable && { unavailable: checkout.unavailable }),
     _tag: "Read",
     branch,
     changed,
@@ -114,6 +121,10 @@ export function summariseCheckout(checkout: Checkout): CheckoutSummary {
 }
 
 export function problemOf(summaries: ReadonlyArray<CheckoutSummary>) {
+  if (summaries.some(({ unavailable }) => unavailable)) {
+    return "Unavailable";
+  }
+
   if (summaries.some(({ _tag }) => _tag === "Unreadable")) {
     return "Unreadable";
   }

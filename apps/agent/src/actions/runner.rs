@@ -743,6 +743,39 @@ impl ActionRunner {
             return self.refuse(run_id, request, reason, outcome).await;
         }
 
+        let available = match &work {
+            Work::Clone { .. } => true,
+            Work::Fetch(location)
+            | Work::Pull(location, _)
+            | Work::Stash(location)
+            | Work::Switch { location, .. }
+            | Work::RestoreBranch(location, _)
+            | Work::RestoreStash(location, _)
+            | Work::Discard(location) => {
+                self.0
+                    .scanner
+                    .action_available(&lock_key, Some(&location.path))
+                    .await
+            }
+            Work::Archive(_)
+            | Work::Unarchive(_)
+            | Work::Trash { .. }
+            | Work::Delete { .. }
+            | Work::RemoveWorktree { .. }
+            | Work::DeleteBranches(..)
+            | Work::DropStashes(..)
+            | Work::PurgeBranch(..)
+            | Work::PurgeStash(..)
+            | Work::RestoreCheckout(_)
+            | Work::PurgeCheckout(_) => self.0.scanner.action_available(&lock_key, None).await,
+        };
+        if !available {
+            drop((slot, repository));
+            return self
+                .refuse(run_id, request, NOT_ANSWERING.into(), failed(NOT_ANSWERING))
+                .await;
+        }
+
         self.send(run_id, ActionUpdate::Started).await;
         audit::write(AuditEntry::ActionStarted {
             run_id: run_id.to_string(),
@@ -883,7 +916,12 @@ impl ActionRunner {
                 return no_checkout();
             };
 
-            if is_silent(&repository.common_directory) {
+            if !self
+                .0
+                .scanner
+                .action_available(&repository.common_directory, None)
+                .await
+            {
                 return failed(NOT_ANSWERING.into());
             }
 
@@ -918,7 +956,12 @@ impl ActionRunner {
             return no_checkout();
         };
 
-        if is_silent(&location.common_directory) {
+        if !self
+            .0
+            .scanner
+            .action_available(&location.common_directory, None)
+            .await
+        {
             return failed(NOT_ANSWERING.into());
         }
 
