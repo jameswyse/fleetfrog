@@ -132,7 +132,6 @@ mod tests {
 
     use super::*;
     use crate::history::sources::{Source, session_file};
-    use crate::history::transcript::EventForm;
     use crate::protocol::{HistoryTool, Recording};
     use crate::test_support::Sandbox;
 
@@ -183,7 +182,7 @@ mod tests {
                 subagent: None,
             };
             let file = session_file(path.into(), tool, recording, Source::Log).unwrap();
-            let beginning = Checkpoint::start(tool, EventForm::Extended);
+            let beginning = Checkpoint::start(tool, Some(2));
             let end = read(&file, &beginning, None, || false, |_| Ok(())).unwrap();
             let upload = |from: &Checkpoint, resume: &HistoryPosition| {
                 uploaded(Upload {

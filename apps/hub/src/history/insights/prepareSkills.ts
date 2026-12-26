@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 
 import { activityFormats } from "../activity/activityFormats.ts";
 import { readTime } from "../sessionSummary.ts";
+import { claudeSkills } from "./claudeSkills.ts";
 import { confirmedScriptReads } from "./codexSkills.ts";
 import { returnedText, setupSkills } from "./skillReads.ts";
 
@@ -14,12 +15,14 @@ import type { StaleSession } from "../catchUpSessions.ts";
 import type { skillReads } from "./skillReads.ts";
 
 interface Call {
+  readonly call: string;
   readonly ordinal: number;
   readonly at: string;
   readonly model: string | null;
   readonly identity: string | null;
   readonly tool: string;
   readonly result: number;
+  readonly shortened: boolean;
   readonly reads: ReturnType<typeof skillReads>;
 }
 
@@ -42,15 +45,18 @@ const decodeEvents = Schema.decodeUnknownEffect(
   ),
 );
 
-function sizeOf(text: string | null, full: boolean) {
+function sizeOf(text: string | null, full: boolean, shortened = false) {
   const content = text?.replace(
     /\[omitted\]|\[redacted\]|^Warning: truncated output[^\n]*\n*|…\d+ (?:tokens|chars) truncated…/gm,
     "",
   );
 
+  const captured = !shortened && Boolean(content) && content === text;
+
   return {
     characters: content ? Array.from(content).length : null,
-    complete: Boolean(content) && content === text && full,
+    complete: captured && full,
+    excerpt: captured && !full,
   };
 }
 
@@ -63,7 +69,10 @@ export const prepareSkills = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const kind = setupKinds[agent];
 
-  if (!kind && calls.length === 0) {
+  const claude =
+    agent === "claude-code" ? yield* claudeSkills({ owner, session }, modelForSetup) : null;
+
+  if (!kind && calls.length === 0 && !claude?.additions.length) {
     return [];
   }
 
@@ -83,6 +92,11 @@ export const prepareSkills = Effect.fnUntraced(function* (
     const call = byResult.get(ordinal);
 
     if (call) {
+      const measurement =
+        call.tool === "Skill"
+          ? claude?.calls.get(createHash("sha256").update(call.call).digest("hex"))
+          : undefined;
+
       const output = length <= limit ? returnedText(agent, call.tool, body) : null;
 
       const reads =
@@ -91,17 +105,19 @@ export const prepareSkills = Effect.fnUntraced(function* (
           : call.reads.map(({ skill, complete, measured }) => ({
               skill,
               complete,
+              shortened: false,
               text: measured ? output : null,
             }));
 
-      return reads.map(({ skill, complete, text }) => ({
+      return reads.map(({ skill, complete, text, shortened }) => ({
         ordinal: call.ordinal,
         at: call.at,
         model: call.model,
         identity: call.identity,
         linkable: true,
+        attachment: "",
         skill,
-        ...sizeOf(text, complete),
+        ...(measurement ?? sizeOf(text, complete, call.shortened || shortened)),
       }));
     }
 
@@ -117,12 +133,17 @@ export const prepareSkills = Effect.fnUntraced(function* (
       model: model ?? modelForSetup(ordinal),
       skill,
       linkable: kind !== "context",
+      attachment: "",
       identity: createHash("md5")
         .update(JSON.stringify([agent, "setup", time, skill, text]))
         .digest("hex"),
       ...sizeOf(text, true),
     }));
   });
+
+  for (const addition of claude?.additions ?? []) {
+    loads.push(addition);
+  }
 
   if (loads.length === 0) {
     return [];
@@ -148,6 +169,10 @@ export const prepareSkills = Effect.fnUntraced(function* (
         boundary++;
       }
 
+      if (load.attachment) {
+        return { ...load, repeat: null };
+      }
+
       const last = previous.get(load.skill);
       previous.set(load.skill, boundary);
 
@@ -169,8 +194,8 @@ export const saveSkills = Effect.fnUntraced(function* (
   yield* sql`delete from history_skill_loads where owner=${owner} and session=${session}`;
 
   if (loads.length > 0) {
-    yield* sql`insert into history_skill_loads(owner,session,ordinal,identity,at,model,skill,characters,complete,repeat,linkable)
+    yield* sql`insert into history_skill_loads(owner,session,ordinal,identity,at,model,skill,characters,complete,repeat,linkable,attachment,excerpt)
       select ${owner},${session}::uuid,l.* from jsonb_to_recordset(${JSON.stringify(loads)}::jsonb)
-        l(ordinal int,identity uuid,at timestamptz,model text,skill text,characters int,complete boolean,repeat text,linkable boolean)`;
+        l(ordinal int,identity uuid,at timestamptz,model text,skill text,characters int,complete boolean,repeat text,linkable boolean,attachment text,excerpt boolean)`;
   }
 });

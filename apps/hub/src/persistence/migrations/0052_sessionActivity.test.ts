@@ -4,6 +4,7 @@ import { Array, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { eventVersion } from "@fleetfrog/protocol/agent/history";
 import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -97,7 +98,7 @@ test(
         _tag: "Positions",
         positions: [transcript],
         activity: [from],
-        events: 2,
+        events: eventVersion,
       });
 
       const to = { reader: 1, events: events.length, rows: 2, chain: "b".repeat(32) };

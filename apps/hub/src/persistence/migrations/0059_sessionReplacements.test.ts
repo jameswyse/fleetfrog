@@ -4,6 +4,7 @@ import { Array, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { eventVersion } from "@fleetfrog/protocol/agent/history";
 import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -72,7 +73,7 @@ test(
 
       assert.match(yield* history.positions(machine, { ...key, sessions: [recording] }), {
         positions: [transcript],
-        events: 2,
+        events: eventVersion,
       });
 
       const queued = line({ ...common, kind: "assistant", body: "Which pump?" });

@@ -54,7 +54,7 @@ use private_sessions::{PrivateSessions, are_still_shared, screen};
 use record::{Record, Scan};
 use sources::{Listing, SessionFile, SessionKey};
 use titles::CodexNames;
-use transcript::{Checkpoint, EventForm, read};
+use transcript::{Checkpoint, read};
 use upload::{BatchLimit, Ended, LARGEST_BATCH, LARGEST_PLAIN_BATCH, Upload};
 
 const TURN: Duration = Duration::from_secs(15);
@@ -557,16 +557,15 @@ impl Collector {
             return None;
         };
         let (file, end) = self.longest(session)?;
-        let is_described = held.reader == activity::READER
+        let reader = activity::version(file.key.tool, self.progress.record.event_version);
+        let is_described = held.reader == reader
             && end
                 .activity
                 .as_ref()
                 .is_some_and(|activity| activity.position == *held);
 
-        (!is_described
-            && held.reader <= activity::READER
-            && self.progress.record.current(file).is_some())
-        .then_some((file, end, held))
+        (!is_described && held.reader <= reader && self.progress.record.current(file).is_some())
+            .then_some((file, end, held))
     }
 
     async fn describe_sessions(&mut self, sessions: &[Session], mut rereading: Duration) -> Pass {
@@ -618,9 +617,11 @@ impl Collector {
         held: ActivityPosition,
         rereading: &mut Duration,
     ) -> Result<(), Interruption> {
-        let beginning = end.beginning(file.key.tool);
+        let events = self.progress.record.event_version;
+        let reader = activity::version(file.key.tool, events);
+        let beginning = Checkpoint::start(file.key.tool, events);
 
-        if held.reader == activity::READER {
+        if held.reader == reader {
             let described = self
                 .progress
                 .record
@@ -650,7 +651,7 @@ impl Collector {
         let upload = ActivityUpload {
             file: file.clone(),
             from: beginning,
-            resume: activity::beginning(),
+            resume: activity::beginning(reader),
             end,
         };
 
@@ -779,7 +780,7 @@ impl Collector {
                     activity,
                     events,
                 }) if positions.len() == keys.len() => {
-                    self.progress.record.form = EventForm::read_by(events);
+                    self.progress.record.event_version = events;
 
                     let mut activity = activity.map(Vec::into_iter);
                     let held = positions.into_iter().map(|transcript| {
@@ -911,14 +912,17 @@ impl Collector {
         let earlier = self.progress.record.earlier(file).cloned();
         let stopping = self.client.stop_retries.clone();
         let scanned = file.clone();
-        let form = self.progress.record.form;
+        let events = self.progress.record.event_version;
         let result = in_background(move || {
             let earlier = match earlier {
                 Some(earlier) if earlier.precedes(&scanned)? => Some(earlier),
                 _ => None,
             };
             let continued = earlier.is_some();
-            let from = earlier.unwrap_or_else(|| Checkpoint::start(scanned.key.tool, form));
+            let mut from = earlier.unwrap_or_else(|| Checkpoint::start(scanned.key.tool, events));
+            from.activity = from.activity.filter(|progress| {
+                progress.position.reader == activity::version(scanned.key.tool, events)
+            });
 
             read(
                 &scanned,
@@ -978,7 +982,8 @@ impl Collector {
             return Ok(());
         }
 
-        let beginning = end.beginning(file.key.tool).without_activity();
+        let beginning =
+            Checkpoint::start(file.key.tool, self.progress.record.event_version).without_activity();
         let end = end.without_activity();
 
         if (1..end.position.pieces).contains(&position.pieces)

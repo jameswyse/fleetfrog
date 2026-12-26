@@ -5,7 +5,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
 use super::super::sources::{SessionFile, Source, session_file};
-use super::super::transcript::{Checkpoint, EventForm, Reading, read};
+use super::super::transcript::{Checkpoint, Reading, read};
 use super::super::upload::Ended;
 use super::super::{antigravity, grok, opencode_database, zcode_database};
 use super::upload::{ActivityUpload, Batch};
@@ -75,6 +75,10 @@ fn file(tool: HistoryTool, home: &Sandbox) -> SessionFile {
         return grok::list(Path::new(&home.path("projects"))).remove(0);
     }
 
+    log_file(tool, home, &log)
+}
+
+fn log_file(tool: HistoryTool, home: &Sandbox, log: &str) -> SessionFile {
     let path = PathBuf::from(home.path(&format!("{}.jsonl", name(tool))));
     let recording = Recording {
         session: "0f8fad5b-d9cb-469f-a165-70867728950e".to_owned(),
@@ -115,7 +119,8 @@ fn readers_record_the_activity_the_hub_is_tested_with() {
         .into_iter()
         .map(|tool| {
             let file = file(tool, &home);
-            let (facts, _) = facts_from(&file, &Checkpoint::start(tool, EventForm::Extended), None);
+            let from = Checkpoint::start(tool, Some(3));
+            let (facts, _) = facts_from(&file, &from, None);
 
             (name(tool), Value::Array(facts))
         })
@@ -144,7 +149,7 @@ fn a_credential_that_ends_far_past_the_preview_never_shows() {
 
 fn row_ends(file: &SessionFile) -> Vec<u64> {
     let mut ends = Vec::new();
-    let start = Checkpoint::start(file.key.tool, EventForm::Extended);
+    let start = Checkpoint::start(file.key.tool, Some(3));
 
     read(
         file,
@@ -178,14 +183,11 @@ fn stopping_after_any_row_and_saving_the_checkpoint_changes_nothing() {
         HistoryTool::Zcode,
     ] {
         let file = file(tool, &home);
-        let (whole, end) = facts_from(&file, &Checkpoint::start(tool, EventForm::Extended), None);
+        let (whole, end) = facts_from(&file, &Checkpoint::start(tool, Some(3)), None);
 
         for offset in row_ends(&file) {
-            let (mut facts, stopped) = facts_from(
-                &file,
-                &Checkpoint::start(tool, EventForm::Extended),
-                Some(offset),
-            );
+            let (mut facts, stopped) =
+                facts_from(&file, &Checkpoint::start(tool, Some(3)), Some(offset));
             let saved = serde_json::from_str(&serde_json::to_string(&stopped).unwrap()).unwrap();
             let (rest, resumed) = facts_from(&file, &saved, None);
 
@@ -213,12 +215,119 @@ fn uploaded(upload: ActivityUpload) -> (Vec<Batch>, Ended) {
 }
 
 #[test]
+fn claude_counts_the_recorded_attachment_even_when_it_ends_mid_instruction() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::ClaudeCode;
+    let shortened = format!(
+        "{}{}",
+        "Pick 🪴".repeat(3200),
+        "\n\n[... skill content truncated for compaction; use Read on the skill path if you need the full text]"
+    );
+    let text = "Base directory for this skill: /example/plant\n\nSow in spring.";
+    let command = |uuid: &str| {
+        json!({
+            "type":"user", "uuid":uuid,
+            "message":{"role":"user","content":"<command-message>prune</command-message>\n<command-name>/prune</command-name>\n<command-args>pear</command-args>"}
+        })
+    };
+    let activation = |parent: &str| {
+        json!({
+            "type":"user","isMeta":true,"uuid":"slash","parentUuid":parent,
+            "message":{"role":"user","content":[{"type":"text","text":text}]}
+        })
+    };
+    let rows = [
+        command("first"),
+        activation("another"),
+        command("second"),
+        activation("second"),
+        command("third"),
+        json!({
+            "type":"user","isMeta":true,"uuid":"no-parent",
+            "message":{"role":"user","content":text.replace("/plant", "/prune")}
+        }),
+        json!({
+            "type":"attachment","uuid":"copy","timestamp":"2026-12-18T10:00:00Z",
+            "attachment":{"type":"invoked_skills","skills":[
+                {"name":"prune","path":"/example/prune/SKILL.md","content":shortened},
+                {"name":"garden:plant","content":"Plant 🪴"}
+            ]}
+        }),
+        json!({"type":"user","isMeta":true,"sourceToolUseID":"private-notes.md",
+            "message":{"role":"user","content":text}}),
+    ];
+    let log = rows
+        .iter()
+        .map(|row| format!("{row}\n"))
+        .collect::<String>();
+    let file = log_file(tool, &home, &log);
+    let start = Checkpoint::start(tool, Some(3));
+    let (rows, _) = facts_from(&file, &start, None);
+    let sizes = rows
+        .iter()
+        .filter(|row| row["kind"] == "skill")
+        .collect::<Vec<_>>();
+    assert_eq!(sizes.len(), 5);
+    assert_eq!(sizes[0]["event"], 3);
+    assert_eq!(sizes[1]["event"], 5);
+    assert_eq!(sizes[2]["characters"], shortened.chars().count());
+    assert_eq!(sizes[3]["reattached"], "garden:plant");
+    assert_eq!(sizes[3]["characters"], 7);
+    let wire = json!(sizes).to_string();
+    for private in ["private-notes.md", "Sow in spring", "Pick", "/example/"] {
+        assert!(!wire.contains(private));
+    }
+}
+
+#[test]
+fn claude_sizes_match_when_a_checkpoint_separates_a_reminder_and_the_full_instructions() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::ClaudeCode;
+    let start = Checkpoint::start(tool, Some(3));
+    let call = json!({"type":"assistant","message":{"role":"assistant","content":[
+        {"type":"tool_use","id":"repeat","name":"Skill","input":{"skill":"prune"}}
+    ]}});
+    let result = json!({"type":"user","message":{"role":"user","content":[
+        {"type":"tool_result","tool_use_id":"repeat","content":"Launching skill: prune"}
+    ]}});
+    let meta = |text: &str| {
+        json!({"type":"user","isMeta":true,"sourceToolUseID":"repeat",
+        "message":{"role":"user","content":text}})
+    };
+    let text = "Base directory for this skill: /example/prune\n\nCut 🪴";
+    let notice = meta("Use the previously loaded skill.");
+    let first = format!("{call}\n{result}\n{notice}\n");
+    let file = log_file(tool, &home, &format!("{first}{}\n", meta(text)));
+    let (mut rows, checkpoint) = facts_from(&file, &start, Some(first.len() as u64));
+    let (later, end) = facts_from(&file, &checkpoint, None);
+    rows.extend(later);
+    let (whole, full_end) = facts_from(&file, &start, None);
+    assert_eq!(end, full_end);
+    assert_eq!(rows, whole);
+    let skills = rows
+        .iter()
+        .filter(|row| row["kind"] == "skill")
+        .collect::<Vec<_>>();
+    assert_eq!(skills.len(), 2);
+    assert_eq!(skills[0]["notice"], true);
+    assert_eq!(skills[0]["key"], skills[1]["key"]);
+    assert_eq!(
+        skills[1],
+        &json!({"kind":"skill","key":crate::sha256_hex(b"repeat"),"characters":text.chars().count()})
+    );
+    let legacy = Checkpoint::start(tool, Some(2));
+    let (older, old_end) = facts_from(&file, &legacy, None);
+    assert_eq!(old_end.position, end.position);
+    assert!(older.iter().all(|row| row["kind"] != "skill"));
+}
+
+#[test]
 fn an_upload_resumed_after_any_batch_sends_exactly_the_rest() {
     let home = Sandbox::new();
 
     for tool in TOOLS {
         let file = file(tool, &home);
-        let start = Checkpoint::start(tool, EventForm::Extended);
+        let start = Checkpoint::start(tool, Some(3));
         let (facts, end) = facts_from(&file, &start, None);
         let upload = |from: &Checkpoint, resume| {
             uploaded(ActivityUpload {
@@ -228,7 +337,7 @@ fn an_upload_resumed_after_any_batch_sends_exactly_the_rest() {
                 end: end.clone(),
             })
         };
-        let (batches, ended) = upload(&start, beginning());
+        let (batches, ended) = upload(&start, beginning(super::version(tool, Some(3))));
         let rows = |batches: &[Batch]| -> Vec<Value> {
             batches
                 .iter()

@@ -456,6 +456,236 @@ async fn an_updated_agent_replaces_only_the_sessions_its_filter_reads_differentl
 }
 
 #[tokio::test]
+async fn claude_sizes_reread_only_claude_activity_when_the_hub_upgrades() {
+    let mut world = World::new().await;
+    let path = format!(".claude/projects/orchard/{ONE}.jsonl");
+    let id = key("claude-code", ONE, None);
+    let other = key("codex", TWO, None);
+    let text = "Base directory for this skill: /example/prune\n\nCut here. 🪴";
+    let load = json!({"type":"user","sessionId":ONE,"isMeta":true,"sourceToolUseID":"load",
+        "message":{"role":"user","content":text}});
+    world.write(&path, claude(ONE) + &format!("{load}\n"), 60);
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        60,
+    );
+    world.state().event_version = Some(2);
+    world.state().takes_activity = true;
+    world.start();
+    world
+        .until("the older hub holds both recordings", |state| {
+            [&id, &other]
+                .iter()
+                .all(|key| state.stored.get(*key).is_some_and(covers_everything))
+        })
+        .await;
+    world.stop_as_a_service_does().await;
+    let old = world.stored(&id).activity;
+    assert_eq!(old.position["reader"], 3);
+    assert!(old.rows.iter().all(|row| row["kind"] != "skill"));
+    {
+        let mut state = world.state();
+        state.batches.clear();
+        state.activity.clear();
+        state.event_version = Some(3);
+    }
+    world.start();
+    world
+        .until("the unchanged log gains its measurements", |state| {
+            state.stored[&id].activity.position["reader"] == 4
+        })
+        .await;
+    world.stop_as_a_service_does().await;
+    let measured = world.stored(&id).activity;
+    let sizes = measured
+        .rows
+        .iter()
+        .filter(|row| row["kind"] == "skill")
+        .collect::<Vec<_>>();
+    assert_eq!(sizes.len(), 1);
+    assert_eq!(sizes[0]["characters"], text.chars().count());
+    assert!(
+        !json!(world.state().activity)
+            .to_string()
+            .contains("Cut here.")
+    );
+    assert_eq!(world.stored(&other).activity.position["reader"], 3);
+    assert!(
+        world
+            .state()
+            .activity
+            .iter()
+            .all(|request| request["tool"] == "claude-code")
+    );
+    assert!(world.state().batches.is_empty());
+
+    world.state().event_version = Some(2);
+    world.state().stored.get_mut(&id).unwrap().activity = Default::default();
+    world.start();
+    world
+        .until("an older hub gets the original rows", |state| {
+            covers_everything(&state.stored[&id])
+        })
+        .await;
+    world.stop_as_a_service_does().await;
+    assert_eq!(world.stored(&id).activity, old);
+    world.state().event_version = Some(3);
+    world.start();
+    world
+        .until("the reader restores the same activity", |state| {
+            state.stored[&id].activity == measured
+        })
+        .await;
+    assert!(world.state().batches.is_empty());
+}
+
+#[tokio::test]
+async fn claude_sizes_resume_an_interrupted_reread_without_resending_the_transcript() {
+    let mut world = World::new().await;
+    let path = format!(".claude/projects/orchard/{ONE}.jsonl");
+    let id = key("claude-code", ONE, None);
+    let added = |uuid: &str, count| {
+        let skills = vec![json!({"name":"prune","content":"Trim."}); count];
+        let row = json!({"type":"attachment","uuid":uuid,"attachment":{
+            "type":"invoked_skills","skills":skills
+        }});
+        format!("{row}\n")
+    };
+    let count = |stored: &Stored| {
+        stored
+            .activity
+            .rows
+            .iter()
+            .filter(|row| row["kind"] == "skill")
+            .count()
+    };
+    world.write(&path, claude(ONE) + &added("first", 2100), 60);
+    world.state().event_version = Some(2);
+    world.state().takes_activity = true;
+    world.start();
+    world
+        .until("the transcript arrives", |state| {
+            state.stored.get(&id).is_some_and(covers_everything)
+        })
+        .await;
+    world.stop_as_a_service_does().await;
+    {
+        let mut state = world.state();
+        state.batches.clear();
+        state.activity.clear();
+        state.event_version = Some(3);
+        state.activity_answers.push_back(None);
+        state
+            .activity_answers
+            .extend((0..20).map(|_| Some(Answer::Drop)));
+    }
+    world.start();
+    world
+        .until("the second activity batch is interrupted", |state| {
+            state.activity.len() >= 2
+        })
+        .await;
+    world.stop().await;
+    let reached = world.stored(&id);
+    assert_eq!(reached.activity.position["reader"], 4);
+    assert!((1..2100).contains(&count(&reached)));
+    world.state().activity_answers.clear();
+    world.state().activity.clear();
+    world.start();
+    world
+        .until("the remaining copies arrive", |state| {
+            covers_everything(&state.stored[&id])
+        })
+        .await;
+    world.stop_as_a_service_does().await;
+    assert_eq!(world.state().activity[0]["from"], reached.activity.position);
+    assert_eq!(count(&world.stored(&id)), 2100);
+
+    let moved = format!(".claude/projects/garden/{ONE}.jsonl");
+    fs::create_dir_all(world.path(".claude/projects/garden")).unwrap();
+    fs::rename(world.path(&path), world.path(&moved)).unwrap();
+    append(&world, &moved, &added("last", 1));
+    world.start();
+    world
+        .until("a new attachment arrives after a move", |state| {
+            count(&state.stored[&id]) == 2101
+        })
+        .await;
+    assert!(world.state().batches.is_empty());
+}
+
+#[tokio::test]
+async fn claude_sizes_in_a_subagent_include_the_notice_without_the_instructions() {
+    let mut world = World::new().await;
+    let note = "Skill /prune was loaded earlier. Use those instructions. 🪴";
+    let instructions = "Base directory for this skill: /garden/prune\n\nTrim the branches.";
+    let mut log = String::new();
+    for (id, name, text) in [
+        ("one", "Skill", instructions),
+        ("two", "Skill", note),
+        ("three", "Bash", "Other context."),
+        ("four", "Skill", "Rejected call."),
+    ] {
+        let mut rows = [
+            json!({"type":"assistant","message":{"role":"assistant","content":[
+                {"type":"tool_use","id":id,"name":name,"input":{"skill":"prune"}}
+            ]}}),
+            json!({"type":"user","message":{"role":"user","content":[
+                {"type":"tool_result","tool_use_id":id,"content":"Done."}
+            ]}}),
+            json!({"type":"user","isMeta":true,"sourceToolUseID":id,"message":{"role":"user","content":text}}),
+        ];
+        if id == "four" {
+            rows[0]["message"]["role"] = json!("user");
+        }
+        for row in &mut rows {
+            row["sessionId"] = json!(ONE);
+            row["isSidechain"] = json!(true);
+            row["agentId"] = json!("sprout");
+            row["cwd"] = json!("/orchard");
+            row["timestamp"] = json!("2026-12-20T10:00:00Z");
+            log.push_str(&format!("{row}\n"));
+        }
+    }
+    world.write(
+        &format!(".claude/projects/tree/{ONE}/subagents/agent-sprout.jsonl"),
+        log,
+        1,
+    );
+    world.state().event_version = Some(3);
+    world.state().takes_activity = true;
+    world.start();
+    let id = key("claude-code", ONE, Some("sprout"));
+    world
+        .until("the subagent's activity arrives", |state| {
+            state.stored.get(&id).is_some_and(covers_everything)
+        })
+        .await;
+    let stored = world.stored(&id);
+    let rows = stored
+        .activity
+        .rows
+        .iter()
+        .filter(|row| row["kind"] == "skill")
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["characters"], instructions.chars().count());
+    assert!(rows[0].get("notice").is_none());
+    assert_eq!(rows[1]["characters"], note.chars().count());
+    assert_eq!(rows[1]["notice"], true);
+    for private in [
+        note,
+        "/garden/prune",
+        "Trim the branches.",
+        "Other context.",
+    ] {
+        assert!(!stored.text.contains(private));
+        assert!(!json!(stored.activity.rows).to_string().contains(private));
+    }
+}
+
+#[tokio::test]
 async fn an_older_hub_gets_events_it_can_read_until_it_is_updated() {
     let mut world = World::new().await;
     let summary = json!({

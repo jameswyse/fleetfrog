@@ -161,9 +161,9 @@ pub struct Checkpoint {
 }
 
 impl Checkpoint {
-    pub fn start(tool: HistoryTool, form: EventForm) -> Self {
+    pub fn start(tool: HistoryTool, events: Option<u32>) -> Self {
         Self {
-            form,
+            form: EventForm::read_by(events),
             offset: 0,
             events: 0,
             position: HistoryPosition::default(),
@@ -179,13 +179,9 @@ impl Checkpoint {
                 HistoryTool::ClaudeCode => Transcript::ClaudeCode(Default::default()),
             },
             tail: String::new(),
-            activity: Some(activity::Progress::start(tool)),
+            activity: Some(activity::Progress::start(tool, events)),
             title: None,
         }
-    }
-
-    pub fn beginning(&self, tool: HistoryTool) -> Self {
-        Self::start(tool, self.form)
     }
 
     pub fn is_in(&self, form: EventForm) -> bool {
@@ -448,8 +444,6 @@ pub fn read(
         _ => Default::default(),
     };
 
-    end.activity = end.activity.filter(activity::Progress::is_current);
-
     while until.is_none_or(|until| end.offset < until) {
         if stopped() {
             return Err(io::ErrorKind::Interrupted.into());
@@ -643,7 +637,7 @@ mod resuming_tests {
 
                     read(&file.unwrap(), from, None, || false, |_| Ok(())).ok()
                 };
-                let start = Checkpoint::start(tool, EventForm::read_by(Some(2)));
+                let start = Checkpoint::start(tool, Some(2));
                 let whole = read_from(&start, &contents);
 
                 assert!(
