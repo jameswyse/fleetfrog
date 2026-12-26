@@ -211,9 +211,9 @@ export const ProjectsOverview = Html.component({
         others: "Other projects",
       });
 
-      const chosenGroup = several
-        ? choices.find(({ selection }) => selection !== null && selection === route.search.group)
-        : undefined;
+      const chosenGroup = choices.find(
+        ({ selection }) => selection !== null && selection === route.search.group,
+      );
 
       const selection = chosenGroup?.selection ?? null;
       const groupId = groups.find(({ id }) => id === selection)?.id ?? null;
@@ -253,15 +253,14 @@ export const ProjectsOverview = Html.component({
               note: null,
               searching: false,
             },
-            filters: several
-              ? projectFilters({
-                  groups: view.grouped || selection !== null ? choices : [],
-                  selection,
-                  active: filters,
-                  count,
-                  onChange: (patch) => Message.Filtered({ patch }),
-                })
-              : [],
+            filters: projectFilters({
+              several,
+              groups: view.grouped || selection !== null ? choices : [],
+              selection,
+              active: filters,
+              count,
+              onChange: (patch) => Message.Filtered({ patch }),
+            }),
             onClear: Message.Filtered({ patch: noFilters }),
             search: several
               ? overviewSearch(h, {

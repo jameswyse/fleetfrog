@@ -298,9 +298,9 @@ export const FleetOverview = Html.component({
               awake,
             });
 
-      const chosenGroup = searchable
-        ? choices.find(({ selection }) => selection !== null && selection === route.search.group)
-        : undefined;
+      const chosenGroup = choices.find(
+        ({ selection }) => selection !== null && selection === route.search.group,
+      );
 
       const selection = chosenGroup?.selection ?? null;
 
@@ -355,15 +355,14 @@ export const FleetOverview = Html.component({
             note: null,
             searching: false,
           },
-          filters: searchable
-            ? fleetFilters({
-                groups: view.grouped || selection !== null ? choices : [],
-                selection,
-                active: chosen,
-                count,
-                onChange: (patch) => Message.Filtered({ patch }),
-              })
-            : [],
+          filters: fleetFilters({
+            several: searchable,
+            groups: view.grouped || selection !== null ? choices : [],
+            selection,
+            active: chosen,
+            count,
+            onChange: (patch) => Message.Filtered({ patch }),
+          }),
           onClear: Message.Filtered({ patch: noFilters }),
           search: searchable
             ? overviewSearch(h, {

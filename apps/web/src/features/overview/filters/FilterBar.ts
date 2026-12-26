@@ -176,7 +176,7 @@ const Bar = Html.component({
     const shortcuts = fields.find(hasShortcuts);
     const offered = offeredFields(fields, folded);
     const only = onlyField(offered);
-    const dropsDown = field?.kind === "choices" && field.problem === null && !isLong(field);
+    const listed = field?.kind === "choices" && field.problem === null && !isLong(field);
 
     const clearAll = (className = "") =>
       active.length > 0 &&
@@ -247,7 +247,7 @@ const Bar = Html.component({
                   Icon(h, ChevronLeft, "rtl:-scale-x-100"),
                   h.span
                     .class(
-                      dropsDown
+                      listed
                         ? "@min-[19rem]/page:@max-[24rem]/page:sr-only"
                         : "@max-[24rem]/page:sr-only",
                     )
@@ -331,7 +331,8 @@ const Bar = Html.component({
     const row = h.div
       .key("line")
       .class(
-        "relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:basis-full",
+        "relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:basis-full" +
+          (listed ? " max-xs:h-auto max-xs:flex-wrap" : ""),
       )
       .children(
         open &&
@@ -374,7 +375,7 @@ const Bar = Html.component({
             h.div.key("toolbar").class("flex flex-wrap items-center gap-2").children(lead, tools),
             row,
           )
-      : bar.class("flex items-center gap-2 max-xs:flex-wrap").children(row, tools);
+      : bar.class("flex items-center gap-2 max-xs:flex-wrap").children(tools, row);
   },
 });
 

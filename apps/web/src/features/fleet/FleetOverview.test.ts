@@ -883,22 +883,25 @@ test(
     return withFleet(
       ({ play, answerSandboxes }) =>
         Effect.gen(function* () {
-          const statuses = () =>
+          const reading = "Reading Boat…";
+          const empty = "No Boat sandboxes are awake or have ended in the last 24 hours.";
+          const failed = "The hub can't read Boat.";
+
+          const announced = () =>
             play.root
               .all(HtmlLocator.role("status"))
               .map((region) => Locator.textOf(region))
-              .filter((text) => text !== "" && text !== "2 machines");
+              .filter((text) => [reading, empty, failed].includes(text));
 
-          const empty = ["No Boat sandboxes are awake or have ended in the last 24 hours."];
           yield* TestClock.adjust("3 seconds");
           yield* TestHost.settle;
-          assert.deepEqual(statuses(), ["Reading Boat…"]);
+          assert.deepEqual(announced(), [reading]);
           yield* answerSandboxes({ connected: [none], before: null });
-          assert.deepEqual(statuses(), empty);
+          assert.deepEqual(announced(), [empty]);
           yield* answerSandboxes({ connected: [{ ...none, failure: "Offline." }], before: null });
-          assert.deepEqual(statuses(), ["The hub can't read Boat."]);
+          assert.deepEqual(announced(), [failed]);
           yield* answerSandboxes({ connected: [none], before: null });
-          assert.deepEqual(statuses(), empty);
+          assert.deepEqual(announced(), [empty]);
         }),
       { sandboxes: unread },
     );

@@ -7,7 +7,7 @@ import { SearchBox } from "#/ui/SearchBox.ts";
 
 import { fieldNames } from "./filterFields.ts";
 import { fieldInput, firstChoice, Message, problemText } from "./filterMessages.ts";
-import { countText, lineButton, panelClass, panelWhenNarrow, symbolText } from "./lineControls.ts";
+import { countText, lineButton, panelClass, listWhenNarrow, symbolText } from "./lineControls.ts";
 import { shelf } from "./shelf.ts";
 
 import type { Html } from "effect/ui/html";
@@ -84,7 +84,7 @@ export function choiceEditor(h: Html.H<Message>, field: ChoicesField, find: stri
       shelf(h, {
         key: "choices",
         label,
-        className: `flex-1 ${panelWhenNarrow}`,
+        className: `flex-1 ${listWhenNarrow}`,
         children: options.map((option, index) => {
           const button = choiceButton(h, {
             field,

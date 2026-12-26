@@ -26,13 +26,14 @@ const conditionLabels = {
 } satisfies Record<ProjectFilter, string>;
 
 export function projectFilters<M>(options: {
+  readonly several: boolean;
   readonly groups: ReadonlyArray<GroupChoice>;
   readonly selection: GroupSelection;
   readonly active: ReadonlyArray<ProjectFilter>;
   readonly count: (filter: ProjectFilter) => number | null;
   readonly onChange: (patch: ProjectsPatch) => M;
 }) {
-  const { groups, selection, active, count, onChange } = options;
+  const { several, groups, selection, active, count, onChange } = options;
 
   return [
     groupFilter({
@@ -40,16 +41,17 @@ export function projectFilters<M>(options: {
       selection,
       onChange: (group) => onChange({ group }),
     }),
-    choiceFilter({
-      id: "condition",
-      options: ProjectFilter.literals.map((value) => ({
-        value,
-        label: conditionLabels[value],
-        count: count(value),
-      })),
-      active,
-      label: (value) => conditionLabels[value],
-      onChange: (filters) => onChange({ filters }),
-    }),
+    several &&
+      choiceFilter({
+        id: "condition",
+        options: ProjectFilter.literals.map((value) => ({
+          value,
+          label: conditionLabels[value],
+          count: count(value),
+        })),
+        active,
+        label: (value) => conditionLabels[value],
+        onChange: (filters) => onChange({ filters }),
+      }),
   ];
 }

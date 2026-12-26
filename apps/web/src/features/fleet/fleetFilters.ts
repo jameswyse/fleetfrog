@@ -23,40 +23,43 @@ const connectionLabels = { online: "Online", offline: "Offline" };
 const connections = ["online", "offline"] as const;
 
 export function fleetFilters<M>(options: {
+  readonly several: boolean;
   readonly groups: ReadonlyArray<GroupChoice>;
   readonly selection: GroupSelection;
   readonly active: ReadonlyArray<MachineFilter>;
   readonly count: (filter: MachineFilter) => number;
   readonly onChange: (patch: FleetPatch) => M;
 }) {
-  const { groups, selection, active, count, onChange } = options;
+  const { several, groups, selection, active, count, onChange } = options;
 
   const filtered = (filters: ReadonlyArray<MachineFilter>) =>
     onChange({ filters: listOrNothing(filters) });
 
   return [
-    switchFilter({
-      id: "attention",
-      on: active.includes("attention"),
-      count: count("attention"),
-      onChange: (on) => filtered(toggled(active, "attention", on)),
-    }),
+    several &&
+      switchFilter({
+        id: "attention",
+        on: active.includes("attention"),
+        count: count("attention"),
+        onChange: (on) => filtered(toggled(active, "attention", on)),
+      }),
     groupFilter({
       choices: groups,
       selection,
       onChange: (group) => onChange({ group }),
     }),
-    choiceFilter({
-      id: "connection",
-      options: connections.map((value) => ({
-        value,
-        label: connectionLabels[value],
-        count: count(value),
-      })),
-      active: active.filter((filter) => filter !== "attention"),
-      label: (value) => connectionLabels[value],
-      onChange: (next = []) =>
-        filtered([...next, ...active.filter((filter) => filter === "attention")]),
-    }),
+    several &&
+      choiceFilter({
+        id: "connection",
+        options: connections.map((value) => ({
+          value,
+          label: connectionLabels[value],
+          count: count(value),
+        })),
+        active: active.filter((filter) => filter !== "attention"),
+        label: (value) => connectionLabels[value],
+        onChange: (next = []) =>
+          filtered([...next, ...active.filter((filter) => filter === "attention")]),
+      }),
   ];
 }

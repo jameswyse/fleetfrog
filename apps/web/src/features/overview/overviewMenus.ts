@@ -35,36 +35,6 @@ interface OpenState<M> {
   readonly onOpenChange: (open: boolean) => M;
 }
 
-export function menuCheck<M>(
-  h: Html.H<M>,
-  options: {
-    readonly id: string;
-    readonly label: string;
-    readonly checked: boolean;
-    readonly count?: number | null;
-    readonly onChange: (checked: boolean) => M;
-  },
-) {
-  const { id, label, checked, count, onChange } = options;
-
-  return h.label
-    .key(id)
-    .class(
-      "flex min-h-9 cursor-pointer items-center gap-2.5 rounded px-3 text-sm max-xs:gap-1.5 max-xs:px-0 hover:bg-surface-raised",
-    )
-    .children(
-      h.input
-        .attr("type", "checkbox")
-        .checked(checked)
-        .on("change", (event) => onChange(event.checked))
-        .class("size-4 shrink-0 accent-accent"),
-      label,
-      count !== undefined &&
-        count !== null &&
-        h.span.class("ms-auto text-ink-muted tabular-nums").children(count.toLocaleString()),
-    );
-}
-
 export function toggled<Item>(items: ReadonlyArray<Item>, item: Item, on: boolean) {
   return on ? [...items, item] : items.filter((other) => other !== item);
 }

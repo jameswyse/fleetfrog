@@ -14,9 +14,8 @@ export const lineInput =
 export const panelClass =
   "absolute inset-x-0 top-full z-10 mt-1 overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface shadow-lg";
 
-export const panelWhenNarrow =
-  "max-xs:absolute max-xs:inset-x-0 max-xs:top-full max-xs:z-10 max-xs:ms-0 max-xs:mt-1 max-xs:rounded-xl max-xs:border max-xs:border-line max-xs:bg-surface max-xs:shadow-lg " +
-  "max-xs:**:data-rail:max-h-[60dvh] max-xs:**:data-rail:overflow-y-auto max-xs:**:data-rail:flex-1 max-xs:**:data-rail:mask-none " +
+export const listWhenNarrow =
+  "max-xs:basis-full max-xs:**:data-rail:flex-1 max-xs:**:data-rail:mask-none " +
   "max-xs:[&_[role=group]]:w-full max-xs:[&_[role=group]]:flex-col max-xs:[&_[role=group]]:items-stretch";
 
 export const badge = <M>(h: Html.H<M>, count: number, className = "") =>
