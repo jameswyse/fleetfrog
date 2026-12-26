@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { historyPageSize, SessionId } from "@fleetfrog/protocol/domain/history";
-import { liveEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { sentFromThread, wrappedForDeepSeek, wrappedForGrok } from "./apps/testT3Prompts.ts";
 import { readSessionCounts, readSessions } from "./listSessions.ts";
@@ -327,7 +327,7 @@ const repeatedLongAgo = Effect.gen(function* () {
 
 test(
   "a phrase repeated thousands of times in old sessions is found but not counted",
-  liveEffect(() =>
+  testEffect(() =>
     Effect.gen(function* () {
       const { reader, repeated, rare } = yield* repeatedLongAgo;
 
@@ -476,32 +476,50 @@ test(
         events: [say("Prune")],
       }));
 
+      const text = "valve";
       yield* record(quiet);
-      yield* record([
-        { at: "2026-09-01T00:00:00Z", events: [say(`aab ${"a".repeat(1_000_000)}`)] },
-      ]);
+      yield* record([{ at: "2026-09-01T00:00:00Z", events: [say(text)] }]);
       const reader = { owner: account, projects: "all" } as const;
 
-      const text = `${"a".repeat(4000)}b`;
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
+      yield* sql`create function cancel_at_limit() returns boolean language plpgsql as $$
+        begin
+          if current_setting('statement_timeout') = current_setting('test.cancel_at') then
+            raise query_canceled;
+          end if;
+          return true;
+        end $$`;
 
-      const search = (seconds: number) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
+      const search = Effect.fnUntraced(
+        function* (seconds: number, cancelAt: string) {
           const clock = yield* secondsEachRead(seconds);
+          yield* sql`select set_config('test.cancel_at',${cancelAt},true)`;
+          yield* sql`create temp view history_events as
+            select * from hub.history_events where cancel_at_limit()`;
 
-          return yield* sql
-            .withTransaction(readSessions(reader, { text }))
-            .pipe(Effect.provideService(Clock.Clock, clock));
-        }).pipe(Effect.provide(database));
+          const page = yield* readSessions(reader, { text }).pipe(
+            Effect.provideService(Clock.Clock, clock),
+          );
 
-      assert.match(yield* search(4), { sessions: [], searchedTo: "2026-09-05T00:00:00.000Z" });
+          yield* sql`drop view pg_temp.history_events`;
+
+          return page;
+        },
+        sql.withTransaction,
+        Effect.provide(database),
+      );
+
+      assert.match(yield* search(4, "1s"), {
+        sessions: [],
+        searchedTo: "2026-09-05T00:00:00.000Z",
+      });
 
       const [match] = yield* record([{ at: "2026-09-04T00:00:00Z", events: [say(text)] }]);
       yield* record(
         Array.makeBy(810, () => ({ at: "2026-09-03T00:00:00Z", events: [say("Prune")] })),
       );
 
-      assert.match(yield* search(2), {
+      assert.match(yield* search(2, "400ms"), {
         sessions: [{ session: match }],
         searchedTo: "2026-09-03T00:00:00.000Z",
       });
