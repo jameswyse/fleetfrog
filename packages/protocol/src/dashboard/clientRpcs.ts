@@ -107,6 +107,7 @@ import {
   RepositorySessions,
 } from "./history.ts";
 import { DirectoryChange, DirectoryReceipt, ProjectDirectory } from "./projectDirectory.ts";
+import { PullRequestPage, PullRequestQuery } from "./pullRequests.ts";
 
 import type { Effect } from "effect";
 
@@ -229,6 +230,11 @@ export const ProjectRpcs = RpcGroup.make(
   }),
   Rpc.make("OpenProblems", { payload: {}, success: OpenProblems, error: ProjectsUnavailable }),
   Rpc.make("ReadProjects", { payload: {}, success: ProjectSnapshot, error: ProjectsUnavailable }),
+  Rpc.make("ReadPullRequests", {
+    payload: { machine: PullRequestQuery.fields.machine, page: Count },
+    success: PullRequestPage,
+    error: ProjectsUnavailable,
+  }),
   Rpc.make("ReadRepositories", {
     payload: {},
     success: Schema.Array(RepositoryCopies),

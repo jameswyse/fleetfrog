@@ -193,7 +193,7 @@ export const MachineView = Schema.Struct({
 export type MachineView = typeof MachineView.Type;
 export const defaultMachineView: MachineView = {};
 
-export const RepositoryView = Schema.Literals(["local-work", "grid"]);
+export const RepositoryView = Schema.Literals(["local-work", "pull-requests", "grid"]);
 export const localWorkColumns = ["machine", "work", "session"] as const;
 export type LocalWorkColumn = (typeof localWorkColumns)[number];
 

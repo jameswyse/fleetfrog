@@ -35,7 +35,7 @@ import {
   UsageSort,
 } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import { RepositorySort } from "@fleetfrog/protocol/domain/repositoryLayout";
+import { RepositoryGroupId, RepositorySort } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
@@ -167,6 +167,7 @@ const gridOptions = {
   search: {
     ...shownRepository,
     mode: retired,
+    sessions: Schema.optionalKey(Schema.Literal(true)),
     q: Schema.optionalKey(searchText),
     tab: Schema.optionalKey(Schema.Literal("about")),
     summary: Schema.optionalKey(Schema.Literal(true)),
@@ -186,6 +187,16 @@ export const AppRoute = Route.union({
       filter: Schema.optionalKey(WorkFilter),
       machine: Schema.optionalKey(MachineId),
       project: Schema.optionalKey(ProjectId),
+      page: Schema.optionalKey(Count),
+    },
+  }),
+  PullRequests: Route.make("/repos/pull-requests", {
+    search: {
+      q: Schema.optionalKey(searchText),
+      all: Schema.optionalKey(Schema.Literal(true)),
+      machine: Schema.optionalKey(MachineId),
+      project: Schema.optionalKey(ProjectId),
+      group: Schema.optionalKey(RepositoryGroupId),
       page: Schema.optionalKey(Count),
     },
   }),
@@ -347,6 +358,7 @@ export const titles = {
   Repositories: "Repos",
   RepositoryGrid: "Repos",
   LocalWork: "Repos",
+  PullRequests: "Repos",
   Account: "Profile",
   RetiredActivity: "Audit log",
   RetiredRunning: "Running",

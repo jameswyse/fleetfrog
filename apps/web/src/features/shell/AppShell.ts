@@ -79,6 +79,10 @@ const ShellProps = Schema.Struct({
 });
 
 function selectedView(route: AppRoute) {
+  if (route._tag === "PullRequests") {
+    return "pull-requests";
+  }
+
   return route._tag === "LocalWork"
     ? "local-work"
     : route._tag === "RepositoryGrid" && route.search.repo === undefined

@@ -7,6 +7,7 @@ import { draggedClass, draggedItem, type GroupDrag } from "../groups/groupDrag.t
 import { cellFor } from "./cellSummary.ts";
 import { menuTarget } from "./gridMenu.ts";
 import { cellRef, focusRing, pinButton, GridMessage as Message } from "./gridMessages.ts";
+import { sessionCell, type sessionByFolder } from "./GridSessions.ts";
 import { machineCell } from "./machineCell.ts";
 import { selectionKey } from "./RepositorySelection.ts";
 
@@ -49,6 +50,7 @@ export function RepositoryRow<R>(
     repository: Repository;
     selection: RepositorySelection | null;
     runs: RunsSnapshot;
+    sessions: ReturnType<typeof sessionByFolder> | null;
     pinned: boolean;
     area: MenuArea<typeof Message.Type>;
     drag: GroupDrag | null;
@@ -195,13 +197,15 @@ export function RepositoryRow<R>(
                 `flex h-full min-h-[3.375rem] w-52 max-sm:w-40 max-sm:px-2 min-w-full flex-col items-center justify-center px-3 py-2 text-center hover:bg-surface-raised ${focusRing} aria-[current=true]:ring-2 aria-[current=true]:ring-accent aria-[current=true]:ring-inset aria-[current=true]:focus-visible:ring-4 ${offline ? "opacity-75" : ""}`,
               )
               .children(
-                machineCell(h, {
-                  repository,
-                  machine,
-                  runs,
-                  align: "Center",
-                  absent: absentMark(h, machine),
-                }),
+                cell && options.sessions
+                  ? sessionCell(h, options.sessions, cell.entries)
+                  : machineCell(h, {
+                      repository,
+                      machine,
+                      runs,
+                      align: "Center",
+                      absent: absentMark(h, machine),
+                    }),
                 offline && h.span.class("sr-only").children(", last known state, machine offline"),
               ),
           );

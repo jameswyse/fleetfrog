@@ -108,8 +108,13 @@ export const App = Html.component({
     const signInOff = AsyncResult.isSuccess(session) && session.value._tag === "Open";
     const title = route._tag === "Account" && signInOff ? "Appearance" : titles[route._tag];
 
-    const repositorySection =
-      route._tag === "LocalWork" ? "Local work" : route._tag === "RepositoryGrid" ? "Grid" : null;
+    const repositorySections: Partial<Record<AppRoute["_tag"], string>> = {
+      PullRequests: "Pull requests",
+      LocalWork: "Local work",
+      RepositoryGrid: "Grid",
+    };
+
+    const repositorySection = repositorySections[route._tag];
 
     const section =
       route._tag === "Insights" && route.search.tab

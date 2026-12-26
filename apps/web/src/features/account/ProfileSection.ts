@@ -12,6 +12,8 @@ import { saveFailure, SaveStatus, SaveState } from "#/ui/SaveState.ts";
 import { SettingsSection, SettingsRow } from "#/ui/SettingsSection.ts";
 import { User } from "@fleetfrog/protocol/domain/user";
 
+import { GithubIdentity } from "./GithubIdentity.ts";
+
 const PictureFile = Schema.NullOr(Schema.instanceOf(File));
 
 const Change = Schema.TaggedUnion({
@@ -167,6 +169,7 @@ export const ProfileSection = Html.component({
             title: "Email",
             control: h.p.attr("data-personal", "").class("text-sm break-all").children(user.email),
           }),
+          GithubIdentity(h, { key: user.id, props: { owner: user.id } }),
           SettingsRow(h, {
             title: "Role",
             control: h.p.class("text-sm").children(user.role === "admin" ? "Admin" : "User"),
