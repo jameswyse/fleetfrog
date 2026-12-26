@@ -536,6 +536,71 @@ test(
 );
 
 test(
+  "instant calls at either edge and inside a turn count as timed without adding elapsed time",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, read } = yield* measuredHub;
+      yield* upload(
+        [
+          user,
+          call("first", 0),
+          result("first", 0),
+          call("middle", 5),
+          result("middle", 5),
+          call("last", 10),
+          result("last", 10),
+        ],
+        [turn],
+      );
+      yield* prepare;
+      const { current } = yield* read;
+      assert.match(
+        current.time.find((t) => t.by === "total"),
+        { timed: 1, duration: 10000, tools: 0 },
+      );
+      assert.match(current.tools, [{ count: 3, timed: 3, duration: 0, median: 0 }]);
+    }),
+  ),
+);
+
+test(
+  "a call that outlasts its turn contributes only the overlap to that turn",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, read } = yield* measuredHub;
+      yield* upload([user, call("long", 6), result("long", 14)], [turn]);
+      yield* prepare;
+      const { current } = yield* read;
+      assert.match(
+        current.time.find((t) => t.by === "total"),
+        { timed: 1, duration: 10000, tools: 4000 },
+      );
+      assert.match(current.tools, [{ timed: 1, duration: 8000 }]);
+    }),
+  ),
+);
+
+test(
+  "a late DeepSeek result without a start leaves the next turn's timing intact",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, read } = yield* measuredHub;
+      yield* upload(
+        [user, result("previous", 2), call("current", 3), result("current", 7)],
+        [turn, { kind: "tool", key: "previous", turn: turn.key, until: at(2), outcome: "failed" }],
+        { tool: "deepseek" },
+      );
+      yield* prepare;
+      const { current } = yield* read;
+      assert.match(
+        current.time.find((t) => t.by === "total"),
+        { timed: 1, duration: 10000, tools: 4000 },
+      );
+    }),
+  ),
+);
+
+test(
   "successful and failed calls inherit only an unambiguous turn model",
   liveEffect(() =>
     Effect.gen(function* () {

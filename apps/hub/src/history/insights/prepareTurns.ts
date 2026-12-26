@@ -37,7 +37,7 @@ const decodeEvents = Schema.decodeUnknownEffect(
 );
 
 export function toolSpan(start: string | null, end: string | null) {
-  return start && end && end > start ? { start: Date.parse(start), end: Date.parse(end) } : null;
+  return start && end && end >= start ? { start: Date.parse(start), end: Date.parse(end) } : null;
 }
 
 interface TimedCall {
@@ -59,7 +59,7 @@ function toolTime(at: string | null, until: string | null, calls: readonly Timed
       continue;
     }
 
-    if (!span || span.start >= end || span.end <= start) {
+    if (!span || span.start > end || span.end < start) {
       return null;
     }
 
@@ -88,7 +88,7 @@ export const prepareTurns = Effect.fnUntraced(function* (
     yield* sql`select kind,case when kind='turn' then key else turn end as key,event,${isoTime(sql, sql`at`)} as at,${isoTime(sql, sql`until`)} as until
     from history_activity where owner=${owner} and session=${session} and source='log'
       and reader>0 and (kind='turn' or (kind='tool' and event is null and turn is not null and call is null
-        and details->>'background' is distinct from 'true')) order by event`.pipe(
+        and at is not null and until is not null and details->>'background' is distinct from 'true')) order by event`.pipe(
       Effect.flatMap(decodeTimings),
     );
 
