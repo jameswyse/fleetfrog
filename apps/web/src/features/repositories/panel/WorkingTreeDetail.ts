@@ -290,7 +290,7 @@ export function WorkingTreeDetail<M>(
             ShortList(h, {
               items: files,
               total: changes,
-              noun: "changed files",
+              noun: "changed file",
               render: ({ path, file }) =>
                 h.li
                   .key(file === null ? "untracked:" + path : "tracked:" + file.path)

@@ -154,6 +154,7 @@ export function timelineTable<M>({
                       (item.kind === "tool" ? "font-mono text-xs" : ""),
                   )
                   .children(summary),
+              item.kind === "reply" && h.span.class("sr-only").children(` (step ${row.number})`),
             ),
           ),
         h.td

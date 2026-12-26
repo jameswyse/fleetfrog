@@ -124,6 +124,7 @@ const Message = UiSchema.TaggedEnum({
   RequestedSearch: {},
   ClearedSearch: {},
   ChangedPlace: { from: SessionView },
+  OpenedTimeline: { view: Schema.Literals(["timeline", "sessions"]) },
   RequestedMore: {},
   StartedRecording: DecisionSource.fields,
   StoppedRecording: {},
@@ -568,6 +569,15 @@ export const SessionReader = Html.component({
           ? next.loadMore("conversation")
           : next.evolve({ locating: false });
       },
+      OpenedTimeline: ($, { view }) =>
+        $.run(
+          Router.patchSearch(
+            AppRoute,
+            $.props.route,
+            view === "sessions" ? { view, step: undefined, subagent: undefined } : { view },
+            { history: "push", scroll: true },
+          ).pipe(Command.asNoop),
+        ),
       ChangedPlace: ($, { from }) => {
         const { route } = $.props;
         const { at } = route.search;
@@ -1004,7 +1014,7 @@ export const SessionReader = Html.component({
                                 AppRoute.Project.href({ params: { projectId: linkedProject } }),
                               )
                               .class(
-                                "-my-1 min-w-0 py-1 font-medium text-accent-text underline underline-offset-2 hover:decoration-2 pointer-coarse:-my-1.5 pointer-coarse:py-1.5",
+                                "min-w-0 py-1 font-medium text-accent-text underline underline-offset-2 hover:decoration-2 pointer-coarse:py-1.5",
                               )
                               .children(project)
                           : project,
@@ -1028,7 +1038,7 @@ export const SessionReader = Html.component({
                               }),
                             )
                             .class(
-                              "-my-1 py-1 font-medium text-accent-text hover:underline pointer-coarse:-my-1.5 pointer-coarse:py-1.5",
+                              "py-1 font-medium text-accent-text hover:underline pointer-coarse:py-1.5",
                             )
                             .children(`${plural(session.started, "session")} started`),
                         spending.map((fact) => h.span.key(fact).children(fact)),
@@ -1055,6 +1065,7 @@ export const SessionReader = Html.component({
               SessionViewSwitch(h, route, {
                 started: session.started,
                 saves: outline.saves.length,
+                onTimeline: (view) => Message.OpenedTimeline({ view }),
               }).class("max-lg:mb-5"),
               reading && find(),
             ),
