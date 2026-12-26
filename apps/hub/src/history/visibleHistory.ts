@@ -1,7 +1,7 @@
 import { Effect, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { type CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
@@ -14,9 +14,15 @@ export interface HistoryReader {
   readonly projects: ProjectSelection;
 }
 
-export function visibleTitle(sql: SqlClient.SqlClient, reader: HistoryReader, session: string) {
-  return reader.projects === "all" ? sql`${sql(session)}.full_title` : sql`${sql(session)}.title`;
-}
+export const historyReader = Effect.fnUntraced(function* (caller: CurrentCaller["Service"]) {
+  const sql = yield* SqlClient.SqlClient;
+  const projects = yield* caller.history;
+  const owner = caller.owner;
+
+  yield* sql`select set_config('fleetfrog.history_owner',${projects === "all" ? owner : ""},true)`;
+
+  return { owner, projects };
+});
 
 export function readableBy(
   sql: SqlClient.SqlClient,

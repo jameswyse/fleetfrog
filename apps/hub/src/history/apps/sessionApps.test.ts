@@ -144,3 +144,12 @@ test("a caught error may have skipped the send even if the script succeeded", ()
   assert.deepEqual(messages(`try { throw Error(); ${send} } catch (error) { text(error) }`), []);
   assert.deepEqual(messages(`try { throw Error() } catch {} ${send}`), ["Feed the fish"]);
 });
+
+test("a cached or printed result cannot name a script's thread", () => {
+  for (const input of ['text(load("t3_thread_list"))', 'text("t3_thread_list")']) {
+    assert.deepEqual(
+      readAppCalls({ name: "exec", input, result: '{"currentThreadId":"garden"}' }),
+      [],
+    );
+  }
+});

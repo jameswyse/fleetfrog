@@ -22,7 +22,7 @@ import { containsText, inSessions, matchedText, runSearch } from "./searchText.t
 import { isoTime, recordedAt, startedBy } from "./sessionHeader.ts";
 import { sessionUsage } from "./sessionUsage.ts";
 import { toolCounterparts } from "./toolCounterparts.ts";
-import { visibleHistory, visibleTitle } from "./visibleHistory.ts";
+import { visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -102,7 +102,7 @@ export const searchHistory = Effect.fnUntraced(function* (
       ) s order by ${newestFirst(sql, "started")},s.ordinal ${direction} limit ${limit + 1}
     )
     select s.project,s.machine,s.tool,s.session,s.numbering,s.ordinal,e.kind,
-      (select ${visibleTitle(sql, reader, "h")} from retained_history_sessions h
+      (select h.title from retained_history_sessions h
         where h.owner=s.owner and h.session=s.session) as title,
       e.skipped+${offset} as "offset",
       ${snippet} as snippet,s.events<s.target as incomplete,${startedBy(sql, reader)},

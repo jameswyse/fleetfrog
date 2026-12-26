@@ -8,7 +8,7 @@ import { heldResponses } from "../../usage/usageCounter.ts";
 import { readEarlierCopies } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
 import { promptEvents } from "../usageFormats.ts";
-import { readableBy, visibleTitle } from "../visibleHistory.ts";
+import { readableBy } from "../visibleHistory.ts";
 import { eventTime } from "./eventTime.ts";
 import { copiedRuns, placeRuns, runDuring, startedDuring } from "./placeRuns.ts";
 import { readSinglePromptUsage } from "./readSinglePromptUsage.ts";
@@ -83,7 +83,7 @@ const readFamily = Effect.fnUntraced(function* (
       select s.session from retained_history_sessions s join family f on s.parent=f.session
       where ${readableBy(sql, reader, "s")}
     )
-    select s.session,s.parent,${visibleTitle(sql, reader, "s")} as title,s.events,s.counted,
+    select s.session,s.parent,s.title,s.events,s.counted,
       ${milliseconds("started_at")} as "startedAt",${milliseconds("active_at")} as "activeAt"
     from family f join retained_history_sessions s on s.owner=${reader.owner} and s.session=f.session
     order by s.session<>${session},s.started_at nulls last,s.session`.pipe(

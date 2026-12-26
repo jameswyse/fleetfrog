@@ -644,3 +644,71 @@ test(
     }),
   ),
 );
+
+test(
+  "a purged sender cannot expose its private thread through another project's identical request",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        record,
+        report,
+        shown,
+        limitReader,
+        project,
+        otherProject,
+        owner,
+        rpc,
+        time,
+        reader,
+      } = yield* threadLibrary;
+
+      const task = "Inspect the north orchard's water supply and find the blocked sprinkler.";
+
+      const delegate = (title: string) => {
+        const call = randomUUID();
+
+        return [
+          prompt(title),
+          {
+            kind: "call",
+            call,
+            name: "delegate_task",
+            body: JSON.stringify({ task }),
+            at: time(2),
+          },
+          { kind: "result", call, body: '{"taskId":"helper"}' },
+        ];
+      };
+
+      const visible = yield* record({ events: delegate("Public task") });
+
+      const hidden = yield* record({
+        at: time(1),
+        project: otherProject,
+        events: delegate("Private task"),
+      });
+
+      const child = yield* record({
+        at: time(3),
+        project: otherProject,
+        events: [prompt(sentFromThread("garden", task))],
+      });
+
+      assert.deepEqual(yield* report(), nothingDue);
+      yield* rpc(owner, { _tag: "Purge", session: hidden, otherCopies: 0 });
+      assert.deepEqual(yield* report(), ask("garden", visible));
+      yield* report(found("garden", "Private garden"));
+      assert.deepEqual(yield* shown(visible), { title: "Private garden", link: linkTo("garden") });
+
+      yield* limitReader([project]);
+      assert.equal(
+        (yield* Effect.flip(reader.client("Outline", { session: child })))._tag,
+        "Denied",
+      );
+      const names = yield* rpc(owner, { _tag: "FindNames", text: "Private garden" });
+      assert.match(names.value, { sessions: [{ session: visible, title: "Private garden" }] });
+      assert.deepEqual(yield* shown(visible), { title: "Public task", link: null });
+      assert.deepEqual((yield* reader.client("Sessions", { text: "Private garden" })).sessions, []);
+    }),
+  ),
+);

@@ -101,9 +101,7 @@ export const saveActivity = Effect.fnUntraced(function* (
     row.kind === "compaction" && row.event !== undefined ? [row.event] : [],
   );
 
-  if (from.rows === 0 || Array.isArrayNonEmpty(calls) || Array.isArrayNonEmpty(summaries)) {
-    yield* lockHistory(owner);
-  }
+  yield* lockHistory(owner);
 
   const [stored] = yield* sql`select
       json_build_object('pieces',pieces,'chain',chain) as transcript,events,
@@ -156,18 +154,19 @@ export const saveActivity = Effect.fnUntraced(function* (
     yield* stopCountingSummaries(owner, session, summaries);
   }
 
-  if (to.events === stored.events) {
-    yield* sql`delete from history_activity where owner=${owner} and session=${session}
-      and source='log' and reader<${to.reader}`;
-  }
-
   const recordsBranch = rows.some((row) => row.kind === "settings" && row.branch !== undefined);
 
-  yield* sql`update history_sessions set activity_reader=${to.reader},activity_events=${to.events},
+  yield* sql`with removed as (
+      delete from history_activity where owner=${owner} and session=${session}
+        and ${to.events === stored.events} and source='log' and reader<${to.reader}
+      returning kind,key
+    )
+    update history_sessions set activity_reader=${to.reader},activity_events=${to.events},
       activity_rows=${to.rows},activity_chain=${to.chain},
       read_events=case when exists(
         select 1 from history_thread_evidence where owner=${owner} and session=${session}
-          and sent_at is not null and (${startsAgain} or call=any(${calls}::text[]))
+          and sent_at is not null and (${startsAgain} or call=any(${calls}::text[])
+            or call in (select key from removed where kind='tool'))
       ) then 0 else read_events end
       ${recordsBranch ? sql`,counted_chain=null` : sql``}
     where owner=${owner} and session=${session}`;

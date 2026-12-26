@@ -33,7 +33,7 @@ import { eventTime } from "./timeline/eventTime.ts";
 import { promptDuring } from "./timeline/promptDuring.ts";
 import { startedBeneath } from "./timeline/readStartedTotals.ts";
 import { toolCounterparts } from "./toolCounterparts.ts";
-import { readableBy, visibleTitle } from "./visibleHistory.ts";
+import { readableBy } from "./visibleHistory.ts";
 
 import type { HistoryRead, SessionId } from "@fleetfrog/protocol/domain/history";
 
@@ -191,7 +191,7 @@ const describeStarted = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const started = yield* sql`select s.session,${visibleTitle(sql, reader, "s")} as title,s.tool,
+  const started = yield* sql`select s.session,s.title,s.tool,
       ${isoTime(sql, sql`beneath.started_at`)} as "startedAt",
       started_sessions.started
     from ${startedBeneath(sql, reader, sql`${starters}::uuid[]`)} beneath
@@ -247,7 +247,7 @@ export const readOutline = Effect.fnUntraced(function* (
   const header = yield* openSession(reader, session);
 
   const [about] =
-    yield* sql`select s.repository,${reader.projects === "all" ? sql`s.full_thread_link` : sql`s.thread_link`} as "threadLink",${sessionHeader(sql, reader)}
+    yield* sql`select s.repository,s.thread_link as "threadLink",${sessionHeader(sql, reader)}
     from retained_history_sessions s where s.owner=${owner} and s.session=${session}`.pipe(
       Effect.flatMap(decodeHeaders),
     );

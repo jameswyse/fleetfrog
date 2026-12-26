@@ -87,7 +87,7 @@ interface Searched {
   readonly owner: UserId;
   readonly visible: Fragment;
   readonly text: string;
-  readonly titles: Fragment | false;
+  readonly titles: boolean;
   readonly isEarlierCopy: Fragment;
   readonly shownFromEarlierCopy: Fragment;
 }
@@ -146,18 +146,16 @@ const matchesWithin = Effect.fnUntraced(function* (
         and (not ${isEarlierCopy} or e.ordinal=any(s.unshared) and ${shownFromEarlierCopy})
     ) s where place<=${matchesPerSession}`;
 
-  const inTextOrTitle = titles
-    ? sql`with found as (${inText})
+  const inTextOrTitle = sql`with found as (${inText})
     select * from found union all (
       select s.session,s.numbering,s.${place},null::integer as ordinal
       from retained_history_sessions s
       where ${listed} ${among}
-        and ${hasPhrase(sql, titles, text)} and not ${isEarlierCopy}
+        and ${hasPhrase(sql, sql`s.title`, text)} and not ${isEarlierCopy}
         and not exists(select 1 from found where found.session=s.session)
-    )`
-    : inText;
+    )`;
 
-  return yield* sql`select session,ordinal,numbering from (${inTextOrTitle}) s
+  return yield* sql`select session,ordinal,numbering from (${titles ? inTextOrTitle : inText}) s
     order by ${newestFirst(sql, order)},ordinal limit ${limit}`.pipe(Effect.flatMap(decodeMatches));
 });
 

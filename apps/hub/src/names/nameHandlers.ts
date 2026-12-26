@@ -7,6 +7,7 @@ import { wordsIn } from "@fleetfrog/protocol/domain/wordsIn";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { limitReads } from "../history/searchText.ts";
 import { findSessions, readNamedSessions } from "../history/sessionNames.ts";
+import { historyReader } from "../history/visibleHistory.ts";
 import { findItems, readNamedItems } from "../library/itemNames.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { findOpenProblems } from "../projects/projectProblems.ts";
@@ -17,7 +18,7 @@ import type { TitleMatch } from "./titleMatch.ts";
 const longestLook = 3000;
 
 const findNames = Effect.fn("Names.find")(function* (text: string) {
-  const { owner } = yield* requireOwner;
+  const { owner } = yield* historyReader(yield* requireOwner);
   const words = wordsIn(text);
 
   if (words.length === 0) {
@@ -46,7 +47,7 @@ const findNames = Effect.fn("Names.find")(function* (text: string) {
 export const NameHandlers = NameRpcs.toLayer({
   FindNames: ({ text }) => findNames(text),
   ReadNames: Effect.fn("Names.read")(function* ({ sessions, items }) {
-    const { owner } = yield* requireOwner;
+    const { owner } = yield* historyReader(yield* requireOwner);
 
     return {
       sessions: yield* readNamedSessions(owner, sessions),

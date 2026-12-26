@@ -103,8 +103,7 @@ export const updateThreads = Effect.fnUntraced(function* (
     where h.owner=${owner} and h.session=sent.session and (h.responded_at is null or h.responded_at>sent.first_sent)`;
 
   const known = yield* sql`with senders as materialized (
-      select e.*,s.machine,s.source_tool,s.started_at,s.fork_seen_at
-      from history_thread_sends e join history_sessions s using(owner,session)
+      select e.* from history_thread_sends e
       where e.owner=${owner} and e.message in (
         select message from history_thread_evidence where owner=${owner} and session=any(${sessions}::uuid[]) and sent_at is not null
       )

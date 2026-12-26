@@ -123,12 +123,7 @@ export function readAppCalls({ name, input, result }: RecordedCall): readonly Ap
         call.name === direct || call.name === scripted || call.name === tool,
     );
 
-    if (
-      !offered ||
-      (offered.app.sends.includes(offered.tool) &&
-        "helper" in call &&
-        call.helper !== offered.app.helper)
-    ) {
+    if (!offered || ("helper" in call && call.helper !== offered.app.helper)) {
       return [];
     }
 

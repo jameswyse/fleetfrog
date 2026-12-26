@@ -32,13 +32,7 @@ import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
 import { matchedText, planForValues, runSearch, withoutWorkers } from "./searchText.ts";
 import { isoTime, sessionHeader, sessionsListedUnder } from "./sessionHeader.ts";
-import {
-  canSeePlace,
-  isMainSession,
-  readableBy,
-  visibleHistory,
-  visibleTitle,
-} from "./visibleHistory.ts";
+import { canSeePlace, isMainSession, readableBy, visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -147,13 +141,13 @@ function searchedCopies(
   { text, said, latestListed }: { text: string; said: Said; latestListed: Statement.Fragment },
 ) {
   return {
-    titles: said.titles ? visibleTitle(sql, reader, "s") : (false as const),
+    titles: said.titles,
     isEarlierCopy: hasNewerCopy(
       sql,
       reader,
       input,
       "s",
-      (copy) => sql`and ${copyMatches(sql, reader, copy, text, said)}`,
+      (copy) => sql`and ${copyMatches(sql, copy, text, said)}`,
     ),
     shownFromEarlierCopy: narrowsCopies(input)
       ? sql`false`
