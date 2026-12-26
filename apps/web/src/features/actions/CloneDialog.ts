@@ -61,7 +61,7 @@ function destinations({ fleet, repository }: typeof Props.Type) {
         draft: draftFromSuggestion({ machine, suggestion, repositoryName: repository.name }),
         warning:
           suggestion?.root.status === "Unavailable"
-            ? "Drive unavailable. Choose another destination."
+            ? "Folder unavailable. Choose another destination."
             : suggestion !== null && rootMissing
               ? `${suggestion.root.path} doesn't exist. Choose another destination or fix the folder in Fleet.`
               : null,

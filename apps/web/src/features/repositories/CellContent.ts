@@ -7,7 +7,7 @@ import type { Html } from "effect/ui/html";
 import type { CellProblem, CellSummary } from "./cellSummary.ts";
 
 export const problemWords = {
-  Unavailable: "Drive unavailable",
+  Unavailable: "Unavailable",
   Unreadable: "A checkout couldn't be read",
   Conflicts: "Merge conflicts",
   Operation: "A Git operation is in progress",
@@ -122,7 +122,7 @@ export function CellContent<M>(
       ),
     unavailable
       ? h.span.class("mt-0.5 block text-xs text-changes").children(
-          "Drive unavailable · ",
+          "Unavailable · Last read ",
           RelativeTime(h, {
             key: unavailable.path,
             props: { at: unavailable.scannedAt },

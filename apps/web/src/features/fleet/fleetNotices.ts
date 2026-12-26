@@ -199,9 +199,9 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
       kind: "unavailable",
       tone: "changes",
       icon: CloudOff,
-      label: "Drive unavailable",
-      one: () => "Some checkouts show their last reading. Reconnect the drive to refresh them.",
-      several: `${plural(affected.length, "machine")} have unavailable drives`,
+      label: "Checkouts unavailable",
+      one: () => "Reconnect the drive or check that the agent can still read the folder.",
+      several: `${plural(affected.length, "machine")} have unavailable checkouts`,
     }),
     ...about(disks, {
       kind: "disks",

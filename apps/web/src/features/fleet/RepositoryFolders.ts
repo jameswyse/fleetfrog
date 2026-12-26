@@ -39,7 +39,7 @@ function folderNote(status: FolderStatus | null | undefined, repositories: numbe
   }
 
   if (status === "Unavailable") {
-    return { text: "Drive unavailable", problem: true };
+    return { text: "Unavailable", problem: true };
   }
 
   if (status === "Folder") {

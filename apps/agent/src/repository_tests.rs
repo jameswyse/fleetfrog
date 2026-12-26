@@ -2724,3 +2724,27 @@ async fn stashing_in_a_healthy_checkout_does_not_need_access_to_its_sibling() {
         "{result:?}"
     );
 }
+
+#[tokio::test]
+async fn an_unreadable_stash_log_is_not_an_empty_stash_list() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    fs::write(home.path("main/work"), "only copy").unwrap();
+    git(&main.path, &["stash", "push", "-u"]).await;
+    let log = home.path("main/.git/logs/refs/stash");
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o000)).unwrap();
+    let denied = fs::File::open(&log).is_err();
+    let reading = read_worktree_status(&main, &OnceCell::new()).await;
+    let inspection = inspect_checkout(&main, Fetch::NotAllowed, &Cancel::new()).await;
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o600)).unwrap();
+    if denied {
+        assert!(
+            reading.is_err() && inspection.is_err(),
+            "read {:?}, inspected {:?}",
+            reading.map(|s| s.stashes.total),
+            inspection.map(|s| s.stashes)
+        );
+    }
+    assert_eq!(read_git_status(&main).await.unwrap().stashes.total, 1);
+}

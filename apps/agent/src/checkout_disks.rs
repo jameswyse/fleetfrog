@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -7,6 +7,7 @@ use crate::config::config_directory;
 use crate::files::replace_private;
 use crate::git::CheckoutLocation;
 use crate::paths;
+use crate::protocol::{Checkout, CheckoutStatus, Head, Worktree};
 use crate::silent_drives::ask;
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
@@ -73,42 +74,63 @@ fn read_mounts() -> Option<Mounts> {
 #[cfg(not(target_os = "macos"))]
 fn read_mounts() -> Option<Mounts> {
     let text = std::fs::read("/proc/self/mountinfo").ok()?;
-    let uuids: BTreeMap<_, _> = std::fs::read_dir("/dev/disk/by-uuid")
+    Some(parse_table(
+        &String::from_utf8_lossy(&text),
+        Path::new("/dev"),
+    ))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn parse_table(text: &str, devices: &Path) -> Mounts {
+    let uuids: BTreeMap<_, _> = std::fs::read_dir(devices.join("disk/by-uuid"))
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|link| {
-            let target = std::fs::read_link(link.path()).ok()?;
             Some((
-                format!("/dev/{}", target.file_name()?.to_str()?),
+                link.path().canonicalize().ok()?,
                 link.file_name().to_str()?.to_string(),
             ))
         })
         .collect();
     let mut mounts = Mounts::default();
-    for line in String::from_utf8_lossy(&text).lines() {
-        let mount = crate::disks::parse_mount(line)?;
-        mounts.add_mount(mount, &uuids);
+    let mut table = crate::disks::parse_mounts(text);
+    table.sort_unstable_by(|a, b| a.point.cmp(&b.point));
+    for stack in table.chunk_by(|a, b| a.point == b.point) {
+        let point = &stack[0].point;
+        let parent = mounts.holding(point).map(|path| &mounts.entries[path]);
+        let Some(mut mount) = stack.iter().find(|mount| {
+            parent.map_or_else(
+                || !stack.iter().any(|other| other.id == mount.parent),
+                |visible| &mount.parent == visible,
+            )
+        }) else {
+            continue;
+        };
+        while let Some(next) = stack.iter().find(|next| next.parent == mount.id) {
+            mount = next;
+        }
+        let identity = match mount.kind.as_str() {
+            "nfs" | "nfs4" | "cifs" | "smb3" | "zfs" | "fuse.sshfs" => {
+                Some(format!("{}\0{}", mount.kind, mount.source))
+            }
+            _ => mount.source.strip_prefix("/dev/").and_then(|name| {
+                let device = devices.join(name).canonicalize().ok()?;
+                uuids.get(&device).cloned()
+            }),
+        };
+        match identity {
+            Some(id) => mounts
+                .volumes
+                .insert(mount.point.clone(), format!("{id}\0{}", mount.subtree)),
+            None => mounts.volumes.remove(&mount.point),
+        };
+        mounts.entries.insert(mount.point.clone(), mount.id.clone());
     }
-    Some(mounts)
+    mounts
 }
 
 impl Mounts {
-    #[cfg(not(target_os = "macos"))]
-    fn add_mount(&mut self, mount: crate::disks::Mount, uuids: &BTreeMap<String, String>) {
-        let volume = uuids.get(&mount.source).cloned().unwrap_or_else(|| {
-            if mount.point != "/" && (mount.source.starts_with("/dev/") || mount.source == "tmpfs")
-            {
-                format!("{}:{}", mount.source, mount.id)
-            } else {
-                mount.source
-            }
-        });
-        self.volumes
-            .insert(mount.point.clone(), format!("{volume}\0{}", mount.subtree));
-        self.entries.insert(mount.point, mount.id);
-    }
-
     pub async fn read() -> Result<Self, String> {
         ask("mount table", read_mounts)
             .await
@@ -169,8 +191,8 @@ impl Disk {
         }
     }
 
-    fn away(&self, mounts: &Mounts) -> bool {
-        !mounts.entries.contains_key(&self.point)
+    fn away(&self, path: &str, mounts: &Mounts) -> bool {
+        mounts.holding(path) != Some(self.point.as_str())
             || self.volume.is_some() && mounts.volumes.get(&self.point) != self.volume.as_ref()
     }
 }
@@ -207,6 +229,8 @@ pub struct Inventory {
     pub checkouts: BTreeMap<String, SavedCheckout>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pending: BTreeMap<String, Vec<SavedCheckout>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub detached_tips: BTreeMap<String, BTreeSet<String>>,
     folders: BTreeMap<String, Folder>,
     #[serde(skip)]
     missing: HashSet<String>,
@@ -244,6 +268,7 @@ impl Inventory {
     }
 
     pub fn before_report(mut self, next: &Self) -> Self {
+        self.detached_tips.clone_from(&next.detached_tips);
         for (path, checkout) in &next.checkouts {
             match self.checkouts.get(path) {
                 None => {
@@ -264,10 +289,24 @@ impl Inventory {
     pub fn follow<'a>(
         &mut self,
         locations: impl IntoIterator<Item = &'a CheckoutLocation>,
+        readings: &[Checkout],
         mounts: &Mounts,
     ) {
         for location in locations {
             self.remember(&location.path, &location.common_directory, mounts);
+        }
+        for reading in readings {
+            if let Worktree::Linked { .. } = reading.worktree
+                && let CheckoutStatus::Read { git } = &reading.status
+                && matches!(git.head, Head::Detached { .. })
+                && let Some(commit) = &git.last_commit
+                && let Some(saved) = self.checkouts.get(&reading.path)
+            {
+                self.detached_tips
+                    .entry(saved.common().to_string())
+                    .or_default()
+                    .insert(commit.sha.clone());
+            }
         }
     }
 
@@ -287,24 +326,40 @@ impl Inventory {
         );
     }
 
-    pub fn set_folders(&mut self, folders: BTreeMap<String, String>, mounts: &Mounts) {
-        for (name, path) in folders {
-            if !self.folder_away(&name, mounts) {
-                self.folders.insert(name, Folder::new(&path, mounts));
-            }
-        }
+    pub fn folder_unmounted(&self, name: &str, replacement: Option<&str>) -> bool {
+        self.folders.get(name).is_some_and(|folder| {
+            self.missing.contains(&folder.disk.point)
+                && replacement.is_none_or(|path| self.under_missing_mount(path))
+        })
+    }
+
+    pub fn remember_folder(&mut self, name: &str, path: &str, mounts: &Mounts) {
+        self.folders
+            .insert(name.to_owned(), Folder::new(path, mounts));
+    }
+
+    pub fn knows_under(&self, directory: &str) -> bool {
+        self.places()
+            .any(|(path, _)| paths::is_within(path, directory))
     }
 
     pub fn prune(&mut self, roots: &[String]) {
         self.folders.retain(|name, _| roots.contains(name));
+        let active: HashSet<_> = self.checkouts.values().map(SavedCheckout::common).collect();
+        self.detached_tips
+            .retain(|common, _| active.contains(common.as_str()));
+    }
+
+    pub fn saved_checkouts(&self) -> impl Iterator<Item = (&String, &SavedCheckout)> {
+        self.checkouts.iter().chain(
+            self.pending.iter().flat_map(|(path, candidates)| {
+                candidates.iter().map(move |checkout| (path, checkout))
+            }),
+        )
     }
 
     fn places(&self) -> impl Iterator<Item = (&String, &Disk)> {
-        self.checkouts
-            .iter()
-            .chain(self.pending.iter().flat_map(|(path, candidates)| {
-                candidates.iter().map(move |checkout| (path, checkout))
-            }))
+        self.saved_checkouts()
             .flat_map(|(path, checkout)| {
                 [
                     (path, &checkout.disk),
@@ -359,7 +414,7 @@ impl Inventory {
             return false;
         };
         !self.pending.contains_key(path)
-            && disk.away(mounts)
+            && disk.away(path, mounts)
             && mounts.volumes.iter().any(|(other, id)| {
                 if disk.volume.as_ref() != Some(id) || &disk.point == other {
                     return false;
@@ -385,21 +440,23 @@ impl Inventory {
             .get(path)
             .into_iter()
             .chain(self.pending.get(path).into_iter().flatten())
-            .any(|checkout| checkout.disk.away(mounts) || checkout.git.disk.away(mounts))
+            .any(|checkout| {
+                checkout.disk.away(path, mounts)
+                    || checkout.git.disk.away(checkout.common(), mounts)
+            })
     }
 
     pub fn folder_away(&self, name: &str, mounts: &Mounts) -> bool {
         self.folders
             .get(name)
-            .is_some_and(|folder| folder.disk.away(mounts))
+            .is_some_and(|folder| folder.disk.away(&folder.path, mounts))
     }
 
     fn destination_available(&self, path: &str, mounts: &Mounts) -> bool {
         !self.under_missing_mount(path)
-            && !self
-                .folders
-                .values()
-                .any(|folder| paths::is_within(path, &folder.path) && folder.disk.away(mounts))
+            && !self.folders.values().any(|folder| {
+                paths::is_within(path, &folder.path) && folder.disk.away(&folder.path, mounts)
+            })
     }
 
     pub fn changed(&self, before: &Mounts, after: &Mounts) -> bool {
@@ -411,7 +468,7 @@ impl Inventory {
                             .holding(path)
                             .map(|point| (point.to_string(), table.entries[point].clone()))
                     };
-                    disk.away(before) || owner(before) != owner(after)
+                    disk.away(path, before) || owner(before) != owner(after)
                 }))
     }
 
@@ -521,10 +578,7 @@ mod tests {
         for path in ["/disk/main", "/local/linked"] {
             inventory.remember(path, "/disk/main/.git", &attached);
         }
-        inventory.set_folders(
-            BTreeMap::from([("/disk".into(), "/disk".into())]),
-            &attached,
-        );
+        inventory.remember_folder("/disk", "/disk", &attached);
         inventory.check_mounts(&swapped);
         assert_eq!(
             inventory.unavailable(&swapped, &[]),
@@ -535,6 +589,10 @@ mod tests {
         assert!(inventory.away("/disk/main", &swapped));
         assert!(!inventory.destination_available("/disk/new", &swapped));
         assert!(inventory.destination_available("/local/new", &swapped));
+        assert!(!inventory.folder_unmounted("/disk", None));
+        inventory.remember_folder("/disk", "/disk", &swapped);
+        assert!(inventory.destination_available("/disk/new", &swapped));
+        assert!(inventory.away("/disk/main", &swapped));
         let acknowledged = inventory.clone();
         inventory.remember("/disk/main", "/disk/main/.git", &swapped);
         inventory.remember("/disk/extra", "/disk/extra/.git", &swapped);
@@ -558,22 +616,160 @@ mod tests {
             ["/disk/extra", "/disk/main"]
         );
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    fn mapped_device() -> crate::test_support::Sandbox {
+        let dev = crate::test_support::Sandbox::new();
+        std::fs::create_dir_all(dev.path("disk/by-uuid")).unwrap();
+        std::fs::create_dir(dev.path("mapper")).unwrap();
+        std::fs::write(dev.path("dm-0"), "").unwrap();
+        std::os::unix::fs::symlink("../../dm-0", dev.path("disk/by-uuid/uuid")).unwrap();
+        std::os::unix::fs::symlink("../dm-0", dev.path("mapper/data")).unwrap();
+        dev
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn bind_mounts_of_different_subtrees_cannot_replace_each_other() {
+        let dev = mapped_device();
         let mounted_at = |point: &str, subtree: &str| {
-            let mut mounts = mounted(&[("/", "local")]);
-            let line = format!("42 1 8:17 {subtree} {point} rw - ext4 /dev/test rw");
-            mounts.add_mount(
-                crate::disks::parse_mount(&line).unwrap(),
-                &BTreeMap::from([("/dev/test".into(), "same".into())]),
-            );
-            mounts
+            let line = format!("42 1 8:17 {subtree} {point} rw - ext4 /dev/dm-0 rw");
+            parse_table(&line, Path::new(&dev.path("")))
         };
         let mut inventory = Inventory::default();
         inventory.remember("/old/shop", "/old/shop/.git", &mounted_at("/old", "/first"));
         let read = HashSet::from(["/new/shop"]);
         assert!(!inventory.replaced_at("/old/shop", &mounted_at("/new", "/second"), &read));
         assert!(inventory.replaced_at("/old/shop", &mounted_at("/new", "/first"), &read));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_mapped_device_keeps_its_uuid_across_a_restart() {
+        let dev = mapped_device();
+        let table = |id| {
+            parse_table(
+                &format!("{id} 1 253:0 / /home rw - ext4 /dev/mapper/data rw"),
+                Path::new(&dev.path("")),
+            )
+        };
+        let mut known = Inventory::default();
+        known.remember_folder("/home", "/home", &table(42));
+        let restarted: Inventory =
+            serde_json::from_slice(&serde_json::to_vec(&known).unwrap()).unwrap();
+        assert!(!restarted.folder_away("/home", &table(76)));
+        assert!(restarted.destination_available("/home/new", &table(76)));
+        assert_eq!(table(76).volumes["/home"], "uuid\0/");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_mount_without_a_uuid_does_not_remember_a_boot_specific_id() {
+        let dev = crate::test_support::Sandbox::new();
+        let table = |id| {
+            parse_table(
+                &format!("{id} 1 0:17 / /data rw - tmpfs tmpfs rw"),
+                Path::new(&dev.path("")),
+            )
+        };
+        let mut known = Inventory::default();
+        known.remember("/data/repo", "/data/repo/.git", &table(12));
+        let restarted: Inventory =
+            serde_json::from_slice(&serde_json::to_vec(&known).unwrap()).unwrap();
+        assert!(!restarted.away("/data/repo", &table(76)));
+        assert!(restarted.away("/data/repo", &Mounts::default()));
+        assert!(table(76).volumes.is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_malformed_mount_does_not_hide_other_mounts() {
+        let dev = crate::test_support::Sandbox::new();
+        let mounts = parse_table(
+            "2 1 8:1 / / rw - ext4 /dev/a rw\ninvalid\n3 2 8:2 / /data rw - ext4 /dev/b rw",
+            Path::new(&dev.path("")),
+        );
+        assert_eq!(mounts.holding("/data/site"), Some("/data"));
+    }
+
+    #[test]
+    fn a_mount_over_a_checkout_or_its_git_directory_hides_the_old_reading() {
+        let original = mounted(&[("/", "local")]);
+        let covering = mounted(&[("/", "local"), ("/work", "other")]);
+        let mut inventory = Inventory::default();
+        inventory.remember("/work/shop", "/work/shop/.git", &original);
+        inventory.remember("/linked", "/work/shop/.git", &original);
+        assert_eq!(
+            inventory.unavailable(&covering, &[]),
+            ["/linked", "/work/shop"]
+        );
+        assert!(inventory.unavailable(&original, &[]).is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_mount_on_top_of_another_does_not_inherit_its_uuid() {
+        let dev = mapped_device();
+        let devices = dev.path("");
+        let disk = "42 1 253:0 / /data rw - ext4 /dev/mapper/data rw";
+        let mut inventory = Inventory::default();
+        inventory.remember(
+            "/data/shop",
+            "/data/shop/.git",
+            &parse_table(disk, Path::new(&devices)),
+        );
+        let stacked = parse_table(
+            &format!("{disk}\n43 42 0:7 / /data rw - tmpfs tmpfs rw"),
+            Path::new(&devices),
+        );
+        assert!(inventory.away("/data/shop", &stacked));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_mount_over_the_parent_hides_the_old_child_mount() {
+        let dev = crate::test_support::Sandbox::new();
+        let devices = dev.path("");
+        let first =
+            "42 1 0:4 / /data rw - tmpfs tmpfs rw\n43 42 0:7 / /data/child rw - tmpfs tmpfs rw";
+        let mut inventory = Inventory::default();
+        inventory.remember(
+            "/data/child/shop",
+            "/data/child/shop/.git",
+            &parse_table(first, Path::new(&devices)),
+        );
+        let cover = "44 42 0:9 / /data rw - tmpfs tmpfs rw";
+        for table in [format!("{first}\n{cover}"), format!("{cover}\n{first}")] {
+            let stacked = parse_table(&table, Path::new(&devices));
+            assert!(inventory.away("/data/child/shop", &stacked));
+            assert_eq!(stacked.entries["/data"], "44");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_replacement_network_share_or_dataset_keeps_the_old_reading() {
+        let dev = crate::test_support::Sandbox::new();
+        for (kind, first, other) in [
+            ("nfs4", "server:/first", "server:/second"),
+            ("zfs", "tank/first", "tank/second"),
+            ("fuse.sshfs", "guest@server:/first", "guest@server:/second"),
+        ] {
+            let table = |source: &str| {
+                parse_table(
+                    &format!("18 1 0:7 / /data rw - {kind} {source} rw"),
+                    Path::new(&dev.path("")),
+                )
+            };
+            let mut inventory = Inventory::default();
+            inventory.remember("/data/shop", "/data/shop/.git", &table(first));
+            assert!(inventory.away("/data/shop", &table(other)), "{kind}");
+            if kind == "nfs4" {
+                let ssh = parse_table(
+                    &format!("18 1 0:7 / /data rw - fuse.sshfs {first} rw"),
+                    Path::new(&dev.path("")),
+                );
+                assert!(inventory.away("/data/shop", &ssh));
+            }
+        }
     }
 }

@@ -321,7 +321,7 @@ test(
 );
 
 test(
-  "an unavailable drive appears even if the machine is online",
+  "an unavailable checkout appears even if the machine is online",
   testEffect(() =>
     Effect.gen(function* () {
       const online = named(1, "Atlas");
@@ -339,8 +339,11 @@ test(
         ],
       });
 
-      yield* play.click(button("Drive unavailable"));
-      assert.equal(play.root.get(link(/Reconnect the drive/)).attrs?.href, `/fleet/${online.id}`);
+      yield* play.click(button("Checkouts unavailable"));
+      assert.equal(
+        play.root.get(link(/check that the agent can still read the folder/)).attrs?.href,
+        `/fleet/${online.id}`,
+      );
     }).pipe(Effect.provide(connected)),
   ),
 );
@@ -359,8 +362,11 @@ test(
 
       const online = named(1, "Atlas", { repositoryTotals });
       const play = yield* status({ machines: [online], repositories: [], archive: [] });
-      yield* play.click(button("Drive unavailable"));
-      assert.equal(play.root.get(link(/Reconnect the drive/)).attrs?.href, `/fleet/${online.id}`);
+      yield* play.click(button("Checkouts unavailable"));
+      assert.equal(
+        play.root.get(link(/check that the agent can still read the folder/)).attrs?.href,
+        `/fleet/${online.id}`,
+      );
       assert.equal(repositoryTotals.total, 0);
     }).pipe(Effect.provide(connected)),
   ),

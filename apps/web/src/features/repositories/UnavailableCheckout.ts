@@ -60,12 +60,17 @@ export const UnavailableCheckout = Html.component({
       const pending = h.isRunning(ForgetCheckout);
 
       return h.div.class("flex flex-wrap items-center justify-between gap-2 text-sm").children(
-        h.p
-          .class("text-changes")
-          .children(
-            "Drive unavailable · Last read ",
-            RelativeTime(h, { key: "read", props: { at: h.props.scannedAt } }),
-          ),
+        h.div.children(
+          h.p
+            .class("text-changes")
+            .children(
+              "Unavailable · Last read ",
+              RelativeTime(h, { key: "read", props: { at: h.props.scannedAt } }),
+            ),
+          h.p
+            .class("text-ink-muted")
+            .children("Reconnect the drive or check that the agent can still read this folder."),
+        ),
         isAdmin(h.queries.session) &&
           Button(h, { size: "compact", tone: "quiet", onPress: Message.Requested() }).children(
             "Forget checkout…",
@@ -83,7 +88,7 @@ export const UnavailableCheckout = Html.component({
                 .children(
                   h.p.class("font-mono break-all").children(h.props.path),
                   h.p(
-                    "This removes the last reading from FleetFrog for everyone. Files stay on the drive. The checkout will reappear if the agent finds it again.",
+                    "This removes the last reading from FleetFrog for everyone. Your files stay where they are. The checkout will reappear if the agent finds it again.",
                   ),
                   error && h.p.attr("role", "alert").class("text-danger").children(error),
                   h.div

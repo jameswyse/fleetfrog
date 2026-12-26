@@ -64,7 +64,7 @@ test("only a clean checkout with no sync work shows the clean glyph", () => {
   assert.equal(render({ ...clean, branch: null, problem: "Unreadable" }).query(glyph), undefined);
 });
 
-test("the last reading on an unavailable drive never looks clean", () => {
+test("the last reading for an unavailable checkout never looks clean", () => {
   const cell = summariseCell(
     repository.checkouts.map((entry) => ({
       ...entry,
@@ -74,6 +74,6 @@ test("the last reading on an unavailable drive never looks clean", () => {
 
   assert(cell);
   const scene = render(cell);
-  assert(scene.query(HtmlLocator.role("button", { name: /Drive unavailable/ })));
+  assert(scene.query(HtmlLocator.role("button", { name: /Unavailable · Last read/ })));
   assert.equal(scene.query(Locator.text("Clean and up to date")), undefined);
 });

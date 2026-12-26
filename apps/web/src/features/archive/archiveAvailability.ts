@@ -77,7 +77,7 @@ export function planArchive(options: {
   }
 
   if (machine.archiveFolderStatus === "Unavailable") {
-    return { _tag: "Blocked", reason: "The Archive drive is unavailable" };
+    return { _tag: "Blocked", reason: "The Archive folder is unavailable" };
   }
 
   if (machine.archiveFolderStatus === "NotFolder") {
@@ -154,7 +154,7 @@ export function planUnarchive(options: {
         isWithin(destination, expandHome(path, machine.info.homeDirectory)),
     )
   ) {
-    return { _tag: "Blocked", reason: "The destination drive is unavailable" };
+    return { _tag: "Blocked", reason: "The destination folder is unavailable" };
   }
 
   return destination === null

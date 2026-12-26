@@ -4,7 +4,7 @@ pub mod fingerprint;
 pub mod parse;
 pub mod remote;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
@@ -575,6 +575,57 @@ pub async fn list_worktrees(directory: &str) -> Result<Vec<WorktreeRecord>, Comm
     ))
 }
 
+pub async fn detached_tips_accounted_for(directory: &str, tips: &BTreeSet<String>) -> bool {
+    let revisions: Vec<_> = tips.iter().map(String::as_str).collect();
+    for batch in revisions.chunks(256) {
+        if batch.iter().any(|sha| {
+            !matches!(sha.len(), 40 | 64) || !sha.bytes().all(|byte| byte.is_ascii_hexdigit())
+        }) {
+            return false;
+        }
+        let args = [
+            &["rev-list", "--ignore-missing", "--count"],
+            batch,
+            &["--not", "--exclude=refs/stash", "--all", "--"],
+        ]
+        .concat();
+        if !matches!(run_git(directory, &args).await, Ok(count) if count.trim() == "0") {
+            return false;
+        }
+    }
+    true
+}
+
+pub async fn registered_worktrees(
+    directory: &str,
+    common: &str,
+) -> Result<Vec<WorktreeRecord>, CommandFailed> {
+    let records = list_worktrees(directory).await?;
+    let folder = Path::new(common).join("worktrees");
+    let registered = silent_drives::ask_in_steps(common, move |steps| {
+        let entries = match std::fs::read_dir(folder) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            result => result.map_err(|_| Silent)?,
+        };
+        let mut count = 0;
+        for entry in entries {
+            steps.advance();
+            let path = entry.map_err(|_| Silent)?.path();
+            let file = linked_git_file(&path).map_err(|_| Silent)?;
+            if !file.ends_with(".git") {
+                return Err(Silent);
+            }
+            count += 1;
+        }
+        Ok(count)
+    })
+    .await??;
+    if records.len() != registered + 1 {
+        return Err(Silent.into());
+    }
+    Ok(records)
+}
+
 pub fn git_file_target(worktree: &str) -> Option<std::path::PathBuf> {
     let link = std::fs::read_to_string(paths::join(worktree, ".git")).ok()?;
     let target = std::path::Path::new(link.trim_end().strip_prefix("gitdir: ")?);
@@ -610,7 +661,7 @@ pub async fn read_linked_worktrees(
     common_directory: &str,
 ) -> Result<Vec<LinkedWorktree>, CommandFailed> {
     check_links(
-        list_worktrees(path).await?,
+        registered_worktrees(path, common_directory).await?,
         common_directory,
         LinkCheck::All,
     )
@@ -841,7 +892,7 @@ async fn read_status_from_git(
     {
         let records = shared
             .worktrees
-            .get_or_try_init(|| list_worktrees(&location.path))
+            .get_or_try_init(|| registered_worktrees(&location.path, &location.common_directory))
             .await?;
 
         check_links(records.clone(), &location.common_directory, check).await?
@@ -857,6 +908,11 @@ async fn read_status_from_git(
     } else {
         Vec::new()
     };
+    if (shared.refs.has_stash && stashes.is_empty())
+        || stashes.len() != (status.stash_count as usize).min(STASH_LIMIT)
+    {
+        return Err(Silent.into());
+    }
     let (head, last_commit) = match (status.head, &status.commit) {
         (Some(head), None) => (head, None),
         (Some(head), Some(sha)) => {

@@ -151,7 +151,7 @@ test(
       yield* play.expect(button("Unarchive")).toBeAbsent();
       yield* play.expect(button("Move to the trash…")).toBeAbsent();
       yield* play.click(button("Forget checkout…"));
-      assert(play.root.query(Locator.text("Files stay on the drive")));
+      assert(play.root.query(Locator.text("Your files stay where they are")));
       yield* play.click(button("Forget checkout"));
       assert.match(yield* next, {
         tag: "ForgetCheckout",

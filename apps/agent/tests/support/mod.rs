@@ -82,6 +82,7 @@ pub struct State {
     pub requests: Vec<String>,
     pub target_version: Option<&'static str>,
     pub reports: Vec<Value>,
+    pub inspections: Vec<Value>,
     pub unanswered_report: Option<String>,
     pub limits: Option<Value>,
     pub limits_answers: VecDeque<Answer>,
@@ -270,6 +271,10 @@ impl State {
             "HistoryPositions" => self.positions(payload),
             "HistoryBatch" => self.append(payload),
             "HistoryActivity" => self.save_activity(payload),
+            "ReportInspection" => {
+                self.inspections.push(payload["result"].clone());
+                Answer::Reply(Value::Null)
+            }
             "Report" => {
                 let report = &payload["report"];
 
@@ -320,7 +325,7 @@ impl State {
 enum Sending {
     Configuration,
     ConfigurationAfterTurningCollectionOff,
-    LimitsRefresh,
+    Command(Value),
 }
 
 pub struct World {
@@ -416,8 +421,12 @@ impl World {
             .send_replace(Sending::ConfigurationAfterTurningCollectionOff);
     }
 
+    pub fn send(&self, command: Value) {
+        self.sending.send_replace(Sending::Command(command));
+    }
+
     pub fn refresh_limits(&self) {
-        self.sending.send_replace(Sending::LimitsRefresh);
+        self.send(json!({"_tag": "RefreshLimits"}));
     }
 
     pub fn command(&self, arguments: &[&str]) -> Command {
@@ -588,7 +597,7 @@ async fn serve(
                         off["collectSessions"] = json!([]);
                         vec![off, configuration]
                     }
-                    Sending::LimitsRefresh => vec![json!({"_tag": "RefreshLimits"})],
+                    Sending::Command(ref command) => vec![command.clone()],
                 };
                 let chunk = json!({"_tag":"Chunk","requestId":commands,"values":values});
                 if socket.send(Message::text(chunk.to_string())).await.is_err() {

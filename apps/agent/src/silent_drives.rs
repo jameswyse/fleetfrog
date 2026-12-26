@@ -17,8 +17,7 @@ static OVERDUE: LazyLock<watch::Sender<HashMap<String, usize>>> =
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Silent;
 
-pub const NOT_ANSWERING: &str =
-    "The drive it's on isn't answering. Try again once the drive is back.";
+pub const NOT_ANSWERING: &str = "The folder is unavailable. Reconnect the drive or check that the agent can still read the folder.";
 
 #[derive(Default)]
 pub struct Steps(AtomicU64);

@@ -162,7 +162,7 @@ export function localWorkRows<M>(
                     .attr("id", readingId)
                     .class("block text-[0.8125rem] text-changes")
                     .children(
-                      "Drive unavailable · Last read ",
+                      "Unavailable · Last read ",
                       RelativeTime(h, { key: id, props: { at: row.unavailableSinceRead } }),
                     )
                 : warning &&

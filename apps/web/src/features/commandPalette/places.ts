@@ -173,7 +173,7 @@ const repositoryPlaces = ({ repositories }: Known) =>
       name,
       within: [
         label === name ? "Repo" : label,
-        checkouts.some(({ checkout }) => checkout.unavailable) && "Drive unavailable",
+        checkouts.some(({ checkout }) => checkout.unavailable) && "Checkout unavailable",
       ]
         .filter(Boolean)
         .join(" · "),

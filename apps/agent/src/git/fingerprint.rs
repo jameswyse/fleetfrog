@@ -68,6 +68,7 @@ pub fn fingerprint_repository(common_directory: &str, steps: &Steps) -> Result<S
         "config",
         "config.worktree",
         "packed-refs",
+        "logs/refs/stash",
         "shallow",
         "reftable/tables.list",
     ] {

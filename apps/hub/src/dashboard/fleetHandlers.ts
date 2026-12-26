@@ -262,7 +262,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
           if (entries.get(path)?.unavailable || (worktree && entries.get(worktree)?.unavailable)) {
             return {
               _tag: "Failed",
-              message: "The drive is unavailable. Reconnect it and try again.",
+              message:
+                "The checkout is unavailable. Reconnect the drive or check that the agent can still read the folder.",
             } as const;
           }
 

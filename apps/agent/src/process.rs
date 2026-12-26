@@ -314,7 +314,11 @@ pub async fn run_tool_bytes(
             .join(" ")
     };
     let mut command = tool_command(tool, cwd);
-
+    let checking_local_objects =
+        tool == "git" && args.starts_with(&["rev-list", "--ignore-missing"]);
+    if checking_local_objects {
+        command.env("GIT_NO_LAZY_FETCH", "1");
+    }
     command.args(args);
 
     let processes = ToolProcesses::start(&mut command).map_err(|error| CommandFailed {
@@ -355,7 +359,11 @@ pub async fn run_tool_bytes(
         && stderr
             .lines()
             .any(|line| line.starts_with("warning: ignoring broken ref "));
-    if output.status.success() && !unavailable && !incomplete {
+    if output.status.success()
+        && !unavailable
+        && !incomplete
+        && !(checking_local_objects && !stderr.is_empty())
+    {
         return Ok(output.stdout);
     }
 

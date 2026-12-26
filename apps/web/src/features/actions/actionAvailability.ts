@@ -74,7 +74,7 @@ export function cloneDestinationProblem(options: {
   const root = machine.discoveryRoots.find(({ path }) => path === check.root);
 
   if (root?.status === "Unavailable") {
-    return "The drive is unavailable. Choose another folder or reconnect the drive.";
+    return "This folder is unavailable. Choose another folder or check that the agent can read this one.";
   }
 
   if (root?.status === "Missing" || root?.status === "NotFolder") {
@@ -93,7 +93,7 @@ function checkoutSkipReason(
   blocker: (git: GitStatus) => SkipReason | null,
 ) {
   if (checkout.unavailable) {
-    return "Drive unavailable";
+    return "Unavailable";
   }
 
   const blocked = machineBlocker(machine, kind);

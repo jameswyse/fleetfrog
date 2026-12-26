@@ -43,9 +43,7 @@ function problemChip(problem: NonNullable<WorkingTree["problem"]>) {
 }
 
 function StatusChips<M>(h: Html.H<M>, { tree }: { readonly tree: WorkingTree }) {
-  const presence = tree.entry?.checkout.unavailable
-    ? "Drive unavailable"
-    : presenceWords[tree.presence];
+  const presence = tree.entry?.checkout.unavailable ? "Unavailable" : presenceWords[tree.presence];
 
   const { git, merge, problem } = tree;
   const upstream = git?.head._tag === "Branch" ? git.head.upstream : null;

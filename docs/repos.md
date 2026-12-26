@@ -4,7 +4,7 @@ Open **Repos** before switching machines. **Local work** shows edits, commits to
 
 A parked branch isn't checked out in a folder. Stashes belong to the whole clone. The last session in a folder may have used a different branch. Check the scan times before relying on an offline machine's results.
 
-If a drive is unavailable, the last reading stays in Repos until the agent can read the checkout again. Reconnect the drive in the same place to refresh it. If you no longer use that drive, an admin can open the checkout and choose **Forget checkout**. This removes the reading for everyone and leaves the files alone.
+If a checkout is unavailable, Repos keeps its last reading. Reconnect the drive or check that the agent can still read the folder. If you no longer use that checkout, an admin can open the checkout and choose **Forget checkout**. This removes the reading for everyone and leaves the files alone.
 
 Choose **Grid** to find a clean copy or compare machines. Each cell is the copy of that repo on that machine.
 
