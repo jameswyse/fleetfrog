@@ -34,7 +34,7 @@ export function shortcutButton<M>(
     )
     .children(
       symbolText(h, symbol),
-      symbol === undefined ? label : h.span.class("@max-[56rem]:sr-only").children(label),
+      symbol === undefined ? label : h.span.class("@max-[36rem]/lead:sr-only").children(label),
       countText(h, count),
     );
 }
