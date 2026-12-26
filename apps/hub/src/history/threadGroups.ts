@@ -24,14 +24,18 @@ export const groupThreads = Effect.fnUntraced(function* (
       select t.thread from changed
       join history_sessions c on c.owner=${owner}
         and (c.session=changed.conversation or c.copy_of=changed.conversation)
-      join history_threads t on t.owner=c.owner and t.session=c.session and t.current
+      join history_threads t on t.owner=c.owner and t.session=c.session
+    ), candidates as materialized (
+      select distinct coalesce(h.copy_of,h.session) as conversation from affected
+      join history_threads t on t.owner=${owner} and t.thread=affected.thread and t.current
+      join history_sessions h on h.owner=t.owner and h.session=t.session
     ), members as materialized (
-      select distinct on (conversation) conversation,thread from (
-        select coalesce(h.copy_of,h.session) as conversation,h.session,h.active_at,t.thread
-        from affected join history_threads t on t.owner=${owner} and t.thread=affected.thread and t.current
-        join history_sessions h on h.owner=t.owner and h.session=t.session
-      ) proven
-      order by conversation,session=conversation desc,active_at desc nulls last,session
+      select conversation,thread from (
+        select distinct on (conversation) conversation,t.thread from candidates
+        join history_sessions c on c.owner=${owner} and (c.session=conversation or c.copy_of=conversation)
+        join history_threads t on t.owner=c.owner and t.session=c.session and t.current
+        order by conversation,c.session=conversation desc,c.active_at desc nulls last,c.session
+      ) proven join affected using(thread)
     ), grouped as (
       select m.conversation,
         count(*) over (partition by m.thread) as size,

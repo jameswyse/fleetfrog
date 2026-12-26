@@ -28,8 +28,8 @@ test(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      assert.deepEqual(yield* sql`select title,saved_title,read_events from history_sessions`, [
-        { title: "Plant the bulbs", saved_title: null, read_events: 3 },
+      assert.deepEqual(yield* sql`select title,saved_title from history_sessions`, [
+        { title: "Plant the bulbs", saved_title: null },
       ]);
     }).pipe(Effect.provide(upgrade)),
   ),

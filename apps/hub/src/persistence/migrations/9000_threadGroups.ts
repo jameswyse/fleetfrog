@@ -121,12 +121,5 @@ export const threadGroups = Effect.gen(function* () {
   end
   $$`;
 
-  yield* sql`update history_sessions h set read_events=0
-    where not purged and parent is null and (
-      not exists(select 1 from history_threads t where t.owner=h.owner and t.session=h.session)
-      or exists(
-        select 1 from history_threads t join history_threads mate using(owner,thread)
-        where t.owner=h.owner and t.session=h.session and mate.session<>h.session
-      )
-    )`;
+  yield* sql`update history_sessions set read_events=0 where not purged and parent is null`;
 });

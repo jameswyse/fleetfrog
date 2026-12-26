@@ -300,7 +300,10 @@ const placeSession = Effect.fnUntraced(function* (owner: UserId, recording: Reco
     }
 
     yield* joinCopies(owner, front ?? recording, joining);
-    yield* groupThreads(owner, { sessions: [recording.session], threads: [] });
+    yield* groupThreads(owner, {
+      sessions: [recording.session, ...(recording.copyOf ? [recording.copyOf] : [])],
+      threads: [],
+    });
     yield* settleForks(owner);
   }).pipe(sql.withTransaction);
 });

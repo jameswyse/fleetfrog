@@ -277,3 +277,90 @@ test(
     }),
   ),
 );
+
+const goOn = Effect.fnUntraced(function* (
+  { database, describer, copyFinder }: Effect.Success<typeof sessionLibrary>,
+  session: string,
+  { kind, body, at }: ReturnType<typeof said>,
+) {
+  yield* SqlClient.SqlClient.use((sql) =>
+    Effect.all([
+      sql`insert into history_events(owner,session,ordinal,kind,body,prompt,details)
+        select owner,session,events,${kind},${body},false,${JSON.stringify({ kind, at })}
+        from history_sessions where session=${session}`,
+      sql`update history_sessions set events=events+1,target=target+1,active_at=${at}
+        where session=${session}`,
+    ]),
+  ).pipe(Effect.provide(database));
+  yield* describer.describeUnread;
+  yield* copyFinder.findCopies;
+});
+
+const copyIsFork = Effect.fnUntraced(function* (
+  { database, describer, copyFinder }: Effect.Success<typeof sessionLibrary>,
+  copy: string,
+) {
+  yield* SqlClient.SqlClient.use(
+    (sql) => sql`update history_sessions set fork_seen_at=now(),read_events=0
+      where session=${copy}`,
+  ).pipe(Effect.provide(database));
+  yield* describer.describeUnread;
+  yield* copyFinder.findCopies;
+});
+
+test(
+  "a fork stays in its own thread when the thread it was forked from changes provider",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* sessionLibrary;
+      const { client } = library.reader;
+      const original = ran("Plan the orchard", [0, 20], namesThread("orchard"));
+
+      const [, fork] = yield* library.record([
+        original,
+        { ...original, events: [...(original.events ?? []), ...namesThread("pears")] },
+      ]);
+
+      assert(fork);
+      yield* copyIsFork(library, fork);
+
+      const [latest] = yield* library.record([ran(handedOver("orchard", 3), [30, 90])]);
+
+      assert.deepEqual(yield* topLevel(client), [
+        { session: latest, started: 0 },
+        { session: fork, started: 0 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a fork without a thread of its own leaves the group when its original goes on without it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* sessionLibrary;
+      const { client } = library.reader;
+      const plan = ran("Plan the orchard", [0, 20], namesThread("orchard"));
+
+      const [original, fork] = yield* library.record([
+        plan,
+        { ...plan, events: [...(plan.events ?? []), said("Compacted.", 25)] },
+      ]);
+
+      assert(fork);
+      yield* copyIsFork(library, fork);
+      const [latest] = yield* library.record([ran(handedOver("orchard", 3), [30, 90])]);
+      assert.deepEqual(yield* topLevel(client), [{ session: latest, started: 1 }]);
+
+      yield* goOn(library, original, said("Add a pear tree.", 40));
+
+      assert.deepEqual(yield* topLevel(client), [
+        { session: latest, started: 1 },
+        { session: fork, started: 0 },
+      ]);
+      assert.deepEqual(yield* listed(client, { startedBy: latest }), [
+        { session: original, started: 0 },
+      ]);
+    }),
+  ),
+);

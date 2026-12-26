@@ -21,6 +21,8 @@ const after = newSession();
 const planting = newSession();
 const helper = newSession();
 const draining = newSession();
+const moved = newSession();
+const weeding = newSession();
 const time = (minute: number) => new Date(Date.UTC(2026, 11, 1, 0, minute));
 
 interface Stored {
@@ -88,6 +90,31 @@ const stored: ReadonlyArray<Stored> = [
     request: sentFromThread("pond", "Open the valve"),
     sender: "t3-code:pond",
   },
+  {
+    session: moved,
+    from: 2,
+    until: 10,
+    request: "Mow the meadow",
+    calls: [
+      {
+        name: "mcp__t3-code__t3_thread_list",
+        body: "{}",
+        result: '{"threads":[],"currentThreadId":"meadow"}',
+      },
+      {
+        name: "exec",
+        body: 'text(await eval(load("t3"))("t3_thread_list", { limit: 5 }))',
+        result: '{"threads":[],"currentThreadId":"hedge"}',
+      },
+    ],
+  },
+  {
+    session: weeding,
+    from: 5,
+    until: 8,
+    request: sentFromThread("hedge", "Pull the weeds"),
+    sender: "t3-code:hedge",
+  },
 ];
 
 const upgrade = upgradedTestDatabase(
@@ -105,9 +132,9 @@ const upgrade = upgradedTestDatabase(
         { kind: "session", body: "/pond" },
         { kind: "user", body: request },
         { kind: "usage", body: null, at },
-        ...calls.flatMap(({ name, body, result }) => [
-          { kind: "call", body, call: "1", name },
-          { kind: "result", body: result, call: "1" },
+        ...calls.flatMap(({ name, body, result }, call) => [
+          { kind: "call", body, call: String(call), name },
+          { kind: "result", body: result, call: String(call) },
         ]),
       ];
 
@@ -137,14 +164,12 @@ const upgrade = upgradedTestDatabase(
       )}`;
     }
 
-    yield* sql`insert into history_threads ${sql.insert({
-      owner,
-      thread: "t3-code:orchard",
-      session: before,
-      calls: ["1"],
-      named_at: 4,
-      current: true,
-    })}`;
+    const proven = { owner, calls: ["0"], named_at: 4, current: true };
+
+    yield* sql`insert into history_threads ${sql.insert([
+      { ...proven, thread: "t3-code:orchard", session: before },
+      { ...proven, thread: "t3-code:meadow", session: moved },
+    ])}`;
   }),
 );
 
@@ -161,10 +186,11 @@ test(
 
       yield* describeUnread;
 
-      assert.deepEqual(yield* beneath(null), [after, helper]);
+      assert.deepEqual(yield* beneath(null), [after, moved, helper]);
       assert.deepEqual(yield* beneath(after), [planting, before]);
       assert.deepEqual(yield* beneath(before), []);
       assert.deepEqual(yield* beneath(helper), [draining]);
+      assert.deepEqual(yield* beneath(moved), [weeding]);
     }).pipe(Effect.provide(SessionDescriber.layer.pipe(Layer.provideMerge(upgrade)))),
   ),
 );
