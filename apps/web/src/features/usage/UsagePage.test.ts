@@ -1,4 +1,4 @@
-import { Array, DateTime, Effect, Layer, Queue, Schema, Stream } from "effect";
+import { Array, DateTime, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
@@ -21,6 +21,7 @@ import { live as liveFleet, testPreferences } from "../fleet/testFleet.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
+import { backFrom } from "../sessions/sessionOrigin.ts";
 import { Today } from "../sessions/sessionQueries.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
 import { ReadUsage } from "./readUsage.ts";
@@ -76,7 +77,7 @@ function report(by: UsageGrouping): Omit<UsagePeriod, "scope"> {
   };
 }
 
-const UsageRoute = AppRoute.subset(["Usage"]);
+const UsageRoute = AppRoute.subset(["Usage", "Project"]);
 const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: UsageRoute } });
 
 const RoutedUsage = Html.component({
@@ -960,6 +961,105 @@ test(
         names(button(/./).pipe(Locator.inside(HtmlLocator.role("group", { name: "Filter by" })))),
         ["Provider", "Model", "Project", "Repository", "Machine"],
       );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the Usage tab starts on this project's models, keeps its scope through filters and leaves the main page settings alone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const reads: Array<{ by: UsageGrouping; scope: UsagePeriod["scope"] }> = [];
+
+      const { play, history, saves } = yield* openRoute(
+        AppRoute.Project({ params: { projectId }, search: { tab: "usage" } }),
+        ReadUsage.toLayer(({ owner: _, by, ...scope }) => {
+          reads.push({ by, scope });
+
+          return Effect.succeed({ ...report(by), scope });
+        }),
+      );
+
+      yield* play.expect(button("Show only swift")).toExist();
+      assert.deepEqual(reads, [{ by: "model", scope: { range: "month", project: projectId } }]);
+      yield* play.expect(HtmlLocator.role("option", { name: "Project" })).toBeAbsent();
+      yield* play.click(button("Filters"));
+      yield* play.expect(button("Project")).toBeAbsent();
+      yield* play.click(button("Repository"));
+      yield* TestHost.settle;
+      assert.equal(reads.at(-1)?.by, "repository");
+      yield* play.click(button("Filters"));
+      yield* play.click(button("Show only swift"));
+      yield* play.expect(button("Remove filter: swift, model")).toExist();
+      assert.equal(reads.at(-1)?.by, "machine");
+      yield* play.click(button("View options"));
+      const main = play.root.get(HtmlLocator.role("link", { name: "Open Usage" }));
+      assert.equal(
+        main.attrs?.href,
+        AppRoute.Usage.href({
+          search: { by: "machine", model: "swift", project: projectId, range: "month" },
+        }),
+      );
+      yield* play.click(button("View options"));
+      yield* play.click(button("Remove filter: swift, model"));
+      yield* play.expect(button("Filters")).toBeFocused();
+      yield* play.change(grouping, "day");
+      yield* TestHost.settle;
+      assert.deepEqual(reads.at(-1), { by: "day", scope: { range: "month", project: projectId } });
+      assert(reads.every(({ scope }) => scope.project === projectId));
+      assert.match(history.entries().at(-1) ?? "", /tab=usage/);
+      assert.equal(yield* Queue.size(saves), 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Back to project from a top session restores the filtered usage report",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const source = AppRoute.Project({
+        params: { projectId },
+        search: {
+          tab: "usage",
+          range: "week",
+          by: "machine",
+          agent: "codex",
+          measure: "tokens",
+          sort: "input",
+          order: "ascending",
+        },
+      });
+
+      const { play } = yield* openRoute(
+        source,
+        ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
+          Effect.succeed({
+            ...report(by),
+            scope,
+            topSessions: {
+              cost: [],
+              tokens: [
+                {
+                  session: SessionId.make("6a1f0f52-6f0b-4a53-9c1e-0d7d3b1f2a10"),
+                  title: "Test the pump",
+                  project: projectId,
+                  machine: machine.id,
+                  agent: "codex",
+                  unpriced: 0,
+                  tokens: 20,
+                  cost: 10,
+                },
+              ],
+            },
+          }),
+        ),
+      );
+
+      const link = play.root.get(HtmlLocator.role("link", { name: /Test the pump/ }));
+      const route = Option.getOrThrow(AppRoute.parse(link.attrs?.href ?? ""));
+      assert(route._tag === "Session");
+      const back = backFrom({ route, overview: AppRoute.Sessions(), library: AppRoute.Library() });
+      assert.deepEqual(back.route, source);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -45,6 +45,7 @@ export function usagePeriodFilter<M>(options: {
 }
 
 export function usageFilters<M>(options: {
+  readonly withinProject: boolean;
   readonly filters: UsageFilters;
   readonly names: UsageNames;
   readonly projectsLoading: boolean;
@@ -87,10 +88,11 @@ export function usageFilters<M>(options: {
   return [
     filter("agent", HistoryTool.literals),
     used("model", "Unable to load models."),
-    filter("project", [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null], {
-      loading: projectsLoading,
-      problem: snapshot === null && !projectsLoading ? "Unable to load projects." : null,
-    }),
+    !options.withinProject &&
+      filter("project", [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null], {
+        loading: projectsLoading,
+        problem: snapshot === null && !projectsLoading ? "Unable to load projects." : null,
+      }),
     used("repository", "Unable to load repositories."),
     branch !== undefined &&
       linkedFilter({
@@ -102,7 +104,9 @@ export function usageFilters<M>(options: {
     used(
       "machine",
       "Unable to load machines.",
-      machinesWith(snapshot?.machines ?? [], "sessions").map(({ machineId }) => machineId),
+      options.withinProject
+        ? []
+        : machinesWith(snapshot?.machines ?? [], "sessions").map(({ machineId }) => machineId),
     ),
   ];
 }

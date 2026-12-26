@@ -425,7 +425,7 @@ const Bar = Html.component({
       .key("lead")
       .attr("data-filter-part", "")
       .class(
-        `relative flex flex-1 items-center gap-2 ${searchable ? "min-w-32" : "min-w-0"} ${grouped ? "max-md:basis-full" : period === null ? "" : "max-xs:basis-full"}`,
+        `@container/lead relative flex flex-1 items-center gap-2 ${searchable ? "min-w-32" : "min-w-0"} ${grouped ? "max-md:basis-full" : period === null ? "" : "max-xs:basis-full"}`,
       )
       .children(
         period !== null && periodPicker(h, period, draft),

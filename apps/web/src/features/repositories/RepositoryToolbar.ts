@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Component, UiSchema } from "effect/ui";
+import { Component, UiSchema, type View } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { Archive, ClipboardList } from "lucide";
 
@@ -16,7 +16,7 @@ import { Filter, GridOptions } from "./gridLayout.ts";
 import { repositoryMatches } from "./repositoryFilter.ts";
 import { ViewControls } from "./ViewControls.ts";
 
-const search = Html.ref("Repository search", "input");
+export const repositorySearch = Html.ref("Repository search", "input");
 export const summaryButtonId = "repository-summary";
 
 export const ToolbarEvents = {
@@ -46,6 +46,55 @@ const states = [
   },
 ] as const;
 
+export function repositoryBar<M, R>(
+  h: Html.H<M>,
+  options: {
+    readonly query: string;
+    readonly filter: typeof Filter.Type;
+    readonly count: (value: typeof Filter.Type) => number;
+    readonly shown: boolean;
+    readonly shortcut: boolean;
+    readonly onFilter: (filter: typeof Filter.Type) => M;
+    readonly onSearch: (query: string) => M;
+    readonly onClearSearch: M;
+    readonly actions: View.Children<M, R>;
+  },
+) {
+  const { filter, query, count, shown, shortcut, onFilter, onSearch, onClearSearch, actions } =
+    options;
+
+  return FilterBar(h, {
+    key: "filters",
+    shown,
+    status: {
+      text: plural(count(filter), "repo"),
+      hint: null,
+      note: null,
+      searching: false,
+    },
+    filters: [
+      singleFilter({
+        id: "state",
+        options: states.map((state) => ({ ...state, count: count(state.value) })),
+        active: filter === "all" ? undefined : filter,
+        label: (value) => states.find((state) => state.value === value)?.label ?? value,
+        shortcuts: { allCount: count("all") },
+        onChange: (next) => onFilter(next ?? "all"),
+      }),
+    ],
+    onClear: onFilter("all"),
+    search: overviewSearch(h, {
+      inputRef: repositorySearch,
+      shortcut,
+      label: "Search repositories",
+      value: query,
+      onSearch,
+      onClear: onClearSearch,
+    }),
+    actions,
+  });
+}
+
 export const RepositoryToolbar = Html.component({
   name: "RepositoryToolbar",
   props: Schema.Struct({
@@ -63,10 +112,12 @@ export const RepositoryToolbar = Html.component({
     Filtered: ($, { filter }) => $.emit(Events.Filtered({ filter })),
     OpenedSummary: ($) => $.emit(Events.OpenedSummary()),
     Cleared: ($) =>
-      $.emit(Events.Searched({ query: "" })).run(HtmlCommand.focus(search, () => Component.noop)),
+      $.emit(Events.Searched({ query: "" })).run(
+        HtmlCommand.focus(repositorySearch, () => Component.noop),
+      ),
     RequestedSearch: ($) =>
-      $.run(HtmlCommand.focus(search, () => Component.noop)).run(
-        HtmlCommand.select(search, () => Component.noop),
+      $.run(HtmlCommand.focus(repositorySearch, () => Component.noop)).run(
+        HtmlCommand.select(repositorySearch, () => Component.noop),
       ),
   },
   subscriptions: ({ props }) => [
@@ -82,33 +133,15 @@ export const RepositoryToolbar = Html.component({
         .length;
 
     return h.div.class("@container max-w-repositories").children(
-      FilterBar(h, {
-        key: "filters",
+      repositoryBar(h, {
+        filter,
+        query,
+        count,
         shown: !covered,
-        status: {
-          text: plural(count(filter), "repo"),
-          hint: null,
-          note: null,
-          searching: false,
-        },
-        filters: [
-          singleFilter({
-            id: "state",
-            options: states.map((state) => ({ ...state, count: count(state.value) })),
-            active: filter === "all" ? undefined : filter,
-            label: (value) => states.find((state) => state.value === value)?.label ?? value,
-            shortcuts: { allCount: count("all") },
-            onChange: (next) => Message.Filtered({ filter: next ?? "all" }),
-          }),
-        ],
-        onClear: Message.Filtered({ filter: "all" }),
-        search: overviewSearch(h, {
-          inputRef: search,
-          label: "Search repositories",
-          value: query,
-          onSearch: (value) => Message.Searched({ query: value }),
-          onClear: Message.Cleared(),
-        }),
+        shortcut: true,
+        onFilter: (value) => Message.Filtered({ filter: value }),
+        onSearch: (value) => Message.Searched({ query: value }),
+        onClearSearch: Message.Cleared(),
         actions: [
           h.div
             .key("actions")

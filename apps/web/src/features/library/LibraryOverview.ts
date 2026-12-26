@@ -44,9 +44,15 @@ import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { isFiltered } from "../overview/filters/pageFilters.ts";
 import { LoadFailed } from "../overview/LoadFailed.ts";
 import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
-import { menuChoice, menuRow, sortControl, toggled, ViewMenu } from "../overview/overviewMenus.ts";
+import {
+  addButtonClass,
+  menuChoice,
+  menuRow,
+  sortControl,
+  toggled,
+  ViewMenu,
+} from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
-import { addButtonClass } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";

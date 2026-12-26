@@ -6,58 +6,63 @@ import type { Html } from "effect/ui/html";
 
 import type { ChoicesField, FilterSymbol } from "./filterFields.ts";
 
+export function shortcutButton<M>(
+  h: Html.H<M>,
+  options: {
+    readonly key: string;
+    readonly label: string;
+    readonly count: number | null;
+    readonly on: boolean;
+    readonly onPress: M | undefined;
+    readonly symbol?: FilterSymbol | undefined;
+    readonly compact?: boolean;
+  },
+) {
+  const { key, label, count, on, onPress, symbol, compact } = options;
+
+  return h.button
+    .key(key)
+    .attrs({
+      type: "button",
+      "aria-pressed": on ? "true" : "false",
+      title: symbol && label,
+    })
+    .on("click", () => onPress)
+    .class(
+      "inline-flex min-h-9 items-center rounded-md border border-transparent text-sm font-medium whitespace-nowrap hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft aria-pressed:text-accent-text",
+      compact ? "gap-1 px-1.5 @sm:gap-2 @sm:px-3 max-md:min-h-11" : "gap-2 px-3",
+    )
+    .children(
+      symbolText(h, symbol),
+      symbol === undefined ? label : h.span.class("@max-[36rem]/lead:sr-only").children(label),
+      countText(h, count),
+    );
+}
+
 export function shortcutButtons(h: Html.H<Message>, field: ChoicesField) {
   const { id, options, chosen, shortcuts } = field;
   const [current] = chosen;
-
-  const shortcut = (
-    key: string,
-    label: string,
-    count: number | null,
-    {
-      on,
-      target,
-      symbol,
-    }: {
-      readonly on: boolean;
-      readonly target: string | undefined;
-      readonly symbol?: FilterSymbol | undefined;
-    },
-  ) =>
-    h.button
-      .key(key)
-      .attrs({
-        type: "button",
-        "aria-pressed": on ? "true" : "false",
-        title: symbol && label,
-      })
-      .on("click", () =>
-        target === undefined
-          ? undefined
-          : Message.Changed({ field: id, change: { kind: "chose", key: target } }),
-      )
-      .class(
-        "inline-flex min-h-9 items-center gap-2 rounded-md border border-transparent px-3 text-sm font-medium whitespace-nowrap hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft aria-pressed:text-accent-text",
-      )
-      .children(
-        symbolText(h, symbol),
-        symbol === undefined ? label : h.span.class("@max-[56rem]:sr-only").children(label),
-        countText(h, count),
-      );
+  const choose = (key: string) => Message.Changed({ field: id, change: { kind: "chose", key } });
 
   return h.div
     .attrs({ role: "group", "aria-label": fieldNames[id].label, "data-measure": "" })
     .class("flex w-max gap-0.5")
     .children(
-      shortcut("all", "All", shortcuts?.allCount ?? null, {
+      shortcutButton(h, {
+        key: "all",
+        label: "All",
+        count: shortcuts?.allCount ?? null,
         on: current === undefined,
-        target: current?.key,
+        onPress: current && choose(current.key),
       }),
       options.map(({ key, label, count, symbol }) =>
-        shortcut(`option-${key}`, label, count, {
-          on: current?.key === key,
-          target: current?.key === key ? undefined : key,
+        shortcutButton(h, {
+          key: "option-" + key,
+          label,
+          count,
           symbol,
+          on: current?.key === key,
+          onPress: current?.key === key ? undefined : choose(key),
         }),
       ),
     );

@@ -9,6 +9,14 @@ import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
+import {
+  changedMenu,
+  ContextMenu,
+  ContextMenuChange,
+  type MenuSections,
+  OpenContextMenu,
+  type MenuArea,
+} from "#/ui/ContextMenu.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 import { notice } from "#/ui/notice.ts";
@@ -22,7 +30,6 @@ import {
 } from "@fleetfrog/protocol/projects";
 
 import { withInlineCode } from "../markdown/withInlineCode.ts";
-import { OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import { addTo } from "./addTo.ts";
@@ -31,6 +38,8 @@ import { clientNames, ReadClients, type ClientNames } from "./clientNames.ts";
 import { icon } from "./directoryIcons.ts";
 import { subtle } from "./directoryModel.ts";
 import { ProblemForm } from "./ProblemForm.ts";
+import { recordActions } from "./recordActions.ts";
+import { recordChoices } from "./recordChoices.ts";
 import { describeLoadFailure, refused } from "./recordFields.ts";
 import { recorderName, recordOrigin } from "./recordOrigin.ts";
 import { CountOpenProblems, ReadProblems, recordsOf } from "./recordQueries.ts";
@@ -52,7 +61,7 @@ const Change = UiSchema.TaggedEnum({
 });
 type Change = typeof Change.Type;
 
-const change = { problemId: ProjectProblem.fields.problemId, change: Change };
+const problemEdit = { problemId: ProjectProblem.fields.problemId, change: Change };
 
 const List = ProjectProblem.fields.status;
 type List = typeof List.Type;
@@ -60,14 +69,15 @@ type List = typeof List.Type;
 const Message = UiSchema.TaggedEnum({
   ChoseList: { list: List },
   ChangedList: {},
-  Folded: { folded: Schema.Boolean },
+  Refreshed: {},
+  ChangedMenu: { change: ContextMenuChange },
   LostFocus: {},
   OpenedForm: { editing: Schema.NullOr(ProjectProblem) },
   ClosedForm: {},
   Saved: { problemId: ProjectProblem.fields.problemId, announcement: Schema.String },
   RequestedDeletion: { problemId: ProjectProblem.fields.problemId },
   Cancelled: {},
-  Submitted: change,
+  Submitted: problemEdit,
   Finished: { change: Change, error: Schema.NullOr(Schema.String) },
 });
 type Message = typeof Message.Type;
@@ -84,7 +94,7 @@ const changed = (problem: ProjectProblem, next: Change): ProjectProblem =>
     : { ...problem, status: next._tag === "Close" ? next.as : "open", closing: null };
 
 class ChangeProblem extends Command.Service<ChangeProblem>()("Projects/changeProblem", {
-  args: { ...recordsOf, ...change },
+  args: { ...recordsOf, ...problemEdit },
   success: Message,
   group: ["problemId"],
   invalidates: ({ owner, projectId }) => [
@@ -159,13 +169,31 @@ interface RowState {
   readonly chosen: boolean;
 }
 
+function problemChanges({ status, closing }: ProjectProblem, amongClosed: boolean) {
+  if (status === "open") {
+    return [
+      { label: "Mark fixed", change: Change.Close({ as: "fixed" }) },
+      { label: closedAs.dismissed, change: Change.Close({ as: "dismissed" }) },
+    ];
+  }
+
+  return [
+    {
+      label: amongClosed ? "Reopen" : "Undo",
+      change: closing && Change.Reopen({ closing: closing.recordId, from: status }),
+    },
+  ];
+}
+
 function problemActions(
   h: Html.H<Message>,
-  { problemId, title, status, closing }: ProjectProblem,
+  problem: ProjectProblem,
   { saving, amongClosed }: RowState,
 ) {
-  const changeButton = (label: string, next: Change | null) =>
-    Button(h, {
+  const { problemId, title, status } = problem;
+
+  const buttons = problemChanges(problem, amongClosed).map(({ label, change: next }, index) => {
+    const button = Button(h, {
       size: "compact",
       disabled: saving || next === null,
       focusableWhenDisabled: true,
@@ -174,17 +202,12 @@ function problemActions(
       .attr("aria-label", `${label}: ${title}`)
       .children(label);
 
-  if (status === "open") {
-    return [
-      changeButton("Mark fixed", Change.Close({ as: "fixed" }))
-        .key("first")
-        .ref(firstAction.at(problemId)),
-      changeButton(closedAs.dismissed, Change.Close({ as: "dismissed" })).key("dismiss"),
-    ];
-  }
+    return index === 0 ? button.key("first").ref(firstAction.at(problemId)) : button.key("dismiss");
+  });
 
   return [
-    !amongClosed &&
+    status !== "open" &&
+      !amongClosed &&
       h.span
         .key("status")
         .class(
@@ -192,12 +215,7 @@ function problemActions(
             (status === "fixed" ? "text-clean" : "text-ink-muted"),
         )
         .children(status === "fixed" && icon(h, "done"), closedAs[status]),
-    changeButton(
-      amongClosed ? "Reopen" : "Undo",
-      closing && Change.Reopen({ closing: closing.recordId, from: status }),
-    )
-      .key("first")
-      .ref(firstAction.at(problemId)),
+    ...buttons,
   ];
 }
 
@@ -223,7 +241,15 @@ function closingLine(
   );
 }
 
-function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState) {
+const problemMenuTarget = ({ problemId, closing, reports }: ProjectProblem) =>
+  closing?.recordId ?? `${problemId}-${reports}`;
+
+function problemRow(
+  h: Html.H<Message>,
+  problem: ProjectProblem,
+  state: RowState,
+  area: MenuArea<Message>,
+) {
   const { problemId, title, workaround, cost, cameBack, reports, source } = problem;
   const { machines, clients, project, saving, amongClosed, chosen } = state;
   const lastSeen = instant(problem.reportedAt);
@@ -231,65 +257,74 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
   return h.li
     .key(problemId)
     .attrs({ tabindex: "-1", "aria-current": chosen ? "true" : undefined })
-    .class(
-      chosenRow +
-        " grid grid-cols-[minmax(0,1fr)] gap-x-4 px-4 py-3 wrap-anywhere max-xs:wrap-break-word @lg:grid-cols-[5rem_minmax(0,1fr)] @lg:px-5 @4xl:grid-cols-[5rem_minmax(0,1fr)_auto]",
-    )
+    .class(chosenRow)
     .children(
-      h.span.class("text-ink-muted tabular-nums @max-lg:mb-1").children(plural(reports, "report")),
-      h.p
-        .attr("dir", "auto")
-        .class("max-w-[95ch] font-semibold")
-        .children(withInlineCode(h, title)),
-      h.div
-        .class("@lg:col-start-2 @4xl:col-end-4")
-        .children(
-          workaround !== null &&
-            h.p
-              .attr("dir", "auto")
-              .class("mt-0.5 max-w-[95ch] whitespace-pre-line text-ink-muted")
-              .children("Workaround: ", withInlineCode(h, workaround)),
-          amongClosed && closingLine(h, problem, clients),
-          h.div
-            .class(
-              "mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted",
-            )
-            .children(
-              cost !== null && h.span.attr("dir", "auto").children(`Cost: ${cost}`),
-              recordOrigin(h, { source, client: problem.reportedBy, clients, machines, project }),
-              lastSeen &&
-                h.span.children(
-                  reports > 1 && "Last seen ",
-                  RelativeTime(h, { key: problemId, props: { at: lastSeen } }),
-                ),
-              cameBack && h.span.class("text-changes").children("Came back after a fix"),
-            ),
-        ),
-      h.div
+      area(problemMenuTarget(problem))
         .class(
-          "flex min-h-9 flex-wrap items-center justify-end gap-2 @max-4xl:mt-1 @max-lg:-me-2.5 @max-lg:gap-1.5 @max-[22rem]:me-0 @max-[22rem]:justify-start @lg:col-start-2 @4xl:col-start-3 @4xl:row-start-1 @4xl:-my-2 @4xl:self-start",
+          "grid grid-cols-[minmax(0,1fr)] gap-x-4 px-4 py-3 wrap-anywhere max-xs:wrap-break-word @lg:grid-cols-[5rem_minmax(0,1fr)] @lg:px-5 @4xl:grid-cols-[5rem_minmax(0,1fr)_auto]",
         )
         .children(
-          problemActions(h, problem, state),
           h.span
-            .key("manage")
-            .class("flex")
+            .class("text-ink-muted tabular-nums @max-lg:mb-1")
+            .children(plural(reports, "report")),
+          h.p
+            .attr("dir", "auto")
+            .class("max-w-[95ch] font-semibold")
+            .children(withInlineCode(h, title)),
+          h.div.class("@lg:col-start-2 @4xl:col-end-4").children(
+            workaround !== null &&
+              h.p
+                .attr("dir", "auto")
+                .class("mt-0.5 max-w-[95ch] whitespace-pre-line text-ink-muted")
+                .children("Workaround: ", withInlineCode(h, workaround)),
+            amongClosed && closingLine(h, problem, clients),
+            h.div
+              .class(
+                "mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted",
+              )
+              .children(
+                cost !== null && h.span.attr("dir", "auto").children(`Cost: ${cost}`),
+                recordOrigin(h, {
+                  source,
+                  client: problem.reportedBy,
+                  clients,
+                  machines,
+                  project,
+                }),
+                lastSeen &&
+                  h.span.children(
+                    reports > 1 && "Last seen ",
+                    RelativeTime(h, { key: problemId, props: { at: lastSeen } }),
+                  ),
+                cameBack && h.span.class("text-changes").children("Came back after a fix"),
+              ),
+          ),
+          h.div
+            .class(
+              "flex min-h-9 flex-wrap items-center justify-end gap-2 @max-4xl:mt-1 @max-lg:-me-2.5 @max-lg:gap-1.5 @max-[22rem]:me-0 @max-[22rem]:justify-start @lg:col-start-2 @4xl:col-start-3 @4xl:row-start-1 @4xl:-my-2 @4xl:self-start",
+            )
             .children(
-              h.button
-                .key("edit")
-                .ref(editButton.at(problemId))
-                .class(subtle)
-                .attrs({ "aria-label": `Edit ${title}`, title: "Edit problem" })
-                .disabled(saving)
-                .on("click", Message.OpenedForm({ editing: problem }))
-                .children(icon(h, "edit")),
-              h.button
-                .key("delete")
-                .class(subtle + " hover:text-danger")
-                .attrs({ "aria-label": `Delete ${title}`, title: "Delete problem" })
-                .disabled(saving)
-                .on("click", Message.RequestedDeletion({ problemId }))
-                .children(icon(h, "trash")),
+              problemActions(h, problem, state),
+              h.span
+                .key("manage")
+                .class("flex")
+                .children(
+                  h.button
+                    .key("edit")
+                    .ref(editButton.at(problemId))
+                    .class(subtle)
+                    .attrs({ "aria-label": `Edit ${title}`, title: "Edit problem" })
+                    .disabled(saving)
+                    .on("click", Message.OpenedForm({ editing: problem }))
+                    .children(icon(h, "edit")),
+                  h.button
+                    .key("delete")
+                    .class(subtle + " hover:text-danger")
+                    .attrs({ "aria-label": `Delete ${title}`, title: "Delete problem" })
+                    .disabled(saving)
+                    .on("click", Message.RequestedDeletion({ problemId }))
+                    .children(icon(h, "trash")),
+                ),
             ),
         ),
     );
@@ -303,7 +338,7 @@ export const ProjectProblems = Html.component({
     route: AppRoute.subset(["Project"]),
   }),
   model: Schema.Struct({
-    folded: Schema.Boolean,
+    menu: Schema.NullOr(OpenContextMenu),
     announcement: Schema.String,
     form: Schema.NullOr(Schema.Struct({ editing: Schema.NullOr(ProjectProblem) })),
     placed: Schema.Array(Schema.Struct({ problemId: ProjectProblem.fields.problemId, list: List })),
@@ -314,6 +349,7 @@ export const ProjectProblems = Html.component({
   queries: {
     problems: {
       query: ReadProblems,
+      onChange: (result) => (AsyncResult.isSuccess(result) ? Message.Refreshed() : undefined),
       args: ({ props: { owner, projectId } }) => ({ owner, projectId }),
     },
     clients: { query: ReadClients, args: ({ props: { owner } }) => ({ owner }) },
@@ -321,7 +357,7 @@ export const ProjectProblems = Html.component({
 })
   .make({
     init: () => ({
-      folded: false,
+      menu: null,
       announcement: "",
       form: null,
       placed: [],
@@ -334,11 +370,19 @@ export const ProjectProblems = Html.component({
         : Message.ChangedList(),
     update: {
       ChoseList: ($, { list }) => $.run(showList($.props.route, list)),
-      ChangedList: ($) => $.evolve({ placed: [] }),
-      Folded: ($, { folded }) => $.evolve({ folded }),
+      ChangedList: ($) => $.evolve({ placed: [], menu: null }),
+      Refreshed: ($) => {
+        const menu = $.model.menu;
+        const problems = loadedValue($.queries.problems);
+
+        return menu && !problems?.some((problem) => problemMenuTarget(problem) === menu.target)
+          ? $.evolve({ menu: null })
+          : $.model;
+      },
+      ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
       LostFocus: ($) => $.run(HtmlCommand.focus(heading, () => Component.noop)),
       OpenedForm: ($, { editing }) =>
-        $.evolve({ form: { editing }, announcement: "" }).send(
+        $.evolve({ menu: null, form: { editing }, announcement: "" }).send(
           ToastProvider,
           problemChange.cleared,
         ),
@@ -355,7 +399,7 @@ export const ProjectProblems = Html.component({
         return added ? saved.run(showList($.props.route, "open")) : saved;
       },
       RequestedDeletion: ($, { problemId }) =>
-        $.evolve({ deleting: problemId }).send(ToastProvider, problemChange.cleared),
+        $.evolve({ menu: null, deleting: problemId }).send(ToastProvider, problemChange.cleared),
       Cancelled: ($) => $.evolve({ deleting: null }),
       Submitted: ($, { problemId, change: next }) => {
         const { owner, projectId } = $.props;
@@ -410,6 +454,39 @@ export const ProjectProblems = Html.component({
       const list = status ?? (chosen === undefined ? "open" : listOf(chosen));
       const shown = problems.filter((problem) => listOf(problem) === list);
 
+      const target = shown.find((problem) => problemMenuTarget(problem) === model.menu?.target);
+
+      const saving = (problem: ProjectProblem) =>
+        h.isRunning(ChangeProblem, { problemId: problem.problemId });
+
+      const activeMenu = target ? model.menu : null;
+
+      const sections: MenuSections<Message> = target
+        ? [
+            problemChanges(target, list !== "open").flatMap(({ label, change }) =>
+              change === null
+                ? []
+                : [
+                    {
+                      kind: "action",
+                      label,
+                      icon: null,
+                      disabled: saving(target),
+                      onPick: Message.Submitted({
+                        problemId: target.problemId,
+                        change,
+                      }),
+                    },
+                  ],
+            ),
+            recordActions(h, {
+              edit: Message.OpenedForm({ editing: target }),
+              remove: Message.RequestedDeletion({ problemId: target.problemId }),
+              disabled: saving(target),
+            }),
+          ]
+        : [];
+
       return h.section
         .attr("aria-busy", loading ? "true" : "false")
         .class("@container space-y-2 text-sm")
@@ -419,7 +496,7 @@ export const ProjectProblems = Html.component({
             .attr("tabindex", "-1")
             .class("sr-only scroll-mt-20")
             .children("Problems"),
-          OverviewToolbar(h, {
+          recordChoices(h, {
             label: "Show problems",
             choices: Struct.keys(lists).map((selection) => ({
               selection,
@@ -430,8 +507,6 @@ export const ProjectProblems = Html.component({
                   : problems.filter((problem) => problem.status === selection).length,
             })),
             selection: list,
-            folded: model.folded,
-            onFold: (folded) => Message.Folded({ folded }),
             onChoose: (selection) => Message.ChoseList({ list: selection ?? "open" }),
             add: addTo(h, {
               label: "Add problem",
@@ -442,23 +517,36 @@ export const ProjectProblems = Html.component({
           loading
             ? paneLoadingMark(h)
             : shown.length > 0
-              ? h.ul
-                  .onMount(revealChosen({}))
-                  .class(
-                    "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
-                  )
-                  .children(
-                    shown.map((problem) =>
-                      problemRow(h, problem, {
-                        machines,
-                        clients,
-                        project: h.props.route.params.projectId,
-                        saving: h.isRunning(ChangeProblem, { problemId: problem.problemId }),
-                        amongClosed: list !== "open",
-                        chosen: problem === chosen,
-                      }),
-                    ),
-                  )
+              ? ContextMenu(h, {
+                  key: "problems",
+                  label: target?.title ?? "Problem actions",
+                  open: activeMenu,
+                  onChange: (change) => Message.ChangedMenu({ change }),
+                  sections,
+                  view: (area) =>
+                    h.ul
+                      .onMount(revealChosen({}))
+                      .class(
+                        "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
+                      )
+                      .children(
+                        shown.map((problem) =>
+                          problemRow(
+                            h,
+                            problem,
+                            {
+                              machines,
+                              clients,
+                              project: h.props.route.params.projectId,
+                              saving: saving(problem),
+                              amongClosed: list !== "open",
+                              chosen: problem === chosen,
+                            },
+                            area,
+                          ),
+                        ),
+                      ),
+                })
               : failed === null &&
                 h.p
                   .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")

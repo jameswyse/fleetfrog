@@ -1,8 +1,7 @@
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, type SessionOrigin } from "#/app/routes.ts";
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 
-import { openedFrom } from "../projects/openedFrom.ts";
 import { sessionTitle } from "../sessions/sessionsView.ts";
 import { AmountFigure } from "./AmountFigure.ts";
 import {
@@ -18,7 +17,6 @@ import { amountOf, measuredAmount } from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 import type { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
 
 import type { UsageNames } from "./usageLabels.ts";
@@ -61,12 +59,13 @@ export function TopSessions<M>(
     readonly period: UsagePeriod;
     readonly measure: UsageMeasure;
     readonly names: UsageNames;
-    readonly project: typeof ProjectId.Type | null;
+    readonly origin: Pick<SessionOrigin, "project" | "usage">;
   },
 ) {
-  const { period, measure, names, project: within } = options;
+  const { period, measure, names, origin } = options;
   const all = amountOf(measure, period.total).value;
-  const heading = within === null ? h.h2 : h.h3;
+  const standalone = origin.project === undefined;
+  const heading = standalone ? h.h2 : h.h3;
 
   return h.section
     .attr("aria-labelledby", "top-sessions")
@@ -96,15 +95,15 @@ export function TopSessions<M>(
                 "href",
                 AppRoute.Session.href({
                   params: { session },
-                  search: { ...openedFrom(within), from: "usage" },
+                  search: { ...origin, from: "usage" },
                 }),
               )
               .class(
                 "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-3 py-2.5 max-xs:grid-cols-1 hover:bg-surface-raised focus-visible:-outline-offset-2 sm:gap-x-3 sm:px-4 " +
-                  (within === null ? "sm:grid-cols-[auto_minmax(0,1fr)_auto]" : ""),
+                  (standalone ? "sm:grid-cols-[auto_minmax(0,1fr)_auto]" : ""),
               )
               .children(
-                within === null &&
+                standalone &&
                   h.span
                     .attr("aria-hidden", "true")
                     .class("grid w-7 place-items-center text-ink-muted max-sm:hidden")
@@ -117,7 +116,7 @@ export function TopSessions<M>(
                     )
                     .children(sessionTitle(item)),
                   h.span.class("truncate text-[0.8125rem] text-ink-muted").children(
-                    within === null && `${groupName("project", project, names)} · `,
+                    standalone && `${groupName("project", project, names)} · `,
                     `${agentName(agent)} on `,
                     MachineLabel(h, {
                       key: session,

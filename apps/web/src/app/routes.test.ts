@@ -282,6 +282,14 @@ test("a client's sign-in request survives signing in to the dashboard unchanged"
   }
 });
 
+test("a project Usage link ignores an invalid model without losing the tab or range", () => {
+  const path = "/projects/f036d74d-b741-4c46-a7ea-cf941322049a";
+  assert.deepEqual(
+    parse(path + "?tab=usage&range=week&model=GPT%205"),
+    parse(path + "?tab=usage&range=week"),
+  );
+});
+
 test("a link to a project's usage by tokens from before the tabs opens its Usage tab", () => {
   const path = "/projects/f036d74d-b741-4c46-a7ea-cf941322049a";
   const target = redirectFor(parse(path + "?measure=tokens"), "admin");

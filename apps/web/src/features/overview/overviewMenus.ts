@@ -277,3 +277,6 @@ export function overviewViewMenu<M, Column extends string>(
     ],
   });
 }
+
+export const addButtonClass =
+  "inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-md bg-accent px-3 text-sm font-medium whitespace-nowrap text-accent-ink hover:bg-accent-hover disabled:opacity-60 max-md:min-h-11 max-md:min-w-11 max-md:px-2.5";

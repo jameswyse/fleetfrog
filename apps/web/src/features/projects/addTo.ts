@@ -2,7 +2,7 @@ import { Plus } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 
-import { addButtonClass } from "../overview/OverviewToolbar.ts";
+import { addButtonClass } from "../overview/overviewMenus.ts";
 
 import type { Html } from "effect/ui/html";
 

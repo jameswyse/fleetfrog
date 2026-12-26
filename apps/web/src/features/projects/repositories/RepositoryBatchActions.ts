@@ -102,23 +102,28 @@ export const RepositoryBatchActions = Html.component({
         .class("ms-auto flex flex-wrap items-center justify-end gap-2 @max-[36rem]:flex-1")
         .children(
           Button(h, {
-            className: "@max-[36rem]:flex-1",
+            className:
+              "@max-[36rem]:flex-1 @max-[26rem]:min-h-11 @max-[26rem]:px-1 @max-[26rem]:min-w-11",
             disabled: !live || !canFetch(fleet, repositories),
             focusableWhenDisabled: true,
             onPress: Message.RequestedFetch(),
           })
             .attrs(pending ? {} : named(`Fetch ${count}`))
             .children(
-              Icon(h, CloudDownload, "size-4 text-ink-muted"),
-              pending ? "Starting…" : "Fetch",
+              Icon(h, CloudDownload, "size-4 text-ink-muted @min-[21rem]:@max-[26rem]:hidden"),
+              h.span.class("@max-[21rem]:sr-only").children(pending ? "Starting…" : "Fetch"),
             ),
           Button(h, {
-            className: "@max-[36rem]:flex-1",
+            className:
+              "@max-[36rem]:flex-1 @max-[26rem]:min-h-11 @max-[26rem]:px-1 @max-[26rem]:min-w-11",
             disabled: !live || scope === null || !canPull(fleet, scope),
             onPress: Message.Opened({ dialog: "Pull" }),
           })
             .attrs(named(`Pull ${count}…`))
-            .children(Icon(h, ArrowDownToLine, "size-4 text-ink-muted"), "Pull…"),
+            .children(
+              Icon(h, ArrowDownToLine, "size-4 text-ink-muted @min-[21rem]:@max-[26rem]:hidden"),
+              h.span.class("@max-[21rem]:sr-only").children("Pull…"),
+            ),
           Menu(h, {
             key: "more",
             label: "More repo actions",
@@ -127,7 +132,7 @@ export const RepositoryBatchActions = Html.component({
             initialFocus: false,
             onOpenChange: (next) => Message.ChangedMenu({ open: next }),
             triggerClass:
-              "grid size-9 shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised",
+              "grid size-9 @max-[26rem]:size-11 shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised",
             trigger: [Icon(h, Ellipsis, "size-4")],
             content: !open
               ? []

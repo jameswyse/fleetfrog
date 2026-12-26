@@ -332,3 +332,85 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a problem fixed from its menu can be undone in place",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* open([testProblem("No seeds")]);
+      yield* play.focus(button("Edit No seeds"));
+      yield* play.press("ContextMenu");
+      yield* play.click(HtmlLocator.role("menuitem", { name: "Mark fixed" }));
+      yield* play.expect(button("Undo: No seeds")).toBeFocused();
+      yield* play.press("ContextMenu");
+      yield* play.click(HtmlLocator.role("menuitem", { name: "Undo" }));
+      yield* play.expect(button("Mark fixed: No seeds")).toBeFocused();
+      assert.deepEqual(
+        changes(hub.requests).map(({ tag }) => tag),
+        ["CloseProblem", "DeleteRecord"],
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Undo in an open menu cannot remove a newer resolution",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const seed = testProblem("No seeds");
+      const { play, hub } = yield* open([seed]);
+      yield* play.click(button("Mark fixed: No seeds"));
+      yield* play.expect(button("Undo: No seeds")).toBeFocused();
+      yield* play.press("ContextMenu");
+      const undo = HtmlLocator.role("menuitem", { name: "Undo" });
+      yield* play.expect(undo).toExist();
+      hub.problems.splice(0, 1, {
+        ...seed,
+        reports: seed.reports + 1,
+        status: "fixed",
+        closing: {
+          recordId: crypto.randomUUID(),
+          note: null,
+          closedAt: "2026-09-04T00:00:00.000Z",
+          closedBy: null,
+        },
+      });
+      yield* TestClock.adjust("5 minutes");
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text("2 reports")));
+      yield* play.expect(undo).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a menu stays closed when the problem leaves and returns to the open list",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const seed = testProblem("No seeds");
+      const { play, hub } = yield* open([seed]);
+      yield* play.focus(button("Edit No seeds"));
+      yield* play.press("ContextMenu");
+      const menu = HtmlLocator.role("menuitem", { name: "Mark fixed" });
+      yield* play.expect(menu).toExist();
+      hub.problems.splice(0, 1, {
+        ...seed,
+        status: "fixed",
+        closing: {
+          recordId: crypto.randomUUID(),
+          note: null,
+          closedAt: "2026-09-04T00:00:00.000Z",
+          closedBy: null,
+        },
+      });
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      yield* play.expect(menu).toBeAbsent();
+      hub.problems.splice(0, 1, seed);
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      assert(play.root.query(button("Edit No seeds")));
+      yield* play.expect(menu).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

@@ -1,7 +1,9 @@
 import { cellFor } from "../repositories/cellSummary.ts";
+import { latestCommitAt } from "../repositories/repositoryLayout.ts";
 import { repositoryTitle } from "./projectLabels.ts";
 
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { RepositorySort } from "@fleetfrog/protocol/domain/repositoryLayout";
 import type { ProjectLink } from "@fleetfrog/protocol/projects";
 
 import type { CellSummary } from "../repositories/cellSummary.ts";
@@ -64,3 +66,28 @@ const urgency = ({ cells }: RepositoryCopies) => {
 
 export const attentionFirst = (repositories: ReadonlyArray<RepositoryCopies>) =>
   repositories.toSorted((left, right) => urgency(left) - urgency(right));
+
+export function sortedCopies(
+  rows: ReadonlyArray<RepositoryCopies>,
+  sort: RepositorySort,
+): ReadonlyArray<RepositoryCopies> {
+  switch (sort) {
+    case "attention":
+      return attentionFirst(rows);
+    case "name":
+      return rows.toSorted((a, b) =>
+        a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }),
+      );
+    case "updated":
+      return rows
+        .map((row) => ({ row, time: row.repository && latestCommitAt(row.repository) }))
+        .toSorted((a, b) => (b.time ?? 0) - (a.time ?? 0))
+        .map(({ row }) => row);
+
+    default: {
+      const _exhaustive: never = sort;
+
+      return _exhaustive;
+    }
+  }
+}

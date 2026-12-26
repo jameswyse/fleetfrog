@@ -1,8 +1,9 @@
-import { Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
+import { Effect, Layer, Option, Queue, Stream, SubscriptionRef } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet, LiveRuns, Hub } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
@@ -163,12 +164,11 @@ const copyOn = (name: RegExp) =>
 const copy = (name: string) => HtmlLocator.role("region", { name });
 
 test(
-  "a repository opens on a machine that has it, and links to its others with the same filter",
+  "copy links and the return to Repos keep the search, filter and sort",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play } = yield* openRepositories({
-        search: { repo: edited.key, filter: "changes" },
-      });
+      const list = { filter: "changes", q: "edit", repoSort: "name" } as const;
+      const { play } = yield* openRepositories({ search: { repo: edited.key, ...list } });
 
       assert(play.root.query(copy("edited on garage")));
       assert.equal(play.root.get(copyOn(/garage/)).attrs?.["aria-current"], "page");
@@ -178,10 +178,16 @@ test(
 
       assert.deepEqual(Object.fromEntries(searchParams), {
         tab: "repositories",
-        filter: "changes",
+        ...list,
         repo: "remote:github.com/acme/edited",
         machine: machine.id,
       });
+
+      const back = Option.getOrThrow(
+        AppRoute.parse(play.root.get(link("Repos")).attrs?.href ?? ""),
+      );
+
+      assert.deepEqual(back.search, { tab: "repositories", ...list });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -323,6 +329,41 @@ test(
       });
 
       assert(play.root.query(link(/^edited on studio.*Clone failed$/)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "returning to Repos restores the search, batch scope and chosen order",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play: initial, history } = yield* openRepositories({});
+      const rows = HtmlLocator.role("rowheader");
+      const search = HtmlLocator.role("searchbox", { name: "Search repositories" });
+      assert.deepEqual(initial.root.all(rows).map(Locator.textOf), ["edited", "clean"]);
+      yield* initial.click(button("View options"));
+      yield* initial.click(HtmlLocator.role("radio", { name: /^Name/ }));
+      yield* initial.type(search, " CLE ");
+      assert.deepEqual(initial.root.all(rows).map(Locator.textOf), ["clean"]);
+      yield* initial.expect(button("Fetch 1 repo")).toExist();
+      const route = Option.getOrThrow(AppRoute.parse(history.entries().at(-1) ?? ""));
+
+      const detail = Option.getOrThrow(
+        AppRoute.parse(initial.root.get(link("clean")).attrs?.href ?? ""),
+      );
+
+      assert.deepEqual(detail.search, { ...route.search, repo: clean.key });
+      assert(route._tag === "Project");
+      const { play } = yield* openRepositories({ search: route.search });
+      yield* play.expect(search).toHaveValue(" CLE ");
+      yield* play.expect(button("Fetch 1 repo")).toExist();
+      yield* play.click(button("Clear the search"));
+      yield* play.expect(search).toBeFocused();
+      assert.deepEqual(play.root.all(rows).map(Locator.textOf), ["clean", "edited"]);
+      yield* play.focus(link("edited"));
+      yield* play.press("ContextMenu");
+      const open = HtmlLocator.role("menuitem", { name: "Open in new tab" });
+      assert.equal(play.root.get(open).attrs?.href, play.root.get(link("edited")).attrs?.href);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

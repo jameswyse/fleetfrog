@@ -229,7 +229,10 @@ export function ContextMenu<M, R>(
                               .key(entry.label)
                               .attrs({
                                 href: entry.href,
-                                ...(entry.newTab && { target: "_blank", rel: "noopener" }),
+                                ...(entry.newTab && {
+                                  target: "_blank",
+                                  rel: "noopener noreferrer",
+                                }),
                                 ...(entry.download && { rel: "external", download: "" }),
                               })
                               .class(itemClass),

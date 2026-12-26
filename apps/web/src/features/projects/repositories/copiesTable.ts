@@ -13,6 +13,7 @@ import { icon } from "../directoryIcons.ts";
 import { subtle } from "../directoryModel.ts";
 import { machineName } from "./machineName.ts";
 
+import type { MenuArea } from "#/ui/ContextMenu.ts";
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { ProjectLink } from "@fleetfrog/protocol/projects";
@@ -23,6 +24,7 @@ export const repositoryLink = Html.ref("Repository in the project", "a");
 export const copyLink = Html.ref("Copy in the project", "a");
 
 interface CopiesTable<M> {
+  readonly area: MenuArea<M>;
   readonly machines: ReadonlyArray<Machine>;
   readonly repositories: ReadonlyArray<RepositoryCopies>;
   readonly runs: RunsSnapshot;
@@ -114,7 +116,7 @@ function repositoryNote({ link, repository }: RepositoryCopies) {
 
 function repositoryRowHeader<M>(
   h: Html.H<M>,
-  { href, blocked, onEdit }: CopiesTable<M>,
+  { href, blocked, onEdit, area }: CopiesTable<M>,
   copies: RepositoryCopies,
 ) {
   const { key, title, link, repository } = copies;
@@ -146,21 +148,23 @@ function repositoryRowHeader<M>(
       "p-0 text-start @max-machines:block @machines:sticky @machines:start-0 @machines:z-[1] @machines:bg-surface",
     )
     .children(
-      h.div.class("flex items-center pe-1.5").children(
-        repository === null
-          ? h.span.class(layout).children(content)
-          : h.a
-              .ref(repositoryLink.at(key))
-              .attr("href", href(key))
-              .class(layout + " hover:bg-surface-raised focus-visible:-outline-offset-2")
-              .children(content),
-        h.button
-          .class(subtle + " shrink-0 font-normal")
-          .attrs({ type: "button", "aria-label": `Edit ${title}`, title: "Edit repo" })
-          .disabled(blocked)
-          .on("click", onEdit(link))
-          .children(icon(h, "edit")),
-      ),
+      area(link.linkId)
+        .class("flex items-center pe-1.5")
+        .children(
+          repository === null
+            ? h.span.class(layout).children(content)
+            : h.a
+                .ref(repositoryLink.at(key))
+                .attr("href", href(key))
+                .class(layout + " hover:bg-surface-raised focus-visible:-outline-offset-2")
+                .children(content),
+          h.button
+            .class(subtle + " shrink-0 font-normal")
+            .attrs({ type: "button", "aria-label": `Edit ${title}`, title: "Edit repo" })
+            .disabled(blocked)
+            .on("click", onEdit(link))
+            .children(icon(h, "edit")),
+        ),
     );
 }
 

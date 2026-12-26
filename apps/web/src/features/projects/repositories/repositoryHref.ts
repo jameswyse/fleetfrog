@@ -10,18 +10,16 @@ export function repositoryHref(
   options: {
     readonly key: string;
     readonly machine?: MachineId;
-    readonly filter?: ProjectRoute["search"]["filter"];
-  },
+  } & Pick<ProjectRoute["search"], "filter" | "q" | "repoSort">,
 ) {
-  const { key, machine, filter } = options;
+  const { key, ...search } = options;
 
   return AppRoute.Project.href({
     params: { projectId },
     search: {
       tab: "repositories",
       repo: RepositoryKey.make(key),
-      ...(machine && { machine }),
-      ...(filter && { filter }),
+      ...search,
     },
   });
 }
