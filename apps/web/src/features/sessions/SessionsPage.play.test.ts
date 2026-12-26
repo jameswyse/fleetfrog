@@ -645,6 +645,35 @@ test(
 );
 
 test(
+  "an open session shows that it's being tried again and asks once however often it's pressed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(reader(), ({ interruptOnly }) =>
+        interruptOnly("Outline"),
+      );
+
+      const asked = () => hub.requests.filter(({ tag }) => tag === "Outline").length;
+      yield* play.expect(Locator.text("Couldn’t load this session.")).toExist();
+      const { release } = yield* hub.hold("Outline");
+      const before = asked();
+
+      yield* play.click(button("Try again"));
+      yield* pass("5 seconds");
+      const trying = button("Trying again…");
+      yield* play.expect(trying).toExist();
+      yield* play.click(trying);
+      yield* play.expectIgnored();
+      yield* pass("5 seconds");
+      assert.equal(asked(), before + 1);
+
+      yield* hub.recover;
+      yield* release;
+      yield* play.expect(HtmlLocator.role("heading", { name: /Which pump/ })).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "sessions found by an earlier search look out of date until the next search answers, and a refresh leaves them alone",
   testEffect(() =>
     Effect.gen(function* () {

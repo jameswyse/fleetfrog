@@ -58,6 +58,18 @@ for (const [name, at] of [
 }
 
 test(
+  "a link to a prompt in the timeline puts the keyboard at that prompt",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(timelineOf(500));
+      const prompt = HtmlLocator.role("heading", { name: /Order the spare valves/ });
+      assert(play.root.query(prompt));
+      yield* play.expect(prompt).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a failed tool call found in the timeline opens at the same place in the conversation",
   testEffect(() =>
     Effect.gen(function* () {
