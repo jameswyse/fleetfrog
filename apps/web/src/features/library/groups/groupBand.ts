@@ -6,10 +6,12 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { titleHeading } from "#/ui/sectionBand.ts";
 
 import { instant } from "../../sessions/sessionsView.ts";
+import { dropPlace, isDraggedFrom } from "../libraryDrag.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { GroupDrag } from "../../groups/groupDrag.ts";
 import type { SessionProject } from "../../sessions/sessionsView.ts";
 import type { ProjectGroup } from "./libraryGroups.ts";
 
@@ -23,9 +25,10 @@ export function groupBand<M, R>(
     readonly place: SessionProject;
     readonly body: View.Content<M, R> | null;
     readonly onToggle: M | null;
+    readonly drag: GroupDrag | null;
   },
 ) {
-  const { place, body, onToggle } = options;
+  const { place, body, onToggle, drag } = options;
   const { key, items } = group;
   const id = "library-group-" + key;
   const open = body !== null;
@@ -49,8 +52,15 @@ export function groupBand<M, R>(
 
   return h.section
     .key(key)
-    .attrs({ "aria-labelledby": id, "data-color": place.group?.color ?? "none" })
-    .class("@container")
+    .attrs({
+      ...dropPlace({ shownIn: "list", project: group.project }, drag),
+      "aria-labelledby": id,
+      "data-color": place.group?.color ?? "none",
+    })
+    .class(
+      "@container rounded-xl data-drop:outline-2 data-drop:outline-accent",
+      isDraggedFrom(group.project, drag) && "relative z-10",
+    )
     .children(
       h.div
         .key("band")

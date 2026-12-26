@@ -25,6 +25,7 @@ export interface ProjectGroup {
 export interface ItemSection {
   readonly key: string;
   readonly title: string | null;
+  readonly folder?: string | null;
   readonly items: ReadonlyArray<LibraryListing>;
 }
 
@@ -109,8 +110,8 @@ const pinned = { key: "pinned", title: "Pinned" };
 
 const inFolder = (folder: string | null) =>
   folder === null
-    ? { key: "loose", title: outsideFolders }
-    : { key: `folder:${folder}`, title: folder };
+    ? { key: "loose", title: outsideFolders, folder }
+    : { key: `folder:${folder}`, title: folder, folder };
 
 export function sectionItems(
   items: ReadonlyArray<LibraryListing>,
@@ -130,16 +131,19 @@ export function sectionItems(
     return [{ key: "items", title: null, items }];
   }
 
-  const sections = new Map<string, { title: string; items: Array<LibraryListing> }>();
+  const sections = new Map<
+    string,
+    Omit<ItemSection, "key" | "items"> & { readonly items: Array<LibraryListing> }
+  >();
 
   for (const item of items) {
-    const { key, title } = item.pinned
+    const { key, ...heading } = item.pinned
       ? pinned
       : by === "folder"
         ? inFolder(item.folder)
         : savedDuring(item.savedAt, day);
 
-    const section = sections.get(key) ?? { title, items: [] };
+    const section = sections.get(key) ?? { ...heading, items: [] };
     section.items.push(item);
     sections.set(key, section);
   }

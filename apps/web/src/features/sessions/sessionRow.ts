@@ -18,6 +18,7 @@ import {
   overviewCell,
   OverviewLink,
   type OverviewColumn,
+  type RowMenu,
 } from "../overview/OverviewTable.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { numbered } from "./eventPlace.ts";
@@ -258,6 +259,16 @@ function identity<M>(
     );
 }
 
+export const sessionHref = (
+  item: ListedSession,
+  text: typeof SearchText.Type,
+  project: typeof ProjectId.Type | null,
+) =>
+  AppRoute.Session.href({
+    params: { session: item.session },
+    search: { ...placeOf(item, text), ...openedFrom(project) },
+  });
+
 export function sessionLink<M>(
   h: Html.H<M>,
   item: ListedSession,
@@ -270,9 +281,10 @@ export function sessionLink<M>(
     readonly date: string | null;
     readonly zone: Day["zone"];
     readonly project: typeof ProjectId.Type | null;
+    readonly menu: RowMenu<M>;
   },
 ) {
-  const { places, icons, text, view, depth, date, zone, project } = options;
+  const { places, icons, text, view, depth, date, zone, project, menu } = options;
   const { compact, hiddenColumns } = view;
   const { session, match, startedBy, latest } = item;
   const nested = depth > 0;
@@ -394,10 +406,8 @@ export function sessionLink<M>(
 
   return OverviewLink(h, {
     id: session,
-    href: AppRoute.Session.href({
-      params: { session },
-      search: { ...placeOf(item, text), ...openedFrom(project) },
-    }),
+    href: sessionHref(item, text, project),
+    menu,
     label: sessionTitle(item),
     ...(describedBy !== "" && { describedBy }),
     density: nested ? "nested" : compact ? "compact" : "regular",

@@ -9,6 +9,8 @@ import { MachineIcons } from "#/rpc/Hub.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
+import { changedMenu, ContextMenu, ContextMenuChange, OpenContextMenu } from "#/ui/ContextMenu.ts";
+import { keepRowFocus } from "#/ui/keepRowFocus.ts";
 import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
@@ -37,6 +39,7 @@ import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
+import { sessionMoved } from "./SessionChangeDialog.ts";
 import { sessionDaySection } from "./sessionDaySection.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { noFilters, sessionFilters, SessionsPatch } from "./sessionFilters.ts";
@@ -51,6 +54,7 @@ import {
   typedArgs,
   inProject,
 } from "./sessionList.ts";
+import { sessionMenu, SessionRequest } from "./sessionMenu.ts";
 import {
   CountSessions,
   isSearchable,
@@ -60,9 +64,10 @@ import {
   Today,
   TypedText,
 } from "./sessionQueries.ts";
-import { sessionTableColumns } from "./sessionRow.ts";
+import { SessionRequestDialog } from "./SessionRequestDialog.ts";
+import { sessionHref, sessionTableColumns } from "./sessionRow.ts";
 import { arrangeRows, HeldRows, holdRows, narrowSections } from "./sessionRows.ts";
-import { describeCounts, describeSearched, sessionFilter } from "./sessionsView.ts";
+import { describeCounts, describeSearched, sessionFilter, sessionTitle } from "./sessionsView.ts";
 import { OpenedSessions, toggleOpened } from "./SessionTree.ts";
 
 export const SessionsRoute = AppRoute.subset(["Sessions"]);
@@ -84,6 +89,11 @@ const Message = UiSchema.TaggedEnum({
   ChangedView: { view: SessionsView },
   FinishedSave: { state: SaveState },
   ToggledSession: { session: SessionId },
+  ChangedActions: { change: ContextMenuChange },
+  Requested: { request: SessionRequest },
+  ClosedRequest: {},
+  MovedSession: {},
+  DeletedSession: {},
   RequestedMore: {},
   Read: { refused: Schema.Boolean },
   Refined: {},
@@ -141,6 +151,8 @@ export const SessionsOverview = Html.component({
     refused: Schema.Boolean,
     refined: Schema.Boolean,
     held: Schema.NullOr(HeldRows),
+    actions: Schema.NullOr(OpenContextMenu),
+    request: Schema.NullOr(SessionRequest),
   }),
   message: Message,
   events: Events,
@@ -172,6 +184,8 @@ export const SessionsOverview = Html.component({
       refused: false,
       refined: false,
       held: null,
+      actions: null,
+      request: null,
     }),
     onPropsChange: ({ shown, route, text }, previous) =>
       shown && previous.shown && !Equal.equals([route, text], [previous.route, previous.text])
@@ -197,6 +211,12 @@ export const SessionsOverview = Html.component({
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("sessions", state)),
       ToggledSession: ($, { session }) =>
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
+      ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
+      Requested: ($, { request }) => $.evolve({ request }),
+      ClosedRequest: ($) => $.evolve({ request: null }),
+      MovedSession: ($) =>
+        $.evolve({ request: null }).send(ToastProvider, sessionMoved).run(refreshSessions.make({})),
+      DeletedSession: ($) => $.evolve({ request: null }).run(refreshSessions.make({})),
       RequestedMore: ($) => $.loadMore("sessions"),
       Read: ($, { refused }) => {
         const held = holding($.model.held, $);
@@ -228,7 +248,7 @@ export const SessionsOverview = Html.component({
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
       HtmlSubscription.onVisibility((visible) => (visible ? Message.Returned() : undefined)),
     ],
-    view: (h, { viewing, opened, refused, refined, held }) => {
+    view: (h, { viewing, opened, refused, refined, held, actions, request }) => {
       const { owner, purges, route, text, project } = h.props;
       const { projects, preferences } = h.queries;
       const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
@@ -315,6 +335,10 @@ export const SessionsOverview = Html.component({
           ? narrowSections(loaded, requested.filter)
           : loaded;
 
+      const target = sections
+        .flatMap(({ items }) => items)
+        .find(({ session }) => session === actions?.target);
+
       const emptied = answersEarlierRequest && sections.length === 0;
       const awaitsRows = list === null || (emptied && !searchable);
       const more = list === null || emptied ? { _tag: "End" as const } : list.more;
@@ -391,33 +415,61 @@ export const SessionsOverview = Html.component({
           day !== null &&
           filter !== null &&
           purges !== null &&
-          h.div
-            .key("sessions")
-            .attr("aria-busy", answersEarlierRequest ? "true" : undefined)
-            .class("@container/list space-y-5 transition-opacity aria-busy:opacity-50")
-            .children(
-              sections.map((section, index) =>
-                sessionDaySection(h, section, {
-                  day,
-                  heading: project === null ? "h2" : "h3",
-                  complete: index < sections.length - 1 || more._tag === "End",
-                  ...(index === 0 && { headingRef: firstDay }),
-                  ...(index === 0 && outdated && { onShowLatest: Message.RequestedLatest() }),
-                  branch: {
-                    owner,
-                    purges,
-                    filter,
-                    places: places ?? noPlaces,
-                    icons: loadedValue(h.queries.icons) ?? [],
-                    text,
-                    view: shownView,
-                    opened,
-                    project,
-                    onToggle: (session) => Message.ToggledSession({ session }),
-                  },
-                }),
-              ),
-            ),
+          ContextMenu(h, {
+            key: "session-actions",
+            label: "Actions for " + (target === undefined ? "session" : sessionTitle(target)),
+            open: actions,
+            sections:
+              target === undefined
+                ? []
+                : sessionMenu(h, target, {
+                    href: sessionHref(target, text, project),
+                    snapshot: loadedValue(projects),
+                    send: (wanted) => Message.Requested({ request: wanted }),
+                  }),
+            onChange: (change) => Message.ChangedActions({ change }),
+            view: (area) =>
+              h.div
+                .attr("aria-busy", answersEarlierRequest ? "true" : undefined)
+                .class("@container/list space-y-5 transition-opacity aria-busy:opacity-50")
+                .onMount(keepRowFocus())
+                .children(
+                  sections.map((section, index) =>
+                    sessionDaySection(h, section, {
+                      day,
+                      heading: project === null ? "h2" : "h3",
+                      complete: index < sections.length - 1 || more._tag === "End",
+                      ...(index === 0 && { headingRef: firstDay }),
+                      ...(index === 0 && outdated && { onShowLatest: Message.RequestedLatest() }),
+                      branch: {
+                        owner,
+                        purges,
+                        filter,
+                        places: places ?? noPlaces,
+                        icons: loadedValue(h.queries.icons) ?? [],
+                        text,
+                        view: shownView,
+                        opened,
+                        project,
+                        menu: { area },
+                        onToggle: (session) => Message.ToggledSession({ session }),
+                        onRequest: (wanted) => Message.Requested({ request: wanted }),
+                      },
+                    }),
+                  ),
+                ),
+          }),
+        request !== null &&
+          purges !== null &&
+          SessionRequestDialog(h, {
+            key: "request",
+            props: { owner, purges, request, snapshot: loadedValue(projects) },
+            onEmit: {
+              Closed: () => Message.ClosedRequest(),
+              Moved: () => Message.MovedSession(),
+              Deleted: () => Message.DeletedSession(),
+            },
+          }),
         (nothing || (!awaitsRows && list.items.length === 0)) &&
           (searchable || isFiltered(filters)
             ? h.div

@@ -7,6 +7,8 @@ import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { OwnerClient, type ClientError } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
+import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
 import { Select } from "#/ui/Select.ts";
 import { HistoryChange } from "@fleetfrog/protocol/dashboard/history";
@@ -19,6 +21,8 @@ import { projectTitleById } from "../projects/projectLabels.ts";
 import { repositoriesWithoutProject } from "../projects/repositoriesWithoutProject.ts";
 
 const Session = SessionOutline.fields.session;
+
+export const sessionMoved = notice("session-move").confirmed("Session moved with its token counts");
 
 export const SessionChange = Schema.Literals(["Move", "Delete"]);
 export type SessionChange = typeof SessionChange.Type;
@@ -36,13 +40,20 @@ const Message = UiSchema.TaggedEnum({
   ToggledLink: { linking: Schema.Boolean },
   Refreshed: {},
   Cancelled: {},
+  Retried: {},
   Confirmed: {},
   Saved: {},
   Refused: { reason: ClientFailure },
 });
 type Message = typeof Message.Type;
 
-const Events = UiSchema.TaggedEnum({ Closed: {}, Moved: {}, Deleted: {}, Outdated: {} });
+const Events = UiSchema.TaggedEnum({
+  Closed: {},
+  Moved: {},
+  Deleted: {},
+  Outdated: {},
+  Retried: {},
+});
 
 const Write = Schema.Union([
   Schema.TaggedStruct("Purge", HistoryChange.Purge.fields),
@@ -123,9 +134,9 @@ function hasMoved({
   props,
 }: {
   readonly model: { readonly project: string };
-  readonly props: { readonly change: SessionChange; readonly session: typeof Session.Type };
+  readonly props: { readonly change: SessionChange; readonly session: typeof Session.Type | null };
 }) {
-  return props.change === "Move" && props.session.project === model.project;
+  return props.change === "Move" && props.session?.project === model.project;
 }
 
 function newCommand() {
@@ -170,7 +181,12 @@ const refusals = {
 
 export const SessionChangeDialog = Html.component({
   name: "SessionChangeDialog",
-  props: Schema.Struct({ ...ChangedSession, change: SessionChange }),
+  props: Schema.Struct({
+    ...ChangedSession,
+    session: Schema.NullOr(Session),
+    unloaded: Schema.NullOr(Schema.String),
+    change: SessionChange,
+  }),
   model: Schema.Struct({
     project: Schema.String,
     linking: Schema.Boolean,
@@ -198,15 +214,16 @@ export const SessionChangeDialog = Html.component({
       Refreshed: ($) =>
         $.model.refused !== null && hasMoved($) ? $.emit(Events.Moved()) : $.model,
       Cancelled: ($) => ($.model.saving ? $.model : $.emit(Events.Closed())),
+      Retried: ($) => $.emit(Events.Retried()),
       Confirmed: ($) => {
-        const { owner, id, session, otherCopies, change } = $.props;
+        const { owner, id, session, otherCopies, snapshot, change } = $.props;
         const { project, linking, linkId, commandId, saving } = $.model;
 
-        if (saving || (change === "Move" && project === "")) {
+        if (session === null || saving || (change === "Move" && project === "")) {
           return $.model;
         }
 
-        const repository = linking ? repositoryToLink($.props) : null;
+        const repository = linking ? repositoryToLink({ session, snapshot }) : null;
 
         const write: typeof Write.Type =
           change === "Delete"
@@ -242,52 +259,61 @@ export const SessionChangeDialog = Html.component({
       },
     },
     view: (h, { project, linking, saving, refused }) => {
-      const { session, otherCopies, snapshot, change } = h.props;
-      const { matchedProject, requiredProjects } = session;
+      const { session, otherCopies, snapshot, unloaded, change } = h.props;
+      const title = change === "Move" ? "Move session" : "Delete session";
       const copies = otherCopies === 1 ? "other copy" : describeCopies(otherCopies);
 
-      const dialog = (
-        title: string,
-        confirm: string,
-        tone: "primary" | "danger",
-        ...content: ReadonlyArray<View.Content<Message> | false>
-      ) =>
+      const frame = (content: View.Content<Message>) =>
         Dialog(h, {
           key: title,
           title,
           open: true,
           onClose: Message.Cancelled(),
           dismissible: !saving,
-          content: [
-            h.form
-              .on("submit", Message.Confirmed())
-              .class("space-y-4 text-sm")
-              .children(
-                ...content,
-                refused !== null &&
-                  h.p
-                    .attr("role", "alert")
-                    .class("text-danger")
-                    .children(refusals[change][refused]),
-                h.div.class("flex flex-wrap justify-end gap-2").children(
-                  Button(h, { disabled: saving, onPress: Message.Cancelled() }).children("Cancel"),
-                  Button(h, {
-                    type: "submit",
-                    tone,
-                    disabled: saving,
-                    focusableWhenDisabled: true,
-                  }).children(
-                    saving ? "Saving…" : refused === "Unavailable" ? "Try again" : confirm,
-                  ),
-                ),
-              ),
-          ],
+          content: [content],
         });
+
+      if (session === null) {
+        return frame(
+          unloaded === null
+            ? PanelLoading(h, "Loading session…", "py-6")
+            : h.div
+                .key("unloaded")
+                .class("space-y-3 text-sm")
+                .children(
+                  h.p.attr("role", "alert").children(unloaded),
+                  Button(h, { onPress: Message.Retried() }).children("Try again"),
+                ),
+        );
+      }
+
+      const dialog = (
+        tone: "primary" | "danger",
+        ...content: ReadonlyArray<View.Content<Message> | false>
+      ) =>
+        frame(
+          h.form
+            .key("form")
+            .on("submit", Message.Confirmed())
+            .class("space-y-4 text-sm")
+            .children(
+              ...content,
+              refused !== null &&
+                h.p.attr("role", "alert").class("text-danger").children(refusals[change][refused]),
+              h.div.class("flex flex-wrap justify-end gap-2").children(
+                Button(h, { disabled: saving, onPress: Message.Cancelled() }).children("Cancel"),
+                Button(h, {
+                  type: "submit",
+                  tone,
+                  disabled: saving,
+                  focusableWhenDisabled: true,
+                }).children(saving ? "Saving…" : refused === "Unavailable" ? "Try again" : title),
+              ),
+            ),
+        );
 
       if (change === "Delete") {
         return dialog(
-          "Delete session",
-          "Delete session",
           "danger",
           h.p.children(
             otherCopies === 0
@@ -304,14 +330,13 @@ export const SessionChangeDialog = Html.component({
         );
       }
 
-      const repository = repositoryToLink(h.props);
+      const { matchedProject, requiredProjects } = session;
+      const repository = repositoryToLink({ session, snapshot });
 
       const name = (projectId: string | null) =>
         projectId === null ? "No project" : projectTitleById(snapshot, projectId);
 
       return dialog(
-        "Move session",
-        "Move session",
         "primary",
         h.div.class("space-y-1.5").children(
           h.label.attr("for", "session-destination").class("block font-medium").children("Project"),

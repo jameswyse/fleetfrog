@@ -12,11 +12,13 @@ import {
   OverviewRow,
   sortButton,
   type OverviewColumn,
+  type RowMenu,
 } from "../overview/OverviewTable.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
 import { foundTitle, matchId, matchNote } from "./foundText.ts";
+import { dragsAs } from "./libraryDrag.ts";
 import {
   archivedNote,
   confirmedTick,
@@ -116,19 +118,20 @@ export function libraryHeader<M>(
   );
 }
 
-interface ItemRowOptions {
+interface ItemRowOptions<M> {
   readonly places: SessionPlaces;
   readonly icons: ReadonlyArray<PicturedMachine>;
   readonly view: LibraryView;
   readonly available: boolean;
   readonly project: typeof ProjectId.Type | null;
   readonly typed: string;
+  readonly menu: Pick<RowMenu<M>, "area" | "drag">;
 }
 
 export function libraryRow<M>(
   h: Html.H<M>,
   item: LibraryListing,
-  { places, icons, view, available, project, typed }: ItemRowOptions,
+  { places, icons, view, available, project, typed, menu: { area, drag } }: ItemRowOptions<M>,
 ) {
   const { compact } = view;
   const result = latestResults(item).find(({ confirmed }) => confirmed || !compact);
@@ -183,6 +186,10 @@ export function libraryRow<M>(
     label: item.title,
     describedBy: `kind-${item.item} ${matchId(item)}`,
     compact,
+    menu: {
+      area,
+      ...(drag !== undefined && !item.archived && { drag, dragAcross: dragsAs(item) }),
+    },
     grid: "wideName",
     identity: h.span
       .class(

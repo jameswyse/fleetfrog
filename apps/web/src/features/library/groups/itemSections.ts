@@ -1,4 +1,5 @@
 import { cardGrid, libraryCard } from "../libraryCard.ts";
+import { dropPlace } from "../libraryDrag.ts";
 import { libraryRow } from "../libraryRow.ts";
 
 import type { View } from "effect/ui";
@@ -8,6 +9,7 @@ import type { PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 import type { LibraryView } from "@fleetfrog/protocol/domain/preferences";
 
+import type { RowMenu } from "../../overview/OverviewTable.ts";
 import type { SessionPlaces } from "../../sessions/sessionsView.ts";
 import type { expectedSections, ItemSection } from "./libraryGroups.ts";
 
@@ -20,16 +22,19 @@ interface SectionFrame {
 interface FramedSection<M> {
   readonly key: string;
   readonly title: string | null;
+  readonly dropAttributes?: ReturnType<typeof dropPlace>;
   readonly items: View.Children<M, never>;
 }
 
-interface SectionOptions extends Omit<SectionFrame, "grid"> {
+interface SectionOptions<M> extends Omit<SectionFrame, "grid"> {
   readonly places: SessionPlaces;
   readonly icons: ReadonlyArray<PicturedMachine>;
   readonly view: LibraryView;
   readonly available: boolean;
   readonly project: typeof ProjectId.Type | null;
   readonly typed: string;
+  readonly menu: Pick<RowMenu<M>, "area" | "drag">;
+  readonly folderOf: string | null | undefined;
 }
 
 const sectionGrid =
@@ -44,13 +49,15 @@ function sectionsFrame<M>(
 ) {
   const besideEachOther = grid && sections.some(({ title }) => title !== null);
 
-  const listed = sections.map(({ key, title, items }, index) => {
+  const listed = sections.map(({ key, title, items, dropAttributes = {} }, index) => {
     const titleId = `${id}-${index}`;
 
     return h.div
       .key(key)
+      .attrs(dropAttributes)
       .style(besideEachOther ? { "--items": String(items.length) } : {})
       .class(
+        "data-drop:rounded-md data-drop:outline-2 data-drop:outline-accent",
         besideEachOther
           ? "grid auto-rows-max grid-cols-subgrid gap-y-2.5 [grid-column:span_min(var(--items),var(--columns))]"
           : grid
@@ -85,15 +92,21 @@ function sectionsFrame<M>(
 export function itemSections<M>(
   h: Html.H<M>,
   sections: ReadonlyArray<ItemSection>,
-  { id, heading, ...options }: SectionOptions,
+  { id, heading, folderOf, ...options }: SectionOptions<M>,
 ) {
   const grid = options.view.layout === "grid";
 
   return sectionsFrame(
     h,
-    sections.map(({ key, title, items }) => ({
+    sections.map(({ key, title, folder, items }) => ({
       key,
       title,
+      ...(folder !== undefined && {
+        dropAttributes: dropPlace(
+          { shownIn: "list", folder, ...(folderOf !== undefined && { project: folderOf }) },
+          options.menu.drag ?? null,
+        ),
+      }),
       items: items.map((item) =>
         grid ? libraryCard(h, item, options) : libraryRow(h, item, options),
       ),
@@ -111,7 +124,7 @@ export function waitingItems<M>(
     id,
     heading,
     view: { layout, compact },
-  }: Pick<SectionOptions, "id" | "heading"> & {
+  }: Pick<SectionFrame, "id" | "heading"> & {
     readonly view: Pick<LibraryView, "layout" | "compact">;
   },
 ) {

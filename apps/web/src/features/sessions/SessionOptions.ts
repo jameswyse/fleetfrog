@@ -14,12 +14,8 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { menuDivider, toolClass } from "../overview/overviewMenus.ts";
 import { EditedFilesDialog } from "./EditedFilesDialog.ts";
 import { ownSessionId } from "./ownSessionId.ts";
-import {
-  ChangedSession,
-  SessionChange,
-  SessionChangeDialog,
-  sessionDestinations,
-} from "./SessionChangeDialog.ts";
+import { ChangedSession, SessionChange, SessionChangeDialog } from "./SessionChangeDialog.ts";
+import { deleteSessionLabel, editedFilesLabel, moveSessionLabel } from "./sessionMenu.ts";
 
 const isMachineId = Schema.is(MachineId);
 
@@ -74,6 +70,7 @@ export const SessionOptions = Html.component({
     const { folder, nativeSession, tool } = session;
 
     const ownId = ownSessionId(tool, nativeSession);
+    const move = moveSessionLabel(session, snapshot);
 
     const facts = [
       ...(folder === null ? [] : [{ label: "Folder", value: folder }]),
@@ -121,16 +118,10 @@ export const SessionOptions = Html.component({
             h.div
               .class(menuDivider)
               .children(
-                MenuItem(h, FilePen, "Edited files…", Message.RequestedFiles()),
-                (session.startedBy?.kind !== "subagent" || session.startedBy.session === null) &&
-                  sessionDestinations(snapshot, session.project).length > 0 &&
-                  MenuItem(
-                    h,
-                    FolderInput,
-                    session.project === null ? "Move to a project…" : "Move to another project…",
-                    Message.Proposed({ change: "Move" }),
-                  ),
-                MenuItem(h, Trash2, "Delete session…", Message.Proposed({ change: "Delete" })),
+                MenuItem(h, FilePen, editedFilesLabel, Message.RequestedFiles()),
+                move !== null &&
+                  MenuItem(h, FolderInput, move, Message.Proposed({ change: "Move" })),
+                MenuItem(h, Trash2, deleteSessionLabel, Message.Proposed({ change: "Delete" })),
               ),
           ),
         ],
@@ -144,12 +135,13 @@ export const SessionOptions = Html.component({
       change !== null &&
         SessionChangeDialog(h, {
           key: change,
-          props: { ...changed, change },
+          props: { ...changed, unloaded: null, change },
           onEmit: {
             Closed: () => Message.Closed(),
             Moved: () => Message.Moved(),
             Deleted: () => Message.Deleted(),
             Outdated: () => Message.Outdated(),
+            Retried: () => Message.Outdated(),
           },
         }),
     );

@@ -5,6 +5,7 @@ import { sectionBody, sectionHeading, unclippedBody } from "#/ui/sectionBand.ts"
 import { sharedElement } from "#/ui/sharedElement.ts";
 
 import {
+  draggedAcross,
   draggedClass,
   draggedHeading,
   draggedItem,
@@ -66,8 +67,9 @@ const densities = {
 
 export interface RowMenu<M> {
   readonly area: MenuArea<M>;
-  readonly link: Renderer.Ref<HTMLAnchorElement>;
+  readonly link?: Renderer.Ref<HTMLAnchorElement>;
   readonly drag?: GroupDrag | null;
+  readonly dragAcross?: string;
 }
 
 interface OverviewLinkOptions<M, R> {
@@ -101,11 +103,13 @@ export function OverviewLink<M, R = never>(
   } = options;
 
   const cellsId = "row-" + id;
-  const link = menu === undefined ? h.a : h.a.ref(menu.link.at(id));
+  const link = menu?.link === undefined ? h.a : h.a.ref(menu.link.at(id));
+  const dragId = menu?.dragAcross ?? id;
+  const lifted = menu?.dragAcross === undefined ? draggedClass : draggedAcross;
 
   return link
     .attrs({
-      ...(menu?.drag !== undefined && { ...draggedItem(id), draggable: "false" }),
+      ...(menu?.drag !== undefined && { ...draggedItem(dragId), draggable: "false" }),
       href,
       "aria-label": label,
       "aria-describedby": describedBy === undefined ? cellsId : `${describedBy} ${cellsId}`,
@@ -113,7 +117,7 @@ export function OverviewLink<M, R = never>(
     .class(
       overviewRow(density, columns) +
         " group hover:bg-surface-raised focus-visible:-outline-offset-2",
-      menu?.drag?.id === id && draggedClass + " rounded-md",
+      menu?.drag?.id === dragId && lifted + " rounded-md",
     )
     .children(
       identity,
@@ -308,7 +312,7 @@ export function OverviewTable<
     readonly row: (item: Item) => View.Content<M, R>;
     readonly onSort: (sort: OverviewView<Column>["sort"]) => M;
     readonly onChooseMembers: (group: Group) => M;
-    readonly menu: Omit<RowMenu<M>, "link">;
+    readonly menu: Omit<RowMenu<M>, "link" | "dragAcross">;
   },
 ) {
   const {

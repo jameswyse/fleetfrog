@@ -348,6 +348,10 @@ export const refreshSessions = Command.make("Sessions/refresh", {}, () =>
   ]).pipe(Effect.as(Component.noop)),
 );
 
+export const refreshOutline = Command.make("Sessions/refreshOutline", {}, () =>
+  ReadOutline.invalidate().pipe(Effect.as(Component.noop)),
+);
+
 export const refreshEditedFiles = Command.make("Sessions/refreshEditedFiles", {}, () =>
   ReadEditedFiles.invalidate().pipe(Effect.as(Component.noop)),
 );

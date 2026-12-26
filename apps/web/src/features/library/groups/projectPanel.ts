@@ -11,11 +11,13 @@ import { sidebarList } from "#/ui/sidebarList.ts";
 
 import { icon as directoryIcon } from "../../projects/directoryIcons.ts";
 import { projectOf } from "../../sessions/sessionsView.ts";
+import { dropPlace, type ItemPlace } from "../libraryDrag.ts";
 import { groupKey } from "./libraryGroups.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { GroupDrag } from "../../groups/groupDrag.ts";
 import type { SessionPlaces } from "../../sessions/sessionsView.ts";
 import type { LibraryCounted, LibrarySearch } from "../libraryView.ts";
 
@@ -27,9 +29,10 @@ export function projectPanel<M>(
     readonly places: SessionPlaces;
     readonly menu: OpenContextMenu | null;
     readonly onMenu: (change: ContextMenuChange) => M;
+    readonly drag: GroupDrag | null;
   },
 ) {
-  const { search, counted, places, menu, onMenu } = options;
+  const { search, counted, places, menu, onMenu, drag } = options;
   const { projects = [], folders = [] } = search;
   const only = projects.length === 1 ? projects[0] : undefined;
 
@@ -41,7 +44,15 @@ export function projectPanel<M>(
   const entry = (
     key: string,
     chosen: boolean,
-    { indent = false, count }: { readonly indent?: boolean; readonly count: number | null },
+    {
+      indent = false,
+      count,
+      place,
+    }: {
+      readonly indent?: boolean;
+      readonly count: number | null;
+      readonly place?: Omit<ItemPlace, "shownIn">;
+    },
     patch: Pick<LibrarySearch, "projects" | "folders">,
   ) => {
     return (label: string, icon?: View.Content<M>, area?: ReturnType<MenuArea<M>>) => {
@@ -65,7 +76,13 @@ export function projectPanel<M>(
               .children(count.toLocaleString()),
         );
 
-      return h.li.key(key).children(area?.children(link) ?? link);
+      return h.li
+        .key(key)
+        .attrs(place === undefined ? {} : dropPlace({ shownIn: "panel", ...place }, drag))
+        .class(
+          "rounded-md data-drop:outline-2 data-drop:-outline-offset-2 data-drop:outline-accent",
+        )
+        .children(area?.children(link) ?? link);
     };
   };
 
@@ -93,7 +110,7 @@ export function projectPanel<M>(
             const project = entry(
               groupKey(value),
               isChosen && folders.length === 0,
-              { count },
+              { count, place: { project: value } },
               { projects: [value] },
             )(
               label,
@@ -120,7 +137,11 @@ export function projectPanel<M>(
                     entry(
                       `folder-${folder.value ?? ""}`,
                       folders.includes(folder.value),
-                      { indent: true, count: folder.count },
+                      {
+                        indent: true,
+                        count: folder.count,
+                        place: { project: value, folder: folder.value },
+                      },
                       { projects, folders: [folder.value] },
                     )(folder.label),
                   ),

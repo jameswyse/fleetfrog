@@ -30,6 +30,7 @@ import {
   afterDrag,
   DragEvent,
   followDrag,
+  holdsLiftedRow,
   GroupDrag,
   withDropTargets,
 } from "../groups/groupDrag.ts";
@@ -266,6 +267,7 @@ export const FleetOverview = Html.component({
       const page = h.div.class(
         "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
         clearsAppHeader,
+        holdsLiftedRow(drag),
       );
 
       const status = connectedSandboxes(sandboxes);
