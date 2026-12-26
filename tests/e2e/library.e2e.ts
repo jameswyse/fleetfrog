@@ -196,6 +196,9 @@ testOwner(
     const item = (within: string, title: string) =>
       project(within).getByRole("link", { name: new RegExp(`^${RegExp.escape(title)}`) });
 
+    await project("Garden")
+      .getByRole("button", { name: /^Garden/ })
+      .click();
     await item("Garden", "Pump plan").dragTo(
       project("Orchard").getByRole("button", { name: /^Orchard/ }),
     );

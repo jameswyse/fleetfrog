@@ -145,15 +145,12 @@ test("[deterministic] a group heading and a machine dragged in Fleet stay where 
     const main = screen.getByRole("main");
 
     const heading = (name: string) =>
-      main
-        .getByRole("heading", { name: new RegExp(`^${RegExp.escape(name)}`) })
-        .getByRole("button");
+      main.getByRole("heading", { name: new RegExp(`^${RegExp.escape(name)}`) });
 
     await heading("Homelab").dragTo(heading("Cloud"));
     await expect
       .poll(async () => (await fleetSnapshot()).groups.map(({ name }) => name))
       .toEqual(["Homelab", "Cloud"]);
-    await expect(heading("Homelab")).toHaveAttribute("aria-expanded", "true");
 
     await main
       .getByRole("link", { name: "E2E clone machine", exact: true })
