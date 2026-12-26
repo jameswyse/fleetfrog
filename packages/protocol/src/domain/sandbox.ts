@@ -94,6 +94,13 @@ export const ConnectedSandboxProvider = Schema.Struct({
 export type ConnectedSandboxProvider = typeof ConnectedSandboxProvider.Type;
 
 export const CloudSandboxesStatus = Schema.Struct({
+  actionsCost: Schema.optionalKey(
+    Schema.Struct({
+      since: Schema.DateTimeUtc,
+      dollars: Schema.Finite,
+      partial: Schema.Boolean,
+    }),
+  ),
   connected: Schema.Array(ConnectedSandboxProvider),
   before: Schema.NullOr(MachineGroupId),
 });

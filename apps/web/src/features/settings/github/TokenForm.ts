@@ -4,7 +4,19 @@ import { connectionForm } from "../connections/connectionForm.ts";
 
 const longestTokenName = 40;
 
-function newTokenAddress(owner: string | null) {
+export const githubPermissions = (owner: "personal" | "organisation" | "unknown") => [
+  {
+    name: owner === "personal" ? "plan" : "organization_administration",
+    label: "Show this month's GitHub Actions cost",
+    hint:
+      owner === "personal"
+        ? "Adds read-only access to your GitHub plan."
+        : "Adds read-only access to Administration, including other organisation settings. You must be an organisation admin." +
+          (owner === "unknown" ? " For a personal account, select Plan instead on GitHub." : ""),
+  },
+];
+
+function newTokenAddress(owner: string | null, permissions: ReadonlyArray<string>) {
   const address = new URL("https://github.com/settings/personal-access-tokens/new");
 
   address.search = new URLSearchParams({
@@ -12,6 +24,7 @@ function newTokenAddress(owner: string | null) {
     ...(owner !== null && { target_name: owner }),
     expires_in: "366",
     pull_requests: "read",
+    ...Object.fromEntries(permissions.map((name) => [name, "read"])),
   }).toString();
 
   return address.href;
@@ -41,9 +54,9 @@ export const { Connect: ConnectGithub, Form: TokenForm } = connectionForm({
           access,
           `If ${account} is an organisation, one of its owners may need to approve the token.`,
         ],
-  create: (account) => ({
+  create: (account, permissions) => ({
     text: account === null ? "Create a token on GitHub" : `Create a token for ${account} on GitHub`,
-    href: newTokenAddress(account),
+    href: newTokenAddress(account, permissions),
   }),
   connect: (client, token, account) =>
     client.ConnectGithub({ owner: account === null ? null : GithubOwner.make(account), token }),

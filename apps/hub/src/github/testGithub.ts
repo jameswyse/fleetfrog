@@ -53,6 +53,13 @@ export function testGithub(
   const tokenExpiries = new Map<string, string | Promise<string>>();
   const expiryRequests: Array<string | undefined> = [];
 
+  const billingRequests: Array<string> = [];
+
+  const usage = new Map<
+    string,
+    ReadonlyArray<unknown> | Promise<ReadonlyArray<unknown>> | Response
+  >();
+
   const allowance = { limit: 5000, remaining: 4999 };
 
   let refuse:
@@ -72,6 +79,17 @@ export function testGithub(
         {},
         { headers: expiry ? { "github-authentication-token-expiration": expiry } : {} },
       );
+    }
+
+    if (request.url.includes("/settings/billing/usage?")) {
+      billingRequests.push(request.url);
+      const usageItems = tokenOwner && (await usage.get(tokenOwner));
+
+      if (usageItems instanceof Response) {
+        return usageItems;
+      }
+
+      return usageItems ? Response.json({ usageItems }) : new Response(null, { status: 403 });
     }
 
     const { variables } = Schema.decodeSync(Asked)(await request.text());
@@ -136,6 +154,8 @@ export function testGithub(
     repositories,
     tokenOwners,
     tokenExpiries,
+    billingRequests,
+    usage,
     expiryRequests,
     allowance,
     answerReadsWith: (next: typeof refuse) => {

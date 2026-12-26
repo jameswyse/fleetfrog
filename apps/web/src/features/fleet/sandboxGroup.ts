@@ -73,7 +73,7 @@ export function choicesWithSandboxes(
     readonly groups: ReadonlyArray<Group>;
     readonly before: Before;
     readonly machines: number;
-    readonly awake: number;
+    readonly awake: number | null;
   },
 ): ReadonlyArray<GroupChoice> {
   const others =
@@ -122,6 +122,7 @@ export function listSandboxes({ connected }: CloudSandboxesStatus, search = "") 
 }
 
 export const isActive = (status: CloudSandboxesStatus) =>
+  status.actionsCost !== undefined ||
   status.connected.some(({ reading, failure }) => reading !== null || failure !== null);
 
 const emptyAnswers = {
@@ -155,10 +156,14 @@ const providerList = new Intl.ListFormat("en-AU", { type: "conjunction" });
 export const describeSandboxGroup = (status: CloudSandboxesStatus): BuiltInGroup => ({
   group: sandboxGroup,
   before: status.before,
-  count: describeAwake(listSandboxes(status).awake.length),
-  source: `From ${providerList.format(
-    status.connected.map(({ provider }) => sandboxProviderNames[provider]),
-  )}`,
+  count:
+    status.connected.length === 0
+      ? "GitHub Actions"
+      : describeAwake(listSandboxes(status).awake.length),
+  source: `From ${providerList.format([
+    ...status.connected.map(({ provider }) => sandboxProviderNames[provider]),
+    ...(status.actionsCost ? ["GitHub"] : []),
+  ])}`,
 });
 
 export const stateWords = (state: string) => state.replaceAll("_", " ").toLowerCase();

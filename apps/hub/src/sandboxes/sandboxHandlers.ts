@@ -1,4 +1,4 @@
-import { Effect, Stream, SubscriptionRef } from "effect";
+import { DateTime, Effect, Stream, SubscriptionRef } from "effect";
 
 import { SandboxKeyRejected, SandboxRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import {
@@ -11,6 +11,8 @@ import { AuditLog } from "../activity/auditLog.ts";
 import { confirmSignedInAdmin } from "../auth/confirmSignedInAdmin.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
+import { actionsCost, GithubBilling } from "../github/githubBilling.ts";
+import { GithubStore } from "../github/githubStore.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { checkBoatKey } from "./boat/readBoat.ts";
@@ -37,6 +39,8 @@ const watch = (provider: SandboxProvider, { store, readings }: SandboxConnection
 
 export const SandboxHandlers = SandboxRpcs.toLayer(
   Effect.gen(function* () {
+    const billing = yield* GithubBilling;
+    const github = yield* GithubStore;
     const connections = yield* SandboxConnections;
     const sandboxes = yield* SandboxesPlaceStore;
     const sessions = yield* DashboardSessions;
@@ -47,8 +51,29 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
       WatchSandboxes: () =>
         Stream.zipLatestAll(
           SubscriptionRef.changes(sandboxes.before),
+          demo
+            ? Stream.fromEffect(
+                DateTime.now.pipe(
+                  Effect.map((now) => ({
+                    since: DateTime.startOf(now, "month"),
+                    dollars: 3.64,
+                    partial: false,
+                  })),
+                ),
+              )
+            : Stream.zipLatestWith(
+                SubscriptionRef.changes(github.connection),
+                SubscriptionRef.changes(billing),
+                actionsCost,
+              ),
           ...SandboxProvider.literals.map((provider) => watch(provider, connections[provider])),
-        ).pipe(Stream.map(([before, ...connected]) => ({ connected: connected.flat(), before }))),
+        ).pipe(
+          Stream.map(([before, cost, ...connected]) => ({
+            connected: connected.flat(),
+            before,
+            ...(cost !== undefined && { actionsCost: cost }),
+          })),
+        ),
       ConnectSandboxes: ({ provider, key }, { headers }) =>
         Effect.gen(function* () {
           if (demo) {

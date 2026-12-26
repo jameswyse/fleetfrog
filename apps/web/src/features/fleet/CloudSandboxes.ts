@@ -89,7 +89,7 @@ export const CloudSandboxes = Html.component({
     },
     view: (h, model) => {
       const { status, search, narrowed, columns, compact } = h.props;
-      const { connected } = status;
+      const { connected, actionsCost } = status;
       const { awake, notAwake, ended, total } = listSandboxes(status, search);
 
       const readings = connected.flatMap(({ reading }) => (reading === null ? [] : [reading]));
@@ -194,7 +194,7 @@ export const CloudSandboxes = Html.component({
         title: sandboxGroup.name,
         drag: h.props.drag,
         dropAttributes: dropHeadings,
-        count: shown.length,
+        count: connected.length === 0 ? null : shown.length,
         headings:
           total === 0
             ? []
@@ -211,6 +211,7 @@ export const CloudSandboxes = Html.component({
             connected.some(({ provider }) => provider === "boat") &&
             fold("ciRunners", `${plural(ciRunners.length, "CI runner")} awake`, ciRunners),
           !showAll &&
+            connected.length > 0 &&
             fold(
               "inactive",
               `${inactiveRows.length} inactive`,
@@ -247,6 +248,13 @@ export const CloudSandboxes = Html.component({
                         `${money(reading.thisMonth.dollars)} of ${sandboxProviderNames[provider]} machine time in ${month.format(DateTime.toDate(reading.thisMonth.since))}, at list price`,
                       ),
                 ),
+                actionsCost !== undefined &&
+                  h.p
+                    .attr("data-personal", "")
+                    .class("tabular-nums")
+                    .children(
+                      `${money(actionsCost.dollars)} for GitHub Actions in ${month.format(DateTime.toDate(actionsCost.since))} after discounts${actionsCost.partial ? " (some accounts unavailable)" : ""}`,
+                    ),
                 answered.map(({ provider }) =>
                   externalLink(h, `Open ${sandboxProviderNames[provider]}`, dashboards[provider]),
                 ),

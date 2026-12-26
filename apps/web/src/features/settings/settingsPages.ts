@@ -160,7 +160,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         route: AppRoute.GithubSettings(),
         name: "GitHub",
         icon: GitPullRequest,
-        synonyms: "pull requests prs owners organisations organizations",
+        synonyms: "pull requests prs owners organisations organizations actions billing costs",
         settings: [
           { name: "Token", synonyms: "personal access connect" },
           { name: "Repository owners", synonyms: "ignored" },

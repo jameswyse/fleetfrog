@@ -62,7 +62,9 @@ A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. Flee
 
 Move the group among your own in **Manage groups**.
 
-FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and the cost is Boat's own figure for machine time at list price, before anything your plan includes.
+FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and Boat shows machine time at list price, before anything your plan includes.
+
+With [billing access](repos.md#show-pull-requests-from-github), admins can also see this month's GitHub Actions cost, even without a sandbox provider. It includes storage and runner time after discounts for accounts the hub can read. GitHub's figures can lag. The hub checks hourly while the dashboard is open.
 
 ## Watch your Tailscale network
 
