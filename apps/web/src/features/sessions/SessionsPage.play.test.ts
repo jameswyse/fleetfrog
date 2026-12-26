@@ -1230,6 +1230,7 @@ test(
 
       yield* play.click(button("View options"));
       yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
+      yield* play.click(button("View options"));
       yield* TestHost.settle;
 
       for (let helper = 50; helper < 100; helper += 1) {
@@ -1324,6 +1325,28 @@ test(
       yield* play.click(HtmlLocator.role("radio", { name: "Started" }));
       yield* TestHost.settle;
       assert.deepEqual(days(), [["Which pump", "Print a lid"]]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Reset view is available only while the view differs from the default",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(list);
+      const started = HtmlLocator.role("checkbox", { name: "Started" });
+      const disabled = () => play.root.get(button("Reset view")).attrs?.["aria-disabled"];
+
+      yield* play.click(button("View options"));
+      assert.equal(disabled(), "true");
+
+      yield* play.click(started);
+      yield* TestHost.settle;
+      assert.notEqual(disabled(), "true");
+
+      yield* play.click(started);
+      yield* TestHost.settle;
+      assert.equal(disabled(), "true");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -3,10 +3,12 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { diskShare } from "@fleetfrog/protocol/domain/disk";
 
 import {
+  besideStackedName,
   detailNote,
   emptyOverviewCell,
   overviewCell,
   OverviewRow,
+  stackedNameCell,
   type OverviewColumn,
 } from "../overview/OverviewTable.ts";
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
@@ -77,7 +79,7 @@ function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact:
 
   return h.span
     .key("status")
-    .class(overviewCell + "col-span-2 @max-machines:text-end")
+    .class(overviewCell + besideStackedName + "col-span-2 @max-machines:text-end")
     .children(
       statusLabel(h, {
         running: online,
@@ -158,7 +160,7 @@ export function machineRow<M>(
     describedBy: "machine-note-" + id,
     compact,
     identity: h.span
-      .class(overviewCell + (marksStatus ? "col-span-6" : "col-span-4"))
+      .class(stackedNameCell + (marksStatus ? "col-span-6" : "col-span-4"))
       .children(machineIdentity(h, machine, { compact, marksStatus })),
     cells: columns.map((column) =>
       hasColumn(machine.machine, column)
