@@ -89,7 +89,7 @@ export const MainNavigation = Html.component({
           nav(
             "flex lg:gap-1",
             "flex items-center before:mx-1 before:h-5 before:w-px before:bg-line lg:before:ms-1.5 lg:before:me-2.5",
-            "relative flex items-center rounded-md px-1.25 py-1.5 text-[0.8125rem] lg:px-2 lg:text-sm xl:px-3 text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-1.25 aria-[current=page]:after:bottom-0.5 aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-accent lg:aria-[current=page]:after:inset-x-2 xl:aria-[current=page]:after:inset-x-3",
+            "relative flex items-center rounded-md px-1 py-1.5 text-[0.8125rem] lg:px-2 lg:text-sm xl:px-3 text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-1 aria-[current=page]:after:bottom-0.5 aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-accent lg:aria-[current=page]:after:inset-x-2 xl:aria-[current=page]:after:inset-x-3",
           ),
         ),
       h.div.class("md:hidden").children(

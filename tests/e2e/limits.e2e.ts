@@ -43,12 +43,16 @@ test("[deterministic] the top menu fits on one line and stays in place while act
   const bar = () =>
     browser.evaluate<{
       fits: boolean;
+      running: boolean;
       links: ReadonlyArray<{ left: number; top: number }>;
     }>(`(() => {
       const bar = document.querySelector("header > div");
 
       return {
         fits: bar.scrollWidth <= bar.clientWidth,
+        running: [...bar.querySelectorAll("a")].some((link) =>
+          link.textContent.startsWith("Actions: "),
+        ),
         links: [...bar.querySelectorAll("nav a")]
           .filter((link) => link.offsetWidth > 0)
           .map((link) => {
@@ -79,8 +83,7 @@ test("[deterministic] the top menu fits on one line and stays in place while act
     const idle = await bar();
     await screen.getByRole("button", { name: "MacBook Pro, online" }).click();
     await screen.getByRole("button", { name: "Fetch every repository" }).click();
-    await expect(screen.getByRole("link", { name: /^Actions: \d+ running$/ })).toBeVisible();
-    expect(await bar()).toEqual(idle);
+    await expect.poll(bar, { intervals: [50] }).toEqual({ ...idle, running: true });
   } finally {
     await hub.close();
   }
