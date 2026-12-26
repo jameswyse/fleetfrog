@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Option, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -81,8 +81,6 @@ export const ProjectRepositories = Html.component({
     blocked: Schema.Boolean,
   }),
   model: Schema.Struct({
-    query: Schema.String,
-    sort: RepositorySort,
     viewing: Schema.Boolean,
     menu: Schema.NullOr(OpenContextMenu),
   }),
@@ -90,7 +88,7 @@ export const ProjectRepositories = Html.component({
   events: Events,
   queries: { ...panelQueries, fleet: repositoryQuery },
 }).make({
-  init: () => ({ query: "", sort: "attention", viewing: false, menu: null }),
+  init: () => ({ viewing: false, menu: null }),
   onPropsChange: ({ route }, previous) => {
     const { repo: repository, machine = null } = previous.route.search;
 
@@ -100,11 +98,22 @@ export const ProjectRepositories = Html.component({
   },
   update: {
     Opened: ($, { page }) => $.emit(Events.Opened({ page })),
-    Searched: ($, { query }) => $.evolve({ query }),
+    Searched: ($, { query }) =>
+      $.run(
+        Router.patchSearch(AppRoute, $.props.route, { q: query || undefined }).pipe(Command.asNoop),
+      ),
     ClearedSearch: ($) =>
-      $.evolve({ query: "" }).run(HtmlCommand.focus(repositorySearch, () => Component.noop)),
+      $.run(
+        Router.patchSearch(AppRoute, $.props.route, { q: undefined }).pipe(Command.asNoop),
+        HtmlCommand.focus(repositorySearch, () => Component.noop),
+      ),
     ChangedView: ($, { open }) => $.evolve({ viewing: open }),
-    Sorted: ($, { sort }) => $.evolve({ sort, viewing: false }),
+    Sorted: ($, { sort }) =>
+      $.evolve({ viewing: false }).run(
+        Router.patchSearch(AppRoute, $.props.route, {
+          repoSort: sort === "attention" ? undefined : sort,
+        }).pipe(Command.asNoop),
+      ),
     ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
     Filtered: ($, { filter }) =>
       $.run(
@@ -145,10 +154,20 @@ export const ProjectRepositories = Html.component({
         HtmlCommand.focus(repositoryLink.at(repository), () => Component.noop),
       ),
   },
-  view: (h, { query, sort, viewing, menu }) => {
+  view: (h, { viewing, menu }) => {
     const { project, route, blocked } = h.props;
     const { projectId, links, name } = project;
-    const { filter, repo, machine, path } = route.search;
+
+    const {
+      filter,
+      repo,
+      machine,
+      path,
+      q: query = "",
+      repoSort: sort = "attention",
+    } = route.search;
+
+    const list = Struct.pick(route.search, ["filter", "q", "repoSort"]);
     const hub = h.queries.fleet;
     const snapshot = currentSnapshot(hub);
     const runs = runsOf(h.queries.runs);
@@ -171,7 +190,7 @@ export const ProjectRepositories = Html.component({
             h,
             AppRoute.Project.href({
               params: { projectId },
-              search: { tab: "repositories", ...(filter && { filter }) },
+              search: { tab: "repositories", ...list },
             }),
           ),
         );
@@ -200,7 +219,7 @@ export const ProjectRepositories = Html.component({
             repositoryHref(projectId, {
               key: repo,
               machine: id,
-              ...(filter && { filter }),
+              ...list,
             }),
           onChooseMachine: ({ id }) => Message.ChoseMachine({ machine: id }),
           onChoosePath: (chosen) => Message.ChosePath({ path: chosen }),
@@ -255,7 +274,7 @@ export const ProjectRepositories = Html.component({
       matching.length === 0 ? "No repos match your search." : "No repos match these filters.";
 
     const href = (key: string, on?: { readonly id: MachineId }) =>
-      repositoryHref(projectId, { key, ...(on && { machine: on.id }), ...(filter && { filter }) });
+      repositoryHref(projectId, { key, ...(on && { machine: on.id }), ...list });
 
     const target = shown.find((row) => row.link.linkId === menu?.target);
 

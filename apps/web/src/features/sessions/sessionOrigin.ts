@@ -2,7 +2,6 @@ import { Struct } from "effect";
 
 import { AppRoute, SessionOrigin } from "#/app/routes.ts";
 
-import { projectTab } from "../projects/openedFrom.ts";
 import { libraryTab, sessionsTab } from "../projects/OpenProjectList.ts";
 
 type SessionRoute = Extract<AppRoute, { _tag: "Session" }>;
@@ -33,7 +32,12 @@ export function backFrom({
     case "usage":
       return project === undefined
         ? { route: AppRoute.Usage(), label: "Back to Usage" }
-        : inProject(projectTab(project, "usage"));
+        : inProject(
+            AppRoute.Project({
+              params: { projectId: project },
+              search: { tab: "usage", ...route.search.usage },
+            }),
+          );
     case "library":
       return project === undefined
         ? { route: library, label: "Back to the Library" }

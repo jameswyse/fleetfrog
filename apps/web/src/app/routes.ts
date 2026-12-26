@@ -1,4 +1,4 @@
-import { Option, Predicate, Schema, SchemaGetter } from "effect";
+import { Option, Predicate, Schema, SchemaGetter, Struct } from "effect";
 import { Route } from "effect/ui";
 
 import { MachineFilter } from "#/features/fleet/fleetView.ts";
@@ -34,6 +34,7 @@ import {
   UsageSort,
 } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { RepositorySort } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
@@ -153,6 +154,11 @@ export const SessionOrigin = Schema.Struct({
   project: Schema.optionalKey(ProjectId),
   from: Schema.optionalKey(Schema.Literals(["usage", "library", "insights"])),
   insights: Schema.optionalKey(Schema.fromJsonString(Schema.Struct(insightSearch))),
+  usage: Schema.optionalKey(
+    Schema.fromJsonString(
+      Schema.Struct({ ...usageOptions, ...Struct.omit(reportFilters, ["project"]) }),
+    ),
+  ),
 });
 export type SessionOrigin = typeof SessionOrigin.Type;
 
@@ -182,6 +188,8 @@ export const AppRoute = Route.union({
     params: { projectId: ProjectId },
     search: {
       ...shownRepository,
+      q: Schema.optionalKey(searchText),
+      repoSort: Schema.optionalKey(RepositorySort),
       ...usageOptions,
       range: reportFilters.range,
       repository: reportFilters.repository,

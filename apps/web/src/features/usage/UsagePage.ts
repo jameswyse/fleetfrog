@@ -341,8 +341,14 @@ export const UsageView = Html.component({
       ? preferences.value.usage
       : defaultUsageView;
 
-    const isCurrent =
-      period !== null && period.by === by && isSameScope(period.scope, scopeOf(route));
+    const scope = scopeOf(route);
+    const isCurrent = period !== null && period.by === by && isSameScope(period.scope, scope);
+
+    const reportSearch = {
+      ...Struct.omit(scope, ["project"]),
+      by,
+      ...Struct.pick(route.search, ["measure", "sort", "order"]),
+    };
 
     const page = h.div.class(project === null ? pageClass : "space-y-4 text-sm").children(
       (project === null ? h.h1 : h.h3)
@@ -373,15 +379,7 @@ export const UsageView = Html.component({
           columns,
           columnOrder,
           usageHref:
-            project === null
-              ? null
-              : AppRoute.Usage.href({
-                  search: {
-                    ...scopeOf(route),
-                    by,
-                    ...Struct.pick(route.search, ["measure", "sort", "order"]),
-                  },
-                }),
+            project === null ? null : AppRoute.Usage.href({ search: { ...reportSearch, project } }),
           open: viewing,
           onOpenChange: (open) => Message.ToggledView({ open }),
           onChange: (arrangement) => Message.ArrangedColumns({ arrangement }),
@@ -499,7 +497,12 @@ export const UsageView = Html.component({
           onDrill: drillable ? (id) => Message.Drilled({ by: period.by, id }) : null,
         }),
         (project === null || period.topSessions[measure].length > 0) &&
-          TopSessions(h, { period, measure, names, project }),
+          TopSessions(h, {
+            period,
+            measure,
+            names,
+            origin: project === null ? {} : { project, usage: reportSearch },
+          }),
       ),
     );
   },

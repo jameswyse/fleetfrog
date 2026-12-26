@@ -1,4 +1,4 @@
-import { Array, DateTime, Effect, Layer, Queue, Schema, Stream } from "effect";
+import { Array, DateTime, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
@@ -21,6 +21,7 @@ import { live as liveFleet, testPreferences } from "../fleet/testFleet.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
+import { backFrom } from "../sessions/sessionOrigin.ts";
 import { Today } from "../sessions/sessionQueries.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
 import { ReadUsage } from "./readUsage.ts";
@@ -1008,6 +1009,57 @@ test(
       assert(reads.every(({ scope }) => scope.project === projectId));
       assert.match(history.entries().at(-1) ?? "", /tab=usage/);
       assert.equal(yield* Queue.size(saves), 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Back to project from a top session restores the filtered usage report",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const source = AppRoute.Project({
+        params: { projectId },
+        search: {
+          tab: "usage",
+          range: "week",
+          by: "machine",
+          agent: "codex",
+          measure: "tokens",
+          sort: "input",
+          order: "ascending",
+        },
+      });
+
+      const { play } = yield* openRoute(
+        source,
+        ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
+          Effect.succeed({
+            ...report(by),
+            scope,
+            topSessions: {
+              cost: [],
+              tokens: [
+                {
+                  session: SessionId.make("6a1f0f52-6f0b-4a53-9c1e-0d7d3b1f2a10"),
+                  title: "Test the pump",
+                  project: projectId,
+                  machine: machine.id,
+                  agent: "codex",
+                  unpriced: 0,
+                  tokens: 20,
+                  cost: 10,
+                },
+              ],
+            },
+          }),
+        ),
+      );
+
+      const link = play.root.get(HtmlLocator.role("link", { name: /Test the pump/ }));
+      const route = Option.getOrThrow(AppRoute.parse(link.attrs?.href ?? ""));
+      assert(route._tag === "Session");
+      const back = backFrom({ route, overview: AppRoute.Sessions(), library: AppRoute.Library() });
+      assert.deepEqual(back.route, source);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
