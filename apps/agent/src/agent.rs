@@ -13,6 +13,7 @@ use tokio::task::JoinHandle;
 
 use crate::actions::archive::Folders;
 use crate::actions::runner::{ActionRunner, PendingReports};
+use crate::coding_agents::{self, AnsweredVersions};
 use crate::config::{
     AgentConfig, ConfigUnavailable, load_agent_config, load_policy, policy_path,
     record_policy_defaults,
@@ -153,8 +154,9 @@ struct Session {
     live_usage_seconds: watch::Sender<Option<u64>>,
     reads_t3_threads: watch::Sender<bool>,
     saves_session_titles: watch::Sender<bool>,
-    t3_code: Mutex<Vec<JoinHandle<()>>>,
-    t3_code_stop: crate::process::Cancel,
+    records_coding_agents: watch::Sender<bool>,
+    program_readers: Mutex<Vec<JoinHandle<()>>>,
+    program_readers_stop: crate::process::Cancel,
     /// Where an update the hub asked for was installed, once it has been. The session then ends.
     installed: watch::Sender<Option<PathBuf>>,
 }
@@ -324,6 +326,8 @@ impl Session {
                 self.reads_t3_threads.send_replace(next.reads_t3_threads);
                 self.saves_session_titles
                     .send_replace(next.saves_session_titles);
+                self.records_coding_agents
+                    .send_replace(next.records_coding_agents);
                 self.live_usage_seconds.send_if_modified(|seconds| {
                     std::mem::replace(seconds, next.schedule.live_usage_seconds)
                         != next.schedule.live_usage_seconds
@@ -529,12 +533,12 @@ impl Session {
             task.abort();
         }
 
-        self.t3_code_stop.cancel();
+        self.program_readers_stop.cancel();
 
-        let t3_code = std::mem::take(&mut *self.t3_code.lock().unwrap());
+        let program_readers = std::mem::take(&mut *self.program_readers.lock().unwrap());
 
-        for reading in t3_code {
-            let _ = reading.await;
+        for reader in program_readers {
+            let _ = reader.await;
         }
 
         // Stopping the runner stops the actions that can stop, and any fetch an inspection is
@@ -565,6 +569,7 @@ async fn run_session(
     reports: &PendingReports,
     usage_reader: &UsageReader,
     failing_limits: &FailingHomes,
+    agent_versions: &AnsweredVersions,
     collected: &Arc<tokio::sync::Mutex<Progress>>,
 ) -> SessionEnd {
     let client = match stopping.unless_cancelled(HubClient::connect(config)).await {
@@ -626,8 +631,9 @@ async fn run_session(
         live_usage_seconds: watch::channel(None).0,
         reads_t3_threads: watch::channel(false).0,
         saves_session_titles: watch::channel(false).0,
-        t3_code: Mutex::new(Vec::new()),
-        t3_code_stop: crate::process::Cancel::new(),
+        records_coding_agents: watch::channel(false).0,
+        program_readers: Mutex::new(Vec::new()),
+        program_readers_stop: crate::process::Cancel::new(),
         installed: watch::channel(None).0,
     });
     let mut installed = session.installed.subscribe();
@@ -647,19 +653,25 @@ async fn run_session(
         session.live_usage_seconds.subscribe(),
     )));
 
-    session.t3_code.lock().unwrap().extend([
+    session.program_readers.lock().unwrap().extend([
         tokio::spawn(t3_code::report(
             client.clone(),
             session.reads_t3_threads.subscribe(),
             session.collected_tools.subscribe(),
-            session.t3_code_stop.clone(),
+            session.program_readers_stop.clone(),
         )),
         tokio::spawn(limits::report(
             client.clone(),
             session.limit_tools.subscribe(),
             session.limits_refresh.clone(),
             failing_limits.clone(),
-            session.t3_code_stop.clone(),
+            session.program_readers_stop.clone(),
+        )),
+        tokio::spawn(coding_agents::report(
+            client.clone(),
+            session.records_coding_agents.subscribe(),
+            agent_versions.clone(),
+            session.program_readers_stop.clone(),
         )),
     ]);
 
@@ -786,6 +798,7 @@ pub async fn run_agent(stopping: Cancel) -> AgentStopped {
     let reports = PendingReports::default();
     let usage_reader = UsageReader::default();
     let failing_limits = FailingHomes::default();
+    let agent_versions = AnsweredVersions::default();
     let collected = Progress::load(&config).await;
     let mut delay = FIRST_RETRY_DELAY;
 
@@ -798,6 +811,7 @@ pub async fn run_agent(stopping: Cancel) -> AgentStopped {
             &reports,
             &usage_reader,
             &failing_limits,
+            &agent_versions,
             &collected,
         )
         .await

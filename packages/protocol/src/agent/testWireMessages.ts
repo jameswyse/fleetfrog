@@ -150,6 +150,7 @@ const stream = [
     decompressedMessageLimit: 2_097_152,
     readsT3Threads: true,
     savesSessionTitles: true,
+    recordsCodingAgents: true,
   }),
   tag("Refresh"),
   tag("RefreshLimits"),
@@ -702,6 +703,15 @@ export const wireMessages = {
     ],
     [tag("Read", { home: 2 }), tag("Wait", { seconds: 600 })],
   ),
+  ReportCodingAgents: rpc([
+    {
+      programs: [
+        ...historyTools.map((tool) => tag("Installed", { tool, version })),
+        tag("Installed", { tool: "codex", version: null }),
+        ...historyTools.map((tool) => tag("NotInstalled", { tool })),
+      ],
+    },
+  ]),
   ReportT3Code: rpc(
     [
       { version: null },

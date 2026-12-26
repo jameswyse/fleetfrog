@@ -2,18 +2,26 @@ import { Struct } from "effect";
 
 import { Connection, type Fleet } from "@fleetfrog/protocol/domain/fleet";
 
-import type { SessionVersion } from "@fleetfrog/protocol/domain/sessionVersion";
 import type { ProjectSnapshot, VisibleMachine } from "@fleetfrog/protocol/projects";
 
 export function visibleMachines(
   { machines }: Fleet,
   snapshot: ProjectSnapshot,
-  sessionVersions: ReadonlyArray<SessionVersion> | null,
 ): ReadonlyArray<VisibleMachine> {
   const labels = new Map(snapshot.machines.map(({ machineId, label }) => [machineId, label]));
 
   return machines.flatMap(
-    ({ id: machineId, info, connection, usage, purpose, links, features, t3CodeVersion }) => {
+    ({
+      id: machineId,
+      info,
+      connection,
+      usage,
+      purpose,
+      links,
+      features,
+      t3CodeVersion,
+      codingAgents,
+    }) => {
       const label = labels.get(machineId);
 
       return label === undefined
@@ -38,11 +46,7 @@ export function visibleMachines(
               }),
               usage,
               t3CodeVersion,
-              ...(sessionVersions !== null && {
-                sessionVersions: sessionVersions
-                  .filter(({ machine }) => machine === machineId)
-                  .map(Struct.omit(["machine"])),
-              }),
+              codingAgents,
             },
           ];
     },

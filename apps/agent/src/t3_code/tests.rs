@@ -28,30 +28,6 @@ async fn read(launcher: &Path, thread: &str) -> T3ThreadAnswer {
 }
 
 #[test]
-fn finds_t3_on_the_path_before_its_usual_folder() {
-    let home = Sandbox::new();
-    let usual = fake_t3(&home, "exit 0");
-    let other = PathBuf::from(home.path("tools"));
-
-    std::fs::create_dir(&other).unwrap();
-
-    let path = std::env::join_paths([Path::new("relative"), &other]).unwrap();
-    let home_directory = PathBuf::from(home.path(""));
-
-    assert_eq!(
-        find_program("t3", Some(&path), &home_directory),
-        Some(usual)
-    );
-
-    std::fs::write(other.join("t3"), "").unwrap();
-    assert_eq!(
-        find_program("t3", Some(&path), &home_directory),
-        Some(other.join("t3"))
-    );
-    assert_eq!(find_program("t3", None, &other), None);
-}
-
-#[test]
 fn accepts_only_ids_that_cannot_be_read_as_anything_else() {
     for id in [
         "mcp:launch:0a1b",
