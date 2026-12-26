@@ -1,6 +1,6 @@
 import { expect } from "e2e";
 
-import { button, createProject, testOwner } from "./testOwner.ts";
+import { button, createProject, link, testOwner } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
 import type { Screen } from "e2e";
@@ -92,6 +92,35 @@ testOwner(
     await expect(sessions).not.toBeChecked();
     await updateHub({ fleet, browser, screen });
     await expect(sessions).not.toBeChecked();
+    expect(await runsOldVersion(browser)).toBe(true);
+  },
+);
+
+testOwner(
+  "[deterministic] a page that couldn't load during a restart loads when the hub is back",
+  async ({ fleet, screen }) => {
+    await expect(screen.getByRole("link", { name: "E2E clone machine" })).toBeVisible();
+    await fleet.stopHub();
+    await link(screen, "Usage").click();
+    await expect(screen.getByText("Unable to load this page.")).toBeVisible();
+    await fleet.startHub();
+    await expect(screen.getByRole("heading", { name: "Usage", level: 1 })).toBeVisible({
+      timeout: 15_000,
+    });
+  },
+);
+
+testOwner(
+  "[deterministic] an update leaves a search alone when the address can't bring it back",
+  async ({ fleet, browser, screen }) => {
+    await browser.addInitScript(servesNewVersionWhenAsked);
+    await browser.goto(`${fleet.url}/sessions?period=today`);
+
+    const search = screen.getByRole("searchbox", { name: "Search sessions" });
+
+    await search.fill("today");
+    await updateHub({ fleet, browser, screen });
+    await expect(search).toHaveValue("today");
     expect(await runsOldVersion(browser)).toBe(true);
   },
 );

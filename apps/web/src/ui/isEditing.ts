@@ -11,7 +11,7 @@ const textField =
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 
 function isInAddress({ type, value }: TextField, { search }: Location) {
-  return type === "search" && [...new URLSearchParams(search).values()].includes(value);
+  return type === "search" && new URLSearchParams(search).get("q") === value;
 }
 
 export function isEditing(page: Document) {
