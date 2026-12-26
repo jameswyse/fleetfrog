@@ -47,6 +47,14 @@ const setUp = Effect.gen(function* () {
   const replies = {
     pushed: true,
     finished: false,
+    outage: 0,
+    quietOutage: false,
+    quietLimit: false,
+    stalledDenial: false,
+    runsOutage: false,
+    inventoryOutage: false,
+    privateDenied: false,
+    several: false,
     denied: false,
     nearLimit: false,
     count: 1,
@@ -64,11 +72,18 @@ const setUp = Effect.gen(function* () {
         const next = after === "next";
         calls.push(next ? "next" : "newest");
 
+        if (replies.inventoryOutage) {
+          return new Response(null, { status: 500 });
+        }
+
         const nodes = next
           ? [{ name: "pond", pushedAt: null }]
           : [
               { name: "api", pushedAt: replies.pushed ? start : null },
               { name: "docs", pushedAt: null },
+              ...(replies.several
+                ? ["a", "b", "c", "d"].map((name) => ({ name, pushedAt: start }))
+                : []),
             ];
 
         return Response.json({
@@ -88,6 +103,38 @@ const setUp = Effect.gen(function* () {
       const repo = url.pathname.split("/")[3];
       calls.push(`${repo}:${jobs ? "jobs" : "runs"}:${label ?? "new"}`);
 
+      if (replies.stalledDenial) {
+        return new Response(new ReadableStream(), {
+          status: 403,
+          headers: { "x-ratelimit-limit": "5000", "x-ratelimit-remaining": "100" },
+        });
+      }
+
+      if (replies.quietLimit && repo !== "api") {
+        return new Response(null, { status: 429, headers: { "retry-after": "60" } });
+      }
+
+      if (replies.quietOutage && repo !== "api") {
+        return new Response(null, { status: 503 });
+      }
+
+      if (replies.runsOutage && !jobs) {
+        return new Response(null, { status: 500 });
+      }
+
+      if (replies.privateDenied && repo === "api" && jobs) {
+        return new Response(null, {
+          status: 404,
+          headers: replies.nearLimit
+            ? { "x-ratelimit-limit": "5000", "x-ratelimit-remaining": "100" }
+            : {},
+        });
+      }
+
+      if (replies.outage && jobs) {
+        return new Response(null, { status: replies.outage });
+      }
+
       if (replies.secondary) {
         return Response.json(
           { message: "You have exceeded a secondary rate limit." },
@@ -95,11 +142,11 @@ const setUp = Effect.gen(function* () {
         );
       }
 
-      if (replies.denied) {
+      if (replies.denied && repo === "api") {
         return new Response(null, { status: 403 });
       }
 
-      if (replies.nearLimit) {
+      if (replies.nearLimit && !replies.privateDenied) {
         return Response.json(
           { workflow_runs: [] },
           { headers: { "x-ratelimit-limit": "5000", "x-ratelimit-remaining": "100" } },
@@ -213,10 +260,10 @@ test(
       replies.denied = false;
       replies.nearLimit = true;
       yield* TestClock.adjust("1 minute");
-      assert.equal(calls.length, 5);
+      assert.deepEqual(calls.slice(3), ["newest", "next", "pond:runs:new"]);
       assert.equal((yield* SubscriptionRef.get(readings)).failure?.reason, "RateLimited");
       yield* TestClock.adjust("4 minutes");
-      assert.equal(calls.length, 5);
+      assert.equal(calls.length, 6);
     }).pipe(Effect.provide(services)),
   ),
 );
@@ -277,6 +324,133 @@ test(
       yield* TestClock.adjust("2 minutes");
       assert.equal((yield* SubscriptionRef.get(readings)).failure?.reason, "RateLimited");
       assert.deepEqual(calls, ["newest", "api:runs:new"]);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "a failed job read keeps the last result until it expires, then reuses its ETag and rotation",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { watchers, replies, calls, current } = yield* setUp;
+      yield* SubscriptionRef.set(watchers, 1);
+      yield* TestClock.adjust("1 second");
+      assert.equal((yield* current).length, 1);
+      replies.outage = 503;
+      yield* TestClock.adjust("1 minute");
+      assert.equal((yield* current).length, 1);
+      replies.outage = 408;
+      yield* TestClock.adjust("1 minute");
+      assert.equal((yield* current).length, 1);
+      replies.runsOutage = true;
+      yield* TestClock.adjust("1 minute");
+      assert.equal((yield* current).length, 1);
+      replies.inventoryOutage = true;
+      yield* TestClock.adjust("1 minute");
+      assert.equal((yield* current).length, 1);
+      yield* TestClock.adjust("2 minutes");
+      assert.deepEqual(yield* current, []);
+      replies.inventoryOutage = false;
+      replies.runsOutage = false;
+      replies.outage = 0;
+      yield* TestClock.adjust("1 minute");
+      assert.equal((yield* current).length, 1);
+      assert.deepEqual(calls.slice(-3), ["api:runs:runs", "api:jobs:jobs", "docs:runs:new"]);
+      replies.denied = true;
+      yield* TestClock.adjust("1 minute");
+      assert.deepEqual(yield* current, []);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "a later outage does not bring back jobs that GitHub has refused",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { watchers, replies, current } = yield* setUp;
+      yield* SubscriptionRef.set(watchers, 1);
+      yield* TestClock.adjust("1 second");
+      assert.equal((yield* current).length, 1);
+      replies.denied = true;
+      replies.quietOutage = true;
+      yield* TestClock.adjust("1 minute");
+      assert.deepEqual(yield* current, []);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "denied job reads hide the repo for one hour without using a recent slot",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { watchers, replies, calls, current } = yield* setUp;
+      yield* SubscriptionRef.set(watchers, 1);
+      yield* TestClock.adjust("1 second");
+      assert.equal((yield* current).length, 1);
+      replies.privateDenied = true;
+      yield* TestClock.adjust("1 minute");
+      assert.deepEqual(yield* current, []);
+      replies.privateDenied = false;
+      replies.several = true;
+      calls.length = 0;
+      yield* TestClock.adjust("5 minutes");
+      assert.equal(calls.filter((call) => call.startsWith("api:")).length, 0);
+
+      for (const name of ["a", "b", "c", "d"]) {
+        assert.equal(calls.filter((call) => call === `${name}:runs:new`).length, 5);
+      }
+
+      replies.several = false;
+      yield* TestClock.adjust("54 minutes");
+      assert.deepEqual(yield* current, []);
+      yield* TestClock.adjust("2 minutes");
+      assert.equal((yield* current).length, 1);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+for (const lowQuota of [false, true]) {
+  test(
+    lowQuota
+      ? "a denied job near the quota reserve is still deferred"
+      : "a later rate limit preserves earlier denials",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { watchers, replies, calls, current, readings } = yield* setUp;
+        yield* SubscriptionRef.set(watchers, 1);
+        yield* TestClock.adjust("1 second");
+        assert.equal((yield* current).length, 1);
+        replies.privateDenied = true;
+        replies.nearLimit = lowQuota;
+        replies.quietLimit = !lowQuota;
+        yield* TestClock.adjust("1 minute");
+        assert.equal((yield* SubscriptionRef.get(readings)).failure?.reason, "RateLimited");
+        replies.privateDenied = false;
+        replies.nearLimit = false;
+        replies.quietLimit = false;
+        calls.length = 0;
+        yield* TestClock.adjust("6 minutes");
+        assert.equal(
+          calls.find((call) => call.includes(":runs:")),
+          "pond:runs:new",
+        );
+        assert.equal(calls.filter((call) => call.startsWith("api:")).length, 0);
+        assert.deepEqual(yield* current, []);
+      }).pipe(Effect.provide(services)),
+    ),
+  );
+}
+
+test(
+  "a stalled denial body cannot hide the low quota headers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { watchers, replies, calls, readings } = yield* setUp;
+      replies.stalledDenial = true;
+      yield* SubscriptionRef.set(watchers, 1);
+      yield* TestClock.adjust("30 seconds");
+      assert.deepEqual(calls, ["newest", "api:runs:new"]);
+      assert.equal((yield* SubscriptionRef.get(readings)).failure?.reason, "RateLimited");
     }).pipe(Effect.provide(services)),
   ),
 );

@@ -1,11 +1,11 @@
-import { Duration, Effect, Schema } from "effect";
+import { Duration, Effect, Result, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { callService, giveUpAfter20Seconds } from "../connections/callService.ts";
 import { rateLimited, unavailable } from "../connections/connectionFailure.ts";
-import { ask, isNearLimit, waitAskedFor } from "./githubApi.ts";
+import { ask, isNearLimit, refusedToken, waitAskedFor } from "./githubApi.ts";
 
 const RepositoryPage = Schema.Struct({
   nodes: Schema.Array(
@@ -83,7 +83,10 @@ const getPage = Effect.fn("GithubJobs.getPage")(function* <S extends Schema.Cons
     "GitHub",
     token,
     previous?.etag ? HttpClientRequest.setHeader(request, "if-none-match", previous.etag) : request,
-  ).pipe(Effect.provideService(HttpClient.TracerDisabledWhen, () => true));
+  ).pipe(
+    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+    giveUpAfter20Seconds("GitHub"),
+  );
 
   const nearLimit = isNearLimit(response);
 
@@ -91,30 +94,45 @@ const getPage = Effect.fn("GithubJobs.getPage")(function* <S extends Schema.Cons
     return { page: previous, nearLimit };
   }
 
-  if (response.status === 200) {
+  if (response.status === 200 && !nearLimit) {
     const value = yield* HttpClientResponse.schemaBodyJson(schema)(response).pipe(
       Effect.mapError(() => unavailable("GitHub returned an unreadable job report.")),
+      giveUpAfter20Seconds("GitHub"),
     );
 
     return { page: { value, etag: response.headers.etag }, nearLimit };
   }
 
-  if (response.status === 429 || nearLimit || response.headers["retry-after"]) {
+  if (
+    response.status === 429 ||
+    response.headers["x-ratelimit-remaining"] === "0" ||
+    response.headers["retry-after"]
+  ) {
     return yield* rateLimited("GitHub", (yield* waitAskedFor(response)) ?? Duration.minutes(1));
   }
 
-  if (response.status === 403) {
-    const body = yield* response.text.pipe(
-      Effect.mapError(() => unavailable("GitHub’s reply could not be read.")),
-    );
+  if (response.status === 401) {
+    return yield* refusedToken;
+  }
 
-    if (/secondary rate limit/i.test(body)) {
+  if (response.status !== 403 && response.status !== 404) {
+    if (nearLimit) {
+      return yield* rateLimited("GitHub", Duration.minutes(5));
+    }
+
+    return yield* unavailable("GitHub couldn't return the job report.");
+  }
+
+  if (response.status === 403) {
+    const body = yield* Effect.result(response.text.pipe(Effect.timeout("2 seconds")));
+
+    if (Result.isSuccess(body) && /secondary rate limit/i.test(body.success)) {
       return yield* rateLimited("GitHub", Duration.minutes(5));
     }
   }
 
   return { page: undefined, nearLimit };
-}, giveUpAfter20Seconds("GitHub"));
+});
 
 export const readRuns = (token: string, path: string, previous?: Page<Runs>) =>
   getPage(token, `${path}/actions/runs?status=in_progress&per_page=100`, Runs, previous);

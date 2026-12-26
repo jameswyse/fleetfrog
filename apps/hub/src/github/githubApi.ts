@@ -10,7 +10,7 @@ import type { PullRequestReading } from "@fleetfrog/protocol/domain/github";
 
 const endpoint = "https://api.github.com/graphql";
 
-const refusedToken = tokenRejected(
+export const refusedToken = tokenRejected(
   "GitHub doesn't accept this token. It may be incomplete, expired or deleted, so create a new one.",
 );
 
@@ -74,7 +74,7 @@ export const waitAskedFor = Effect.fnUntraced(function* ({
     return Duration.millis(Math.max(reset - now.epochMilliseconds, 0));
   }
 
-  return status < 500 ? Duration.minutes(1) : null;
+  return status < 500 && status !== 408 ? Duration.minutes(1) : null;
 });
 
 export function isNearLimit({ headers }: HttpClientResponse.HttpClientResponse) {
