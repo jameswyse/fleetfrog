@@ -28,6 +28,7 @@ import { MainNavigation } from "./MainNavigation.ts";
 import { ReloadNotice } from "./ReloadNotice.ts";
 import { SettingsSidebar } from "./SettingsSidebar.ts";
 import { Toasts } from "./Toasts.ts";
+import { UpdateScreen } from "./UpdateScreen.ts";
 import { UserMenu } from "./UserMenu.ts";
 
 const Message = UiSchema.TaggedEnum({
@@ -253,6 +254,10 @@ export const AppShell = Html.component({
               LateFailures(h, { key: "late-failures" }),
               h.props.denied && DeniedPage(h, { props: { route } }),
               ReloadNotice(h, { key: "reload-notice" }),
+              UpdateScreen(h, {
+                key: "update-screen",
+                props: { status: state?.status ?? "Connecting" },
+              }),
               Toasts(h, toasts, { route, onReload: Message.RequestedReload() }),
             );
         },

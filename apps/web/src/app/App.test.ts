@@ -29,6 +29,7 @@ import {
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
 import { Hub, LiveFleet, LiveRuns, type HubState, MachineIcons } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { ServedDashboard } from "#/rpc/ServedDashboard.ts";
 import { CurrentSession, SessionService, type SessionState } from "#/rpc/SessionService.ts";
 import { admin, testDashboard } from "#/rpc/testDashboard.ts";
 import { NothingToRun } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -107,6 +108,7 @@ const dashboard = Effect.fnUntraced(function* (
     MachineIcons.toLayer(() => Stream.never),
     LiveRuns.toLayer(() => SubscriptionRef.changes(runs)),
     DashboardVersion.toLayer(() => Stream.never),
+    Layer.mock(ServedDashboard, {}),
     FileUpload.layer,
     Layer.mock(SaveText, {}),
     Layer.mock(TaskTicks, {}),

@@ -3,6 +3,7 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { FileX } from "lucide";
 
+import { keepsPlace } from "#/app/scrollPlace.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
@@ -201,7 +202,13 @@ export const FileView = Html.component({
     };
 
     return h.div
-      .attrs({ tabindex: "0", role: "region", "aria-label": file.path, [linkScroller]: "" })
+      .attrs({
+        tabindex: "0",
+        role: "region",
+        "aria-label": file.path,
+        [linkScroller]: "",
+        [keepsPlace]: "",
+      })
       .class(
         "relative min-h-0 flex-1 overflow-auto bg-canvas focus-visible:-outline-offset-2 " +
           (pageScrolls ? "" : "overscroll-contain"),

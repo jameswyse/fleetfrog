@@ -9,10 +9,11 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { Query } from "effect/ui";
 
 import { LoginFailure, Session } from "@fleetfrog/protocol/dashboard/auth";
+import { hubHeader, hubReady } from "@fleetfrog/protocol/dashboard/hubHeader";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { runWrite } from "./runWrite.ts";
@@ -94,6 +95,12 @@ export type SessionError = SessionFailure | SessionConflict | LoginFailure;
 
 const rejected = ({ status }: HttpClientResponse.HttpClientResponse) =>
   new SessionFailure({ reason: status === 403 ? "Forbidden" : "Rejected" });
+
+const isHubAway = (error: unknown) =>
+  HttpClientError.isHttpClientError(error) &&
+  error.response !== undefined &&
+  error.response.status >= 502 &&
+  error.response.headers[hubHeader] !== hubReady;
 
 const decode = HttpClientResponse.schemaBodyJson(Schema.toCodecJson(Session));
 
@@ -201,17 +208,19 @@ const makeSession = Effect.gen(function* () {
 
   const refresh = Effect.fn("SessionService.refresh")(function* () {
     const previous = yield* SubscriptionRef.get(state);
-    yield* client.get("/auth/session").pipe(
+
+    return yield* client.get("/auth/session").pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.flatMap(decode),
       Effect.matchEffect({
-        onSuccess: (session) => set(session, previous, "Refresh"),
-        onFailure: () =>
+        onSuccess: (session) =>
+          set(session, previous, "Refresh").pipe(Effect.as({ hubAway: false })),
+        onFailure: (error) =>
           SubscriptionRef.update(state, (current) =>
             current === previous && current.session._tag === "Loading"
               ? { session: { ...current.session, _tag: "Unreachable" as const } }
               : current,
-          ),
+          ).pipe(Effect.as({ hubAway: isHubAway(error) })),
       }),
     );
   }, lock.withPermits(1));
