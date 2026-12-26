@@ -56,16 +56,22 @@ describe("opening the dashboard", () => {
     assert.match(await response.text(), /Can't reach FleetFrog/u);
   });
 
-  test("shows it when a proxy can't reach the hub", async () => {
-    const answer = () => Promise.resolve(new Response("Bad gateway", { status: 502 }));
-    const response = await startWorker(answer)({});
+  for (const status of [502, 503, 504]) {
+    test(`shows it when a proxy answers ${status} for the hub`, async () => {
+      const answer = () => Promise.resolve(new Response("No server", { status }));
+      const response = await startWorker(answer)({});
 
-    assert(response);
-    assert.match(await response.text(), /Can't reach FleetFrog/u);
-  });
+      assert(response);
+      assert.match(await response.text(), /Can't reach FleetFrog/u);
+    });
+  }
 
   test("passes on what the hub answers", async () => {
-    const answer = () => Promise.resolve(new Response("starting", { status: 503 }));
+    const answer = () =>
+      Promise.resolve(
+        new Response("starting", { status: 503, headers: { "x-fleetfrog-hub": "starting" } }),
+      );
+
     const response = await startWorker(answer)({});
 
     assert(response);

@@ -171,6 +171,8 @@ export interface OwnerFleet {
   readonly directory: string;
   readonly url: string;
   readonly createSetUpCode: () => Promise<string>;
+  readonly stopHub: () => Promise<void>;
+  readonly startHub: () => Promise<void>;
 }
 
 async function createOwnerDatabase(signal: AbortSignal) {
@@ -338,43 +340,55 @@ export async function startEnvironment(
       hubEnvironment.FLEETFROG_AUTH_MODE = "none";
     }
 
-    const hub = start(
-      "hub",
-      process.execPath,
-      ["--import", "./tools/e2e/testHubFetch.ts", "apps/hub/dist/main.mjs"],
-      hubEnvironment,
-    );
+    let hub: ChildProcess | undefined;
 
-    const deadline = Date.now() + 30_000;
+    const startHub = async () => {
+      hub = start(
+        "hub",
+        process.execPath,
+        ["--import", "./tools/e2e/testHubFetch.ts", "apps/hub/dist/main.mjs"],
+        hubEnvironment,
+      );
 
-    let ready = false;
+      const deadline = Date.now() + 30_000;
 
-    while (!ready) {
-      signal.throwIfAborted();
+      let ready = false;
 
-      if (hub.exitCode !== null || hub.signalCode !== null) {
-        throw new Error("Hub stopped during startup.");
-      }
+      while (!ready) {
+        signal.throwIfAborted();
 
-      try {
-        const response = await fetch(`${url}/auth/session`, {
-          signal: AbortSignal.any([signal, AbortSignal.timeout(1_000)]),
-        });
-
-        if (response.ok) {
-          ready = true;
+        if (hub.exitCode !== null || hub.signalCode !== null) {
+          throw new Error("Hub stopped during startup.");
         }
-        // oxlint-disable-next-line eslint/no-empty -- The hub has started but its HTTP listener isn't ready yet.
-      } catch {}
 
-      if (!ready && Date.now() >= deadline) {
-        throw new Error("Hub did not start within 30 seconds.");
-      }
+        try {
+          const response = await fetch(`${url}/auth/session`, {
+            signal: AbortSignal.any([signal, AbortSignal.timeout(1_000)]),
+          });
 
-      if (!ready) {
-        await setTimeout(100, undefined, { signal });
+          if (response.ok) {
+            ready = true;
+          }
+          // oxlint-disable-next-line eslint/no-empty -- The hub has started but its HTTP listener isn't ready yet.
+        } catch {}
+
+        if (!ready && Date.now() >= deadline) {
+          throw new Error("Hub did not start within 30 seconds.");
+        }
+
+        if (!ready) {
+          await setTimeout(100, undefined, { signal });
+        }
       }
-    }
+    };
+
+    const stopHub = async () => {
+      if (hub) {
+        await stop(hub);
+      }
+    };
+
+    await startHub();
 
     const createSetUpCode = async () => {
       const { stdout } = await promisify(execFile)(
@@ -386,7 +400,7 @@ export async function startEnvironment(
       return stdout.split("\n", 1).join("");
     };
 
-    const dashboard = { directory, url, createSetUpCode };
+    const dashboard = { directory, url, createSetUpCode, stopHub, startHub };
     const connection = { signal, cookie: signIn ? await signIn(dashboard) : "" };
 
     await withDashboard(

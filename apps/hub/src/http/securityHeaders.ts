@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { Effect, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
+import { hubHeader, hubReady } from "@fleetfrog/protocol/dashboard/hubHeader";
 import { savedPagesPath } from "@fleetfrog/protocol/library/savedPage";
 
 import { requestOrigin } from "./requestOrigin.ts";
@@ -50,6 +51,7 @@ export function securityHeaders(options: { readonly scriptHashes: ReadonlyArray<
         const response = yield* httpEffect;
 
         return HttpServerResponse.setHeaders(response, {
+          [hubHeader]: hubReady,
           "content-security-policy":
             response.headers["content-security-policy"] ??
             contentSecurityPolicy(requestOrigin(request), options.scriptHashes),

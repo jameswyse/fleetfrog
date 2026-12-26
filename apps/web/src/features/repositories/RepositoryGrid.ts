@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
+import { keepsPlace } from "#/app/scrollPlace.ts";
 import { LiveRuns } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { notice } from "#/ui/notice.ts";
@@ -243,6 +244,7 @@ export const RepositoryGrid = Html.component({
                 Button(h, { onPress: Message.ShowedAll() }).children("Show all repositories"),
               )
           : h.div
+              .attr(keepsPlace, "")
               .class(
                 `relative min-h-0 w-full max-w-repositories max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
               )
