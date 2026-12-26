@@ -353,6 +353,7 @@ const reasons = [
   "StashesChanged",
   "NoSuchStash",
   "IsWorktree",
+  "CheckoutUnavailable",
   "ChangedSinceInspection",
   "UniqueWork",
   "AgentOutdated",

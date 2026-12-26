@@ -72,6 +72,7 @@ const BatchRow = Schema.Struct({
   requested_at: Timestamp,
   finished_at: Schema.NullOr(Timestamp),
   requested_by_json: Schema.NullOr(JsonColumn(Actor)),
+  client_label: Schema.NullOr(Schema.String),
 });
 type BatchRow = typeof BatchRow.Type;
 
@@ -166,7 +167,7 @@ export interface ActivityReader {
   readonly role: Role;
 }
 
-export type RunReader = Pick<ActivityReader, "role">;
+export type RunReader = Pick<ActivityReader, "role"> & { readonly userId?: UserId | null };
 
 export interface UnfinishedRun {
   readonly runId: RunId;
@@ -182,6 +183,7 @@ export class ActivityStore extends Context.Service<
       readonly scope: BatchScope;
       readonly requestedAt: DateTime.Utc;
       readonly requestedBy: Actor;
+      readonly clientLabel?: string;
       readonly runs: Arr.NonEmptyReadonlyArray<NewRun>;
     }) => Effect.Effect<void, StorageError>;
     readonly markStarted: (
@@ -225,6 +227,7 @@ export class ActivityStore extends Context.Service<
     readonly batch: (
       batchId: BatchId,
       reader: RunReader,
+      includeOutput?: boolean,
     ) => Effect.Effect<BatchDetail, StorageError | BatchNotFound>;
     readonly prune: (cutoff: DateTime.Utc) => Effect.Effect<void, SqlError.SqlError>;
   }
@@ -249,7 +252,10 @@ export class ActivityStore extends Context.Service<
                 ) is not true)
             )`;
 
-      const summarise = Effect.fnUntraced(function* (rows: ReadonlyArray<BatchRow>) {
+      const summarise = Effect.fnUntraced(function* (
+        rows: ReadonlyArray<BatchRow>,
+        reader: RunReader,
+      ) {
         const ids = rows.map(({ id }) => id);
 
         const counts =
@@ -282,6 +288,10 @@ export class ActivityStore extends Context.Service<
           kind: row.kind,
           scope: row.scope_json,
           requestedBy: row.requested_by_json,
+          ...(row.client_label !== null &&
+            row.requested_by_json &&
+            "userId" in row.requested_by_json &&
+            row.requested_by_json.userId === reader.userId && { clientLabel: row.client_label }),
           requestedAt: row.requested_at,
           finishedAt: row.finished_at,
           counts: byBatch.get(row.id) ?? noRuns,
@@ -313,6 +323,7 @@ export class ActivityStore extends Context.Service<
             scope_json: encodeScope(batch.scope),
             requested_at: requestedAt,
             finished_at: settled ? requestedAt : null,
+            client_label: batch.clientLabel ?? null,
             requested_by_json: batch.requestedBy === null ? null : encodeActor(batch.requestedBy),
           })}`;
 
@@ -387,7 +398,7 @@ export class ActivityStore extends Context.Service<
           sql`select * from ${batchesFor(reader)} as batch
               where finished_at is null order by requested_at`.pipe(
             Effect.flatMap(decodeBatches),
-            Effect.flatMap(summarise),
+            Effect.flatMap((rows) => summarise(rows, reader)),
           ),
         ),
         activeRuns: Effect.fn("ActivityStore.activeRuns")((reader) =>
@@ -496,7 +507,7 @@ export class ActivityStore extends Context.Service<
                   order by at desc, id desc limit ${limit + 1}`.pipe(Effect.flatMap(decodeEvents))
               : [];
 
-          const batches = yield* summarise(batchRows);
+          const batches = yield* summarise(batchRows, reader);
 
           const entries: Array<ActivityEntry> = [
             ...batches.map((batch) => ({ _tag: "Batch" as const, batch })),
@@ -516,22 +527,25 @@ export class ActivityStore extends Context.Service<
 
           return { entries: entries.slice(0, limit), hasMore: entries.length > limit };
         }),
-        batch: Effect.fn("ActivityStore.batch")(function* (batchId, reader) {
+        batch: Effect.fn("ActivityStore.batch")(function* (batchId, reader, includeOutput = true) {
           const rows =
             yield* sql`select * from ${batchesFor(reader)} as batch where id = ${batchId}`.pipe(
               Effect.flatMap(decodeBatches),
             );
 
-          const [batch] = yield* summarise(rows);
+          const [batch] = yield* summarise(rows, reader);
 
           if (batch === undefined) {
             return yield* new BatchNotFound({ batchId });
           }
 
-          const runs = yield* sql`select * from action_runs where batch_id = ${batchId}
+          const output = includeOutput ? sql`output_json` : sql`'[]' as output_json`;
+
+          const runs =
+            yield* sql`select ${runColumns}, ${output} from action_runs where batch_id = ${batchId}
               order by lower(repository_name), lower(machine_name), path`.pipe(
-            Effect.flatMap(decodeRunsWithOutput),
-          );
+              Effect.flatMap(decodeRunsWithOutput),
+            );
 
           return {
             batch,

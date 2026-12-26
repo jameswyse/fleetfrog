@@ -404,6 +404,7 @@ test(
         id,
         access: "edit",
         settings: Effect.die("Unexpected settings access"),
+        fleetActions: Effect.die("Unexpected fleet access"),
       } as const;
 
       const failure = yield* ProjectStore.use((store) => store.execute(client, create)).pipe(

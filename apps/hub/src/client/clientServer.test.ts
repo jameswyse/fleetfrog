@@ -189,6 +189,7 @@ test(
           access: "read",
           historyRead: false,
           settingsWrite: false,
+          fleetActions: false,
           label: "Test client",
           revision: 1,
           projects: "all",
@@ -663,6 +664,10 @@ test(
       const other = yield* signIn("other");
       assert.equal(
         (yield* rpc(first, { ...issue, projects: [projectId, randomUUID()] })).outcome,
+        "InvalidSelection",
+      );
+      assert.equal(
+        (yield* rpc(first, { ...issue, fleetActions: true })).outcome,
         "InvalidSelection",
       );
       assert.equal((yield* rpc(other, issue)).outcome, "InvalidSelection");

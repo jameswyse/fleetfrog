@@ -109,6 +109,7 @@ import { clientSettings } from "./0109_clientSettings.ts";
 import { unavailableCheckouts } from "./0110_unavailableCheckouts.ts";
 import { pullRequests } from "./0111_pullRequests.ts";
 import { problemReportNames } from "./0112_problemReportNames.ts";
+import { clientFleetActions } from "./0113_clientFleetActions.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -222,4 +223,5 @@ export const migrations = {
   "0110_unavailableCheckouts": unavailableCheckouts,
   "0111_pullRequests": pullRequests,
   "0112_problemReportNames": problemReportNames,
+  "0113_clientFleetActions": clientFleetActions,
 };

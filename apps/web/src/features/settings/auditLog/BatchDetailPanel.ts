@@ -19,6 +19,7 @@ import { describeBatch, describeCounts } from "../../actions/actionCopy.ts";
 import { RunStateText } from "../../actions/RunStateText.ts";
 import { showsResult } from "../../actions/shownResult.ts";
 import { BatchCancellation, RunCancellation, runLabels } from "./CancelButton.ts";
+import { describeRequester } from "./eventCopy.ts";
 import { LiveBatch } from "./liveActivity.ts";
 
 const statusOrder = {
@@ -90,7 +91,7 @@ function batchDetails<M>(h: Html.H<M>, { batch, runs }: BatchDetail) {
             .children(
               "Started ",
               RelativeTime(h, { key: batch.id, props: { at: batch.requestedAt } }),
-              batch.requestedBy !== null && ` by ${batch.requestedBy.name}`,
+              batch.requestedBy !== null && ` by ${describeRequester(batch)}`,
               " · ",
               describeCounts(batch.counts),
             ),

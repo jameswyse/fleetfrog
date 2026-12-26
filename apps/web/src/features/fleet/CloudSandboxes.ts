@@ -236,46 +236,45 @@ export const CloudSandboxes = Html.component({
                 ended.some(({ from }) => from.failure !== null) ? "lastRead" : "current",
               ),
             ),
-          h.div
-            .class(
-              "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[0.8125rem] text-ink-muted @min-[68rem]:px-6",
-            )
-            .children(
-              running.length > 0 &&
-                h.p.children("Estimates don’t take off minutes included in your GitHub plan."),
-              connected.map((from) => {
-                if (from.failure !== null) {
-                  return failedProvider(h, from);
-                }
+          (connected.length > 0 || actionsCost !== undefined) &&
+            h.div
+              .class(
+                "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[0.8125rem] text-ink-muted @min-[68rem]:px-6",
+              )
+              .children(
+                connected.map((from) => {
+                  if (from.failure !== null) {
+                    return failedProvider(h, from);
+                  }
 
-                const notice = sandboxNotice(from);
+                  const notice = sandboxNotice(from);
 
-                return notice !== null && h.p.key(from.provider).children(notice);
-              }),
-              h.div.class("flex flex-wrap items-center gap-x-4 gap-y-1 sm:ms-auto").children(
-                connected.map(
-                  ({ provider, reading }) =>
-                    reading !== null &&
-                    reading.thisMonth !== null &&
+                  return notice !== null && h.p.key(from.provider).children(notice);
+                }),
+                h.div.class("flex flex-wrap items-center gap-x-4 gap-y-1 sm:ms-auto").children(
+                  connected.map(
+                    ({ provider, reading }) =>
+                      reading !== null &&
+                      reading.thisMonth !== null &&
+                      h.p
+                        .key(provider)
+                        .class("tabular-nums")
+                        .children(
+                          `${money(reading.thisMonth.dollars)} of ${sandboxProviderNames[provider]} machine time in ${month.format(DateTime.toDate(reading.thisMonth.since))}, at list price`,
+                        ),
+                  ),
+                  actionsCost !== undefined &&
                     h.p
-                      .key(provider)
+                      .attr("data-personal", "")
                       .class("tabular-nums")
                       .children(
-                        `${money(reading.thisMonth.dollars)} of ${sandboxProviderNames[provider]} machine time in ${month.format(DateTime.toDate(reading.thisMonth.since))}, at list price`,
+                        `${money(actionsCost.dollars)} for GitHub Actions in ${month.format(DateTime.toDate(actionsCost.since))} after discounts${actionsCost.partial ? " (some accounts unavailable)" : ""}`,
                       ),
-                ),
-                actionsCost !== undefined &&
-                  h.p
-                    .attr("data-personal", "")
-                    .class("tabular-nums")
-                    .children(
-                      `${money(actionsCost.dollars)} for GitHub Actions in ${month.format(DateTime.toDate(actionsCost.since))} after discounts${actionsCost.partial ? " (some accounts unavailable)" : ""}`,
-                    ),
-                answered.map(({ provider }) =>
-                  externalLink(h, `Open ${sandboxProviderNames[provider]}`, dashboards[provider]),
+                  answered.map(({ provider }) =>
+                    externalLink(h, `Open ${sandboxProviderNames[provider]}`, dashboards[provider]),
+                  ),
                 ),
               ),
-            ),
         ),
       });
     },

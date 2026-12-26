@@ -53,6 +53,17 @@ fleetfrog-cli act --action UpdatePolling --revision "$revision" --input '{"githu
 
 If someone changed the settings, read them again before retrying. Use `actions --area prices` for model prices per million tokens and GitHub Actions runner prices per minute, both in US dollars.
 
+## Fetch repo updates
+
+With **All projects** and **Allow repo and machine actions**, list the repos you can fetch. Give a repo key as the target to review its copies.
+
+```sh
+fleetfrog-cli actions --area fetch
+fleetfrog-cli actions --area fetch --target "$key"
+```
+
+Use the revision and inputs from that answer to run `Fetch`. Check the returned batch ID in the `batch` area for progress, skipped copies and cancellation. If a checkout is unavailable, reconnect its drive and rescan the machine.
+
 ## Projects
 
 Find the project for the repo you're in, with its records and problems:

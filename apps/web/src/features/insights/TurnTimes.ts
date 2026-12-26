@@ -18,7 +18,6 @@ export function TurnTimes<M>(
     names,
     time,
     previous,
-    comparison,
     by,
     all,
     onGroup,
@@ -27,7 +26,6 @@ export function TurnTimes<M>(
     names: UsageNames;
     time: readonly TurnTime[];
     previous: readonly TurnTime[];
-    comparison: string;
     by: By;
     all: boolean;
     onGroup: (by: By) => M;
@@ -136,9 +134,7 @@ export function TurnTimes<M>(
         h.p
           .class("text-ink-muted")
           .children(
-            delta
-              ? `${delta} vs ${comparison}`
-              : `Timed ${total.timed.toLocaleString()} of ${plural(total.count, "turn")}`,
+            delta ?? `Timed ${total.timed.toLocaleString()} of ${plural(total.count, "turn")}`,
           ),
         h.div
           .class("mt-2 space-y-2")

@@ -121,7 +121,7 @@ test(
             "RepositoriesAt least 50 GBMain copies 50 GB",
             "Agent sessions20 GBCodex 20 GB",
             "ContainersUnknownCouldn't be read",
-            "Everything else130 GBThe system, apps, and anything FleetFrog didn't measure",
+            "Everything else130 GB",
           ],
         );
 
@@ -135,6 +135,21 @@ test(
         yield* play.expect(link(/pump/)).toBeAbsent();
         yield* play.expect(link(/part-read/)).toBeAbsent();
         yield* play.expect(Locator.text("1 working copy, 46 GB")).toExist();
+
+        const shared = {
+          ...diskUse,
+          sharesBlocks: true,
+          disk: { ...diskUse.disk, freeBytes: 450 * gigabyte },
+        };
+
+        yield* write({
+          _tag: "Chunk",
+          clientId: 0,
+          requestId: watching.id,
+          values: [{ latest: shared, measurement: { _tag: "Idle" } }],
+        });
+        yield* TestHost.settle;
+        yield* play.expect(Locator.text("Everything elseUnknown")).toExist();
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),

@@ -181,6 +181,7 @@ test("the messages recorded from agents include every request", () => {
 const notSentByAgents = [
   "AgentOutdated",
   "BranchExists",
+  "CheckoutUnavailable",
   "DefaultBranch",
   "IgnoredFiles",
   "Interrupted",

@@ -17,6 +17,7 @@ import { describeActiveRun, describeBatch } from "../../actions/actionCopy.ts";
 import { AuditLogTabs } from "./AuditLogTabs.ts";
 import { BatchDetailPanel, showBatch } from "./BatchDetailPanel.ts";
 import { BatchCancellation, RunCancellation, runLabels } from "./CancelButton.ts";
+import { describeRequester } from "./eventCopy.ts";
 import { RunCountChips } from "./RunCountChips.ts";
 
 const Message = UiSchema.TaggedEnum({ OpenedBatch: { id: BatchId } });
@@ -66,7 +67,7 @@ function runningBatch(
               h.span.children(
                 "Started ",
                 RelativeTime(h, { key: batch.id, props: { at: batch.requestedAt } }),
-                batch.requestedBy !== null && ` by ${batch.requestedBy.name}`,
+                batch.requestedBy !== null && ` by ${describeRequester(batch)}`,
               ),
               RunCountChips(h, batch.counts),
             ),

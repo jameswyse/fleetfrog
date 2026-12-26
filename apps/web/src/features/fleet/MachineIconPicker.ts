@@ -189,7 +189,7 @@ export const MachineIconPicker = Html.component({
           h.span
             .attr("id", "machine-image-help")
             .class("text-sm text-ink-muted")
-            .children("PNG, JPEG or WebP. A transparent background looks best."),
+            .children("PNG, JPEG or WebP."),
           h.input
             .class("absolute inset-0 size-full cursor-pointer opacity-0")
             .attrs({

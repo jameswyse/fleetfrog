@@ -158,8 +158,7 @@ export const MachinePage = Html.component({
               SettingsRow(h, { title: "What the hub can do", description: actions }),
             SettingsRow(h, {
               title: "Pair again",
-              description:
-                "For when the hub has a new address, or after you reinstall its system. The machine keeps its name, settings and history.",
+              description: "Keeps this machine’s name, settings and history.",
               control: h.a
                 .attr("href", AppRoute.Pair.href({ search: { machine: machineId } }))
                 .class(

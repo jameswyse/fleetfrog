@@ -166,7 +166,7 @@ export function Comparisons<M>(
         delta,
       ),
       failureMetric(item, prior, label),
-      metric("Cost / prompt", cost, coverage, costDelta),
+      metric("Estimated cost / prompt", cost, coverage, costDelta),
     ];
   }
 
@@ -251,7 +251,7 @@ export function Comparisons<M>(
       item: tool ? "Tool" : "Model",
       columns: tool
         ? ["Calls", "Total time", "Median", "Failed"]
-        : ["Turns", "Median time", "Failed", "Cost / prompt"],
+        : ["Turns", "Median time", "Failed", "Estimated cost / prompt"],
       count: rows.length,
       items,
       all,
@@ -260,9 +260,6 @@ export function Comparisons<M>(
         sort: [sort("Time", "duration"), sort("Calls", "count"), sort("Failed", "failed")],
       }),
       empty: tool ? "No tool calls in this period." : "No turns in this period.",
-      note: tool
-        ? "Calls can overlap and include approval time."
-        : "Finished turns include tools. Costs use estimated API prices.",
     });
   }
 

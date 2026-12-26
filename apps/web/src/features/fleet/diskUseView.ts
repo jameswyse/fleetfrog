@@ -21,7 +21,7 @@ export const diskUseLabels = {
 const totalBytes = (sizes: ReadonlyArray<{ readonly bytes: number }>) =>
   sizes.reduce((total, { bytes }) => total + bytes, 0);
 
-export function diskUseBreakdown({ disk, groups, sharesBlocks }: DiskUse) {
+export function diskUseBreakdown({ disk, groups }: DiskUse) {
   const used = diskUsedBytes(disk);
   const measured = totalBytes(groups);
 
@@ -30,8 +30,7 @@ export function diskUseBreakdown({ disk, groups, sharesBlocks }: DiskUse) {
     groups: groups
       .filter(({ bytes, incomplete }) => bytes > 0 || incomplete)
       .toSorted((left, right) => right.bytes - left.bytes),
-    otherBytes: Math.max(0, used - measured),
-    countsSharedTwice: sharesBlocks || measured > used,
+    otherBytes: measured > used ? null : used - measured,
   };
 }
 

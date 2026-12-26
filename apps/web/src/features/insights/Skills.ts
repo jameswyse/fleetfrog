@@ -15,8 +15,8 @@ const columns = [
   "Loads",
   "Conversations",
   "Repeats",
-  "Latest size",
-  "Per conversation",
+  "Latest size (chars)",
+  "Chars per conversation",
   "Total characters",
 ];
 
@@ -167,15 +167,15 @@ export function Skills<M>(
               .children("Text size unknown")
           : [
               metric(
-                "Latest size",
+                "Latest size (chars)",
                 latest === null && minimum !== null
                   ? "At least " + number(minimum)
                   : number(latest),
                 change,
               ),
-              metric("Per conversation", number(average), null, "@max-[52rem]:hidden"),
+              metric("Chars per conversation", number(average), null, "@max-[52rem]:hidden"),
               metric(
-                "Total text",
+                "Total characters",
                 measured < loads ? "At least " + number(characters) : number(characters),
                 measured < loads ? `${number(measured)} of ${number(loads)} measured` : null,
               ),
@@ -194,8 +194,6 @@ export function Skills<M>(
 
   return ComparisonTable(h, {
     title: "Skills",
-    description:
-      "Sizes are in characters. Totals include copies Claude Code adds again, but exclude reference files. Added copies don’t count as loads.",
     item: "Skill",
     columns,
     count: rows.length,
@@ -209,6 +207,5 @@ export function Skills<M>(
       sort("Size", "latest"),
     ],
     empty: "No skill loads recorded for this selection.",
-    note: "A repeat can follow a load before this period. Agent 1.3.0 rereads available Claude Code logs for Skill tool sizes and slash commands. Grok Build file reads have no sizes. Grok Build and DeepSeek don’t report compactions.",
   });
 }

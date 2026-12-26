@@ -76,18 +76,11 @@ function fileRow(h: Html.H<Message>, file: EditedFile, shown: string) {
 
 function fileList(h: Html.H<Message>, { files, more }: EditedFiles) {
   return [
-    h.p
-      .key("note")
-      .class("text-ink-muted")
-      .children(
-        files.length === 0
-          ? "No edits recorded. Changes from shell commands may be missing."
-          : "Includes subagent edits. Changes from shell commands may be missing.",
-      ),
+    files.length === 0 && h.p.class("text-ink-muted").children("No edits recorded."),
     files.length > 0 &&
       h.ul
         .key("files")
-        .class("mt-2 divide-y divide-line")
+        .class("divide-y divide-line")
         .children(files.map((file) => fileRow(h, file, shownPath(file, files)))),
     more > 0 &&
       h.p

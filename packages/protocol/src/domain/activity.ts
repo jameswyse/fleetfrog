@@ -137,6 +137,14 @@ export const ActionRun = Schema.Struct({
 });
 export type ActionRun = typeof ActionRun.Type;
 
+export function canCancel({ state, request }: ActionRun) {
+  return (
+    state._tag === "Queued" ||
+    (state._tag === "Running" &&
+      (request._tag === "Fetch" || request._tag === "Pull" || request._tag === "Clone"))
+  );
+}
+
 export const RunCounts = Schema.Struct({
   Queued: Count,
   Running: Count,
@@ -173,6 +181,7 @@ export const ActionBatch = Schema.Struct({
   counts: RunCounts,
   machineNames: Schema.Array(Schema.String),
   requestedBy: Actor,
+  clientLabel: Schema.optionalKey(Schema.String),
 });
 export type ActionBatch = typeof ActionBatch.Type;
 

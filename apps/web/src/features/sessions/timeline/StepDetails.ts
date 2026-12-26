@@ -67,13 +67,6 @@ function recorded<M>(h: Html.H<M>, { item }: TimelineRow, event: EventProps) {
   }
 }
 
-const timingNotes = {
-  reply: "Reply time is estimated from the end of the previous step.",
-  tool: "The time includes any wait for your approval.",
-  subagent: "The time and cost include the subagents it started.",
-  compaction: null,
-} satisfies Record<TimelineRow["item"]["kind"], string | null>;
-
 export function StepDetails<M>(
   h: Html.H<M>,
   {
@@ -95,7 +88,6 @@ export function StepDetails<M>(
   const { item, place } = row;
   const { session } = place;
   const summary = rowSummary(row);
-  const note = timingNotes[item.kind];
 
   const at = ordinalOf(place.step);
 
@@ -163,10 +155,9 @@ export function StepDetails<M>(
       h.div
         .attrs({ tabindex: "0", role: "region", "aria-label": "Step contents" })
         .class(
-          "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain rounded-b-lg px-4 py-3 focus-visible:-outline-offset-2 max-xs:flex-none max-xs:overflow-visible [@container(height<13.5rem)]:flex-none [@container(height<13.5rem)]:overflow-visible [&_pre]:max-h-none",
+          "min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-b-lg px-4 py-3 focus-visible:-outline-offset-2 max-xs:flex-none max-xs:overflow-visible [@container(height<13.5rem)]:flex-none [@container(height<13.5rem)]:overflow-visible [&_pre]:max-h-none",
         )
         .children(
-          note !== null && h.p.class("text-xs text-ink-muted").children(note),
           h.div
             .class(
               item.kind === "tool"

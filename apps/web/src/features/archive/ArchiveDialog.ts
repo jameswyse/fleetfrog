@@ -53,9 +53,6 @@ function archiveMoves<M>(
             ),
           ),
       ),
-    h.p
-      .class("text-ink-muted")
-      .children("If a name is taken, FleetFrog adds a number, such as -2."),
   ];
 }
 

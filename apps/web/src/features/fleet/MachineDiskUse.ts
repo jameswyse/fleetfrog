@@ -135,37 +135,29 @@ function useRow(
 }
 
 function breakdown(h: Html.H<Message>, use: DiskUse, machine: Machine) {
-  const { groups, used, otherBytes, countsSharedTwice } = diskUseBreakdown(use);
+  const { groups, used, otherBytes } = diskUseBreakdown(use);
   const shareOf = (bytes: number) => (used === 0 ? 0 : Math.min(1, bytes / used));
 
-  return [
-    h.ul.class(`${sectionBody} divide-y divide-line`).children(
-      groups.map((group) =>
-        useRow(h, {
-          key: group.kind,
-          label: diskUseLabels[group.kind],
-          href: groupHref(group.kind, machine),
-          detail: describeParts(group),
-          size: group.bytes === 0 ? "Unknown" : describeSize(group),
-          share: shareOf(group.bytes),
-        }),
-      ),
+  return h.ul.class(`${sectionBody} divide-y divide-line`).children(
+    groups.map((group) =>
       useRow(h, {
-        key: "other",
-        label: "Everything else",
-        href: null,
-        detail: "The system, apps, and anything FleetFrog didn't measure",
-        size: formatDiskSize(otherBytes),
-        share: shareOf(otherBytes),
+        key: group.kind,
+        label: diskUseLabels[group.kind],
+        href: groupHref(group.kind, machine),
+        detail: describeParts(group),
+        size: group.bytes === 0 ? "Unknown" : describeSize(group),
+        share: shareOf(group.bytes),
       }),
     ),
-    countsSharedTwice &&
-      h.p
-        .class("mt-2 text-[0.8125rem] text-ink-muted")
-        .children(
-          "Files on this disk can share space, so these sizes can add up to more than it uses.",
-        ),
-  ];
+    useRow(h, {
+      key: "other",
+      label: "Everything else",
+      href: null,
+      detail: null,
+      size: otherBytes === null ? "Unknown" : formatDiskSize(otherBytes),
+      share: shareOf(otherBytes ?? 0),
+    }),
+  );
 }
 
 function copyRow(h: Html.H<Message>, { use, repository }: MeasuredCopy, machine: Machine) {
@@ -391,11 +383,6 @@ export const MachineDiskUse = Html.component({
           )
           .children(
             h.h3.class("text-base font-semibold").children("See what fills this disk"),
-            h.p
-              .class("max-w-prose text-ink-muted")
-              .children(
-                "The agent adds up your repositories, dependencies, sessions, containers and package caches. It works in the background, can take several minutes and deletes nothing.",
-              ),
             button,
             status,
           );

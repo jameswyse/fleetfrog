@@ -35,6 +35,7 @@ export class CheckoutStore extends Context.Service<
   {
     readonly onMachine: (
       machineId: MachineId,
+      fresh?: boolean,
     ) => Effect.Effect<ReadonlyMap<string, Checkout>, StorageError>;
     readonly replace: (inventory: {
       readonly machineId: MachineId;
@@ -64,25 +65,24 @@ export class CheckoutStore extends Context.Service<
           { discard: true },
         );
 
-      const checkoutsByMachine = yield* Cache.makeWith(
-        (machineId: MachineId) =>
-          sql`select checkout_json, unavailable from checkouts where machine_id = ${machineId}`.pipe(
-            Effect.flatMap(decodeRows),
-            Effect.map(
-              (rows) =>
-                new Map<string, Checkout>(
-                  rows.map(({ checkout_json, unavailable }) => [
-                    checkout_json.path,
-                    unavailable ? { ...checkout_json, unavailable: true } : checkout_json,
-                  ]),
-                ),
-            ),
+      const readCheckouts = (machineId: MachineId) =>
+        sql`select checkout_json, unavailable from checkouts where machine_id = ${machineId}`.pipe(
+          Effect.flatMap(decodeRows),
+          Effect.map(
+            (rows) =>
+              new Map<string, Checkout>(
+                rows.map(({ checkout_json, unavailable }) => [
+                  checkout_json.path,
+                  unavailable ? { ...checkout_json, unavailable: true } : checkout_json,
+                ]),
+              ),
           ),
-        {
-          capacity: Number.POSITIVE_INFINITY,
-          timeToLive: (exit) => (Exit.isSuccess(exit) ? rereadAfter : Duration.zero),
-        },
-      );
+        );
+
+      const checkoutsByMachine = yield* Cache.makeWith(readCheckouts, {
+        capacity: Number.POSITIVE_INFINITY,
+        timeToLive: (exit) => (Exit.isSuccess(exit) ? rereadAfter : Duration.zero),
+      });
 
       const write = <A, E, R>(
         change: Effect.Effect<A, E, R>,
@@ -132,7 +132,11 @@ export class CheckoutStore extends Context.Service<
       }, write);
 
       return {
-        onMachine: Effect.fnUntraced(function* (machineId) {
+        onMachine: Effect.fnUntraced(function* (machineId, fresh) {
+          if (fresh) {
+            return yield* readCheckouts(machineId);
+          }
+
           return yield* Cache.get(checkoutsByMachine, machineId);
         }),
         replace: Effect.fn("CheckoutStore.replace")(function* ({ machineId, checkouts }) {

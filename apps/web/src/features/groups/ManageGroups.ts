@@ -14,7 +14,7 @@ import { BuiltInGroup, withBuiltInGroup } from "./builtInGroup.ts";
 import { ArrangeGroups, Group } from "./groupCommands.ts";
 import { GroupEditor } from "./GroupEditor.ts";
 import { groupIcon } from "./groupIcon.ts";
-import { GroupMember, MemberKind, memberWords } from "./groupMembers.ts";
+import { GroupMember, MemberKind } from "./groupMembers.ts";
 
 const Order = Schema.Array(Schema.String);
 
@@ -109,7 +109,7 @@ export const ManageGroups = Html.component({
       content: [
         h.div.class("space-y-4 text-sm").children(
           groups.length === 0
-            ? h.p.class("text-ink-muted").children(memberWords[kind].noGroups)
+            ? h.p.class("text-ink-muted").children("No groups yet.")
             : SortableRows(h, {
                 className: "space-y-4",
                 listClass: "rounded-xl border border-line p-1",
