@@ -58,7 +58,7 @@ test(
 
       play.root.setProps({ ...props, query: "", filter: "changes" });
       yield* TestHost.settle;
-      yield* play.click(button("Remove filter: Has changes"));
+      yield* play.click(button("Remove filter: Has changes, state"));
       assert.deepEqual(play.root.emitted, [
         { _tag: "Searched", query: "missing" },
         { _tag: "Filtered", filter: "changes" },

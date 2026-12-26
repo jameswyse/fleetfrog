@@ -12,7 +12,7 @@ export const lineInput =
   "h-8.5 rounded-md border border-line bg-surface text-sm text-ink max-md:h-11 aria-invalid:border-danger";
 
 export const panelClass =
-  "absolute inset-x-0 top-full z-10 mt-1 overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface shadow-lg";
+  "absolute inset-x-0 top-full z-4 mt-1 overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface shadow-lg";
 
 export const listWhenNarrow =
   "max-xs:basis-full max-xs:**:data-rail:flex-1 max-xs:**:data-rail:mask-none " +

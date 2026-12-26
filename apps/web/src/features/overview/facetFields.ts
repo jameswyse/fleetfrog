@@ -1,5 +1,3 @@
-import type { Html } from "effect/ui/html";
-
 export interface FacetOption<Value> {
   readonly value: Value;
   readonly label: string;
@@ -33,34 +31,6 @@ export function facetOptions<Value extends string | null>(
     .toSorted(byLabel);
 }
 
-const dateInput =
-  "mt-1 min-h-9 w-full rounded-md border border-line bg-surface px-2 text-sm flex items-center text-ink";
-
 export function listOrNothing<Item>(items: ReadonlyArray<Item>) {
   return items.length > 0 ? items : undefined;
-}
-
-export function dateField<M>(
-  h: Html.H<M>,
-  options: {
-    readonly label: string;
-    readonly value: string | undefined;
-    readonly min?: string | undefined;
-    readonly max?: string | undefined;
-    readonly onChange: (day: string | undefined) => M | undefined;
-  },
-) {
-  const { label, value = "", min, max = "9999-12-31", onChange } = options;
-
-  return h.label
-    .key(label)
-    .class("min-w-0 text-xs text-ink-muted")
-    .children(
-      label,
-      h.input
-        .attrs({ type: "date", min, max })
-        .class(dateInput)
-        .value(value)
-        .on("change", (event) => onChange(event.value || undefined)),
-    );
 }

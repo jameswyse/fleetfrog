@@ -83,7 +83,7 @@ export function libraryFilters<M>(options: {
       label: (id) => madeOn(places, id),
       onChange: (machines) => onChange({ machines }),
     }),
-    dateFilter({ id: "saved", dates: search, onChange }),
+    dateFilter({ id: "saved", periods: SessionPeriod.literals, dates: search, onChange }),
     switchFilter({
       id: "archived",
       on: search.archived === true,

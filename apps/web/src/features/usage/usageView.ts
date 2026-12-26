@@ -34,6 +34,8 @@ const rangeDays = {
   quarter: 90,
 } satisfies Record<UsageRange, number>;
 
+export const isUsageDay = Schema.is(UsageDay);
+
 export interface UsageDays {
   readonly from: string;
   readonly to: string;

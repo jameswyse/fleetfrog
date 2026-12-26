@@ -103,7 +103,7 @@ test(
       yield* follow(link(/Which pump/));
       assert.equal(address(), `/sessions/${pumpSession}?at=502`);
       yield* follow(link(/All sessions/));
-      yield* play.click(button(`Remove filter: Edited ${valvePath}`));
+      yield* play.click(button(`Remove filter: Edited ${valvePath}, edited file`));
       yield* play.expect(link(/Print a lid/)).toExist();
       assert.equal(address(), "/sessions");
     }).pipe(Effect.provide(TestHost.layer())),
