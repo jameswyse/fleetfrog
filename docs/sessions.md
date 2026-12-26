@@ -8,9 +8,9 @@ A computer's sessions belong to the person who added it to Fleet, so only add co
 
 ## Find a session
 
-Search finds words in titles, messages and tool calls. Use an exact phrase that someone would have written. You can also filter by project, machine, agent and date.
+Search finds words in titles, messages and tool calls. Use an exact phrase that someone would have written. You can also filter by group, project, machine, provider and date.
 
-**Filter › Edited file** finds the sessions that edited a file, and each one opens at its last edit. Enter the file's name or the end of its path. A full path finds only that file, including in the repository's other clones and worktrees. Agents don't record every edit, especially those made by shell commands, so a session can be missing.
+**Filters › Edited file** finds the sessions that edited a file, and each one opens at its last edit. Enter the file's name or the end of its path. A full path finds only that file, including in the repository's other clones and worktrees. Agents don't record every edit, especially those made by shell commands, so a session can be missing.
 
 The list starts with the sessions that were active most recently. **View** changes that order, chooses which columns to show, and lets you drag them into another order. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
 
