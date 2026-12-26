@@ -32,7 +32,7 @@ import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
 import { matchedText, planForValues, runSearch, withoutWorkers } from "./searchText.ts";
 import { isoTime, sessionHeader, sessionsListedUnder } from "./sessionHeader.ts";
-import { isMainSession, readableBy, visibleHistory } from "./visibleHistory.ts";
+import { canSeePlace, isMainSession, readableBy, visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -174,7 +174,7 @@ const beneath = Effect.fnUntraced(function* (
     return sql`and ${listedUnder}=any((
       select ${conversationSessions(sql, reader, "x")} from retained_history_sessions x
       where x.session=${startedBy} and ${readableBy(sql, reader, "x")}
-    )::uuid[])`;
+    )::uuid[]) and ${canSeePlace(sql, reader, session)}`;
   }
 
   const listed = sql`${yield* chosenSessions(reader, input, "p")}
@@ -183,7 +183,8 @@ const beneath = Effect.fnUntraced(function* (
   return sql`and not exists(select 1 from retained_history_sessions k
       join retained_history_sessions p
         on ${sharesConversation(sql, reader, { member: "p", session: "k" })}
-      where k.session=${listedUnder} and ${readableBy(sql, reader, "k")} and ${listed})`;
+      where k.session=${listedUnder} and ${canSeePlace(sql, reader, session)}
+        and ${readableBy(sql, reader, "k")} and ${listed})`;
 });
 
 const listedSessions = Effect.fnUntraced(function* (

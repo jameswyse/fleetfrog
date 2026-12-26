@@ -1,6 +1,6 @@
 import { conversationSessions, isEarlierCopy } from "./copies/conversationCopies.ts";
 import { excerptLength } from "./sessionSummary.ts";
-import { readableBy } from "./visibleHistory.ts";
+import { canSeePlace, readableBy } from "./visibleHistory.ts";
 
 import type { SqlClient, Statement } from "effect/sql";
 
@@ -57,7 +57,8 @@ export function sessionsListedUnder(
 ) {
   return countSessions(
     sql,
-    sql`c.listed_under=any(${conversationSessions(sql, reader, "s")}) and ${counted}`,
+    sql`c.listed_under=any(${conversationSessions(sql, reader, "s")})
+      and ${canSeePlace(sql, reader, "c")} and ${counted}`,
   );
 }
 

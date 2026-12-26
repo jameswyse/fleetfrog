@@ -202,6 +202,93 @@ test(
 );
 
 test(
+  "what a thread started stays beneath it when two of its sessions could have started it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const { client } = reader;
+
+      const [resumed, between, planting] = yield* record([
+        ran("Plan the orchard", [0, 90], namesThread("orchard")),
+        ran(handedOver("orchard", 3), [30, 50]),
+        ran(sentFromThread("orchard", "Plant them"), [40, 45]),
+      ]);
+
+      assert(between && planting);
+      assert.deepEqual(yield* topLevel(client), [{ session: resumed, started: 2 }]);
+      assert.deepEqual(yield* listed(client, { startedBy: resumed }), [
+        { session: planting, started: 0 },
+        { session: between, started: 0 },
+      ]);
+
+      const { session } = yield* client("Session", { session: planting });
+      assert.deepEqual(session.startedBy, { kind: "app", session: null, title: null });
+    }),
+  ),
+);
+
+test(
+  "a thread that two sessions could have launched stays beneath them after changing provider",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const { client } = reader;
+
+      const [before, after] = yield* record([
+        ran(sentFromThread("orchard", "Drain the pond"), [40, 45], namesThread("pond")),
+        ran(handedOver("pond", 3), [60, 70]),
+      ]);
+
+      assert(after);
+
+      const [resumed, between] = yield* record([
+        ran("Plan it all", [0, 90], namesThread("orchard")),
+        ran(handedOver("orchard", 3), [30, 50]),
+      ]);
+
+      assert(between);
+      assert.deepEqual(yield* topLevel(client), [{ session: resumed, started: 2 }]);
+      assert.deepEqual(yield* listed(client, { startedBy: resumed }), [
+        { session: after, started: 1 },
+        { session: between, started: 0 },
+      ]);
+      assert.deepEqual(yield* listed(client, { startedBy: after }), [
+        { session: before, started: 0 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a thread keeps its own row for someone who can't open the session that shows who launched it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, project, otherProject, limitReader } = yield* sessionLibrary;
+      const { client } = reader;
+
+      const [launcher, before, after] = yield* record([
+        ran("Plan it all", [0, 90], namesThread("orchard")),
+        {
+          ...ran(sentFromThread("orchard", "Drain the pond"), [10, 20], namesThread("pond")),
+          project: otherProject,
+        },
+        ran(handedOver("pond", 3), [40, 60]),
+      ]);
+
+      assert(before && after);
+      assert.deepEqual(yield* topLevel(client), [{ session: launcher, started: 1 }]);
+
+      yield* limitReader([project]);
+      assert.deepEqual(yield* topLevel(client), [
+        { session: after, started: 0 },
+        { session: launcher, started: 0 },
+      ]);
+      assert.deepEqual(yield* listed(client, { startedBy: launcher }), []);
+    }),
+  ),
+);
+
+test(
   "sessions that share a title and a folder, but not a thread, stay apart",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -297,6 +384,38 @@ test(
       assert(latest);
       assert.deepEqual(yield* topLevel(client), [{ session: latest, started: 1 }]);
       assert.deepEqual(yield* listed(client, { startedBy: latest }), [
+        { session: copy, started: 0 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a session grouped by what a copy says keeps its own row for someone who can't open that copy",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* sessionLibrary;
+      const { reader, project, otherProject } = library;
+      const { client } = reader;
+      const plan = ran("Plan the orchard", [0, 20], namesThread("orchard"));
+
+      const [original, copy, latest] = yield* library.record([
+        plan,
+        { ...plan, events: [...(plan.events ?? []), said("Compacted.", 25)] },
+        ran(handedOver("orchard", 3), [30, 90]),
+      ]);
+
+      assert(copy && latest);
+      yield* copyIsFork(library, copy);
+      assert.deepEqual(yield* topLevel(client), [{ session: latest, started: 1 }]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set project=${otherProject} where session=${original}`,
+      ).pipe(Effect.provide(library.database));
+      yield* library.limitReader([project]);
+
+      assert.deepEqual(yield* topLevel(client), [
+        { session: latest, started: 0 },
         { session: copy, started: 0 },
       ]);
     }),

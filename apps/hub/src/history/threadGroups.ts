@@ -30,8 +30,8 @@ export const groupThreads = Effect.fnUntraced(function* (
       join history_threads t on t.owner=${owner} and t.thread=affected.thread and t.current
       join history_sessions h on h.owner=t.owner and h.session=t.session
     ), members as materialized (
-      select conversation,thread from (
-        select distinct on (conversation) conversation,t.thread from candidates
+      select conversation,thread,proof from (
+        select distinct on (conversation) conversation,t.thread,c.session as proof from candidates
         join history_sessions c on c.owner=${owner} and (c.session=conversation or c.copy_of=conversation)
         join history_threads t on t.owner=c.owner and t.session=c.session and t.current
         order by conversation,c.session=conversation desc,c.active_at desc nulls last,c.session
@@ -39,22 +39,30 @@ export const groupThreads = Effect.fnUntraced(function* (
     ), grouped as (
       select m.conversation,
         count(*) over (partition by m.thread) as size,
-        first_value(m.conversation) over (partition by m.thread
-          order by s.active_at desc nulls last,m.conversation) as latest,
-        first_value(s.started_by) over (partition by m.thread
-          order by s.started_at,m.conversation) as launcher
+        m.proof,
+        first_value(m.conversation) over newest as latest,
+        first_value(m.proof) over newest as latest_proof,
+        first_value(coalesce(s.started_by,s.sender_session)) over oldest as launcher,
+        first_value(m.conversation) over oldest as first,
+        first_value(m.proof) over oldest as first_proof
       from members m join history_sessions s on s.owner=${owner} and s.session=m.conversation
       where not s.purged and s.parent is null and s.started_at is not null
+      window newest as (partition by m.thread order by s.active_at desc nulls last,m.conversation),
+        oldest as (partition by m.thread order by s.started_at,m.conversation)
     ), placed as (
       select conversation,
         case when size>1 then case when conversation=latest then 'latest' else 'earlier' end end as role,
-        case when size>1 then case when conversation=latest then launcher else latest end end as under
+        case when size>1 then case when conversation=latest then launcher else latest end end as under,
+        case when size>1 then case when conversation=latest
+          then array[proof,first,first_proof] else array[proof,latest_proof] end end as evidence
       from (
         select conversation from members union select conversation from changed
       ) touched left join grouped using(conversation)
     )
-    update history_sessions h set thread_role=placed.role,placed_under=placed.under
+    update history_sessions h set thread_role=placed.role,placed_under=placed.under,
+      place_evidence=placed.evidence
     from placed
     where h.owner=${owner} and (h.session=placed.conversation or h.copy_of=placed.conversation)
-      and (h.thread_role,h.placed_under) is distinct from (placed.role,placed.under)`;
+      and (h.thread_role,h.placed_under,h.place_evidence)
+        is distinct from (placed.role,placed.under,placed.evidence)`;
 });

@@ -22,9 +22,9 @@ import { placeThreads } from "./currentThreads.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { markWritersIn } from "./saveWriters.ts";
 import { promptBody } from "./sessionHeader.ts";
-import { sessionInThread } from "./sessionInThread.ts";
 import { readTime } from "./sessionSummary.ts";
 import { givenTitle, readOpening } from "./sessionTitle.ts";
+import { startersInThread } from "./startersInThread.ts";
 import { groupThreads } from "./threadGroups.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
@@ -194,20 +194,21 @@ const placeSessions = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const starter = sessionInThread(sql, {
+  const starters = startersInThread(sql, {
     owner: sql`c.owner`,
     thread: sql`c.sender`,
     at: sql`c.started_at`,
   });
 
-  const placed = yield* sql`update history_sessions h set started_by=placed.starter
+  const placed = yield* sql`update history_sessions h
+    set started_by=placed.known,sender_session=placed.front
     from (
-      select c.session,${starter} as starter from history_sessions c
+      select c.session,starters.* from history_sessions c cross join lateral ${starters} starters
       where c.owner=${owner}
         and (c.session=any(${sessions}::uuid[]) or c.sender=any(${threads}::text[]))
     ) placed
     where h.owner=${owner} and h.session=placed.session
-      and h.started_by is distinct from placed.starter
+      and (h.started_by,h.sender_session) is distinct from (placed.known,placed.front)
     returning h.session`.pipe(Effect.flatMap(decodePlaced));
 
   return placed.map(({ session }) => session);
@@ -302,12 +303,17 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
 
   const threads = [...replaced, ...current].map(({ thread }) => thread);
 
-  const placed = [
-    ...(yield* placeSessions(owner, sessions, threads)),
-    ...(yield* placeThreads(owner, sessions, threads)),
-  ];
+  const moved = yield* placeThreads(owner, sessions, threads);
 
-  yield* groupThreads(owner, { sessions: [...sessions, ...placed], threads });
+  const placed = yield* placeSessions(owner, sessions, [
+    ...threads,
+    ...moved.map(({ thread }) => thread),
+  ]);
+
+  yield* groupThreads(owner, {
+    sessions: [...sessions, ...moved.map(({ session }) => session), ...placed],
+    threads,
+  });
 
   return updated.some(({ linked }) => linked)
     ? (["sessions", "saves"] as const)

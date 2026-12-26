@@ -461,7 +461,7 @@ test(
       assert.deepEqual(yield* startedBy(client, child), unknownStarter);
 
       const { sessions } = yield* client("Sessions", { startedBy: null });
-      assert.equal(sessions.length, 3);
+      assert.equal(sessions.length, 2);
     }),
   ),
 );
