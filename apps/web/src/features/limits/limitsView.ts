@@ -225,7 +225,7 @@ export function readingStatus(
     return { muted: true, note: "Hub unavailable" };
   }
 
-  const maxAge = tool === "grok-build" ? hourMillis : 10 * minuteMillis;
+  const maxAge = tool === "grok-build" ? 2 * hourMillis : 20 * minuteMillis;
   const old = now - DateTime.toEpochMillis(readAt) >= maxAge;
 
   return {

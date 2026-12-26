@@ -8,6 +8,7 @@ import {
   describeBalance,
   describeRunOut,
   describeSpending,
+  readingStatus,
   tellApart,
 } from "./limitsView.ts";
 
@@ -28,6 +29,16 @@ function account(tool: AccountLimits["tool"], ...homes: AccountLimits["homes"]):
     homes,
   };
 }
+
+test("Grok Build readings stay current for two hourly checks", () => {
+  const grok = account("grok-build", { machine: pond, home: "/pond/.grok" });
+
+  const statusAt = (minutes: number) =>
+    readingStatus(grok, { now: minutes * 60_000, hubUnavailable: false });
+
+  assert.equal(statusAt(119).muted, false);
+  assert.equal(statusAt(120).muted, true);
+});
 
 test("when a limit runs out is rounded down, so it never reads later than the prediction", () => {
   const runsOutIn = (minutes: number) =>

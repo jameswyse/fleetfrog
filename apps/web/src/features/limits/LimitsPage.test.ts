@@ -126,7 +126,7 @@ test(
 );
 
 test(
-  "an old or failed reading keeps its figures without forecasting or claiming credit use",
+  "a scheduled check keeps warnings and forecasts until the reading gets old or the check fails",
   testEffect(() =>
     Effect.gen(function* () {
       const recent: AccountLimits = {
@@ -150,9 +150,10 @@ test(
       const usingCredits = Locator.text("Using credits");
       yield* play.expect(usingCredits).toHaveAttribute("aria-hidden", "false");
       reading = { ...recent, check: "reading" };
-      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust("11 minutes");
       yield* play.expect(Locator.text("Checking…")).toExist();
-      yield* play.expect(Locator.text("Runs out in about")).toExist();
+      yield* play.expect(Locator.text("Runs out soon")).toExist();
+      yield* play.expect(Locator.text("Near limit")).toExist();
       reading = recent;
       yield* TestClock.adjust("9 minutes");
       yield* play.expect(Locator.text("Old reading")).toExist();
@@ -161,13 +162,15 @@ test(
         assert(play.root.query(Locator.text("93% used")));
         assert(play.root.query(Locator.text("100% used")));
         assert(play.root.query(Locator.text("1,240")));
-        assert.equal(play.root.all(Locator.text("Runs out")).length, 0);
+        assert(!play.root.query(Locator.text("Runs out")));
+        assert(!play.root.query(Locator.text("May have run out")));
         assert(play.root.query(Locator.and(usingCredits, Locator.attr("aria-hidden", "true"))));
         assert(!play.root.query(Locator.text("Limit reached")));
+        assert(!play.root.query(Locator.text("Near limit")));
       };
 
       lastKnown();
-      reading = { ...recent, check: "failed", readAt: DateTime.makeUnsafe(600_000) };
+      reading = { ...recent, check: "failed", readAt: DateTime.makeUnsafe(1_200_000) };
       yield* TestClock.adjust("1 minute");
       yield* play.expect(Locator.text("Couldn’t check")).toExist();
       lastKnown();
@@ -184,7 +187,7 @@ test(
       yield* TestClock.adjust("1 minute");
       lastKnown();
 
-      reading = { ...reading, check: "ready", readAt: DateTime.makeUnsafe(780_000) };
+      reading = { ...reading, check: "ready", readAt: DateTime.makeUnsafe(1_380_000) };
       yield* TestClock.adjust("1 minute");
       yield* play.expect(Locator.text("Runs out in about")).toExist();
       yield* play.expect(usingCredits).toHaveAttribute("aria-hidden", "false");
