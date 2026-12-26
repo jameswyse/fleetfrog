@@ -23,6 +23,17 @@ export function readableBy(
     ${projects === "all" ? sql`` : sql`and ${sql(session)}.required_projects <@ ${projects}::text[]`}`;
 }
 
+export function canSeePlace(sql: SqlClient.SqlClient, reader: HistoryReader, session: string) {
+  return reader.projects === "all"
+    ? sql`true`
+    : sql`not exists(
+        select 1 from unnest(${sql(session)}.place_evidence) evidence(session) where not exists(
+          select 1 from retained_history_sessions seen
+          where seen.session=evidence.session and ${readableBy(sql, reader, "seen")}
+        )
+      )`;
+}
+
 export function chosenSessions(
   sql: SqlClient.SqlClient,
   {

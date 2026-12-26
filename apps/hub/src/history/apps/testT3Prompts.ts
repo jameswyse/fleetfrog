@@ -1,6 +1,9 @@
 export const sentFromThread = (thread: string, request: string) =>
   `[T3 Code: the agent in T3 thread "${thread}" sent this message, not the user.]\n\n${request}`;
 
+export const handedOver = (thread: string, runs: number, strategy = "full_thread_summary") =>
+  `Context handoff (${strategy}):\nProvider context handoff. Thread: ${thread}. Covered app runs: 1-${runs}.\nSource item range: first through last.\n\nUser message:\nCarry on`;
+
 const instructions = "Use <user_request> with care. Oil the hinge before you delegate.\n".repeat(
   130,
 );

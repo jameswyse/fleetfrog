@@ -8,9 +8,9 @@ A computer's sessions belong to the person who added it to Fleet, so only add co
 
 ## Find a session
 
-Search finds words in titles, messages and tool calls. Use an exact phrase that someone would have written. You can also filter by project, machine, agent and date.
+Search finds words in titles, messages and tool calls. Use an exact phrase that someone would have written. You can also filter by group, project, machine, provider and date.
 
-**Filter › Edited file** finds the sessions that edited a file, and each one opens at its last edit. Enter the file's name or the end of its path. A full path finds only that file, including in the repository's other clones and worktrees. Agents don't record every edit, especially those made by shell commands, so a session can be missing.
+**Filters › Edited file** finds the sessions that edited a file, and each one opens at its last edit. Enter the file's name or the end of its path. A full path finds only that file, including in the repository's other clones and worktrees. Agents don't record every edit, especially those made by shell commands, so a session can be missing.
 
 The list starts with the sessions that were active most recently. **View** changes that order and the columns. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
 
@@ -26,7 +26,7 @@ The list of prompts groups a long session by day and folds messages that other a
 
 A session takes the title its tool saved for it, including one you gave it there. Without one, its title is the start of your first message.
 
-If you use [T3 Code](https://t3.codes), sessions from its threads take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. A new title can take a while to appear, longer for older threads.
+If you use [T3 Code](https://t3.codes), sessions from its threads take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. When a thread moves to another provider, it stays one row in the list, with its earlier sessions beneath the latest one. A new title can take a while to appear, longer for older threads.
 
 From the menu on a session, you can see the files it edited, find other sessions in its folder, move it to another project or delete it. A deleted session isn't collected again.
 

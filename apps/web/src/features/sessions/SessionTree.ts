@@ -219,7 +219,7 @@ export function sessionBranch<M>(
               type: "button",
               "aria-expanded": expanded ? "true" : "false",
               "aria-controls": expanded ? listId : undefined,
-              "aria-label": `${plural(started, "session")} started by ${sessionTitle(item)}`,
+              "aria-label": `${plural(started, "session")} beneath ${sessionTitle(item)}`,
             })
             .on("click", onToggle(conversation))
             .class(

@@ -249,6 +249,7 @@ export const ProjectsOverview = Html.component({
           : null;
 
       const narrowed = search.trim() !== "" || filters.length > 0;
+      const tableInset = view.hiddenColumns.length === 0 ? "md:pe-32 md:*:-me-32" : "";
       const changeView = (next: ProjectsView) => Message.ChangedView({ view: next });
 
       const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
@@ -314,7 +315,7 @@ export const ProjectsOverview = Html.component({
             .children(counted && narrowed && `${plural(found, "project")} found`),
           uncountedProblems !== null &&
             h.p.attr("role", "status").class("text-sm text-ink-muted").children(uncountedProblems),
-          h.div.class("@container space-y-5").children(
+          h.div.class("@container space-y-5", tableInset).children(
             sections.map((section) =>
               OverviewTable(h, {
                 kind: "project",
