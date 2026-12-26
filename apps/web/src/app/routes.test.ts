@@ -82,8 +82,15 @@ test("an open hub sends people away from settings that need an admin to sign in"
   }
 });
 
-test("a signed-in owner can open projects, sessions, usage and limits without administration access", () => {
-  for (const path of ["/sessions", "/usage", "/limits", "/settings/clients", "/projects"]) {
+test("a signed-in owner can open projects, sessions, usage, limits and insights without administration access", () => {
+  for (const path of [
+    "/sessions",
+    "/usage",
+    "/limits",
+    "/insights",
+    "/settings/clients",
+    "/projects",
+  ]) {
     assert.equal(redirectFor(parse(path), "user"), null);
     assert.equal(redirectFor(parse(path), "Open"), "/fleet");
   }

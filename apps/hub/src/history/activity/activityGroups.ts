@@ -111,12 +111,18 @@ export function rankedGroups(
     order by depth,place`;
 }
 
-export function latestExample(sql: Sql, preferred: Statement.Fragment) {
+export function rankedExample(sql: Sql, rank: Statement.Fragment) {
   return sql`(select json_build_object('session',latest->'f3','from',coalesce((latest->>'f4')::int,0),
       'numbering',latest->'f5')
-    from row_to_json(max(row(coalesce(${preferred},false),at,session,event,numbering))
-      filter (where at is not null)) as latest
-    where latest is not null) as example`;
+    from row_to_json(max(row(${rank},at,session,event,numbering))
+      filter (where ${rank} is not null)) as latest
+    where latest is not null)`;
+}
+
+export function latestExample(sql: Sql, preferred: Statement.Fragment) {
+  const rank = sql`case when at is not null then coalesce(${preferred},false) end`;
+
+  return sql`${rankedExample(sql, rank)} as example`;
 }
 
 export const groupFields = {

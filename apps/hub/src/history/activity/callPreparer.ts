@@ -9,6 +9,7 @@ import { ChangeNotices } from "../../dashboard/changeNotices.ts";
 import { diagnostic } from "../../hubTracing.ts";
 import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
 import { catchUpSessions, type StaleSession } from "../catchUpSessions.ts";
+import { prepareTurns } from "../insights/prepareTurns.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { readTime } from "../sessionSummary.ts";
 import { activityFormats } from "./activityFormats.ts";
@@ -42,6 +43,9 @@ const decodeEvents = Schema.decodeUnknownEffect(
       hasRow: Schema.Boolean,
       describedEvent: Schema.NullOr(Schema.Int),
       describedAt: Schema.NullOr(Schema.String),
+      started: Schema.NullOr(Schema.String),
+      ended: Schema.NullOr(Schema.String),
+      background: Schema.Boolean,
       outcome: Schema.NullOr(ToolOutcome),
       exitCode: Schema.NullOr(Schema.Int),
       error: Schema.NullOr(Schema.String),
@@ -112,6 +116,16 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
       result?.ordinal ?? null,
     );
 
+    const described = describedEvent === ordinal;
+    const background = described && event.background;
+    const start = (described && event.started) || readTime(event.at);
+    const end = (described && event.ended) || readTime(result?.at ?? null);
+
+    const span =
+      !background && start && end && end > start
+        ? { start: Date.parse(start), end: Date.parse(end) }
+        : null;
+
     const run = `${name} ${input}`;
     const previous = lastRun.get(run) ?? "ok";
     lastRun.set(run, outcome);
@@ -119,6 +133,8 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
     return [
       {
         ordinal,
+        span,
+        background,
         identity: identityOf(agent, call, recordedAt),
         at: latest,
         model,
@@ -170,6 +186,8 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
       case when e.details->>'name'=any(${shellTools}::text[]) then left(e.body,65536) end as command,
       a.key is not null as "hasRow",a.event as "describedEvent",
       ${isoTime(sql, sql`coalesce(a.at,a.until)`)} as "describedAt",a.details->>'outcome' as outcome,
+      ${isoTime(sql, sql`a.at`)} as started,${isoTime(sql, sql`a.until`)} as ended,
+      coalesce(a.details->>'background'='true',false) as background,
       a.details->'exitCode' as "exitCode",a.details->>'error' as error,
       case when e.kind='result' and a.details->>'outcome'<>'ok' then ${outputSample(sql)} end as output
     from events e left join history_activity a on a.owner=${owner} and a.session=${session}
@@ -180,7 +198,15 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
     Stream.runCollect,
   );
 
-  const calls = JSON.stringify(preparedCalls(recording, events));
+  const prepared = preparedCalls(recording, events);
+  const turns = yield* prepareTurns({ owner, session }, prepared);
+
+  const calls = JSON.stringify(
+    prepared.map(({ span, background: _, ...call }) => ({
+      ...call,
+      duration_ms: span ? span.end - span.start : null,
+    })),
+  );
 
   yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -192,26 +218,33 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
         return;
       }
 
+      if (turns.length > 0) {
+        yield* sql`update history_activity a set turn_model=t.model,tool_ms=t.tool_ms,turn_usage=t.usage
+          from jsonb_to_recordset(${JSON.stringify(turns)}::jsonb) t(key text,model text,tool_ms bigint,usage jsonb)
+          where a.owner=${owner} and a.session=${session} and a.kind='turn' and a.source='log' and a.key=t.key
+            and (a.turn_model,a.tool_ms,a.turn_usage) is distinct from (t.model,t.tool_ms,t.usage)`;
+      }
+
       yield* sql`with current as (
           select * from jsonb_to_recordset(${calls}::jsonb) as c(ordinal integer,identity uuid,
             at timestamptz,model text,tool text,programs text[],outcome text,reason text,
-            repeated boolean)
+            repeated boolean,duration_ms bigint)
         ), removed as (
           delete from history_tool_calls where owner=${owner} and session=${session}
             and ordinal not in (select ordinal from current)
         )
         insert into history_tool_calls as c
-          (owner,session,ordinal,identity,at,model,tool,programs,outcome,reason,repeated)
+          (owner,session,ordinal,identity,at,model,tool,programs,outcome,reason,repeated,duration_ms)
         select ${owner},${session}::uuid,ordinal,identity,at,model,tool,programs,outcome,reason,
-          repeated
+          repeated,duration_ms
         from current
         on conflict(owner,session,ordinal) do update
         set identity=excluded.identity,at=excluded.at,model=excluded.model,tool=excluded.tool,
           programs=excluded.programs,outcome=excluded.outcome,reason=excluded.reason,
-          repeated=excluded.repeated
-        where (c.identity,c.at,c.model,c.tool,c.programs,c.outcome,c.reason,c.repeated) is distinct from
+          repeated=excluded.repeated,duration_ms=excluded.duration_ms
+        where (c.identity,c.at,c.model,c.tool,c.programs,c.outcome,c.reason,c.repeated,c.duration_ms) is distinct from
           (excluded.identity,excluded.at,excluded.model,excluded.tool,excluded.programs,
-            excluded.outcome,excluded.reason,excluded.repeated)`;
+            excluded.outcome,excluded.reason,excluded.repeated,excluded.duration_ms)`;
     }),
   );
 

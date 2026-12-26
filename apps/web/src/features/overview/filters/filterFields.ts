@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import {
   Archive,
   Bot,
+  Box,
   CalendarDays,
   CircleAlert,
   CircleCheck,
@@ -36,6 +37,7 @@ export const FieldId = Schema.Literals([
   "group",
   "kind",
   "machine",
+  "model",
   "outcome",
   "person",
   "project",
@@ -58,6 +60,7 @@ export const fieldNames = {
   group: { label: "Group", icon: Layers },
   kind: { label: "Kind", icon: Shapes },
   machine: { label: "Machine", icon: Monitor },
+  model: { label: "Model", icon: Box },
   outcome: { label: "Outcome", icon: CircleCheck },
   person: { label: "Person", icon: Users },
   project: { label: "Project", icon: FolderKanban },

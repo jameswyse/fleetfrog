@@ -1,0 +1,9 @@
+# Insights
+
+To investigate a slowdown, choose a project and compare it with the previous period. Open a time or failure to see an example in [Sessions](sessions.md).
+
+A turn runs from a prompt to the agent's reply or stop. FleetFrog adds up turns across agents, so two agents working together for a minute can contribute two minutes. Parallel tools count once within a turn, but each tool keeps its own time. Call times can include waiting for approval. FleetFrog leaves background calls out of timing because some logs only record when they launch.
+
+Compare failures within one provider. A search with no matches can count as a failure, and some providers put a whole script into one call. Calls without a result don't affect the failure rate.
+
+Model times include tools. Compare similar work, since a longer task can make a model look slower. Cost per prompt uses [estimated API prices](usage.md) and only includes prompts with complete usage for one model.

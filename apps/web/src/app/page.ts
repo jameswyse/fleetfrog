@@ -129,6 +129,10 @@ const TrashPage = Component.lazy("TrashPage", () =>
   import("#/features/trash/TrashPage.ts").then((module) => module.TrashPage),
 );
 
+const InsightsPage = Component.lazy("InsightsPage", () =>
+  import("#/features/insights/InsightsPage.ts").then((module) => module.InsightsPage),
+);
+
 const UsagePage = Component.lazy("UsagePage", () =>
   import("#/features/usage/UsagePage.ts").then((module) => module.UsagePage),
 );
@@ -208,6 +212,10 @@ export function page<M>(
     RetiredActivity: () => null,
     RetiredRunning: () => null,
     RetiredVersions: () => null,
+    Insights: (route) =>
+      owner === null
+        ? null
+        : InsightsPage(h, { fallback, key: `${revision}:insights`, props: { owner, route } }),
     Usage: (route) =>
       owner === null
         ? null

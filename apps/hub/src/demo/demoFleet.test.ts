@@ -312,6 +312,16 @@ describe("DemoFleet", () => {
         assert.match(byAgent.get("claude-code"), { interrupted: 1, unknown: 0 });
         assert.match(byAgent.get("grok-build"), { turns: 1, finished: 1 });
 
+        const { current: insights } = yield* visitor("Insights", range);
+        assert(
+          insights.tools.some(
+            ({ failed, failure, timed }) => failed > 0 && failure !== null && timed >= 10,
+          ),
+        );
+        assert(insights.models.some(({ priced, cost }) => priced >= 10 && cost !== null));
+        const elapsed = insights.time.find(({ by }) => by === "total");
+        assert(elapsed && elapsed.tools > 0 && elapsed.duration > elapsed.tools);
+
         const { total } = yield* visitor("Usage", { ...range, by: "project" });
 
         assert.greaterThan(total.cost ?? 0, 0);

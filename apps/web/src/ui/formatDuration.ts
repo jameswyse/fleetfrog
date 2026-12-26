@@ -7,17 +7,29 @@ const unitSizes = [
 
 type Unit = (typeof unitSizes)[number][0];
 
-const unitFormat = (unit: Unit) =>
-  new Intl.NumberFormat(undefined, { style: "unit", unit, unitDisplay: "short" });
+type Display = "short" | "narrow";
 
-const formats = {
-  day: unitFormat("day"),
-  hour: unitFormat("hour"),
-  minute: unitFormat("minute"),
-  second: unitFormat("second"),
-} satisfies Record<Unit, Intl.NumberFormat>;
+function unitFormats(unitDisplay: Display) {
+  const unitFormat = (unit: Unit) =>
+    new Intl.NumberFormat(undefined, {
+      style: "unit",
+      unit,
+      unitDisplay,
+      maximumFractionDigits: 1,
+    });
 
-export function formatDuration(milliseconds: number): string {
+  return {
+    day: unitFormat("day"),
+    hour: unitFormat("hour"),
+    minute: unitFormat("minute"),
+    second: unitFormat("second"),
+  };
+}
+
+const units = { short: unitFormats("short"), narrow: unitFormats("narrow") };
+
+export function formatDuration(milliseconds: number, display: Display = "short"): string {
+  const formats = units[display];
   const total = Math.round(milliseconds / 1000);
   const index = unitSizes.findIndex(([, size]) => total >= size);
   const largest = unitSizes[index];
@@ -40,17 +52,12 @@ export function formatMinutes(milliseconds: number) {
   return formatDuration(seconds < 60 ? milliseconds : (seconds - (seconds % 60)) * 1000);
 }
 
-const tenths = new Intl.NumberFormat(undefined, {
-  style: "unit",
-  unit: "second",
-  unitDisplay: "short",
-  maximumFractionDigits: 1,
-});
-
-export function formatShortDuration(milliseconds: number) {
+export function formatShortDuration(milliseconds: number, display: Display = "short") {
   if (milliseconds >= 10_000) {
-    return formatDuration(milliseconds);
+    return formatDuration(milliseconds, display);
   }
+
+  const tenths = units[display].second;
 
   return milliseconds < 100 ? `<${tenths.format(0.1)}` : tenths.format(milliseconds / 1000);
 }

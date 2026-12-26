@@ -20,12 +20,22 @@ for (const [account, pages] of [
       "/sessions",
       "/usage",
       "/limits",
+      "/insights",
       "/settings/scanning",
     ],
   ],
   [
     "user",
-    ["/projects", "/library", "/repos", "/sessions", "/usage", "/limits", "/settings/clients"],
+    [
+      "/projects",
+      "/library",
+      "/repos",
+      "/sessions",
+      "/usage",
+      "/limits",
+      "/insights",
+      "/settings/clients",
+    ],
   ],
   ["Open", ["/fleet", "/repos", "/settings/scanning"]],
 ] as const) {

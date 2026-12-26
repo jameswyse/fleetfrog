@@ -1,0 +1,80 @@
+import { Schema, Struct } from "effect";
+
+import { ActivityExample } from "./activityReport.ts";
+import { addDays } from "./calendarDay.ts";
+import { Amount, Count } from "./count.ts";
+import { HistoryTool } from "./history.ts";
+import { UsageRead } from "./usage.ts";
+
+export const InsightsRead = Schema.Struct(Struct.omit(UsageRead.fields, ["by", "branch"]));
+export type InsightsRead = typeof InsightsRead.Type;
+
+export function previousPeriod({ from, to }: Pick<InsightsRead, "from" | "to">) {
+  const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+
+  return { from: addDays(from, -days), to: addDays(from, -1) };
+}
+
+const Example = Schema.NullOr(ActivityExample);
+
+const measured = {
+  agent: HistoryTool,
+  count: Count,
+  timed: Count,
+  median: Schema.NullOr(Amount),
+  known: Count,
+  failed: Count,
+  longest: Example,
+  failure: Example,
+};
+
+export const ToolInsight = Schema.Struct({
+  ...measured,
+  tool: Schema.String,
+  duration: Schema.NullOr(Amount),
+  noMatch: Count,
+});
+export type ToolInsight = typeof ToolInsight.Type;
+
+export const ModelInsight = Schema.Struct({
+  ...measured,
+  model: Schema.NullOr(Schema.String),
+  cost: Schema.NullOr(Amount),
+  priced: Count,
+  costliest: Example,
+});
+export type ModelInsight = typeof ModelInsight.Type;
+
+export const TurnTime = Schema.Struct({
+  by: Schema.Literals(["total", "project", "week"]),
+  id: Schema.NullOr(Schema.String),
+  count: Count,
+  timed: Count,
+  duration: Amount,
+  tools: Amount,
+  longest: Example,
+  longestTools: Example,
+  longestOther: Example,
+});
+export type TurnTime = typeof TurnTime.Type;
+
+export const InsightPeriod = Schema.Struct({
+  time: Schema.Array(TurnTime),
+  tools: Schema.Array(ToolInsight),
+  models: Schema.Array(ModelInsight),
+});
+export type InsightPeriod = typeof InsightPeriod.Type;
+
+export const InsightChoices = Schema.Struct({
+  modelChoices: Schema.Array(Schema.NullOr(Schema.String)),
+  repositories: Schema.Array(Schema.NullOr(Schema.String)),
+  machines: Schema.Array(Schema.String),
+});
+
+export const InsightsReport = Schema.Struct({
+  ...InsightChoices.fields,
+  current: InsightPeriod,
+  previous: InsightPeriod,
+  uncounted: Count,
+});
+export type InsightsReport = typeof InsightsReport.Type;

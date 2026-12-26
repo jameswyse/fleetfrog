@@ -47,6 +47,7 @@ export const MainNavigation = Html.component({
         signedIn && { href: AppRoute.Sessions.href(), label: "Sessions" },
         signedIn && { href: AppRoute.Usage.href(), label: "Usage" },
         signedIn && { href: AppRoute.Limits.href(), label: "Limits" },
+        signedIn && { href: AppRoute.Insights.href(), label: "Insights" },
       ],
       [{ href: settingsPage(account), current: besideSettingsMenu(route), label: "Settings" }],
     ];
