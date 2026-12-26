@@ -30,6 +30,7 @@ import {
   SessionCost,
 } from "@fleetfrog/protocol/domain/history";
 
+import { LoadFailed } from "../overview/LoadFailed.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { RecordForm } from "../projects/RecordForm.ts";
@@ -517,7 +518,11 @@ export const SessionReader = Html.component({
           : placed;
 
         if (known === null) {
-          return at === undefined ? next.run(focusHeading) : next;
+          if (at === undefined) {
+            return next.run(focusHeading);
+          }
+
+          return viewOf(route) === "conversation" ? next : next.run(focusPrompt);
         }
 
         const { conversation, found, totals } = $.queries;
@@ -707,19 +712,17 @@ export const SessionReader = Html.component({
             backLink,
             failure === undefined
               ? pageLoadingMark(h)
-              : h.div
-                  .key("failure")
-                  .class("space-y-3")
-                  .children(
-                    h.p
-                      .attr("role", "alert")
-                      .children(
-                        failure?._tag === "Denied"
-                          ? "This session isn’t available. It may have been deleted, or it belongs to another account."
-                          : describeFailure(failure, "load this session"),
-                      ),
-                    Button(h, { onPress: Message.Retried() }).children("Try again"),
-                  ),
+              : LoadFailed(h, {
+                  key: "failure",
+                  props: {
+                    message:
+                      failure?._tag === "Denied"
+                        ? "This session isn’t available. It may have been deleted, or it belongs to another account."
+                        : describeFailure(failure, "load this session"),
+                    waiting: h.queries.outline.waiting || h.queries.conversation.waiting,
+                  },
+                  onEmit: () => Message.Retried(),
+                }),
           ],
         });
       }
