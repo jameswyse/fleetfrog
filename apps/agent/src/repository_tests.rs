@@ -2782,3 +2782,64 @@ async fn an_unreadable_stash_log_is_not_an_empty_stash_list() {
     }
     assert_eq!(read_git_status(&main).await.unwrap().stashes.total, 1);
 }
+
+#[tokio::test]
+async fn an_unborn_branch_does_not_pick_between_unrelated_histories() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    git(&main.path, &["switch", "--orphan", "other"]).await;
+    assert_eq!(
+        locate_checkout(&main.path).await.unwrap().identity,
+        main.identity
+    );
+    git(&main.path, &["commit", "--allow-empty", "-m", "other"]).await;
+    git(&main.path, &["switch", "--orphan", "new"]).await;
+    assert!(locate_checkout(&main.path).await.is_none());
+    git(
+        &main.path,
+        &["update-ref", "refs/fleetfrog/deleted/123/other", "other"],
+    )
+    .await;
+    git(&main.path, &["branch", "-D", "other"]).await;
+    assert_eq!(
+        locate_checkout(&main.path).await.unwrap().identity,
+        main.identity
+    );
+}
+
+#[tokio::test]
+async fn a_missing_detached_commit_does_not_borrow_the_identity_of_a_local_branch() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let commit = git(&main.path, &["rev-parse", "HEAD"]).await;
+    fs::write(home.path("main/.git/HEAD"), "1".repeat(commit.len())).unwrap();
+    assert!(locate_checkout(&main.path).await.is_none());
+}
+
+#[tokio::test]
+async fn an_unborn_checkout_can_restore_its_last_branch_from_trash_after_discovery() {
+    use crate::actions::git_actions;
+    use crate::protocol::BranchAtCommit;
+
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    git(&main.path, &["worktree", "remove", &linked.path]).await;
+    git(&main.path, &["branch", "-d", "topic"]).await;
+    let sha = git(&main.path, &["rev-parse", "main"]).await;
+    git(&main.path, &["switch", "--orphan", "new"]).await;
+    let branch = BranchAtCommit {
+        name: "main".into(),
+        sha: sha.clone(),
+    };
+    git_actions::delete_branches(&main, &[branch], &context())
+        .await
+        .unwrap();
+    assert!(git(&main.path, &["branch", "--list"]).await.is_empty());
+    let found = locate_checkout(&main.path).await.unwrap();
+    assert_eq!(found.identity, main.identity);
+    let status = read_git_status(&found).await.unwrap();
+    git_actions::restore_branch(&found, &status.deleted_branches.items[0].r#ref, &context())
+        .await
+        .unwrap();
+    assert_eq!(git(&found.path, &["rev-parse", "main"]).await, sha);
+}

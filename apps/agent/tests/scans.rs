@@ -1406,7 +1406,13 @@ async fn archive_recovery_follows_a_repaired_worktree_when_git_metadata_moves() 
     recover_archive(ArchiveChange::Moved).await;
 }
 
+#[tokio::test]
+async fn archive_recovery_keeps_local_history_on_an_unborn_branch() {
+    recover_archive(ArchiveChange::Unborn).await;
+}
+
 enum ArchiveChange {
+    Unborn,
     Moved,
     Unchanged,
     Origin,
@@ -1416,7 +1422,9 @@ enum ArchiveChange {
 async fn recover_archive(change: ArchiveChange) {
     let mut world = World::new().await;
     let archived = world.text_path("Archive/meadow");
-    if matches!(change, ArchiveChange::Origin | ArchiveChange::Empty) {
+    if matches!(change, ArchiveChange::Unborn) {
+        world.repository("Archive/meadow", None);
+    } else if matches!(change, ArchiveChange::Origin | ArchiveChange::Empty) {
         world.repository(
             "Archive/meadow",
             Some("https://example.test/demo/original.git"),
@@ -1445,6 +1453,7 @@ async fn recover_archive(change: ArchiveChange) {
         })
         .await;
     world.stop().await;
+    let identity = latest_checkout(&world.state(), &archived).unwrap()["identity"].clone();
     world.state().reports.clear();
     world.program(
         "git",
@@ -1509,7 +1518,10 @@ PATH="${PATH#*:}" exec git "$@"
         world.write("fail-first", "", 0);
     }
     let replacement = "https://example.test/demo/replacement.git";
-    if matches!(change, ArchiveChange::Empty) {
+    if matches!(change, ArchiveChange::Unborn) {
+        world.git("Archive/meadow", &["switch", "--orphan", "new"]);
+        world.write("Archive/meadow/work", "uncommitted", 0);
+    } else if matches!(change, ArchiveChange::Empty) {
         std::fs::rename(world.path("Archive/meadow/.git"), world.path("previous")).unwrap();
         world.git("Archive/meadow", &["init", "-q", "-b", "main"]);
     } else if matches!(change, ArchiveChange::Origin) {
@@ -1550,7 +1562,11 @@ PATH="${PATH#*:}" exec git "$@"
         assert_eq!(recovered["originUrl"], replacement);
         assert_eq!(recovered["identity"]["path"], "demo/replacement");
         assert_eq!(recovered["status"]["git"]["untracked"]["total"], 1);
-    } else if matches!(change, ArchiveChange::Moved) {
+    } else if matches!(change, ArchiveChange::Unborn | ArchiveChange::Moved) {
+        assert_eq!(
+            latest_checkout(&state, &archived).unwrap()["identity"],
+            identity
+        );
         assert_eq!(
             latest_status(&state, &archived).unwrap()["untracked"]["total"],
             1

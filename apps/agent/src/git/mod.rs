@@ -14,8 +14,8 @@ use tokio::sync::OnceCell;
 use crate::paths;
 use crate::process::{CommandFailed, run_git};
 use crate::protocol::{
-    BranchTip, Capped, Commit, Count, GitStatus, Head, LinkedWorktree, LocalBranch, Operation,
-    Placement, RepositoryIdentity, Stash, Worktree, WorktreeState,
+    BranchTip, Capped, Commit, Count, DELETED_BRANCH_PREFIX, GitStatus, Head, LinkedWorktree,
+    LocalBranch, Operation, Placement, RepositoryIdentity, Stash, Worktree, WorktreeState,
 };
 use crate::silent_drives::{self, Silent, answered};
 use crate::time::Utc;
@@ -59,20 +59,31 @@ async fn identify(
         return Ok(Some(identity));
     }
 
-    let Some(roots) = response(run_git(directory, &["rev-list", "--max-parents=0", "HEAD"]).await)?
-    else {
-        return Ok(None);
+    let sha = match response(run_git(directory, &["rev-list", "--max-parents=0", "HEAD"]).await)? {
+        Some(roots) => roots.lines().min().map(str::to_owned),
+        None => unborn_root(directory).await?,
     };
-    let mut shas: Vec<&str> = roots
-        .trim()
-        .split('\n')
-        .filter(|sha| !sha.is_empty())
-        .collect();
+    Ok(sha.map(|sha| RepositoryIdentity::RootCommit { sha }))
+}
 
-    shas.sort_unstable();
-    Ok(shas.first().map(|sha| RepositoryIdentity::RootCommit {
-        sha: sha.to_string(),
-    }))
+async fn unborn_root(directory: &str) -> Result<Option<String>, Silent> {
+    if response(run_git(directory, &["rev-parse", "--verify", "--quiet", "HEAD"]).await)?.is_some()
+    {
+        return Ok(None);
+    }
+
+    let deleted = format!("--glob={DELETED_BRANCH_PREFIX}*");
+    for refs in ["--branches", &deleted] {
+        let Some(roots) =
+            response(run_git(directory, &["rev-list", "--max-parents=0", refs]).await)?
+        else {
+            return Ok(None);
+        };
+        if !roots.is_empty() {
+            return Ok((roots.lines().count() == 1).then(|| roots.trim().to_owned()));
+        }
+    }
+    Ok(None)
 }
 
 fn main_path_of(common_directory: &str) -> String {
