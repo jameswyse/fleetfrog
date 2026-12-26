@@ -103,14 +103,17 @@ function linkProvider(cookie: string, password: string) {
   );
 }
 
-const startProviderSignIn = Effect.provideService(
-  HttpServerRequest.HttpServerRequest,
-  HttpServerRequest.fromWeb(
-    new Request("http://hub/auth/oidc/start", {
-      headers: { host: "127.0.0.1:7420", "x-forwarded-proto": "https" },
-    }),
-  ),
-);
+const startProviderSignInTo = (redirect: string) =>
+  Effect.provideService(
+    HttpServerRequest.HttpServerRequest,
+    HttpServerRequest.fromWeb(
+      new Request(`http://hub/auth/oidc/start?${new URLSearchParams({ redirect }).toString()}`, {
+        headers: { host: "127.0.0.1:7420", "x-forwarded-proto": "https" },
+      }),
+    ),
+  );
+
+const startProviderSignIn = startProviderSignInTo("/");
 
 const signInAtProvider = Effect.fnUntraced(function* (
   url: string | null | undefined,
@@ -855,6 +858,49 @@ test(
       const accepted = yield* signIn("fleetfrog-users");
       assert(accepted.headers.getSetCookie().some((cookie) => cookie.includes("session=")));
       assert(Option.isSome(yield* users.findByEmail(email)));
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "a failed provider sign-in keeps the page to return to, and only a page on this hub",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      yield* providerSignIn({});
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const page = "/sessions?project=orchard&group=day";
+
+      yield* users.create({
+        email: Email.make("ada@example.com"),
+        displayName: "Ada",
+        role: "admin",
+        passwordHash: null,
+      });
+
+      const failTo = Effect.fnUntraced(function* (redirect: string) {
+        const returned = yield* handler.pipe(
+          startProviderSignInTo(redirect),
+          Effect.flatMap(returnFromProvider),
+        );
+
+        const { location } = (yield* handler.pipe(returned())).headers;
+        assert(location);
+
+        return location;
+      });
+
+      const signInPage = (kind: string, redirect: string) =>
+        `/login?${new URLSearchParams({ failure: kind, redirect }).toString()}`;
+
+      assert.equal(yield* failTo(page), signInPage("EmailTaken", page));
+      assert.equal(yield* failTo("https://elsewhere.example/page"), signInPage("EmailTaken", "/"));
+      assert.equal(yield* failTo("//elsewhere.example/page"), signInPage("EmailTaken", "/"));
+
+      yield* auth.update((current) => ({ ...current, passwords: true, provider: false }));
+      const off = yield* handler.pipe(startProviderSignInTo(page));
+      assert.equal(off.headers.location, signInPage("ProviderOff", page));
     }).pipe(Effect.provide(services)),
   ),
 );
