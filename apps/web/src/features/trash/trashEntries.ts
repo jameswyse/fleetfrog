@@ -29,7 +29,7 @@ export function trashEntries(fleet: Fleet): ReadonlyArray<TrashEntry> {
     repository.checkouts.flatMap(({ machineId, checkout }) => {
       const machine = machines.get(machineId);
 
-      if (machine === undefined || checkout.status._tag !== "Read") {
+      if (machine === undefined || checkout.unavailable || checkout.status._tag !== "Read") {
         return [];
       }
 

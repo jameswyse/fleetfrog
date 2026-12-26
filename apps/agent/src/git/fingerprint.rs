@@ -5,7 +5,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::silent_drives::Steps;
+use crate::silent_drives::{PLACES_ASKED_AT_ONCE, Steps, ask};
+use futures_util::{StreamExt, stream};
 
 const TIMESTAMP_GRANULARITY: Duration = Duration::from_secs(2);
 
@@ -21,7 +22,40 @@ impl Fingerprint {
     }
 }
 
-pub fn fingerprint_repository(common_directory: &str, steps: &Steps) -> Result<Fingerprint> {
+pub struct SharedFiles {
+    hasher: DefaultHasher,
+    newest_seconds: u64,
+    taken_at: SystemTime,
+    links: Vec<PathBuf>,
+}
+
+impl SharedFiles {
+    pub async fn finish(self) -> Option<Fingerprint> {
+        let steps = Steps::default();
+        let mut reading = Reading {
+            hasher: self.hasher,
+            newest_seconds: self.newest_seconds,
+            steps: &steps,
+        };
+        let mut files = stream::iter(self.links)
+            .map(|link| async move {
+                let name = link.clone();
+                let result = ask(&link.to_string_lossy(), move || fs::symlink_metadata(name)).await;
+                (link, result)
+            })
+            .buffered(PLACES_ASKED_AT_ONCE);
+        while let Some((link, metadata)) = files.next().await {
+            reading.add(&link, metadata.ok()?).ok()?;
+        }
+        let newest = UNIX_EPOCH + Duration::from_secs(reading.newest_seconds);
+        Some(Fingerprint {
+            digest: reading.hasher.finish(),
+            settled: newest + TIMESTAMP_GRANULARITY < self.taken_at,
+        })
+    }
+}
+
+pub fn fingerprint_repository(common_directory: &str, steps: &Steps) -> Result<SharedFiles> {
     let taken_at = SystemTime::now();
     let common = Path::new(common_directory);
     let mut reading = Reading {
@@ -41,13 +75,13 @@ pub fn fingerprint_repository(common_directory: &str, steps: &Steps) -> Result<F
     }
 
     reading.add_tree(&common.join("refs"))?;
-    reading.add_worktrees(&common.join("worktrees"))?;
-
-    let newest = UNIX_EPOCH + Duration::from_secs(reading.newest_seconds);
-
-    Ok(Fingerprint {
-        digest: reading.hasher.finish(),
-        settled: newest + TIMESTAMP_GRANULARITY < taken_at,
+    let mut links = Vec::new();
+    reading.add_worktrees(&common.join("worktrees"), &mut links)?;
+    Ok(SharedFiles {
+        hasher: reading.hasher,
+        newest_seconds: reading.newest_seconds,
+        taken_at,
+        links,
     })
 }
 
@@ -114,7 +148,7 @@ impl Reading<'_> {
         Ok(())
     }
 
-    fn add_worktrees(&mut self, path: &Path) -> Result<()> {
+    fn add_worktrees(&mut self, path: &Path, links: &mut Vec<PathBuf>) -> Result<()> {
         self.add_file(path)?;
 
         let linked = match children(path) {
@@ -134,7 +168,7 @@ impl Reading<'_> {
             }
 
             match super::linked_git_file(&directory) {
-                Ok(link) => self.add(&link, fs::symlink_metadata(&link))?,
+                Ok(link) => links.push(link),
                 Err(error) if error.kind() == ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
             }
@@ -173,12 +207,15 @@ mod tests {
         git(&main, &["config", "user.email", "fixture@example.com"]).await;
 
         let common = home.path("main/.git");
-        let read = || {
+        let read = async || {
             fingerprint_repository(&common, &Steps::default())
+                .unwrap()
+                .finish()
+                .await
                 .unwrap()
                 .digest
         };
-        let mut before = read();
+        let mut before = read().await;
         let changes: [(&str, &[&str]); 20] = [
             (&main, &["commit", "--allow-empty", "-m", "one"]),
             (&main, &["commit", "--allow-empty", "-m", "two"]),
@@ -220,30 +257,30 @@ mod tests {
         for (folder, arguments) in changes {
             git(folder, arguments).await;
 
-            let after = read();
+            let after = read().await;
 
             assert_ne!(before, after, "git {} went unnoticed", arguments.join(" "));
             before = after;
         }
 
-        assert_eq!(before, read());
+        assert_eq!(before, read().await);
         fs::rename(&linked, home.path("moved")).unwrap();
-        assert_ne!(before, read());
+        assert_ne!(before, read().await);
 
-        let missing = read();
+        let missing = read().await;
 
         git(&main, &["worktree", "prune"]).await;
-        assert_ne!(missing, read());
+        assert_ne!(missing, read().await);
 
         for name in ["older", "newer"] {
             fs::write(home.path("main/notes"), name).unwrap();
             git(&main, &["stash", "push", "-u", "-m", name]).await;
         }
 
-        let both = read();
+        let both = read().await;
 
         git(&main, &["reflog", "delete", "--rewrite", "refs/stash@{1}"]).await;
-        assert_ne!(both, read());
+        assert_ne!(both, read().await);
     }
 
     #[tokio::test]
@@ -264,13 +301,19 @@ mod tests {
         git(&home.path(""), &["init", "-q", "-b", "main", &main]).await;
 
         let common = home.path("main/.git");
-        let read = || fingerprint_repository(&common, &Steps::default()).unwrap();
-        let fresh = read();
+        let read = async || {
+            fingerprint_repository(&common, &Steps::default())
+                .unwrap()
+                .finish()
+                .await
+                .unwrap()
+        };
+        let fresh = read().await;
 
-        assert!(!fresh.proves_unchanged(&read()));
+        assert!(!fresh.proves_unchanged(&read().await));
         tokio::time::sleep(TIMESTAMP_GRANULARITY + Duration::from_millis(1_100)).await;
-        assert!(!fresh.proves_unchanged(&read()));
-        assert!(read().proves_unchanged(&read()));
+        assert!(!fresh.proves_unchanged(&read().await));
+        assert!(read().await.proves_unchanged(&read().await));
     }
 
     #[tokio::test]

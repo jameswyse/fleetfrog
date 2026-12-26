@@ -3,6 +3,7 @@ mod agent;
 #[cfg(target_os = "macos")]
 mod apple_sensors;
 mod audit;
+mod checkout_disks;
 mod coding_agents;
 mod config;
 mod cpu_temperature;

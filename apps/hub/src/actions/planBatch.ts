@@ -110,11 +110,15 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
   });
 
   const allTargets = fleet.repositories.flatMap((repository) =>
-    repository.checkouts.map((entry) => ({ repository, entry })),
+    repository.checkouts
+      .filter(({ checkout }) => !checkout.unavailable)
+      .map((entry) => ({ repository, entry })),
   );
 
   const archivedTargets = fleet.archive.flatMap((repository) =>
-    repository.checkouts.map((entry) => ({ repository, entry })),
+    repository.checkouts
+      .filter(({ checkout }) => !checkout.unavailable)
+      .map((entry) => ({ repository, entry })),
   );
 
   type Resolved = { readonly targets: ReadonlyArray<Target>; readonly scope: BatchScope };
@@ -157,7 +161,9 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
           Effect.map(
             (repository) =>
               ({
-                targets: repository.checkouts.map((entry) => ({ repository, entry })),
+                targets: repository.checkouts
+                  .filter(({ checkout }) => !checkout.unavailable)
+                  .map((entry) => ({ repository, entry })),
                 scope: { _tag: "Repository", repositoryName: repository.label },
               }) satisfies Resolved,
           ),
@@ -250,6 +256,18 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
       targeted._tag === "RemoveWorktree" ? [target.path, targeted.worktree] : [target.path];
 
     const candidates = candidatesFor(targeted);
+
+    if (
+      targeted._tag === "RemoveWorktree" &&
+      [...fleet.repositories, ...fleet.archive].some((repository) =>
+        repository.checkouts.some(
+          ({ machineId, checkout }) =>
+            machineId === machine.id && checkout.unavailable && paths.includes(checkout.path),
+        ),
+      )
+    ) {
+      return Option.none<{ repository: Repository; path: string }>();
+    }
 
     const found = paths
       .map((path) =>

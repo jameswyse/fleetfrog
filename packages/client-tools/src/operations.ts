@@ -166,7 +166,7 @@ export const operations = [
     "repos",
     "read",
     [],
-    "Show repository copies with uncommitted or unpushed work, on every machine or just machine. In state, uncommitted counts changed and untracked files, ahead unpushed commits, including any only a detached HEAD holds, and behind unpulled ones. Linked worktrees leave out the clone's stashes and unpushedBranches. A null state or unpushedBranches couldn't be read. An offline machine's state is from observedAt. clean counts the rest.",
+    "Show repository copies with uncommitted or unpushed work, on every machine or just machine. In state, uncommitted counts changed and untracked files, ahead unpushed commits, including any only a detached HEAD holds, and behind unpulled ones. Linked worktrees leave out the clone's stashes and unpushedBranches. A null state or unpushedBranches couldn't be read. When unavailable is true the drive can't be read. For unavailable copies and offline machines, state is the last reading from observedAt. clean counts the rest.",
     Schema.Struct({ machine: machineFilter }),
     (client, { machine: chosen }) =>
       client("ReadRepositories", {}).pipe(
@@ -179,7 +179,9 @@ export const operations = [
           );
 
           const unfinished = new Set(
-            copies.filter(({ state }) => state === null || hasLocalWork(state)),
+            copies.filter(
+              ({ state, unavailable }) => unavailable || state === null || hasLocalWork(state),
+            ),
           );
 
           return {

@@ -16,6 +16,10 @@ const rootClass =
 export const destinationRef = Html.ref("Destination", "input");
 
 function folderLabel({ path, status }: Machine["discoveryRoots"][number]) {
+  if (status === "Unavailable") {
+    return `${path} (drive unavailable)`;
+  }
+
   return status === "Missing" || status === "NotFolder" ? `${path} (doesn't exist)` : path;
 }
 

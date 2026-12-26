@@ -29,6 +29,7 @@ export type FolderSession = typeof FolderSession.Type;
 export const LocalWorkRow = Schema.Struct({
   repository: RepositoryKey,
   label: Schema.String,
+  unavailableSinceRead: Schema.optionalKey(Schema.DateTimeUtc),
   duplicateBranch: Schema.optionalKey(Schema.Boolean),
   machine: MachineId,
   path: Schema.String,

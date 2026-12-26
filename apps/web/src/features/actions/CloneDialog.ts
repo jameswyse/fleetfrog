@@ -60,9 +60,11 @@ function destinations({ fleet, repository }: typeof Props.Type) {
         blocked: cloneBlocker(machine),
         draft: draftFromSuggestion({ machine, suggestion, repositoryName: repository.name }),
         warning:
-          suggestion !== null && rootMissing
-            ? `${suggestion.root.path} doesn't exist. Choose another destination or fix the folder in Fleet.`
-            : null,
+          suggestion?.root.status === "Unavailable"
+            ? "Drive unavailable. Choose another destination."
+            : suggestion !== null && rootMissing
+              ? `${suggestion.root.path} doesn't exist. Choose another destination or fix the folder in Fleet.`
+              : null,
       };
     });
 }

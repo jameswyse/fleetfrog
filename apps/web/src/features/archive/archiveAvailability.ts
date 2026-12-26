@@ -76,6 +76,10 @@ export function planArchive(options: {
     return { _tag: "NeedsFolder", problem: null };
   }
 
+  if (machine.archiveFolderStatus === "Unavailable") {
+    return { _tag: "Blocked", reason: "The Archive drive is unavailable" };
+  }
+
   if (machine.archiveFolderStatus === "NotFolder") {
     return { _tag: "NeedsFolder", problem: notFolderProblem };
   }
@@ -142,6 +146,17 @@ export function planUnarchive(options: {
     roots: roots(machine),
   });
 
+  if (
+    destination &&
+    machine.discoveryRoots.some(
+      ({ path, status }) =>
+        status === "Unavailable" &&
+        isWithin(destination, expandHome(path, machine.info.homeDirectory)),
+    )
+  ) {
+    return { _tag: "Blocked", reason: "The destination drive is unavailable" };
+  }
+
   return destination === null
     ? {
         _tag: "Blocked",
@@ -158,7 +173,7 @@ export function archivedCheckouts(fleet: Fleet) {
     repository.checkouts.flatMap(({ machineId, checkout }) => {
       const machine = machines.get(machineId);
 
-      return machine === undefined || checkout.worktree._tag === "Linked"
+      return machine === undefined || (checkout.worktree._tag === "Linked" && !checkout.unavailable)
         ? []
         : [{ repository, machine, checkout }];
     }),

@@ -157,19 +157,26 @@ export function localWorkRows<M>(
               const id = rowId(row);
               const readingId = `reading-${id}`;
 
-              const reading =
-                warning &&
-                h.span
-                  .attr("id", readingId)
-                  .class("block text-[0.8125rem] text-ink-muted")
-                  .children(
-                    warning.readAt
-                      ? [
-                          "Machine status scan ",
-                          RelativeTime(h, { key: id, props: { at: warning.readAt } }),
-                        ]
-                      : "Not read yet",
-                  );
+              const reading = row.unavailableSinceRead
+                ? h.span
+                    .attr("id", readingId)
+                    .class("block text-[0.8125rem] text-changes")
+                    .children(
+                      "Drive unavailable · Last read ",
+                      RelativeTime(h, { key: id, props: { at: row.unavailableSinceRead } }),
+                    )
+                : warning &&
+                  h.span
+                    .attr("id", readingId)
+                    .class("block text-[0.8125rem] text-ink-muted")
+                    .children(
+                      warning.readAt
+                        ? [
+                            "Machine status scan ",
+                            RelativeTime(h, { key: id, props: { at: warning.readAt } }),
+                          ]
+                        : "Not read yet",
+                    );
 
               const identity = h.span
                 .attr("data-work-row", id)
@@ -187,12 +194,14 @@ export function localWorkRows<M>(
                     h.span
                       .class("block text-[0.8125rem] wrap-anywhere text-ink-muted")
                       .children(row.path),
-                  !showMachine && reading,
+                  (!showMachine || row.unavailableSinceRead) && reading,
                 );
 
               return OverviewRow(h, {
                 id,
-                ...(!showMachine && warning && { describedBy: readingId }),
+                ...((row.unavailableSinceRead || (!showMachine && warning)) && {
+                  describedBy: readingId,
+                }),
                 href: checkoutHref(row),
                 label: [
                   row.label,
@@ -212,7 +221,10 @@ export function localWorkRows<M>(
                         .class(
                           overviewCell + besideStackedName + "col-span-2 @max-machines:text-end",
                         )
-                        .children(h.span.class("block truncate").children(machine), reading);
+                        .children(
+                          h.span.class("block truncate").children(machine),
+                          !row.unavailableSinceRead && reading,
+                        );
                     case "work":
                       return status(h, row);
                     case "session":

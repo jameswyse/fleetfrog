@@ -2683,3 +2683,44 @@ async fn a_worktrees_own_settings_stay_out_of_the_repositorys_branches() {
     check_a_worktrees_own_settings_stay_its_own("files").await;
     check_a_worktrees_own_settings_stay_its_own("reftable").await;
 }
+
+#[tokio::test]
+async fn inspection_rejects_incomplete_branch_counts() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    git(&linked.path, &["commit", "--allow-empty", "-m", "unsent"]).await;
+    git(&main.path, &["branch", "private/unsent", "topic"]).await;
+    for name in ["topic", "private"] {
+        let path = home.path(&format!("main/.git/refs/heads/{name}"));
+        let permissions = fs::metadata(&path).unwrap().permissions();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        let denied = fs::File::open(&path).is_err();
+        let inspection = inspect_checkout(&main, Fetch::NotAllowed, &Cancel::new()).await;
+        fs::set_permissions(&path, permissions).unwrap();
+        if denied {
+            assert!(inspection.is_err(), "incomplete inspection for {name}");
+        }
+    }
+    assert!(
+        inspect_checkout(&main, Fetch::NotAllowed, &Cancel::new())
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn stashing_in_a_healthy_checkout_does_not_need_access_to_its_sibling() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    fs::write(home.path("main/notes"), "fruit").unwrap();
+    let permissions = fs::metadata(&linked.path).unwrap().permissions();
+    fs::set_permissions(&linked.path, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = crate::actions::git_actions::stash_changes(&main, &context()).await;
+    fs::set_permissions(&linked.path, permissions).unwrap();
+    assert!(
+        matches!(result, Ok(crate::protocol::ActionOutcome::Succeeded { .. })),
+        "{result:?}"
+    );
+}

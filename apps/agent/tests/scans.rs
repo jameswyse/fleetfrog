@@ -700,3 +700,180 @@ async fn says_when_a_repository_is_damaged() {
 
     world.stop().await;
 }
+
+#[tokio::test]
+async fn reports_a_previously_read_archive_that_stops_answering_after_restart() {
+    let mut world = World::new().await;
+    let archived = world.text_path("Archive/meadow");
+    world.repository("Projects/orchard", None);
+    world.repository("Archive/meadow", None);
+    world.state().configuration["archiveFolder"] = json!(world.path("Archive"));
+    world.start();
+    world
+        .until("both repositories are read", |state| {
+            latest_status(state, &archived).is_some()
+        })
+        .await;
+    world.stop().await;
+    world.state().reports.clear();
+    make_named_pipe(&world.path("Archive/meadow/.git/fleetfrog-archive.json"));
+    world.start();
+    world
+        .until("the healthy copy is reported", |state| {
+            latest_status(state, &world.text_path("Projects/orchard")).is_some()
+        })
+        .await;
+    world.stop().await;
+    let state = world.state();
+    let report = state
+        .reports
+        .iter()
+        .find(|report| report["_tag"] == "Status")
+        .unwrap();
+    assert_eq!(report["removedPaths"], json!([]));
+    assert_eq!(report["unavailablePaths"], json!([archived]));
+}
+
+#[tokio::test]
+async fn moving_a_checkout_off_a_connected_drive_removes_the_old_path() {
+    let mut world = World::new().await;
+    world.repository("Projects/orchard", None);
+    let path = world.text_path("Projects/orchard");
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+    world
+        .until("the first reading", |state| {
+            latest_status(state, &path).is_some()
+        })
+        .await;
+    std::fs::rename(&path, world.path("elsewhere")).unwrap();
+    world
+        .until("the old checkout is removed", |state| {
+            state.reports.iter().any(|report| {
+                report["removedPaths"] == json!([path]) && report.get("unavailablePaths").is_none()
+            })
+        })
+        .await;
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn losing_access_to_a_symlinked_folder_does_not_remove_its_checkouts() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let mut world = World::new().await;
+    world.repository("Projects/healthy", None);
+    world.repository("Private/code/orchard", None);
+    let path = world.text_path("Private/code/orchard");
+    let parent = world.path("Private");
+    symlink(world.path("Private/code"), world.path("Code")).unwrap();
+    world.state().configuration["discoveryRoots"] =
+        json!([world.path("Projects"), world.path("Code")]);
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+    world
+        .until("a first reading", |s| latest_status(s, &path).is_some())
+        .await;
+    world.state().reports.clear();
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o000)).unwrap();
+    world
+        .until("the agent checks the folder", |s| {
+            s.reports.iter().any(|r| {
+                r["unavailablePaths"] == json!([path]) || r["removedPaths"] == json!([path])
+            })
+        })
+        .await;
+    world.stop().await;
+    let first = world.state().reports.clone();
+    world.state().reports.clear();
+    world.start();
+    world
+        .until("the healthy checkout returns", |s| {
+            latest_status(s, &world.text_path("Projects/healthy")).is_some()
+        })
+        .await;
+    world.stop().await;
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700)).unwrap();
+    for reports in [first, world.state().reports.clone()] {
+        let report = reports
+            .iter()
+            .find(|r| r["unavailablePaths"] == json!([path]) || r["removedPaths"] == json!([path]))
+            .expect("agent reports the inaccessible checkout");
+        assert_eq!(report["removedPaths"], json!([]));
+        assert_eq!(report["unavailablePaths"], json!([path]));
+    }
+}
+
+#[tokio::test]
+async fn incomplete_git_reads_keep_the_last_work_without_hiding_healthy_worktrees() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut world = World::new().await;
+    for directory in ["Projects/shop", "Projects/orchard", "Projects/field"] {
+        world.repository(directory, None);
+    }
+    world.repository("Projects/head", Some("https://example.test/demo/head.git"));
+    world.repository("Projects/current", None);
+    let current = world.text_path("Projects/current");
+    world.repository("Projects/branch", None);
+    world.git("Projects/branch", &["switch", "-c", "feature"]);
+    world.git(
+        "Projects/branch",
+        &["commit", "--allow-empty", "-m", "unsent"],
+    );
+    world.git("Projects/branch", &["switch", "main"]);
+    let head = world.text_path("Projects/head");
+    let branch = world.text_path("Projects/branch");
+    let linked = world.text_path("Private/harvest");
+    world.git("Projects/field", &["worktree", "add", "-q", &linked]);
+    world.write("Projects/shop/notes/draft", "fruit", 0);
+    world.write("Projects/orchard/notes", "trees", 0);
+    world.git("Projects/orchard", &["add", "notes"]);
+    let shop = world.text_path("Projects/shop");
+    let orchard = world.text_path("Projects/orchard");
+    let field = world.text_path("Projects/field");
+    world.start();
+    world
+        .until("all readings", |s| {
+            [&shop, &orchard, &field, &linked, &branch, &head, &current]
+                .iter()
+                .all(|path| latest_status(s, path).is_some())
+        })
+        .await;
+    world.stop().await;
+    world.state().reports.clear();
+    let blocked = [
+        "Projects/current/.git/refs/heads/main",
+        "Projects/head/.git/HEAD",
+        "Projects/branch/.git/refs/heads/feature",
+        "Projects/shop/notes",
+        "Projects/orchard/.git/index",
+        "Private",
+    ]
+    .map(|name| world.path(name));
+    for path in &blocked {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    world.start();
+    world
+        .until("the scan finishes", |s| {
+            s.reports
+                .iter()
+                .any(|r| r["_tag"] == "Status" || r["_tag"] == "Discovery")
+        })
+        .await;
+    world.stop().await;
+    for path in &blocked {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let state = world.state();
+    let report = state
+        .reports
+        .iter()
+        .find(|r| r["_tag"] == "Status" || r["_tag"] == "Discovery")
+        .unwrap();
+    assert_eq!(
+        report["unavailablePaths"],
+        json!([linked, branch, current, head, orchard, shop])
+    );
+    assert_eq!(report["removedPaths"], json!([]));
+    assert!(latest_status(&state, &field).is_some_and(Value::is_object));
+}

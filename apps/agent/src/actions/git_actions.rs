@@ -124,7 +124,7 @@ pub async fn pull_checkout(
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
     let checked_status = async || {
-        let status = git::read_git_status(location).await;
+        let status = git::selected_status(location).await;
         let confirmed = git::locate_checkout(&location.path)
             .await
             .is_some_and(|live| {
@@ -352,7 +352,7 @@ pub async fn stash_changes(
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
     say_where_changes_went(location, async {
-        let status = git::read_git_status(location).await?;
+        let status = git::selected_status(location).await?;
 
         if let Some(reason) = stash_blocker(&status) {
             return Ok(skipped(reason));
@@ -484,6 +484,10 @@ pub async fn clone_repository(
 
     if let Some(problem) = problem {
         return Ok(failed(problem));
+    }
+
+    if !crate::checkout_disks::destinations_available(&[target]).await {
+        return Ok(failed(crate::silent_drives::NOT_ANSWERING));
     }
 
     let mut action = GitAction::new(

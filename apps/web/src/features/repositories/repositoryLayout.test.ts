@@ -231,6 +231,16 @@ describe("sortRepositories", () => {
 
   test("puts problems, then changes, then out-of-sync repositories before clean ones", () => {
     const clean = repository("clean");
+    const copy = repository("unavailable");
+
+    const unavailable = {
+      ...copy,
+      checkouts: copy.checkouts.map((entry) => ({
+        ...entry,
+        checkout: { ...entry.checkout, unavailable: true as const },
+      })),
+    };
+
     const changed = repository("changed", { git: { changed: { items: [], total: 2 } } });
 
     const behind = repository("behind", {
@@ -254,8 +264,10 @@ describe("sortRepositories", () => {
     });
 
     assert.deepEqual(
-      sortRepositories([clean, behind, changed, gone], "attention").map(({ label }) => label),
-      ["gone", "changed", "behind", "clean"],
+      sortRepositories([clean, behind, changed, gone, unavailable], "attention").map(
+        ({ label }) => label,
+      ),
+      ["gone", "unavailable", "changed", "behind", "clean"],
     );
   });
 });

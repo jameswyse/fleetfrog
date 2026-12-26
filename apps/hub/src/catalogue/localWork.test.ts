@@ -290,3 +290,23 @@ test("only repeated branch names need a folder when a machine holds multiple clo
     ["/other", "/shop"],
   );
 });
+
+test("an unavailable checkout keeps its edits, commits and last reading in search and counts", () => {
+  const checkout = copy({
+    head: { _tag: "Branch", name: "main", upstream: { ...upstream, ahead: 3 } },
+    untracked: { items: ["notes"], total: 1 },
+  });
+
+  const fleet = buildFleet(testFleet([machine, [{ ...checkout, unavailable: true }]]));
+
+  const page = localWork(
+    fleet,
+    { ...input, filter: "push", query: "shop" },
+    DateTime.add(at, { hours: 1 }),
+    "admin",
+  );
+
+  assert.match(page.counts, { changes: 1, push: 1, cleanup: 0 });
+  assert.match(page.rows, [{ changes: 1, ahead: 3, unavailableSinceRead: at }]);
+  assert.match(page.warnings, [{ reason: "partial" }]);
+});

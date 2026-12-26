@@ -42,12 +42,14 @@ fn space_at(folder: &str) -> Option<Space> {
 }
 
 #[derive(Clone, Debug)]
-struct Mount {
+pub(crate) struct Mount {
+    #[cfg(not(target_os = "macos"))]
+    pub id: String,
     device_number: String,
-    subtree: String,
-    point: String,
+    pub subtree: String,
+    pub point: String,
     kind: String,
-    source: String,
+    pub source: String,
     subvolume: Option<String>,
 }
 
@@ -64,7 +66,7 @@ fn unescape(field: &str) -> String {
     })
 }
 
-fn parse_mount(line: &str) -> Option<Mount> {
+pub(crate) fn parse_mount(line: &str) -> Option<Mount> {
     let (mount, filesystem) = line.split_once(" - ")?;
     let mount: Vec<&str> = mount.split(' ').collect();
     let [_, _, device_number, subtree, point, ..] = mount[..] else {
@@ -73,6 +75,8 @@ fn parse_mount(line: &str) -> Option<Mount> {
     let mut filesystem = filesystem.split(' ');
 
     Some(Mount {
+        #[cfg(not(target_os = "macos"))]
+        id: mount[0].to_string(),
         device_number: device_number.to_string(),
         subtree: unescape(subtree),
         point: unescape(point),

@@ -88,6 +88,7 @@ export function MachineRepositories<M>(
                 h.span.class("min-w-0 @max-[39rem]/page:ps-7").children(
                   CellContent(h, { cell, activity: null, align: "Start" }),
                   cell.problem !== null &&
+                    cell.problem !== "Unavailable" &&
                     h.span
                       .attr("aria-hidden", "true")
                       .class("mt-0.5 block text-xs font-medium " + problemTones[cell.problem])

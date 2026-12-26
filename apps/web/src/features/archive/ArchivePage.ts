@@ -24,6 +24,7 @@ import { machineBlocker } from "../actions/actionAvailability.ts";
 import { describeActiveRunBriefly } from "../actions/actionCopy.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { TrashCheckoutDialog } from "../cleanup/TrashCheckoutDialog.ts";
+import { UnavailableCheckout } from "../repositories/UnavailableCheckout.ts";
 import { archivedCheckouts, linkedWorktrees, planUnarchive } from "./archiveAvailability.ts";
 
 const Entry = Schema.Struct({ machine: Machine, label: Schema.String, checkout: Checkout });
@@ -113,7 +114,8 @@ const ArchivedRow = Html.component({
                       h.span.children(" on ", h.span.class("font-mono").children(git.head.name)),
                   ),
               ),
-            plan._tag === "Ready" &&
+            !checkout.unavailable &&
+              plan._tag === "Ready" &&
               h.p
                 .class("text-xs text-ink-muted")
                 .children(
@@ -121,12 +123,19 @@ const ArchivedRow = Html.component({
                   h.span.class("font-mono break-all").children(plan.destination),
                 ),
           ),
+        checkout.unavailable &&
+          UnavailableCheckout(h, {
+            key: checkout.path,
+            props: { machineId: machine.id, path: checkout.path, scannedAt: checkout.scannedAt },
+          }),
         run !== undefined &&
           h.span.class("text-sm text-sync").children(`${describeActiveRunBriefly(run)}…`),
-        run === undefined &&
+        !checkout.unavailable &&
+          run === undefined &&
           plan._tag === "Blocked" &&
           h.span.class("text-sm text-ink-muted").children(plan.reason),
-        run === undefined &&
+        !checkout.unavailable &&
+          run === undefined &&
           h.div.class("flex flex-wrap gap-2").children(
             plan._tag === "Ready" &&
               Button(h, { disabled: pending, onPress: Message.RequestedUnarchive() }).children(
