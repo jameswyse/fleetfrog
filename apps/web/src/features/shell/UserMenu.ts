@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { Settings2, ArrowUpRight, ChevronDown, UserRound, LogOut, Trash2 } from "lucide";
@@ -30,6 +30,21 @@ const Message = UiSchema.TaggedEnum({
 });
 
 const theme = notice("theme");
+const signOutNotice = notice("sign-out");
+const signOutFailure = "Couldn't confirm sign-out. Try again.";
+const notifySignOutFailure = signOutNotice.failed(signOutFailure);
+
+const showSignOutAlert = Mount.make("ShowSignOutAlert", {}, (alert: HTMLElement) =>
+  Effect.sync(() => {
+    alert.scrollIntoView({ block: "nearest" });
+    alert
+      .closest('[role="dialog"]')
+      ?.querySelector(":focus-visible")
+      ?.scrollIntoView({ block: "nearest" });
+
+    return Component.noop;
+  }),
+);
 
 class SaveTheme extends Command.Service<SaveTheme>()("web/SaveTheme", {
   args: { colorScheme: ColorScheme },
@@ -67,7 +82,12 @@ class SignOut extends Command.Service<SignOut>()("web/SignOut", { args: {}, succ
   );
 }
 
-const signOutLabels = { Idle: "Sign out", Pending: "Signing out…", Failed: "Retry sign-out" };
+const signOutLabels = {
+  Idle: "Sign out",
+  Pending: "Signing out…",
+  Failed: "Retry sign-out",
+  Notified: "Retry sign-out",
+};
 
 export const UserMenu = Html.component({
   name: "UserMenu",
@@ -80,7 +100,7 @@ export const UserMenu = Html.component({
   model: Schema.Struct({
     open: Schema.Boolean,
     error: Schema.String,
-    signOut: Schema.Literals(["Idle", "Pending", "Failed"]),
+    signOut: Schema.Literals(["Idle", "Pending", "Failed", "Notified"]),
   }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
@@ -88,7 +108,15 @@ export const UserMenu = Html.component({
   .make({
     init: () => ({ open: false, error: "", signOut: "Idle" }),
     update: {
-      ChangedMenu: ($, { open }) => $.evolve({ open }),
+      ChangedMenu: ($, { open }) => {
+        if (!open && $.model.signOut === "Failed") {
+          return $.evolve({ open, signOut: "Notified" }).send(ToastProvider, notifySignOutFailure);
+        }
+
+        return open && $.model.signOut === "Notified"
+          ? $.evolve({ open }).send(ToastProvider, signOutNotice.cleared)
+          : $.evolve({ open });
+      },
       SelectedTheme: ($, { colorScheme }) =>
         $.evolve({ error: "" })
           .send(ToastProvider, theme.cleared)
@@ -97,7 +125,10 @@ export const UserMenu = Html.component({
         $.model.signOut === "Pending"
           ? $.model
           : $.evolve({ signOut: "Pending" }).run(SignOut.make({})),
-      FailedSignOut: ($) => $.evolve({ signOut: "Failed" }),
+      FailedSignOut: ($) =>
+        $.model.open
+          ? $.evolve({ signOut: "Failed" })
+          : $.evolve({ signOut: "Notified" }).send(ToastProvider, notifySignOutFailure),
       FailedTheme: ($, { error, problem }) =>
         $.model.open
           ? $.evolve({ error })
@@ -108,7 +139,11 @@ export const UserMenu = Html.component({
       const { user, colorScheme, version, commit } = h.props;
       const close = Message.ChangedMenu({ open: false });
 
-      const menu = Menu(h, {
+      const alert = h.p
+        .attr("role", "alert")
+        .class("px-3 pt-1 pb-2 text-xs text-danger empty:hidden");
+
+      return Menu(h, {
         key: "account",
         label: user ? "Account menu for " + user.displayName : "Preferences",
         open: model.open,
@@ -119,10 +154,9 @@ export const UserMenu = Html.component({
         trigger: user
           ? [
               Avatar(h, { key: "trigger", props: { ...user, size: 28 } }),
-              model.signOut !== "Failed" &&
-                h.span
-                  .class("hidden max-w-40 truncate @min-[88rem]/page:inline")
-                  .children(user.displayName),
+              h.span
+                .class("hidden max-w-40 truncate @min-[88rem]/page:inline")
+                .children(user.displayName),
               Icon(h, ChevronDown, "text-ink-muted max-xs:hidden md:max-lg:hidden"),
             ]
           : [Icon(h, Settings2)],
@@ -182,6 +216,9 @@ export const UserMenu = Html.component({
                 .class(menuItemClass)
                 .on("click", Message.RequestedSignOut())
                 .children(Icon(h, LogOut, "text-ink-muted"), signOutLabels[model.signOut]),
+            (model.signOut === "Failed" ? alert.onMount(showSignOutAlert()) : alert).children(
+              model.signOut === "Failed" || model.signOut === "Notified" ? signOutFailure : "",
+            ),
           ),
           version &&
             h.div.class("mt-1 border-t border-line pt-1").children(
@@ -203,14 +240,6 @@ export const UserMenu = Html.component({
             ),
         ],
       });
-
-      return h.div.class("flex items-center").children(
-        h.p
-          .attr("role", "alert")
-          .class("max-w-36 text-xs text-danger not-empty:me-2")
-          .children(model.signOut === "Failed" ? "Couldn't confirm sign-out. Try again." : ""),
-        menu,
-      );
     },
   })
   .pipe(Component.provide([SignOut.layer, SaveTheme.layer]));
