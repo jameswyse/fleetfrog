@@ -493,7 +493,7 @@ const Bar = Html.component({
       .class(
         "relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:h-auto max-xs:min-h-15 max-xs:basis-full" +
           (listed ? " max-xs:flex-wrap" : ""),
-        h.props.navigation && "min-[80rem]:col-span-full",
+        h.props.navigation && "@max-[18rem]/filters:col-span-full min-[80rem]:col-span-full",
         h.props.navigation && (open || active.length > 0) && "max-sm:col-span-full",
       )
       .children(
@@ -532,7 +532,7 @@ const Bar = Html.component({
       : root
           .class(
             h.props.navigation
-              ? "grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 max-md:[&_nav]:my-1"
+              ? "@container/filters grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 max-md:[&_nav]:my-1"
               : "space-y-2",
           )
           .children(

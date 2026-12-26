@@ -13,6 +13,7 @@ import {
   stateFilter,
   switchBranch,
 } from "./testFleet.ts";
+import { createProject, linkRepository, testOwner } from "./testOwner.ts";
 
 const fixtures = fixturePaths(fleetDirectory());
 
@@ -303,15 +304,18 @@ test("[deterministic] Local work opens the checkout and Repos remembers the sele
   await views.getByRole("link", { name: "Local work" }).click();
   const search = screen.getByRole("searchbox", { name: "Search local work" });
   await expect(search).toBeVisible();
-  await search.fill("dirty-project");
+  await search.fill("dirty");
   const row = screen.getByRole("link", { name: /^dirty-project, main,/ }).first();
   await expect(row).toContainText("change");
+  await search.fill("dirty-pro");
+  await search.fill("dirty-project");
   await row.click();
   await expect(
     screen.getByRole("button", { name: "More actions for this checkout" }),
   ).toBeVisible();
   await browser.back();
   await expect(search).toHaveValue("dirty-project");
+  await expect(row).toBeFocused();
   await app.open("/repos");
   await expect(browser).toHaveURL(/\/repos\/local-work$/);
   await views.getByRole("link", { name: "Grid" }).click();
@@ -334,3 +338,77 @@ test("[deterministic] Local work distinguishes unavailable projects and expired 
   await screen.getByRole("link", { name: "Last page" }).click();
   await expect(row).toBeVisible();
 });
+
+test("[deterministic] closing a checkout returns to the filtered Local work row and scroll position", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/repos/local-work?q=project&page=0");
+  const row = screen.getByRole("list", { name: "Local work" }).getByRole("link").last();
+  const pageTop = () => browser.evaluate<number>("() => Math.round(scrollY)");
+  const close = screen.getByRole("button", { name: "Close", exact: true });
+  await expect(row).toBeVisible();
+  await browser.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)");
+  await expect.poll(pageTop).toBeGreaterThan(0);
+  const top = await pageTop();
+  const checkout = await row.getAttribute("href");
+
+  for (const action of ["Menu", "Forward", "Close"]) {
+    if (action === "Menu") {
+      await row.press("Shift+F10");
+      await screen.getByRole("menuitem", { name: "Open checkout", exact: true }).click();
+    } else if (action === "Forward") {
+      await browser.forward();
+    } else {
+      await row.click();
+    }
+
+    await expect(close).toBeVisible();
+
+    if (action === "Menu") {
+      await browser.keyboard.press("Escape");
+    } else {
+      await close.click();
+    }
+
+    await expect(browser).toHaveURL(/\/repos\/local-work\?q=project&page=0$/);
+    await expect(row).toBeFocused();
+    await expect.poll(pageTop).toBe(top);
+  }
+
+  await app.open("/repos");
+  await expect(browser).toHaveURL(/\/repos\/local-work$/);
+
+  if (!checkout) {
+    throw new Error("The row needs a checkout link");
+  }
+
+  await app.open(checkout);
+  await close.click();
+  await expect(browser).toHaveURL(/\/repos\/grid$/);
+});
+
+testOwner(
+  "[deterministic] closing a checkout waits for the project filter before restoring the scroll position",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    await linkRepository(screen, "dirty-project");
+    await expect(screen.getByRole("link", { name: /^Repos\s*1$/ })).toBeVisible();
+    const project = new URL(await browser.url()).pathname.split("/").at(-1);
+    const width = await browser.evaluate<number>("window.innerWidth");
+    await browser.setViewport({ width, height: 280 });
+    await browser.goto(`${fleet.url}/repos/local-work?project=${project}`);
+    const row = screen.getByRole("list", { name: "Local work" }).getByRole("link").last();
+    await expect(row).toBeVisible();
+    const pageTop = () => browser.evaluate<number>("() => Math.round(scrollY)");
+    await browser.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)");
+    await expect.poll(pageTop).toBeGreaterThan(0);
+    const top = await pageTop();
+    await row.click();
+    await screen.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(row).toBeFocused();
+    await expect.poll(pageTop).toBe(top);
+  },
+);

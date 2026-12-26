@@ -133,6 +133,15 @@ function listedTree(options: {
   };
 }
 
+export function parkedBranches(
+  trees: ReadonlyArray<WorkingTree>,
+  branches: ReadonlyArray<LocalBranch>,
+) {
+  const checkedOut = new Set(trees.map(({ branch }) => branch));
+
+  return branches.filter(({ name }) => !checkedOut.has(name));
+}
+
 function outlineClone(options: {
   readonly path: string;
   readonly entries: ReadonlyArray<MachineCheckout>;
@@ -187,7 +196,6 @@ function outlineClone(options: {
     entry === null || git === null ? [] : [{ checkout: entry.checkout, git }],
   );
 
-  const checkedOut = new Set(trees.flatMap(({ branch }) => (branch === null ? [] : [branch])));
   const branches = anchor?.git.branches;
 
   return {
@@ -195,7 +203,7 @@ function outlineClone(options: {
     main,
     linked,
     anchor: anchor ?? null,
-    parked: branches?.items.filter(({ name }) => !checkedOut.has(name)) ?? [],
+    parked: branches ? parkedBranches(trees, branches.items) : [],
     unreportedBranches: branches === undefined ? 0 : branches.total - branches.items.length,
   };
 }

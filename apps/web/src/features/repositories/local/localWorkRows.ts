@@ -15,6 +15,7 @@ import {
   stackedNameCell,
   besideStackedName,
 } from "../../overview/OverviewTable.ts";
+import { localWorkFocus } from "./localWorkFocus.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -110,7 +111,10 @@ export function localWorkRows<M>(
               kind: "link",
               href: checkoutHref(target),
               label: "Open checkout",
-              icon: Icon(h, FolderGit2),
+              icon: h.span
+                .class("contents")
+                .attr("data-work-row", rowId(target))
+                .children(Icon(h, FolderGit2)),
             },
             openInNewTab(h, checkoutHref(target)),
           ],
@@ -139,6 +143,7 @@ export function localWorkRows<M>(
           ),
         h.ul
           .attr("aria-label", "Local work")
+          .onMount(localWorkFocus())
           .class("border-t border-line")
           .children(
             page.rows.map((row) => {
@@ -155,11 +160,15 @@ export function localWorkRows<M>(
                   .class("block text-[0.8125rem] text-ink-muted")
                   .children(
                     warning.readAt
-                      ? ["Last read ", RelativeTime(h, { key: id, props: { at: warning.readAt } })]
+                      ? [
+                          "Machine status scan ",
+                          RelativeTime(h, { key: id, props: { at: warning.readAt } }),
+                        ]
                       : "Not read yet",
                   );
 
               const identity = h.span
+                .attr("data-work-row", id)
                 .class(stackedNameCell + "col-span-4")
                 .children(
                   h.span.class("block truncate font-semibold").children(row.label),
@@ -170,6 +179,10 @@ export function localWorkRows<M>(
                       h.span.class("truncate font-mono").attr("title", branch).children(branch),
                       row.kind === "parked" && h.span.class("shrink-0").children("· parked"),
                     ),
+                  row.multipleClones &&
+                    h.span
+                      .class("block text-[0.8125rem] wrap-anywhere text-ink-muted")
+                      .children(row.path),
                   !showMachine && reading,
                 );
 
@@ -177,7 +190,9 @@ export function localWorkRows<M>(
                 id,
                 ...(!showMachine && warning && { describedBy: readingId }),
                 href: checkoutHref(row),
-                label: [row.label, branch, machine].join(", "),
+                label: [row.label, branch, machine, ...(row.multipleClones ? [row.path] : [])].join(
+                  ", ",
+                ),
                 identity,
                 compact: view.compact,
                 menu: { area },

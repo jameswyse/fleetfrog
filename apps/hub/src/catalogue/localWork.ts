@@ -1,7 +1,11 @@
 import { localWorkPageSize } from "@fleetfrog/protocol/dashboard/localWork";
 import { branchStanding } from "@fleetfrog/protocol/domain/branchStanding";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { outlineCell, workingTreesOf } from "@fleetfrog/protocol/domain/workingTrees";
+import {
+  outlineCell,
+  parkedBranches,
+  workingTreesOf,
+} from "@fleetfrog/protocol/domain/workingTrees";
 
 import type { DateTime } from "effect";
 
@@ -144,7 +148,10 @@ export function localWork(
         continue;
       }
 
+      const clones = outlineCell({ entries, ignoredBranches: fleet.cleanup.ignoredBranches });
+
       const base = {
+        ...(clones.length > 1 && { multipleClones: true }),
         repository: key,
         label,
         machine,
@@ -155,18 +162,17 @@ export function localWork(
         upstream: null,
       };
 
-      for (const clone of outlineCell({
-        entries,
-        ignoredBranches: fleet.cleanup.ignoredBranches,
-      })) {
+      for (const clone of clones) {
         if (clone.unreportedBranches > 0 || !clone.main) {
           partial.add(machine);
         }
 
-        for (const tree of workingTreesOf(clone)) {
+        const trees = workingTreesOf(clone);
+
+        for (const tree of trees) {
           const { git, branch, entry, path } = tree;
 
-          if (tree.presence !== "Present" || !entry || !git) {
+          if (tree.presence === "Broken" || (tree.presence === "Present" && (!entry || !git))) {
             partial.add(machine);
           }
 
@@ -220,7 +226,14 @@ export function localWork(
           add({ ...base, kind: "stashes", branch: null, path, stashes: git.stashes.total }, 0);
         }
 
-        for (const branch of clone.parked) {
+        const remaining = trees.filter((tree) => tree.presence !== "Missing" || tree.git);
+
+        const parked =
+          remaining.length === trees.length
+            ? clone.parked
+            : parkedBranches(remaining, git.branches.items);
+
+        for (const branch of parked) {
           const sync = divergence(checkout, branch.upstream, branch);
 
           if (sync.ahead || sync.upstream) {

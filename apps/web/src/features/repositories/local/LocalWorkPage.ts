@@ -107,7 +107,7 @@ function warnings<M>(h: Html.H<M>, page: WorkPage, names: ReadonlyMap<string, st
         reasons[reason],
         " · ",
         readAt
-          ? ["Last read ", RelativeTime(h, { key: machine, props: { at: readAt } })]
+          ? ["Last status scan ", RelativeTime(h, { key: machine, props: { at: readAt } })]
           : "Not read yet",
       ),
   );
@@ -175,7 +175,10 @@ export const LocalWorkPage = Html.component({
 })
   .make({
     init: () => ({ viewing: false, menu: null }),
-    subscriptions: () => [
+    subscriptions: ({ props, queries }) => [
+      (queries.work.waiting ||
+        (props.route.search.project !== undefined && queries.projects.waiting)) &&
+        Router.unsettled,
       HtmlSubscription.shortcuts([{ key: "/", message: Message.FocusedSearch() }]),
     ],
     update: {

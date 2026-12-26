@@ -223,3 +223,49 @@ test("rescanning older edits and undated stashes leaves the newest commit first"
     ["review", "main", null],
   );
 });
+
+test("an absent worktree folder needs no scan but an unreadable or broken one does", () => {
+  for (const state of ["Missing", "Broken", "Present"] as const) {
+    const checkout = copy({ worktrees: [{ path: "/work", branch: "work", state }] });
+    const fleet = buildFleet(testFleet([machine, [checkout]]));
+    const page = localWork(fleet, input, at, "admin");
+    assert.deepEqual(
+      page.warnings.map(({ reason }) => reason),
+      state === "Missing" ? [] : ["partial"],
+    );
+  }
+});
+
+test("a deleted folder leaves the branch's unpushed commits in its clone", () => {
+  const branch = { name: "work", tip: null, upstream: { ...upstream, ahead: 2 } };
+
+  const main = copy({
+    worktrees: [{ path: "/work", branch: branch.name, state: "Missing" }],
+    branches: { items: [branch], total: 1 },
+  });
+
+  const page = localWork(buildFleet(testFleet([machine, [main]])), input, at, "admin");
+  assert.match(page.rows, [{ branch: "work", path: main.path, ahead: 2 }]);
+  assert.deepEqual(page.warnings, []);
+
+  const linked: Checkout = {
+    ...copy({
+      head: { _tag: "Branch", name: branch.name, upstream: branch.upstream },
+      untracked: { items: ["new"], total: 1 },
+    }),
+    path: "/work",
+    worktree: { _tag: "Linked", mainPath: main.path },
+  };
+
+  const read = localWork(buildFleet(testFleet([machine, [main, linked]])), input, at, "admin");
+  assert.match(read.rows, [{ branch: "work", path: "/work", ahead: 2, changes: 1 }]);
+  assert.equal(read.counts.all, 1);
+});
+
+test("copies remain distinguishable when search only matches one folder", () => {
+  const first = copy({ untracked: { items: ["new"], total: 1 } });
+  const second = { ...first, path: "/other/shop" };
+  const fleet = buildFleet(testFleet([machine, [first, second]]));
+  const page = localWork(fleet, { ...input, query: "/other" }, at, "admin");
+  assert.match(page.rows, [{ path: "/other/shop", multipleClones: true }]);
+});
