@@ -7,9 +7,9 @@ import { AppRoute } from "#/app/routes.ts";
 import { listedIn, OpenProjectList, projectLibrary } from "../projects/OpenProjectList.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
 import { LibraryComparePage } from "./compare/LibraryComparePage.ts";
+import { LibraryPatch } from "./libraryFilters.ts";
 import { LibraryItemPage } from "./LibraryItemPage.ts";
 import { LibraryOverview } from "./LibraryOverview.ts";
-import { LibraryPatch } from "./libraryView.ts";
 import { ListedLibrary, OpenLibraryList, Searched } from "./OpenLibraryList.ts";
 
 export const LibraryPageRoute = AppRoute.subset([

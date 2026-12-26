@@ -154,7 +154,10 @@ function activityCell<M>(
     (compact ? "@max-machines:min-h-5" : "@max-machines:min-h-9.5 max-xs:min-h-23");
 
   if (lastCommit === null) {
-    if (repositories === null && project.links.length > 0) {
+    if (
+      repositories === null &&
+      project.links.some(({ copies }) => copies.some(({ archived }) => !archived))
+    ) {
       return h.span.key("activity").class(className).children();
     }
 

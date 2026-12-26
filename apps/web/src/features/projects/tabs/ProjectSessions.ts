@@ -6,7 +6,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 
 import { describeFailure, failureOf } from "../../sessions/sessionFailure.ts";
-import { SessionsPatch } from "../../sessions/sessionFilterMenu.ts";
+import { SessionsPatch } from "../../sessions/sessionFilters.ts";
 import { Purges, SearchText } from "../../sessions/sessionQueries.ts";
 import { SessionsOverview } from "../../sessions/SessionsOverview.ts";
 import { listedIn, OpenProjectList, projectSessions, Searched } from "../OpenProjectList.ts";

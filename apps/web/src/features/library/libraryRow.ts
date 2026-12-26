@@ -76,14 +76,13 @@ const sortOf = (column: LibraryColumn) => sortable.find(({ by }) => by === colum
 export function libraryHeader<M>(
   h: Html.H<M>,
   options: {
-    readonly found: number | null;
     readonly view: LibraryView;
     readonly heading: "h2" | "h3";
     readonly defaultSort: LibrarySort;
     readonly onSort: ((sort: LibrarySort) => M) | null;
   },
 ) {
-  const { found, view, heading, defaultSort, onSort } = options;
+  const { view, heading, defaultSort, onSort } = options;
 
   return h.div.class(`${overviewGrids.wideName} ${sectionHeading}`).children(
     h[heading]
@@ -93,13 +92,7 @@ export function libraryHeader<M>(
           nameWidth +
           "col-span-6 flex min-h-9 items-center gap-2 text-base font-semibold",
       )
-      .children(
-        "Items",
-        found !== null &&
-          h.span
-            .class("text-sm font-normal text-ink-muted tabular-nums")
-            .children(found.toLocaleString()),
-      ),
+      .children("Items"),
     libraryTableColumns.flatMap(({ column, label }) => {
       if (view.hiddenColumns.includes(column)) {
         return [];

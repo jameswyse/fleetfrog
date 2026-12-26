@@ -297,12 +297,21 @@ testOwner(
     await expect(session).toBeVisible();
     await browser.goto(`${fleet.url}/sessions?agents=["codex","claude-code"]`);
     await expect(session).toBeVisible();
-    await screen.getByRole("button", { name: /^Filter,/ }).click();
-    await screen.getByRole("checkbox", { name: /Orchard/ }).click();
-    await expect(button(screen, "Remove filter: Orchard")).toBeVisible();
-    await expect(screen.getByRole("checkbox", { name: /Claude Code/ })).toBeChecked();
-    await screen.getByRole("checkbox", { name: /Codex/ }).uncheck();
+    const firstDay = screen.getByRole("heading", { level: 2 }).first();
+    const place = async () => (await firstDay.boundingBox())?.y;
+    const closed = await place();
+    await button(screen, "Filters, 2 active").click();
+    await button(screen, "Project").click();
+    await screen.getByRole("button", { name: /^Orchard/, pressed: false }).click();
+    await expect(screen.getByRole("button", { name: /^Orchard/, pressed: true })).toBeVisible();
+    await expect(session).toBeVisible();
+    expect(await place()).toBe(closed);
+    await button(screen, "Project, back to all filters").click();
+    await button(screen, "Provider, 2 active").click();
+    await expect(screen.getByRole("button", { name: /^Claude Code/, pressed: true })).toBeVisible();
+    await screen.getByRole("button", { name: /^Codex/, pressed: true }).click();
     await browser.keyboard.press("Escape");
+    await expect(button(screen, "Remove filter: Orchard")).toBeVisible();
     await expect(screen.getByText("No sessions match.")).toBeVisible();
     await expect
       .poll(async () => new URL(await browser.url()).searchParams.get("agents"))
