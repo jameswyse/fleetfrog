@@ -117,7 +117,11 @@ function passwordForm(h: Html.H<typeof Message.Type>, model: typeof Model.Type) 
 
 export const LoginPage = Html.component({
   name: "LoginPage",
-  props: Schema.Struct({ methods: SignInMethods, route: AppRoute.subset(["Login"]) }),
+  props: Schema.Struct({
+    methods: SignInMethods,
+    route: AppRoute.subset(["Login"]),
+    sessionEnded: Schema.Boolean,
+  }),
   model: Model,
   message: Message,
 })
@@ -146,7 +150,7 @@ export const LoginPage = Html.component({
       SignedIn: ($) => $.model,
     },
     view: (h, model) => {
-      const { route, methods } = h.props;
+      const { route, methods, sessionEnded } = h.props;
       const { provider, passwords, tailscale } = methods;
       const identity = tailscale?.identity;
       const failure = signInFailureMessage(route.search.failure);
@@ -156,6 +160,13 @@ export const LoginPage = Html.component({
       return SignedOutPage(h, {
         title: "Sign in to FleetFrog",
         children: [
+          sessionEnded &&
+            h.p
+              .attr("role", "alert")
+              .class("text-sm")
+              .children(
+                "Your session ended, so sign in again. If you were saving a change, check that it was saved.",
+              ),
           failure !== null &&
             h.p.attr("role", "alert").class("text-sm text-danger").children(failure),
           identity &&

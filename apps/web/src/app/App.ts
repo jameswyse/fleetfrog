@@ -151,7 +151,9 @@ export const App = Html.component({
 
     if (state._tag === "SignedOut") {
       return route._tag === "Login"
-        ? LoginPage(h, { props: { route, methods: state.methods } })
+        ? LoginPage(h, {
+            props: { route, methods: state.methods, sessionEnded: state.sessionEnded === true },
+          })
         : firstLoading(h, route);
     }
 
