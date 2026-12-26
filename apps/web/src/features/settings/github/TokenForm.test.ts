@@ -96,9 +96,12 @@ test("reading running jobs is independent of billing access", () => {
       .searchParams;
 
   assert.equal(url().get("actions"), null);
-  scene.change(HtmlLocator.role("checkbox", { name: /running GitHub Actions jobs/ }), {
-    checked: true,
-  });
+  scene.change(
+    HtmlLocator.role("checkbox", { name: /running GitHub Actions jobs for private repositories/ }),
+    {
+      checked: true,
+    },
+  );
   assert.equal(url().get("actions"), "read");
   assert.equal(url().get("plan"), null);
   assert.equal(url().get("pull_requests"), "read");

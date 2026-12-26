@@ -19,21 +19,12 @@ export function missingRepository<M>(
 
   return {
     title: archived ? "Repository archived" : "Repository not found",
-    reason: h.p
-      .class("text-sm text-ink-muted")
-      .children(
-        archived
-          ? [
-              "Every checkout of it is in the Archive folder.",
-              admin &&
-                h.a
-                  .attr("href", AppRoute.Archive.href())
-                  .class("text-accent-text underline-offset-2 hover:underline")
-                  .children(" See the archive"),
-            ]
-          : admin
-            ? "No machine has it any more, or it was matched with another repository."
-            : "It may have been archived, removed or matched with another repository.",
-      ),
+    reason:
+      archived &&
+      admin &&
+      h.a
+        .attr("href", AppRoute.Archive.href())
+        .class("text-sm text-accent-text underline-offset-2 hover:underline")
+        .children("See the archive"),
   };
 }

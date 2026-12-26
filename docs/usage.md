@@ -8,7 +8,7 @@ The cost here is an estimate of what the same work would cost through each provi
 
 [Fleet](fleet.md#see-cloud-sandboxes) shows GitHub Actions costs separately. It estimates running jobs by rounding each job up to a whole minute, before any included minutes. Changing a runner price in **Settings › Prices** affects estimates only.
 
-You can see it by provider, model, project, repository, branch, machine or day. A session belongs to the repository it started in. Below the chart, a table lists the totals, and another lists the sessions that cost the most. **View** chooses which extra columns to show, and you can drag them into another order. To open the totals in a spreadsheet, choose **View › Download as CSV**.
+You can see it by provider, model, project, repository, branch, machine or day. A session belongs to the repository it started in. Below the chart, a table lists the totals, and another lists the sessions that cost the most. Each session includes its subagents and earlier copies. **View** chooses which extra columns to show, and you can drag them into another order. To open the totals in a spreadsheet, choose **View › Download as CSV**.
 
 After you open a breakdown from the totals table, use your browser's Back button to return to the previous grouping and dates.
 

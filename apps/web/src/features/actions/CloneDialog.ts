@@ -174,7 +174,6 @@ export const CloneDialog = Html.component({
           candidates.length === 0
             ? [h.p(`Every paired machine already has ${repository.label}.`)]
             : [
-                h.p("Clones the default branch into a new folder on each selected machine."),
                 h.fieldset.class("min-w-0 space-y-3").children(
                   h.legend
                     .class("mb-2 font-medium")

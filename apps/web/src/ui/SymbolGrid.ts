@@ -84,9 +84,8 @@ export const SymbolGrid = Html.component({
           ),
       h.p
         .attr("role", "status")
-        .class("text-xs text-ink-muted")
+        .class("text-xs text-ink-muted empty:sr-only")
         .children(
-          !query && "Search the full library by name.",
           !matches.length && "No icons match. Try a shorter word.",
           query &&
             matches.length > shown &&

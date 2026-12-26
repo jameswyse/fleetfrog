@@ -173,7 +173,7 @@ export const MachineConfiguration = Html.component({
           }),
           SettingsRow(h, {
             title: "Links",
-            description: "Such as its monitoring or a runbook. Everyone signed in can see them.",
+            description: "Everyone signed in can see these links.",
             children: [
               MachineLinksField(h, {
                 key: "links",

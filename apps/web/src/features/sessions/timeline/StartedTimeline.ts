@@ -13,13 +13,11 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { LiveProjects } from "../../projects/projectCommands.ts";
-import { plusMeaning } from "../../usage/usageLabels.ts";
 import { describeFailure, failureOf } from "../sessionFailure.ts";
 import { loadedPlaces, noPlaces } from "../sessionList.ts";
 import { ReadPromptTotals, ReadStartedTotals, refreshReader } from "../sessionQueries.ts";
 import { sessionGroups, sessionRows } from "./sessionGroups.ts";
 import { sessionName, startedTable } from "./StartedTable.ts";
-import { briefCost } from "./timelineLabels.ts";
 
 import type { PromptTotals, StartedTotals } from "@fleetfrog/protocol/domain/history";
 
@@ -154,18 +152,11 @@ export const StartedTimeline = Html.component({
       const left = rows.length - limit;
 
       return h.div.class("@container space-y-4").children(
-        h.p
-          .key("note")
-          .class("max-w-prose text-xs text-pretty text-ink-muted")
-          .children(
-            "Bars show working time. Each group has its own scale. A gap of 5 minutes or more starts a new group.",
-            started.value.some(({ cost }) => briefCost(cost).minimum) && ` ${plusMeaning}`,
-          ),
         isOutdated([h.queries.started]) &&
           h.p
             .key("outdated")
             .class("text-ink-muted")
-            .children("These sessions couldn’t be refreshed. They may be out of date."),
+            .children("These sessions couldn’t be refreshed."),
         starters.length > 0 &&
           Button(h, { size: "compact", onPress: Message.ToggledAll() })
             .key("nested")

@@ -87,7 +87,7 @@ export function CostCell<M>(
     [
       unpriced > 0 && describeUnpriced(unpriced),
       costs.uncounted > 0 && countingText(costs.uncounted),
-      costs.outdated && "Couldn’t refresh costs. This may be out of date.",
+      costs.outdated && "Couldn’t refresh costs.",
     ]
       .filter((doubt) => doubt !== false)
       .join(" ") || undefined;

@@ -216,11 +216,6 @@ export const RunnerPriceSettings = Html.component({
         title,
         status: SaveStatus(h, { state }),
         children: [
-          h.p
-            .class("px-5 py-4 text-sm text-ink-muted max-xs:px-3")
-            .children(
-              "Fleet rounds each running job up to a whole minute. Standard runners are free for public repositories. Estimates don’t take off minutes included in your GitHub plan.",
-            ),
           ...standardRunners.map(builtIn),
           h.details
             .class("divide-y divide-line")
