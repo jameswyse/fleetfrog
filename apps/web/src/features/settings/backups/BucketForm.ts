@@ -280,9 +280,7 @@ export const BucketForm = Html.component({
       const bucketFields = h.div.class("space-y-4").children(
         h.p
           .class("text-sm text-ink-muted")
-          .children(
-            "Any S3-compatible storage works. Backups contain sensitive data, so it's up to you to keep the bucket secure.",
-          ),
+          .children("Use a private S3-compatible bucket. Backups contain sensitive data."),
         h.div.class("grid grid-cols-1 gap-4 sm:grid-cols-2").children(
           TextField(h, {
             ...text("endpoint"),

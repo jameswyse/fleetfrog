@@ -55,7 +55,7 @@ export function signInFailureMessage(failure: string | undefined): string | null
 export function sessionFailure(error: SessionError, action: "login" | "changeMethods") {
   switch (error._tag) {
     case "InvalidCredentials":
-      return "That email and password don't match an account.";
+      return "Check your email and password and try again.";
 
     case "TooManyAttempts": {
       const seconds = error.retryAfterSeconds;
