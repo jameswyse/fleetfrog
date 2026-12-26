@@ -65,6 +65,28 @@ const limitDragToList = Mount.make(
     ),
 );
 
+const holdPageStill = Mount.make(
+  "HoldPageStill",
+  { args: { dragging: Schema.Boolean } },
+  (list: HTMLElement, _args, changes) => {
+    const page = list.ownerDocument.documentElement;
+
+    const release = Effect.sync(() => {
+      Reflect.deleteProperty(page, "scrollBy");
+    });
+
+    const hold = Effect.sync(() => {
+      Object.defineProperty(page, "scrollBy", { configurable: true, value: () => undefined });
+    });
+
+    return changes.pipe(
+      Stream.runForEach(({ dragging }) => (dragging ? hold : release)),
+      Effect.ensuring(release),
+      Effect.as(Component.noop),
+    );
+  },
+);
+
 export interface SortableRow<Id extends string, M, R> {
   readonly id: Id;
   readonly name: string;
@@ -98,6 +120,7 @@ export function SortableRows<Id extends string, M, R = never>(
         ...heading(moving !== undefined && !dragging ? nameOf(moving.id) : null),
         sortable
           .list(h.ul)
+          .onMount(holdPageStill({ dragging }))
           .class(
             listClass +
               (dragging

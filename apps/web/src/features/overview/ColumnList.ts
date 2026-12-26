@@ -33,7 +33,7 @@ export function ColumnList<M, Column extends string>(
             .attr("id", titleId)
             .class(moving === null ? "" : "sr-only")
             .children(title),
-          moving !== null && `Choose where ${moving} goes`,
+          moving !== null && `Select the handle where ${moving} should go`,
         ),
       ],
       onOrder: (arranged) => onOrder(rearrangedColumns(columns, order, arranged)),

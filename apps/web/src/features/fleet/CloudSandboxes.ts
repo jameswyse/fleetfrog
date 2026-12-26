@@ -9,7 +9,7 @@ import { externalLink } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionBody } from "#/ui/sectionBand.ts";
-import { FleetColumn, type FleetView } from "@fleetfrog/protocol/domain/preferences";
+import { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 import {
   CloudSandboxesStatus,
   sandboxProviderNames,
@@ -17,7 +17,6 @@ import {
   type SandboxProvider,
 } from "@fleetfrog/protocol/domain/sandbox";
 
-import { inColumnOrder, shownColumns } from "../overview/columnOrder.ts";
 import { columnHeading, emptyOverviewCell, overviewGroup } from "../overview/OverviewTable.ts";
 import { money } from "../usage/usageLabels.ts";
 import { machineColumns } from "./machineTable.ts";
@@ -69,12 +68,6 @@ const Message = UiSchema.TaggedEnum({
   ToggledAll: {},
   ToggledRunners: {},
 });
-
-export function sandboxColumns(view: FleetView, offers: (column: FleetColumn) => boolean) {
-  return shownColumns(machineColumns, view).flatMap(({ column }) =>
-    column !== "repositories" || offers(column) ? [column] : [],
-  );
-}
 
 export const CloudSandboxes = Html.component({
   name: "CloudSandboxes",
@@ -162,15 +155,13 @@ export const CloudSandboxes = Html.component({
         headings:
           total === 0
             ? []
-            : inColumnOrder(machineColumns, columns).flatMap((column) =>
-                columns.includes(column.column)
-                  ? [
-                      isSandboxColumn(column.column)
-                        ? columnHeading(h, column)
-                        : emptyOverviewCell(h, column.column),
-                    ]
-                  : [],
-              ),
+            : columns.map((name) => {
+                const heading = machineColumns.find(({ column }) => column === name);
+
+                return heading !== undefined && isSandboxColumn(name)
+                  ? columnHeading(h, heading)
+                  : emptyOverviewCell(h, name);
+              }),
         content: h.div.class(sectionBody).children(
           rows(shown),
           runners.length > 0 &&

@@ -797,6 +797,41 @@ test(
   ),
 );
 
+const hidesTheCostOfSandboxes = (shown: Fleet) =>
+  withFleet(
+    ({ play, preferences: { saves } }) =>
+      Effect.gen(function* () {
+        const group = HtmlLocator.role("region", { name: /Cloud sandboxes/ });
+        assert.contains(Locator.textOf(play.root.get(group)), "Cost");
+
+        yield* play.click(button("View options"));
+        yield* play.click(HtmlLocator.role("checkbox", { name: "Cost" }));
+
+        assert.deepEqual((yield* Queue.take(saves)).fleet?.hiddenColumns, [
+          "network",
+          "temperature",
+          "cost",
+        ]);
+        assert.notContains(Locator.textOf(play.root.get(group)), "Cost");
+      }),
+    { shown, hiddenColumns: ["network", "temperature"], sandboxes: onlyBoat },
+  );
+
+test(
+  "the cost of sandboxes can be hidden before any machine is paired",
+  testEffect(() => hidesTheCostOfSandboxes({ ...grouped, machines: [] })),
+);
+
+test(
+  "the cost of sandboxes can be hidden when no machine reports a cost",
+  testEffect(() =>
+    hidesTheCostOfSandboxes({
+      ...grouped,
+      machines: grouped.machines.map((paired) => ({ ...paired, features: noFeatures })),
+    }),
+  ),
+);
+
 test(
   "sandboxes can be searched beside a single machine",
   testEffect(() =>
