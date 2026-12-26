@@ -23,6 +23,9 @@ export function makeClient({
     transformClient: (client) =>
       HttpClient.mapRequest(client, HttpClientRequest.setHeaders(headers)),
   }).pipe(
+    Layer.updateService(HttpClient.HttpClient, (client) =>
+      response === "complete" ? HttpClient.filterStatusOk(client) : client,
+    ),
     Layer.provide([
       Layer.succeed(RpcSerialization.RpcSerialization, {
         ...RpcSerialization.makeNdjson({ maxBufferSize: 128 * 1024 * 1024 }),

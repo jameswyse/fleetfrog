@@ -4,6 +4,12 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "imports": {
+    "#replyName": {
+      "fleetfrog-cli": "./src/domain/cliReplyName.ts",
+      "default": "./src/domain/replyName.ts"
+    }
+  },
   "exports": {
     "./projects": "./src/projects/index.ts",
     "./agent/*": "./src/agent/*.ts",

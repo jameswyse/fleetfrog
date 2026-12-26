@@ -1,5 +1,7 @@
 import { Schema, Struct } from "effect";
 
+import { replyName } from "#replyName";
+
 import { Amount, Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
 import { isStorableText } from "./storableText.ts";
@@ -17,8 +19,10 @@ export const HistoryTool = Schema.Literals([
 ]);
 export type HistoryTool = typeof HistoryTool.Type;
 
+export const HistoryToolName = replyName(HistoryTool);
+
 export const CollectionCounts = Schema.Struct({
-  tool: HistoryTool,
+  tool: HistoryToolName,
   found: Count,
   collected: Count,
 });
@@ -72,7 +76,7 @@ export const Usage = Schema.Struct({
   ...common,
   kind: Schema.Literal("usage"),
   request: Schema.NullOr(identifier),
-  speed: Schema.optionalKey(Schema.NullOr(Speed)),
+  speed: Schema.optionalKey(Schema.NullOr(replyName(Speed))),
   claude: Schema.optionalKey(ResponseCounts),
   response: Schema.optionalKey(ResponseCounts),
   responseId: Schema.optionalKey(identifier),
@@ -149,7 +153,7 @@ const numbering = Schema.optionalKey(Count);
 export const SessionSource = Schema.Struct({
   session: SessionId,
   title: Schema.NullOr(Schema.String),
-  tool: HistoryTool,
+  tool: HistoryToolName,
   machine: Schema.String,
   from: ordinal,
   numbering,
@@ -334,7 +338,7 @@ const Hit = Schema.Struct({
   ...lineage,
   latest,
   numbering,
-  tool: HistoryTool,
+  tool: HistoryToolName,
   project: Schema.NullOr(ProjectId),
   machine: Schema.String,
   session: SessionId,
@@ -348,7 +352,7 @@ const Hit = Schema.Struct({
 });
 
 const Session = Schema.Struct({
-  tool: HistoryTool,
+  tool: HistoryToolName,
   project: Schema.NullOr(ProjectId),
   machine: Schema.String,
   events: Count,
@@ -357,7 +361,7 @@ const Session = Schema.Struct({
   ...lineage,
   latest,
   started: Count,
-  startedTools: Schema.Array(HistoryTool),
+  startedTools: Schema.Array(HistoryToolName),
 });
 
 const about = {
@@ -432,7 +436,7 @@ export const SessionCounts = Schema.NullOr(
     Schema.Struct({
       project: Session.fields.project,
       machine: Schema.String,
-      tool: HistoryTool,
+      tool: HistoryToolName,
       sessions: Count,
       startedAt: Schema.NullOr(Schema.String),
       activeAt: Schema.NullOr(Schema.String),
@@ -465,7 +469,7 @@ export const ToolFailure = Schema.Struct({
 export type ToolFailure = typeof ToolFailure.Type;
 
 export const Compaction = Schema.Struct({
-  trigger: Schema.optionalKey(Schema.Literals(["automatic", "requested"])),
+  trigger: Schema.optionalKey(replyName(Schema.Literals(["automatic", "requested"]))),
   before: Schema.optionalKey(Count),
   after: Schema.optionalKey(Count),
 });
@@ -512,7 +516,7 @@ export const PromptSender = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("agent"),
     app: Schema.String,
-    session: Schema.NullOr(Schema.Struct({ session: SessionId, title, tool: HistoryTool })),
+    session: Schema.NullOr(Schema.Struct({ session: SessionId, title, tool: HistoryToolName })),
   }),
   Schema.Struct({ kind: Schema.Literal("app"), app: Schema.String }),
 ]);
@@ -541,7 +545,7 @@ export const SessionOutline = Schema.Struct({
     Schema.Struct({
       session: SessionId,
       title,
-      tool: HistoryTool,
+      tool: HistoryToolName,
       started: Count,
       prompt: Schema.NullOr(ordinal),
     }),
@@ -625,7 +629,7 @@ export const StartedTotals = Schema.Array(
     session: SessionId,
     kind: StartedBy.fields.kind,
     title,
-    tool: HistoryTool,
+    tool: HistoryToolName,
     machine: Schema.String,
     startedBy: Schema.NullOr(SessionId),
     startedAt: common.at,

@@ -1,4 +1,5 @@
 {
   "extends": "../../tsconfig.node.json",
+  "compilerOptions": { "customConditions": ["fleetfrog-cli"] },
   "include": ["src", "tsdown.config.ts"]
 }

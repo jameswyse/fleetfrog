@@ -1,5 +1,7 @@
 import { DateTime, Schema } from "effect";
 
+import { replyName } from "#replyName";
+
 import { Amount, Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
 import { ReportedList, ReportedText } from "./reported.ts";
@@ -95,7 +97,7 @@ export type LimitsCheck = typeof LimitsCheck.Type;
 
 export const AccountLimits = Schema.Struct({
   key: Schema.String,
-  tool: LimitTool,
+  tool: replyName(LimitTool),
   ...reading,
   readAt: Schema.DateTimeUtc,
   check: LimitsCheck,
@@ -104,7 +106,7 @@ export const AccountLimits = Schema.Struct({
 export type AccountLimits = typeof AccountLimits.Type;
 
 export const PlanLimits = Schema.Struct({
-  tool: LimitTool,
+  tool: replyName(LimitTool),
   ...reading,
   readAt: Schema.DateTimeUtc,
   ageSeconds: Count,

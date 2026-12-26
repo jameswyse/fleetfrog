@@ -3,7 +3,7 @@ import { Schema, Struct } from "effect";
 import { ActivityExample } from "./activityReport.ts";
 import { addDays } from "./calendarDay.ts";
 import { Amount, Count } from "./count.ts";
-import { HistoryTool } from "./history.ts";
+import { HistoryToolName } from "./history.ts";
 import { UsageRead } from "./usage.ts";
 
 export const InsightsRead = Schema.Struct(Struct.omit(UsageRead.fields, ["by", "branch"]));
@@ -65,14 +65,14 @@ export const SkillInsight = Schema.Struct({
   unknown: Count,
   example: Example,
   sources: Schema.Array(
-    Schema.Struct({ agent: HistoryTool, machine: Schema.NullOr(Schema.String), loads: Count }),
+    Schema.Struct({ agent: HistoryToolName, machine: Schema.NullOr(Schema.String), loads: Count }),
   ),
 });
 export type SkillInsight = typeof SkillInsight.Type;
 export const SkillInsights = Schema.Array(SkillInsight);
 
 const measured = {
-  agent: HistoryTool,
+  agent: HistoryToolName,
   count: Count,
   timed: Count,
   median: Schema.NullOr(Amount),

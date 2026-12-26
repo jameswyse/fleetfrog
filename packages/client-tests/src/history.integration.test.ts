@@ -20,11 +20,11 @@ import {
   usageRead,
 } from "@fleetfrog/hub/testHistory";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { SessionPage } from "@fleetfrog/protocol/domain/history";
+import { SessionList, SessionPage } from "@fleetfrog/protocol/domain/history";
 import { HomeLimits } from "@fleetfrog/protocol/domain/limits";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, connect, connectToHub } from "./testCli.ts";
+import { cliPath, connect, connectToHub, serve, success } from "./testCli.ts";
 
 const decodeEvents = Schema.decodeEffect(
   Schema.fromJsonString(SessionPage.mapFields(Struct.pick(["events", "usage"]))),
@@ -623,6 +623,96 @@ test(
       assert.contains(id, "project: Expected a UUID.");
       assert.contains(starter, "started-by: Expected a UUID.");
       assert.notContains(hyphens + id + starter, "private");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the CLI keeps sessions and plan limits from agents only a newer hub knows",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const tool = "future-agent";
+
+      const session = {
+        session: randomUUID(),
+        conversation: randomUUID(),
+        tool: "codex",
+        project: null,
+        machine: "orchard",
+        title: null,
+        latest: null,
+        startedBy: null,
+        startedAt: null,
+        activeAt: null,
+        folder: null,
+        reply: null,
+        subagent: null,
+        events: 2,
+        prompts: 1,
+        worked: 0,
+        incomplete: false,
+        started: 0,
+        startedTools: [],
+      };
+
+      const before = "/" + session.session;
+
+      const page = {
+        sessions: [
+          { ...session, startedTools: [tool] },
+          { ...session, session: randomUUID(), tool },
+        ],
+        before,
+      };
+
+      assert(Schema.is(SessionList)({ sessions: [session], before }));
+      assert(!Schema.is(SessionList)(page));
+
+      const env = yield* serve(({ id, tag }) => {
+        if (tag === "ReadProjects") {
+          return success(id, { projects: [], machines: [], repositories: [] });
+        }
+
+        if (tag === "Search") {
+          const hit = { ...session, tool, ordinal: 1, kind: "user", offset: 0, snippet: "pear" };
+
+          return success(id, { hits: [hit], before: null });
+        }
+
+        return success(
+          id,
+          tag === "Sessions"
+            ? page
+            : [
+                {
+                  tool,
+                  plan: "Orchard",
+                  windows: [],
+                  ageSeconds: 1,
+                  accountNumber: 1,
+                  readAt: "2026-06-03T10:00:00.000Z",
+                },
+              ],
+        );
+      });
+
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const run = (name: string) =>
+        spawner.string(ChildProcess.make(process.execPath, [cliPath, name], { env }));
+
+      assert.match(JSON.parse(yield* run("history-sessions")), {
+        sessions: [{ tool: "codex" }, { tool }],
+        before,
+      });
+      assert.match(JSON.parse(yield* run("plan-limits")), {
+        accounts: [{ tool, plan: "Orchard" }],
+      });
+      const query = yield* readOnlyTools(env);
+      assert.match((yield* query("history-search", { text: "pear" })).structuredContent, {
+        hits: [{ tool, snippet: "pear" }],
+      });
+      assert((yield* query("history-sessions", { agent: tool })).isError);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
