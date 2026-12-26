@@ -39,6 +39,10 @@ export interface UsageDays {
   readonly to: string;
 }
 
+export function chosenDays({ from, to }: Partial<UsageDays>) {
+  return from !== undefined && to !== undefined && from <= to ? { from, to } : null;
+}
+
 export function daysIn(range: UsageRange, today: string): UsageDays {
   return { from: addDays(today, 1 - rangeDays[range]), to: today };
 }

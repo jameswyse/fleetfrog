@@ -11,6 +11,7 @@ New to FleetFrog? [Install it](install.md), then [connect your coding agents](mc
 - [Sessions](sessions.md): find and read past conversations with coding agents
 - [Usage](usage.md): what your coding agents cost
 - [Limits](limits.md): how much of each coding agent plan is left
+- [Insights](insights.md) shows where agents spend time, which tools fail and how models compare
 
 Press `Ctrl K`, or `⌘K` on a Mac, to find a machine, project, repo, session, Library item, setting or problem by name.
 

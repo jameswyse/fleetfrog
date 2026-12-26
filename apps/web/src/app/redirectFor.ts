@@ -30,6 +30,7 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "LibraryCompare",
   "Usage",
   "Limits",
+  "Insights",
   "ClientSettings",
 ];
 

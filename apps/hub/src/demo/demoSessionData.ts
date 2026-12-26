@@ -77,6 +77,18 @@ export interface DemoSession {
 
 const day = 24;
 
+const browserChecks = (page: string, issue: string): readonly DemoStep[] => [
+  { command: `rg -l '${page}' tests`, output: `tests/${page}.spec.ts`, weight: 0.2 },
+  { command: `pnpm test:e2e ${page} --project=desktop`, output: "8 passed", weight: 18 },
+  {
+    command: `pnpm test:e2e ${page} --project=phone`,
+    output: `Exit code 1\n${issue}\n1 failed, 7 passed`,
+    weight: 23,
+  },
+  { command: `pnpm test:e2e ${page} --project=phone --last-failed`, output: "1 passed", weight: 7 },
+  { command: `pnpm test:e2e ${page}`, output: "16 passed", weight: 39 },
+];
+
 export const demoSessions: ReadonlyArray<DemoSession> = [
   {
     repository: "lilypad-api",
@@ -715,6 +727,10 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     turns: [
       {
         prompt: "Return a 409 when someone reuses an idempotency key with a different body.",
+        steps: [
+          { command: "pnpm test idempotency", output: "12 passed", weight: 18 },
+          { command: "git diff --check", output: "", weight: 0.2 },
+        ],
         reply:
           "The API stores a hash of the request with each key. The same body gets the original response, and a different one gets a `409` that names the key.",
       },
@@ -743,6 +759,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     turns: [
       {
         prompt: "Show plan limits on the billing page, with a warning when someone's close.",
+        steps: browserChecks("billing", "The upgrade link overlaps the usage bar."),
         reply:
           "Each limit shows what's used and what's left. It turns amber at 80%, with a link to compare plans.",
       },
@@ -757,6 +774,10 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     turns: [
       {
         prompt: "Hide the update banner once every agent is on the new version.",
+        steps: [
+          { command: "pnpm test versions", output: "18 passed", weight: 18 },
+          { command: "git diff --check", output: "", weight: 0.2 },
+        ],
         reply:
           "The banner goes when the last agent reconnects with the new version. An agent that's offline is listed by name, so you know what's left.",
       },
@@ -842,6 +863,10 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     turns: [
       {
         prompt: "Make a Grafana dashboard for the UPS.",
+        steps: [
+          { command: "pnpm test dashboard", output: "4 passed", weight: 18 },
+          { command: "git diff --check", output: "", weight: 0.2 },
+        ],
         reply:
           "It shows load, battery charge and minutes left, and marks each outage. An alert fires when there's under ten minutes left.",
       },
@@ -856,6 +881,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     turns: [
       {
         prompt: "Move the dashboard charts to the new colour tokens and check them in dark mode.",
+        steps: browserChecks("charts", "The legend clips the last label in dark mode."),
         reply:
           "All nine charts use the new tokens. Two series were too close in dark mode, so I swapped teal for amber in the second one.",
       },
@@ -884,8 +910,14 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     turns: [
       {
         prompt: "The focus ring is hard to see in dark mode.",
+        steps: browserChecks("controls", "The focus ring blends into the dark background."),
         reply:
           "It was 2.1:1 against the raised surface. The new ring is 4.6:1 on every surface we have.",
+      },
+      {
+        prompt: "Check the focus order too.",
+        steps: [{ command: "pnpm test focus", output: "28 passed", weight: 12 }],
+        reply: "The focus order follows the controls from left to right.",
       },
     ],
   },
@@ -898,8 +930,17 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     turns: [
       {
         prompt: "Update the Expo SDK and fix what breaks.",
+        steps: [
+          { command: "pnpm test mobile", output: "71 passed", weight: 18 },
+          { command: "git diff --check", output: "", weight: 0.2 },
+        ],
         reply:
           "Two things broke: the splash screen's config moved, and one camera permission has a new name. Both platforms build and start.",
+      },
+      {
+        prompt: "Try a cold start on both platforms.",
+        steps: [{ command: "pnpm test:launch", output: "2 passed", weight: 12 }],
+        reply: "Both apps opened on the home screen.",
       },
     ],
   },
@@ -926,8 +967,17 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     turns: [
       {
         prompt: "Log queries slower than 200 ms, without logging customer data.",
+        steps: [
+          { command: "pnpm test query-log", output: "14 passed", weight: 18 },
+          { command: "git diff --check", output: "", weight: 0.2 },
+        ],
         reply:
           "Slow queries log their text with placeholders, how long they took and the route. Parameters are never logged.",
+      },
+      {
+        prompt: "Does it hide parameters on a failed query too?",
+        steps: [{ command: "pnpm test query-error", output: "5 passed", weight: 12 }],
+        reply: "The error log also omits the values.",
       },
     ],
   },
@@ -954,8 +1004,14 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     turns: [
       {
         prompt: "The first load is 1.4 MB. Find what we don't need up front.",
+        steps: browserChecks("onboarding", "The checklist is missing on a slow connection."),
         reply:
           "The onboarding checklist pulled in the whole chart library. Loading it when it opens takes the first load to 610 KB.",
+      },
+      {
+        prompt: "Check the bundle size in CI from now on.",
+        steps: [{ command: "pnpm size", output: "610 kB of 700 kB", weight: 12 }],
+        reply: "The build now fails when the initial bundle exceeds 700 kB.",
       },
     ],
   },
@@ -968,8 +1024,14 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     turns: [
       {
         prompt: "Import a recipe from a URL.",
+        steps: browserChecks("import", "The import button is outside the viewport."),
         reply:
           "Paste an address and it reads the recipe's structured data. Sites without any fall back to the page's headings, and you can fix the result before you save it.",
+      },
+      {
+        prompt: "What happens if the URL redirects?",
+        steps: [{ command: "pnpm test redirects", output: "9 passed", weight: 12 }],
+        reply: "The importer follows up to five redirects.",
       },
     ],
   },
