@@ -19,7 +19,11 @@ const Message = UiSchema.TaggedEnum({
 
 const Page = Html.component({
   name: "Page",
-  props: Schema.Struct({ boats: Schema.Array(Schema.String), dated: Schema.Boolean }),
+  props: Schema.Struct({
+    boats: Schema.Array(Schema.String),
+    dated: Schema.Boolean,
+    onlyWhileChosen: Schema.optionalKey(Schema.Boolean),
+  }),
   model: Schema.Array(Schema.String),
   message: Message,
 }).make({
@@ -36,7 +40,10 @@ const Page = Html.component({
       filters: [
         choiceFilter({
           id: "machine",
-          options: boats.map((value) => ({ value, label: value, count: 1 })),
+          options:
+            h.props.onlyWhileChosen && chosen.length === 0
+              ? []
+              : boats.map((value) => ({ value, label: value, count: 1 })),
           active: chosen,
           label: (value) => (boats.includes(value) ? value : "Unknown machine"),
           onChange: (next = []) => Message.ChoseBoats({ boats: next }),
@@ -110,6 +117,25 @@ test(
       yield* play.click(button("Clear all"));
       yield* play.expect(button("Machine")).toBeAbsent();
       yield* play.expect(button("Filters")).toBeFocused();
+      assert.equal(Locator.textOf(play.root.get(status)), "0 chosen");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a filter that goes away while its choices are open leaves the others in the row",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(Page, {
+        boats: ["Elm"],
+        dated: true,
+        onlyWhileChosen: true,
+      });
+
+      yield* play.click(button("Elm, change machine filter"));
+      yield* play.click(button(/^Elm/u));
+      yield* play.expect(finder).toBeAbsent();
+      yield* play.expect(button("Active")).toBeFocused();
       assert.equal(Locator.textOf(play.root.get(status)), "0 chosen");
     }).pipe(Effect.provide(TestHost.layer())),
   ),

@@ -106,6 +106,7 @@ const Bar = Html.component({
   props: Schema.Struct({
     shown: Schema.Boolean,
     searchable: Schema.Boolean,
+    oneLine: Schema.Boolean,
     status: Status,
     fields: Schema.Array(FilterField),
   }),
@@ -122,7 +123,15 @@ const Bar = Html.component({
   events: Events,
 }).make({
   init: () => ({ ...closed, folded: false }),
-  onPropsChange: ({ shown }, previous) => (previous.shown && !shown ? Message.Closed() : undefined),
+  onPropsChange: ({ shown, fields }, previous) => {
+    if (previous.shown && !shown) {
+      return Message.Closed();
+    }
+
+    const lost = previous.fields.find(({ id }) => fields.every((field) => field.id !== id));
+
+    return lost && Message.LeftField({ field: lost.id });
+  },
   update: {
     ToggledRow: ($) => {
       const offered = offeredFields($.props.fields, $.model.folded);
@@ -140,6 +149,10 @@ const Bar = Html.component({
     Closed: ($) => ($.props.shown ? $.evolve(closed).run(focus(filterButton)) : $.evolve(closed)),
     OpenedField: ($, { field }) => $.evolve({ ...closed, open: true, field }).run(...focusEditor),
     LeftField: ($, { field: left }) => {
+      if ($.model.field !== left) {
+        return $.model;
+      }
+
       const offered = offeredFields($.props.fields, $.model.folded);
       const next = offered.find(({ id }) => id === left) ?? offered[0];
 
@@ -166,13 +179,13 @@ const Bar = Html.component({
     Folded: ($, { folded }) => $.evolve({ folded }),
   },
   view: (h, model) => {
-    const { status, fields, searchable } = h.props;
+    const { status, fields, searchable, oneLine } = h.props;
     const { open, folded } = model;
     const active = fields.flatMap(activeFilters);
     const field = fields.find(({ id }) => id === model.field);
 
     const besideTools = status.hint === null ? "@max-[24rem]/page:sr-only" : "max-md:sr-only";
-    const spaceForChips = searchable ? besideTools : "max-lg:sr-only";
+    const spaceForChips = oneLine ? "max-lg:sr-only" : besideTools;
     const shortcuts = fields.find(hasShortcuts);
     const offered = offeredFields(fields, folded);
     const only = onlyField(offered);
@@ -191,7 +204,7 @@ const Bar = Html.component({
       .key("done")
       .attr("type", "button")
       .on("click", Message.Closed())
-      .class(`${lineLink} ms-auto ${searchable ? "@max-[27rem]/page:hidden" : "max-md:hidden"}`)
+      .class(`${lineLink} ms-auto ${oneLine ? "max-md:hidden" : "@max-[27rem]/page:hidden"}`)
       .children("Done");
 
     const fieldChoice = (candidate: FilterField) => {
@@ -282,7 +295,7 @@ const Bar = Html.component({
 
     const lead = h.div
       .key("lead")
-      .class("relative flex min-w-32 flex-1 items-center gap-2")
+      .class(`relative flex flex-1 items-center gap-2 ${searchable ? "min-w-32" : "min-w-0"}`)
       .children(
         shortcuts !== undefined &&
           h.div
@@ -295,14 +308,15 @@ const Bar = Html.component({
             )
             .onMount(watchOverflow().pipe(Mount.map((value) => Message.Folded({ folded: value }))))
             .children(shortcutButtons(h, shortcuts)),
-        h.div
-          .key("search")
-          .class(
-            shortcuts !== undefined && !folded
-              ? "w-56 min-w-40 shrink-[9999]"
-              : "min-w-0 flex-1 md:max-w-104",
-          )
-          .children(h.slots.search),
+        searchable &&
+          h.div
+            .key("search")
+            .class(
+              shortcuts !== undefined && !folded
+                ? "w-56 min-w-40 shrink-[9999]"
+                : "min-w-0 flex-1 md:max-w-104",
+            )
+            .children(h.slots.search),
       );
 
     const tools = h.div
@@ -368,14 +382,14 @@ const Bar = Html.component({
 
     const bar = h.div.attr("data-filter-bar", "");
 
-    return searchable
-      ? bar
+    return oneLine
+      ? bar.class("flex items-center gap-2 max-xs:flex-wrap").children(tools, row)
+      : bar
           .class("space-y-2")
           .children(
             h.div.key("toolbar").class("flex flex-wrap items-center gap-2").children(lead, tools),
             row,
-          )
-      : bar.class("flex items-center gap-2 max-xs:flex-wrap").children(tools, row);
+          );
   },
 });
 
@@ -387,7 +401,7 @@ export function FilterBar<M, R = never>(
     readonly status: typeof Status.Type;
     readonly filters: ReadonlyArray<PageFilter<M> | false>;
     readonly search: View.Content<M, R> | null;
-    readonly actions: View.Children<M, R>;
+    readonly actions: View.Children<M, R> | null;
     readonly onClear: M;
   },
 ) {
@@ -408,10 +422,11 @@ export function FilterBar<M, R = never>(
     props: {
       shown,
       searchable: search !== null,
+      oneLine: search === null && actions === null,
       status,
       fields: filters.map(({ field }) => field),
     },
-    slots: { search, actions },
+    slots: { search, actions: actions ?? [] },
     onEmit: {
       Changed: ({ field, change }) =>
         filters.find((filter) => filter.field.id === field)?.onChange(change),

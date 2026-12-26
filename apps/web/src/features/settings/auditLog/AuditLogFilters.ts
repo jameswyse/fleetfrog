@@ -101,7 +101,7 @@ export const AuditLogFilters = Html.component({
           searching: false,
         },
         search: null,
-        actions: [],
+        actions: null,
         onClear: filter(noFilters),
         filters: [
           choiceFilter({
