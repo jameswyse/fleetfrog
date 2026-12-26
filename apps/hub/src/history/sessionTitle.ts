@@ -4,6 +4,7 @@ const enoughToRecognise = 40;
 
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 const roleIntroduction = /^(?:act as|you are|you're)\s+(?:the|an?)\s+/i;
+const appNotice = /^(?:\[T3 Code: [^\]\n]+\][ \t]*\r?\n\s*)+(?=\S)/;
 const headingMarks = /^#{1,6}\s+/;
 const link = /\[([^[\]\n]+)\]\([^()\s]+\)/g;
 const bold = /(?<![\w*])\*\*(?=\S)([^*\n]+)(?<=\S)\*\*(?![\w*])/g;
@@ -22,7 +23,8 @@ function openingSentences(paragraph: string) {
   return opening.trim().replace(/(?<=[^\s.])\.$/, "");
 }
 
-function titleOf(request: string) {
+function titleOf(text: string) {
+  const request = text.replace(appNotice, "");
   const [opening = ""] = request.split(headingMarks.test(request) ? "\n" : /\n\s*\n/, 1);
 
   const words = opening

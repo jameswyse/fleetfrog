@@ -11,6 +11,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { openPage } from "./openSessionsPage.ts";
 import {
+  emptyGroup,
   lidHelper,
   lidSession,
   orchard,
@@ -22,6 +23,7 @@ import {
   valvePath,
   valveSession,
 } from "./testSessions.ts";
+import { watchSessionReading } from "./watchSessionReading.ts";
 
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -1168,6 +1170,33 @@ test(
 );
 
 test(
+  "a search in an empty group has no matches and stops announcing that it is searching",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const route = AppRoute.Sessions({ search: { group: emptyGroup, projects: [orchard] } });
+      const { play, pass } = yield* openPage(route);
+      yield* play.type(searchBox, "pump");
+      yield* pass("300 millis");
+      yield* play.expect(Locator.text('No sessions match "pump".')).toExist();
+      assert.equal(play.root.query(Locator.text("Searching…")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a failed first search stops announcing that it is searching",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, pass } = yield* openPage(list, (opening) => opening.interruptOnly("Sessions"));
+      yield* play.type(searchBox, "pump");
+      yield* pass("300 millis");
+      yield* play.expect(HtmlLocator.role("alert")).toExist();
+      assert.equal(play.root.query(Locator.text("Searching…")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "searching after a failed load keeps the page in use while sessions load",
   testEffect(() =>
     Effect.gen(function* () {
@@ -1224,10 +1253,10 @@ test(
 );
 
 test(
-  "a session that carries on keeps its place in the list until the latest are asked for",
+  "sessions update at the top and keep their places until the reader returns there",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass, told } = yield* openPage(list);
+      const { play, hub, told } = yield* openPage(list);
       const pumpFirst = /Which pump.*Print a lid/s;
       const lidFirst = /Print a lid.*Which pump/s;
       const listedTitles = () => Locator.textOf(play.root.get(HtmlLocator.role("list")));
@@ -1235,22 +1264,95 @@ test(
 
       yield* hub.continueAt(lidSession, "2026-09-01T05:00:00.000Z");
       yield* told("sessions");
-      assert.match(listedTitles(), pumpFirst);
 
-      yield* play.click(button("Show latest"));
       assert.match(listedTitles(), lidFirst);
       yield* play.expect(button("Show latest")).toBeAbsent();
 
+      yield* play.mounted(watchSessionReading, true);
       yield* hub.continueAt(pumpSession, "2026-09-01T06:00:00.000Z");
       yield* told("sessions");
       assert.match(listedTitles(), lidFirst);
 
-      yield* TestHost.setVisible(false);
-      yield* pass("30 seconds");
-      yield* TestHost.setVisible(true);
+      yield* play.mounted(watchSessionReading, false);
       yield* TestHost.settle;
       assert.match(listedTitles(), pumpFirst);
       yield* play.expect(button("Show latest")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "closing View options releases a refresh after the pointer has already lifted",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, told } = yield* openPage(list);
+      const titles = () => Locator.textOf(play.root.get(Locator.attr("data-session-rows", "")));
+      yield* play.click(button("View options"));
+      yield* play.mounted(watchSessionReading, true);
+      yield* hub.continueAt(lidSession, "2026-09-01T05:00:00.000Z");
+      yield* told("sessions");
+      yield* play.mounted(watchSessionReading, false);
+      assert.match(titles(), /Which pump.*Print a lid/s);
+      yield* play.click(button("View options"));
+      assert.match(titles(), /Print a lid.*Which pump/s);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "search results follow new activity without moving a row being read",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, told, pass } = yield* openPage(list);
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      const titles = () => Locator.textOf(play.root.get(HtmlLocator.role("list")));
+
+      yield* play.mounted(watchSessionReading, true);
+      yield* hub.continueAt(valveSession, "2026-09-01T05:00:00.000Z");
+      yield* told("sessions");
+      assert.match(titles(), /Which pump.*Compare the valves/s);
+      yield* play.mounted(watchSessionReading, false);
+      assert.match(titles(), /Compare the valves.*Which pump/s);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "returning to a row while a refresh is pending holds the visible order",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, told } = yield* openPage(list);
+      const titles = () => Locator.textOf(play.root.get(HtmlLocator.role("list")));
+      yield* play.mounted(watchSessionReading, true);
+      const refresh = yield* hub.hold("Sessions");
+      yield* hub.continueAt(lidSession, "2026-09-01T05:00:00.000Z");
+      yield* told("sessions");
+      yield* play.mounted(watchSessionReading, false);
+      yield* play.mounted(watchSessionReading, true);
+      yield* refresh.release;
+      yield* TestHost.settle;
+      assert.match(titles(), /Which pump.*Print a lid/s);
+      yield* play.mounted(watchSessionReading, false);
+      assert.match(titles(), /Print a lid.*Which pump/s);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "new sessions beneath an expanded row wait while someone reads it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, told } = yield* openPage(list, (opening) => opening.addLidHelpers(1));
+      yield* play.click(button("1 session beneath Print a lid"));
+      yield* play.expect(link(/Lid helper 1/)).toExist();
+
+      yield* play.mounted(watchSessionReading, true);
+      yield* hub.addLidHelpers(2);
+      yield* told("sessions");
+      assert.equal(play.root.query(link(/Lid helper 2/)), undefined);
+      yield* play.mounted(watchSessionReading, false);
+      yield* play.expect(link(/Lid helper 2/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -1260,6 +1362,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, follow, pass } = yield* openPage(list);
+      yield* play.mounted(watchSessionReading, true);
       yield* hub.continueAt(lidSession, "2026-09-01T05:00:00.000Z");
       yield* pass("30 seconds");
 
@@ -1293,6 +1396,8 @@ test(
       yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
       yield* play.click(button("View options"));
       yield* TestHost.settle;
+
+      yield* play.mounted(watchSessionReading, true);
 
       for (let helper = 50; helper < 100; helper += 1) {
         yield* hub.continueAt(lidHelper(helper).session, "2026-09-03T03:00:00.000Z");

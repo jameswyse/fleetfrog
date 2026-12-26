@@ -108,6 +108,7 @@ import { runnerPrices } from "./0108_runnerPrices.ts";
 import { clientSettings } from "./0109_clientSettings.ts";
 import { unavailableCheckouts } from "./0110_unavailableCheckouts.ts";
 import { pullRequests } from "./0111_pullRequests.ts";
+import { wrappedRequests } from "./9000_wrappedRequests.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -220,4 +221,5 @@ export const migrations = {
   "0109_clientSettings": clientSettings,
   "0110_unavailableCheckouts": unavailableCheckouts,
   "0111_pullRequests": pullRequests,
+  "9000_wrappedRequests": wrappedRequests,
 };

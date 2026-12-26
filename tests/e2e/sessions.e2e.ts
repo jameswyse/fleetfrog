@@ -128,7 +128,10 @@ testSessionPages(
   "[deterministic] the last page of sessions takes keyboard focus to its first new row, and deleting a session from its menu takes it to the next",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/sessions?agents=["codex"]`);
-    await waitUntilCollected(browser, screen.getByText(`${onePage + 2} sessions`, { exact: true }));
+    await waitUntilCollected(
+      browser,
+      screen.getByRole("status").filter({ hasText: `${onePage + 2} sessions` }),
+    );
     await browser.goto(`${fleet.url}/sessions`);
     const more = screen.getByRole("button", { name: /^Show more sessions/ });
     const rows = screen.getByRole("link", { name: /Prune row/ });
@@ -144,6 +147,36 @@ testSessionPages(
     await expect(rows).toHaveCount(onePage + 1);
     await expect(rows.nth(onePage)).toHaveAttribute("href", String(next));
     await expect(rows.nth(onePage)).toBeFocused();
+  },
+);
+
+testSessionPages(
+  "[deterministic] a new session waits while a row has focus and appears back at the top",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/sessions?agents=["codex"]`);
+    await waitUntilCollected(
+      browser,
+      screen.getByRole("status").filter({ hasText: "52 sessions" }),
+    );
+    const row = screen.getByRole("link", { name: "Prune row 12" });
+    await row.press("Shift+F10");
+    await expect(screen.getByRole("menuitem", { name: "Delete session…" })).toBeVisible();
+
+    recordCodexSession(fleet.directory, {
+      startedAt: "2026-12-21T01:00",
+      prompt: "Check the apple trees.",
+    });
+    await expect(screen.getByRole("status").filter({ hasText: "53 sessions" })).toBeVisible({
+      timeout: 45_000,
+    });
+    const added = screen.getByRole("link", { name: "Check the apple trees" });
+    await expect(added).toHaveCount(0);
+    await browser.keyboard.press("Escape");
+    await expect(row).toBeFocused();
+    await expect(added).toHaveCount(0);
+    await browser.keyboard.press("/");
+    await expect(added).toBeVisible();
+    await expect(screen.getByRole("searchbox", { name: "Search sessions" })).toBeFocused();
   },
 );
 

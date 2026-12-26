@@ -2,10 +2,23 @@ import { fields, literal } from "./appArguments.ts";
 
 import type { SessionApp } from "./sessionApp.ts";
 
+const instructions =
+  "<t3_code_(?:orchestration_)?instructions>(?:[^<]|<(?!/?t3_code_(?:orchestration_)?instructions>))*</t3_code_(?:orchestration_)?instructions>\\s*";
+
+const runtime = "<runtime_info>(?:[^<]|<(?!/?runtime_info>))*</runtime_info>\\s*";
+
+const linking =
+  "<pull_request_linking>(?:[^<]|<(?!/?pull_request_linking>))*</pull_request_linking>\\s*";
+
+const workspace = "<workspace_folders>(?:[^<]|<(?!/?workspace_folders>))*</workspace_folders>\\s*";
+const endRequest = `</user_request>\\s*(?:${instructions}|${runtime}|${linking}|${workspace})*(?:</user_query>\\s*)?$`;
+
 const wrapper = {
-  before:
-    /^(?:<timestamp>[^<]*<\/timestamp>\s*)?(?:<user_query>\s*)?<t3_code_(?:orchestration_)?instructions>(?:[^<]|<(?!\/t3_code_))*<\/t3_code_(?:orchestration_)?instructions>\s*<user_request>\s*/,
-  after: /<\/user_request>(?:[^<]|<(?!\/user_request>))*$/,
+  before: new RegExp(
+    "^(?:<timestamp>[^<]*</timestamp>\\s*)?(?:<user_query>\\s*)?" +
+      `(?:${instructions}<user_request>|<user_request>(?=\\s*\\[T3 Code:|[\\s\\S]*${endRequest}))\\s*`,
+  ),
+  after: new RegExp(endRequest),
 };
 
 const placeholderTitle = /^T3 Code (?=\S*$)\S*?[0-9a-f]{8}/;

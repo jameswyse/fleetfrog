@@ -23,7 +23,8 @@ export const overviewSearch = <M>(h: Html.H<M>, options: OverviewSearch<M>) =>
     value: options.value,
     maxLength: options.maxLength,
     shortcut: options.shortcut,
-    className: "text-sm max-md:h-11",
+    className:
+      "text-sm max-md:h-11 @max-[14rem]/lead:[&>svg]:hidden @max-[14rem]/lead:[&_input]:ps-2",
     onSearch: options.onSearch,
     onClear: options.onClear,
   }).onMount(revealSearch({}));

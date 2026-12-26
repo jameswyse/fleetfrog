@@ -9,7 +9,12 @@ import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { handedOver, sentFromThread, wrappedForDeepSeek } from "./apps/testT3Prompts.ts";
+import {
+  handedOver,
+  sentFromThread,
+  wrappedForDeepSeek,
+  wrappedRequest,
+} from "./apps/testT3Prompts.ts";
 import { hubSessionId } from "./recordingId.ts";
 import { common, header, line, origin, setup } from "./testHistory.ts";
 import { sessionLibrary, workshop } from "./testSessions.ts";
@@ -1206,7 +1211,7 @@ test(
           at: time(10),
           events: [
             prompt(
-              wrappedForDeepSeek(
+              wrappedRequest(
                 sentFromThread("pump", "Act as the review sub-agent for this task.\n\n" + message),
               ),
             ),

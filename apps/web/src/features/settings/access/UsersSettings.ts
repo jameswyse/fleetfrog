@@ -114,6 +114,7 @@ export const UsersSettings = Html.component({
           unreadSettings(h, list, h.queries.fleet),
           list?._tag === "Ready" &&
             SettingsSection(h, {
+              hideTitle: true,
               title: plural(list.value.length, "user", "users"),
               children: [
                 h.ul.class("divide-y divide-line").children(

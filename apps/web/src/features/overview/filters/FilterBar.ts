@@ -1,7 +1,7 @@
 import { Equal, Schema } from "effect";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { ChevronLeft, ListFilter } from "lucide";
+import { ChevronLeft, Info, ListFilter } from "lucide";
 
 import { Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -311,15 +311,6 @@ const Bar = Html.component({
     const active = fields.flatMap(activeFilters);
     const field = fields.find(({ id }) => id === model.field);
 
-    const besideTools =
-      status.hint === null && period === null ? "@max-[24rem]/page:sr-only" : "max-md:sr-only";
-
-    const spaceForChips = h.props.navigation
-      ? "max-sm:absolute max-sm:end-0 max-sm:bottom-full max-sm:mb-2 max-sm:flex max-sm:h-11 max-sm:items-center"
-      : oneLine
-        ? "max-lg:sr-only"
-        : besideTools;
-
     const shortcuts = fields.find(hasShortcuts);
     const offered = offeredFields(fields, folded);
     const only = onlyField(offered);
@@ -414,12 +405,6 @@ const Bar = Html.component({
                 key: "active",
                 label: "Active filters",
                 children: [
-                  status.hint !== null &&
-                    h.span
-                      .key("hint")
-                      .attr("aria-hidden", "true")
-                      .class("w-36 shrink-0 text-xs text-ink-muted md:hidden")
-                      .children(status.hint),
                   ...active.map((item) => filterChip(h, item)),
                   clearAll("@min-[19rem]/page:hidden"),
                 ],
@@ -427,13 +412,53 @@ const Bar = Html.component({
               clearAll("max-xs:hidden"),
             ];
 
-    const minimum = h.props.navigation ? "min-w-[min(100%,8rem)]" : "min-w-32";
+    const countOnTab =
+      shortcuts !== undefined && !folded && active.every(({ field: id }) => id === shortcuts.id);
+
+    const repeated =
+      period === null &&
+      !oneLine &&
+      status.hint === null &&
+      !status.searching &&
+      (countOnTab || (!searchable && active.length === 0));
+
+    const hideWhenEmpty = searchable && active.length === 0 && status.hint === null;
+    const details = period !== null || (searchable && status.hint === null && !status.searching);
+
+    const inlineStatus =
+      period !== null
+        ? "@max-[36rem]/lead:sr-only"
+        : details
+          ? "@max-[25rem]/lead:sr-only"
+          : "max-w-[45%] text-xs text-pretty";
+
+    const result = h.p
+      .key("status")
+      .attrs({ role: "status", "aria-busy": status.outdated ? "true" : undefined })
+      .class(
+        "transition-opacity aria-busy:opacity-50 text-sm text-ink-muted tabular-nums",
+        open || repeated ? "sr-only" : oneLine ? "min-w-0 max-md:shrink" : inlineStatus,
+        hideWhenEmpty && "group-has-[input:placeholder-shown]/lead:sr-only",
+      )
+      .children(
+        status.searching
+          ? h.span
+              .key("searching")
+              .class("appears-late flex items-center gap-2")
+              .children(Spinner(h), "Searching…")
+          : [
+              status.hint ?? status.text,
+              status.note !== null && h.span.class("sr-only").children(` ${status.note}`),
+            ],
+      );
+
+    const minimum = "min-w-[min(100%,9rem)]";
 
     const lead = h.div
       .key("lead")
       .attr("data-filter-part", "")
       .class(
-        `@container/lead relative flex flex-1 items-center gap-2 ${searchable ? minimum : "min-w-0"} ${grouped ? "max-md:basis-full" : period === null ? "" : "max-xs:basis-full"}`,
+        `group/lead @container/lead relative flex flex-1 items-center gap-1 sm:gap-2 ${searchable ? minimum : "min-w-0"} ${grouped ? "max-md:basis-full" : period === null ? "" : "max-xs:basis-full"}`,
       )
       .children(
         period !== null && periodPicker(h, period, draft),
@@ -457,6 +482,30 @@ const Bar = Html.component({
                 : "min-w-0 flex-1 md:max-w-104",
             )
             .children(h.slots.search),
+        result,
+        details &&
+          !repeated &&
+          !open &&
+          status.text !== null && [
+            h.button
+              .attrs({
+                type: "button",
+                "aria-label": period !== null ? "Period details" : "Result count",
+                popovertarget: "filter-details",
+              })
+              .class(
+                "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-fill-hover max-md:h-11",
+                period !== null ? "@min-[36rem]/lead:hidden" : "@min-[25rem]/lead:hidden",
+                hideWhenEmpty && "group-has-[input:placeholder-shown]/lead:hidden",
+              )
+              .children(Icon(h, Info)),
+            h.p
+              .attrs({ id: "filter-details", popover: "auto" })
+              .class(
+                "fixed inset-0 m-auto max-w-[90vw] rounded-lg border border-line bg-surface p-4 text-sm text-ink shadow-lg",
+              )
+              .children(status.text),
+          ],
       );
 
     const tools = h.div
@@ -499,25 +548,7 @@ const Bar = Html.component({
         h.props.navigation && (open || active.length > 0) && "max-sm:col-span-full",
       )
       .children(
-        h.p
-          .key("status")
-          .attrs({ role: "status", "aria-busy": status.outdated ? "true" : undefined })
-          .class(
-            open
-              ? "sr-only"
-              : `min-w-0 shrink-0 transition-opacity aria-busy:opacity-50 text-sm text-ink-muted tabular-nums max-md:me-1 ${period === null ? "max-sm:shrink" : "max-md:shrink"} ${active.length > 0 ? spaceForChips : ""}`,
-          )
-          .children(
-            status.searching
-              ? h.span
-                  .key("searching")
-                  .class("appears-late flex items-center gap-2")
-                  .children(Spinner(h), "Searching…")
-              : [
-                  status.hint ?? status.text,
-                  status.note !== null && h.span.class("sr-only").children(` ${status.note}`),
-                ],
-          ),
+        oneLine && result,
         line,
         draft !== null &&
           dateRangeForm(h, {
@@ -551,7 +582,7 @@ const Bar = Html.component({
                   "col-span-full row-start-1 min-[80rem]:col-span-1 min-[80rem]:col-start-2",
               )
               .children(lead, tools),
-            row,
+            (active.length > 0 || open || draft !== null) && row,
           );
 
     return open || draft !== null ? bar.attr(escapeRegion, "").onMount(EscapeRow({})) : bar;

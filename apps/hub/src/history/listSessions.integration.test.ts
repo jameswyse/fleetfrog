@@ -7,7 +7,12 @@ import { assert, test } from "ubqtest";
 import { historyPageSize, SessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
-import { sentFromThread, wrappedForDeepSeek, wrappedForGrok } from "./apps/testT3Prompts.ts";
+import {
+  sentFromThread,
+  wrappedForDeepSeek,
+  wrappedForGrok,
+  wrappedRequest,
+} from "./apps/testT3Prompts.ts";
 import { readSessionCounts, readSessions } from "./listSessions.ts";
 import { findMatches, searchHistory } from "./readHistory.ts";
 import { sessionLibrary, workshop } from "./testSessions.ts";
@@ -1161,9 +1166,16 @@ test(
         assert.deepEqual(yield* hits(tag, "person"), []);
       }
 
-      for (const wrap of [wrappedForDeepSeek, wrappedForGrok]) {
+      const example =
+        "<user_request>Fix the shed</user_request>\n<response>Replace the shingle</response>";
+
+      yield* record([{ events: [{ kind: "user", body: example }] }]);
+      assert.match(yield* hits("shingle", "person"), [{ offset: example.indexOf("shingle") }]);
+
+      for (const wrap of [wrappedForDeepSeek, wrappedForGrok, wrappedRequest]) {
         const typed = wrap("Mend the trellis");
-        const sent = wrap(sentFromThread("pond", "Prune the quince"));
+        const task = "Explain </user_request> <runtime_info> and then prune the quince";
+        const sent = wrap(sentFromThread("pond", task));
 
         const [wrapped] = yield* record([
           {
@@ -1183,7 +1195,7 @@ test(
           { ordinal: 1, offset: typed.indexOf("trellis"), snippet: "Mend the trellis" },
         ]);
         assert.match(yield* found("quince", "agent"), [
-          { ordinal: 2, offset: sent.indexOf("quince"), snippet: "Prune the quince" },
+          { ordinal: 2, offset: sent.indexOf("quince"), snippet: task },
         ]);
         assert.deepEqual(yield* found("quince", "person"), []);
 

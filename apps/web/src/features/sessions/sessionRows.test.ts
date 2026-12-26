@@ -26,6 +26,7 @@ const activeAt = (minute: number) => {
 const [oldest, older, newer, newest] = [activeAt(10), activeAt(20), activeAt(30), activeAt(40)];
 
 const holding = (...sessions: ReadonlyArray<ReturnType<typeof listed>>) => ({
+  pages: 1,
   listing: { owner: "tester", purges: 0, text: noText, filter: {}, order },
   sessions,
 });
@@ -38,13 +39,12 @@ const listOf = (before: string | null, ...sessions: ReadonlyArray<ReturnType<typ
 const beyond = ({ activeAt: at, session }: ReturnType<typeof listed>) => `${at ?? ""}/${session}`;
 
 const titles = (...arranged: Parameters<typeof arrangeRows>) =>
-  arrangeRows(...arranged).sections.flatMap(({ items }) => items.map(({ title }) => title));
+  arrangeRows(...arranged).flatMap(({ items }) => items.map(({ title }) => title));
 
 test("a held session pushed onto the next page keeps its row", () => {
   const list = listOf(beyond(newer), newest, newer);
 
   assert.deepEqual(titles(holding(newer, older), list, order, day), [newer.title, older.title]);
-  assert.equal(arrangeRows(holding(newer, older), list, order, day).outdated, true);
 });
 
 test("a held session that left the results loses its row, even with more pages to load", () => {
@@ -117,4 +117,32 @@ test("a session that left a paused search loses its row once the search has pass
   const list = listOf(beyond(oldest), newer);
 
   assert.deepEqual(titles(holding(newer, older), list, order, day), [newer.title]);
+});
+
+test("loading another page extends a hold, but a late arrival on that page waits", () => {
+  const held = holding(newest);
+  const first = listOf(beyond(newest), newest);
+
+  const next = (items: typeof first.items) =>
+    AsyncResult.success({
+      pages: [...first.pages, ...listOf(null, ...items).pages],
+      items: [...first.items, ...items],
+    });
+
+  const extended = holdRows(held, held.listing, next([older, oldest]));
+  assert.deepEqual(extended?.sessions, [newest, older, oldest]);
+  const refreshed = holdRows(extended, held.listing, next([newer, older, oldest]));
+  assert.deepEqual(refreshed?.sessions, [newest, older, oldest]);
+});
+
+test("a held row targets the latest copy of its conversation, even after it leaves the page", () => {
+  const held = holding(older, oldest);
+  const copy = { ...newest, conversation: oldest.conversation };
+  const changed = holdRows(held, held.listing, loaded(listOf(null, copy, older)));
+  assert.deepEqual(
+    changed?.sessions.map(({ session }) => session),
+    [older.session, copy.session],
+  );
+  const later = listOf(beyond(newer), newer);
+  assert.deepEqual(titles(changed, later, order, day), [older.title, copy.title]);
 });

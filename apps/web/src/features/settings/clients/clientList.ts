@@ -45,6 +45,7 @@ export function clientList<M>(
   },
 ) {
   return SettingsSection(h, {
+    hideTitle: true,
     title: plural(grants.length, "client"),
     children: [
       h.ul.class("divide-y divide-line").children(

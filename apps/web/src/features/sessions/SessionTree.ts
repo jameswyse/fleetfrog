@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Equal, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -34,7 +34,7 @@ import {
   Today,
 } from "./sessionQueries.ts";
 import { nestingAt, sessionHref, sessionLink } from "./sessionRow.ts";
-import { narrowRows } from "./sessionRows.ts";
+import { holdPositions, keptRows, narrowRows, Positions } from "./sessionRows.ts";
 import { sessionTitle } from "./sessionsView.ts";
 
 import type { View } from "effect/ui";
@@ -57,6 +57,8 @@ const Message = UiSchema.TaggedEnum({
   ChangedActions: { change: ContextMenuChange },
   RequestedMore: {},
   Refused: {},
+  Read: {},
+  Released: {},
   Retried: {},
 });
 type Message = typeof Message.Type;
@@ -72,6 +74,8 @@ const StartedSessions = Html.component({
   props: Schema.Struct({
     owner: Schema.String,
     session: SessionId,
+    reading: Schema.Boolean,
+    purges: Count,
     expected: Count,
     filter: SessionFilter,
     view: SessionsView,
@@ -80,7 +84,10 @@ const StartedSessions = Html.component({
     opened: OpenedSessions,
     project: Schema.NullOr(ProjectId),
   }),
-  model: Schema.Struct({ actions: Schema.NullOr(OpenContextMenu) }),
+  model: Schema.Struct({
+    actions: Schema.NullOr(OpenContextMenu),
+    held: Schema.NullOr(Positions),
+  }),
   message: Message,
   events: Events,
   queries: {
@@ -93,21 +100,50 @@ const StartedSessions = Html.component({
       onChange: (result) =>
         AsyncResult.isSuccess(result) && isNextRefused(result.value)
           ? Message.Refused()
-          : undefined,
+          : AsyncResult.isSuccess(result) && !result.waiting
+            ? Message.Read()
+            : undefined,
     },
   },
 })
   .make({
-    init: () => ({ actions: null }),
+    init: () => ({ actions: null, held: null }),
+    onPropsChange: ({ reading, filter, purges }, previous) =>
+      purges !== previous.purges || !Equal.equals(filter, previous.filter)
+        ? Message.Released()
+        : previous.reading !== reading
+          ? Message.Read()
+          : undefined,
     update: {
       Toggled: ($, { session }) => $.emit(Events.Toggled({ session })),
-      Requested: ($, { request }) => $.emit(Events.Requested({ request })),
+      Requested: ($, { request }) =>
+        $.evolve({ actions: null }).emit(Events.Requested({ request })),
       ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
       RequestedMore: ($) => $.loadMore("started"),
       Refused: ($) => $.reset("started"),
+      Released: ($) => $.evolve({ held: null, actions: null }),
+      Read: ($) => {
+        const started = $.queries.started;
+
+        if (!AsyncResult.isSuccess(started)) {
+          return $.model;
+        }
+
+        const { actions } = $.model;
+        const previous = $.props.reading || actions !== null ? $.model.held : null;
+        const held = holdPositions(previous, started.value, "started");
+
+        return $.evolve({
+          held,
+          actions:
+            actions && held.sessions.some(({ session }) => session === actions.target)
+              ? actions
+              : null,
+        });
+      },
       Retried: ($) => $.run(refreshSessions.make({})),
     },
-    view: (h, { actions }) => {
+    view: (h, { actions, held }) => {
       const { session, expected, depth, project } = h.props;
       const started = keepLoadedPages(h.queries.started, ({ before }) => before !== null);
       const places = loadedPlaces(h.queries.projects);
@@ -119,9 +155,14 @@ const StartedSessions = Html.component({
       const indent = "ps-4 @min-[68rem]:ps-6 ";
       const row = "flex min-h-(--nested-row) items-center gap-3 text-[0.8125rem] text-ink-muted ";
 
+      const items =
+        list && (h.props.reading || actions !== null) && held !== null
+          ? keptRows(held.sessions, list, "started").map(({ item }) => item)
+          : (list?.items ?? []);
+
       const rows = (area: MenuArea<Message>) =>
         loaded
-          ? narrowRows(list.items, h.props.filter).map((item) =>
+          ? narrowRows(items, h.props.filter).map((item) =>
               // oxlint-disable-next-line eslint/no-use-before-define -- A session and the list beneath it draw each other.
               sessionBranch(h, item, {
                 ...h.props,
@@ -198,7 +239,7 @@ const StartedSessions = Html.component({
                 ),
           );
 
-      const target = list?.items.find((item) => item.session === actions?.target);
+      const target = items.find((item) => item.session === actions?.target);
 
       return ContextMenu(h, {
         key: `started-${session}`,
@@ -221,6 +262,8 @@ const StartedSessions = Html.component({
 
 interface Branch<M> extends Omit<Parameters<typeof sessionLink<M>>[2], "depth"> {
   readonly owner: string;
+  readonly reading: boolean;
+  readonly purges: number;
   readonly filter: SessionFilter;
   readonly depth: number;
   readonly opened: typeof OpenedSessions.Type;
@@ -273,6 +316,8 @@ export function sessionBranch<M>(
           props: {
             owner,
             session: conversation,
+            reading: branch.reading,
+            purges: branch.purges,
             expected: started,
             filter,
             view,

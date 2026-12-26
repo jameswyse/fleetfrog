@@ -107,7 +107,7 @@ A session can also prove its thread by sending a message. The hub compares the l
 
 Otherwise `startedBy.session` is null and the session stays at the top level. Sessions also tie when a thread returns to a provider it used before. If they all still belong to that thread, the list puts the new session beneath the one that was active last. A later upload can supply the missing evidence. Someone who can't read the starter sees the same null, so a link never reveals a session or its title.
 
-Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sessionApp.ts), which removes a prompt's wrapper, such as the instructions T3 Code puts around a request to DeepSeek or Grok Build, and reads a thread ID or title from a tool call. To support another app, add a file beside `t3Code.ts` and list it in `sessionApps.ts`. If the rules for titles or starters change, add a migration that sets `read_events` to 0 so the hub reads every session again.
+Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sessionApp.ts), which removes a prompt's wrapper, such as T3 Code's `<user_request>` tags with or without a block of instructions, and reads a thread ID or title from a tool call. To support another app, add a file beside `t3Code.ts` and list it in `sessionApps.ts`. If the rules for titles or starters change, add a migration that sets `read_events` to 0 for affected sessions so the hub reads them again in the background.
 
 ## T3 Code threads
 

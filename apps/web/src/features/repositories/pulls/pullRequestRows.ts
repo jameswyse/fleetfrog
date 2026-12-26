@@ -4,6 +4,7 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { overviewCell, overviewRow } from "../../overview/OverviewTable.ts";
 import { localWorkFocus } from "../local/localWorkFocus.ts";
 
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { PullRequestPage } from "@fleetfrog/protocol/dashboard/pullRequests";
@@ -25,10 +26,11 @@ function checkLabel(state: string | null) {
   }
 }
 
-export function pullRequestRows<M>(
+export function pullRequestRows<M, R>(
   h: Html.H<M>,
   page: PullRequestPage,
   density: "compact" | "regular",
+  readings: View.Content<M, R> | null | false,
 ) {
   return h.ul
     .attr("aria-label", "Pull requests")
@@ -43,9 +45,16 @@ export function pullRequestRows<M>(
 
         return h.li.key(id).children(
           first &&
-            h.h2
-              .class("bg-surface-raised px-4 py-2 text-sm font-medium text-ink-muted")
-              .children(page.identified ? sections[row.section] : "Open pull requests"),
+            h.div
+              .class(
+                "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 bg-surface-raised px-4 py-2 text-sm text-ink-muted",
+              )
+              .children(
+                h.h2
+                  .class("font-medium")
+                  .children(page.identified ? sections[row.section] : "Open pull requests"),
+                index === 0 && readings,
+              ),
           h.div.class(overviewRow(density, "even") + " wrap-anywhere hover:bg-fill-hover").children(
             h.a
               .attrs({ href: row.url, target: "_blank", rel: "noreferrer" })

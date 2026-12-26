@@ -1,5 +1,4 @@
 import { DateTime, Effect, Option, Redacted, Schedule, Schema, Stream } from "effect";
-import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -102,19 +101,6 @@ export class Today extends Query.StreamService<Today>()("Sessions/today", {
   });
 }
 
-interface Searchable {
-  readonly text: typeof SearchText.Type;
-}
-
-const pushedUntilSearched = {
-  ...pushed,
-  refetchInterval: (result: AsyncResult.AsyncResult<unknown, unknown>, { text }: Searchable) =>
-    isSearchable(text) && AsyncResult.isSuccess(result)
-      ? undefined
-      : pushed.refetchInterval(result),
-  reactivityKeys: ({ text }: Searchable) => (isSearchable(text) ? [] : (["sessions"] as const)),
-};
-
 export class Purges extends Query.Service<Purges>()("Sessions/purges", {
   ...options,
   ...pushed,
@@ -161,7 +147,8 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
   ...sessionPages,
   page: ListedPage,
   args: ListedBy.fields,
-  ...pushedUntilSearched,
+  ...pushed,
+  reactivityKeys: () => ["sessions"],
 }) {
   static readonly layer = this.toLayer(
     stayRefused((listing, cursor) => {
@@ -201,7 +188,8 @@ export class CountSessions extends Query.Service<CountSessions>()("Sessions/coun
     fromList: SessionCounts,
   },
   success: SessionCounts,
-  ...pushedUntilSearched,
+  ...pushed,
+  reactivityKeys: () => ["sessions"],
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, text, purges: _, fromList, ...during }) =>

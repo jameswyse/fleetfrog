@@ -1,7 +1,12 @@
 import { assert, test } from "ubqtest";
 
 import { withoutPlaceholder } from "./apps/sessionApps.ts";
-import { sentFromThread, wrappedForDeepSeek, wrappedForGrok } from "./apps/testT3Prompts.ts";
+import {
+  sentFromThread,
+  wrappedForDeepSeek,
+  wrappedForGrok,
+  wrappedRequest,
+} from "./apps/testT3Prompts.ts";
 import { readOpening } from "./sessionTitle.ts";
 
 const titleOf = (...prompts: readonly string[]) => readOpening(prompts).title;
@@ -77,7 +82,7 @@ test("a note an app puts before a prompt names who sent it and stays out of the 
 });
 
 test("instructions an app wraps around a request hide neither the request nor who sent it", () => {
-  for (const wrap of [wrappedForDeepSeek, wrappedForGrok]) {
+  for (const wrap of [wrappedForDeepSeek, wrappedForGrok, wrappedRequest]) {
     assert.deepEqual(readOpening([wrap(sentFromThread("shed-1", "Drain the pond"))]), {
       sender: "t3-code:shed-1",
       message: "Drain the pond",
@@ -93,6 +98,17 @@ test("instructions an app wraps around a request hide neither the request nor wh
       "Explain what </user_request> closes",
     );
   }
+});
+
+test("a T3 request can stand alone without any instructions", () => {
+  const message = "Open the greenhouse";
+  const sent = sentFromThread("mcp:launch:garden", message);
+
+  assert.deepEqual(readOpening([`<user_request>\n${sent}\n</user_request>`]), {
+    sender: "t3-code:mcp:launch:garden",
+    message,
+    title: message,
+  });
 });
 
 test("a task handed over by an app is known to come from an agent, whoever it was", () => {
@@ -147,4 +163,28 @@ test("only a placeholder is left out, however long the title is", () => {
   assert.equal(withoutPlaceholder("T3 Code orchard"), "T3 Code orchard");
   assert.equal(withoutPlaceholder("T3 Code 1a2b3c4d pond"), "T3 Code 1a2b3c4d pond");
   assert.equal(withoutPlaceholder(long), long);
+});
+
+test("T3 can change a note without it becoming the title or evidence of a sender", () => {
+  const note = "[T3 Code: this task was transferred.]";
+  assert.deepEqual(readOpening([wrappedRequest(note + "\n\nInspect the pump")]), {
+    sender: null,
+    message: null,
+    title: "Inspect the pump",
+  });
+  assert.equal(titleOf(note), note);
+});
+
+test("brackets and literal tags in the person's own words stay in the title", () => {
+  for (const text of [
+    "[WIP] fix the login",
+    "[ABC-123] fix the login",
+    "<div> or <span>?",
+    "Explain <user_request> here",
+    "<user_request> is this a tag?",
+  ]) {
+    assert.equal(titleOf(text), text);
+  }
+
+  assert.equal(titleOf("[Pump](/pump) specs"), "Pump specs");
 });

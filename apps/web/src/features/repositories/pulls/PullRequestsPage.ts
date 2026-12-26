@@ -234,6 +234,37 @@ export const PullRequestsPage = Html.component({
       const noResults =
         warning || page?.partial || page?.stale ? "No matches in the available readings." : empty;
 
+      const readings =
+        page &&
+        (page.latestReadAt || page.partial > 0 || page.stale > 0) &&
+        h.div
+          .class(
+            "flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted",
+          )
+          .children(
+            page.latestReadAt &&
+              h.span.children(
+                "Last read ",
+                RelativeTime(h, { key: "latest", props: { at: page.latestReadAt } }),
+              ),
+            page.stale > 0 && h.span.children("Old readings for " + plural(page.stale, "repo")),
+            page.partial > 0 &&
+              h.details
+                .class("min-w-0")
+                .children(
+                  h.summary
+                    .class("cursor-pointer underline decoration-dotted underline-offset-4")
+                    .children(
+                      "Some pull requests in " + plural(page.partial, "repo") + " may be missing",
+                    ),
+                  h.p
+                    .class("mt-1 max-w-prose")
+                    .children(
+                      "GitHub can limit access to public repos or individual fields. Each reading covers up to 100 open pull requests per repo and 20 review requests per pull request.",
+                    ),
+                ),
+          );
+
       return h.div.class("flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
         h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Repos"),
         FilterBar(h, {
@@ -358,36 +389,6 @@ export const PullRequestsPage = Html.component({
                       " without a current GitHub reading. Check access in GitHub settings.",
                   ),
               ),
-          (page.latestReadAt || page.partial > 0 || page.stale > 0) &&
-            h.div
-              .class(
-                "flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted",
-              )
-              .children(
-                page.latestReadAt &&
-                  h.span.children(
-                    "Last read ",
-                    RelativeTime(h, { key: "latest", props: { at: page.latestReadAt } }),
-                  ),
-                page.stale > 0 && h.span.children("Old readings for " + plural(page.stale, "repo")),
-                page.partial > 0 &&
-                  h.details
-                    .class("min-w-0")
-                    .children(
-                      h.summary
-                        .class("cursor-pointer underline decoration-dotted underline-offset-4")
-                        .children(
-                          "Some pull requests in " +
-                            plural(page.partial, "repo") +
-                            " may be missing",
-                        ),
-                      h.p
-                        .class("mt-1 max-w-prose")
-                        .children(
-                          "GitHub can limit access to public repos or individual fields. Each reading covers up to 100 open pull requests per repo and 20 review requests per pull request.",
-                        ),
-                    ),
-              ),
           !page.identified &&
             page.connected &&
             h.p
@@ -409,10 +410,10 @@ export const PullRequestsPage = Html.component({
                   : "Requests without a local branch stay visible.",
               ),
           page.rows.length
-            ? pullRequestRows(h, page, view.compact ? "compact" : "regular")
-            : h.p
-                .class("py-16 text-center text-sm text-ink-muted")
-                .children(count > 0 ? "This page is empty." : noResults),
+            ? pullRequestRows(h, page, view.compact ? "compact" : "regular", readings)
+            : h.div
+                .class("flex flex-col items-center gap-2 py-16 text-center text-sm text-ink-muted")
+                .children(count > 0 ? "This page is empty." : noResults, readings),
           (index > 0 || count > localWorkPageSize) &&
             h.nav
               .attr("aria-label", "Results")
