@@ -13,6 +13,7 @@ import {
   projectLibrary,
   projectSessions,
 } from "../projects/OpenProjectList.ts";
+import { LiveProjects, reopenRefused } from "../projects/projectCommands.ts";
 import { AskedSearch } from "./askedSearch.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { SessionsPatch } from "./sessionFilters.ts";
@@ -60,7 +61,10 @@ export const SessionsPage = Html.component({
   model: Model,
   message: Message,
   reads: { open: OpenProjectList, openLibrary: OpenLibraryList },
-  queries: { purges: { query: Purges, args: ({ props: { owner } }) => ({ owner }) } },
+  queries: {
+    purges: { query: Purges, args: ({ props: { owner } }) => ({ owner }) },
+    projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner }) },
+  },
   children: ({ model, props: { route, owner }, queries }) => ({
     overview: Component.child(SessionsOverview, {
       props: {
@@ -104,7 +108,7 @@ export const SessionsPage = Html.component({
           ? $.run(Router.patchSearch(AppRoute, $.props.route, search).pipe(Command.asNoop))
           : $.model,
       Held: ($, { held }) => $.evolve({ held }),
-      Retried: ($) => $.run(refreshSessions.make({})),
+      Retried: ($) => $.run(refreshSessions.make({}), ...reopenRefused($.queries.projects)),
     },
     view: (h, { overview, text, held }) => {
       const { route, owner } = h.props;
@@ -168,4 +172,4 @@ export const SessionsPage = Html.component({
       );
     },
   })
-  .pipe(Component.provide(Purges.layer));
+  .pipe(Component.provide([Purges.layer, LiveProjects.layer]));
