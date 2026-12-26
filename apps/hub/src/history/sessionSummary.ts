@@ -144,16 +144,16 @@ const reviewRequest = /^<user_action>[\s\S]*<action>review<\/action>/;
 const editorContext = /^# Context from my IDE setup:[\s\S]*?\n## My request for Codex:\s*/;
 
 export function readRequest(body: string) {
-  const { text, sender } = readAppPrompt(withoutSetup(body));
+  const { text, sender, message } = readAppPrompt(withoutSetup(body));
 
   if (reviewRequest.test(text)) {
-    return { text: "Code review", sender };
+    return { text: "Code review", sender, message };
   }
 
   const request = text.replace(editorContext, "").replace(typedCommand, "$1 $2");
   const words = personWords(request.slice(0, mostRead), { cut: request.length > mostRead });
 
-  return { text: sample(words), sender };
+  return { text: sample(words), sender, message };
 }
 
 export function isFromAgent(body: string) {

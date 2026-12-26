@@ -59,19 +59,20 @@ test("a prompt that opens with a role is titled by the role and what follows it"
 test("a note an app puts before a prompt names who sent it and stays out of the title", () => {
   assert.deepEqual(readOpening([sentFromThread("shed-1", "Drain the pond"), "Thanks"]), {
     sender: "t3-code:shed-1",
+    message: "Drain the pond",
     title: "Drain the pond",
   });
   assert.deepEqual(
     readOpening([
       '[T3 Code: the agent in T3 thread "shed-1" on linked environment "barn" sent this message, not the user.]\n\nDrain the pond',
     ]),
-    { sender: "t3-code:shed-1", title: "Drain the pond" },
+    { sender: "t3-code:shed-1", message: "Drain the pond", title: "Drain the pond" },
   );
   assert.deepEqual(
     readOpening([
       '[T3 Code: scheduled task "daily" sent this prompt, not the user typing in this chat.]\n\nFeed the fish',
     ]),
-    { sender: null, title: "Feed the fish" },
+    { sender: null, message: null, title: "Feed the fish" },
   );
 });
 
@@ -79,10 +80,12 @@ test("instructions an app wraps around a request hide neither the request nor wh
   for (const wrap of [wrappedForDeepSeek, wrappedForGrok]) {
     assert.deepEqual(readOpening([wrap(sentFromThread("shed-1", "Drain the pond"))]), {
       sender: "t3-code:shed-1",
+      message: "Drain the pond",
       title: "Drain the pond",
     });
     assert.deepEqual(readOpening([wrap("Feed the fish")]), {
       sender: null,
+      message: null,
       title: "Feed the fish",
     });
     assert.equal(
@@ -95,19 +98,20 @@ test("instructions an app wraps around a request hide neither the request nor wh
 test("a task handed over by an app is known to come from an agent, whoever it was", () => {
   assert.deepEqual(
     readOpening(["Act as the review sub-agent for this task.\n\nInspect the pump"]),
-    { sender: "t3-code", title: "Inspect the pump" },
+    { sender: "t3-code", message: null, title: "Inspect the pump" },
   );
   assert.deepEqual(
     readOpening([
       sentFromThread("shed-1", "Act as the review sub-agent for this task.\n\nInspect the pump"),
     ]),
-    { sender: "t3-code:shed-1", title: "Inspect the pump" },
+    { sender: "t3-code:shed-1", message: "Inspect the pump", title: "Inspect the pump" },
   );
 });
 
 test("only the first prompt can say who started a session", () => {
   assert.deepEqual(readOpening(["Drain the pond", sentFromThread("shed-1", "Stop now")]), {
     sender: null,
+    message: null,
     title: "Drain the pond",
   });
   assert.deepEqual(
@@ -119,6 +123,7 @@ test("only the first prompt can say who started a session", () => {
 test("a first prompt without words of its own leaves the title to the next one", () => {
   assert.deepEqual(readOpening([sentFromThread("shed-1", "").trim(), "Drain the pond"]), {
     sender: "t3-code:shed-1",
+    message: "",
     title: "Drain the pond",
   });
   assert.equal(titleOf(), null);
