@@ -460,7 +460,7 @@ const Bar = Html.component({
       .key("line")
       .attr("data-filter-part", "")
       .class(
-        "relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:h-auto max-xs:min-h-11 max-xs:basis-full" +
+        "relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:h-auto max-xs:min-h-15 max-xs:basis-full" +
           (listed ? " max-xs:flex-wrap" : ""),
       )
       .children(

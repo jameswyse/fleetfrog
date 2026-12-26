@@ -309,6 +309,7 @@ export const UsageView = Html.component({
     const filters = filtersOf(route);
     const filtering = Object.keys(filters).length > 0;
     const period = loadedValue(usage);
+    const projectsLoading = AsyncResult.isInitial(projects);
     const snapshot = AsyncResult.isSuccess(projects) ? projects.value : null;
 
     const names = {
@@ -342,7 +343,7 @@ export const UsageView = Html.component({
         filters: usageFilters({
           filters,
           names,
-          projects,
+          projectsLoading,
           reads: { model: models, repository: repositories, machine: machines },
           onFilter: (name, id) => Message.Filtered({ name, id }),
         }),
@@ -385,7 +386,7 @@ export const UsageView = Html.component({
       );
     }
 
-    if (period === null || AsyncResult.isInitial(projects)) {
+    if (period === null || projectsLoading) {
       return page.children(refined ? PanelLoading(h, "Loading usage…") : pageLoadingMark(h));
     }
 

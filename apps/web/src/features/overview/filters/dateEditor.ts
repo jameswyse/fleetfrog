@@ -67,7 +67,7 @@ function dateButtons(
     })
     .on("click", Message.ToggledDates({ field: id }))
     .class(
-      (short ? `${periodButton} min-w-0 shrink! max-xs:basis-full` : lineButton) +
+      (short ? `${periodButton} min-w-0 shrink!` : lineButton) +
         " aria-expanded:border-line aria-expanded:bg-surface-raised",
     )
     .children(h.span.class("min-w-0 truncate").children(days ?? "Custom"));
@@ -80,7 +80,7 @@ export function periodPicker(h: Html.H<Message>, field: DatesField, draft: DateD
     .key("period")
     .attrs({ role: "group", "aria-label": fieldNames[field.id].label })
     .class(
-      "flex min-w-0 gap-0.5 rounded-md border border-line bg-surface p-0.5 max-md:flex-1 max-md:flex-wrap",
+      "flex min-w-0 flex-wrap gap-0.5 rounded-md border border-line bg-surface p-0.5 max-md:flex-1",
     )
     .children(dateButtons(h, field, { draft, short: true }));
 }

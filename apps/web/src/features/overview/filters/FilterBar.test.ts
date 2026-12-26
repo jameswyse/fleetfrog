@@ -177,7 +177,7 @@ test(
   "opening a short list moves to its first choice, not to the period beside it",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(Page, { boats: ["Elm"], dated: true, besidePeriod: true });
+      const play = yield* HtmlPlay.make(Page, { boats: ["Elm"], dated: false, besidePeriod: true });
       yield* play.click(button("Elm, change machine filter"));
       yield* play.expect(button(/^Alder/u)).toBeFocused();
       assert(play.root.query(button("Today")));
