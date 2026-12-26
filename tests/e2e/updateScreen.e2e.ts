@@ -1,6 +1,7 @@
 import { expect } from "e2e";
 
-import { button, createProject, link, testOwner } from "./testOwner.ts";
+import { openPage } from "./testFleet.ts";
+import { button, createProject, testOwner } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
 import type { Screen } from "e2e";
@@ -101,7 +102,7 @@ testOwner(
   async ({ fleet, screen }) => {
     await expect(screen.getByRole("link", { name: "E2E clone machine" })).toBeVisible();
     await fleet.stopHub();
-    await link(screen, "Usage").click();
+    await openPage(screen, "Usage");
     await expect(screen.getByText("Unable to load this page.")).toBeVisible();
     await fleet.startHub();
     await expect(screen.getByRole("heading", { name: "Usage", level: 1 })).toBeVisible({
