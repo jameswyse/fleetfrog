@@ -61,11 +61,10 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
                   })),
                 ),
               )
-            : Stream.zipLatestWith(
+            : Stream.zipLatestAll(
                 SubscriptionRef.changes(github.connection),
                 SubscriptionRef.changes(billing),
-                actionsCost,
-              ),
+              ).pipe(Stream.mapEffect(([settings, latest]) => actionsCost(settings, latest))),
           ...SandboxProvider.literals.map((provider) => watch(provider, connections[provider])),
         ).pipe(
           Stream.map(([before, cost, ...connected]) => ({

@@ -57,7 +57,7 @@ const openPullRequests = `fragment Open on Repository {
   }
 }`;
 
-const waitAskedFor = Effect.fnUntraced(function* ({
+export const waitAskedFor = Effect.fnUntraced(function* ({
   status,
   headers,
 }: HttpClientResponse.HttpClientResponse) {

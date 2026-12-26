@@ -6,7 +6,8 @@ import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import type { StorageError } from "../persistence/storageFailure.ts";
 import type { ConnectionFailure } from "./connectionFailure.ts";
 
-const shortestRetry = Duration.minutes(1);
+export const retryDelay = (failure: ConnectionFailure) =>
+  Duration.max(failure.wait, Duration.minutes(1));
 
 export const followConnection = Effect.fnUntraced(function* <
   Connection,
@@ -48,7 +49,7 @@ export const followConnection = Effect.fnUntraced(function* <
       yield* outliveFailures(read(connection), task);
       const { failure } = yield* SubscriptionRef.get(readings);
 
-      const pause = failure === null ? Duration.zero : Duration.max(failure.wait, shortestRetry);
+      const pause = failure === null ? Duration.zero : retryDelay(failure);
 
       const longest = Duration.max(yield* interval, pause);
       const shortest = Duration.min(longest, Duration.max(yield* freshFor, pause));
