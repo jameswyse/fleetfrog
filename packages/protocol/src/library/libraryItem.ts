@@ -1,5 +1,7 @@
 import { Effect, Predicate, Schema } from "effect";
 
+import { replyName } from "#replyName";
+
 import { Count } from "../domain/count.ts";
 import { SessionSource } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
@@ -115,9 +117,11 @@ export const LibraryMatch = Schema.Struct({
 });
 export type LibraryMatch = typeof LibraryMatch.Type;
 
+export const LibraryKindName = replyName(LibraryKind);
+
 const savedVersion = {
   version: Version,
-  kind: LibraryKind,
+  kind: LibraryKindName,
   savedAt: Schema.String,
   savedBy: Schema.NullOr(Id),
   source: Schema.NullOr(SessionSource),
@@ -157,7 +161,7 @@ export const LibraryPage = Schema.Struct({
 
 export const LibraryCounts = Schema.Array(
   Schema.Struct({
-    kind: LibraryKind,
+    kind: LibraryKindName,
     project: Project,
     folder: placed.folder,
     machine: Schema.NullOr(Schema.String),
@@ -300,7 +304,7 @@ export const LibraryTrash = Schema.Array(
   Schema.Struct({
     ...LibraryTarget.fields,
     title: Title,
-    kind: LibraryKind,
+    kind: LibraryKindName,
     project: Project,
     size: Count,
     versions: Count,

@@ -1,14 +1,15 @@
 import { constants, copyFile } from "node:fs/promises";
 import path from "node:path";
 
-import { Effect, FileSystem, Schedule, Schema, Stream } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { Effect, FileSystem, Option, Predicate, Schedule, Schema, Stream } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import {
   LocalFileExists,
   LocalFileUnreadable,
   LocalFileUnwritable,
   Unavailable,
+  UnreadableReply,
 } from "@fleetfrog/client-tools/clientFailure";
 import {
   addressUnder,
@@ -32,7 +33,9 @@ const reliably = <A, E extends { readonly _tag: string }, R>(transfer: Effect.Ef
     Effect.provide(FetchHttpClient.layer),
   );
 
-const decodeReply = HttpClientResponse.schemaBodyJson(
+const parseJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
+
+const decodeReply = Schema.decodeUnknownEffect(
   Schema.Union([LibrarySaveProgress, LibraryUploadError]),
 );
 
@@ -44,9 +47,21 @@ export const uploadFile = Effect.fnUntraced(function* (uploads: string, file: Lo
     Effect.mapError(() => new LocalFileUnreadable({ path: file.source })),
   );
 
-  const reply = yield* HttpClient.execute(request).pipe(
-    Effect.flatMap(decodeReply),
+  const response = yield* HttpClient.execute(request).pipe(
     Effect.mapError(() => new Unavailable()),
+  );
+
+  const body = yield* response.text.pipe(Effect.mapError(() => new Unavailable()));
+
+  const json = Option.getOrUndefined(parseJson(body));
+
+  const reply = yield* decodeReply(json).pipe(
+    Effect.mapError(() =>
+      Predicate.hasProperty(json, "_tag") ||
+      (response.status >= 200 && response.status < 300 && body.trim())
+        ? new UnreadableReply({ change: true })
+        : new Unavailable(),
+    ),
   );
 
   return yield* isProgress(reply) ? Effect.succeed(reply) : Effect.fail(reply);

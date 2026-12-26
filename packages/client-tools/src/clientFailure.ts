@@ -52,6 +52,10 @@ export class NoAnswer extends Schema.TaggedError<NoAnswer, { readonly brand: uni
   "NoAnswer",
   { hub: Schema.String },
 ) {}
+export class UnreadableReply extends Schema.TaggedError<
+  UnreadableReply,
+  { readonly brand: unique symbol }
+>()("UnreadableReply", { change: Schema.Boolean }) {}
 export class Rejected extends Schema.TaggedError<Rejected, { readonly brand: unique symbol }>()(
   "Rejected",
   {
@@ -114,7 +118,15 @@ export class Unconfirmed extends Schema.TaggedError<
   projectId: ids.projectId,
   commandId: ids.commandId,
   linkId: Schema.optionalKey(ids.linkId),
-  retry: Schema.Union([Unavailable, Conflict, Denied, SearchTimeout, LibraryRefusal, Rejected]),
+  retry: Schema.Union([
+    Unavailable,
+    UnreadableReply,
+    Conflict,
+    Denied,
+    SearchTimeout,
+    LibraryRefusal,
+    Rejected,
+  ]),
 }) {}
 
 export type ClientFailure =
@@ -124,6 +136,7 @@ export type ClientFailure =
   | Configuration
   | Unavailable
   | NoAnswer
+  | UnreadableReply
   | Conflict
   | Denied
   | SearchTimeout
@@ -245,6 +258,20 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
       reason: reason._tag,
       message: `The hub at ${reason.hub} didn't answer. If you asked about a lot, try fewer days or add a filter. Otherwise, check the address and that the hub is running.`,
     };
+  }
+
+  if (reason._tag === "UnreadableReply") {
+    const message = "Couldn't read the hub's reply. Update fleetfrog-cli to match the hub.";
+
+    return reason.change
+      ? {
+          reason: reason._tag,
+          outcome: "Unknown",
+          message:
+            message +
+            " Your change may have been saved. Confirm it before retrying with the same IDs.",
+        }
+      : { reason: reason._tag, message };
   }
 
   if (reason._tag === "RevisionConflict") {

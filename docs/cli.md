@@ -17,7 +17,7 @@ fleetfrog-cli --version
 
 If your shell can't find it, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or `~/.bashrc`. To check the download's signature, see [Releasing](development/releasing.md#the-signing-key).
 
-Do this again each time you update the hub.
+Do this again each time you update the hub. Until then, results can include new agent names and Library item kinds that your CLI doesn't yet accept as filters.
 
 ## Sign in
 

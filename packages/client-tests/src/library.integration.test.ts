@@ -10,7 +10,7 @@ import { installation } from "@fleetfrog/hub/testInstallation";
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, connect, connectToHub } from "./testCli.ts";
+import { cliPath, connect, connectToHub, serve, success } from "./testCli.ts";
 
 const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
 
@@ -667,6 +667,58 @@ test(
       yield* cli("library-restore", "--item", old.item);
       const restored = yield* call("library-search", { text: "every day" });
       assert.match(restored.structuredContent, { items: [{ item: old.item }] });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "Library search keeps unfamiliar item kinds and the agent that saved them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const source = {
+        session: crypto.randomUUID(),
+        title: null,
+        tool: "future-agent",
+        machine: "orchard",
+        from: 1,
+      };
+
+      const item = {
+        item: crypto.randomUUID(),
+        title: "Orchard",
+        project: null,
+        version: 1,
+        kind: "map",
+        savedAt: "2026-06-03T10:00:00.000Z",
+        savedBy: null,
+        source,
+        size: 1,
+        files: 1,
+        filesMissing: false,
+        lead: { path: "map.txt", size: 1, mediaType: "text/plain" },
+        excerpt: null,
+        preview: false,
+        results: [],
+      };
+
+      const env = yield* serve(({ id, tag }) =>
+        success(
+          id,
+          tag === "ReadProjects"
+            ? { projects: [], machines: [], repositories: [] }
+            : { items: [item], next: null },
+        ),
+      );
+
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const output = yield* spawner.string(
+        ChildProcess.make(process.execPath, [cliPath, "library-search", "--text", "Orchard"], {
+          env,
+        }),
+      );
+
+      assert.match(JSON.parse(output), { items: [{ kind: item.kind, source }] });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

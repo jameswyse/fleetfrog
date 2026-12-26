@@ -1,4 +1,5 @@
 import { DateTime, Effect, Predicate, Schema } from "effect";
+import { RpcSerialization } from "effect/rpc";
 
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { addDays, calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
@@ -10,6 +11,7 @@ import {
   NoAnswer,
   Rejected,
   Unavailable,
+  UnreadableReply,
   type ClientFailure,
   type LibraryRefusal,
 } from "./clientFailure.ts";
@@ -118,8 +120,12 @@ export function requestResult<A>(
         case "StorageUnavailable":
         case "ProjectsUnavailable":
         case "TimeoutError":
-        case "RpcClientError":
           return new Unavailable();
+        case "RpcClientError":
+          return error.reason._tag === "RpcClientDefect" &&
+            error.reason.cause instanceof RpcSerialization.NdjsonDecodeError
+            ? new UnreadableReply({ change: true })
+            : new Unavailable();
         case "ProjectNotVisible":
         case "RevisionConflict":
         case "ProjectMissing":
@@ -135,6 +141,9 @@ export function requestResult<A>(
         }
       }
     }),
+    Effect.catchDefect((defect) =>
+      Schema.isSchemaError(defect) ? new UnreadableReply({ change: true }) : Effect.die(defect),
+    ),
   );
 }
 
@@ -145,6 +154,10 @@ export const readFrom =
       Effect.catchIf(
         (error) => error instanceof Unavailable,
         () => new NoAnswer({ hub }),
+      ),
+      Effect.catchIf(
+        (error) => error instanceof UnreadableReply,
+        () => new UnreadableReply({ change: false }),
       ),
     );
 

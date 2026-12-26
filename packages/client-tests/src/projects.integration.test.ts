@@ -1,84 +1,17 @@
-import { NodeHttpServer, NodeServices } from "@effect/platform-node";
-import { Context, DateTime, Effect, Layer, Schema, Stream, Struct, Tracer } from "effect";
-import {
-  HttpClient,
-  HttpRouter,
-  HttpServer,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import { NodeServices } from "@effect/platform-node";
+import { DateTime, Effect, Schema, Stream, Struct, Tracer } from "effect";
+import { HttpClient, HttpServerResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { execute, installation, installationWithMachine } from "@fleetfrog/hub/testInstallation";
-import { clientPath, makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
+import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, connect } from "./testCli.ts";
-
-import type { Headers } from "effect/http";
+import { cliPath, connect, serve, reply, success } from "./testCli.ts";
 
 import type { Checkout, GitStatus } from "@fleetfrog/protocol/domain/checkout";
-
-const reply = (requestId: number, exit: unknown) =>
-  HttpServerResponse.text(JSON.stringify({ _tag: "Exit", requestId, exit }) + "\n", {
-    contentType: "application/x-ndjson",
-  });
-
-const success = (requestId: number, value: unknown) => reply(requestId, { _tag: "Success", value });
-
-const serve = Effect.fnUntraced(function* (
-  respond: (
-    body: ProjectCommand | null,
-    headers: Headers.Headers,
-    id: number,
-  ) => HttpServerResponse.HttpServerResponse,
-) {
-  const token = crypto.randomUUID();
-
-  const route = HttpRouter.add(
-    "POST",
-    clientPath,
-    Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest;
-
-      if (request.headers.authorization !== `Bearer ${token}`) {
-        return HttpServerResponse.empty({ status: 403 });
-      }
-
-      const { id, tag, payload } = yield* HttpServerRequest.schemaBodyJson(
-        Schema.Struct({
-          id: Schema.Int,
-          tag: Schema.String,
-          payload: Schema.Record(Schema.String, Schema.Unknown),
-        }),
-      ).pipe(Effect.orDie);
-
-      const body =
-        tag === "ReadProjects"
-          ? null
-          : yield* Schema.decodeUnknownEffect(ProjectCommand)({ ...payload, _tag: tag }).pipe(
-              Effect.orDie,
-            );
-
-      return respond(body, request.headers, id);
-    }),
-  );
-
-  const context = yield* Layer.build(
-    HttpRouter.serve(route, { disableLogger: true }).pipe(
-      Layer.provideMerge(NodeHttpServer.layerTest),
-    ),
-  );
-
-  return {
-    FLEETFROG_HUB_URL: HttpServer.formatAddress(
-      Context.get(context, HttpServer.HttpServer).address,
-    ),
-    FLEETFROG_PROJECTS_TOKEN: token,
-  };
-});
 
 test(
   "the project client sends trace headers only when tracing and propagation are enabled",
@@ -86,7 +19,7 @@ test(
     Effect.gen(function* () {
       const received: string[][] = [];
 
-      const env = yield* serve((_, headers, id) => {
+      const env = yield* serve(({ id }, headers) => {
         received.push(
           Object.keys(headers)
             .filter((key) => key === "traceparent" || key === "b3")
@@ -117,11 +50,8 @@ test(
     Effect.gen(function* () {
       const requests: ProjectCommand[] = [];
 
-      const env = yield* serve((command, _, id) => {
-        if (!command) {
-          return HttpServerResponse.empty({ status: 400 });
-        }
-
+      const env = yield* serve(({ tag, payload, id }) => {
+        const command = Schema.decodeUnknownSync(ProjectCommand)({ ...payload, _tag: tag });
         requests.push(command);
 
         if (requests.length === 1) {
@@ -648,7 +578,7 @@ test(
       const commandId = crypto.randomUUID();
       let calls = 0;
 
-      const env = yield* serve((_, __, id) =>
+      const env = yield* serve(({ id }) =>
         ++calls === 1
           ? HttpServerResponse.empty()
           : reply(id, { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "Denied" } }] }),
@@ -680,7 +610,7 @@ test(
     Effect.gen(function* () {
       const message = "private runner detail";
 
-      const env = yield* serve((_, __, id) =>
+      const env = yield* serve(({ id }) =>
         reply(id, {
           _tag: "Failure",
           cause: [{ _tag: "Die", defect: { name: "Error", message } }],

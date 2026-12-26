@@ -2,6 +2,7 @@ import path from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, Schema, Stream } from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
 import { ChildProcess } from "effect/process";
 import { assert, test } from "ubqtest";
 
@@ -11,7 +12,7 @@ import { maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
 import { itemsPerPage } from "@fleetfrog/protocol/library/libraryItem";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath } from "./testCli.ts";
+import { cliPath, serve, success } from "./testCli.ts";
 
 const decodeFailure = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ reason: Schema.String, message: Schema.String })),
@@ -230,5 +231,126 @@ test(
         assert.match(decodeFailure(errors), { reason: "Denied", message: /not found/i });
       }
     }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "an unreadable reply suggests updating the CLI and warns only about changes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const requests: string[] = [];
+
+      const env = yield* serve(({ id, tag }) => {
+        requests.push(tag);
+
+        return success(id, { detail: "private" });
+      });
+
+      const read = yield* run(["list"], env);
+      const write = yield* run(["create", "--name", "Orchard"], env);
+
+      for (const { output, errors, exitCode } of [read, write]) {
+        assert.equal(output, "");
+        assert.notEqual<number>(exitCode, 0);
+        assert.contains(errors, "Couldn't read the hub's reply");
+        assert.contains(errors, "Update fleetfrog-cli");
+        assert.notContains(errors, "Check the hub");
+        assert.notContains(errors, "private");
+      }
+
+      assert.notContains(read.errors, "saved");
+      assert.contains(write.errors, "may have been saved");
+      assert.contains(write.errors, '"outcome":"Unknown"');
+      assert.deepEqual(requests, ["ReadProjects", "Create"]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the CLI retries a create after a proxy error",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      let creates = 0;
+
+      const env = yield* serve(({ id, payload }) =>
+        ++creates === 1
+          ? HttpServerResponse.text("Bad gateway\n", { status: 502 })
+          : success(id, { ...payload, status: "Saved", revision: 1 }),
+      );
+
+      const created = yield* run(["create", "--name", "Orchard"], env);
+      assert.match(JSON.parse(created.output), { status: "Saved" });
+      assert.equal(creates, 2);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+const upload = Effect.fnUntraced(function* (first: HttpServerResponse.HttpServerResponse) {
+  const fs = yield* FileSystem.FileSystem;
+  const folder = yield* fs.makeTempDirectoryScoped();
+  const file = path.join(folder, "pear.txt");
+  yield* fs.writeFileString(file, "Pear");
+
+  const save = crypto.randomUUID();
+  const item = crypto.randomUUID();
+  const saved = { _tag: "Saved", save, item, version: 1 };
+
+  const uploading = {
+    _tag: "Uploading",
+    save,
+    item,
+    address: "/uploads",
+    expiresAt: "2026-06-03T10:00:00.000Z",
+    waiting: ["pear.txt"],
+  };
+
+  let uploads = 0;
+
+  const env = yield* serve(
+    ({ id }) => success(id, uploads === 0 ? uploading : saved),
+    HttpRouter.add(
+      "PUT",
+      "/uploads/pear.txt",
+      Effect.sync(() => (++uploads === 1 ? first : HttpServerResponse.jsonUnsafe(saved))),
+    ),
+  );
+
+  const result = yield* run(["library-save", "--title", "Pear", "--save", save, file], env);
+
+  return { ...result, uploads, item, save };
+}, Effect.provide(NodeServices.layer));
+
+test(
+  "the CLI retries an upload after a storage outage",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { output, uploads, item, save } = yield* upload(
+        HttpServerResponse.text("Storage unavailable", { status: 503 }),
+      );
+
+      assert.match(JSON.parse(output), { receipt: { item, save } });
+      assert.equal(uploads, 2);
+    }),
+  ),
+);
+
+test(
+  "the CLI warns about an unreadable upload receipt or refusal without retrying",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      for (const reply of [
+        HttpServerResponse.jsonUnsafe({ _tag: "NewReceipt" }),
+        HttpServerResponse.jsonUnsafe(
+          { _tag: "LibraryUnavailable", reason: "NewReason" },
+          { status: 503 },
+        ),
+      ]) {
+        const { errors, uploads } = yield* upload(reply);
+        assert.equal(uploads, 1);
+        assert.contains(errors, "Update fleetfrog-cli");
+        assert.contains(errors, "may have been saved");
+        assert.contains(errors, '"outcome":"Unknown"');
+      }
+    }),
   ),
 );
