@@ -1,7 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-import { mainNavigation, openCheckout, openPage } from "./testFleet.ts";
+import { mainNavigation, openCheckout, openPage, stateFilter } from "./testFleet.ts";
 
 test("[deterministic] search shortcut, empty results and URL survive reload", async ({
   app,
@@ -36,15 +36,13 @@ test("[deterministic] out-of-sync filter selects checkouts behind their upstream
 }) => {
   await app.open("/repos");
 
-  const outOfSync = screen.getByRole("group", { name: "State" }).getByRole("button", {
-    name: /^Out of sync/,
-  });
-
+  const outOfSync = await stateFilter(screen, "Out of sync");
   await outOfSync.press("Space");
+  await expect(outOfSync).toHaveAttribute("aria-pressed", "true");
   await expect(screen.getByRole("row").filter({ hasText: "filter-project" })).toBeVisible();
   await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toHaveCount(0);
   await browser.reload();
-  await expect(outOfSync).toHaveAttribute("aria-pressed", "true");
+  await expect(await stateFilter(screen, "Out of sync")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("[deterministic] checkout panel deep link and Escape restore grid focus", async ({

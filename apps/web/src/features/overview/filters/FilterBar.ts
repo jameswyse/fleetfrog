@@ -1,11 +1,11 @@
 import { Schema } from "effect";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { Dismissal } from "effect/ui/kit";
 import { ChevronLeft, ListFilter } from "lucide";
 
 import { Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { escapeRegion, pageEscape } from "#/ui/pageEscape.ts";
 import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { FilePath } from "@fleetfrog/protocol/domain/history";
 
@@ -100,6 +100,8 @@ function onlyField(offered: ReadonlyArray<FilterField>) {
 }
 
 const focusEditor = [focus(firstChoice), focusInput, focus(problemText)];
+
+const EscapeRow = pageEscape("FilterBar/escapeRow", Message.Closed(), () => true);
 
 const Bar = Html.component({
   name: "FilterBar",
@@ -349,15 +351,6 @@ const Bar = Html.component({
           (listed ? " max-xs:h-auto max-xs:flex-wrap" : ""),
       )
       .children(
-        open &&
-          h.span
-            .key("dismissal")
-            .attr("hidden", "")
-            .onMount(
-              Dismissal.TrackDismissal({ reasons: ["escape-key"] }).pipe(
-                Mount.map(() => Message.Closed()),
-              ),
-            ),
         h.p
           .key("status")
           .attr("role", "status")
@@ -380,16 +373,18 @@ const Bar = Html.component({
         line,
       );
 
-    const bar = h.div.attr("data-filter-bar", "");
+    const root = h.div.attr("data-filter-bar", "");
 
-    return oneLine
-      ? bar.class("flex items-center gap-2 max-xs:flex-wrap").children(tools, row)
-      : bar
+    const bar = oneLine
+      ? root.class("flex items-center gap-2 max-xs:flex-wrap").children(tools, row)
+      : root
           .class("space-y-2")
           .children(
             h.div.key("toolbar").class("flex flex-wrap items-center gap-2").children(lead, tools),
             row,
           );
+
+    return open ? bar.attr(escapeRegion, "").onMount(EscapeRow({})) : bar;
   },
 });
 

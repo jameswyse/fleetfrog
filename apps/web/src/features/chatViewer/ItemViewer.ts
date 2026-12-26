@@ -14,7 +14,7 @@ import {
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { FrogMark } from "#/ui/Logo.ts";
-import { pageEscape } from "#/ui/pageEscape.ts";
+import { escapeRegion, pageEscape } from "#/ui/pageEscape.ts";
 import { addressUnder, LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
 import { ShownFiles, ShownItem, type ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
@@ -248,7 +248,7 @@ export const ItemViewer = Html.component({
 
     const main = h.main.class("flex h-full flex-col bg-surface text-sm");
 
-    return (filled ? main.onMount(EscapeFullScreen({})) : main).children(
+    return (filled ? main.attr(escapeRegion, "").onMount(EscapeFullScreen({})) : main).children(
       h.header
         .key("bar")
         .class("flex h-11 shrink-0 items-center gap-1 border-b border-line ps-3 pe-1.5")

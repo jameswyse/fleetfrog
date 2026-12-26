@@ -10,7 +10,7 @@ import { isAdmin } from "#/rpc/viewerRole.ts";
 import { ClosePanel, closePanel } from "#/ui/closePanel.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
 import { nextFrame } from "#/ui/nextFrame.ts";
-import { pageEscape } from "#/ui/pageEscape.ts";
+import { escapeRegion, pageEscape } from "#/ui/pageEscape.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { watchShown } from "#/ui/watchShown.ts";
 
@@ -310,6 +310,7 @@ export const RepositoriesPage = Html.component({
           ? h.div
           : h.div
               .attr("data-repository-open", narrow ? "fullscreen" : "sidebar")
+              .attr(escapeRegion, "")
               .onMount(EscapeSelection({}));
 
       return page
