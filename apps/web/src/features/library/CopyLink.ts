@@ -82,13 +82,13 @@ export const CopyLink = Html.component({
           h.p
             .key("copied")
             .attr("role", "status")
-            .class("px-3 pt-1 pb-2 text-[0.8125rem] text-ink-muted")
+            .class("px-3 pt-1 pb-2 text-[0.8125rem] text-ink-muted empty:py-0")
             .children(
               outcome._tag === "Copied"
                 ? "Link copied."
                 : outcome._tag === "Refused"
                   ? "Your browser blocked copying. Copy the link here:"
-                  : "The latest link always opens the newest version.",
+                  : "",
             ),
           outcome._tag === "Refused" &&
             h.div

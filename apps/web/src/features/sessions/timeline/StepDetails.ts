@@ -68,8 +68,7 @@ function recorded<M>(h: Html.H<M>, { item }: TimelineRow, event: EventProps) {
 }
 
 const timingNotes = {
-  reply:
-    "Agents don’t record when a reply starts, so its time is counted from the end of the step before it.",
+  reply: "Reply time is estimated from the end of the previous step.",
   tool: "The time includes any wait for your approval.",
   subagent: "The time and cost include the subagents it started.",
   compaction: null,

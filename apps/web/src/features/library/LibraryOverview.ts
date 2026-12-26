@@ -637,9 +637,7 @@ export const LibraryOverview = Html.component({
                 .children(
                   Icon(h, LibraryBig, "size-8"),
                   h[heading].class("text-lg font-semibold text-ink").children("No items yet"),
-                  h.p
-                    .class("max-w-md")
-                    .children("Save a file here or ask an agent to save it for you."),
+                  h.p.class("max-w-md").children("You can also ask an agent to save files."),
                   addButton.children(Icon(h, Plus), "Save item"),
                 )),
         archived !== null &&

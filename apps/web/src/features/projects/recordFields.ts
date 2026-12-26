@@ -10,7 +10,7 @@ import type { Html } from "effect/ui/html";
 export const SaveFailure = Schema.Literals(["Denied", "Changed", "LibraryItemGone", "Unavailable"]);
 export type SaveFailure = typeof SaveFailure.Type;
 
-export const refused = "The hub refused this request. Check which account you're using.";
+export const refused = "Access denied. Check which account you're using.";
 
 export function describeLoadFailure(
   failure: { readonly _tag: string } | null | undefined,

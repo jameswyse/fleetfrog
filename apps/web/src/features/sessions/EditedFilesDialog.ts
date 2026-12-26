@@ -81,8 +81,8 @@ function fileList(h: Html.H<Message>, { files, more }: EditedFiles) {
       .class("text-ink-muted")
       .children(
         files.length === 0
-          ? "No edits recorded. Shell commands often change files without a record."
-          : "Recorded edits, including by subagents. Shell commands often change files without a record.",
+          ? "No edits recorded. Changes from shell commands may be missing."
+          : "Includes subagent edits. Changes from shell commands may be missing.",
       ),
     files.length > 0 &&
       h.ul

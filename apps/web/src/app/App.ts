@@ -14,7 +14,7 @@ import { Button } from "#/ui/Button.ts";
 import { firstLoading } from "./PageFallback.ts";
 import { redirectFor } from "./redirectFor.ts";
 import { Reload, ReloadUnlessEditing } from "./reload.ts";
-import { AppRoute, titles } from "./routes.ts";
+import { AppRoute, insightNames, titles } from "./routes.ts";
 
 class ReplaceLocation extends Command.Service<ReplaceLocation>()("web/ReplaceLocation", {
   args: { href: Schema.String },
@@ -108,7 +108,10 @@ export const App = Html.component({
     const signInOff = AsyncResult.isSuccess(session) && session.value._tag === "Open";
     const title = route._tag === "Account" && signInOff ? "Appearance" : titles[route._tag];
 
-    return [Head.title(`${title} · FleetFrog`)];
+    const section =
+      route._tag === "Insights" && route.search.tab ? insightNames[route.search.tab] : null;
+
+    return [Head.title(section ? `${section} · ${title} · FleetFrog` : `${title} · FleetFrog`)];
   },
   view: (h, { route, hash }) => {
     const current = h.queries.session;

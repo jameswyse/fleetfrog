@@ -39,27 +39,15 @@ const decodeReport = Schema.decodeUnknownEffect(
 
 const topSessionCount = 10;
 
-const usageReport = Effect.fnUntraced(function* (
+export function usageSelection(
+  sql: SqlClient.SqlClient,
   reader: HistoryReader,
   visible: Statement.Fragment,
-  { from, to, timeZone, by, ...filters }: UsageRead,
+  { from, to, timeZone, ...filters }: Omit<UsageRead, "by">,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const step = from === to ? "hour" : "day";
-  const format = from === to ? 'YYYY-MM-DD"T"HH24:00' : "YYYY-MM-DD";
   const local = sql`(u.start at time zone ${timeZone}::text)`;
 
   const branch = sql`coalesce(s.repository,'') || ':' || u.branch`;
-
-  const groupings = {
-    project: sql`s.project`,
-    repository: sql`s.repository`,
-    branch,
-    machine: sql`s.machine`,
-    model: sql`u.model`,
-    agent: sql`s.tool`,
-    day: sql`to_char(${local},'YYYY-MM-DD')`,
-  };
 
   const chosen = chosenSessions(sql, filters);
 
@@ -67,22 +55,6 @@ const usageReport = Effect.fnUntraced(function* (
     filters.model !== undefined && sql`u.model is not distinct from ${filters.model}::text`,
     filters.branch !== undefined && sql`${branch} is not distinct from ${filters.branch}::text`,
   ].filter((condition) => condition !== false);
-
-  const rows = sql`select u.session,coalesce(${latestCopy(sql, reader, "s")},u.session) as conversation,
-      s.tool as agent,${groupings[by]} as id,
-      to_char(date_trunc(${step},${local}),${format}) as bucket,
-      sum(u.input) as input,sum(u.cache_read) as cache_read,sum(u.cache_write) as cache_write,
-      sum(u.output) as output,sum(u.reasoning) as reasoning,
-      sum(u.cost) as cost,sum(u.saving) as saving,sum(u.unpriced) as unpriced
-    from (${pricedUsage(sql)}) u join retained_history_sessions s using(owner,session)
-    where ${sql.and([
-      visible,
-      sql`u.start>=(${from}::date - 1)::timestamp at time zone 'UTC'`,
-      sql`u.start<(${to}::date + 2)::timestamp at time zone 'UTC'`,
-      sql`${local}::date between ${from}::date and ${to}::date`,
-      ...chosen,
-      ...chosenResponses,
-    ])} group by 1,2,3,4,5`;
 
   const firstDay = sql`(c.observed_at at time zone ${timeZone}::text)::date`;
   const defaultRetentionDays = 30;
@@ -97,6 +69,57 @@ const usageReport = Effect.fnUntraced(function* (
           and u.start + make_interval(secs => ${bucketMillis / 1000}) <= c.observed_at
           and ${sql.and([visible, ...chosen, ...chosenResponses])}
       )`;
+
+  return {
+    local,
+    branch,
+    claudeCoverage,
+    chosen,
+    where: sql.and([
+      visible,
+      sql`u.start>=(${from}::date - 1)::timestamp at time zone 'UTC'`,
+      sql`u.start<(${to}::date + 2)::timestamp at time zone 'UTC'`,
+      sql`${local}::date between ${from}::date and ${to}::date`,
+      ...chosen,
+      ...chosenResponses,
+    ]),
+  };
+}
+
+const usageReport = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  visible: Statement.Fragment,
+  { from, to, timeZone, by, ...filters }: UsageRead,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const step = from === to ? "hour" : "day";
+  const format = from === to ? 'YYYY-MM-DD"T"HH24:00' : "YYYY-MM-DD";
+
+  const { local, branch, claudeCoverage, chosen, where } = usageSelection(sql, reader, visible, {
+    from,
+    to,
+    timeZone,
+    ...filters,
+  });
+
+  const groupings = {
+    project: sql`s.project`,
+    repository: sql`s.repository`,
+    branch,
+    machine: sql`s.machine`,
+    model: sql`u.model`,
+    agent: sql`s.tool`,
+    day: sql`to_char(${local},'YYYY-MM-DD')`,
+  };
+
+  const rows = sql`select u.session,coalesce(${latestCopy(sql, reader, "s")},u.session) as conversation,
+      s.tool as agent,${groupings[by]} as id,
+      to_char(date_trunc(${step},${local}),${format}) as bucket,
+      sum(u.input) as input,sum(u.cache_read) as cache_read,sum(u.cache_write) as cache_write,
+      sum(u.output) as output,sum(u.reasoning) as reasoning,
+      sum(u.cost) as cost,sum(u.saving) as saving,sum(u.unpriced) as unpriced
+    from (${pricedUsage(sql)}) u join retained_history_sessions s using(owner,session)
+    where ${where} group by 1,2,3,4,5`;
 
   const [{ totals, series, topSessions, uncounted, claudeUsageMayBeIncompleteBefore }] =
     yield* sql`with recursive rows as materialized (${rows}),

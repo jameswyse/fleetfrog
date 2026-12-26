@@ -114,12 +114,12 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
             Saving: () => (dialog ? null : "Saving changes…"),
             Retryable: ({ reason }) =>
               reason === "ProjectNotVisible"
-                ? "The project list is catching up. Retry in a moment."
-                : "The hub didn't confirm the change. Retry before leaving this page to check whether it was saved.",
+                ? "The project isn't ready yet. Retry in a moment."
+                : "Couldn't confirm the change. Retry before leaving this page.",
             Waiting: () =>
               page._tag === "Create"
                 ? "Project created. Opening it…"
-                : "Changes saved. Waiting for the project list to catch up…",
+                : "Changes saved. Updating the project list…",
             Unchanged: () =>
               "No changes made. Check the existing project, repository link or reference for a duplicate.",
             Saved: () => h.p.class("text-clean").children("Changes saved."),

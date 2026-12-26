@@ -364,7 +364,7 @@ for (const { reason, change, message, kept } of [
   {
     reason: "a refresh the hub refuses removes the sessions and says so",
     change: "refuse",
-    message: "The hub refused this request.",
+    message: "Access denied.",
     kept: 0,
   },
 ] as const) {

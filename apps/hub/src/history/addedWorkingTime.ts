@@ -22,7 +22,7 @@ interface UnreadSession {
   readonly startedAt: number | null;
 }
 
-export const addedWorkingTime = Effect.fnUntraced(function* (
+export const measuredRuns = Effect.fnUntraced(function* (
   owner: UserId,
   unread: readonly UnreadSession[],
 ) {
@@ -63,6 +63,15 @@ export const addedWorkingTime = Effect.fnUntraced(function* (
     owner,
     changed.flatMap(({ runs, counted }) => (counted === null ? runs : [counted, ...runs])),
   );
+
+  return { changed, activity };
+});
+
+export const addedWorkingTime = Effect.fnUntraced(function* (
+  owner: UserId,
+  unread: readonly UnreadSession[],
+) {
+  const { changed, activity } = yield* measuredRuns(owner, unread);
 
   return new Map(
     changed.map(({ session, runs, counted }) => [

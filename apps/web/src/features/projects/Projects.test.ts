@@ -100,7 +100,7 @@ test("deleting the last project waits for the directory to catch up", () => {
       },
     }),
   );
-  assert(scene.query(Locator.text("Waiting for the project list")));
+  assert(scene.query(Locator.text("Updating the project list")));
   scene
     .resolve(HtmlCommand.Focus, { found: true })
     .loaded("projects", { ...snapshot, projects: [] });
@@ -124,7 +124,7 @@ test("deleting a project elsewhere releases the view waiting for a rename", () =
       }),
     )
     .loaded("projects", { ...snapshot, projects: [] });
-  assert(!scene.query(Locator.text("Waiting for the project list")));
+  assert(!scene.query(Locator.text("Updating the project list")));
   assert(scene.query(Locator.text("This project isn't in your list")));
 });
 

@@ -511,7 +511,7 @@ test(
       }
 
       yield* play.click(button("Link repos"));
-      yield* play.expect(Locator.text("project list is catching up")).toExist();
+      yield* play.expect(Locator.text("project isn't ready yet")).toExist();
       yield* play.click(button("Retry"));
       yield* play.expect(Locator.text("Some repositories couldn’t be linked")).toExist();
       assert.deepEqual(

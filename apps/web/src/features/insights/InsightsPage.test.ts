@@ -1,18 +1,21 @@
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Query } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Locator, Scene } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { keepTabInView } from "#/ui/PageTabs.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { LoadFailed } from "../overview/LoadFailed.ts";
+import { backFrom } from "../sessions/sessionOrigin.ts";
 import { InsightsView } from "./InsightsPage.ts";
 import { ReadInsights, refreshInsights } from "./readInsights.ts";
 
@@ -50,7 +53,7 @@ const report = {
 test("a new filter keeps results in place while loading, but a refusal clears them", () => {
   const page = HtmlScene.start(InsightsView, {
     owner: "tester",
-    route: AppRoute.Insights({ search: { model: "orchard" } }),
+    route: AppRoute.Insights({ search: { tab: "tools", model: "orchard" } }),
   });
 
   page.loaded("insights", report, { waiting: true });
@@ -62,7 +65,7 @@ test("a new filter keeps results in place while loading, but a refusal clears th
     .keepPending("fleet")
     .keepPending("day")
     .keepPending("projects")
-    .keepPending("skills")
+    .expectMount(keepTabInView({ current: "Tools" }))
     .childEmit(LoadFailed, "failure", { _tag: "Retried" })
     .keepPending(refreshInsights);
 });
@@ -70,7 +73,7 @@ test("a new filter keeps results in place while loading, but a refusal clears th
 test("two failures from two calls do not outrank a tool with ten results", () => {
   const page = HtmlScene.start(InsightsView, {
     owner: "tester",
-    route: AppRoute.Insights({ search: { sort: "failed" } }),
+    route: AppRoute.Insights({ search: { tab: "tools", sort: "failed" } }),
   }).loaded("insights", report);
 
   const names = page.all(HtmlLocator.role("heading")).map(Locator.textOf);
@@ -86,10 +89,18 @@ test("two failures from two calls do not outrank a tool with ten results", () =>
 test("when failures drop to zero the change leads to the previous period's failure", () => {
   const session = SessionId.make("06b2944f-dbfb-452a-9bc8-81c886069684");
 
-  const page = HtmlScene.start(InsightsView, {
-    owner: "tester",
-    route: AppRoute.Insights(),
-  }).loaded("insights", {
+  const tools = AppRoute.Insights({
+    search: {
+      tab: "tools",
+      agent: "codex",
+      sort: "failed",
+      from: report.from,
+      to: report.to,
+      repository: null,
+    },
+  });
+
+  const page = HtmlScene.start(InsightsView, { owner: "tester", route: tools }).loaded("insights", {
     ...report,
     current: { ...report.current, tools: [{ ...common, failed: 0 }] },
     previous: {
@@ -99,17 +110,22 @@ test("when failures drop to zero the change leads to the previous period's failu
   });
 
   const link = page.get(HtmlLocator.role("link", { name: /previous period/ }));
-  assert.equal(
-    link.attrs?.href,
-    AppRoute.Session.href({
-      params: { session },
-      search: { at: 4, numbering: 1, from: "insights" },
-    }),
+  const route = Option.getOrThrow(AppRoute.parse(String(link.attrs?.href)));
+  assert(route._tag === "Session");
+  assert.equal(route.params.session, session);
+  assert.match(route.search, { at: 4, numbering: 1, from: "insights" });
+  assert.deepEqual(
+    backFrom({ route, overview: AppRoute.Sessions(), library: AppRoute.Library() }).route,
+    tools,
   );
 });
 
 test("missing activity alone never promises that the hub is still reading", () => {
-  const page = HtmlScene.start(InsightsView, { owner: "tester", route: AppRoute.Insights() });
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights({ search: { tab: "tools" } }),
+  });
+
   const empty = { ...report, current: { time: [], models: [], tools: [] } };
   page.loaded("insights", empty);
   assert(page.query(Locator.text("Insights will appear as sessions are read.")));
@@ -120,9 +136,7 @@ test("missing activity alone never promises that the hub is still reading", () =
       Locator.text("Some sessions have incomplete activity. Times and results may be missing."),
     ),
   );
-  assert(
-    page.query(Locator.text("No turns or tool calls in this period. Try a longer date range.")),
-  );
+  assert(page.query(Locator.text("No tool calls in this period. Try a longer date range.")));
 });
 
 test(
@@ -144,7 +158,7 @@ test(
         ).pipe(Layer.provideMerge(Reactivity.layer)),
       );
 
-      yield* ReadInsights.changes({ owner: "tester", ...report.scope }).pipe(
+      yield* ReadInsights.changes({ section: "tools", owner: "tester", ...report.scope }).pipe(
         Stream.runDrain,
         Effect.provideContext(services),
         Effect.forkScoped,
@@ -160,10 +174,10 @@ test(
   ),
 );
 
-test("Skills can finish separately and a partial total never stands in for the average", () => {
+test("Skills only shows matching results and a partial total never stands in for the average", () => {
   const page = HtmlScene.start(InsightsView, {
     owner: "tester",
-    route: AppRoute.Insights(),
+    route: AppRoute.Insights({ search: { tab: "skills" } }),
   }).loaded("insights", report);
 
   const skill = {
@@ -185,7 +199,7 @@ test("Skills can finish separately and a partial total never stands in for the a
     sources: [{ agent: "codex", machine: null, loads: 7 }],
   } as const;
 
-  assert(page.query(Locator.text("Read")));
+  assert.equal(page.query(Locator.text("Read")), undefined);
   const result = { from: report.from, to: report.to, scope: report.scope, skills: [skill] };
   page.loaded("skills", result);
   assert(page.query(Locator.text("prune")));
@@ -199,7 +213,7 @@ test("Skills can finish separately and a partial total never stands in for the a
       .some((text) => /Per conversation\s*Unknown/.test(text));
 
   assert(averageUnknown());
-  assert(page.query(Locator.text("1 after compaction")));
+  assert(page.all(Locator.text("1 after compaction")).length > 0);
   assert(page.query(Locator.text("-31 from first")));
   page.loaded("skills", {
     ...result,
@@ -248,6 +262,7 @@ test("Skills can finish separately and a partial total never stands in for the a
     .keepPending("fleet")
     .keepPending("projects")
     .keepPending("day")
+    .expectMount(keepTabInView({ current: "Skills" }))
     .childEmit(LoadFailed, "skill-failure", { _tag: "Retried" })
     .keepPending(refreshInsights);
   assert.equal(page.query(Locator.text("prune")), undefined);
@@ -259,5 +274,199 @@ test("Skills can finish separately and a partial total never stands in for the a
   page.loaded("skills", result);
   page.loadFailed("skills", new Denied());
   assert.equal(page.query(Locator.text("prune")), undefined);
-  assert(page.query(Locator.text("Read")));
+  assert.equal(page.query(Locator.text("Read")), undefined);
+});
+
+const values = { sessions: 19, threads: 5, cost: 48, unpriced: 0, worked: 7200000, tokens: 21000 };
+
+const overview = {
+  from: report.from,
+  to: report.to,
+  scope: report.scope,
+  days: [],
+  modelChoices: [],
+  current: values,
+  previous: { ...values, sessions: 10 },
+  uncounted: 0,
+  incomplete: false,
+};
+
+test("totals and report links work before tools arrive and a refusal removes the numbers", () => {
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights(),
+  }).loaded("overview", overview);
+
+  assert(page.query(Locator.text("19")));
+  assert(page.query(Locator.text("+90%")));
+  assert(page.query(Locator.text("T3 threads")));
+  assert(page.query(HtmlLocator.role("link", { name: "Usage" })));
+  assert.equal(
+    page.get(HtmlLocator.role("link", { name: "Sessions" })).attrs?.href,
+    AppRoute.Sessions.href({ search: { from: report.from, to: report.to } }),
+  );
+  assert(page.query(HtmlLocator.role("link", { name: "Tools" })));
+  page.loaded("tools", report);
+  assert(page.query(Locator.text("12")));
+  assert(page.query(Locator.text("Highest failure rate")));
+  assert.equal(page.all(Locator.text("Read")).length, 2);
+  page.loadFailed("overview", new Denied());
+  assert.equal(page.query(Locator.text("19")), undefined);
+  assert.equal(page.query(Locator.text("Read")), undefined);
+});
+
+test("links carry custom dates and provider, and absent T3 threads and unpriced comparisons stay hidden", () => {
+  const project = "bb74a8ee-5486-4831-9d9b-00a30a466cf0";
+  const machine = MachineId.make("11af0772-36fa-438a-a60d-c56b73cec73f");
+  const search = { from: report.from, to: report.to, agent: "codex", project, machine } as const;
+
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights({ search }),
+  }).loaded("overview", {
+    ...overview,
+    scope: { ...report.scope, ...search },
+    current: { ...values, threads: 0, cost: null, unpriced: 21000 },
+  });
+
+  assert.equal(page.query(Locator.text("T3 threads")), undefined);
+  assert(page.query(Locator.text("Unpriced")));
+  assert.equal(
+    page.get(HtmlLocator.role("link", { name: "Sessions" })).attrs?.href,
+    AppRoute.Sessions.href({
+      search: {
+        from: report.from,
+        to: report.to,
+        projects: [project],
+        machines: [machine],
+        agents: ["codex"],
+      },
+    }),
+  );
+  assert.equal(
+    page.get(HtmlLocator.role("link", { name: "Skills" })).attrs?.href,
+    AppRoute.Insights.href({ search: { ...search, tab: "skills" } }),
+  );
+  assert.equal(
+    page.get(HtmlLocator.role("link", { name: "Usage" })).attrs?.href,
+    AppRoute.Usage.href({ search: { ...search, measure: "cost" } }),
+  );
+});
+
+test("cards from different periods cannot supply totals and offer a retry", () => {
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights(),
+  }).loaded("overview", overview);
+
+  page.loaded("tools", { ...report, from: "2026-06-02", to: "2026-07-01" });
+  assert.equal(page.query(Locator.text("12")), undefined);
+  assert(page.query(Locator.text("Preview unavailable")));
+  assert(page.query(HtmlLocator.role("button", { name: "Retry previews" })));
+  page.loaded("tools", report);
+  assert(page.query(Locator.text("12")));
+  assert.equal(page.query(Locator.text("Preview unavailable")), undefined);
+});
+
+test("a rare tool failure stays nonzero on the preview", () => {
+  const search = { model: "orchard" };
+  const scope = { ...report.scope, ...search };
+
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights({ search }),
+  })
+    .loaded("overview", { ...overview, scope })
+    .loaded("tools", {
+      ...report,
+      scope,
+      current: { ...report.current, tools: [{ ...common, count: 3000, known: 3000 }] },
+    });
+
+  assert(page.query(Locator.text("<0.1% · 1 of 3,000 · Codex")));
+});
+
+test("the Model filter ignores a previous provider while tool choices catch up", () => {
+  const scope = { ...report.scope, agent: "codex" } as const;
+
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights({ search: { agent: "codex" } }),
+  })
+    .loaded("overview", { ...overview, scope, modelChoices: ["orchard", "usage-only"] })
+    .loaded("insights", { ...report, scope })
+    .loaded(
+      "tools",
+      { ...report, scope: { ...report.scope, agent: "claude-code" }, modelChoices: ["stale"] },
+      { waiting: true },
+    );
+
+  const bar = () =>
+    Scene.children(page.view).find((child) => child.key === "insights-filters")?.props;
+
+  assert.match(bar(), {
+    fields: [
+      { id: "provider" },
+      { id: "model", loading: true, options: [{ label: "orchard" }, { label: "usage-only" }] },
+      { id: "project" },
+      { id: "repository" },
+      { id: "machine" },
+    ],
+  });
+
+  const failure = (options: readonly { label: string }[]) => {
+    page.loadFailed("tools", new StorageUnavailable());
+    assert.match(bar(), {
+      fields: [
+        { id: "provider" },
+        { id: "model", problem: "Some models could not be loaded.", options },
+        { id: "project" },
+        { id: "repository" },
+        { id: "machine" },
+      ],
+    });
+  };
+
+  failure([{ label: "orchard" }, { label: "usage-only" }]);
+  page.loaded("tools", { ...report, scope, modelChoices: ["selected"] });
+  assert.match(bar(), {
+    fields: [
+      { id: "provider" },
+      {
+        id: "model",
+        loading: false,
+        options: [{ label: "orchard" }, { label: "selected" }, { label: "usage-only" }],
+      },
+      { id: "project" },
+      { id: "repository" },
+      { id: "machine" },
+    ],
+  });
+  failure([{ label: "orchard" }, { label: "selected" }, { label: "usage-only" }]);
+});
+
+test("only offer Sessions when it can apply the entire selection", () => {
+  for (const search of [{ model: "orchard" }, { repository: null }]) {
+    const page = HtmlScene.start(InsightsView, {
+      owner: "tester",
+      route: AppRoute.Insights({ search }),
+    }).loaded("overview", { ...overview, scope: { ...overview.scope, ...search } });
+
+    assert.equal(page.query(HtmlLocator.role("link", { name: "Sessions" })), undefined);
+  }
+});
+
+test("empty results preserve the report links and have no API cost estimate", () => {
+  const current = { sessions: 0, tokens: 0, worked: 0, threads: 0, cost: null, unpriced: 0 };
+  const empty = { ...report, uncounted: 0, current: { time: [], tools: [], models: [] } };
+
+  const page = HtmlScene.start(InsightsView, { owner: "tester", route: AppRoute.Insights() })
+    .loaded("overview", { ...overview, current })
+    .loaded("insights", empty)
+    .loaded("skills", { ...report, skills: [] })
+    .loaded("tools", empty);
+
+  assert.equal(page.all(HtmlLocator.role("link", { name: "Tools" })).length, 2);
+  assert(page.query(Locator.text("No activity in this period. Try a longer date range.")));
+  assert(page.query(Locator.text("–")));
 });

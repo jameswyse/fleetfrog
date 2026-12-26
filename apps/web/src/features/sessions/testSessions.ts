@@ -627,6 +627,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
         }),
       Activity: unexpected,
       FailedCalls: unexpected,
+      InsightOverview: unexpected,
       Insights: unexpected,
       SkillInsights: unexpected,
       Usage: answer("Usage", () =>

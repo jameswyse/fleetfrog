@@ -3,7 +3,7 @@ import type { FilesUnavailable } from "@fleetfrog/protocol/library/libraryItem";
 
 export function describeFailure(error: { readonly _tag: string } | null, action: string) {
   if (error?._tag === "Denied") {
-    return "The hub refused this request. Check which account you’re using.";
+    return "Access denied. Check which account you're using.";
   }
 
   return error?._tag === "SearchTimeout"

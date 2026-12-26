@@ -165,12 +165,11 @@ export function sessionDestinations(
 
 const refusals = {
   Move: {
-    Denied: "The hub refused this move. Close this and reload the page.",
-    Invalid: "The hub refused this move. Choose another project.",
+    Denied: "Couldn't move the session. Close this and reload the page.",
+    Invalid: "Couldn't move the session. Choose another project.",
     Conflict:
       "The session or project changed elsewhere. Check the session’s current project before moving it again.",
-    Unavailable:
-      "The hub didn’t confirm the move. Check the session’s current project before trying again.",
+    Unavailable: "Couldn't confirm the move. Check the session's project before trying again.",
   },
   Delete: {
     Denied: "The hub refused to delete this session. Close this and reload the page.",
