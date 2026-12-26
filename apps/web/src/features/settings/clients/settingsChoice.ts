@@ -50,7 +50,7 @@ export function fleetChoice<M>(
     h,
     "fleet-actions",
     "Allow repo and machine actions",
-    "Can read activity and machine stats, rescan, fetch and cancel runs. As they become available, this also allows pull, clone, switching branches and stashing, plus cleanup and machine management for admins. Permanent deletion needs your approval.",
+    "Can see activity and machine stats, rescan, fetch, pull, clone, switch branches, stash and cancel runs. For admins, it also covers cleanup and machine management. Permanent deletion needs your approval.",
     fleetActions,
     change,
   );

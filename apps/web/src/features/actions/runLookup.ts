@@ -1,4 +1,5 @@
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
+import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import type { ActionRun, RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
@@ -18,6 +19,8 @@ interface CloneTarget {
 function actsOn(run: ActionRun, target: CheckoutTarget) {
   return (
     run.machineId === target.machineId &&
+    (run.request._tag !== "Fetch" ||
+      run.repositoryKey === repositoryKey(target.checkout.identity)) &&
     (run.path === target.checkout.path ||
       (run.request._tag === "Fetch" && run.path === clonePath(target.checkout)))
   );

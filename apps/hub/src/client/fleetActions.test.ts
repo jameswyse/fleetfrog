@@ -131,7 +131,8 @@ test(
         runs: [{ id: runId, state: { outcome: { _tag: "Cancelled" } } }],
       });
       assert(!JSON.stringify(finished).includes("private command output"));
-      assert.equal((yield* Effect.flip(grant.client("Act", cancel)))._tag, "ActionChanged");
+      const stopped = yield* Effect.flip(grant.client("Act", cancel));
+      assert(stopped._tag === "InvalidAction" && stopped.reason.includes("finished"));
       const activity = reply(yield* call("actions-list", { area: "activity" }));
       assert(JSON.stringify(activity.current).includes("CancellationRequested"));
       assert(!JSON.stringify(activity.current).includes("ClientConnected"));
@@ -277,7 +278,7 @@ test(
       assert(failure._tag === "InvalidAction" && failure.reason.includes("unavailable"));
       const result = yield* fetch(revision);
       assert(result.batchId);
-      assert.match(result.result, { skipped: [{ path: away }] });
+      assert.match(result.result, { unavailable: [{ path: away }] });
       const detail = yield* grant.client("Actions", { area: "batch", target: result.batchId });
       assert.match(detail.current, {
         batch: { counts: { Skipped: 2 } },
@@ -314,55 +315,84 @@ test(
   ),
 );
 
-test(
-  "a report waiting for fetch to commit can stop dispatch to a replaced checkout",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { hub, grant, machineId, review, fetch } = yield* setup;
-      const { sql } = hub;
-      const revision = yield* review("fetch", "all");
-      const [checkout] = (yield* hub.checkouts.onMachine(machineId)).values();
-      assert(checkout);
+for (const change of ["replacement", "removed selection", "linked origin change"]) {
+  test(
+    "a report waiting for fetch to commit stops dispatch after a " + change,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { hub, grant, machineId, review, fetch } = yield* setup;
+        const { sql } = hub;
+        const [checkout] = (yield* hub.checkouts.onMachine(machineId)).values();
+        assert(checkout);
 
-      const report = hub.checkouts.apply({
-        machineId,
-        changed: [{ ...checkout, identity: { _tag: "Remote", host: "example.test", path: "new" } }],
-        removedPaths: [],
-      });
+        const linked = {
+          ...checkout,
+          path: "/work/linked",
+          worktree: { _tag: "Linked", mainPath: checkout.path } as const,
+        };
 
-      const [, result] = yield* overlapWrites(
-        sql`lock table action_batches in access exclusive mode`,
-        fetch(revision),
-        Effect.gen(function* () {
-          const writer = yield* report.pipe(
-            Effect.updateContext((context: Context.Context<never>) =>
-              Context.omit(sql.transactionService)(context),
-            ),
-            Effect.forkScoped,
-          );
+        if (change !== "replacement") {
+          yield* hub.checkouts.apply({ machineId, changed: [linked], removedPaths: [] });
+          yield* hub.feed.invalidate;
+        }
 
-          yield* sql`select 1 from pg_locks l where not l.granted and exists (
+        const revision = yield* review("fetch", "all");
+
+        const report = hub.checkouts.apply({
+          machineId,
+          changed:
+            change === "removed selection"
+              ? []
+              : [
+                  {
+                    ...(change === "linked origin change" ? linked : checkout),
+                    identity: { _tag: "Remote", host: "example.test", path: "new" },
+                    originUrl: "https://example.test/new",
+                  },
+                ],
+          removedPaths: change === "removed selection" ? [linked.path] : [],
+        });
+
+        const [, result] = yield* overlapWrites(
+          sql`lock table action_batches in access exclusive mode`,
+          change === "removed selection"
+            ? grant.client("Act", {
+                action: "Fetch",
+                input: { target: "all", machineId, path: linked.path },
+                revision,
+              })
+            : fetch(revision),
+          Effect.gen(function* () {
+            const writer = yield* report.pipe(
+              Effect.updateContext((context: Context.Context<never>) =>
+                Context.omit(sql.transactionService)(context),
+              ),
+              Effect.forkScoped,
+            );
+
+            yield* sql`select 1 from pg_locks l where not l.granted and exists (
             select 1 from pg_locks blocked where not blocked.granted
             and pg_backend_pid() = any(pg_blocking_pids(blocked.pid))
             and blocked.pid = any(pg_blocking_pids(l.pid))
           )`.pipe(
-            Effect.repeat({
-              until: (locks) => locks.length > 0 || writer.pollUnsafe() !== undefined,
-            }),
-          );
-        }),
-      ).pipe(Effect.provide(hub.database));
+              Effect.repeat({
+                until: (locks) => locks.length > 0 || writer.pollUnsafe() !== undefined,
+              }),
+            );
+          }),
+        ).pipe(Effect.provide(hub.database));
 
-      assert(result.batchId);
-      const detail = yield* grant.client("Actions", { area: "batch", target: result.batchId });
-      assert.match(detail.current, {
-        runs: [
-          { state: { outcome: { _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } } } },
-        ],
-      });
-    }),
-  ),
-);
+        assert(result.batchId);
+        const detail = yield* grant.client("Actions", { area: "batch", target: result.batchId });
+        assert.match(detail.current, {
+          runs: [
+            { state: { outcome: { _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } } } },
+          ],
+        });
+      }),
+    ),
+  );
+}
 
 test(
   "a replacement connection cannot receive a rescan while its audit entry is pending",
@@ -426,6 +456,114 @@ test(
       );
 
       assert.deepEqual(sent, ["RunAction", "RunAction"]);
+    }),
+  ),
+);
+
+const twoCopies = Effect.gen(function* () {
+  const client = yield* setup;
+  const { hub, machineId } = client;
+  const [copy] = (yield* hub.checkouts.onMachine(machineId)).values();
+  assert(copy);
+  const other = { ...copy, path: "/work/second" };
+  yield* hub.checkouts.apply({ machineId, changed: [other], removedPaths: [] });
+  yield* hub.feed.invalidate;
+
+  return { ...client, copy, other };
+});
+
+for (const target of ["batch", "run"]) {
+  test(
+    "cancel a busy " + target + " after one fetch starts and another finishes",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { hub, grant, commands, review, fetch } = yield* twoCopies;
+        const { batchId } = yield* fetch(yield* review("fetch", "all"));
+        assert(batchId);
+
+        const [first, last] = yield* commands.pipe(
+          Stream.filter((c) => c._tag === "RunAction"),
+          Stream.take(2),
+          Stream.runCollect,
+        );
+
+        assert(first && last);
+        const revision = yield* review("batch", batchId);
+        yield* hub.agent.ReportAction(
+          {
+            runId: first.runId,
+            update: { _tag: "Finished", outcome: { _tag: "Cancelled" }, output: [] },
+          },
+          hub.asMachine,
+        );
+        yield* hub.agent.ReportAction(
+          { runId: last.runId, update: { _tag: "Started" } },
+          hub.asMachine,
+        );
+        const input = target === "run" ? { batchId, runId: last.runId } : { batchId };
+        yield* grant.client("Act", { action: "Cancel", revision, input });
+
+        const cancel = yield* commands.pipe(
+          Stream.filter((c) => c._tag === "CancelAction"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+
+        assert.equal(cancel.runId, last.runId);
+      }),
+    ),
+  );
+}
+
+test(
+  "a background status update leaves the fetch selection valid",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, copy, review, fetch } = yield* twoCopies;
+      const revision = yield* review("fetch", "all");
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [
+          { ...copy, status: { _tag: "Failed", message: "Status changed while scanning" } },
+        ],
+        removedPaths: [],
+      });
+      assert((yield* fetch(revision)).batchId);
+    }),
+  ),
+);
+
+test(
+  "fetch skips a changed origin but still sends the other reviewed clone",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, grant, commands, copy, other, review, fetch } = yield* twoCopies;
+      const revision = yield* review("fetch", "all");
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [{ ...copy, originUrl: "https://example.test/replacement" }],
+        removedPaths: [],
+      });
+      const { batchId } = yield* fetch(revision);
+      assert(batchId);
+      const detail = yield* grant.client("Actions", { area: "batch", target: batchId });
+      assert.match(detail.current, {
+        runs: [
+          {
+            path: copy.path,
+            state: { outcome: { _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } } },
+          },
+          { path: other.path, state: { _tag: "Queued" } },
+        ],
+      });
+
+      const sent = yield* commands.pipe(
+        Stream.filter((c) => c._tag === "RunAction"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.deepEqual(sent.request, { _tag: "Fetch", path: other.path });
     }),
   ),
 );

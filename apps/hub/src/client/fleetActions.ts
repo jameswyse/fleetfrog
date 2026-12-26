@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Stream } from "effect";
+import { Cache, Effect, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
@@ -15,6 +15,7 @@ import {
   canCancel,
   everyActivity,
 } from "@fleetfrog/protocol/domain/activity";
+import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
@@ -33,6 +34,7 @@ import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { revisionOf } from "./settingActions.ts";
 
+import type { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 import type { ActionScope, BatchDetail, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -110,8 +112,26 @@ function machineRevision(machine: Machine) {
   ]);
 }
 
+function location(machineId: MachineId, path: string) {
+  return JSON.stringify([machineId, path]);
+}
+
 function fetchTargets(fleet: Fleet, target: string) {
   const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
+
+  const origins = new Map<string, string | null>();
+
+  for (const { key, checkouts } of fleet.repositories) {
+    for (const { machineId, checkout } of checkouts) {
+      if (checkout.unavailable) {
+        continue;
+      }
+
+      const clone = location(machineId, clonePath(checkout));
+      const origin = JSON.stringify([key, checkout.originUrl]);
+      origins.set(clone, origins.has(clone) && origins.get(clone) !== origin ? null : origin);
+    }
+  }
 
   const copies = fleet.repositories
     .flatMap(({ key, checkouts }) =>
@@ -138,7 +158,18 @@ function fetchTargets(fleet: Fleet, target: string) {
         };
 
         return [
-          { current, expected: [current, originUrl, status, machine.pairedAt, machine.connection] },
+          {
+            current,
+            identity: revisionOf("copy", [
+              key,
+              machineId,
+              machine.pairedAt,
+              path,
+              clonePath(checkout),
+              originUrl,
+              Boolean(checkout.unavailable),
+            ]),
+          },
         ];
       }),
     )
@@ -150,7 +181,14 @@ function fetchTargets(fleet: Fleet, target: string) {
 
   return {
     current: copies.map((copy) => copy.current),
-    revision: revisionOf("fetch", [target, copies.map((copy) => copy.expected)]),
+    revision: revisionOf("fetch", [target, copies.map((copy) => copy.identity)]),
+    identities: new Map(
+      copies
+        .filter(
+          ({ current }) => origins.get(location(current.machineId, clonePath(current))) !== null,
+        )
+        .map(({ current, identity }) => [location(current.machineId, current.path), identity]),
+    ),
   };
 }
 
@@ -219,13 +257,11 @@ function batchPage({ batch, runs }: BatchDetail) {
     }),
   };
 
-  const cancellable = current.runs.filter((run) => run.canCancel);
-
   return {
     current,
-    ...(cancellable.length > 0
+    ...(current.runs.some((run) => run.canCancel)
       ? {
-          revision: revisionOf("batch", [batch.id, cancellable]),
+          revision: revisionOf("batch", batch.id),
           inputs: inputsFor("Cancel"),
           help: "Give batchId to cancel the rest, or batchId and runId to cancel one run.",
         }
@@ -246,6 +282,15 @@ export const fleetActions = Effect.gen(function* () {
   const dispatcher = yield* ActionDispatcher;
   const sessions = yield* AgentSessions;
   const audit = yield* AuditLog;
+
+  const reviews = yield* Cache.make<string, ReadonlyMap<string, string>, ActionChanged>({
+    capacity: 32,
+    timeToLive: "15 minutes",
+    lookup: () => Effect.fail(new ActionChanged()),
+  });
+
+  const reviewKey = (caller: Grant, target: string, revision: string) =>
+    revisionOf("review", [caller.owner, caller.id, target, revision]);
 
   const batch = Effect.fnUntraced(function* (caller: Grant, target?: string) {
     const id = yield* Schema.decodeUnknownEffect(BatchId)(target).pipe(
@@ -301,8 +346,11 @@ export const fleetActions = Effect.gen(function* () {
           return yield* invalid("Choose a repo or machine with active checkouts.");
         }
 
+        yield* Cache.set(reviews, reviewKey(caller, target, page.revision), page.identities);
+
         return {
-          ...page,
+          current: page.current,
+          revision: page.revision,
           inputs: inputsFor("Fetch"),
           help: "Use the same target. To fetch just one clone, also give its machineId and path. Unavailable copies are skipped.",
         };
@@ -406,7 +454,11 @@ export const fleetActions = Effect.gen(function* () {
         yield* sql`select id from action_runs where batch_id=${batchId} for share`;
         const page = yield* batch(caller, batchId);
 
-        if (!("revision" in page) || page.revision !== revision) {
+        if (!("revision" in page)) {
+          return yield* invalid(page.help);
+        }
+
+        if (page.revision !== revision) {
           return yield* new ActionChanged();
         }
 
@@ -516,7 +568,24 @@ export const fleetActions = Effect.gen(function* () {
           return yield* invalid(unavailable);
         }
 
-        if (page.revision !== revision) {
+        const reviewed =
+          page.revision === revision
+            ? page.identities
+            : yield* Cache.get(reviews, reviewKey(caller, action.input.target, revision));
+
+        const matches = (id: MachineId, folder: string) => {
+          const key = location(id, folder);
+
+          return reviewed.has(key) && reviewed.get(key) === page.identities.get(key);
+        };
+
+        if (
+          !page.current.some(
+            (copy) =>
+              (path === undefined || (copy.machineId === machineId && copy.path === path)) &&
+              matches(copy.machineId, copy.path),
+          )
+        ) {
           return yield* new ActionChanged();
         }
 
@@ -542,19 +611,47 @@ export const fleetActions = Effect.gen(function* () {
           {
             fleet,
             label,
-            stillCurrent: Effect.gen(function* () {
+            checkRuns: Effect.gen(function* () {
+              const changed: ActionOutcome = {
+                _tag: "Skipped",
+                reason: { _tag: "ChangedSinceInspection" },
+              };
+
               if (!(yield* Effect.isSuccess(caller.fleetActions))) {
-                return false;
+                return () => changed;
               }
 
               const current = yield* lockedFleet(caller);
+              const { identities } = fetchTargets(current, action.input.target);
+              const byMachine = new Map(current.machines.map((machine) => [machine.id, machine]));
 
-              return fetchTargets(current, action.input.target).revision === revision;
+              const stillMatches = (id: MachineId, folder: string) => {
+                const key = location(id, folder);
+
+                return matches(id, folder) && reviewed.get(key) === identities.get(key);
+              };
+
+              if (scope._tag === "Checkout" && !stillMatches(scope.machineId, scope.path)) {
+                return () => changed;
+              }
+
+              return (id: MachineId, folder: string) => {
+                const machine = byMachine.get(id);
+
+                return machine && stillMatches(id, folder)
+                  ? actionBlocker(machine, "Fetch")
+                  : changed;
+              };
             }),
           },
         );
 
-        return { applied: action._tag, batchId, result: { skipped: blocked }, help: checkBatch };
+        return {
+          applied: action._tag,
+          batchId,
+          result: { unavailable: blocked },
+          help: checkBatch,
+        };
       }),
     );
   }, Effect.uninterruptible);

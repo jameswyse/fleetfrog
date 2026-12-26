@@ -40,7 +40,10 @@ export class ActionDispatcher extends Context.Service<
       client?: {
         readonly fleet: Fleet;
         readonly label: string | null;
-        readonly stillCurrent: Effect.Effect<boolean, StorageError>;
+        readonly checkRuns: Effect.Effect<
+          (machineId: MachineId, path: string) => ActionOutcome | null,
+          StorageError
+        >;
       },
     ) => Effect.Effect<
       BatchId,
@@ -159,21 +162,17 @@ export class ActionDispatcher extends Context.Service<
             const enqueue = Effect.gen(function* () {
               const pending = yield* lockedRuns({ _tag: "Batch", batchId });
               const queued = new Set(pending.map(({ runId }) => runId));
-              const current = !client || (yield* client.stillCurrent);
+              const blocker = client ? yield* client.checkRuns : undefined;
 
-              for (const { id: runId, machineId, request: action } of runs) {
+              for (const { id: runId, machineId, path, request: action } of runs) {
                 if (!queued.has(runId)) {
                   continue;
                 }
 
-                if (!current) {
-                  yield* settle(
-                    { runId, machineId },
-                    {
-                      _tag: "Skipped",
-                      reason: { _tag: "ChangedSinceInspection" },
-                    },
-                  );
+                const outcome = blocker?.(machineId, path);
+
+                if (outcome) {
+                  yield* settle({ runId, machineId }, outcome);
                   continue;
                 }
 
