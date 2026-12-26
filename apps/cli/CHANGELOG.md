@@ -1,5 +1,40 @@
 # @fleetfrog/cli
 
+## 1.3.0
+
+### Minor Changes
+
+- Searching the Library now puts the best matches first and shows the line that matched, for people and agents. Your words can be anywhere in an item, and the code inside a web page no longer counts as a match. ([#412](https://github.com/jameswyse/fleetfrog/pull/412))
+- Usage shows what each branch cost, with a link to its pull request. `history-usage` groups by branch too. ([#470](https://github.com/jameswyse/fleetfrog/pull/470))
+- A hub or agent built from source shows the commit it was built from beside its version, such as `1.2.0 (62ffe9baa)`. The `machines` tool and command give the commit too. A released version looks the same as before. ([#501](https://github.com/jameswyse/fleetfrog/pull/501))
+- Let individual MCP clients and CLI tokens change settings such as model and GitHub Actions runner prices, scanning intervals and machine groups when you allow it. ([#557](https://github.com/jameswyse/fleetfrog/pull/557))
+- Usage shows what each repository cost, including work outside a project. Choose **Repository** above the chart, or pick one in the **Filter** menu. Agents can ask for the same with `history-usage`. ([#389](https://github.com/jameswyse/fleetfrog/pull/389))
+- `history-activity` links each example to its place in the session, and `plan-limits` names every window as the Usage page does, such as "5 hours" or "Week". ([#453](https://github.com/jameswyse/fleetfrog/pull/453))
+- Agents give a link that always opens the newest version of a Library item, unless they were asked about an exact version. ([#435](https://github.com/jameswyse/fleetfrog/pull/435))
+- Find the sessions that edited a file, from the Sessions filter, a session's list of edited files or `history-sessions`. A session also links to the others in its folder. ([#451](https://github.com/jameswyse/fleetfrog/pull/451))
+- Library items can go in folders inside their project, and the ones you open most can be pinned to the top. Agents see a project's folders and pins, and can move, rename and pin items with `library-edit`. ([#441](https://github.com/jameswyse/fleetfrog/pull/441))
+- `history-failures` counts why tool calls failed, such as a missing command, a refused permission or a failed test, with an example of each. `history-activity` can group by `reason`. ([#418](https://github.com/jameswyse/fleetfrog/pull/418))
+- See your Antigravity plan limits on the Limits page and with `plan-limits`, from machines that have both T3 Code and `agy`. Update `fleetfrog-cli` as well, because earlier versions can't show any plan limits once a machine reports Antigravity's. ([#512](https://github.com/jameswyse/fleetfrog/pull/512))
+- Tell agents when a plan limit may run out, as Usage does.
+- Ask an agent connected to FleetFrog, or `fleetfrog-cli machines --machine <id>`, which coding agents a computer has installed and their versions. Update the hub first, then the FleetFrog agent on that computer. ([#521](https://github.com/jameswyse/fleetfrog/pull/521))
+- A decision recorded about a Library item now shows on that item, and agents read it with the item. ([#370](https://github.com/jameswyse/fleetfrog/pull/370))
+- Archive a Library item that's been replaced or turned out to be wrong, so people and agents stop finding it. Say what replaces it, and the old item links to the new one. To see archived items, choose **Archived** in the **Filter** menu. Agents can archive and restore items too. ([#370](https://github.com/jameswyse/fleetfrog/pull/370))
+- Agents can find which Library item and version a file is. `library-search` takes the file's SHA-256 checksum, and `fleetfrog-cli library-search` takes its path with `--file`. ([#476](https://github.com/jameswyse/fleetfrog/pull/476))
+- `history-timeline` takes `prompt` to show one prompt's steps, and how long the model, tools, subagents and waiting for you each took. `history-usage` shows how much of a session's cost was its subagents. ([#432](https://github.com/jameswyse/fleetfrog/pull/432))
+- An agent that saves a new Library item is told about items with a similar title in the same project, so it can archive one its work replaces. ([#370](https://github.com/jameswyse/fleetfrog/pull/370))
+
+### Patch Changes
+
+- `history-usage` and `history-timeline` tell agents that a cost may use a price an admin set. ([#430](https://github.com/jameswyse/fleetfrog/pull/430))
+- Keep sessions, plan limits and Library items from newer hubs when the CLI sees a new agent or item kind. Suggest updating fleetfrog-cli if it cannot read a reply. ([#550](https://github.com/jameswyse/fleetfrog/pull/550))
+- Name a flag that a command does not have, and say `SavedToLibrary` once `library-save` has finished. ([#378](https://github.com/jameswyse/fleetfrog/pull/378))
+- Say that a `before` value is wrong, instead of that the hub did not answer. ([#378](https://github.com/jameswyse/fleetfrog/pull/378))
+- Searching sessions also finds a session by its title. ([#407](https://github.com/jameswyse/fleetfrog/pull/407))
+- Refuse Library files that belong in a `.git` folder. ([#416](https://github.com/jameswyse/fleetfrog/pull/416))
+- A patch in a session, its timeline and `history-failures` names the first file it changes and how many more, instead of showing the start of the patch. ([#487](https://github.com/jameswyse/fleetfrog/pull/487))
+- Give agents shorter answers. `read` and `locate` leave out linked worktrees, `machines` compares the figures that matter, and `library-read` lists the first 20 files. Each can still return everything.
+- Give every tool the same argument names, `project` and `machine`. The old names, `projectId` and `machineId`, still work. ([#378](https://github.com/jameswyse/fleetfrog/pull/378))
+
 ## 1.2.0
 
 No changes in this release.
