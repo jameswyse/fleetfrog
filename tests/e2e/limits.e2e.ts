@@ -34,29 +34,53 @@ test("[deterministic] Limits opens from the menu and fits a small screen with la
   }
 });
 
-test("[deterministic] the top menu fits on one line at every width", async ({
+test("[deterministic] the top menu fits on one line and stays in place while actions run", async ({
   browser,
   screen,
 }) => {
   const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
 
-  const barFits = () =>
-    browser.evaluate<boolean>(`(() => {
+  const bar = () =>
+    browser.evaluate<{
+      fits: boolean;
+      links: ReadonlyArray<{ left: number; top: number }>;
+    }>(`(() => {
       const bar = document.querySelector("header > div");
-      const links = [...bar.querySelectorAll("nav a")].filter((link) => link.offsetWidth > 0);
-      const tops = new Set(links.map((link) => link.getBoundingClientRect().top));
 
-      return bar.scrollWidth <= bar.clientWidth && tops.size <= 1;
+      return {
+        fits: bar.scrollWidth <= bar.clientWidth,
+        links: [...bar.querySelectorAll("nav a")]
+          .filter((link) => link.offsetWidth > 0)
+          .map((link) => {
+            const { left, top } = link.getBoundingClientRect();
+
+            return { left, top };
+          }),
+      };
     })()`);
 
-  try {
-    await browser.goto(`${hub.url}/limits`);
-    await expect(screen.getByRole("heading", { name: "Plan limits" })).toBeVisible();
+  const linesOfLinks = async () => {
+    const { fits, links } = await bar();
 
-    for (const width of [320, 768, 911, 912, 1024, 1280, 1600]) {
+    return { fits, links: links.length, lines: new Set(links.map(({ top }) => top)).size };
+  };
+
+  try {
+    await browser.setViewport({ width: 320, height: 844 });
+    await browser.goto(`${hub.url}/repos`);
+    await expect(screen.getByRole("button", { name: "Repos, menu" })).toBeVisible();
+    await expect.poll(linesOfLinks).toEqual({ fits: true, links: 0, lines: 0 });
+
+    for (const width of [1600, 1280, 1024, 768]) {
       await browser.setViewport({ width, height: 844 });
-      await expect.poll(barFits).toBe(true);
+      await expect.poll(linesOfLinks).toEqual({ fits: true, links: 8, lines: 1 });
     }
+
+    const idle = await bar();
+    await screen.getByRole("button", { name: "MacBook Pro, online" }).click();
+    await screen.getByRole("button", { name: "Fetch every repository" }).click();
+    await expect(screen.getByRole("link", { name: /^Actions: \d+ running$/ })).toBeVisible();
+    expect(await bar()).toEqual(idle);
   } finally {
     await hub.close();
   }

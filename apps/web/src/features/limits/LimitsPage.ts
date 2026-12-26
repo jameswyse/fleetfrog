@@ -19,12 +19,13 @@ import { pageLoadingMark } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Now } from "#/ui/RelativeTime.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
+import { brandPaint } from "#/ui/seriesColors.ts";
 import { AccountLimits, creditsAndResetsAt, paceWhenRead } from "@fleetfrog/protocol/domain/limits";
 import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
 
+import { machineNameIn } from "../projects/machineNameIn.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
-import { brandPaint } from "../usage/seriesColors.ts";
-import { groupName, wholeNumber } from "../usage/usageLabels.ts";
+import { wholeNumber } from "../usage/usageLabels.ts";
 import {
   describeAvailableResets,
   describeBalance,
@@ -200,7 +201,7 @@ function NoLimits<M>(h: Html.H<M>) {
       h.p
         .class("text-ink-muted")
         .children(
-          "Limits appear here for Claude Code, Codex, Grok Build and Antigravity plans you’ve used in the last week, from machines that share their sessions.",
+          "Limits appear here for Claude Code, Codex and Grok Build plans you’ve used in the last week, and for Antigravity plans that T3 Code shows. Their machines need to allow sessions.",
         ),
       guideLink(h, "Find a missing plan", "limits.md#if-a-plan-is-missing"),
     );
@@ -299,7 +300,7 @@ export const LimitsView = Html.component({
       );
 
       const placeOf = (account: AccountLimits, accounts: readonly AccountLimits[]) =>
-        tellApart(account, accounts, (id) => groupName("machine", id, names));
+        tellApart(account, accounts, (id) => machineNameIn(names, id));
 
       const describe = (
         account: AccountLimits,

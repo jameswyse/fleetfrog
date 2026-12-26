@@ -167,7 +167,7 @@ export const AppShell = Html.component({
                 .children(
                   h.div
                     .class(
-                      "flex h-full items-center gap-x-2 px-4 max-xs:gap-x-0 max-xs:ps-1 max-xs:pe-2 sm:px-6 md:gap-x-4 lg:gap-x-6",
+                      "flex h-full items-center gap-x-2 px-4 max-xs:gap-x-0 max-xs:ps-1 max-xs:pe-2 sm:px-6 md:px-4 lg:gap-x-4 lg:px-6 xl:gap-x-6",
                     )
                     .children(
                       h.a
@@ -185,7 +185,7 @@ export const AppShell = Html.component({
                       }),
                       h.div
                         .class(
-                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 @max-[26rem]/page:gap-x-0 lg:gap-x-4",
+                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 @max-[26rem]/page:gap-x-0 md:gap-x-0 lg:gap-x-2 xl:gap-x-4",
                         )
                         .children(
                           CommandPalette(h, {
@@ -211,7 +211,7 @@ export const AppShell = Html.component({
                             h.a
                               .attr("href", AppRoute.Running.href())
                               .class(
-                                "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync @max-[26rem]/page:px-1.5 hover:bg-surface-raised",
+                                "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync @max-[26rem]/page:px-1.5 md:max-lg:px-1.5 hover:bg-surface-raised",
                               )
                               .children(
                                 Spinner(h),
@@ -220,7 +220,7 @@ export const AppShell = Html.component({
                                   .children(
                                     h.span.class("sr-only").children("Actions: "),
                                     String(active),
-                                    h.span.class("max-xl:sr-only").children(" running"),
+                                    h.span.class("max-2xl:sr-only").children(" running"),
                                   ),
                               ),
                           UserMenu(h, {

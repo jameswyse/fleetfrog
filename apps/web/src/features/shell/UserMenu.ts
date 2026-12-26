@@ -123,7 +123,7 @@ export const UserMenu = Html.component({
                 h.span
                   .class("hidden max-w-40 truncate @min-[88rem]/page:inline")
                   .children(user.displayName),
-              Icon(h, ChevronDown, "text-ink-muted max-xs:hidden"),
+              Icon(h, ChevronDown, "text-ink-muted max-xs:hidden md:max-lg:hidden"),
             ]
           : [Icon(h, Settings2)],
         content: [

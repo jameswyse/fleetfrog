@@ -19,10 +19,11 @@ import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { BranchKey, branchOf } from "@fleetfrog/protocol/domain/branchKey";
-import { Fleet, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { Snapshot } from "../projects/directoryModel.ts";
+import { machineNameIn } from "../projects/machineNameIn.ts";
 import { projectTitleById } from "../projects/projectLabels.ts";
 import { formatDate } from "../sessions/sessionDates.ts";
 
@@ -290,13 +291,8 @@ export function groupName(by: UsageGrouping, id: string | null, { snapshot, flee
       return `${branch} · ${repositoryName(repository, fleet)}`;
     }
 
-    case "machine": {
-      const machine = fleet?.machines.find((other) => other.id === id);
-      const saved = snapshot?.machines.find(({ machineId }) => machineId === id);
-
-      return saved?.label ?? (machine ? machineLabel(machine) : "Unknown machine");
-    }
-
+    case "machine":
+      return machineNameIn({ snapshot, fleet }, id);
     case "model":
       return id ?? "Unknown model";
     case "agent":

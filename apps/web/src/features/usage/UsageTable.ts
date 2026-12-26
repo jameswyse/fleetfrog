@@ -2,10 +2,10 @@ import { ArrowDown, ArrowUp } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { seriesPaint } from "#/ui/seriesColors.ts";
 import { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
 
 import { AmountFigure } from "./AmountFigure.ts";
-import { seriesPaint } from "./seriesColors.ts";
 import {
   amountText,
   columnLabels,
