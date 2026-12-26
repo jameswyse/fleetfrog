@@ -161,6 +161,7 @@ export class CurrentCaller extends Context.Service<
         readonly id: string;
         readonly access: "read" | "edit";
         readonly settings: Check<void>;
+        readonly fleetActions: Check<void>;
       }
   )
 >()("fleetfrog/CurrentCaller") {}
@@ -522,7 +523,12 @@ export const ActionRpcs = RpcGroup.make(
   Rpc.make("Actions", { payload: ActionsQuery, success: ActionsPage, error: InvalidAction }),
   Rpc.make("Act", {
     payload: ActionRequest,
-    success: Schema.Struct({ applied: Schema.String }),
+    success: Schema.Struct({
+      applied: Schema.String,
+      batchId: Schema.optionalKey(Schema.String),
+      result: Schema.optionalKey(Schema.Unknown),
+      help: Schema.optionalKey(Schema.String),
+    }),
     error: Schema.Union([InvalidAction, ActionChanged]),
   }),
 ).middleware(ClientAuthentication);

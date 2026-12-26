@@ -48,6 +48,10 @@ export class AuditLog extends Context.Service<
   AuditLog,
   {
     readonly changes: PubSub.PubSub<void>;
+    readonly clientLabel: (
+      owner: UserId,
+      grant: string,
+    ) => Effect.Effect<string | null, StorageError>;
     readonly person: (userId: UserId) => Effect.Effect<Person | null, StorageError>;
     readonly record: (
       event: SharedEvent,
@@ -116,6 +120,7 @@ export class AuditLog extends Context.Service<
 
       return {
         changes,
+        clientLabel,
         person,
         record: Effect.fn(
           "AuditLog.record",

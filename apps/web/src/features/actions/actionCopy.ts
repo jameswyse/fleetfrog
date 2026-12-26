@@ -123,6 +123,8 @@ export function describeSkip(reason: SkipReason): string {
       `Its detached HEAD holds ${plural(commits, "commit")} no branch has`,
     IgnoredFiles: ({ files }) =>
       `It has ${plural(files, "ignored file")} other than caches, such as .env, that would be deleted`,
+    CheckoutUnavailable: () =>
+      "The checkout is unavailable. Check the drive and rescan the machine",
     ChangedSinceInspection: () =>
       "It changed after it was checked, so it was left alone. Check it again to continue",
     UniqueWork: () =>

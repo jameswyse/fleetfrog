@@ -95,7 +95,11 @@ export class AgentSessions extends Context.Service<
       readonly machineId: MachineId;
       readonly capabilities: AgentCapabilities;
     }) => Effect.Effect<void>;
-    readonly send: (machineId: MachineId, command: HubCommand) => Effect.Effect<string | null>;
+    readonly send: (
+      machineId: MachineId,
+      command: HubCommand,
+      expectedSince?: DateTime.Utc,
+    ) => Effect.Effect<string | null>;
     readonly reconfigure: (machineId: MachineId) => Effect.Effect<void>;
     readonly heartbeat: (machineId: MachineId) => Effect.Effect<void>;
     readonly refresh: (machineIds: ReadonlyArray<MachineId> | "all") => Effect.Effect<void>;
@@ -319,10 +323,13 @@ export class AgentSessions extends Context.Service<
               : Option.none();
           }),
         ),
-        send: Effect.fn("AgentSessions.send")(function* (machineId, command) {
+        send: Effect.fn("AgentSessions.send")(function* (machineId, command, expectedSince) {
           const session = (yield* online).get(machineId);
 
-          if (session === undefined) {
+          if (
+            session === undefined ||
+            (expectedSince !== undefined && session.since !== expectedSince)
+          ) {
             return null;
           }
 

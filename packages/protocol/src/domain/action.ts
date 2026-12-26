@@ -170,6 +170,7 @@ export const SkipReason = Schema.TaggedUnion({
   DestinationsClash: { path: ReportedText },
   UnreachableCommits: { commits: Count },
   IgnoredFiles: { files: Count },
+  CheckoutUnavailable: {},
   ChangedSinceInspection: {},
   UniqueWork: {},
   NotAllowed: { tier: Tier },

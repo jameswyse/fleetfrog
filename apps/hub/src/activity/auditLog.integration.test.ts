@@ -215,29 +215,52 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* setup;
-      const { admin, as, dashboard, sql } = hub;
+      const { admin, as, dashboard, machineId } = hub;
       const user = yield* hub.signIn("mary", "user");
+      yield* hub.agents
+        .connect({
+          machineId,
+          capabilities: {
+            allowedTiers: ["git", "cleanup"],
+            policyReadable: true,
+            updatesItself: false,
+          },
+        })
+        .pipe(Effect.asVoid);
       yield* hub.scan("orchard");
 
-      const { batchId } = yield* dashboard.StartBatch(
+      const fetch = yield* dashboard.StartBatch(
         { request: { _tag: "Fetch", scope: { _tag: "All" } } },
         as(admin),
       );
 
+      const [copy] = (yield* dashboard
+        .WatchBatch(fetch, as(admin))
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow))).runs;
+
+      assert(copy);
+      assert.equal(copy.run.state._tag, "Queued");
+      yield* dashboard.Cancel({ target: { _tag: "Batch", batchId: fetch.batchId } }, as(user));
+      yield* dashboard.Cancel({ target: { _tag: "Run", runId: copy.run.id } }, as(user));
+
+      const archive = yield* dashboard.StartBatch(
+        {
+          request: {
+            _tag: "Targeted",
+            runs: [{ machineId, request: { _tag: "Archive", path: copy.run.path } }],
+          },
+        },
+        as(admin),
+      );
+
       const [run] = (yield* dashboard
-        .WatchBatch({ batchId }, as(admin))
+        .WatchBatch(archive, as(admin))
         .pipe(Stream.runHead, Effect.map(Option.getOrThrow))).runs;
 
       assert(run);
-      const batch = { target: { _tag: "Batch", batchId } } as const;
+      assert.equal(run.run.state._tag, "Queued");
+      const batch = { target: { _tag: "Batch", batchId: archive.batchId } } as const;
       const oneRun = { target: { _tag: "Run", runId: run.run.id } } as const;
-
-      yield* sql`update action_runs set status='Queued',outcome_json=null,finished_at=null`;
-      yield* dashboard.Cancel(batch, as(user));
-      yield* dashboard.Cancel(oneRun, as(user));
-
-      yield* sql`update action_runs
-        set request_json=${JSON.stringify({ _tag: "Archive", path: run.run.path })}`;
 
       for (const target of [batch, oneRun]) {
         const refused = yield* Effect.flip(dashboard.Cancel(target, as(user)));

@@ -1,0 +1,660 @@
+import { Cache, Effect, Option, Schema, Stream } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
+import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
+import { CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { activityPageSize, type CancelTarget } from "@fleetfrog/protocol/dashboard/rpcs";
+import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
+import {
+  ActionBatch,
+  ActivityPage,
+  BatchId,
+  RunId,
+  batchTier,
+  canCancel,
+  everyActivity,
+} from "@fleetfrog/protocol/domain/activity";
+import { clonePath } from "@fleetfrog/protocol/domain/checkout";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import {
+  DiskReadings,
+  MachineReadings,
+  ReadingRange,
+} from "@fleetfrog/protocol/domain/machineReading";
+import { mayRun } from "@fleetfrog/protocol/domain/user";
+
+import { ActionDispatcher } from "../actions/actionDispatcher.ts";
+import { ActivityStore } from "../activity/activityStore.ts";
+import { AuditLog, requesterOf } from "../activity/auditLog.ts";
+import { AgentSessions } from "../agents/agentSessions.ts";
+import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { LiveUsage } from "../machines/liveUsage.ts";
+import { MachineStore } from "../machines/machineStore.ts";
+import { revisionOf } from "./settingActions.ts";
+
+import type { ActionOutcome } from "@fleetfrog/protocol/domain/action";
+import type { ActionScope, BatchDetail, BatchRequest } from "@fleetfrog/protocol/domain/activity";
+import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+
+type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
+
+export const fleetAreas = [
+  "fetch",
+  "rescan",
+  "live",
+  "hour",
+  "day",
+  "week",
+  "disks",
+  "activity",
+  "batch",
+] as const;
+export type FleetArea = (typeof fleetAreas)[number];
+
+export const FleetAction = Schema.TaggedUnion({
+  Fetch: {
+    input: Schema.Struct({
+      target: Schema.NonEmptyString,
+      machineId: Schema.optionalKey(MachineId),
+      path: Schema.optionalKey(Schema.NonEmptyString),
+    }),
+  },
+  Rescan: { input: Schema.Struct({ machineId: MachineId }) },
+  Cancel: { input: Schema.Struct({ batchId: BatchId, runId: Schema.optionalKey(RunId) }) },
+});
+type FleetAction = typeof FleetAction.Type;
+
+const descriptions = {
+  Fetch: "Fetch once per clone without changing working files.",
+  Rescan: "Ask a connected machine to look for repos and changes.",
+  Cancel: "Ask to cancel one run or the rest of a batch.",
+};
+
+function inputsFor(action: FleetAction["_tag"]) {
+  const { schema, definitions } = Schema.toJsonSchemaDocument(
+    FleetAction.cases[action].fields.input,
+  );
+
+  return {
+    [action]: {
+      ...schema,
+      description: descriptions[action],
+      additionalProperties: false,
+      ...(Object.keys(definitions).length && { $defs: definitions }),
+    },
+  };
+}
+
+const invalid = (reason: string) => new InvalidAction({ reason });
+
+const unavailable =
+  "The checkout is unavailable. Reconnect the drive or check the agent can read the folder, then rescan.";
+
+const checkBatch = "Give the batch ID as target in the batch area to check each run.";
+
+function machineTarget(machine: Machine) {
+  return {
+    machineId: machine.id,
+    name: machineLabel(machine),
+    online: machine.connection._tag === "Online",
+  };
+}
+
+function machineRevision(machine: Machine) {
+  return revisionOf("rescan", [
+    machineTarget(machine),
+    machine.pairedAt,
+    machine.connection,
+    machine.features,
+    machine.discoveryRoots,
+  ]);
+}
+
+function location(machineId: MachineId, path: string) {
+  return JSON.stringify([machineId, path]);
+}
+
+function fetchTargets(fleet: Fleet, target: string) {
+  const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
+
+  const origins = new Map<string, string | null>();
+
+  for (const { key, checkouts } of fleet.repositories) {
+    for (const { machineId, checkout } of checkouts) {
+      if (checkout.unavailable) {
+        continue;
+      }
+
+      const clone = location(machineId, clonePath(checkout));
+      const origin = JSON.stringify([key, checkout.originUrl]);
+      origins.set(clone, origins.has(clone) && origins.get(clone) !== origin ? null : origin);
+    }
+  }
+
+  const copies = fleet.repositories
+    .flatMap(({ key, checkouts }) =>
+      checkouts.flatMap(({ machineId, checkout }) => {
+        const machine = machines.get(machineId);
+
+        if (!machine || (target !== "all" && target !== key && target !== machineId)) {
+          return [];
+        }
+
+        const { path, worktree, status, originUrl } = checkout;
+        const blocked = checkout.unavailable ? unavailable : actionBlocker(machine, "Fetch");
+
+        const current = {
+          repositoryKey: key,
+          machineId,
+          path,
+          worktree,
+          blocked,
+          ...(status._tag === "Read" && {
+            head: status.git.head,
+            commit: status.git.lastCommit?.sha ?? null,
+          }),
+        };
+
+        return [
+          {
+            current,
+            identity: revisionOf("copy", [
+              key,
+              machineId,
+              machine.pairedAt,
+              path,
+              clonePath(checkout),
+              originUrl,
+              Boolean(checkout.unavailable),
+            ]),
+          },
+        ];
+      }),
+    )
+    .toSorted(
+      (a, b) =>
+        a.current.machineId.localeCompare(b.current.machineId) ||
+        a.current.path.localeCompare(b.current.path),
+    );
+
+  return {
+    current: copies.map((copy) => copy.current),
+    revision: revisionOf("fetch", [target, copies.map((copy) => copy.identity)]),
+    identities: new Map(
+      copies
+        .filter(
+          ({ current }) => origins.get(location(current.machineId, clonePath(current))) !== null,
+        )
+        .map(({ current, identity }) => [location(current.machineId, current.path), identity]),
+    ),
+  };
+}
+
+function fetchScope(
+  fleet: Fleet,
+  input: Extract<FleetAction, { _tag: "Fetch" }>["input"],
+  copies: ReturnType<typeof fetchTargets>["current"],
+): ActionScope | undefined {
+  const { target, machineId, path } = input;
+
+  if (machineId !== undefined || path !== undefined) {
+    if (
+      machineId === undefined ||
+      path === undefined ||
+      !copies.some((copy) => copy.machineId === machineId && copy.path === path)
+    ) {
+      return undefined;
+    }
+
+    return { _tag: "Checkout", machineId, path };
+  }
+
+  if (target === "all") {
+    return { _tag: "All" };
+  }
+
+  const machine = fleet.machines.find(({ id }) => id === target);
+
+  if (machine) {
+    return { _tag: "Machine", machineId: machine.id };
+  }
+
+  const repo = fleet.repositories.find(({ key }) => key === target);
+
+  return repo ? { _tag: "Repository", repositoryKey: repo.key } : undefined;
+}
+
+function batchPage({ batch, runs }: BatchDetail) {
+  const current = {
+    batch: Schema.encodeSync(Schema.toCodecJson(ActionBatch))(batch),
+    runs: runs.map(({ run }) => {
+      const { id, machineId, machineName, repositoryKey, path, state } = run;
+
+      const status =
+        state._tag === "Finished"
+          ? {
+              _tag: state._tag,
+              startedAt: state.startedAt?.toJSON() ?? null,
+              finishedAt: state.finishedAt.toJSON(),
+              outcome:
+                state.outcome._tag === "Failed"
+                  ? { _tag: "Failed", help: "Check the command output in the dashboard." }
+                  : state.outcome,
+            }
+          : { _tag: state._tag };
+
+      return {
+        id,
+        machineId,
+        machineName,
+        repositoryKey,
+        path,
+        state: status,
+        canCancel: canCancel(run),
+      };
+    }),
+  };
+
+  return {
+    current,
+    ...(current.runs.some((run) => run.canCancel)
+      ? {
+          revision: revisionOf("batch", batch.id),
+          inputs: inputsFor("Cancel"),
+          help: "Give batchId to cancel the rest, or batchId and runId to cancel one run.",
+        }
+      : {
+          help: batch.finishedAt
+            ? "The batch has finished. Check each outcome."
+            : "These runs must finish. Check the batch again.",
+        }),
+  };
+}
+
+export const fleetActions = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const feed = yield* FleetFeed;
+  const machines = yield* MachineStore;
+  const live = yield* LiveUsage;
+  const activity = yield* ActivityStore;
+  const dispatcher = yield* ActionDispatcher;
+  const sessions = yield* AgentSessions;
+  const audit = yield* AuditLog;
+
+  const reviews = yield* Cache.make<string, ReadonlyMap<string, string>, ActionChanged>({
+    capacity: 32,
+    timeToLive: "15 minutes",
+    lookup: () => Effect.fail(new ActionChanged()),
+  });
+
+  const reviewKey = (caller: Grant, target: string, revision: string) =>
+    revisionOf("review", [caller.owner, caller.id, target, revision]);
+
+  const batch = Effect.fnUntraced(function* (caller: Grant, target?: string) {
+    const id = yield* Schema.decodeUnknownEffect(BatchId)(target).pipe(
+      Effect.mapError(() => invalid("Give a batch ID from activity.")),
+    );
+
+    return yield* activity.batch(id, { role: caller.role, userId: caller.owner }, false).pipe(
+      Effect.map(batchPage),
+      Effect.catchTag("BatchNotFound", () => Effect.fail(invalid("Choose a batch from activity."))),
+    );
+  });
+
+  const read = Effect.fn("Client.readFleetAction")(
+    function* (caller: Grant, area: FleetArea, target?: string) {
+      yield* caller.fleetActions;
+
+      if (area === "activity") {
+        if (target !== undefined) {
+          return yield* invalid(
+            "Omit target for recent activity. Use the batch area with a batch ID for details.",
+          );
+        }
+
+        const current = yield* activity.activity({
+          reader: { role: caller.role, userId: caller.owner },
+          filter: { ...everyActivity, kinds: ["Git", "Machines"] },
+          limit: activityPageSize,
+        });
+
+        return {
+          current: yield* Schema.encodeEffect(Schema.toCodecJson(ActivityPage))(current),
+          help: "Recent repo and machine activity. " + checkBatch,
+        };
+      }
+
+      if (area === "batch") {
+        return yield* batch(caller, target);
+      }
+
+      const fleet = yield* feed.current(caller.role);
+
+      if (area === "fetch") {
+        if (target === undefined) {
+          return {
+            current: fleet.repositories.map(({ key, label }) => ({ key, label })),
+            help: "Give a repo key, machine ID or all as target to review the copies to fetch.",
+          };
+        }
+
+        const page = fetchTargets(fleet, target);
+
+        if (!page.current.length) {
+          return yield* invalid("Choose a repo or machine with active checkouts.");
+        }
+
+        yield* Cache.set(reviews, reviewKey(caller, target, page.revision), page.identities);
+
+        return {
+          current: page.current,
+          revision: page.revision,
+          inputs: inputsFor("Fetch"),
+          help: "Use the same target. To fetch just one clone, also give its machineId and path. Unavailable copies are skipped.",
+        };
+      }
+
+      if (target === undefined) {
+        return {
+          current: fleet.machines.map(machineTarget),
+          help: "Give a machine ID as target. For readings choose live, hour, day, week or disks as the area.",
+        };
+      }
+
+      const machine = fleet.machines.find(({ id }) => id === target);
+
+      if (!machine) {
+        return yield* invalid("Choose a machine ID from the rescan area.");
+      }
+
+      const machineId = machine.id;
+
+      if (area === "rescan") {
+        return {
+          current: {
+            ...machineTarget(machine),
+            lastDiscoveryAt: machine.lastDiscoveryAt?.toJSON() ?? null,
+            lastStatusAt: machine.lastStatusAt?.toJSON() ?? null,
+          },
+          revision: machineRevision(machine),
+          inputs: inputsFor("Rescan"),
+          help: "Give machineId to request a scan. Check lastDiscoveryAt and lastStatusAt here afterwards.",
+        };
+      }
+
+      if (area === "disks") {
+        return {
+          current: yield* machines
+            .diskReadings(machineId)
+            .pipe(
+              Effect.flatMap(Schema.encodeEffect(Schema.toCodecJson(Schema.Array(DiskReadings)))),
+            ),
+        };
+      }
+
+      if (Schema.is(ReadingRange)(area)) {
+        return {
+          current: yield* machines
+            .readings({ machineId, range: area })
+            .pipe(Effect.flatMap(Schema.encodeEffect(Schema.toCodecJson(MachineReadings)))),
+        };
+      }
+
+      const reading =
+        machine.connection._tag === "Online" && machine.connection.capabilities.reportsLiveUsage
+          ? yield* live.watch.pipe(
+              Stream.map((frame) =>
+                frame.changed.find((value) => value.machineId === machineId && !value.stopped),
+              ),
+              Stream.filter((value) => value !== undefined),
+              Stream.runHead,
+              Effect.timeoutOption("5 seconds"),
+              Effect.map(Option.flatten),
+            )
+          : Option.none();
+
+      return Option.isSome(reading)
+        ? { current: reading.value }
+        : {
+            current: null,
+            help: "No live reading is available. Check the hour area for the latest stored readings.",
+          };
+    },
+    (effect, caller) => effect.pipe(Effect.tap(() => caller.fleetActions)),
+  );
+
+  const lockedFleet = Effect.fnUntraced(function* (caller: Grant) {
+    yield* sql`select id from machines order by id for share`;
+
+    return yield* feed.current(caller.role, true);
+  });
+
+  const run = Effect.fn("Client.runFleetAction")(function* (action: FleetAction, revision: string) {
+    const caller = yield* CurrentCaller;
+
+    if (caller._tag !== "Grant") {
+      return yield* new Denied();
+    }
+
+    const requester = audit.person(caller.owner).pipe(
+      Effect.filterOrFail(
+        (person) => person !== null,
+        () => new Denied(),
+      ),
+    );
+
+    if (action._tag === "Cancel") {
+      const { batchId, runId } = action.input;
+
+      const check = Effect.gen(function* () {
+        yield* caller.fleetActions;
+        yield* sql`select id from action_batches where id=${batchId} for update`;
+        yield* sql`select id from action_runs where batch_id=${batchId} for share`;
+        const page = yield* batch(caller, batchId);
+
+        if (!("revision" in page)) {
+          return yield* invalid(page.help);
+        }
+
+        if (page.revision !== revision) {
+          return yield* new ActionChanged();
+        }
+
+        if (
+          runId !== undefined &&
+          !page.current.runs.some((candidate) => candidate.id === runId && candidate.canCancel)
+        ) {
+          return yield* invalid("Choose a cancellable run in this batch.");
+        }
+
+        return (runId ? { _tag: "Run", runId } : { _tag: "Batch", batchId }) satisfies CancelTarget;
+      });
+
+      yield* check.pipe(
+        Effect.andThen(
+          audit.recordForOwner({
+            owner: caller.owner,
+            by: requesterOf(caller),
+            event: { _tag: "CancellationRequested", ...action.input },
+            detail: {},
+          }),
+        ),
+        sql.withTransaction,
+      );
+
+      return yield* check.pipe(
+        Effect.flatMap((target) => dispatcher.cancel(target, caller.role)),
+        sql.withTransaction,
+        Effect.as({
+          applied: action._tag,
+          batchId,
+          help: "Cancellation requested. " + checkBatch,
+        }),
+      );
+    }
+
+    if (action._tag === "Rescan") {
+      const { machineId } = action.input;
+
+      const check = Effect.gen(function* () {
+        yield* caller.fleetActions;
+        yield* sql`select id from machines where id=${machineId} for share`;
+
+        const machine = (yield* feed.current(caller.role, true)).machines.find(
+          ({ id }) => id === machineId,
+        );
+
+        if (!machine || machineRevision(machine) !== revision) {
+          return yield* new ActionChanged();
+        }
+
+        if (machine.connection._tag === "Offline") {
+          return yield* invalid("Reconnect the machine before requesting a rescan.");
+        }
+
+        return { name: machineLabel(machine), since: machine.connection.since };
+      });
+
+      const reviewed = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const machine = yield* check;
+          yield* audit.record(
+            { _tag: "RescanRequested", machineId, machineName: machine.name },
+            yield* requester,
+            caller.id,
+          );
+
+          return machine;
+        }),
+      );
+
+      return yield* Effect.gen(function* () {
+        yield* check;
+
+        const sent = yield* sessions.send(
+          machineId,
+          HubCommand.cases.Refresh.make({}),
+          reviewed.since,
+        );
+
+        if (sent === null) {
+          return yield* new ActionChanged();
+        }
+
+        return {
+          applied: action._tag,
+          help: "Rescan requested. Check lastDiscoveryAt and lastStatusAt in the rescan area.",
+        };
+      }).pipe(sql.withTransaction);
+    }
+
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* caller.fleetActions;
+        const by = yield* requester;
+        const fleet = yield* lockedFleet(caller);
+        const page = fetchTargets(fleet, action.input.target);
+        const { machineId, path } = action.input;
+
+        const blocked = page.current.filter(
+          (copy) =>
+            copy.blocked === unavailable &&
+            (path === undefined || (copy.machineId === machineId && copy.path === path)),
+        );
+
+        if (blocked.length && (path !== undefined || blocked.length === page.current.length)) {
+          return yield* invalid(unavailable);
+        }
+
+        const reviewed =
+          page.revision === revision
+            ? page.identities
+            : yield* Cache.get(reviews, reviewKey(caller, action.input.target, revision));
+
+        const matches = (id: MachineId, folder: string) => {
+          const key = location(id, folder);
+
+          return reviewed.has(key) && reviewed.get(key) === page.identities.get(key);
+        };
+
+        if (
+          !page.current.some(
+            (copy) =>
+              (path === undefined || (copy.machineId === machineId && copy.path === path)) &&
+              matches(copy.machineId, copy.path),
+          )
+        ) {
+          return yield* new ActionChanged();
+        }
+
+        const scope = fetchScope(fleet, action.input, page.current);
+
+        if (!scope) {
+          return yield* invalid(
+            "Use the target you reviewed. For one checkout give both machineId and path.",
+          );
+        }
+
+        const request: BatchRequest = { _tag: "Fetch", scope };
+
+        if (!mayRun(caller.role, batchTier(request))) {
+          return yield* new Denied();
+        }
+
+        const label = yield* audit.clientLabel(caller.owner, caller.id);
+
+        const batchId = yield* dispatcher.start(
+          request,
+          { ...by, viaClient: true },
+          {
+            fleet,
+            label,
+            checkRuns: Effect.gen(function* () {
+              const changed: ActionOutcome = {
+                _tag: "Skipped",
+                reason: { _tag: "ChangedSinceInspection" },
+              };
+
+              if (!(yield* Effect.isSuccess(caller.fleetActions))) {
+                return () => changed;
+              }
+
+              const current = yield* lockedFleet(caller);
+              const { identities } = fetchTargets(current, action.input.target);
+              const byMachine = new Map(current.machines.map((machine) => [machine.id, machine]));
+
+              const stillMatches = (id: MachineId, folder: string) => {
+                const key = location(id, folder);
+
+                return matches(id, folder) && reviewed.get(key) === identities.get(key);
+              };
+
+              if (scope._tag === "Checkout" && !stillMatches(scope.machineId, scope.path)) {
+                return () => changed;
+              }
+
+              return (id: MachineId, folder: string) => {
+                const machine = byMachine.get(id);
+
+                return machine && stillMatches(id, folder)
+                  ? actionBlocker(machine, "Fetch")
+                  : changed;
+              };
+            }),
+          },
+        );
+
+        return {
+          applied: action._tag,
+          batchId,
+          result: { unavailable: blocked },
+          help: checkBatch,
+        };
+      }),
+    );
+  }, Effect.uninterruptible);
+
+  return { read, run };
+});

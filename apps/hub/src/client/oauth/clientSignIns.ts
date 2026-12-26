@@ -21,7 +21,13 @@ const newSecret = () => randomBytes(32).toString("base64url");
 
 export const approveSignIn = Effect.fnUntraced(function* (
   { owner, write }: Owner,
-  { request, access, historyRead, settingsWrite = false }: ClientSignInApproval,
+  {
+    request,
+    access,
+    historyRead,
+    settingsWrite = false,
+    fleetActions = false,
+  }: ClientSignInApproval,
   origin: string,
 ) {
   const checked = Option.getOrNull(checkSignIn(request));
@@ -39,9 +45,9 @@ export const approveSignIn = Effect.fnUntraced(function* (
 
       yield* sql`delete from client_sign_ins where expires_at <= now()`;
       yield* sql`insert into client_sign_ins (code_hash,owner,grant_id,client_id,redirect_uri,resource,
-          code_challenge,label,access,history_read,settings_write,expires_at)
+          code_challenge,label,access,history_read,settings_write,fleet_actions,expires_at)
         values (${hashGrant(code)},${owner},${randomUUID()},${checked.client_id},${checked.redirect_uri},
-          ${checked.resource},${checked.code_challenge},${checked.name},${access},${historyRead},${settingsWrite},
+          ${checked.resource},${checked.code_challenge},${checked.name},${access},${historyRead},${settingsWrite},${fleetActions},
           now() + interval '5 minutes')`;
     }),
   );
@@ -69,6 +75,7 @@ const decodeSignIns = Schema.decodeUnknownEffect(
       access: ClientGrant.fields.access,
       history_read: Schema.Boolean,
       settings_write: Schema.Boolean,
+      fleet_actions: Schema.Boolean,
       redeemed: Schema.Boolean,
     }),
   ),
@@ -91,7 +98,7 @@ export const redeemCode = Effect.fnUntraced(function* (exchange: typeof CodeExch
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const [signIn] = yield* sql`select owner,grant_id,client_id,redirect_uri,resource,
-          code_challenge,label,access,history_read,settings_write,redeemed
+          code_challenge,label,access,history_read,settings_write,fleet_actions,redeemed
         from client_sign_ins where code_hash=${codeHash} and expires_at > now() for update`.pipe(
         Effect.flatMap(decodeSignIns),
       );
@@ -132,15 +139,19 @@ export const redeemCode = Effect.fnUntraced(function* (exchange: typeof CodeExch
 
       const token = newSecret();
       yield* sql`update client_sign_ins set redeemed=true where code_hash=${codeHash}`;
-      yield* sql`insert into project_grants (id,owner,token_hash,access,label,history_read,settings_write,
+      yield* sql`insert into project_grants (id,owner,token_hash,access,label,history_read,settings_write,fleet_actions,
           resource,signed_in_through,signed_in_at)
         values (${id},${owner},${hashGrant(token)},${signIn.access},${signIn.label},
-          ${signIn.history_read},${signIn.settings_write},${resource},${new URL(signIn.redirect_uri).host},now())`;
+          ${signIn.history_read},${signIn.settings_write},${signIn.fleet_actions},${resource},${new URL(signIn.redirect_uri).host},now())`;
       yield* audit.recordForOwner({
         owner,
         by: { grant: null },
         event: { _tag: "ClientConnected", through: "SignIn" },
-        detail: { ...nameOf(signIn.label), ...(signIn.settings_write && { settingsAccess: true }) },
+        detail: {
+          ...nameOf(signIn.label),
+          ...(signIn.settings_write && { settingsAccess: true }),
+          ...(signIn.fleet_actions && { fleetAccess: true }),
+        },
       });
       yield* clientsChanged(owner);
 
