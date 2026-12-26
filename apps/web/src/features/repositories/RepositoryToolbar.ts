@@ -14,6 +14,7 @@ import { overviewSearch } from "../overview/overviewSearch.ts";
 import { FleetActions } from "./FleetActions.ts";
 import { Filter, GridOptions } from "./gridLayout.ts";
 import { repositoryMatches } from "./repositoryFilter.ts";
+import { repositoryViews } from "./repositoryViews.ts";
 import { ViewControls } from "./ViewControls.ts";
 
 export const repositorySearch = Html.ref("Repository search", "input");
@@ -58,6 +59,7 @@ export function repositoryBar<M, R>(
     readonly onSearch: (query: string) => M;
     readonly onClearSearch: M;
     readonly actions: View.Children<M, R>;
+    readonly navigation?: View.Content<M, R>;
   },
 ) {
   const { filter, query, count, shown, shortcut, onFilter, onSearch, onClearSearch, actions } =
@@ -65,6 +67,7 @@ export function repositoryBar<M, R>(
 
   return FilterBar(h, {
     key: "filters",
+    ...(options.navigation && { navigation: options.navigation }),
     shown,
     status: {
       text: plural(count(filter), "repo"),
@@ -139,6 +142,7 @@ export const RepositoryToolbar = Html.component({
         count,
         shown: !covered,
         shortcut: true,
+        navigation: repositoryViews(h, "grid"),
         onFilter: (value) => Message.Filtered({ filter: value }),
         onSearch: (value) => Message.Searched({ query: value }),
         onClearSearch: Message.Cleared(),

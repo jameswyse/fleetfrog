@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
   defaultLibraryView,
+  defaultLocalWorkView,
   defaultSessionsView,
   defaultUsageView,
 } from "@fleetfrog/protocol/domain/preferences";
@@ -66,6 +67,8 @@ test(
         openLibraryProjects: [],
         usage: defaultUsageView,
         libraryScripts: false,
+        repositoryView: "local-work",
+        localWork: defaultLocalWorkView,
       };
 
       assert.deepEqual<unknown>(yield* preferences.get(owner), expected);

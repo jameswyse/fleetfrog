@@ -5,7 +5,14 @@ import { AppRoute } from "./routes.ts";
 
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
-export const RememberingRoute = AppRoute.subset(["Usage", "Machine", "Project"]);
+export const RememberingRoute = AppRoute.subset([
+  "Usage",
+  "Machine",
+  "Project",
+  "Repositories",
+  "RepositoryGrid",
+  "LocalWork",
+]);
 export type RememberingRoute = typeof RememberingRoute.Type;
 
 export function isLeavingOptionsOut(route: AppRoute): route is RememberingRoute {
@@ -14,17 +21,25 @@ export function isLeavingOptionsOut(route: AppRoute): route is RememberingRoute 
   }
 
   return (
-    (route._tag === "Usage" || route._tag === "Machine") && Object.keys(route.search).length === 0
+    route._tag === "Repositories" ||
+    ((route._tag === "Usage" || route._tag === "Machine") && Object.keys(route.search).length === 0)
   );
 }
 
 export function withRememberedOptions(
   route: RememberingRoute,
-  { usage, machine }: Pick<Preferences, "usage" | "machine">,
+  { usage, machine, repositoryView }: Pick<Preferences, "usage" | "machine" | "repositoryView">,
 ): RememberingRoute {
   const { range = defaultRange, by, measure, sort } = usage;
 
   switch (route._tag) {
+    case "Repositories":
+      return repositoryView === "grid" || Object.keys(route.search).length > 0
+        ? AppRoute.RepositoryGrid({ search: route.search })
+        : AppRoute.LocalWork();
+    case "RepositoryGrid":
+    case "LocalWork":
+      return route;
     case "Usage":
       return AppRoute.Usage({
         search: {

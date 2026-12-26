@@ -123,3 +123,9 @@ test("recent places keep the order they were opened in and leave out what is gon
     visits,
   );
 });
+
+test("both Repos lists share one command menu visit", () => {
+  const repos = placeKey(AppRoute.Repositories());
+  assert.equal(placeKey(AppRoute.LocalWork({ search: { q: "work" } })), repos);
+  assert.equal(placeKey(AppRoute.RepositoryGrid()), repos);
+});

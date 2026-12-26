@@ -16,7 +16,13 @@ export class ClosePanel extends Command.Service<ClosePanel>()("web/ClosePanel", 
     Effect.map(Router.Router, (router) => ({ closed }) => {
       const before = entryBefore();
 
-      return before?.sameDocument && before.url === location.origin + AppRoute.print(closed)
+      const fromLocalWork =
+        closed._tag === "RepositoryGrid" &&
+        before?.url &&
+        new URL(before.url).pathname === AppRoute.LocalWork.href();
+
+      return before?.sameDocument &&
+        (fromLocalWork || before.url === location.origin + AppRoute.print(closed))
         ? Effect.sync(() => {
             navigation.traverseTo(before.key);
           })

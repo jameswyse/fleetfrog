@@ -4,18 +4,21 @@ import { Button } from "#/ui/Button.ts";
 import { folderName } from "#/ui/folderName.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
+import { workingTreesOf } from "@fleetfrog/protocol/domain/workingTrees";
 
 import { pullSkipReason } from "../../actions/actionAvailability.ts";
 import { activeRunFor } from "../../actions/runLookup.ts";
-import { workingTreesOf } from "../workingTrees.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
-
-import type { CloneOutline, WorkingTree, WorkingTreeProblem } from "../workingTrees.ts";
+import type {
+  CloneOutline,
+  WorkingTree,
+  WorkingTreeProblem,
+} from "@fleetfrog/protocol/domain/workingTrees";
 
 function problemText(problem: WorkingTreeProblem) {
   switch (problem._tag) {

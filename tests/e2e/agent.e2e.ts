@@ -11,7 +11,7 @@ import { cleanupEntry, selectedWorkingTree } from "./testFleet.ts";
 const fixtures = fixturePaths(fleetDirectory());
 
 test("[agent] search the repository grid", async ({ app, agent, screen }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await expect(screen.getByRole("row", { name: /agent-switch-project/ })).toBeVisible();
   await agent.act("Use the search field to filter the repository grid to agent-switch-project.");
   await expect(screen.getByRole("searchbox", { name: "Search repositories" })).toHaveValue(
@@ -21,7 +21,7 @@ test("[agent] search the repository grid", async ({ app, agent, screen }) => {
 });
 
 test("[agent] switch a checkout to another branch", async ({ app, agent, screen }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await expect(screen.getByRole("row", { name: /agent-switch-project/ })).toBeVisible();
   await agent.act(
     "Open agent-switch-project's checkout on E2E machine, then use its Switch branch menu to switch it from main to feature/e2e.",
@@ -34,7 +34,7 @@ test("[agent] switch a checkout to another branch", async ({ app, agent, screen 
 });
 
 test("[agent] archive and unarchive a checkout", async ({ app, agent, screen }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await expect(screen.getByRole("row", { name: /agent-archive-project/ })).toBeVisible();
   await agent.act(
     "Open agent-archive-project's checkout on E2E machine, choose Archive from its More actions menu and confirm archiving it. Then open the archive from the Archived link on the Repos page.",
@@ -55,7 +55,7 @@ test("[agent] archive and unarchive a checkout", async ({ app, agent, screen }) 
   await expect(screen.getByRole("heading", { name: "Checkouts" })).toBeVisible();
   await expect(entry).toBeHidden();
   await expect.poll(() => git(fixtures.agentArchive, "branch", "--show-current")).toBe("main");
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await expect(screen.getByRole("row", { name: /agent-archive-project/ })).toBeVisible();
 });
 

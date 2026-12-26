@@ -125,7 +125,7 @@ test("[deterministic] Clone shows distinct folder paths at 320 px", async ({
 
   try {
     await browser.setViewport({ width: 320, height: 844 });
-    await app.open("/repos");
+    await app.open("/repos/grid");
     await screen.getByRole("button", { name: "Actions for dirty-project", exact: true }).click();
     await screen.getByRole("button", { name: "Clone to another machine", exact: true }).click();
     const dialog = screen.getByRole("dialog", { name: "Clone dirty-project", exact: true });
@@ -155,7 +155,7 @@ test("[deterministic] clone validates destination and creates a real checkout on
   app,
   screen,
 }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await screen.getByRole("button", { name: "Actions for clone-project", exact: true }).click();
   await screen.getByRole("button", { name: "Clone to another machine", exact: true }).click();
   const dialog = screen.getByRole("dialog", { name: "Clone clone-project", exact: true });
@@ -197,7 +197,7 @@ test("[deterministic] repository bulk pull lists eligible and skipped checkouts"
   git(author, "add", ".");
   git(author, "commit", "-m", "Bulk update");
   git(author, "push", "origin", "main");
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await screen.getByRole("button", { name: "Actions for bulk-project", exact: true }).click();
   await screen.getByRole("button", { name: "Pull on every machine", exact: true }).click();
   const dialog = screen.getByRole("dialog");
@@ -216,7 +216,7 @@ test("[deterministic] fleet and machine pull previews leave dirty checkouts alon
   app,
   screen,
 }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await screen.getByRole("button", { name: "Fleet actions", exact: true }).click();
   await screen.getByRole("button", { name: "Pull every checkout", exact: true }).click();
   await expect(screen.getByRole("dialog")).toContainText("dirty-project");
@@ -312,7 +312,7 @@ test("[deterministic] clone without a supported remote reports failure and creat
   app,
   screen,
 }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await screen.getByRole("button", { name: "Actions for dirty-project", exact: true }).click();
   await screen.getByRole("button", { name: "Clone to another machine", exact: true }).click();
   const dialog = screen.getByRole("dialog", { name: "Clone dirty-project", exact: true });
@@ -347,7 +347,7 @@ test("[deterministic] fleet rescan discovers a newly created repository", async 
     writeFileSync(path.join(checkout, "README.md"), "Discovered after rescan\n");
     git(checkout, "add", ".");
     git(checkout, "commit", "-m", "Rescan fixture");
-    await app.open("/repos");
+    await app.open("/repos/grid");
     await screen.getByRole("button", { name: "Fleet actions", exact: true }).click();
     await screen.getByRole("button", { name: "Rescan every machine", exact: true }).click();
     await expect(screen.getByRole("row", { name: /^rescan-project / })).toBeVisible();

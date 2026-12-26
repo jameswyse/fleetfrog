@@ -2,6 +2,9 @@ import { Option, Schema } from "effect";
 
 import {
   defaultFleetView,
+  defaultLocalWorkView,
+  LocalWorkView,
+  RepositoryView,
   defaultLibraryView,
   defaultMachineView,
   defaultProjectsView,
@@ -55,6 +58,8 @@ function viewCopy<View>(key: string, view: Schema.Codec<View, unknown>, defaultV
   };
 }
 
+const repositoryCopy = viewCopy("fleetfrog.repositoryView", RepositoryView, "local-work");
+const workCopy = viewCopy("fleetfrog.localWork", LocalWorkView, defaultLocalWorkView);
 const fleetCopy = viewCopy("fleetfrog.fleetView", FleetView, defaultFleetView);
 const machineCopy = viewCopy("fleetfrog.machineView", MachineView, defaultMachineView);
 const projectsCopy = viewCopy("fleetfrog.projectsView", ProjectsView, defaultProjectsView);
@@ -73,6 +78,8 @@ export function loadCopy(): Preferences {
     colorScheme: colorScheme === "light" || colorScheme === "dark" ? colorScheme : "system",
     blurPersonal: readItem(blurPersonalKey) === "on",
     fleet: fleetCopy.load(),
+    repositoryView: repositoryCopy.load(),
+    localWork: workCopy.load(),
     machine: machineCopy.load(),
     projects: projectsCopy.load(),
     sessions: sessionsCopy.load(),
@@ -90,6 +97,8 @@ export function saveCopy(preferences: Preferences) {
   writeItem(colorSchemeKey, colorScheme === "system" ? null : colorScheme);
   writeItem(blurPersonalKey, blurPersonal ? "on" : null);
   fleetCopy.save(fleet);
+  repositoryCopy.save(preferences.repositoryView);
+  workCopy.save(preferences.localWork);
   machineCopy.save(preferences.machine);
   projectsCopy.save(projects);
   sessionsCopy.save(sessions);
@@ -118,6 +127,8 @@ export function preferenceKey(key: string | null) {
       colorSchemeKey,
       blurPersonalKey,
       fleetCopy.key,
+      repositoryCopy.key,
+      workCopy.key,
       machineCopy.key,
       projectsCopy.key,
       sessionsCopy.key,

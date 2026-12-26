@@ -202,7 +202,7 @@ test("[deterministic] a machine leaves Repos while its features are off, and ret
   try {
     await app.open("/fleet");
     await expect(counts).toHaveCount(2);
-    await app.open("/repos");
+    await app.open("/repos/grid");
     await expect(screen.getByRole("button", { name: `${name}, online` })).toHaveCount(1);
 
     await app.open(`/fleet/${id}?tab=settings`);
@@ -216,7 +216,7 @@ test("[deterministic] a machine leaves Repos while its features are off, and ret
     await app.open("/fleet");
     await expect(screen.getByRole("link", { name, exact: true })).toBeVisible();
     await expect(counts).toHaveCount(1);
-    await app.open("/repos");
+    await app.open("/repos/grid");
     await expect(screen.getByRole("button", { name: "E2E machine, online" })).toHaveCount(1);
     await expect(screen.getByRole("button", { name: `${name}, online` })).toHaveCount(0);
 

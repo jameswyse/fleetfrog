@@ -96,6 +96,7 @@ test(
       yield* Fiber.join(first);
       const last = yield* Queue.take(requests);
       assert.deepEqual(last.payload, { patch: dark });
+      assert.equal(last.headers["x-fleetfrog-owner"], "open");
       yield* write({ _tag: "Exit", clientId: 0, requestId: last.id, exit: Exit.succeed(both) });
       yield* Fiber.join(second);
       assert.deepEqual(yield* service.current, both);
