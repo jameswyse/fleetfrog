@@ -637,13 +637,16 @@ pub async fn registration_problem(
     )))
 }
 
-pub fn git_file_target(worktree: &str) -> Option<std::path::PathBuf> {
-    let link = std::fs::read_to_string(paths::join(worktree, ".git")).ok()?;
-    let target = std::path::Path::new(
-        link.trim_end_matches(['\r', '\n'])
-            .strip_prefix("gitdir: ")?,
-    );
-    Some(std::path::Path::new(worktree).join(target))
+pub fn git_file_target(worktree: &str) -> Option<PathBuf> {
+    read_git_file_target(worktree).ok().flatten()
+}
+
+fn read_git_file_target(worktree: &str) -> Result<Option<PathBuf>, Silent> {
+    let link = answered(std::fs::read_to_string(paths::join(worktree, ".git")))?;
+    Ok(link
+        .as_deref()
+        .and_then(|text| text.trim_end_matches(['\r', '\n']).strip_prefix("gitdir: "))
+        .map(|target| Path::new(worktree).join(target)))
 }
 
 pub fn linked_git_file(git_directory: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
@@ -653,20 +656,22 @@ pub fn linked_git_file(git_directory: &std::path::Path) -> std::io::Result<std::
 }
 
 pub fn links_back(worktree: &str, common_directory: &str) -> bool {
-    let Some(target) = git_file_target(worktree) else {
-        return false;
-    };
+    try_links_back(worktree, common_directory).unwrap_or(false)
+}
 
-    match (
-        std::fs::canonicalize(target),
-        std::fs::canonicalize(common_directory),
-    ) {
-        (Ok(target), Ok(common)) => target.to_string_lossy().starts_with(&format!(
-            "{}/",
-            paths::join(&common.to_string_lossy(), "worktrees")
-        )),
-        _ => false,
-    }
+pub fn try_links_back(worktree: &str, common_directory: &str) -> Result<bool, Silent> {
+    let Some(target) = read_git_file_target(worktree)? else {
+        return Ok(false);
+    };
+    let Some(target) = answered(target.canonicalize())? else {
+        return Ok(false);
+    };
+    let Some(common) = answered(std::fs::canonicalize(common_directory))? else {
+        return Ok(false);
+    };
+    Ok(target
+        .parent()
+        .is_some_and(|parent| parent.starts_with(common.join("worktrees"))))
 }
 
 /// The clone's linked worktrees, each with whether its folder is there and still linked.

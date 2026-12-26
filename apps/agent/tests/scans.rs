@@ -1473,3 +1473,99 @@ async fn a_completed_worktree_rebase_and_squash_do_not_block_trash() {
     let outcome = world.state().outcomes[0].clone();
     assert_eq!(outcome["result"]["_tag"], "Trashed", "{outcome}");
 }
+
+async fn request_archive(world: &World, main: &str) -> Value {
+    let index = world.state().outcomes.len();
+    world.send(json!({"_tag":"RunAction","runId":format!("archive-{index}"),"request":{"_tag":"Archive","path":main}}));
+    world
+        .until("the archive decision", |s| s.outcomes.len() > index)
+        .await;
+    world.state().outcomes[index].clone()
+}
+
+#[tokio::test]
+async fn archive_ignores_an_empty_registration_folder_and_a_plain_file() {
+    let mut world = World::new().await;
+    world.repository("Projects/main", None);
+    let main = world.text_path("Projects/main");
+    std::fs::create_dir_all(world.path("Projects/main/.git/worktrees/leftover")).unwrap();
+    world.write("Projects/main/.git/worktrees/.DS_Store", "data", 0);
+    world.state().configuration["archiveFolder"] = json!(world.path("Archive"));
+    world.start();
+    world
+        .until("the main checkout", |s| {
+            latest_status(s, &main).is_some_and(Value::is_object)
+        })
+        .await;
+    let outcome = request_archive(&world, &main).await;
+    world.stop().await;
+    assert_eq!(outcome["result"]["_tag"], "Archived", "{outcome}");
+}
+
+#[tokio::test]
+async fn archive_preserves_a_linked_checkout_omitted_by_git() {
+    for moved in [false, true] {
+        let mut world = World::new().await;
+        world.repository("Projects/main", None);
+        let main = world.text_path("Projects/main");
+        let tree = world.text_path("External/sale");
+        world.git("Projects/main", &["worktree", "add", "-q", &tree]);
+        world.write("External/sale/work", "untracked", 0);
+        world.state().configuration["archiveFolder"] = json!(world.path("Archive"));
+        world.start();
+        world
+            .until("the linked checkout", |s| {
+                latest_status(s, &tree).is_some_and(|g| g["untracked"]["total"] == 1)
+            })
+            .await;
+        world.stop().await;
+        world.state().reports.clear();
+        let tree = if moved {
+            let renamed = world.text_path("Projects/renamed");
+            std::fs::rename(&tree, &renamed).unwrap();
+            std::fs::create_dir(world.path("Projects/main/.git/worktrees/leftover")).unwrap();
+            renamed
+        } else {
+            std::fs::write(world.path("Projects/main/.git/worktrees/sale/gitdir"), "").unwrap();
+            tree
+        };
+        world.start();
+        world
+            .until("the reading with a broken registration", |s| {
+                latest_status(s, &tree).is_some_and(|g| g["untracked"]["total"] == 1)
+            })
+            .await;
+        if !moved {
+            use std::os::unix::fs::PermissionsExt;
+            let pointer = world.path("External/sale/.git");
+            std::fs::set_permissions(&pointer, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let denied = request_archive(&world, &main).await;
+            std::fs::set_permissions(pointer, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert_eq!(denied["_tag"], "Failed", "{denied}");
+            assert!(world.path("Projects/main/.git").is_dir());
+        }
+        let outcome = request_archive(&world, &main).await;
+        assert_eq!(outcome["_tag"], "Failed", "{outcome}");
+        let message = outcome["message"].as_str().unwrap();
+        assert!(
+            message.contains(&tree) && message.contains("git worktree repair"),
+            "{message}"
+        );
+        assert!(world.path("Projects/main/.git").is_dir());
+        assert!(world.state().reports.iter().all(|report| {
+            !report["removedPaths"]
+                .as_array()
+                .is_some_and(|paths| paths.contains(&json!(tree)))
+        }));
+
+        world.git(&tree, &["worktree", "repair"]);
+        let result = request_archive(&world, &main).await;
+        world.stop().await;
+        assert_eq!(result["result"]["_tag"], "Archived", "{result}");
+        let destination = result["result"]["worktrees"][0]["to"].as_str().unwrap();
+        assert!(
+            latest_status(&world.state(), destination)
+                .is_some_and(|g| g["untracked"]["total"] == 1)
+        );
+    }
+}
