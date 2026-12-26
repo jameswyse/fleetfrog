@@ -32,7 +32,7 @@ const Page = Html.component({
     FilterBar(h, {
       key: "filters",
       shown: true,
-      status: { text: `${chosen.length} chosen`, note: null, searching: false },
+      status: { text: `${chosen.length} chosen`, hint: null, note: null, searching: false },
       filters: [
         choiceFilter({
           id: "machine",

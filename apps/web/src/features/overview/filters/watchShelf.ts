@@ -39,7 +39,35 @@ export const watchShelf = Mount.make("WatchShelf", {}, (shelf: HTMLElement) =>
         { signal },
       );
 
+      let reveal = 0;
+
+      items.addEventListener(
+        "focusin",
+        ({ target }) => {
+          const item = [...items.children].find(
+            (child) => target instanceof Node && child.contains(target),
+          );
+
+          cancelAnimationFrame(reveal);
+
+          reveal = requestAnimationFrame(() => {
+            const shown = rail.getBoundingClientRect();
+            const place = item?.getBoundingClientRect();
+
+            if (
+              place !== undefined &&
+              place.width <= shown.width &&
+              (place.left < shown.left || place.right > shown.right)
+            ) {
+              item?.scrollIntoView({ block: "nearest", inline: "center" });
+            }
+          });
+        },
+        { signal },
+      );
+
       return () => {
+        cancelAnimationFrame(reveal);
         observer.disconnect();
         listeners.abort();
       };

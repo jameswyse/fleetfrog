@@ -39,6 +39,12 @@ test("each filter counts what choosing it would show alongside the other filters
   assert.deepEqual(counts(described.types), { Documents: 4, Images: 3, "3D models": 0 });
 });
 
+test("known names stay in the choices when the Library can't be counted", () => {
+  const { projects, types } = describeCounts(null, {}, places, null);
+  assert.deepEqual(counts(projects), { "No project": null, Orchard: null, Workshop: null });
+  assert.equal(counts(types).Documents, null);
+});
+
 test("a project counts what it holds outside the chosen folder, because choosing it clears the folder", () => {
   const filed = [{ ...rows[0], folder: "Plans" }, ...rows.slice(1)];
   const search = { projects: [orchard], folders: ["Plans"] };

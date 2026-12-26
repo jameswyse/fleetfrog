@@ -29,6 +29,7 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 
 import { FilterBar } from "../overview/filters/FilterBar.ts";
+import { isFiltered } from "../overview/filters/pageFilters.ts";
 import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, ViewMenu } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
@@ -61,13 +62,7 @@ import {
 } from "./sessionQueries.ts";
 import { sessionTableColumns } from "./sessionRow.ts";
 import { arrangeRows, HeldRows, holdRows, narrowSections } from "./sessionRows.ts";
-import {
-  describeCounts,
-  describeSearched,
-  filterCount,
-  sessionFilter,
-  shownGroup,
-} from "./sessionsView.ts";
+import { describeCounts, describeSearched, sessionFilter } from "./sessionsView.ts";
 import { OpenedSessions, toggleOpened } from "./SessionTree.ts";
 
 export const SessionsRoute = AppRoute.subset(["Sessions"]);
@@ -240,7 +235,6 @@ export const SessionsOverview = Html.component({
       const { search } = route;
       const day = AsyncResult.isSuccess(h.queries.day) ? h.queries.day.value : null;
       const places = loadedPlaces(projects);
-      const group = shownGroup(search, places ?? noPlaces);
       const view = savedView(preferences);
       const offers = (column: SessionColumn) => project === null || column !== "project";
 
@@ -283,7 +277,13 @@ export const SessionsOverview = Html.component({
         project,
       );
 
-      const narrowed = searchable || filterCount(search) > 0;
+      const filters = sessionFilters({
+        search,
+        counts: counted,
+        places: places ?? noPlaces,
+        project,
+        onChange: (patch) => Message.Filtered({ patch }),
+      });
 
       const filter =
         day !== null && places !== null
@@ -310,8 +310,6 @@ export const SessionsOverview = Html.component({
 
       const found = counted.found === null || !isCounted ? null : plural(counted.found, "session");
 
-      const status = tooShort ? `Type at least ${minSearchLength} characters to search.` : found;
-
       const unmatched =
         paused === null ? `No sessions match "${typed}".` : `No matches for "${typed}" yet.`;
 
@@ -333,14 +331,13 @@ export const SessionsOverview = Html.component({
         FilterBar(h, {
           key: "filters",
           shown: h.props.shown,
-          status: { text: status, note: tooShort ? null : paused, searching },
-          filters: sessionFilters({
-            search,
-            counts: counted,
-            places: places ?? noPlaces,
-            project,
-            onChange: (patch) => Message.Filtered({ patch }),
-          }),
+          status: {
+            text: found,
+            hint: tooShort ? `Type at least ${minSearchLength} characters to search.` : null,
+            note: tooShort ? null : paused,
+            searching,
+          },
+          filters,
           onClear: Message.Filtered({ patch: noFilters }),
           search: overviewSearch(h, {
             shortcut: project === null,
@@ -435,7 +432,7 @@ export const SessionsOverview = Html.component({
               ),
             ),
         (nothing || (!awaitsRows && list.items.length === 0)) &&
-          (narrowed || group !== null
+          (searchable || isFiltered(filters)
             ? h.div
                 .key("none")
                 .class(emptyPanel)

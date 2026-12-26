@@ -37,6 +37,7 @@ const Events = UiSchema.TaggedEnum({
 
 const Status = Schema.Struct({
   text: Schema.NullOr(Schema.String),
+  hint: Schema.NullOr(Schema.String),
   note: Schema.NullOr(Schema.String),
   searching: Schema.Boolean,
 });
@@ -129,6 +130,7 @@ const Bar = Html.component({
         ? $.evolve(closed).run(focus(filterButton))
         : $.evolve({ ...closed, open: true }).run(focus(fieldButton.at(next.id)));
     },
+    LeftPanel: ($) => $.evolve(closed),
     Changed: ($, event) => $.emit(Events.Changed(event)),
     Removed: ($, event) => $.emit(Events.Changed(event)).run(focus(filterButton)),
     Cleared: ($) => $.evolve(closed).emit(Events.Cleared()).run(focus(filterButton)),
@@ -152,6 +154,7 @@ const Bar = Html.component({
     const active = fields.flatMap(activeFilters);
     const field = fields.find(({ id }) => id === model.field);
 
+    const spaceForChips = status.hint === null ? "@max-[24rem]/page:sr-only" : "max-md:sr-only";
     const shortcuts = fields.find(hasShortcuts);
     const offered = offeredFields(fields, folded);
 
@@ -219,9 +222,12 @@ const Bar = Html.component({
               })
               .on("click", Message.LeftField({ field: field.id }))
               .class(lineLink + " ps-1")
-              .children(Icon(h, ChevronLeft, "rtl:-scale-x-100"), fieldNames[field.id].label),
+              .children(
+                Icon(h, ChevronLeft, "rtl:-scale-x-100"),
+                h.span.class("max-xs:sr-only").children(fieldNames[field.id].label),
+              ),
             ...editor(h, field, model),
-            done,
+            field.kind !== "file" && done,
           ]
         : open
           ? [
@@ -233,92 +239,97 @@ const Bar = Html.component({
               shelf(h, {
                 key: "active",
                 label: "Active filters",
-                children: active.map((item) => filterChip(h, item)),
+                children: [
+                  ...active.map((item) => filterChip(h, item)),
+                  clearAll("@min-[19rem]/page:hidden"),
+                ],
               }),
-              clearAll(),
+              clearAll("max-xs:hidden"),
             ];
 
-    return h.div.class("space-y-2").children(
-      h.div
-        .key("toolbar")
-        .class("flex items-center gap-2 max-xs:flex-wrap")
-        .children(
-          h.div
-            .key("lead")
-            .class("relative flex min-w-0 flex-1 items-center gap-2 max-xs:basis-full")
-            .children(
-              shortcuts !== undefined &&
+    return h.div
+      .class("space-y-2")
+      .attr("data-filter-bar", "")
+      .children(
+        h.div
+          .key("toolbar")
+          .class("flex items-center gap-2 max-xs:flex-wrap")
+          .children(
+            h.div
+              .key("lead")
+              .class("relative flex min-w-0 flex-1 items-center gap-2 max-xs:basis-full")
+              .children(
+                shortcuts !== undefined &&
+                  h.div
+                    .key("shortcuts")
+                    .attr("inert", folded ? "" : undefined)
+                    .class(
+                      folded
+                        ? "invisible absolute inset-y-0 start-0 end-42 overflow-hidden xl:end-58"
+                        : "min-w-0 flex-1",
+                    )
+                    .onMount(
+                      watchOverflow().pipe(Mount.map((value) => Message.Folded({ folded: value }))),
+                    )
+                    .children(shortcutButtons(h, shortcuts)),
                 h.div
-                  .key("shortcuts")
-                  .attr("inert", folded ? "" : undefined)
+                  .key("search")
                   .class(
-                    folded
-                      ? "invisible absolute inset-y-0 start-0 end-42 overflow-hidden xl:end-58"
-                      : "min-w-0 flex-1",
+                    shortcuts !== undefined && !folded
+                      ? "w-40 shrink-0 xl:w-56"
+                      : "min-w-0 flex-1 md:max-w-104",
                   )
-                  .onMount(
-                    watchOverflow().pipe(Mount.map((value) => Message.Folded({ folded: value }))),
-                  )
-                  .children(shortcutButtons(h, shortcuts)),
-              h.div
-                .key("search")
-                .class(
-                  shortcuts !== undefined && !folded
-                    ? "w-40 shrink-0 xl:w-56"
-                    : "min-w-0 flex-1 md:max-w-104",
-                )
-                .children(h.slots.search),
-            ),
-          h.button
-            .key("filters")
-            .ref(filterButton)
-            .attrs({
-              type: "button",
-              "aria-label": active.length > 0 ? `Filters, ${active.length} active` : "Filters",
-              "aria-expanded": open ? "true" : "false",
-              title: "Filters",
-            })
-            .on("click", Message.ToggledRow())
-            .class(toolClass(open || active.length > 0) + " min-w-9 justify-center md:px-2")
-            .children(
-              Icon(h, ListFilter),
-              active.length > 0 && badge(h, active.length, "absolute -end-1.5 -top-1.5"),
-            ),
-          h.slots.actions,
-        ),
-      h.div
-        .key("line")
-        .class("relative flex h-9 items-center gap-2 max-md:h-11 max-md:gap-1")
-        .on(
-          "keydown",
-          ({ key, composing }) =>
-            open && key === "Escape" && !composing ? Message.Closed() : undefined,
-          { preventDefault: true },
-        )
-        .children(
-          h.p
-            .key("status")
-            .attr("role", "status")
-            .class(
-              open
-                ? "sr-only"
-                : "shrink-0 text-sm text-ink-muted tabular-nums max-md:me-1" +
-                    (active.length > 0 ? " max-xs:sr-only" : ""),
-            )
-            .children(
-              status.searching
-                ? h.span
-                    .key("searching")
-                    .class("appears-late flex items-center gap-2")
-                    .children(Spinner(h), "Searching…")
-                : [
-                    status.text,
-                    status.note !== null && h.span.class("sr-only").children(` ${status.note}`),
-                  ],
-            ),
-          line,
-        ),
-    );
+                  .children(h.slots.search),
+              ),
+            h.button
+              .key("filters")
+              .ref(filterButton)
+              .attrs({
+                type: "button",
+                "aria-label": active.length > 0 ? `Filters, ${active.length} active` : "Filters",
+                "aria-expanded": open ? "true" : "false",
+                title: "Filters",
+              })
+              .on("click", Message.ToggledRow())
+              .class(toolClass(open || active.length > 0) + " min-w-9 justify-center md:px-2")
+              .children(
+                Icon(h, ListFilter),
+                active.length > 0 && badge(h, active.length, "absolute -end-1.5 -top-1.5"),
+              ),
+            h.slots.actions,
+          ),
+        h.div
+          .key("line")
+          .class("relative flex h-9 items-center gap-2 max-md:h-11 max-md:gap-1")
+          .on(
+            "keydown",
+            ({ key, composing }) =>
+              open && key === "Escape" && !composing ? Message.Closed() : undefined,
+            { preventDefault: true },
+          )
+          .children(
+            h.p
+              .key("status")
+              .attr("role", "status")
+              .class(
+                open
+                  ? "sr-only"
+                  : `shrink-0 text-sm text-ink-muted tabular-nums max-md:me-1 ${active.length > 0 ? spaceForChips : ""}`,
+              )
+              .children(
+                status.searching
+                  ? h.span
+                      .key("searching")
+                      .class("appears-late flex items-center gap-2")
+                      .children(Spinner(h), "Searching…")
+                  : [
+                      status.hint ?? status.text,
+                      status.note !== null && h.span.class("sr-only").children(` ${status.note}`),
+                    ],
+              ),
+            line,
+          ),
+      );
   },
 });
 

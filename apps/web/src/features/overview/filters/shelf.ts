@@ -40,13 +40,13 @@ export function shelf<M>(
       h.div
         .key("rail")
         .attr("data-rail", "")
-        .class("fades-at-ends min-w-0 overflow-x-auto motion-safe:scroll-smooth")
+        .class("fades-at-ends min-w-0 scroll-px-8 overflow-x-auto motion-safe:scroll-smooth")
         .children(
           h.div
             .attrs({ role: "group", "aria-label": label })
             .class("flex w-max items-center gap-1.5 p-1")
             .children(children),
         ),
-      slide("after", "Scroll on", "end-0 group-data-after/shelf:grid"),
+      slide("after", "Scroll forward", "end-0 group-data-after/shelf:grid"),
     );
 }

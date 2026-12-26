@@ -17,7 +17,11 @@ export function filterChip(
 
   const text = [
     Icon(h, icon, "size-3.5"),
-    h.span.key("label").attr("dir", "auto").class("min-w-0 truncate").children(label),
+    h.span
+      .key("label")
+      .attrs({ dir: "auto", title: label })
+      .class("min-w-0 truncate")
+      .children(label),
   ];
 
   const part = "flex min-w-0 items-center gap-1.5 ps-2 pe-1";

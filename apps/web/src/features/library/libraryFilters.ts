@@ -84,12 +84,11 @@ export function libraryFilters<M>(options: {
       onChange: (machines) => onChange({ machines }),
     }),
     dateFilter({ id: "saved", dates: search, onChange }),
-    (search.archived === true || archived !== null) &&
-      switchFilter({
-        id: "archived",
-        on: search.archived === true,
-        count: archived,
-        onChange: (on) => onChange({ archived: on || undefined }),
-      }),
+    switchFilter({
+      id: "archived",
+      on: search.archived === true,
+      count: archived,
+      onChange: (on) => onChange({ archived: on || undefined }),
+    }),
   ];
 }

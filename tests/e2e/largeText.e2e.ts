@@ -129,7 +129,6 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       ["fleet", [/^Filter/, "View options"]],
       ["projects", [/^Filter/, "View options"]],
       ["library", ["View options"]],
-      ["sessions", ["View options"]],
     ] as const) {
       await browser.goto(`${hub.url}/${list}`);
       await enlargeText();

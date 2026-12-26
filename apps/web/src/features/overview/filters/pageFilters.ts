@@ -1,5 +1,6 @@
 import { listOrNothing, type FacetOption } from "../facetFields.ts";
 import { toggled } from "../overviewMenus.ts";
+import { activeFilters } from "./filterFields.ts";
 
 import type { FilePath } from "@fleetfrog/protocol/domain/history";
 
@@ -10,6 +11,9 @@ export interface PageFilter<M> {
   readonly field: FilterField;
   readonly onChange: (change: FilterChange) => M | undefined;
 }
+
+export const isFiltered = (filters: ReadonlyArray<PageFilter<unknown> | false>) =>
+  filters.some((filter) => filter !== false && activeFilters(filter.field).length > 0);
 
 const keyOf = (value: string | null) => value ?? "";
 
@@ -97,7 +101,7 @@ export function dateFilter<M>(options: {
   const { period, from, to } = dates;
 
   return {
-    field: { kind: "dates", id, dates: { period, from, to } },
+    field: { kind: "dates", id, dates: period === undefined ? { from, to } : { period } },
     onChange: (change) =>
       change.kind === "dated"
         ? onChange({ period: change.dates.period, from: change.dates.from, to: change.dates.to })

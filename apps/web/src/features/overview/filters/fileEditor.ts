@@ -1,3 +1,7 @@
+import { Check } from "lucide";
+
+import { Icon } from "#/ui/Icon.ts";
+
 import { fieldNames } from "./filterFields.ts";
 import { fieldInput, Message } from "./filterMessages.ts";
 import { lineButton, lineInput, panelClass } from "./lineControls.ts";
@@ -19,7 +23,7 @@ export function fileEditor(
     h.form
       .key("file")
       .attr("novalidate", "")
-      .class("flex min-w-0 flex-1 items-center gap-1.5 md:max-w-md")
+      .class("flex min-w-0 flex-1 items-center gap-1.5 md:max-w-lg")
       .on("submit", Message.EnteredPath({ field: id, path: value }))
       .children(
         h.input
@@ -34,13 +38,16 @@ export function fileEditor(
             "aria-invalid": typed.refused ? "true" : undefined,
             "aria-describedby": typed.refused ? errorId : undefined,
           })
-          .class(lineInput + " min-w-0 flex-1 px-2.5")
+          .class(lineInput + " min-w-0 flex-1 px-2.5 max-xs:px-1.5")
           .value(value)
           .on("input", (event) => Message.TypedPath({ path: event.value })),
         h.button
           .attr("type", "submit")
           .class(lineButton + " font-medium")
-          .children("Apply"),
+          .children(
+            Icon(h, Check, "hidden max-xs:block"),
+            h.span.class("max-xs:sr-only").children("Apply"),
+          ),
       ),
     h.p
       .key("error")

@@ -9,6 +9,7 @@ export const Message = UiSchema.TaggedEnum({
   Closed: {},
   OpenedField: { field: FieldId },
   LeftField: { field: FieldId },
+  LeftPanel: {},
   Changed: { field: FieldId, change: FilterChange },
   Removed: { field: FieldId, change: FilterChange },
   Cleared: {},

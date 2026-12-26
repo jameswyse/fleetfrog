@@ -56,20 +56,6 @@ export function libraryFilter(search: LibrarySearch, day: Day): LibraryFilter {
   };
 }
 
-export const isNarrowed = ({
-  projects,
-  folders,
-  machines,
-  period,
-  from,
-  to,
-  archived,
-}: LibrarySearch) =>
-  hasItems(projects) ||
-  hasItems(folders) ||
-  hasItems(machines) ||
-  [period, from, to, archived].some((value) => value !== undefined);
-
 const itemsIn = ({ items }: Row) => items;
 
 export interface LibraryCounted {
@@ -162,7 +148,7 @@ export function describeCounts(
     hasFolders: hasNamedFolder(found),
     found: total(found),
     types: LibraryType.literals
-      .filter((name) => saved.has(name) || name === type)
+      .filter((name) => rows === null || saved.has(name) || name === type)
       .map((name) => ({
         value: name,
         label: typeNames[name],
@@ -173,7 +159,12 @@ export function describeCounts(
         ? []
         : facetOptions(
             rows && byProject,
-            [...(rows ?? []).map(({ project }) => project), ...projects],
+            [
+              ...(rows === null
+                ? [null, ...places.projects.keys()]
+                : rows.map(({ project }) => project)),
+              ...projects,
+            ],
             (id) => projectOf(places, id).name,
           ),
     folders:
@@ -186,7 +177,10 @@ export function describeCounts(
           ).toSorted((left, right) => Number(left.value === null) - Number(right.value === null)),
     machines: facetOptions(
       rows && byMachine,
-      [...(rows ?? []).map(({ machine }) => machine), ...machines].filter(isMaker),
+      [
+        ...(rows === null ? places.collecting : rows.map(({ machine }) => machine)),
+        ...machines,
+      ].filter(isMaker),
       (id) => madeOn(places, id),
     ),
   };

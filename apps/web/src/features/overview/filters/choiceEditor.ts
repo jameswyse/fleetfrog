@@ -1,3 +1,5 @@
+import { Mount } from "effect/ui";
+import { Dismissal } from "effect/ui/kit";
 import { Check } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
@@ -76,8 +78,8 @@ export function choiceEditor(h: Html.H<Message>, field: ChoicesField, find: stri
           const button = choiceButton(h, {
             field,
             option,
-            className: lineButton + " max-w-64",
-            labelClass: "truncate",
+            className: lineButton,
+            labelClass: "",
           });
 
           return index === 0 ? button.ref(firstChoice) : button;
@@ -109,6 +111,12 @@ export function choiceEditor(h: Html.H<Message>, field: ChoicesField, find: stri
     h.div
       .key("panel")
       .class(panelClass + " max-h-[min(20rem,50dvh)] p-1.5")
+      .onMount(
+        Dismissal.TrackDismissal({
+          insideSelector: "[data-filter-bar]",
+          reasons: ["focus-out", "outside-press"],
+        }).pipe(Mount.map(() => Message.LeftPanel())),
+      )
       .children(
         h.p
           .key("none")
@@ -126,7 +134,7 @@ export function choiceEditor(h: Html.H<Message>, field: ChoicesField, find: stri
                 option,
                 className:
                   "flex min-h-9 min-w-0 items-center gap-2 rounded-md px-2 text-start text-sm max-md:min-h-11 not-aria-pressed:hover:bg-surface-raised aria-pressed:bg-accent-soft",
-                labelClass: "line-clamp-2 py-1 wrap-anywhere",
+                labelClass: "py-1 wrap-anywhere",
               }),
             ),
           ),

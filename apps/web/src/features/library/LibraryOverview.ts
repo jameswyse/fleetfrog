@@ -27,6 +27,7 @@ import {
 import { itemsPerPage, LibraryTarget, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
 import { FilterBar } from "../overview/filters/FilterBar.ts";
+import { isFiltered } from "../overview/filters/pageFilters.ts";
 import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, sortControl, toggled, ViewMenu } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
@@ -68,7 +69,7 @@ import {
 import { CountItems, ListItems, ReadStatus, refreshLibrary, typedText } from "./libraryQueries.ts";
 import { libraryHeader, libraryTableColumns, sortable } from "./libraryRow.ts";
 import { typeNames } from "./libraryTypes.ts";
-import { describeCounts, foundRows, isNarrowed, onlyProject } from "./libraryView.ts";
+import { describeCounts, foundRows, onlyProject } from "./libraryView.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 
 import type { Day } from "../sessions/sessionQueries.ts";
@@ -315,7 +316,6 @@ export const LibraryOverview = Html.component({
       const counts = loadedValue(h.queries.counts);
       const day = loadedValue(h.queries.day);
       const counted = describeCounts(counts, search, places, project);
-      const narrowed = typed !== "" || isNarrowed(search);
       const list = AsyncResult.isSuccess(items) ? items.value : null;
 
       const shownList =
@@ -328,10 +328,22 @@ export const LibraryOverview = Html.component({
       const empty =
         loaded && (grouped ? counted.groups.length === 0 : shownList?.items.length === 0);
 
-      const archived =
-        (grouped
-          ? countItems(foundRows(loadedValue(h.queries.archived), search, project))
-          : list?.pages[0]?.archived) || null;
+      const archivedRows = loadedValue(h.queries.archived);
+
+      const archived = grouped
+        ? archivedRows && countItems(foundRows(archivedRows, search, project))
+        : (list?.pages[0]?.archived ?? null);
+
+      const filters = libraryFilters({
+        search,
+        counts: counted,
+        archived,
+        places,
+        project,
+        onChange: (patch) => Message.Filtered({ patch }),
+      });
+
+      const narrowed = typed !== "" || isFiltered(filters);
 
       const more = shownList?.more ?? { _tag: "End" as const };
       const searching = typed !== "" && (h.queries.typed.waiting || items.waiting);
@@ -476,7 +488,7 @@ export const LibraryOverview = Html.component({
                   h.div.class(sectionBody).children(listed),
                 )),
         empty &&
-          (narrowed || search.type !== undefined
+          (narrowed
             ? h.div
                 .key("none")
                 .class(emptyPanel)
@@ -502,6 +514,7 @@ export const LibraryOverview = Html.component({
                   addButton.children(Icon(h, Plus), "Save item"),
                 )),
         archived !== null &&
+          archived > 0 &&
           (narrowed || empty) &&
           h.div
             .key("archived")
@@ -537,15 +550,8 @@ export const LibraryOverview = Html.component({
         FilterBar(h, {
           key: "filters",
           shown: h.props.shown,
-          status: { text: found, note: null, searching },
-          filters: libraryFilters({
-            search,
-            counts: counted,
-            archived,
-            places,
-            project,
-            onChange: (patch) => Message.Filtered({ patch }),
-          }),
+          status: { text: found, hint: null, note: null, searching },
+          filters,
           onClear: Message.Filtered({ patch: noFilters }),
           search: overviewSearch(h, {
             shortcut: project === null,
