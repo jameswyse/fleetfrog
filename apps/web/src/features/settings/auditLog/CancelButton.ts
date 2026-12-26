@@ -5,8 +5,7 @@ import { Html } from "effect/ui/html";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { CancelTarget } from "@fleetfrog/protocol/dashboard/rpcs";
-
-import type { ActionRun, BatchId } from "@fleetfrog/protocol/domain/activity";
+import { canCancel, type ActionRun, type BatchId } from "@fleetfrog/protocol/domain/activity";
 
 export function runLabels(runs: readonly ActionRun[]) {
   const name = (run: ActionRun) => `${run.repositoryName} on ${run.machineName}`;
@@ -77,14 +76,6 @@ export const CancelButton = Html.component({
     },
   })
   .pipe(Component.provide(Cancel.layer));
-
-function canCancel({ state, request }: ActionRun) {
-  return (
-    state._tag === "Queued" ||
-    (state._tag === "Running" &&
-      (request._tag === "Fetch" || request._tag === "Pull" || request._tag === "Clone"))
-  );
-}
 
 export function RunCancellation<M>(h: Html.H<M>, run: ActionRun, subject: string) {
   if (run.state._tag === "Finished") {

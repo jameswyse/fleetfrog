@@ -28,6 +28,7 @@ import { PairingHandlers } from "../pairing/pairingHandlers.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
+import { ActionDispatcher } from "./actionDispatcher.ts";
 
 const services = Layer.mergeAll(
   PairingHandlers,
@@ -381,6 +382,47 @@ test(
         headers,
       );
       assert.deepEqual(yield* Fiber.join(inspecting), { _tag: "WorktreeInspected", inspection });
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  ),
+);
+
+test(
+  "cancelling before dispatch settles the batch without sending a command",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, machineId, path, commands, sessions } = yield* connected;
+      const dispatcher = yield* ActionDispatcher;
+      const sql = yield* SqlClient.SqlClient;
+
+      const batchId = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const id = yield* dispatcher.start(
+            { _tag: "Fetch", scope: { _tag: "Checkout", machineId, path } },
+            null,
+          );
+
+          yield* dispatcher.cancel({ _tag: "Batch", batchId: id }, "admin");
+
+          return id;
+        }),
+      );
+
+      const detail = yield* dashboard
+        .WatchBatch({ batchId })
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.equal(detail.batch.counts.Cancelled, 1);
+      yield* sessions.refresh([machineId]);
+
+      const first = yield* commands.pipe(
+        Stream.filter(
+          (c) => c._tag === "RunAction" || c._tag === "CancelAction" || c._tag === "Refresh",
+        ),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.equal(first._tag, "Refresh");
     }).pipe(Effect.scoped, Effect.provide(services)),
   ),
 );

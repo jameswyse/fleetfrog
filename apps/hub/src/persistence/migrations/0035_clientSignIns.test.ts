@@ -37,6 +37,7 @@ test(
           access: "edit",
           historyRead: true,
           settingsWrite: false,
+          fleetActions: false,
           revision: 1,
           projects: "all",
           signedIn: null,

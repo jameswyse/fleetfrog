@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Array as Arr, Context, DateTime, Effect, Layer, Queue, Stream } from "effect";
+import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -13,6 +14,7 @@ import { ActivityStore } from "../activity/activityStore.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
+import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { planBatch } from "./planBatch.ts";
 
 import type {
@@ -23,11 +25,11 @@ import type {
   CancelTarget,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { Actor, BatchRequest } from "@fleetfrog/protocol/domain/activity";
+import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { Role } from "@fleetfrog/protocol/domain/user";
 
 import type { UnfinishedRun } from "../activity/activityStore.ts";
-import type { StorageError } from "../persistence/storageFailure.ts";
 
 export class ActionDispatcher extends Context.Service<
   ActionDispatcher,
@@ -35,6 +37,11 @@ export class ActionDispatcher extends Context.Service<
     readonly start: (
       request: BatchRequest,
       requestedBy: Actor,
+      client?: {
+        readonly fleet: Fleet;
+        readonly label: string | null;
+        readonly stillCurrent: Effect.Effect<boolean, StorageError>;
+      },
     ) => Effect.Effect<
       BatchId,
       StorageError | MachineNotFound | RepositoryNotFound | NothingToRun | NoCloneSource
@@ -52,6 +59,7 @@ export class ActionDispatcher extends Context.Service<
 >()("fleetfrog/ActionDispatcher") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
       const sessions = yield* AgentSessions;
       const store = yield* ActivityStore;
       const activity = yield* ActivityFeed;
@@ -59,7 +67,7 @@ export class ActionDispatcher extends Context.Service<
 
       const dispatched = new Map<
         RunId,
-        { readonly machineId: MachineId; readonly sessionId: string | null }
+        { readonly machineId: MachineId; readonly sessionId?: string | null }
       >();
 
       const settle = (run: UnfinishedRun, outcome: ActionOutcome) =>
@@ -86,7 +94,8 @@ export class ActionDispatcher extends Context.Service<
         const online = yield* sessions.online;
 
         const lost = [...dispatched].filter(
-          ([, { machineId, sessionId }]) => online.get(machineId)?.sessionId !== sessionId,
+          ([, { machineId, sessionId }]) =>
+            sessionId === undefined || online.get(machineId)?.sessionId !== sessionId,
         );
 
         if (lost.length === 0) {
@@ -113,11 +122,28 @@ export class ActionDispatcher extends Context.Service<
         (work) => repeatInBackground(work, "Ending lost actions"),
       );
 
+      const lockedRuns = Effect.fnUntraced(function* (target: CancelTarget) {
+        const id =
+          target._tag === "Batch"
+            ? sql`${target.batchId}`
+            : sql`(select batch_id from action_runs where id = ${target.runId})`;
+
+        yield* sql`select id from action_batches where id = ${id} for update`;
+
+        return yield* store.unfinished(target);
+      });
+
       return {
-        start: Effect.fn("ActionDispatcher.start")(function* (request, requestedBy) {
-          const plan = yield* planBatch(request, yield* fleet.current("admin"));
+        start: Effect.fn("ActionDispatcher.start")(function* (request, requestedBy, client) {
+          const plan = yield* planBatch(request, client?.fleet ?? (yield* fleet.current("admin")));
           const batchId = BatchId.make(randomUUID());
           const runs = Arr.map(plan.runs, (run) => ({ ...run, id: RunId.make(randomUUID()) }));
+
+          const expected = new Map(
+            client?.fleet.machines.flatMap(({ id, connection }) =>
+              connection._tag === "Online" ? [[id, connection.since] as const] : [],
+            ),
+          );
 
           const dispatch = Effect.gen(function* () {
             yield* store.createBatch({
@@ -126,24 +152,57 @@ export class ActionDispatcher extends Context.Service<
               scope: plan.scope,
               requestedAt: yield* DateTime.now,
               requestedBy,
+              ...(client?.label && { clientLabel: client.label }),
               runs,
             });
 
-            for (const run of runs) {
-              if (run.outcome !== null) {
-                continue;
+            const enqueue = Effect.gen(function* () {
+              const pending = yield* lockedRuns({ _tag: "Batch", batchId });
+              const queued = new Set(pending.map(({ runId }) => runId));
+              const current = !client || (yield* client.stillCurrent);
+
+              for (const { id: runId, machineId, request: action } of runs) {
+                if (!queued.has(runId)) {
+                  continue;
+                }
+
+                if (!current) {
+                  yield* settle(
+                    { runId, machineId },
+                    {
+                      _tag: "Skipped",
+                      reason: { _tag: "ChangedSinceInspection" },
+                    },
+                  );
+                  continue;
+                }
+
+                const sessionId = yield* sessions.send(
+                  machineId,
+                  HubCommand.cases.RunAction.make({ runId, request: action }),
+                  expected.get(machineId),
+                );
+
+                dispatched.set(runId, { machineId, sessionId });
               }
+            });
 
-              const sessionId = yield* sessions.send(
-                run.machineId,
-                HubCommand.cases.RunAction.make({ runId: run.id, request: run.request }),
-              );
+            yield* sql.afterCommit(
+              enqueue.pipe(
+                sql.withTransaction,
+                Effect.catch((error) => {
+                  for (const run of runs) {
+                    if (run.outcome === null && !dispatched.has(run.id)) {
+                      dispatched.set(run.id, { machineId: run.machineId });
+                    }
+                  }
 
-              dispatched.set(run.id, { machineId: run.machineId, sessionId });
-            }
-
-            yield* Queue.offer(dispatchedBatches, undefined);
-            yield* activity.invalidate;
+                  return logStorageFailure(error);
+                }),
+                Effect.andThen(Queue.offer(dispatchedBatches, undefined)),
+                Effect.andThen(activity.invalidate),
+              ),
+            );
           });
 
           yield* dispatch.pipe(Effect.uninterruptible);
@@ -151,19 +210,25 @@ export class ActionDispatcher extends Context.Service<
           return batchId;
         }),
         cancel: Effect.fn("ActionDispatcher.cancel")(function* (target, role) {
-          const runs = yield* store.unfinished(target);
+          const runs = yield* lockedRuns(target);
 
           if (!runs.every(({ request }) => mayRun(role, requestTier(request)))) {
             return yield* new Forbidden();
           }
 
-          return yield* Effect.forEach(
-            runs,
-            ({ runId, machineId }) =>
-              sessions.send(machineId, HubCommand.cases.CancelAction.make({ runId })),
-            { discard: true },
-          );
-        }),
+          for (const run of runs) {
+            if (dispatched.has(run.runId)) {
+              yield* sessions.send(
+                run.machineId,
+                HubCommand.cases.CancelAction.make({ runId: run.runId }),
+              );
+            } else {
+              yield* settle(run, { _tag: "Cancelled" });
+            }
+          }
+
+          return yield* sql.afterCommit(activity.invalidate);
+        }, sql.withTransaction),
         receive: Effect.fn("ActionDispatcher.receive")(function* ({ machineId, runId, update }) {
           const run = { runId, machineId };
 

@@ -666,8 +666,11 @@ test(
       );
 
       assert.deepEqual(
-        fetch.runs.map((run) => run.path),
-        ["/work/other"],
+        fetch.runs.map((run) => [run.path, outcomeName(run.outcome)]),
+        [
+          [path, "CheckoutUnavailable"],
+          ["/work/other", null],
+        ],
       );
 
       const discard = yield* planBatch(
@@ -676,6 +679,48 @@ test(
       );
 
       assert.match(discard.runs, [{ outcome: { _tag: "Failed" } }]);
+    }),
+  ),
+);
+
+test(
+  "fetch keeps a linked checkout separate from a replacement repo at its old main path",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const path = "/work/linked";
+
+      const original = fleetWith([
+        { machineId: online.id, checkout: checkout(path, { linked: true }) },
+      ]);
+
+      const identity = { _tag: "Remote", host: "github.com", path: "acme/other" } as const;
+
+      const replacement = {
+        identity,
+        key: RepositoryKey.make("remote:github.com/acme/other"),
+        name: "other",
+        label: "other",
+        checkouts: [
+          { machineId: online.id, checkout: { ...checkout("/home/dev/Projects/shop"), identity } },
+        ],
+      };
+
+      const fleet = { ...original, repositories: [...original.repositories, replacement] };
+
+      const single = yield* planBatch(
+        { _tag: "Fetch", scope: { _tag: "Checkout", machineId: online.id, path } },
+        fleet,
+      );
+
+      assert.deepEqual(
+        single.runs.map((run) => run.path),
+        [path],
+      );
+      const all = yield* planBatch({ _tag: "Fetch", scope: { _tag: "All" } }, fleet);
+      assert.deepEqual(
+        all.runs.map((run) => run.repositoryKey),
+        [shopKey, replacement.key],
+      );
     }),
   ),
 );

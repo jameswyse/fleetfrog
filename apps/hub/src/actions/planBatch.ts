@@ -109,10 +109,11 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
     return repository;
   });
 
+  const selectable = ({ checkout }: MachineCheckout) =>
+    request._tag === "Fetch" || !checkout.unavailable;
+
   const allTargets = fleet.repositories.flatMap((repository) =>
-    repository.checkouts
-      .filter(({ checkout }) => !checkout.unavailable)
-      .map((entry) => ({ repository, entry })),
+    repository.checkouts.filter(selectable).map((entry) => ({ repository, entry })),
   );
 
   const archivedTargets = fleet.archive.flatMap((repository) =>
@@ -138,10 +139,12 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
           }
 
           const targets =
-            kind === "Pull"
+            kind === "Pull" || selected.entry.checkout.unavailable
               ? [selected]
               : allTargets.filter(
-                  ({ entry }) =>
+                  ({ entry, repository }) =>
+                    !entry.checkout.unavailable &&
+                    repository.key === selected.repository.key &&
                     entry.machineId === machineId &&
                     clonePath(entry.checkout) === clonePath(selected.entry.checkout),
                 );
@@ -162,7 +165,7 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
             (repository) =>
               ({
                 targets: repository.checkouts
-                  .filter(({ checkout }) => !checkout.unavailable)
+                  .filter(selectable)
                   .map((entry) => ({ repository, entry })),
                 scope: { _tag: "Repository", repositoryName: repository.label },
               }) satisfies Resolved,
@@ -197,8 +200,10 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
       ...labels(machine, target.repository),
       path: target.entry.checkout.path,
       request: actionRequest,
-      outcome: actionBlocker(machine, actionRequest._tag),
-    };
+      outcome: target.entry.checkout.unavailable
+        ? { _tag: "Skipped", reason: { _tag: "CheckoutUnavailable" } }
+        : actionBlocker(machine, actionRequest._tag),
+    } satisfies PlannedRun;
   });
 
   const cloneRun = Effect.fnUntraced(function* ({
@@ -312,7 +317,14 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
         const byClone = new Map<string, Array<Target>>();
 
         for (const target of resolved.targets) {
-          const key = `${target.entry.machineId}\n${clonePath(target.entry.checkout)}`;
+          const { machineId, checkout } = target.entry;
+
+          const key = JSON.stringify([
+            machineId,
+            target.repository.key,
+            checkout.unavailable ? checkout.path : clonePath(checkout),
+            Boolean(checkout.unavailable),
+          ]);
 
           byClone.set(key, [...(byClone.get(key) ?? []), target]);
         }

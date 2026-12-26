@@ -15,7 +15,7 @@ import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { projectTitleById } from "../../projects/projectLabels.ts";
 import { choice, control } from "./accessStyles.ts";
-import { settingsChoice } from "./settingsChoice.ts";
+import { fleetChoice, settingsChoice } from "./settingsChoice.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 
@@ -40,6 +40,7 @@ const Model = Schema.Struct({
   selected: Schema.Array(Schema.String),
   historyRead: Schema.Boolean,
   settingsWrite: Schema.Boolean,
+  fleetActions: Schema.Boolean,
   stage: Stage,
 });
 type Model = typeof Model.Type;
@@ -50,6 +51,7 @@ export const ClientMessage = UiSchema.TaggedEnum({
   ChoseScope: { scope: Scope },
   CheckedProject: { id: Schema.String, checked: Schema.Boolean },
   CheckedSettings: { checked: Schema.Boolean },
+  CheckedFleetActions: { checked: Schema.Boolean },
   CheckedHistory: { checked: Schema.Boolean },
   Submitted: {},
   Issued: { token: Schema.Redacted(Schema.String) },
@@ -128,6 +130,7 @@ function start(task: ClientTask): Model {
     selected: projects === "all" ? [] : projects,
     historyRead: client?.historyRead ?? false,
     settingsWrite: client?.settingsWrite ?? false,
+    fleetActions: client?.fleetActions ?? false,
     stage: { _tag: "Editing", validate: false },
   };
 }
@@ -338,6 +341,7 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
                   "It can’t read sessions. To allow that, edit it after you create the token.",
                 ),
           model.scope === "all" && settingsChoice(h, model, ClientMessage.CheckedSettings),
+          model.scope === "all" && fleetChoice(h, model, ClientMessage.CheckedFleetActions),
         ),
       saveButtons(h, model, client ? "Save access" : "Create token", "primary"),
     );
@@ -360,7 +364,11 @@ export const ClientEditor = Html.component({
     update: {
       Named: ($, { label }) => $.evolve({ label }),
       ChoseScope: ($, { scope }) =>
-        $.evolve({ scope, settingsWrite: scope === "all" && $.model.settingsWrite }),
+        $.evolve({
+          scope,
+          settingsWrite: scope === "all" && $.model.settingsWrite,
+          fleetActions: scope === "all" && $.model.fleetActions,
+        }),
       CheckedProject: ($, { id, checked }) =>
         $.evolve({
           selected: checked
@@ -368,6 +376,7 @@ export const ClientEditor = Html.component({
             : $.model.selected.filter((item) => item !== id),
         }),
       CheckedSettings: ($, { checked }) => $.evolve({ settingsWrite: checked }),
+      CheckedFleetActions: ($, { checked }) => $.evolve({ fleetActions: checked }),
       CheckedHistory: ($, { checked }) => $.evolve({ historyRead: checked }),
       Submitted: ($) => {
         const { task, owner } = $.props;
@@ -406,6 +415,7 @@ export const ClientEditor = Html.component({
                 access: "read",
                 projects,
                 ...($.model.settingsWrite && { settingsWrite: true }),
+                ...($.model.fleetActions && { fleetActions: true }),
               }
             : {
                 _tag: "Update",
@@ -414,6 +424,9 @@ export const ClientEditor = Html.component({
                 historyRead,
                 ...(($.model.settingsWrite || task.grant.settingsWrite) && {
                   settingsWrite: $.model.settingsWrite,
+                }),
+                ...(($.model.fleetActions || task.grant.fleetActions) && {
+                  fleetActions: $.model.fleetActions,
                 }),
                 id: task.grant.id,
                 revision: task.grant.revision,

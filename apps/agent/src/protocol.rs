@@ -220,6 +220,7 @@ pub enum SkipReason {
     DestinationsClash { path: String },
     UnreachableCommits { commits: Count },
     IgnoredFiles { files: Count },
+    CheckoutUnavailable,
     ChangedSinceInspection,
     UniqueWork,
     NotAllowed { tier: Tier },

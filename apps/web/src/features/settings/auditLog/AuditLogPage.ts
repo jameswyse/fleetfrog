@@ -27,7 +27,7 @@ import { chosenFilters, isFiltered, noFilters } from "./auditLogFilter.ts";
 import { AuditLogFilters } from "./AuditLogFilters.ts";
 import { AuditLogTabs } from "./AuditLogTabs.ts";
 import { BatchDetailPanel, showBatch } from "./BatchDetailPanel.ts";
-import { describeActor, describeEvent, eventMachine } from "./eventCopy.ts";
+import { describeActor, describeRequester, describeEvent, eventMachine } from "./eventCopy.ts";
 import { LiveActivity } from "./liveActivity.ts";
 import { RunCountChips } from "./RunCountChips.ts";
 
@@ -105,7 +105,7 @@ function batchRow(
           batch.requestedBy !== null &&
             h.span
               .class("block text-sm font-normal text-ink-muted")
-              .children(`by ${batch.requestedBy.name}`),
+              .children(`by ${describeRequester(batch)}`),
           h.div.class("mt-1.5 font-normal @4xl:hidden").children(RunCountChips(h, batch.counts)),
         ),
       h.td

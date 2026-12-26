@@ -8,7 +8,7 @@ import {
   type OAuthClientInformationMixed,
   type OAuthTokens,
 } from "@modelcontextprotocol/client";
-import { Predicate } from "effect";
+import { Predicate, type Schema } from "effect";
 
 export async function startSignInClient(address: string, name: string) {
   const answers: URL[] = [];
@@ -72,6 +72,22 @@ export async function startSignInClient(address: string, name: string) {
 
   return {
     listTools,
+    call: async (tool: string, args: Schema.JsonObject) => {
+      const client = new Client({ name, version: "1" });
+      await client.connect(transport());
+
+      try {
+        const result = await client.callTool({ name: tool, arguments: args });
+
+        if (result.isError) {
+          throw new Error(`The test client could not call ${tool}.`);
+        }
+
+        return result.structuredContent;
+      } finally {
+        await client.close();
+      }
+    },
     requestSignIn: async () => {
       requests.length = 0;
 

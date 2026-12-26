@@ -1,5 +1,15 @@
 {
   "events": [
+    {
+      "_tag": "RescanRequested",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Workshop"
+    },
+    {
+      "_tag": "CancellationRequested",
+      "batchId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "runId": "5a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10"
+    },
     { "_tag": "ClientSettingChanged", "setting": "groups" },
     {
       "_tag": "MachinePaired",
@@ -404,6 +414,7 @@
     }
   ],
   "details": [
+    { "fleetAccess": true },
     { "settingsAccess": true },
     {},
     {

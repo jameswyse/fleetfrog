@@ -63,7 +63,7 @@ export class FleetFeed extends Context.Service<
   FleetFeed,
   {
     readonly invalidate: Effect.Effect<void>;
-    readonly current: (role: Role) => Effect.Effect<Fleet, StorageError>;
+    readonly current: (role: Role, fresh?: boolean) => Effect.Effect<Fleet, StorageError>;
     readonly watch: (role: Role) => Stream.Stream<Fleet, StorageError>;
     readonly changesFor: (
       role: Role,
@@ -89,7 +89,7 @@ export class FleetFeed extends Context.Service<
 
       const hubVersion = agentUpdates.targetVersion;
 
-      const read = Effect.gen(function* () {
+      const read = Effect.fnUntraced(function* (fresh?: boolean) {
         const { records, online, latest, backup, fromGithub, fromTailscale, ...settings } =
           yield* Effect.all({
             records: machines.all,
@@ -118,7 +118,7 @@ export class FleetFeed extends Context.Service<
               {
                 machine,
                 checkouts: machine.features.repositories
-                  ? yield* checkouts.onMachine(id)
+                  ? yield* checkouts.onMachine(id, fresh)
                   : noCheckouts,
               },
             ] as const;
@@ -171,7 +171,7 @@ export class FleetFeed extends Context.Service<
         };
       });
 
-      const cache = yield* Cache.makeWith(() => read, {
+      const cache = yield* Cache.makeWith(() => read(), {
         capacity: 1,
         timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
       });
@@ -220,7 +220,9 @@ export class FleetFeed extends Context.Service<
 
       return {
         invalidate,
-        current: (role) => Effect.flatMap(latest, ({ fleet }) => fleet[role]),
+        current: Effect.fn("FleetFeed.current")((role, fresh) =>
+          Effect.flatMap(fresh ? read(true) : latest, ({ fleet }) => fleet[role]),
+        ),
         watch: (role) => Stream.mapEffect(states, ({ fleet }) => fleet[role]),
         changesFor: (role, view) =>
           states.pipe(

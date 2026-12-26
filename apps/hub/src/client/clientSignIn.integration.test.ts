@@ -44,6 +44,7 @@ interface Choices {
   readonly access?: ClientGrant["access"];
   readonly historyRead?: boolean;
   readonly settingsWrite?: boolean;
+  readonly fleetActions?: boolean;
 }
 
 const setupWith = Effect.fnUntraced(function* (hub: Effect.Success<typeof installation>) {
@@ -346,6 +347,7 @@ test(
         { access: "read", historyRead: false },
         { access: "edit", historyRead: true },
         { access: "read", historyRead: false, settingsWrite: true },
+        { access: "read", historyRead: false, fleetActions: true },
       ] as const) {
         const { redirect, exchange } = yield* approved(choices);
         assert.equal(redirect.origin + redirect.pathname, callback);
