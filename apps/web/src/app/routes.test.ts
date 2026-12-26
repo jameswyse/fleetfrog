@@ -212,11 +212,12 @@ test("links to the old history pages open the same session, project or settings"
   assert.equal(redirectFor(parse("/history"), "Open"), "/fleet");
 });
 
-test("links to the old Cleanup and Library trash pages open the page that replaced them", () => {
+test("links to the old Cleanup, Library trash and versions pages open the page that replaced them", () => {
   for (const [old, next] of [
     ["/cleanup", "/trash"],
     ["/cleanup/trash", "/trash"],
     ["/cleanup/archive", "/repos/archive"],
+    ["/fleet/versions", "/fleet?compare=true"],
     ["/library/trash", "/trash#library"],
   ] as const) {
     for (const access of ["admin", "user", "Open"] as const) {

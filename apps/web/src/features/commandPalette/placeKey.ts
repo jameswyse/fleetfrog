@@ -5,6 +5,10 @@ export function placeKey(route: AppRoute) {
     return AppRoute.LibraryItem.href({ params: { item: route.params.item } });
   }
 
+  if (route._tag === "Fleet" && route.search.compare) {
+    return AppRoute.Fleet.href({ search: { compare: true } });
+  }
+
   return route._tag === "Repositories" && route.search.repo !== undefined
     ? AppRoute.Repositories.href({ search: { repo: route.search.repo } })
     : AppRoute.printPath(route);

@@ -7,6 +7,8 @@ import { assert, test } from "ubqtest";
 import { AppRoute } from "#/app/routes.ts";
 import { playWithToasts } from "#/ui/testToasts.ts";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
+import { CodingAgentProgram } from "@fleetfrog/protocol/domain/codingAgent";
+import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { FleetPage } from "./FleetPage.ts";
@@ -399,3 +401,38 @@ for (const { answer, shown } of [
     ),
   );
 }
+
+test(
+  "an agent too old to report coding agents is said to need an update, not to have none",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const old = { ...machine, t3CodeVersion: "0.9.1", codingAgents: null };
+
+      const reporting = {
+        ...machine,
+        codingAgents: HistoryTool.literals.map((tool) =>
+          tool === "kimi-code"
+            ? CodingAgentProgram.cases.Installed.make({ tool, version: null })
+            : CodingAgentProgram.cases.NotInstalled.make({ tool }),
+        ),
+      };
+
+      const state = yield* SubscriptionRef.make(live({ ...fleet, machines: [old] }));
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachinePage, {
+          route: AppRoute.Machine({ params: { machineId: machine.id } }),
+          owner: null,
+          overview: AppRoute.Fleet(),
+        });
+
+        yield* play.expect(Locator.text("Update the FleetFrog agent to see the rest")).toExist();
+        assert.equal(play.root.query(Locator.text("Not installed")), undefined);
+
+        yield* SubscriptionRef.set(state, live({ ...fleet, machines: [reporting] }));
+        yield* play.expect(Locator.text("Installed, version unknown")).toExist();
+        yield* play.expect(Locator.text("Claude Code, Codex, OpenCode")).toExist();
+      }).pipe(Effect.provide(unconfirmedHub(SubscriptionRef.changes(state))));
+    }),
+  ),
+);

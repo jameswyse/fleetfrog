@@ -1,5 +1,6 @@
 import { Effect, Stream } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -9,34 +10,28 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { CompareVersions } from "./CompareVersions.ts";
 import { fleet, live, machine, unconfirmedHub } from "./testFleet.ts";
 
-const machines = Array.from({ length: 100 }, (_, index) => ({
+const pond = (index: number, t3CodeVersion: string) => ({
   ...machine,
   id: MachineId.make(`aaaaaaaa-0000-4000-8000-${String(index).padStart(12, "0")}`),
   customName: `Pond ${index}`,
-  t3CodeVersion: index < 90 ? "0.9.1" : index < 99 ? "0.9.0" : null,
-}));
+  t3CodeVersion,
+});
 
-const comparing = Stream.make(live({ ...fleet, machines }));
+const machines = Array.from({ length: 100 }, (_, index) =>
+  pond(index, index < 90 ? "0.9.1" : "0.9.0"),
+);
 
 test(
-  "a hundred machines start folded into their versions, and opening one lists only its machines",
+  "a hundred machines show who is behind, and name the rest when asked",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(CompareVersions, {
-        route: AppRoute.Versions(),
-        owner: null,
-      });
+      const play = yield* HtmlPlay.make(CompareVersions, { closesTo: AppRoute.Fleet() });
 
-      const listed = () => play.root.all(HtmlLocator.role("link", { name: /^Pond/ })).length;
+      yield* play.expect(Locator.text("10 behind")).toExist();
+      assert.equal(play.root.query(Locator.text("Pond 80")), undefined);
 
-      yield* play.expect(HtmlLocator.role("button", { name: /^0\.9\.1.*90 machines/ })).toExist();
-      yield* play
-        .expect(HtmlLocator.role("button", { name: /^No version seen.*1 machine/ }))
-        .toExist();
-      assert.equal(listed(), 0);
-
-      yield* play.click(HtmlLocator.role("button", { name: /^0\.9\.0.*9 machines/ }));
-      assert.equal(listed(), 9);
-    }).pipe(Effect.provide(unconfirmedHub(comparing))),
+      yield* play.click(HtmlLocator.role("button", { name: "Show 82 more" }));
+      yield* play.expect(Locator.text("Pond 80")).toExist();
+    }).pipe(Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines }))))),
   ),
 );

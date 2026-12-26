@@ -30,12 +30,12 @@ import { ActionsText } from "./MachineStatus.ts";
 import { machineTabs, shownTab } from "./machineTabs.ts";
 import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
 import { unpairedMachine } from "./unpairedMachine.ts";
-import { comparableMachines } from "./versionGroups.ts";
 
 const Message = UiSchema.TaggedEnum({
   RequestedRemoval: { machine: Machine },
   CancelledRemoval: {},
   RemovedMachine: {},
+  ComparedVersions: {},
 });
 
 export const MachinePage = Html.component({
@@ -69,6 +69,12 @@ export const MachinePage = Html.component({
     CancelledRemoval: ($) => $.evolve({ removing: null }),
     RemovedMachine: ($) =>
       $.evolve({ removing: null }).run(Command.asNoop(Router.push(AppRoute, $.props.overview))),
+    ComparedVersions: ($) =>
+      $.run(
+        Router.patchSearch(AppRoute, $.props.route, { compare: true }, { history: "push" }).pipe(
+          Command.asNoop,
+        ),
+      ),
   },
   head: ({ props, queries }) => {
     const machine = currentSnapshot(queries.fleet)?.fleet.machines.find(
@@ -121,12 +127,9 @@ export const MachinePage = Html.component({
             MachineFacts(h, {
               described,
               codingAgents: CodingAgents(h, {
-                key: "coding-agents",
-                props: {
-                  owner: features.sessions ? owner : null,
-                  machine,
-                  comparable: comparableMachines(fleet.machines).length > 1,
-                },
+                machine,
+                fleet,
+                compare: Message.ComparedVersions(),
               }),
             }),
           ),
