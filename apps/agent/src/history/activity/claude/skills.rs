@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -24,7 +26,7 @@ pub(super) fn command(row: &Value) -> Option<Command> {
     })
 }
 
-fn instructions(row: &Value) -> Option<&str> {
+fn meta_text(row: &Value) -> Option<&str> {
     let message = &row["message"];
     if row["isMeta"] != true || message["role"] != "user" {
         return None;
@@ -38,7 +40,7 @@ fn instructions(row: &Value) -> Option<&str> {
         },
         _ => return None,
     };
-    text.starts_with(DIRECTORY).then_some(text)
+    (!text.is_empty()).then_some(text)
 }
 
 pub(super) fn record(
@@ -46,20 +48,22 @@ pub(super) fn record(
     at: Option<Utc>,
     emitted: &Emitted,
     slash: Option<&Command>,
+    calls: &mut BTreeSet<String>,
     facts: &mut Vec<Value>,
 ) {
     let previous = emitted.first.checked_sub(1);
     if row["type"] == "user" {
-        let Some(text) = instructions(row) else {
+        let Some(text) = meta_text(row) else {
             return;
         };
+        let notice = !text.starts_with(DIRECTORY);
         let source = &row["sourceToolUseID"];
         let (id, event) = if source.is_null() {
-            let Some(command) = slash else {
+            let (Some(command), Some(body)) = (slash, text.strip_prefix(DIRECTORY)) else {
                 return;
             };
             let matches = if row["parentUuid"].is_null() {
-                let directory = text[DIRECTORY.len()..]
+                let directory = body
                     .lines()
                     .next()
                     .unwrap_or_default()
@@ -82,9 +86,17 @@ pub(super) fn record(
             && !key.contains('/')
             && (event.is_some() || !source.is_null())
         {
+            let key = hash(key);
+            if !source.is_null() {
+                let skill = calls.remove(&key);
+                if notice && !skill {
+                    return;
+                }
+            }
             facts.push(
-                Fact::new("skill", &hash(key), at)
+                Fact::new("skill", &key, at)
                     .with("event", event)
+                    .flag("notice", notice)
                     .with("characters", text.chars().count())
                     .into_value(),
             );

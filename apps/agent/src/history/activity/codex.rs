@@ -365,7 +365,10 @@ impl Reader {
         emitted: &Emitted,
         facts: &mut Vec<Value>,
     ) {
-        for EmittedCall { id, event, text } in &emitted.calls {
+        for EmittedCall {
+            id, event, text, ..
+        } in &emitted.calls
+        {
             self.calls.insert(
                 id.clone(),
                 Call {

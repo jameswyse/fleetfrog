@@ -385,6 +385,13 @@
       "key": "42bc09218aa6a79b6ec85603a07be32dbb750e201cd810ec05d7bd9954795c7e",
       "kind": "skill",
       "reattached": "prune"
+    },
+    {
+      "at": "2026-12-20T10:01:18.000Z",
+      "characters": 59,
+      "key": "25e2b6b106523880e27763084ffa6a0756335be0d7106022535365b9ad39b4b1",
+      "kind": "skill",
+      "notice": true
     }
   ],
   "codex": [

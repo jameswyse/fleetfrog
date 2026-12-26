@@ -326,6 +326,47 @@ fn a_recovered_transcript_can_gain_an_attachment_without_more_events() {
 }
 
 #[test]
+fn claude_sizes_recognize_a_reminder_split_by_an_agent_upgrade() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::ClaudeCode;
+    let call = json!({"type":"assistant","message":{"role":"assistant","content":[
+        {"type":"tool_use","id":"repeat","name":"Skill","input":{"skill":"prune"}}
+    ]}});
+    let result = json!({"type":"user","message":{"role":"user","content":[
+        {"type":"tool_result","tool_use_id":"repeat","content":"Launching skill: prune"}
+    ]}});
+    let note = json!({"type":"user","isMeta":true,"sourceToolUseID":"repeat",
+        "message":{"role":"user","content":"Use the previously loaded skill."}});
+    let log = format!("{call}\n{result}\n");
+    let old = log_file(tool, &home, &log);
+    let start = Checkpoint::start(tool, EventForm::Extended);
+    let mut legacy = json!(facts_from(&old, &start, None).1);
+    legacy["activity"]["reader"]["ClaudeCode"]
+        .as_object_mut()
+        .unwrap()
+        .remove("skill_calls");
+    let mut record: Record = serde_json::from_value(json!({
+        "pairing":{"hub":"orchard","machine":"test"}, "files":{}
+    }))
+    .unwrap();
+    record.read_by(Some(2));
+    record.insert(
+        &old,
+        Scan {
+            end: serde_json::from_value(legacy).unwrap(),
+            continued: false,
+        },
+    );
+    record.read_by(Some(3));
+    assert!(record.current(&old).is_some());
+    let file = log_file(tool, &home, &format!("{log}{note}\n"));
+    let mut from = record.earlier(&file).cloned().unwrap_or(start);
+    from.skill_coverage = record.skill_coverage(&file, 0);
+    let (facts, _) = facts_from(&file, &from, None);
+    assert!(facts.iter().any(|row| row["notice"] == true));
+}
+
+#[test]
 fn skill_sizes_start_at_the_upgrade_and_replay_without_sending_the_text() {
     let home = Sandbox::new();
     let tool = HistoryTool::ClaudeCode;
@@ -378,7 +419,7 @@ fn skill_sizes_start_at_the_upgrade_and_replay_without_sending_the_text() {
     assert!(!encoded.contains("skill_coverages"));
     record = serde_json::from_str(&encoded).unwrap();
     record.read_by(Some(3));
-    let mut saved = record.earlier(&file).unwrap().clone();
+    let mut saved = record.last_read(&previous).unwrap().clone();
     saved.skill_coverage = record.skill_coverage(&file, 0);
     let (facts, end) = facts_from(&file, &saved, None);
     assert_eq!(end.position, original.position);

@@ -12,4 +12,4 @@ To find skills worth shortening, sort by total text. Filter by provider or machi
 
 Logs can omit skill loads or include extra text around the instructions. A change in size alone can't tell you whether the file changed. A missing skill may still be installed and in use.
 
-Claude Code can add a shorter copy of a skill as a conversation continues. Compare full loads to see whether the instructions got shorter.
+Claude Code can add a shorter copy of a skill or send a brief reminder when you invoke it again. Both contribute to the text total. Compare full loads to see whether the instructions got shorter.

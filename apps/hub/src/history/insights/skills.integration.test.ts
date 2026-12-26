@@ -440,20 +440,117 @@ test(
   ),
 );
 
+const launch = (call: string, minute: number) => {
+  const step = { ...common, model, call, at: time(minute) };
+
+  return [
+    line({ ...step, kind: "call", name: "Skill", body: '{"skill":"prune"}' }),
+    line({ ...step, kind: "result", body: "Launching skill: prune" }),
+  ];
+};
+
+const callKey = (id: string) => createHash("sha256").update(id).digest("hex");
+
+for (const split of [false, true]) {
+  test(
+    `a reminder followed by full instructions counts once across ${split ? "two uploads" : "one upload"}`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { history, key, machineId, position, prepare, read } = yield* orchard;
+        const recording = { ...key, tool: "claude-code" } as const;
+        const pieces = [header, ...launch("both", 1)];
+
+        const saved = yield* history.append(machineId, {
+          ...recording,
+          position,
+          pieces,
+          target: pieces.length,
+        });
+
+        assert(saved._tag === "Position");
+        const send = { ...recording, transcript: saved.position };
+        const full = { kind: "skill", key: callKey("both"), characters: 1400 } as const;
+        const notice = { ...full, characters: 105, notice: true } as const;
+
+        const first = yield* history.activity(machineId, {
+          ...send,
+          rows: split ? [notice] : [notice, full],
+        });
+
+        assert(first._tag === "Position");
+
+        if (split) {
+          yield* prepare;
+          assert.match(yield* read, [
+            { loads: 1, first: null, latest: null, average: 105, characters: 105 },
+          ]);
+
+          const next = yield* history.activity(machineId, {
+            ...send,
+            from: first.position,
+            rows: [full],
+            chain: "b".repeat(32),
+          });
+
+          assert(next._tag === "Position");
+        }
+
+        yield* prepare;
+        assert.match(yield* read, [
+          {
+            skill: "prune",
+            loads: 1,
+            measured: 1,
+            repeats: 0,
+            additions: 0,
+            first: 1400,
+            latest: 1400,
+            characters: 1400,
+            average: 1400,
+          },
+        ]);
+      }),
+    ),
+  );
+}
+
+test(
+  "an already-loaded notice adds text to a repeat without changing the last full size",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, read } = yield* orchard;
+
+      yield* upload(
+        "claude-code",
+        [...launch("full", 1), ...launch("again", 2)],
+        [
+          { kind: "skill", key: callKey("full"), characters: 1400 },
+          { kind: "skill", key: callKey("again"), characters: 105, notice: true },
+        ],
+      );
+      yield* prepare;
+      assert.match(yield* read, [
+        {
+          skill: "prune",
+          loads: 2,
+          measured: 2,
+          repeats: 1,
+          additions: 0,
+          first: 1400,
+          latest: 1400,
+          average: 1505,
+          characters: 1505,
+        },
+      ]);
+    }),
+  ),
+);
+
 test(
   "Claude Code measures new loads and counts reattached text separately",
   liveEffect(() =>
     Effect.gen(function* () {
       const { upload, prepare, read } = yield* orchard;
-
-      const launch = (call: string, minute: number) => {
-        const step = { ...common, model, call, at: time(minute) };
-
-        return [
-          line({ ...step, kind: "call", name: "Skill", body: '{"skill":"prune"}' }),
-          line({ ...step, kind: "result", body: "Launching skill: prune" }),
-        ];
-      };
 
       const input = (body: string, minute: number) =>
         line({ ...common, kind: "user", at: time(minute), body });
@@ -469,8 +566,6 @@ test(
         input(command, 5),
         ...launch("failed", 6),
       ];
-
-      const callKey = (id: string) => createHash("sha256").update(id).digest("hex");
 
       const rows = [
         { kind: "skill", key: callKey("recent"), characters: 80 },

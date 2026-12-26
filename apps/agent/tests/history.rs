@@ -662,6 +662,71 @@ async fn claude_sizes_survive_an_abrupt_restart_between_scheduled_saves() {
 }
 
 #[tokio::test]
+async fn claude_sizes_in_a_subagent_include_the_notice_without_the_instructions() {
+    let mut world = World::new().await;
+    let note = "Skill /prune was loaded earlier. Use those instructions. 🪴";
+    let instructions = "Base directory for this skill: /garden/prune\n\nTrim the branches.";
+    let mut log = String::new();
+    for (id, name, text) in [
+        ("one", "Skill", instructions),
+        ("two", "Skill", note),
+        ("three", "Bash", "Other context."),
+        ("four", "Skill", "Rejected call."),
+    ] {
+        let mut rows = [
+            json!({"type":"assistant","message":{"role":"assistant","content":[
+                {"type":"tool_use","id":id,"name":name,"input":{"skill":"prune"}}
+            ]}}),
+            json!({"type":"user","message":{"role":"user","content":[
+                {"type":"tool_result","tool_use_id":id,"content":"Done."}
+            ]}}),
+            json!({"type":"user","isMeta":true,"sourceToolUseID":id,"message":{"role":"user","content":text}}),
+        ];
+        if id == "four" {
+            rows[0]["message"]["role"] = json!("user");
+        }
+        for row in &mut rows {
+            row["sessionId"] = json!(ONE);
+            row["isSidechain"] = json!(true);
+            row["agentId"] = json!("sprout");
+            row["cwd"] = json!("/orchard");
+            row["timestamp"] = json!("2026-12-20T10:00:00Z");
+            log.push_str(&format!("{row}\n"));
+        }
+    }
+    world.write(
+        &format!(".claude/projects/tree/{ONE}/subagents/agent-sprout.jsonl"),
+        log,
+        1,
+    );
+    world.state().event_version = Some(3);
+    world.state().takes_activity = true;
+    world.start();
+    let id = key("claude-code", ONE, Some("sprout"));
+    world
+        .until("the subagent's activity arrives", |state| {
+            state.stored.get(&id).is_some_and(covers_everything)
+        })
+        .await;
+    let stored = world.stored(&id);
+    let rows = stored
+        .activity
+        .rows
+        .iter()
+        .filter(|row| row["kind"] == "skill")
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["characters"], instructions.chars().count());
+    assert!(rows[0].get("notice").is_none());
+    assert_eq!(rows[1]["characters"], note.chars().count());
+    assert_eq!(rows[1]["notice"], true);
+    for private in [note, instructions, "Other context."] {
+        assert!(!stored.text.contains(private));
+        assert!(!json!(stored.activity.rows).to_string().contains(private));
+    }
+}
+
+#[tokio::test]
 async fn an_older_hub_gets_events_it_can_read_until_it_is_updated() {
     let mut world = World::new().await;
     let summary = json!({

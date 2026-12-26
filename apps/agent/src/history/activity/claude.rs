@@ -1,6 +1,6 @@
 mod skills;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -85,6 +85,8 @@ pub(in super::super) struct Reader {
     boundary: Option<Boundary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     slash: Option<skills::Command>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    skill_calls: BTreeSet<String>,
 }
 
 fn blocks(message: &Value) -> &[Value] {
@@ -224,7 +226,14 @@ impl Reader {
         let copied = !row["forkedFrom"].is_null();
 
         if measure && !copied {
-            skills::record(row, at, emitted, self.slash.as_ref(), facts);
+            skills::record(
+                row,
+                at,
+                emitted,
+                self.slash.as_ref(),
+                &mut self.skill_calls,
+                facts,
+            );
         }
         if emitted.any {
             self.slash = if !copied && emitted.user.is_some() {
@@ -366,6 +375,7 @@ impl Reader {
                     at,
                 });
                 self.calls.clear();
+                self.skill_calls.clear();
             }
             self.working = true;
         }
@@ -488,8 +498,17 @@ impl Reader {
             return;
         }
 
-        for EmittedCall { id, event, .. } in &emitted.calls {
+        for EmittedCall {
+            id,
+            event,
+            is_skill,
+            ..
+        } in &emitted.calls
+        {
             self.calls.insert(id.clone(), Call { event: *event, at });
+            if *is_skill && row["forkedFrom"].is_null() {
+                self.skill_calls.insert(sha256_hex(id.as_bytes()));
+            }
         }
 
         self.settings.record(at, facts);

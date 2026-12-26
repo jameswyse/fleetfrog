@@ -98,6 +98,7 @@ struct EmittedCall {
     id: String,
     event: u64,
     text: String,
+    is_skill: bool,
 }
 
 #[derive(Default)]
@@ -132,6 +133,7 @@ impl Emitted {
                         id: call.to_owned(),
                         event: ordinal,
                         text: cut(text, CALL_CHARACTERS).to_owned(),
+                        is_skill: event["name"] == "Skill",
                     });
                 }
             }

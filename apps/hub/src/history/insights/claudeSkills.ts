@@ -17,6 +17,7 @@ const measurements = Schema.decodeUnknownEffect(
       at: Schema.NullOr(Schema.String),
       command: Schema.NullOr(Schema.String),
       characters: Schema.Int,
+      notice: Schema.Boolean,
       reattached: Schema.NullOr(Schema.String),
     }),
   ),
@@ -34,7 +35,8 @@ export const claudeSkills = Effect.fnUntraced(function* (
   const rows =
     yield* sql`select a.key,a.event,coalesce(${isoTime(sql, sql`a.at`)}, e.details::json->>'at') as at,
       case when e.kind='user' then left(e.body,1024) end as command,
-      (a.details->>'characters')::int as characters, a.details->>'reattached' as reattached
+      (a.details->>'characters')::int as characters, a.details ? 'notice' as notice,
+      a.details->>'reattached' as reattached
     from history_activity a join history_sessions s using(owner,session)
     left join history_events e on e.owner=a.owner and e.session=a.session and e.ordinal=a.event
     where a.owner=${owner} and a.session=${session} and a.source='log' and a.kind='skill'
@@ -42,14 +44,14 @@ export const claudeSkills = Effect.fnUntraced(function* (
       Effect.flatMap(measurements),
     );
 
-  const calls = new Map<string, number>();
+  const calls = new Map<string, { characters: number; complete: boolean; excerpt: boolean }>();
   const additions = [];
   const seen = new Set<number>();
 
-  for (const { key, event, at, command, characters, reattached } of rows) {
+  for (const { key, event, at, command, characters, notice, reattached } of rows) {
     if (event === null) {
       if (reattached === null) {
-        calls.set(key, characters);
+        calls.set(key, { characters, complete: !notice, excerpt: notice });
       }
 
       continue;

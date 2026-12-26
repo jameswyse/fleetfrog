@@ -92,7 +92,7 @@ export const prepareSkills = Effect.fnUntraced(function* (
     const call = byResult.get(ordinal);
 
     if (call) {
-      const characters =
+      const measurement =
         call.tool === "Skill"
           ? claude?.calls.get(createHash("sha256").update(call.call).digest("hex"))
           : undefined;
@@ -117,9 +117,7 @@ export const prepareSkills = Effect.fnUntraced(function* (
         linkable: true,
         attachment: "",
         skill,
-        ...(characters === undefined
-          ? sizeOf(text, complete, call.shortened || shortened)
-          : { characters, complete: true, excerpt: false }),
+        ...(measurement ?? sizeOf(text, complete, call.shortened || shortened)),
       }));
     }
 

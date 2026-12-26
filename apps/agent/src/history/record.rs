@@ -302,6 +302,14 @@ impl Record {
     }
 
     pub fn earlier(&self, file: &SessionFile) -> Option<&Checkpoint> {
+        if self.skill_sizes
+            && file.key.tool == HistoryTool::ClaudeCode
+            && !self
+                .skill_coverages
+                .contains_key(&skill_key(&file.key.recording))
+        {
+            return None;
+        }
         self.files
             .get(&file.path)
             .filter(|entry| {

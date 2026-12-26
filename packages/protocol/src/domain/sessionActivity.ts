@@ -25,6 +25,7 @@ export const SessionActivity = Schema.Union([
     ...started,
     event,
     characters: Count.check(Schema.isBetween({ minimum: 1, maximum: 2147483647 })),
+    notice: present,
     reattached: link,
   }),
   Schema.Struct({
