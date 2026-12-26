@@ -104,6 +104,7 @@ export const AuthSettings = Schema.Struct({
   tailscale: Schema.Boolean,
   gravatar: Schema.Boolean,
   oidc: Schema.NullOr(OidcSettings),
+  providerIssuer: Schema.optionalKey(Schema.String),
   signedInSinceProviderChange: Schema.optionalKey(Schema.Array(UserId)),
   setUpCode: Schema.optionalKey(
     Schema.Struct({ hash: Schema.String, expiresAt: Schema.DateTimeUtc }),
