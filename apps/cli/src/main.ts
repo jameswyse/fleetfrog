@@ -4,7 +4,8 @@ import { Console, Effect, Layer, Predicate, Record, Schema, SchemaAST, String } 
 import { CliError, CliOutput, Command, Flag } from "effect/cli";
 
 import { clientFailure, internalError } from "@fleetfrog/client-tools/clientFailure";
-import { operations } from "@fleetfrog/client-tools/operations";
+import { operations, repoPulls } from "@fleetfrog/client-tools/operations";
+import { Count } from "@fleetfrog/protocol/domain/count";
 
 import packageJson from "../package.json" with { type: "json" };
 import { cliDescription, cliName, groupCommands, summarize } from "./groupCommands.ts";
@@ -35,6 +36,7 @@ function choices(type: SchemaAST.AST) {
 }
 
 const help = new Map<string, string>([
+  ["repos", " Use --pull-requests for open pull requests. Pages start at 0."],
   ["history-session", " Without --offset, events come back whole."],
   ["library-search", " Here, give the file's path with --file instead of sha256."],
   [
@@ -50,9 +52,18 @@ const startMcp = Command.make("mcp", {}, () => mcp).pipe(
 const commands = operations.map(({ name: tool, newIds, description, schema, run }) => {
   const name = cliName(tool);
 
-  const flags = Record.map(schema.fields, (field, key) => {
+  const fields =
+    name === "repos"
+      ? { ...repoPulls.schema.fields, pullRequests: Schema.optionalKey(Schema.Boolean) }
+      : schema.fields;
+
+  const flags = Record.map(fields, (field, key) => {
     const type = SchemaAST.toEncoded(field.ast);
     const flagName = String.kebabCase(key);
+
+    if (name === "repos" && key === "page") {
+      return Flag.Int(flagName).pipe(Flag.withSchema(Count), Flag.withDefault(undefined));
+    }
 
     if (key === "input") {
       return json(flagName).pipe(
@@ -117,9 +128,15 @@ const commands = operations.map(({ name: tool, newIds, description, schema, run 
           ? Console.error(JSON.stringify({ projectId, commandId, linkId }))
           : Effect.void;
 
-      const { value: result } = yield* run(
+      const pulls = name === "repos" && args.pullRequests === true;
+      const execute = pulls ? repoPulls.run : run;
+
+      const input =
+        name === "repos" ? { machine: args.machine, ...(pulls && { page: args.page }) } : args;
+
+      const { value: result } = yield* execute(
         {
-          ...Record.filter(args, (value) => value !== undefined),
+          ...Record.filter(input, (value) => value !== undefined),
           ...(Predicate.isString(file) && { sha256: (yield* describeContents(file)).sha256 }),
         },
         showRetryIds.pipe(Effect.andThen(hubConnection)),

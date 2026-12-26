@@ -97,6 +97,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `sessions-show`, `sessions-timeline`                                             | Read a session, and see which prompts were slow or costly    |
 | `insights-show`, `insights-failures`                                             | Count what failed or repeated, and list failed calls         |
 | `usage-show`, `limits-show`                                                      | Show usage and plan limits                                   |
+| `repos-pulls`                                                                    | List open pull requests and direct review requests           |
 | `machines-list`, `repos-list`, `repos-local`                                     | List machines, all repo copies or only those with local work |
 | `library-search`, `library-show`, `library-display`                              | Find, read and show Library items                            |
 | `library-save`, `library-download`                                               | Save and download files                                      |

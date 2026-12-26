@@ -559,6 +559,14 @@ test(
       );
 
       assert.match(JSON.parse(result), stale);
+
+      const pulls = yield* spawner.string(
+        ChildProcess.make(process.execPath, [cliPath, "repos", "--pull-requests", "--page", "0"], {
+          env,
+        }),
+      );
+
+      assert.match(JSON.parse(pulls), { rows: [] });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

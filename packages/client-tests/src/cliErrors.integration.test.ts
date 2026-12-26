@@ -45,7 +45,12 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const results = yield* Effect.forEach(
-        [["hstory-sessions"], ["history-session"], ["history-session", "--sesion", "x"]],
+        [
+          ["hstory-sessions"],
+          ["history-session"],
+          ["history-session", "--sesion", "x"],
+          ["repos", "--page=-1"],
+        ],
         (args) => run(args),
         { concurrency: 3 },
       );

@@ -54,6 +54,7 @@ test(
       yield* execute(client, { _tag: "Create", name: "Other", projectId, commandId: randomUUID() });
       const restricted = yield* connect((yield* grant(owner, "read", [projectId])).env);
       assert.deepEqual(reply(yield* restricted.call("repos-list")), { repositories: [] });
+      assert.equal((yield* call("repos-local", { pullRequests: true })).isError, true);
       assert(!tools.some(({ name }) => name === "repos"));
     }),
   ),

@@ -6,7 +6,7 @@ import { showFilesTool, shownFilesKey } from "@fleetfrog/protocol/library/shownI
 import { clientFailure, internalError, type ClientFailure } from "./clientFailure.ts";
 import { frogIcon } from "./frog.ts";
 import { fileOperations } from "./libraryOperations.ts";
-import { cliNames, operations } from "./operations.ts";
+import { cliNames, operations, repoPulls } from "./operations.ts";
 import { repositoryOperations } from "./repositoryOperations.ts";
 import { itemPage, showOperations } from "./showLibraryItem.ts";
 import { inputJsonSchema, outputJsonSchema } from "./toolJsonSchemas.ts";
@@ -23,6 +23,7 @@ export const mcpServer = {
 const everyOperation = [
   ...operations,
   ...repositoryOperations,
+  repoPulls,
   ...fileOperations,
   ...showOperations,
 ];
