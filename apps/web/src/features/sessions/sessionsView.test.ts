@@ -98,6 +98,18 @@ test("a project outside the chosen group matches nothing instead of everything",
   assert.equal(sessionFilter({ group: garden, projects: [workshop] }, places, day), null);
 });
 
+test("a chosen project outside the chosen group stays in the choices, matching nothing", () => {
+  const { projects } = describeCounts(rows, { group: garden, projects: [workshop] }, places, null);
+
+  assert.deepEqual(
+    projects.map(({ value, count }) => [value, count]),
+    [
+      [orchard, 6],
+      [workshop, 0],
+    ],
+  );
+});
+
 test("a link to a deleted group shows every session", () => {
   assert.deepEqual(sessionFilter({ group: removed }, places, day), {});
   assert.equal(describeCounts(rows, { group: removed }, places, null).found, 62);

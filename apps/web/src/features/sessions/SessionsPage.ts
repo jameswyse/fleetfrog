@@ -15,7 +15,7 @@ import {
 } from "../projects/OpenProjectList.ts";
 import { AskedSearch } from "./askedSearch.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
-import { SessionsPatch } from "./sessionFilterMenu.ts";
+import { SessionsPatch } from "./sessionFilters.ts";
 import { noText } from "./sessionList.ts";
 import { isSearchable, Purges, refreshSessions, SearchText } from "./sessionQueries.ts";
 import { SessionReader } from "./SessionReader.ts";
