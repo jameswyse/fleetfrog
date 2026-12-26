@@ -243,11 +243,19 @@ export function sortControl<M, By extends string>(
   );
 }
 
-export function resetView<M>(h: Html.H<M>, onPress: M) {
+export function resetView<M>(h: Html.H<M>, { changed, onPress }: { changed: boolean; onPress: M }) {
   return h.div
     .key("reset")
     .class(menuDivider)
-    .children(Button(h, { tone: "quiet", className: "w-full", onPress }).children("Reset view"));
+    .children(
+      Button(h, {
+        tone: "quiet",
+        className: "w-full",
+        disabled: !changed,
+        focusableWhenDisabled: true,
+        onPress,
+      }).children("Reset view"),
+    );
 }
 
 interface ViewBasics<Column extends string> {
@@ -310,7 +318,7 @@ export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>,
             onOrder: (next) => onChange({ ...view, columnOrder: next }),
           }),
         ),
-      !Equal.equals(view, defaultView) && resetView(h, onChange(defaultView)),
+      resetView(h, { changed: !Equal.equals(view, defaultView), onPress: onChange(defaultView) }),
     ],
   });
 }

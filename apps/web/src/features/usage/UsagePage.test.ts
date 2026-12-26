@@ -479,7 +479,7 @@ test(
           .filter((name) => /^(Input|Cache|Output|Reasoning)/.test(name));
 
       yield* play.click(button("View options"));
-      yield* play.expect(button("Reset view")).toBeAbsent();
+      assert.equal(play.root.get(button("Reset view")).attrs?.["aria-disabled"], "true");
       yield* play.click(HtmlLocator.role("checkbox", { name: "Reasoning" }));
       yield* play.click(savings);
       yield* play.keydown(savings, "Home");

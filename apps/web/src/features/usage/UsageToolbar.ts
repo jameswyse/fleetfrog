@@ -282,8 +282,10 @@ export function UsageToolbar<M>(
                     .class(menuItemClass)
                     .children(Icon(h, Download), "Download as CSV"),
                 ),
-            (view.columnOrder.length > 0 || view.columns.length < usageColumns.length) &&
-              resetView(h, view.onChange({ columns: usageColumns, columnOrder: [] })),
+            resetView(h, {
+              changed: view.columnOrder.length > 0 || view.columns.length < usageColumns.length,
+              onPress: view.onChange({ columns: usageColumns, columnOrder: [] }),
+            }),
           ],
         }),
       ),
