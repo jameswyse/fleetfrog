@@ -4,6 +4,7 @@ import { ChevronRight, Split } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
+import { disclosureRow } from "#/ui/disclosureRow.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
@@ -16,7 +17,7 @@ import { FormattedReply } from "./FormattedReply.ts";
 import { startedLinks } from "./outline/startedLinks.ts";
 import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
 import { senderName } from "./promptSender.ts";
-import { disclosureRow, SessionSteps } from "./SessionSteps.ts";
+import { SessionSteps } from "./SessionSteps.ts";
 import { instant, sessionTitle } from "./sessionsView.ts";
 import { ordinalOf } from "./sessionTurns.ts";
 

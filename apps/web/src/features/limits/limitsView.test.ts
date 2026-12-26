@@ -18,7 +18,15 @@ const kiln = MachineId.make("00000000-0000-4000-8000-000000000002");
 const names = (machine: MachineId) => (machine === pond ? "Pond" : "Kiln");
 
 function account(tool: AccountLimits["tool"], ...homes: AccountLimits["homes"]): AccountLimits {
-  return { tool, plan: null, windows: [], readAt: DateTime.makeUnsafe(0), check: "ready", homes };
+  return {
+    key: homes[0].home,
+    tool,
+    plan: null,
+    windows: [],
+    readAt: DateTime.makeUnsafe(0),
+    check: "ready",
+    homes,
+  };
 }
 
 test("when a limit runs out is rounded down, so it never reads later than the prediction", () => {
@@ -90,6 +98,7 @@ test("accounts of one agent are told apart by computer, then by folder", () => {
   );
 
   const work = account("codex", { machine: pond, home: "/pond/.codex-work" });
+  const sameFolder = account("codex", { machine: pond, home: "/nest/.codex" });
   const claude = account("claude-code", { machine: pond, home: "/pond/.claude" });
 
   const labels = (accounts: readonly AccountLimits[]) =>
@@ -97,5 +106,6 @@ test("accounts of one agent are told apart by computer, then by folder", () => {
 
   assert.deepEqual(labels([claude, personal]), [null, null]);
   assert.deepEqual(labels([claude, personal, shared]), [null, "Pond", "Kiln, Pond"]);
+  assert.deepEqual(labels([personal, sameFolder]), ["Pond pond/.codex", "Pond nest/.codex"]);
   assert.deepEqual(labels([personal, work]), ["Pond .codex", "Pond .codex-work"]);
 });
