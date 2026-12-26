@@ -17,8 +17,7 @@ static OVERDUE: LazyLock<watch::Sender<HashMap<String, usize>>> =
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Silent;
 
-pub const NOT_ANSWERING: &str =
-    "The drive it's on isn't answering. Try again once the drive is back.";
+pub const NOT_ANSWERING: &str = "The folder is unavailable. Reconnect the drive or check that the agent can still read the folder.";
 
 #[derive(Default)]
 pub struct Steps(AtomicU64);
@@ -61,20 +60,35 @@ fn mark_ended(place: &str) {
     });
 }
 
+const DRIVE_ERRORS: &[i32] = &[
+    libc::EIO,
+    libc::EACCES,
+    libc::EPERM,
+    libc::ENXIO,
+    libc::ENODEV,
+    libc::ENOTCONN,
+    libc::ESTALE,
+    libc::ETIMEDOUT,
+    libc::EHOSTDOWN,
+    libc::EHOSTUNREACH,
+];
+
 pub fn drive_failed(error: &std::io::Error) -> bool {
-    matches!(
-        error.raw_os_error(),
-        Some(
-            libc::EIO
-                | libc::ENXIO
-                | libc::ENODEV
-                | libc::ENOTCONN
-                | libc::ESTALE
-                | libc::ETIMEDOUT
-                | libc::EHOSTDOWN
-                | libc::EHOSTUNREACH
-        )
-    )
+    error
+        .raw_os_error()
+        .is_some_and(|code| DRIVE_ERRORS.contains(&code))
+}
+
+pub fn drive_error_message(line: &str) -> bool {
+    let Some((_, reason)) = line.rsplit_once(": ") else {
+        return false;
+    };
+    DRIVE_ERRORS.iter().any(|&code| {
+        let message = std::io::Error::from_raw_os_error(code).to_string();
+        message
+            .split_once(" (os error ")
+            .is_some_and(|(text, _)| reason == text)
+    })
 }
 
 pub fn answered<Read>(read: std::io::Result<Read>) -> Result<Option<Read>, Silent> {

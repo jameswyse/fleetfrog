@@ -41,7 +41,8 @@ pub fn context() -> Context<'static> {
 }
 
 pub async fn git(cwd: &str, args: &[&str]) -> String {
-    run_git(cwd, args).await.unwrap().trim().to_string()
+    let args = [&["-c", "maintenance.auto=false"], args].concat();
+    run_git(cwd, &args).await.unwrap().trim().to_string()
 }
 
 pub async fn worktree_pair(home: &Sandbox) -> (CheckoutLocation, CheckoutLocation) {

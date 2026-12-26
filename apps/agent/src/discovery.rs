@@ -29,6 +29,23 @@ pub fn root_path(root: &str) -> String {
 struct Walked {
     repositories: Vec<String>,
     failed: Vec<String>,
+    denied: Vec<String>,
+}
+
+impl Walked {
+    fn read<T>(&mut self, path: &str, result: std::io::Result<T>) -> Option<T> {
+        match result {
+            Ok(value) => return Some(value),
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                self.denied.push(path.to_owned());
+            }
+            Err(error) if crate::silent_drives::drive_failed(&error) => {
+                self.failed.push(path.to_owned());
+            }
+            Err(_) => {}
+        }
+        None
+    }
 }
 
 /// Directories under `root` that contain a `.git` entry, without descending into repositories or
@@ -52,22 +69,15 @@ fn find_repository_directories(
         {
             continue;
         }
-        // Missing roots and unreadable directories contribute nothing.
-        let listed: Result<Vec<_>, Silent> =
-            answered(std::fs::read_dir(&directory)).and_then(|entries| {
-                entries
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|entry| {
-                        steps.advance();
-                        answered(entry).transpose()
-                    })
-                    .collect()
-            });
-        let Ok(entries) = listed else {
-            walked.failed.push(directory);
+        let Some(entries) = walked.read(&directory, std::fs::read_dir(&directory)) else {
             continue;
         };
+        let entries: Vec<_> = entries
+            .filter_map(|entry| {
+                steps.advance();
+                walked.read(&directory, entry)
+            })
+            .collect();
 
         if entries.iter().any(|entry| entry.file_name() == ".git") {
             walked.repositories.push(directory);
@@ -81,10 +91,7 @@ fn find_repository_directories(
         for entry in entries {
             let name = entry.file_name().to_string_lossy().into_owned();
             let child = paths::join(&directory, &name);
-            let Ok(kind) = answered(entry.file_type()) else {
-                walked.failed.push(child);
-                continue;
-            };
+            let kind = walked.read(&child, entry.file_type());
 
             steps.advance();
 
@@ -113,6 +120,7 @@ async fn walk(root: &str, skipped: Option<&str>) -> Walked {
     .unwrap_or_else(|Silent| Walked {
         repositories: Vec::new(),
         failed: vec![root.to_string()],
+        denied: Vec::new(),
     })
 }
 
@@ -147,13 +155,18 @@ fn read_known_repository(common_directory: &str) -> KnownRepository {
             .into_iter()
             .skip(1)
             .filter_map(|directory| git::linked_git_file(Path::new(&directory)).ok())
-            .filter_map(|link| std::fs::canonicalize(link.parent()?).ok())
+            .filter_map(|link| link.parent().map(Path::to_path_buf))
             .filter_map(|directory| directory.into_os_string().into_string().ok())
             .collect(),
     }
 }
 
 fn read_unknown_checkout(directory: String) -> Option<UnknownCheckout> {
+    let directory = std::fs::canonicalize(directory)
+        .ok()?
+        .into_os_string()
+        .into_string()
+        .ok()?;
     let git_directory =
         git::git_file_target(&directory).unwrap_or_else(|| Path::new(&directory).join(".git"));
     let git_changed_at = std::fs::metadata(git_directory)
@@ -217,14 +230,17 @@ pub async fn find_unknown_checkouts(
         })
         .buffered(PLACES_ASKED_AT_ONCE)
         .filter_map(std::future::ready)
+        .filter(|checkout| std::future::ready(!known_paths.contains(&checkout.directory)))
         .collect()
         .await
 }
 
 /// Linked worktrees of the repository at `directory`, wherever they live.
 async fn linked_worktree_paths(directory: &str) -> Result<Vec<String>, Silent> {
-    let Ok(records) = git::list_worktrees(directory).await else {
-        return ask_checkout(directory).await.map(|()| Vec::new());
+    let records = match git::list_worktrees(directory).await {
+        Ok(records) => records,
+        Err(error) if error.unavailable => return Err(Silent),
+        Err(_) => return ask_checkout(directory).await.map(|()| Vec::new()),
     };
 
     // Bare and prunable entries have no usable working tree.
@@ -236,11 +252,11 @@ async fn linked_worktree_paths(directory: &str) -> Result<Vec<String>, Silent> {
 }
 
 async fn locate(candidate: String) -> Result<Option<CheckoutLocation>, Silent> {
-    match git::locate_checkout(&candidate).await {
+    match git::discover_checkout(&candidate).await? {
         Some(location) => Ok(Some(location)),
         None => {
             ask_checkout(&candidate).await?;
-            Ok(git::locate_damaged_checkout(&candidate).await)
+            git::locate_damaged_checkout(&candidate).await
         }
     }
 }
@@ -306,6 +322,7 @@ async fn place_location(
 pub struct Discovery {
     pub locations: Vec<CheckoutLocation>,
     pub silent: Vec<String>,
+    pub denied: Vec<String>,
 }
 
 pub fn name_main_checkouts(locations: &mut [CheckoutLocation]) {
@@ -324,7 +341,7 @@ pub fn name_main_checkouts(locations: &mut [CheckoutLocation]) {
     }
 }
 
-async fn locate_all(
+pub async fn locate_all(
     candidates: impl IntoIterator<Item = String>,
     archive: Option<&str>,
 ) -> Discovery {
@@ -369,7 +386,11 @@ async fn locate_all(
 
     name_main_checkouts(&mut locations);
 
-    Discovery { locations, silent }
+    Discovery {
+        locations,
+        silent,
+        denied: Vec::new(),
+    }
 }
 
 /// The main checkout at `main` and its linked worktrees, wherever they live, as a discovery walk
@@ -416,11 +437,19 @@ pub async fn discover_checkouts(roots: &[String], archive_folder: Option<&str>) 
     let mut directories = Vec::new();
     let mut silent = Vec::new();
 
+    let mut denied = Vec::new();
     for (folder, skipped) in folders {
         let walked = walk(folder, skipped).await;
 
         directories.extend(walked.repositories);
         silent.extend(walked.failed);
+        for path in walked.denied {
+            if path == folder {
+                silent.push(path);
+            } else {
+                denied.push(path);
+            }
+        }
     }
 
     let answered: Vec<Result<Vec<String>, String>> = stream::iter(directories.clone())
@@ -450,6 +479,7 @@ pub async fn discover_checkouts(roots: &[String], archive_folder: Option<&str>) 
     let mut discovery = locate_all(directories, archive).await;
 
     discovery.silent.extend(silent);
+    discovery.denied = denied;
     discovery
 }
 

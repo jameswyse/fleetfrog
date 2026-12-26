@@ -7,6 +7,7 @@ import { repositoryKey } from "./repositoryIdentity.ts";
 import type { Checkout } from "./checkout.ts";
 
 export const RepositoryTotals = Schema.Struct({
+  unavailable: Schema.optionalKey(Schema.Literal(true)),
   total: Count,
   cloned: Count,
   problems: Count,
@@ -35,9 +36,13 @@ export function repositoryTotals(
 }
 
 export function machineRepositoryTotals(checkouts: Iterable<Checkout>) {
-  const listed = Array.from(checkouts).filter(({ placement }) => placement._tag === "Repositories");
+  const all = Array.from(checkouts);
+  const listed = all.filter(({ placement }) => placement._tag === "Repositories");
 
-  return repositoryTotals([
-    ...Map.groupBy(listed, ({ identity }) => repositoryKey(identity)).values(),
-  ]);
+  return {
+    ...repositoryTotals([
+      ...Map.groupBy(listed, ({ identity }) => repositoryKey(identity)).values(),
+    ]),
+    ...(all.some((checkout) => checkout.unavailable) && { unavailable: true as const }),
+  };
 }

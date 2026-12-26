@@ -220,6 +220,30 @@ pub async fn plan_checkout_move(
     when_taken: WhenTaken,
 ) -> Result<Result<CheckoutMove, ActionOutcome>, GitError> {
     let linked = git::read_linked_worktrees(path, common_directory).await?;
+    let inventory = crate::checkout_disks::Inventory::load()
+        .await
+        .map_err(GitError::Failed)?;
+    for (known, checkout) in inventory.saved_checkouts() {
+        if known == path
+            || checkout.common() != common_directory
+            || linked
+                .iter()
+                .any(|tree| tree.path == *known && tree.state == WorktreeState::Present)
+        {
+            continue;
+        }
+        let worktree = known.clone();
+        let common = common_directory.to_owned();
+        if ask(known, move || git::try_links_back(&worktree, &common))
+            .await
+            .flatten()
+            .map_err(CommandFailed::from)?
+        {
+            return Ok(Err(failed(format!(
+                "The worktree at {known} still uses this checkout. Run `git worktree repair` from that worktree before moving this checkout."
+            ))));
+        }
+    }
 
     plan_with_worktrees(
         path,
@@ -330,6 +354,13 @@ pub async fn perform_checkout_move(
         .any(|link| !link.unchanged(&link.path, &planned.main.from))
     {
         return Err(skipped(SkipReason::ChangedSinceInspection));
+    }
+    let destinations = std::iter::once(&planned.main)
+        .chain(&planned.separate)
+        .map(|folder| folder.to.as_str())
+        .collect::<Vec<_>>();
+    if !crate::checkout_disks::destinations_available(&destinations).await {
+        return Err(failed(crate::silent_drives::NOT_ANSWERING));
     }
     match move_folder(&planned.main) {
         MoveResult::Moved => {}

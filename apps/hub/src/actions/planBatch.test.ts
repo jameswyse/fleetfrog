@@ -648,3 +648,34 @@ describe("planBatch", () => {
     ),
   );
 });
+
+test(
+  "fetch skips unavailable copies and a direct discard cannot run on them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const path = "/work/shop";
+
+      const fleet = fleetWith([
+        { machineId: online.id, checkout: { ...checkout(path), unavailable: true } },
+        { machineId: online.id, checkout: checkout("/work/other") },
+      ]);
+
+      const fetch = yield* planBatch(
+        { _tag: "Fetch", scope: { _tag: "Repository", repositoryKey: shopKey } },
+        fleet,
+      );
+
+      assert.deepEqual(
+        fetch.runs.map((run) => run.path),
+        ["/work/other"],
+      );
+
+      const discard = yield* planBatch(
+        { _tag: "Targeted", runs: [{ machineId: online.id, request: { _tag: "Discard", path } }] },
+        fleet,
+      );
+
+      assert.match(discard.runs, [{ outcome: { _tag: "Failed" } }]);
+    }),
+  ),
+);

@@ -196,7 +196,8 @@ pub fn commit_time(text: &str) -> Utc {
 
 /// Reads branches, remote-tracking branches, deleted branches and dropped stashes in one pass.
 pub const REF_FORMAT: &str = "%(refname)%00%(objectname)%00%(symref)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(committerdate:iso-strict)%00%(contents:subject)";
-pub const REF_PATTERNS: [&str; 4] = [
+pub const REF_PATTERNS: [&str; 5] = [
+    "refs/stash",
     "refs/heads",
     "refs/remotes",
     "refs/fleetfrog/deleted",
@@ -205,6 +206,7 @@ pub const REF_PATTERNS: [&str; 4] = [
 
 #[derive(Default)]
 pub struct ParsedRefs {
+    pub has_stash: bool,
     pub branches: Vec<ParsedBranch>,
     /// Every remote-tracking branch with its commit, as `<ref> <sha>`, leaving out symbolic refs.
     pub remote_refs: Vec<String>,
@@ -226,7 +228,9 @@ pub fn parse_refs(output: &str) -> ParsedRefs {
         let (name, sha, symref, upstream, track, committed_at, subject) =
             (next(), next(), next(), next(), next(), next(), next());
 
-        if let Some(branch) = name.strip_prefix("refs/heads/") {
+        if name == "refs/stash" {
+            refs.has_stash = true;
+        } else if let Some(branch) = name.strip_prefix("refs/heads/") {
             refs.branches.push(ParsedBranch {
                 name: branch.to_string(),
                 upstream: upstream_from(upstream, track),

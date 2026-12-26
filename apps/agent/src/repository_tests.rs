@@ -2493,8 +2493,42 @@ async fn lists_linked_worktrees_after_the_git_directory_moves() {
     assert_eq!(listed(&main).await, [linked.path.as_str()]);
 
     let separate = crate::git::locate_checkout(&main.path).await.unwrap();
-    move_to("metadata-again").await;
+    move_to("metadata-again ").await;
     assert_eq!(listed(&separate).await, [linked.path.as_str()]);
+    let current = locate_checkout(&main.path).await.unwrap();
+    assert_eq!(current.worktree, Worktree::Main);
+    assert_eq!(listed(&current).await, [linked.path.as_str()]);
+}
+
+#[tokio::test]
+async fn a_stalled_git_file_does_not_mark_the_shared_metadata_as_silent() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    let metadata = home.path("metadata");
+    git(&main.path, &["init", "-q", "--separate-git-dir", &metadata]).await;
+    let main = locate_checkout(&main.path).await.unwrap();
+    let linked = locate_checkout(&linked.path).await.unwrap();
+    let file = home.path("main/.git");
+    fs::rename(&file, home.path("pointer")).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .arg(&file)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let read = read_git_status(&main).await;
+    let silent = crate::silent_drives::is_silent(&linked.common_directory);
+    let writer = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&file)
+        .unwrap();
+    drop(writer);
+    fs::rename(home.path("pointer"), file).unwrap();
+    assert!(read.is_err());
+    assert!(!silent);
+    assert!(read_git_status(&linked).await.is_ok());
 }
 
 #[tokio::test]
@@ -2682,4 +2716,130 @@ async fn check_a_worktrees_own_settings_stay_its_own(format: &str) {
 async fn a_worktrees_own_settings_stay_out_of_the_repositorys_branches() {
     check_a_worktrees_own_settings_stay_its_own("files").await;
     check_a_worktrees_own_settings_stay_its_own("reftable").await;
+}
+
+#[tokio::test]
+async fn inspection_rejects_incomplete_branch_counts() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    git(&linked.path, &["commit", "--allow-empty", "-m", "unsent"]).await;
+    git(&main.path, &["branch", "private/unsent", "topic"]).await;
+    for name in ["topic", "private"] {
+        let path = home.path(&format!("main/.git/refs/heads/{name}"));
+        let permissions = fs::metadata(&path).unwrap().permissions();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        let denied = fs::File::open(&path).is_err();
+        let inspection = inspect_checkout(&main, Fetch::NotAllowed, &Cancel::new()).await;
+        fs::set_permissions(&path, permissions).unwrap();
+        if denied {
+            assert!(inspection.is_err(), "incomplete inspection for {name}");
+        }
+    }
+    assert!(
+        inspect_checkout(&main, Fetch::NotAllowed, &Cancel::new())
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn stashing_in_a_healthy_checkout_does_not_need_access_to_its_sibling() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    fs::write(home.path("main/notes"), "fruit").unwrap();
+    let permissions = fs::metadata(&linked.path).unwrap().permissions();
+    fs::set_permissions(&linked.path, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = crate::actions::git_actions::stash_changes(&main, &context()).await;
+    fs::set_permissions(&linked.path, permissions).unwrap();
+    assert!(
+        matches!(result, Ok(crate::protocol::ActionOutcome::Succeeded { .. })),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_unreadable_stash_log_is_not_an_empty_stash_list() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    fs::write(home.path("main/work"), "only copy").unwrap();
+    git(&main.path, &["stash", "push", "-u"]).await;
+    let log = home.path("main/.git/logs/refs/stash");
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o000)).unwrap();
+    let denied = fs::File::open(&log).is_err();
+    let reading = read_worktree_status(&main, &OnceCell::new()).await;
+    let inspection = inspect_checkout(&main, Fetch::NotAllowed, &Cancel::new()).await;
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o600)).unwrap();
+    if denied {
+        assert!(
+            reading.is_err() && inspection.is_err(),
+            "read {:?}, inspected {:?}",
+            reading.map(|s| s.stashes.total),
+            inspection.map(|s| s.stashes)
+        );
+    }
+    assert_eq!(read_git_status(&main).await.unwrap().stashes.total, 1);
+}
+
+#[tokio::test]
+async fn an_unborn_branch_does_not_pick_between_unrelated_histories() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    git(&main.path, &["switch", "--orphan", "other"]).await;
+    assert_eq!(
+        locate_checkout(&main.path).await.unwrap().identity,
+        main.identity
+    );
+    git(&main.path, &["commit", "--allow-empty", "-m", "other"]).await;
+    git(&main.path, &["switch", "--orphan", "new"]).await;
+    assert!(locate_checkout(&main.path).await.is_none());
+    git(
+        &main.path,
+        &["update-ref", "refs/fleetfrog/deleted/123/other", "other"],
+    )
+    .await;
+    git(&main.path, &["branch", "-D", "other"]).await;
+    assert_eq!(
+        locate_checkout(&main.path).await.unwrap().identity,
+        main.identity
+    );
+}
+
+#[tokio::test]
+async fn a_missing_detached_commit_does_not_borrow_the_identity_of_a_local_branch() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let commit = git(&main.path, &["rev-parse", "HEAD"]).await;
+    fs::write(home.path("main/.git/HEAD"), "1".repeat(commit.len())).unwrap();
+    assert!(locate_checkout(&main.path).await.is_none());
+}
+
+#[tokio::test]
+async fn an_unborn_checkout_can_restore_its_last_branch_from_trash_after_discovery() {
+    use crate::actions::git_actions;
+    use crate::protocol::BranchAtCommit;
+
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    git(&main.path, &["worktree", "remove", &linked.path]).await;
+    git(&main.path, &["branch", "-d", "topic"]).await;
+    let sha = git(&main.path, &["rev-parse", "main"]).await;
+    git(&main.path, &["switch", "--orphan", "new"]).await;
+    let branch = BranchAtCommit {
+        name: "main".into(),
+        sha: sha.clone(),
+    };
+    git_actions::delete_branches(&main, &[branch], &context())
+        .await
+        .unwrap();
+    assert!(git(&main.path, &["branch", "--list"]).await.is_empty());
+    let found = locate_checkout(&main.path).await.unwrap();
+    assert_eq!(found.identity, main.identity);
+    let status = read_git_status(&found).await.unwrap();
+    git_actions::restore_branch(&found, &status.deleted_branches.items[0].r#ref, &context())
+        .await
+        .unwrap();
+    assert_eq!(git(&found.path, &["rev-parse", "main"]).await, sha);
 }

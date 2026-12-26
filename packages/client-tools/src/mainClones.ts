@@ -8,7 +8,10 @@ export const withMainClones = <Found extends { readonly links: readonly ProjectL
 ) => ({
   ...project,
   links: project.links.map((link) => {
-    const copies = link.copies.filter((copy) => !isLinkedToListedClone(copy, link.copies));
+    const copies = link.copies.filter(
+      (copy) => copy.unavailable || !isLinkedToListedClone(copy, link.copies),
+    );
+
     const worktrees = link.copies.length - copies.length;
 
     return { ...link, copies, ...(worktrees > 0 && { worktrees }) };

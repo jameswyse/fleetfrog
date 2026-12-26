@@ -82,6 +82,8 @@ pub struct State {
     pub requests: Vec<String>,
     pub target_version: Option<&'static str>,
     pub reports: Vec<Value>,
+    pub inspections: Vec<Value>,
+    pub outcomes: Vec<Value>,
     pub unanswered_report: Option<String>,
     pub limits: Option<Value>,
     pub limits_answers: VecDeque<Answer>,
@@ -270,6 +272,14 @@ impl State {
             "HistoryPositions" => self.positions(payload),
             "HistoryBatch" => self.append(payload),
             "HistoryActivity" => self.save_activity(payload),
+            "ReportAction" if payload["update"]["_tag"] == "Finished" => {
+                self.outcomes.push(payload["update"]["outcome"].clone());
+                Answer::Reply(Value::Null)
+            }
+            "ReportInspection" => {
+                self.inspections.push(payload["result"].clone());
+                Answer::Reply(Value::Null)
+            }
             "Report" => {
                 let report = &payload["report"];
 
@@ -320,7 +330,7 @@ impl State {
 enum Sending {
     Configuration,
     ConfigurationAfterTurningCollectionOff,
-    LimitsRefresh,
+    Command(Value),
 }
 
 pub struct World {
@@ -341,6 +351,7 @@ impl World {
         ));
         fs::create_dir_all(home.join("config")).unwrap();
         let home = home.canonicalize().unwrap();
+        fs::write(home.join("gitconfig"), "[maintenance]\nauto = false\n").unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         fs::write(
             home.join("config/agent.json"),
@@ -416,8 +427,12 @@ impl World {
             .send_replace(Sending::ConfigurationAfterTurningCollectionOff);
     }
 
+    pub fn send(&self, command: Value) {
+        self.sending.send_replace(Sending::Command(command));
+    }
+
     pub fn refresh_limits(&self) {
-        self.sending.send_replace(Sending::LimitsRefresh);
+        self.send(json!({"_tag": "RefreshLimits"}));
     }
 
     pub fn command(&self, arguments: &[&str]) -> Command {
@@ -428,7 +443,7 @@ impl World {
             .env_clear()
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("HOME", &self.home)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", self.path("gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("FLEETFROG_INSTANCE", "dev")
             .env("FLEETFROG_CONFIG_DIR", self.path("config"))
@@ -519,7 +534,7 @@ impl World {
         fs::create_dir_all(self.path(folder)).unwrap();
         let output = std::process::Command::new("git")
             .current_dir(self.path(folder))
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", self.path("gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .args(["-c", "user.name=Test", "-c", "user.email=test@example.test"])
             .args(arguments)
@@ -588,7 +603,7 @@ async fn serve(
                         off["collectSessions"] = json!([]);
                         vec![off, configuration]
                     }
-                    Sending::LimitsRefresh => vec![json!({"_tag": "RefreshLimits"})],
+                    Sending::Command(ref command) => vec![command.clone()],
                 };
                 let chunk = json!({"_tag":"Chunk","requestId":commands,"values":values});
                 if socket.send(Message::text(chunk.to_string())).await.is_err() {

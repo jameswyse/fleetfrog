@@ -162,7 +162,7 @@ export const Placement = Schema.TaggedUnion({
 });
 export type Placement = typeof Placement.Type;
 
-export const Checkout = Schema.Struct({
+export const ReportedCheckout = Schema.Struct({
   path: ReportedText,
   identity: RepositoryIdentity,
   originUrl: Schema.NullOr(ReportedText),
@@ -172,6 +172,11 @@ export const Checkout = Schema.Struct({
   status: CheckoutStatus,
   github: Schema.NullOr(GithubState),
   scannedAt: Schema.DateTimeUtc,
+});
+
+export const Checkout = Schema.Struct({
+  ...ReportedCheckout.fields,
+  unavailable: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Checkout = typeof Checkout.Type;
 

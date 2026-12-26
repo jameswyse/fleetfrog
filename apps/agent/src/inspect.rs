@@ -313,6 +313,12 @@ async fn git_fingerprint(
     location: &CheckoutLocation,
     worktrees: &[crate::protocol::LinkedWorktree],
 ) -> Result<String, CommandFailed> {
+    let common = location.common_directory.clone();
+    ask_in_steps(&location.common_directory, move |steps| {
+        crate::silent_drives::answered(git::fingerprint::fingerprint_repository(&common, steps))
+            .map(|_| ())
+    })
+    .await??;
     let path = location.path.as_str();
     let (head, refs, status) = tokio::join!(
         run_git(path, &["rev-parse", "--symbolic-full-name", "HEAD"]),
@@ -375,7 +381,13 @@ async fn check_remotes(
 
     let fetching = GitAction::quiet(
         &location.path,
-        &["fetch", "--all", "--prune", "--no-prune-tags"],
+        &[
+            "fetch",
+            "--all",
+            "--prune",
+            "--no-prune-tags",
+            "--no-auto-maintenance",
+        ],
     );
 
     if let Err(message) = reach_remote(fetching, stop).await {
@@ -523,6 +535,7 @@ async fn count_submodules(location: &CheckoutLocation) -> Result<Count, CommandF
     )
     .await?
     .map_err(|error: std::io::Error| CommandFailed {
+        unavailable: false,
         message: format!("Couldn't check this checkout's submodules. {error}"),
     })
 }
@@ -646,6 +659,11 @@ pub async fn checkout_contents(
     location: &CheckoutLocation,
     worktrees: &[crate::protocol::LinkedWorktree],
 ) -> Result<CheckoutContents, CommandFailed> {
+    let registration_problem = if location.worktree == crate::protocol::Worktree::Main {
+        git::registration_problem(&location.common_directory, worktrees.len()).await?
+    } else {
+        None
+    };
     git::check_broken_worktrees(&location.path, worktrees)?;
     let git = git_fingerprint(location, worktrees).await?;
     let mut ignored = read_ignored(&location.path).await?;
@@ -682,7 +700,7 @@ pub async fn checkout_contents(
     Ok(CheckoutContents {
         fingerprint: digest(&parts),
         ignored,
-        deletion_problem,
+        deletion_problem: registration_problem.or(deletion_problem),
     })
 }
 
@@ -880,7 +898,7 @@ pub async fn inspect_worktree(
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
         )
         .await.map_err(|_| GitError::Failed("Git couldn't verify which repository owns this worktree. Check its .git file and repair the link from the owning repository first.".into()))?;
-        if current.trim_end() != common_directory {
+        if current.trim_end_matches(['\r', '\n']) != common_directory {
             return Err(GitError::Failed("This worktree path now belongs to another repository. Refresh the fleet before removing it.".into()));
         }
         if git::count_linked_worktrees(&trees, WorktreeState::Broken) > 1 {

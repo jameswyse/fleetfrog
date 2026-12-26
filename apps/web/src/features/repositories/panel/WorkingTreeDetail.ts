@@ -6,6 +6,7 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 
 import { pullRequestFor } from "../githubSummary.ts";
+import { UnavailableCheckout } from "../UnavailableCheckout.ts";
 import { CheckoutActions } from "./CheckoutActions.ts";
 import { CountPill, sectionTitleClass } from "./ListSection.ts";
 import { Fact, Facts } from "./PanelSection.ts";
@@ -214,11 +215,16 @@ export function WorkingTreeDetail<M>(
             h.span.class("min-w-0 break-words").children(problemText(problem)),
           ),
       h.div.class("px-3 py-2.5").children(
-        CheckoutActions(h, {
-          key: JSON.stringify([machine.id, clonePath(checkout), checkout.path]),
-          props: { repository, machine, checkout, receivedAt },
-          onEmit: { ChosePath: ({ path }) => onShowWorkingTree(path) },
-        }),
+        checkout.unavailable
+          ? UnavailableCheckout(h, {
+              key: checkout.path,
+              props: { machineId: machine.id, path: checkout.path, scannedAt: checkout.scannedAt },
+            })
+          : CheckoutActions(h, {
+              key: JSON.stringify([machine.id, clonePath(checkout), checkout.path]),
+              props: { repository, machine, checkout, receivedAt },
+              onEmit: { ChosePath: ({ path }) => onShowWorkingTree(path) },
+            }),
       ),
       h.div.class("px-3 py-2.5").children(
         Facts(h, {

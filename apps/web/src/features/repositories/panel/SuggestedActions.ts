@@ -95,7 +95,7 @@ export function SuggestedActions<M>(
     readonly onPull: (path: string) => M;
   },
 ) {
-  const trees = clones.flatMap(workingTreesOf);
+  const trees = clones.flatMap(workingTreesOf).filter((tree) => !tree.entry?.checkout.unavailable);
 
   const remoteGone = trees.filter(
     ({ git, merge }) =>
