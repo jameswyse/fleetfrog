@@ -9,6 +9,7 @@ import { assert, test } from "ubqtest";
 import { AppRoute } from "#/app/routes.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { LoadFailed } from "../overview/LoadFailed.ts";
@@ -61,6 +62,7 @@ test("a new filter keeps results in place while loading, but a refusal clears th
     .keepPending("fleet")
     .keepPending("day")
     .keepPending("projects")
+    .keepPending("skills")
     .childEmit(LoadFailed, "failure", { _tag: "Retried" })
     .keepPending(refreshInsights);
 });
@@ -157,3 +159,70 @@ test(
     }),
   ),
 );
+
+test("Skills can finish separately and a partial total never stands in for the average", () => {
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights(),
+  }).loaded("insights", report);
+
+  const skill = {
+    skill: "prune",
+    loads: 7,
+    conversations: 5,
+    measured: 5,
+    characters: 240,
+    first: 101,
+    latest: 70,
+    minimum: null,
+    repeats: 2,
+    compacted: 1,
+    unknown: 0,
+    example: null,
+    sources: [{ agent: "codex", machine: null, loads: 7 }],
+  } as const;
+
+  assert(page.query(Locator.text("Read")));
+  const result = { from: report.from, to: report.to, scope: report.scope, skills: [skill] };
+  page.loaded("skills", result);
+  assert(page.query(Locator.text("prune")));
+  assert(page.query(Locator.text("5 of 7 measured")));
+  assert(
+    page
+      .all(HtmlLocator.role("listitem"))
+      .map(Locator.textOf)
+      .some((text) => /Per conversation\s*Unknown/.test(text)),
+  );
+  assert(page.query(Locator.text("1 after compaction")));
+  assert(page.query(Locator.text("-31 from first")));
+  page.loaded("skills", {
+    ...result,
+    skills: [{ ...skill, first: null, latest: null, minimum: 56 }],
+  });
+  assert(page.query(Locator.text("At least 56")));
+  assert.equal(page.query(Locator.text("-31 from first")), undefined);
+  page.loaded("skills", {
+    ...result,
+    skills: [{ ...skill, first: null, latest: null, characters: null, measured: 0 }],
+  });
+  assert(page.query(Locator.text("Text size unknown")));
+  page.loaded("insights", { ...report, current: { time: [], models: [], tools: [] } });
+  assert(page.query(Locator.text("prune")));
+  page.loaded("skills", { ...result, from: "2026-06-02", to: "2026-07-01" });
+  page
+    .keepPending("fleet")
+    .keepPending("projects")
+    .keepPending("day")
+    .childEmit(LoadFailed, "skill-failure", { _tag: "Retried" })
+    .keepPending(refreshInsights);
+  assert.equal(page.query(Locator.text("prune")), undefined);
+  page.loaded("skills", { ...result, scope: { ...report.scope, model: "other" } });
+  assert.equal(page.query(Locator.text("prune")), undefined);
+  page.loadFailed("insights", new StorageUnavailable());
+  assert.equal(page.query(Locator.text("Loading skills…")), undefined);
+  page.loaded("insights", report);
+  page.loaded("skills", result);
+  page.loadFailed("skills", new Denied());
+  assert.equal(page.query(Locator.text("prune")), undefined);
+  assert(page.query(Locator.text("Read")));
+});

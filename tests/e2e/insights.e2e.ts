@@ -19,12 +19,20 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
     await browser.goto(`${hub.url}/sessions`);
     await openPage(screen, "Insights");
     await expect(screen.getByRole("heading", { name: "Insights", exact: true })).toBeFocused();
+    await screen.getByRole("button", { name: "Repeats", exact: true }).press("Enter");
+    await expect(browser).toHaveURL(/skillSort=repeats/);
+    await screen.getByRole("link", { name: /Open a repeat load of checkout-forms/ }).click();
+    await expect(browser).toHaveURL(/\/sessions\/.+\?at=\d+.*from=insights/);
+    await screen.getByRole("link", { name: "Back to Insights" }).click();
+    await expect(browser).toHaveURL(/skillSort=repeats/);
     await screen.getByRole("button", { name: "Week", exact: true }).press("Enter");
     await expect(screen.getByRole("heading", { name: "Week starting" })).toBeVisible();
     await screen.getByRole("button", { name: "Filters", exact: true }).click();
     await screen.getByRole("button", { name: "Provider", exact: true }).click();
     await screen.getByRole("button", { name: "Claude Code", exact: true }).click();
     await expect(browser).toHaveURL(/agent=claude-code/);
+    await expect(screen.getByRole("heading", { name: "demo-data" })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "checkout-forms" })).toHaveCount(0);
     await screen.getByRole("button", { name: "Filters, 1 active", expanded: true }).click();
     await expect(
       screen.getByRole("button", { name: "Filters, 1 active", expanded: false }),

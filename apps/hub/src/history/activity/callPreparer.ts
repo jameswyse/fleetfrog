@@ -9,7 +9,9 @@ import { ChangeNotices } from "../../dashboard/changeNotices.ts";
 import { diagnostic } from "../../hubTracing.ts";
 import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
 import { catchUpSessions, type StaleSession } from "../catchUpSessions.ts";
+import { prepareSkills, saveSkills } from "../insights/prepareSkills.ts";
 import { prepareTurns, toolSpan } from "../insights/prepareTurns.ts";
+import { skillReads, skillTools } from "../insights/skillReads.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { readTime } from "../sessionSummary.ts";
 import { activityFormats } from "./activityFormats.ts";
@@ -47,6 +49,7 @@ const decodeEvents = Schema.decodeUnknownEffect(
       started: Schema.NullOr(Schema.String),
       ended: Schema.NullOr(Schema.String),
       background: Schema.Boolean,
+      shortened: Schema.Boolean,
       outcome: Schema.NullOr(ToolOutcome),
       exitCode: Schema.NullOr(Schema.Int),
       error: Schema.NullOr(Schema.String),
@@ -57,8 +60,9 @@ const decodeEvents = Schema.decodeUnknownEffect(
 
 type StoredEvent = Effect.Success<ReturnType<typeof decodeEvents>>[number];
 
-const withPrograms = ({ command, ...event }: StoredEvent) => ({
+const withPrograms = (agent: HistoryTool, { command, ...event }: StoredEvent) => ({
   ...event,
+  reads: event.name && command ? skillReads(agent, event.name, command) : [],
   programs: event.name === null || command === null ? [] : shellPrograms(event.name, command),
 });
 
@@ -131,6 +135,11 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
     return [
       {
         ordinal,
+        result: outcome === "ok" && event.reads.length > 0 ? result?.ordinal : undefined,
+        reads:
+          described && event.shortened
+            ? event.reads.map((read) => ({ ...read, complete: false }))
+            : event.reads,
         turn: event.turn,
         span,
         background,
@@ -182,31 +191,41 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
     select e.ordinal,e.details->>'call' as call,e.details->>'name' as name,
       e.details->>'model' as model,e.details->>'at' as at,
       case when e.kind='call' then md5(e.body) end as input,
-      case when e.details->>'name'=any(${shellTools}::text[]) then left(e.body,65536) end as command,
+      case when e.details->>'name'=any(${[...shellTools, ...skillTools]}::text[]) then left(e.body,65536) end as command,
       a.key is not null as "hasRow",a.event as "describedEvent",a.turn,
       ${isoTime(sql, sql`coalesce(a.at,a.until)`)} as "describedAt",a.details->>'outcome' as outcome,
       ${isoTime(sql, sql`a.at`)} as started,${isoTime(sql, sql`a.until`)} as ended,
       coalesce(a.details->>'background'='true',false) as background,
+      coalesce(a.details->>'shortened'='true',false) as shortened,
       a.details->'exitCode' as "exitCode",a.details->>'error' as error,
       case when e.kind='result' and a.details->>'outcome'<>'ok' then ${outputSample(sql)} end as output
     from events e left join history_activity a on a.owner=${owner} and a.session=${session}
       and a.source='log' and a.kind='tool' and a.key=e.details->>'call' and a.reader>0
     order by e.ordinal`.stream.pipe(
     Stream.mapArrayEffect((rows) => decodeEvents(rows)),
-    Stream.map(withPrograms),
+    Stream.map((event) => withPrograms(recording.agent, event)),
     Stream.runCollect,
   );
 
   const prepared = preparedCalls(recording, events);
-  const { turns, callModels } = yield* prepareTurns({ owner, session }, prepared);
+  const { turns, callModels, modelForSetup } = yield* prepareTurns({ owner, session }, prepared);
 
-  const calls = JSON.stringify(
-    prepared.map(({ span, background: _, turn: _turn, ...call }) => ({
-      ...call,
-      model: call.model ?? callModels.get(call.ordinal) ?? null,
-      duration_ms: span ? span.end - span.start : null,
-    })),
+  const measured = prepared.map(({ span, background: _, turn: _turn, ...call }) => ({
+    ...call,
+    model: call.model ?? callModels.get(call.ordinal) ?? null,
+    duration_ms: span ? span.end - span.start : null,
+  }));
+
+  const skills = yield* prepareSkills(
+    { owner, session },
+    recording,
+    modelForSetup,
+    measured.flatMap((call) =>
+      call.result === undefined ? [] : [{ ...call, result: call.result }],
+    ),
   );
+
+  const calls = JSON.stringify(measured.map(({ reads: _, result: _result, ...call }) => call));
 
   yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -217,6 +236,8 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
       if (unchanged.length === 0) {
         return;
       }
+
+      yield* saveSkills({ owner, session }, skills);
 
       if (turns.length > 0) {
         yield* sql`update history_activity a set turn_model=t.model,tool_ms=t.tool_ms,turn_usage=t.usage

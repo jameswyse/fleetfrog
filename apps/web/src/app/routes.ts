@@ -233,6 +233,8 @@ export const AppRoute = Route.union({
       ...reportFilters,
       by: Schema.optionalKey(Schema.Literal("week")),
       sort: Schema.optionalKey(Schema.Literals(["count", "failed"])),
+      skillSort: Schema.optionalKey(Schema.Literals(["loads", "repeats", "latest"])),
+      skills: Schema.optionalKey(Schema.Literal("all")),
       tools: Schema.optionalKey(Schema.Literal("all")),
       models: Schema.optionalKey(Schema.Literal("all")),
       time: Schema.optionalKey(Schema.Literal("all")),

@@ -129,11 +129,11 @@ function unquoted(word: string) {
   return word.replace(/^(["'])([^]*)\1$/, "$2");
 }
 
-function programName(word = "") {
+export function programName(word = "") {
   return unquoted(word).replace(/^.*\//s, "");
 }
 
-function commandsIn(text: string): ReadonlyArray<readonly string[]> {
+export function commandsIn(text: string): ReadonlyArray<readonly string[]> {
   if (text.length > maxScriptLength) {
     return [unreadable];
   }
@@ -335,19 +335,19 @@ const scriptedShell = /\b(?:exec_command|shell_command|shell)\s*\(\s*(?:\{[^{}]*
 const scriptedCommand =
   /\b(?:cmd|command)["']?\s*:\s*("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|`(?:[^`\\]|\\[^])*`)/;
 
+function literalText(text: string) {
+  return text
+    .slice(1, -1)
+    .replace(/\\([^])/g, (_, escaped: string) => (escaped === "n" ? "\n" : escaped));
+}
+
 function scriptedCommands(body: string) {
   const code = body.replace(stringOrComment, (text) => " ".repeat(text.length));
 
   return Array.fromIterable(code.matchAll(scriptedShell)).flatMap(({ index, 0: { length } }) => {
     const [, text] = scriptedCommand.exec(body.slice(index, index + length)) ?? [];
 
-    return text === undefined
-      ? [unreadable]
-      : commandsIn(
-          text
-            .slice(1, -1)
-            .replace(/\\([^])/g, (_, escaped: string) => (escaped === "n" ? "\n" : escaped)),
-        );
+    return text === undefined ? [unreadable] : commandsIn(literalText(text));
   });
 }
 
@@ -388,6 +388,41 @@ export function shellPrograms(tool: string, body: string): readonly string[] {
   const commands = commandsRun(tool, body);
 
   return commands === null ? [] : distinctPrograms(commands);
+}
+
+export function literalShellRuns(body: string) {
+  const input = decodeCommand(body);
+  const command = Option.isSome(input) ? Object.values(input.value)[0] : undefined;
+
+  if (!command) {
+    return null;
+  }
+
+  const outer = Predicate.isString(command) ? null : runOf(command);
+  const literal = outer?.kind === "script" ? outer.script : command;
+  const source = (Predicate.isString(literal) ? literal : literal.join(" ")).trim();
+
+  if (/[|<>;\n\r&()!#]/.test(source.replaceAll("&&", ""))) {
+    return null;
+  }
+
+  const commands = Predicate.isString(literal) ? commandsIn(source) : [literal];
+
+  if (
+    source.includes("&&") &&
+    commands.some(
+      ([name]) =>
+        !["cat", "head", "tail", "sed", "pwd", "cd", "echo", "printf", "ls"].includes(
+          programName(name),
+        ),
+    )
+  ) {
+    return null;
+  }
+
+  const runs = runsOf(commands);
+
+  return { runs, single: !source.includes("&&") && runs.length === 1 };
 }
 
 function restoresFiles(args: readonly string[]) {

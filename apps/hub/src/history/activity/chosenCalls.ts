@@ -30,6 +30,7 @@ export const chosenCalls = Effect.fnUntraced(function* (
   reader: HistoryReader,
   read: CallFilters,
   considered: Statement.Fragment,
+  source: "history_tool_calls" | "history_skill_loads" = "history_tool_calls",
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { tool, program, model } = read;
@@ -39,12 +40,12 @@ export const chosenCalls = Effect.fnUntraced(function* (
   const { localTime, holds, overlaps } = periodOf(sql, read);
   const sessions = sql.and([visible, overlaps, ...chosenSessions(sql, read)]);
 
-  const identity = sql`c.identity,case when c.identity is null then c.session end,
+  const identity = sql`c.identity,${source === "history_skill_loads" ? sql`c.skill,` : sql``}case when c.identity is null then c.session end,
       case when c.identity is null then c.ordinal end`;
 
   const everyCall = sql`select distinct on (${identity}) c.*,s.project,s.machine,s.tool as agent,
       s.numbering,${sessions} as chosen
-    from history_tool_calls c join retained_history_sessions s using(owner,session)
+    from ${sql(source)} c join retained_history_sessions s using(owner,session)
     where s.calls_prepared and ${readableBy(sql, reader, "s")} and ${considered}
       and (s.tool=any(${copiesWithoutTime}::text[]) or ${holds(sql`c.at`)})
     order by ${identity},${placeInTime(sql, "s", sql`c.at`)},c.ordinal`;

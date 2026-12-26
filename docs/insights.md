@@ -7,3 +7,7 @@ A turn runs from a prompt to the agent's reply or stop. FleetFrog adds up turns 
 Compare failures within one provider. A search with no matches can count as a failure, and some providers put a whole script into one call. Calls without a result don't affect the failure rate.
 
 Model times include tools. Compare similar work, since a longer task can make a model look slower. Cost per prompt uses [estimated API prices](usage.md) and only includes prompts with complete usage for one model.
+
+To find skills worth shortening, sort by total text. Filter by provider or machine if different skills share a name. A repeat can follow an earlier load outside the selected dates. Open one to check why the agent read it again.
+
+Logs can omit skill loads or include extra text around the instructions. A change in size alone can't tell you whether the file changed. A missing skill may still be installed and in use.

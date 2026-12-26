@@ -27,7 +27,8 @@ import { usagePeriodFilter } from "../usage/usageFilters.ts";
 import { describeDates, describeDays, groupName } from "../usage/usageLabels.ts";
 import { chosenDays, defaultRange, groupKey, isSameScope } from "../usage/usageView.ts";
 import { Comparisons } from "./Comparisons.ts";
-import { ReadInsights, refreshInsights } from "./readInsights.ts";
+import { ReadInsights, ReadSkills, refreshInsights } from "./readInsights.ts";
+import { Skills } from "./Skills.ts";
 import { TurnTimes } from "./TurnTimes.ts";
 
 const InsightsRoute = AppRoute.subset(["Insights"]);
@@ -40,7 +41,8 @@ const Message = UiSchema.TaggedEnum({
   Filtered: { name: Field, id: Schema.UndefinedOr(Schema.String) },
   Grouped: { by: Schema.Literals(["project", "week"]) },
   Sorted: { by: Schema.Literals(["duration", "count", "failed"]) },
-  Expanded: { section: Schema.Literals(["tools", "models", "time"]) },
+  SortedSkills: { by: Schema.Literals(["characters", "loads", "repeats", "latest"]) },
+  Expanded: { section: Schema.Literals(["tools", "models", "time", "skills"]) },
   ClearedFilters: {},
   Retried: {},
 });
@@ -69,6 +71,10 @@ export const InsightsView = Html.component({
       query: ReadInsights,
       args: ({ props: { owner, route } }) => ({ owner, ...scopeOf(route) }),
     },
+    skills: {
+      query: ReadSkills,
+      args: ({ props: { owner, route } }) => ({ owner, ...scopeOf(route) }),
+    },
   },
 }).make({
   init: () => null,
@@ -87,6 +93,8 @@ export const InsightsView = Html.component({
       $.run(patch($.props.route, { by: by === "week" ? by : undefined, time: undefined })),
     Sorted: ($, { by }) =>
       $.run(patch($.props.route, { sort: by === "duration" ? undefined : by })),
+    SortedSkills: ($, { by }) =>
+      $.run(patch($.props.route, { skillSort: by === "characters" ? undefined : by })),
     Expanded: ($, { section }) =>
       $.run(patch($.props.route, { [section]: $.props.route.search[section] ? undefined : "all" })),
     ClearedFilters: ($) =>
@@ -104,7 +112,7 @@ export const InsightsView = Html.component({
   view: (h) => {
     const { route } = h.props;
     const scope = scopeOf(route);
-    const { projects, insights } = h.queries;
+    const { projects, insights, skills } = h.queries;
     const report = loadedValue(insights);
     const changing = report !== null && !isSameScope(scope, report.scope);
     const snapshot = AsyncResult.isSuccess(projects) ? projects.value : null;
@@ -193,7 +201,7 @@ export const InsightsView = Html.component({
             onDays: (days) => Message.ChoseDays(days),
           }),
         }),
-        RefreshNotice(h, { subject: "insights", results: [insights], onRetry: retry }),
+        RefreshNotice(h, { subject: "insights", results: [insights, skills], onRetry: retry }),
       );
 
     if (!report) {
@@ -211,6 +219,37 @@ export const InsightsView = Html.component({
     const { current, previous, uncounted } = report;
     const pending = uncounted > 0;
     const filtered = isFiltered(filters);
+    const result = loadedValue(skills);
+
+    const selected = result && isSameScope(result.scope, report.scope) ? result : null;
+
+    const skillReport =
+      selected?.from === report.from && selected.to === report.to ? selected : null;
+
+    const datesDiffer = selected && !skillReport && !skills.waiting && !insights.waiting;
+
+    const skillFailure = datesDiffer || AsyncResult.isFailure(skills);
+
+    const problem = datesDiffer
+      ? "Skills cover a different period. Refresh Insights."
+      : "Unable to load skills.";
+
+    const skillTable = skillReport
+      ? Skills(h, {
+          names,
+          skills: skillReport.skills,
+          order: route.search.skillSort ?? "characters",
+          all: route.search.skills === "all",
+          onSort: (by) => Message.SortedSkills({ by }),
+          onToggle: Message.Expanded({ section: "skills" }),
+        })
+      : skillFailure
+        ? LoadFailed(h, {
+            key: "skill-failure",
+            props: { message: problem, waiting: skills.waiting },
+            onEmit: () => retry,
+          })
+        : !AsyncResult.isFailure(insights) && PanelLoading(h, "Loading skills…", "min-h-24");
 
     const empty = pending
       ? "Insights will appear as sessions are read."
@@ -236,7 +275,7 @@ export const InsightsView = Html.component({
               .children(
                 "Some sessions have incomplete activity. Times and results may be missing.",
               ),
-          !total && current.tools.length === 0
+          !total && current.tools.length === 0 && !skillReport?.skills.length && !skillFailure
             ? h.div
                 .class("flex flex-col items-center gap-3 py-16 text-center text-ink-muted")
                 .children(
@@ -263,6 +302,7 @@ export const InsightsView = Html.component({
                   onSort: (by) => Message.Sorted({ by }),
                   onToggle: (section) => Message.Expanded({ section }),
                 }),
+                skillTable,
                 h.details
                   .class("text-ink-muted")
                   .children(
@@ -279,6 +319,9 @@ export const InsightsView = Html.component({
                           "Tool times exclude background calls. They add parallel calls separately and can include waiting for approval. A search with no matches can report a failure. Providers split commands differently.",
                         ),
                         h.p.children(
+                          "Skills count successful reads and recognised activations. For Codex scripts, the skill name in the output must match a folder in the script. Claude Code’s Skill calls and Grok Build’s file reads lack text sizes. Grok Build and DeepSeek don’t record compactions. Unknown repeats have no reliable compaction history.",
+                        ),
+                        h.p.children(
                           "Model time is the median for finished turns, including tools. Failures use known outcomes only. Cost averages prompts with complete usage and known API prices for a single model.",
                         ),
                         h.p.children(
@@ -293,5 +336,5 @@ export const InsightsView = Html.component({
 });
 
 export const InsightsPage = InsightsView.pipe(
-  Component.provide([ReadInsights.layer, LiveProjects.layer, Today.layer]),
+  Component.provide([ReadInsights.layer, ReadSkills.layer, LiveProjects.layer, Today.layer]),
 );

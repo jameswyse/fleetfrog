@@ -301,6 +301,11 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
           "Split checkout into steps: address, delivery, payment. Keep the order summary visible the whole way through.",
         steps: [
           {
+            command: "cat .agents/skills/checkout-forms/SKILL.md",
+            output:
+              "Keep entered details when moving between steps. Put validation errors beside each field. Check the checkout flow with the keyboard and on a phone.",
+          },
+          {
             command: "ls src/checkout",
             output: "CheckoutPage.tsx\nPaymentForm.tsx\nsteps.ts",
           },
@@ -313,6 +318,11 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
         hoursAway: 44,
         prompt: "Validate addresses as you leave each field instead of on submit.",
         steps: [
+          {
+            command: "cat .agents/skills/checkout-forms/SKILL.md",
+            output:
+              "Keep entered details between steps. Show errors beside fields. Test by keyboard and on a phone.",
+          },
           {
             command: "pnpm test src/checkout",
             output: " ✓ src/checkout/CheckoutPage.test.tsx (9)",
@@ -337,6 +347,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
         prompt:
           "I want people to try the dashboard without pairing anything. Run the hub with a demo fleet that behaves like real machines.",
         steps: [
+          { name: "Skill", input: { skill: "demo-data" }, output: "Launching skill: demo-data" },
           { command: "cargo test --locked", output: "test result: ok. 214 passed; 0 failed" },
           { command: "pnpm verify", output: " Tasks:    38 successful, 38 total" },
         ],
@@ -430,6 +441,10 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
       {
         prompt: "Rate limit by API key. The limit has to hold across all of our instances.",
         steps: [
+          {
+            command: "cat .agents/skills/limits/SKILL.md",
+            output: "Check the request limit across instances. Exercise expiry with a test clock.",
+          },
           {
             command: "pnpm test src/limits",
             output: " ✓ src/limits/rateLimit.test.ts (7)",

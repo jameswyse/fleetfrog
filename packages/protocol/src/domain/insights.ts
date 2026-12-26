@@ -17,6 +17,26 @@ export function previousPeriod({ from, to }: Pick<InsightsRead, "from" | "to">) 
 
 const Example = Schema.NullOr(ActivityExample);
 
+export const SkillInsight = Schema.Struct({
+  skill: Schema.String,
+  loads: Count,
+  conversations: Count,
+  measured: Count,
+  characters: Schema.NullOr(Count),
+  first: Schema.NullOr(Count),
+  latest: Schema.NullOr(Count),
+  minimum: Schema.NullOr(Count),
+  repeats: Count,
+  compacted: Count,
+  unknown: Count,
+  example: Example,
+  sources: Schema.Array(
+    Schema.Struct({ agent: HistoryTool, machine: Schema.NullOr(Schema.String), loads: Count }),
+  ),
+});
+export type SkillInsight = typeof SkillInsight.Type;
+export const SkillInsights = Schema.Array(SkillInsight);
+
 const measured = {
   agent: HistoryTool,
   count: Count,
