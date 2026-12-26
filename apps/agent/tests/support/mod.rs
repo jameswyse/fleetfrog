@@ -351,6 +351,7 @@ impl World {
         ));
         fs::create_dir_all(home.join("config")).unwrap();
         let home = home.canonicalize().unwrap();
+        fs::write(home.join("gitconfig"), "[maintenance]\nauto = false\n").unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         fs::write(
             home.join("config/agent.json"),
@@ -442,7 +443,7 @@ impl World {
             .env_clear()
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("HOME", &self.home)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", self.path("gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("FLEETFROG_INSTANCE", "dev")
             .env("FLEETFROG_CONFIG_DIR", self.path("config"))
@@ -533,7 +534,7 @@ impl World {
         fs::create_dir_all(self.path(folder)).unwrap();
         let output = std::process::Command::new("git")
             .current_dir(self.path(folder))
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", self.path("gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .args(["-c", "user.name=Test", "-c", "user.email=test@example.test"])
             .args(arguments)
