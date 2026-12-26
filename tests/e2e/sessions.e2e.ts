@@ -57,7 +57,15 @@ async function waitUntilCollected(browser: Browser, session: Locator) {
   }).toPass({ timeout: 60_000 });
 }
 
-const testCodexSession = createOwnerTest(recordCodexSession);
+function yesterday() {
+  return new Date(Date.now() - 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, "YYYY-MM-DDTHH:MM".length);
+}
+
+const testCodexSession = createOwnerTest((directory) =>
+  recordCodexSession(directory, { startedAt: yesterday() }),
+);
 
 testCodexSession(
   "[deterministic] an agent connected from Settings finds a session once someone allows it, and its link opens the match",
@@ -608,9 +616,8 @@ testOwner(
 testOwner(
   "[deterministic] Sessions and Usage fit a 320 px screen with text at twice its size",
   async ({ fleet, browser, screen }) => {
-    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     recordCodexSession(fleet.directory, {
-      startedAt: yesterday.slice(0, "YYYY-MM-DDTHH:MM".length),
+      startedAt: yesterday(),
       prompt: "Prune the orchard before spring.",
       reply: "The orchard is pruned.",
     });
