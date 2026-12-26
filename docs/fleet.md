@@ -64,6 +64,8 @@ Move the group among your own in **Manage groups**.
 
 FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and Boat shows machine time at list price, before anything your plan includes.
 
+With [Actions access](repos.md#show-pull-requests-from-github), admins can follow running jobs in **CI runners**. Fleet checks recently pushed repos and repos with active runs first. It checks other repos in turn, so it can miss short scheduled or manually started jobs. Add a custom runner label and its price in **Settings › Prices** to include jobs outside GitHub's default runner group. Fleet counts Boat runners once.
+
 With [billing access](repos.md#show-pull-requests-from-github), admins can also see this month's GitHub Actions cost, even without a sandbox provider. It includes storage and runner time after discounts for accounts the hub can read. GitHub's figures can lag. The hub checks hourly while the dashboard is open.
 
 ## Watch your Tailscale network

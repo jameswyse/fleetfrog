@@ -226,6 +226,12 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         ? `Set the repos trash to empty after ${emptyTrashDays} days`
         : "Stopped emptying the repos trash automatically";
     },
+    RunnerPriceChanged: ({ runner, price }) =>
+      price === null
+        ? runner._tag === "BuiltIn"
+          ? `Restored the default price for ${runner.name} runners`
+          : `Removed the price for the runner label ${runner.name}`
+        : `Set the price for ${runner.name} runners to $${price} per minute`,
     PriceChanged: ({ model, price }) =>
       price === null
         ? `Removed the price of ${model}`

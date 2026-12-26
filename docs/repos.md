@@ -23,6 +23,8 @@ It needs a [fine-grained token](https://github.com/settings/personal-access-toke
 
 If you don't want to connect an owner, ignore it there and the hub stops checking its repos.
 
+To see running jobs in [Fleet](fleet.md#see-cloud-sandboxes), add read access to **Actions**. Billing access is separate.
+
 To include [GitHub Actions costs](fleet.md#see-cloud-sandboxes), give the token read access to **Plan** for a personal account or **Administration** for an organisation you administer. Organisation access also covers other settings. You can leave billing access off and still see pull requests.
 
 You can't create a token for an organisation that you aren't a member of, or one that doesn't allow them. Machines signed in to the GitHub CLI still find the pull requests for their branches there.

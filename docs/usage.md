@@ -6,7 +6,7 @@ Usage shows what your coding agents have used, from the [sessions](sessions.md) 
 
 The cost here is an estimate of what the same work would cost through each provider's API, in US dollars. If you pay for a subscription, it isn't what you're charged.
 
-For GitHub Actions costs, see [Fleet](fleet.md#see-cloud-sandboxes).
+[Fleet](fleet.md#see-cloud-sandboxes) shows GitHub Actions costs separately. It estimates running jobs by rounding each job up to a whole minute, before any included minutes. Changing a runner price in **Settings › Prices** affects estimates only.
 
 You can see it by provider, model, project, repository, branch, machine or day. A session belongs to the repository it started in. Below the chart, a table lists the totals, and another lists the sessions that cost the most. **View** chooses which extra columns to show, and you can drag them into another order. To open the totals in a spreadsheet, choose **View › Download as CSV**.
 

@@ -82,3 +82,24 @@ test("billing access is optional again after disconnecting a personal account", 
   assert.equal(plan(), null);
   assert.equal(HtmlLocator.checked(scene.get(permission)), false);
 });
+
+test("reading running jobs is independent of billing access", () => {
+  const scene = HtmlScene.start(TokenForm, {
+    connected: false,
+    account: null,
+    dialog: null,
+    permissions: githubPermissions("personal"),
+  });
+
+  const url = () =>
+    new URL(scene.get(HtmlLocator.role("link", { name: /Create a token/ })).attrs?.href ?? "")
+      .searchParams;
+
+  assert.equal(url().get("actions"), null);
+  scene.change(HtmlLocator.role("checkbox", { name: /running GitHub Actions jobs/ }), {
+    checked: true,
+  });
+  assert.equal(url().get("actions"), "read");
+  assert.equal(url().get("plan"), null);
+  assert.equal(url().get("pull_requests"), "read");
+});

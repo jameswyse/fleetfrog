@@ -43,6 +43,7 @@ const answerFor = (
 export function testGithub(
   tokenOwners: Map<string, string>,
   repositories: Map<string, TestRepository>,
+  actions?: (request: Request, after?: string) => Response,
 ) {
   const requests: Array<{
     readonly url: string;
@@ -92,7 +93,15 @@ export function testGithub(
       return usageItems ? Response.json({ usageItems }) : new Response(null, { status: 403 });
     }
 
-    const { variables } = Schema.decodeSync(Asked)(await request.text());
+    if (actions && request.url.includes("/actions/runs")) {
+      return actions(request);
+    }
+
+    const { query, variables } = Schema.decodeSync(Asked)(await request.text());
+
+    if (actions && query.includes("PUSHED_AT")) {
+      return actions(request, variables.after);
+    }
 
     const asked = Object.keys(variables)
       .filter((name) => name.startsWith("owner"))

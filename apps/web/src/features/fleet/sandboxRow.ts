@@ -6,6 +6,7 @@ import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { IconArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
+import { estimatedDollars, type RunningJob } from "@fleetfrog/protocol/domain/runnerPrices";
 import {
   sandboxProviderNames,
   type AwakeSandbox,
@@ -84,6 +85,21 @@ const joined = (parts: ReadonlyArray<string | null>, separator: string) =>
 
 const describeSize = (sandbox: AnySandbox) => joined([vCpus(sandbox), memory(sandbox)], ", ");
 
+function identityFrame<M>(h: Html.H<M>, compact: boolean) {
+  return h.span.class(
+    overviewCell +
+      "col-span-6 flex items-center max-xs:flex-col max-xs:items-start max-xs:gap-1.5 " +
+      (compact ? "gap-3" : "gap-3.5"),
+  );
+}
+
+const iconSize = (compact: boolean) =>
+  "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " + (compact ? "w-8 " : "w-11.25 ");
+
+const nameStyle = (compact: boolean) =>
+  "block leading-snug font-semibold wrap-anywhere max-xs:wrap-break-word " +
+  (compact ? "text-[0.9375rem] " : "text-base ");
+
 function identity<M>(
   h: Html.H<M>,
   { from: { provider }, sandbox }: Listed<AnySandbox>,
@@ -99,75 +115,58 @@ function identity<M>(
 ) {
   const { id, name, startedWith } = sandbox;
 
-  return h.span
-    .class(
-      overviewCell +
-        "col-span-6 flex items-center max-xs:flex-col max-xs:items-start max-xs:gap-1.5 " +
-        (compact ? "gap-3" : "gap-3.5"),
-    )
-    .children(
-      h.span
-        .attr("title", sandboxProviderNames[provider])
-        .class("relative shrink-0")
-        .children(
-          IconArt(h, {
-            key: id,
-            icon: providerIcons[provider],
-            className:
-              "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
-              (compact ? "w-8 " : "w-11.25 ") +
-              (awake ? "" : "opacity-60 grayscale"),
-          }),
-          state !== null && statusDot(h, { running: awake, className: cornerDot }),
-        ),
-      h.span
-        .class(
-          "min-w-0 max-w-full " +
-            (compact
-              ? "@machines:flex @machines:flex-wrap @machines:items-baseline @machines:gap-x-3"
-              : ""),
-        )
-        .children(
-          h.span
-            .class(
-              "block leading-snug font-semibold wrap-anywhere max-xs:wrap-break-word " +
-                (compact ? "text-[0.9375rem] " : "text-base ") +
-                (awake ? "text-ink" : "text-ink-muted"),
-            )
-            .children(
-              name,
-              h.span
-                .class(
-                  providerIcons[provider]._tag === "Logo"
-                    ? "sr-only"
-                    : "text-[0.8125rem] font-normal text-ink-muted",
-                )
-                .children(` on ${sandboxProviderNames[provider]}`),
-              sandbox.ciRunner &&
-                h.span
-                  .class("text-[0.8125rem] font-normal text-ink-muted")
-                  .children(" · CI runner"),
-            ),
-          provider !== "fly" &&
+  return identityFrame(h, compact).children(
+    h.span
+      .attr("title", sandboxProviderNames[provider])
+      .class("relative shrink-0")
+      .children(
+        IconArt(h, {
+          key: id,
+          icon: providerIcons[provider],
+          className: iconSize(compact) + (awake ? "" : "opacity-60 grayscale"),
+        }),
+        state !== null && statusDot(h, { running: awake, className: cornerDot }),
+      ),
+    h.span
+      .class(
+        "min-w-0 max-w-full " +
+          (compact
+            ? "@machines:flex @machines:flex-wrap @machines:items-baseline @machines:gap-x-3"
+            : ""),
+      )
+      .children(
+        h.span
+          .class(nameStyle(compact) + (awake ? "text-ink" : "text-ink-muted"))
+          .children(
+            name,
             h.span
               .class(
-                detailNote(compact) +
-                  (startedWith === null && state !== null ? "@machines:hidden" : ""),
+                providerIcons[provider]._tag === "Logo"
+                  ? "sr-only"
+                  : "text-[0.8125rem] font-normal text-ink-muted",
               )
-              .children(
-                startedWith === null ? describeSize(sandbox) : `Started with ${startedWith}`,
-              ),
-          state !== null &&
-            h.span
-              .class("block text-[0.8125rem] leading-snug text-ink-muted")
-              .children(
-                state.flatMap((part, index) => [
-                  index > 0 && " · ",
-                  h.span.class("whitespace-nowrap").children(part),
-                ]),
-              ),
-        ),
-    );
+              .children(` on ${sandboxProviderNames[provider]}`),
+            sandbox.ciRunner &&
+              h.span.class("text-[0.8125rem] font-normal text-ink-muted").children(" · CI runner"),
+          ),
+        provider !== "fly" &&
+          h.span
+            .class(
+              detailNote(compact) +
+                (startedWith === null && state !== null ? "@machines:hidden" : ""),
+            )
+            .children(startedWith === null ? describeSize(sandbox) : `Started with ${startedWith}`),
+        state !== null &&
+          h.span
+            .class("block text-[0.8125rem] leading-snug text-ink-muted")
+            .children(
+              state.flatMap((part, index) => [
+                index > 0 && " · ",
+                h.span.class("whitespace-nowrap").children(part),
+              ]),
+            ),
+      ),
+  );
 }
 
 function costCell<M>(
@@ -478,6 +477,92 @@ export function endedRow<M>(
         ? null
         : [endedAgo(sandbox, now), ...(lifetime === null ? [] : [ranFor(lifetime)])],
     }),
+    cells: columns.map((column) =>
+      isSandboxColumn(column) ? cells[column]() : emptyOverviewCell(h, column),
+    ),
+  });
+}
+
+function jobCost(dollars: number) {
+  if (dollars === 0) {
+    return "Free";
+  }
+
+  return dollars < 0.001 ? `<${hourlyPrice.format(0.001)}` : hourlyPrice.format(dollars);
+}
+
+export function jobRow<M>(h: Html.H<M>, job: RunningJob, { columns, compact, now }: RowOptions) {
+  const dollars = estimatedDollars(job, now);
+  const repository = joined([job.repository, job.branch], " · ");
+  const showRepository = showsStatus(columns);
+  const info = `${job.label} · Up ${formatMinutes(Math.max(0, now - DateTime.toEpochMillis(job.startedAt)))}`;
+
+  const cells = {
+    status: () =>
+      h.span
+        .key("status")
+        .attr("data-personal", "")
+        .class(wideOnPhones + " text-[0.8125rem] wrap-anywhere")
+        .children(
+          h.span.class("block").children(job.repository),
+          job.branch && h.span.class("block text-ink-muted").children(job.branch),
+        ),
+    cpu: () =>
+      job.cores === null
+        ? emptyOverviewCell(h, "cpu")
+        : capacityCell(h, "cpu", plural(job.cores, "vCPU")),
+    memory: () =>
+      job.memory === null
+        ? emptyOverviewCell(h, "memory")
+        : capacityCell(h, "memory", `${job.memory} GB`),
+    disk: () => emptyOverviewCell(h, "disk"),
+    cost: () =>
+      dollars === null
+        ? emptyOverviewCell(h, "cost")
+        : h.span
+            .key("cost")
+            .attr("data-personal", "")
+            .class(wideOnPhones)
+            .children(
+              h.span.class("font-semibold tabular-nums").children(jobCost(dollars)),
+              dollars !== 0 &&
+                h.span.class("block text-[0.8125rem] text-ink-muted").children("Estimated"),
+            ),
+  } satisfies Record<SandboxColumn, () => View.Content<M>>;
+
+  return OverviewPlainRow(h, {
+    id: `github:${job.id}`,
+    compact,
+    identity: identityFrame(h, compact)
+      .attr("data-personal", "")
+      .children(
+        h.span
+          .attr("title", "GitHub")
+          .class("relative shrink-0")
+          .children(
+            IconArt(h, {
+              key: `github:${job.id}`,
+              icon: { _tag: "Host", host: { name: "GitHub", logo: "github", colour: "black" } },
+              className: iconSize(compact),
+            }),
+            statusDot(h, { running: true, className: cornerDot }),
+          ),
+        h.span
+          .class("min-w-0 max-w-full wrap-anywhere")
+          .children(
+            h.span
+              .class(nameStyle(compact) + "text-ink")
+              .children(
+                job.job,
+                h.span
+                  .class("font-normal text-ink-muted text-[0.8125rem]")
+                  .children(` · ${job.workflow}`),
+              ),
+            h.span.class("block text-[0.8125rem] leading-snug text-ink-muted").children(info),
+            !showRepository &&
+              h.span.class("block text-[0.8125rem] text-ink-muted").children(repository),
+          ),
+      ),
     cells: columns.map((column) =>
       isSandboxColumn(column) ? cells[column]() : emptyOverviewCell(h, column),
     ),

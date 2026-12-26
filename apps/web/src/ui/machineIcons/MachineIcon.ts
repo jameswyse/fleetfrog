@@ -1,13 +1,15 @@
 import { Component } from "effect/ui";
 import { Server } from "lucide";
 
-import { Icon } from "../Icon.ts";
+import { HostIcon, Icon } from "../Icon.ts";
 import { devices } from "./devices.ts";
 import { shownIcon, type ShownIcon } from "./shownIcon.ts";
 
 import type { Html } from "effect/ui/html";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+
+import type { GitHost } from "../gitHost.ts";
 
 const LazySymbol = Component.lazy("SymbolIcon", () =>
   import("./SymbolIcon.ts").then((module) => module.SymbolIcon),
@@ -63,7 +65,11 @@ const tile = "mx-auto grid aspect-square h-full place-items-center rounded-[24%]
 
 export function IconArt<M>(
   h: Html.H<M>,
-  { key, icon, className }: { key: string; icon: ShownIcon; className: string },
+  {
+    key,
+    icon,
+    className,
+  }: { key: string; icon: ShownIcon | { _tag: "Host"; host: GitHost }; className: string },
 ) {
   const frame = h.span
     .attr("aria-hidden", "true")
@@ -78,11 +84,16 @@ export function IconArt<M>(
           .class(tile + " bg-accent-soft text-accent-text")
           .children(LucideSymbol(h, { key, name: icon.name, className: "size-[58%]" })),
       );
+    case "Host":
     case "Logo":
       return frame.children(
         h.span
           .class(tile + " border border-line bg-logo-tile")
-          .children(Picture(h, `/icons/logos/${icon.name}.svg`, "size-[70%]")),
+          .children(
+            icon._tag === "Host"
+              ? HostIcon(h, icon.host, "size-[70%]")
+              : Picture(h, `/icons/logos/${icon.name}.svg`, "size-[70%]"),
+          ),
       );
     case "Image":
       return frame.children(

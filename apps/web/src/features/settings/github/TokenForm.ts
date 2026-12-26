@@ -14,6 +14,11 @@ export const githubPermissions = (owner: "personal" | "organisation" | "unknown"
         : "Adds read-only access to Administration, including other organisation settings. You must be an organisation admin." +
           (owner === "unknown" ? " For a personal account, select Plan instead on GitHub." : ""),
   },
+  {
+    name: "actions",
+    label: "Show running GitHub Actions jobs",
+    hint: "Adds read-only access to Actions for the repositories you select.",
+  },
 ];
 
 function newTokenAddress(owner: string | null, permissions: ReadonlyArray<string>) {

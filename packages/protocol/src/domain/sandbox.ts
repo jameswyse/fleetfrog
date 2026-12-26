@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { MachineGroupId } from "./machineGroup.ts";
+import { RunningJob } from "./runnerPrices.ts";
 
 export const SandboxProvider = Schema.Literals(["boat", "exeDev", "fly"]);
 export type SandboxProvider = typeof SandboxProvider.Type;
@@ -94,6 +95,7 @@ export const ConnectedSandboxProvider = Schema.Struct({
 export type ConnectedSandboxProvider = typeof ConnectedSandboxProvider.Type;
 
 export const CloudSandboxesStatus = Schema.Struct({
+  jobs: Schema.optionalKey(Schema.Array(RunningJob)),
   actionsCost: Schema.optionalKey(
     Schema.Struct({
       since: Schema.DateTimeUtc,

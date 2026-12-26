@@ -77,13 +77,13 @@ export const waitAskedFor = Effect.fnUntraced(function* ({
   return status < 500 ? Duration.minutes(1) : null;
 });
 
-function isNearLimit({ headers }: HttpClientResponse.HttpClientResponse) {
+export function isNearLimit({ headers }: HttpClientResponse.HttpClientResponse) {
   const limit = Number(headers["x-ratelimit-limit"]);
 
   return Number(headers["x-ratelimit-remaining"]) < limit * keptForOtherTools;
 }
 
-const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Constraint>(
+export const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Constraint>(
   token: string,
   body: { readonly query: string; readonly variables: Readonly<Record<string, string>> },
   data: Data,

@@ -148,6 +148,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         synonyms: "costs usage money",
         settings: [
           { name: "Set prices", synonyms: "tokens private deployment" },
+          { name: "GitHub Actions runners", synonyms: "jobs labels minutes CI" },
           { name: "Models without a price", synonyms: "unpriced missing" },
         ],
       },
@@ -160,7 +161,8 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         route: AppRoute.GithubSettings(),
         name: "GitHub",
         icon: GitPullRequest,
-        synonyms: "pull requests prs owners organisations organizations actions billing costs",
+        synonyms:
+          "pull requests prs owners organisations organizations actions billing costs jobs runners",
         settings: [
           { name: "Token", synonyms: "personal access connect" },
           { name: "Repository owners", synonyms: "ignored" },
