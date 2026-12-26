@@ -237,6 +237,9 @@ fn rust_variants_have_examples() {
     covered::<LimitsTurn>(&MESSAGES["ReportLimits"].success, "_tag");
     covered::<T3ThreadAnswer>(&MESSAGES["ReportT3Code"].payload, "answer._tag");
     covered::<T3CodeTurn>(&MESSAGES["ReportT3Code"].success, "_tag");
+    let coding_agents = &MESSAGES["ReportCodingAgents"].payload;
+    covered::<CodingAgentProgram>(coding_agents, "programs._tag");
+    covered::<HistoryTool>(coding_agents, "programs.tool");
     covered::<HistoryTool>(&MESSAGES["HistoryPositions"].payload, "tool");
     covered::<HistoryPositions>(&MESSAGES["HistoryPositions"].success, "_tag");
     covered::<HistoryBatch>(&MESSAGES["HistoryBatch"].payload, "_tag");

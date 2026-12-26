@@ -97,7 +97,7 @@ function during(intent: OidcIntent) {
 export class OidcSignIn extends Context.Service<
   OidcSignIn,
   {
-    readonly check: (settings: OidcSettings) => Effect.Effect<void, OidcFailure>;
+    readonly discoverIssuer: (settings: OidcSettings) => Effect.Effect<string, OidcFailure>;
     readonly start: (
       request: OidcStart,
       origin: string,
@@ -165,7 +165,9 @@ export class OidcSignIn extends Context.Service<
       );
 
       return {
-        check: Effect.fn("OidcSignIn.check")((settings) => discover(settings), Effect.asVoid),
+        discoverIssuer: Effect.fn("OidcSignIn.discoverIssuer")((settings) =>
+          discover(settings).pipe(Effect.map((config) => config.serverMetadata().issuer)),
+        ),
         start: Effect.fn("OidcSignIn.start")(
           function* (request, origin) {
             const settings = yield* configured;
@@ -464,9 +466,14 @@ export class OidcSignIn extends Context.Service<
 
                 const since = latest.signedInSinceProviderChange ?? [];
 
-                const confirmed = since.includes(user.id)
-                  ? latest
-                  : { ...latest, signedInSinceProviderChange: [...since, user.id] };
+                const confirmed =
+                  since.includes(user.id) && latest.providerIssuer === identity.issuer
+                    ? latest
+                    : {
+                        ...latest,
+                        providerIssuer: identity.issuer,
+                        signedInSinceProviderChange: [...new Set([...since, user.id])],
+                      };
 
                 return [
                   { token, redirect: started.redirect },

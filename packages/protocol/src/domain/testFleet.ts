@@ -46,6 +46,7 @@ export const testMachine = (id: MachineId, customName: string | null = null): Ma
   lastStatusAt: null,
   sessionCollection: [],
   t3CodeVersion: null,
+  codingAgents: null,
   tailscale: null,
 });
 

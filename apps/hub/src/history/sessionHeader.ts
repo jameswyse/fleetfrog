@@ -1,6 +1,6 @@
 import { conversationSessions, isEarlierCopy } from "./copies/conversationCopies.ts";
 import { excerptLength } from "./sessionSummary.ts";
-import { readableBy } from "./visibleHistory.ts";
+import { canSeePlace, readableBy } from "./visibleHistory.ts";
 
 import type { SqlClient, Statement } from "effect/sql";
 
@@ -34,17 +34,32 @@ export function startedBy(sql: SqlClient.SqlClient, reader: HistoryReader) {
   ) end as "startedBy"`;
 }
 
-export function startedSessions(
-  sql: SqlClient.SqlClient,
-  reader: HistoryReader,
-  counted: Statement.Fragment = sql`${readableBy(sql, reader, "c")} and not ${isEarlierCopy(sql, reader, "c")}`,
-) {
+function countSessions(sql: SqlClient.SqlClient, counted: Statement.Fragment) {
   return sql`lateral (
     select count(*)::integer as started,
       coalesce(array_agg(distinct c.tool order by c.tool),'{}') as "startedTools"
-    from retained_history_sessions c
-    where c.starter=any(${conversationSessions(sql, reader, "s")}) and ${counted}
+    from retained_history_sessions c where ${counted}
   ) started_sessions`;
+}
+
+export function startedSessions(sql: SqlClient.SqlClient, reader: HistoryReader) {
+  return countSessions(
+    sql,
+    sql`c.starter=any(${conversationSessions(sql, reader, "s")})
+      and ${readableBy(sql, reader, "c")} and not ${isEarlierCopy(sql, reader, "c")}`,
+  );
+}
+
+export function sessionsListedUnder(
+  sql: SqlClient.SqlClient,
+  reader: HistoryReader,
+  counted: Statement.Fragment,
+) {
+  return countSessions(
+    sql,
+    sql`c.listed_under=any(${conversationSessions(sql, reader, "s")})
+      and ${canSeePlace(sql, reader, "c")} and ${counted}`,
+  );
 }
 
 export function sessionHeader(sql: SqlClient.SqlClient, reader: HistoryReader) {

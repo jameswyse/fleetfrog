@@ -21,6 +21,12 @@ const scheduleNote =
 
 const delegatedRole = /^Act as the [a-z_-]{1,40} sub-agent for this task\.\n\n\s*/;
 
+const handoffOpening = "Provider context handoff. Thread: ";
+
+const handoffWithinThread = new RegExp(
+  `^Context handoff \\((?:full_thread_summary|delta_since_target_last_seen)\\):\\n${RegExp.escape(handoffOpening)}(\\S{1,200}?)\\. Covered app runs: (\\d+-\\d+)\\.`,
+);
+
 const currentThread = /"currentThreadId":\s*"([^"\\]{1,200})"/g;
 
 const threadIn = new Map([
@@ -99,5 +105,11 @@ export const t3Code: SessionApp = {
     return ownThreadArguments.test(input)
       ? { thread: onlyThread(tool, result), title: readTitle(input) }
       : { thread: null, title: null };
+  },
+  handoffOpening,
+  readHandoff: (prompt) => {
+    const [, thread, covered] = handoffWithinThread.exec(withoutWrapper(prompt)) ?? [];
+
+    return thread === undefined || covered === undefined ? null : { thread, covered };
   },
 };

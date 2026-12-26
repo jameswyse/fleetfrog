@@ -14,6 +14,7 @@ import {
   FileSystem,
   Layer,
   Option,
+  Redacted,
   Schema,
 } from "effect";
 import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -699,6 +700,112 @@ test(
       assert.equal(yield* turnPasswordsOff, 409);
       assert.equal(yield* signIn, ada.id);
       assert.equal(yield* turnPasswordsOff, 200);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "someone linked to a provider that was replaced isn't linked to the new one, and no longer takes their name from it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { provider, signIn } = yield* providerSignIn({ email_verified: true });
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+
+      const replacement = yield* Effect.acquireRelease(
+        Effect.promise(() => startIdentityProvider("ada@example.com")),
+        (site) => Effect.promise(site.close),
+      );
+
+      const admin = yield* users.create({
+        email: Email.make("bea@example.com"),
+        displayName: "Bea",
+        role: "admin",
+        passwordHash: randomUUID(),
+      });
+
+      const token = yield* DashboardSessions.use((sessions) => sessions.start(admin.id));
+
+      const client = yield* RpcTest.makeClient(AuthenticationRpcs).pipe(
+        Effect.provide(Layer.merge(DashboardAuthenticationLive, AuthenticationHandlers)),
+      );
+
+      const useProvider = Effect.fnUntraced(function* (issuerUrl: string, clientSecret: string) {
+        yield* client.SetOidcSettings(
+          {
+            patch: {
+              issuerUrl,
+              clientId: "fleetfrog-e2e",
+              credentials: {
+                issuerUrl,
+                clientId: "fleetfrog-e2e",
+                clientSecret: Redacted.make(clientSecret),
+              },
+            },
+          },
+          { headers: Headers.fromInput({ cookie: "fleetfrog_session=" + token }) },
+        );
+        yield* auth.update((current) => ({ ...current, provider: true }));
+      });
+
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+      const ada = yield* signIn;
+      assert(Schema.is(UserId)(ada));
+      yield* users.setDisplayName({ userId: ada, displayName: "Ada" });
+
+      const shown = users.find(ada).pipe(
+        Effect.flatMap(users.describe),
+        Effect.map(({ linkedToProvider, displayName, displayNameFromProvider }) => ({
+          linkedToProvider,
+          displayName,
+          displayNameFromProvider,
+        })),
+      );
+
+      const linked = {
+        linkedToProvider: true,
+        displayName: "E2E provider user",
+        displayNameFromProvider: true,
+      };
+
+      assert.deepEqual(yield* shown, linked);
+      yield* useProvider(
+        `${provider.issuer}/.well-known/openid-configuration`,
+        provider.clientSecret,
+      );
+      assert.deepEqual(yield* shown, linked);
+      yield* useProvider(replacement.issuer, replacement.clientSecret);
+      assert.deepEqual(yield* shown, {
+        linkedToProvider: false,
+        displayName: "Ada",
+        displayNameFromProvider: false,
+      });
+      yield* useProvider(provider.issuer, provider.clientSecret);
+      assert.deepEqual(yield* shown, linked);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "signing in through a provider set up before FleetFrog kept its issuer shows who is still linked to an earlier one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn } = yield* providerSignIn({ email_verified: true });
+      const users = yield* UserStore;
+
+      const { user } = yield* users.signInFromProvider({
+        issuer: "https://earlier.example.com",
+        subject: "bea",
+        email: Email.make("bea@example.com"),
+        name: "Bea",
+        picture: null,
+        emailVerified: true,
+        groupRole: null,
+        activating: false,
+      });
+
+      yield* signIn;
+      assert.equal((yield* users.describe(user)).linkedToProvider, false);
     }).pipe(Effect.provide(services)),
   ),
 );
