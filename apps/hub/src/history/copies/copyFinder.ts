@@ -9,6 +9,7 @@ import { ChangeNotices } from "../../dashboard/changeNotices.ts";
 import { diagnostic } from "../../hubTracing.ts";
 import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
 import { lockHistory } from "../lockHistory.ts";
+import { groupThreads } from "../threadGroups.ts";
 import { comparedKind } from "./conversationCopies.ts";
 
 import type { Statement } from "effect/sql";
@@ -299,6 +300,10 @@ const placeSession = Effect.fnUntraced(function* (owner: UserId, recording: Reco
     }
 
     yield* joinCopies(owner, front ?? recording, joining);
+    yield* groupThreads(owner, {
+      sessions: [recording.session, ...(recording.copyOf ? [recording.copyOf] : [])],
+      threads: [],
+    });
     yield* settleForks(owner);
   }).pipe(sql.withTransaction);
 });
