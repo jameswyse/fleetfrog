@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Equal, Schema } from "effect";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ChevronLeft, ListFilter } from "lucide";
@@ -168,14 +168,26 @@ const Bar = Html.component({
   events: Events,
 }).make({
   init: () => ({ ...closed, folded: false }),
-  onPropsChange: ({ shown, fields }, previous) => {
+  onPropsChange: ({ shown, fields, period }, previous) => {
     if (previous.shown && !shown) {
       return Message.Closed();
     }
 
-    const lost = previous.fields.find(({ id }) => fields.every((field) => field.id !== id));
+    const lost = previous.fields.find(
+      ({ id, kind }) => kind !== "linked" && fields.every((field) => field.id !== id),
+    );
 
-    return lost && Message.LeftField({ field: lost.id });
+    if (lost) {
+      return Message.LeftField({ field: lost.id });
+    }
+
+    const changedDates = [...fields, ...(period === null ? [] : [period])].flatMap((field) =>
+      field.kind === "dates" && !Equal.equals(field.dates, datesField(previous, field.id)?.dates)
+        ? [field.id]
+        : [],
+    );
+
+    return changedDates.length > 0 ? Message.RebasedDates({ fields: changedDates }) : undefined;
   },
   update: {
     ToggledRow: ($) => {
@@ -253,6 +265,18 @@ const Bar = Html.component({
         : $.evolve({ ...closed, draft })
             .emit(closedEditor)
             .run(focusInput);
+    },
+    RebasedDates: ($, { fields }) => {
+      const { draft } = $.model;
+
+      if (draft === null || !fields.includes(draft.field)) {
+        return $.model;
+      }
+
+      const field = datesField($.props, draft.field);
+      const { from = "", to = "" } = field?.daysShown ?? {};
+
+      return $.evolve({ draft: { field: draft.field, from, to }, refused: false });
     },
     LeftDates: ($) => $.evolve({ draft: null, refused: false }).run(focus(customButton)),
     TypedDay: ($, { end, day }) =>

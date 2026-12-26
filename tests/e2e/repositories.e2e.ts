@@ -99,6 +99,7 @@ test("[deterministic] a repository joins a group from its menu and leaves it whe
   await dialog.getByRole("textbox", { name: "Name" }).fill("Water works");
   await dialog.getByRole("textbox", { name: "Name" }).press("Enter");
   await expect(dialog).toBeHidden();
+  await expect(group.getByRole("button", { name: /^Water works\s*1 repository$/ })).toBeVisible();
   await expect(group.getByRole("button", { name: /^clean-project/ }).first()).toBeVisible();
   await expect(group.getByRole("button", { name: "Actions for clean-project" })).toBeFocused();
 

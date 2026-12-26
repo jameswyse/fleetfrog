@@ -104,7 +104,8 @@ export function ParkedBranches<M>(
       ShortList(h, {
         items: clone.parked.toSorted(recentFirst),
         total: clone.parked.length + clone.unreportedBranches,
-        noun: "branches",
+        noun: "branch",
+        pluralNoun: "branches",
         ...shortListInCard,
         render: (branch) =>
           h.li

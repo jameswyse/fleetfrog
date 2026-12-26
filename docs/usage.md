@@ -8,6 +8,8 @@ The cost is an estimate of what the same work would cost through each provider's
 
 You can see it by provider, model, project, repository, branch, machine or day. A session belongs to the repository it started in. Below the chart, a table lists the totals, and another lists the sessions that cost the most. **View** chooses which extra columns to show, and you can drag them into another order. To open the totals in a spreadsheet, choose **View › Download as CSV**.
 
+After you open a breakdown from the totals table, use your browser's Back button to return to the previous grouping and dates.
+
 FleetFrog remembers the period, grouping and order you choose, and whether you look at cost or tokens. It doesn't keep filters or a custom range, so nothing recent is hidden when you come back. To keep or share those, copy the page's address.
 
 **Branch** shows what the work on each branch cost, with a link to its pull request if FleetFrog knows of one. Only Claude Code and Codex record a branch:

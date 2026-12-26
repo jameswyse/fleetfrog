@@ -242,7 +242,7 @@ test("Skills only shows matching results and a partial total never stands in for
   assert.equal(page.query(Locator.text("Read")), undefined);
 });
 
-const values = { sessions: 19, threads: 5, cost: 48, unpriced: 0, worked: 7200000, tokens: 21000 };
+const values = { sessions: 19, cost: 48, unpriced: 0, worked: 7200000, tokens: 21000 };
 
 const overview = {
   from: report.from,
@@ -264,7 +264,6 @@ test("totals and report links work before tools arrive and a refusal removes the
 
   assert(page.query(Locator.text("19")));
   assert(page.query(Locator.text("+90%")));
-  assert(page.query(Locator.text("T3 threads")));
   assert(page.query(HtmlLocator.role("link", { name: "Usage" })));
   assert.equal(
     page.get(HtmlLocator.role("link", { name: "Sessions" })).attrs?.href,
@@ -280,7 +279,7 @@ test("totals and report links work before tools arrive and a refusal removes the
   assert.equal(page.query(Locator.text("Read")), undefined);
 });
 
-test("links carry custom dates and provider, and absent T3 threads and unpriced comparisons stay hidden", () => {
+test("links carry custom dates and provider, and unpriced comparisons stay hidden", () => {
   const project = "bb74a8ee-5486-4831-9d9b-00a30a466cf0";
   const machine = MachineId.make("11af0772-36fa-438a-a60d-c56b73cec73f");
   const search = { from: report.from, to: report.to, agent: "codex", project, machine } as const;
@@ -291,10 +290,9 @@ test("links carry custom dates and provider, and absent T3 threads and unpriced 
   }).loaded("overview", {
     ...overview,
     scope: { ...report.scope, ...search },
-    current: { ...values, threads: 0, cost: null, unpriced: 21000 },
+    current: { ...values, cost: null, unpriced: 21000 },
   });
 
-  assert.equal(page.query(Locator.text("T3 threads")), undefined);
   assert(page.query(Locator.text("Unpriced")));
   assert.equal(
     page.get(HtmlLocator.role("link", { name: "Sessions" })).attrs?.href,
@@ -422,7 +420,7 @@ test("only offer Sessions when it can apply the entire selection", () => {
 });
 
 test("empty results preserve the report links and have no API cost estimate", () => {
-  const current = { sessions: 0, tokens: 0, worked: 0, threads: 0, cost: null, unpriced: 0 };
+  const current = { sessions: 0, tokens: 0, worked: 0, cost: null, unpriced: 0 };
   const empty = { ...report, uncounted: 0, current: { time: [], tools: [], models: [] } };
 
   const page = HtmlScene.start(InsightsView, { owner: "tester", route: AppRoute.Insights() })
@@ -432,6 +430,37 @@ test("empty results preserve the report links and have no API cost estimate", ()
     .loaded("tools", empty);
 
   assert.equal(page.all(HtmlLocator.role("link", { name: "Tools" })).length, 2);
+  assert(page.query(HtmlLocator.role("link", { name: "Skills No skill loads in this period." })));
   assert(page.query(Locator.text("No activity in this period. Try a longer date range.")));
   assert(page.query(Locator.text("–")));
+});
+
+test("the Skills preview shows an empty message for the current successful period", () => {
+  const machine = MachineId.make("aaaaaaaa-0000-4000-8000-000000000001");
+  const result = { ...report, scope: { ...report.scope, machine }, skills: [] };
+
+  const page = HtmlScene.start(InsightsView, {
+    owner: "tester",
+    route: AppRoute.Insights({ search: { machine } }),
+  })
+    .loaded("overview", { ...overview, scope: result.scope })
+    .loaded("skills", result);
+
+  const card = (name: string) => HtmlLocator.role("link", { name: `Skills ${name}` });
+
+  assert(page.query(card("No skill loads match these filters.")));
+  page.loaded("overview", { ...overview, scope: result.scope, uncounted: 1 });
+  assert(page.query(card("Skill loads will appear as sessions are read.")));
+  assert.equal(page.query(card("No skill loads match these filters.")), undefined);
+
+  page.loaded("overview", { ...overview, scope: result.scope });
+  page.loadFailed("skills", new StorageUnavailable());
+  assert(page.query(card("Preview unavailable")));
+  assert(page.query(Locator.text("Couldn’t refresh insights.")));
+  assert(page.query(HtmlLocator.role("button", { name: "Try again" })));
+  page.loaded("skills", result);
+  page.props({ owner: "tester", route: AppRoute.Insights() });
+  assert(page.query(card("Loading…")));
+  page.loadFailed("skills", new StorageUnavailable());
+  assert(page.query(card("Preview unavailable")));
 });

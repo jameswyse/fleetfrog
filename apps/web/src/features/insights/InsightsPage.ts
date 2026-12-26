@@ -438,8 +438,16 @@ export const InsightsView = Html.component({
             ReportPreview(h, {
               label: insightNames.skills,
               href: href("skills", true),
-              findings: skillReport && skillFindings(skillReport.skills),
+              findings:
+                skillReport && (skillReport.skills.length > 0 || (!changing && !skillFailure))
+                  ? skillFindings(skillReport.skills)
+                  : null,
               failed: skillFailure,
+              empty: pending
+                ? "Skill loads will appear as sessions are read."
+                : filtered
+                  ? "No skill loads match these filters."
+                  : "No skill loads in this period.",
             }),
           ),
           retryPreviews &&

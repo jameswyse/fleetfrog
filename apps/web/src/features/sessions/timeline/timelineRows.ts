@@ -36,6 +36,7 @@ interface SubagentItem {
 
 export interface TimelineRow {
   readonly key: string;
+  readonly number: number;
   readonly place: RowPlace;
   readonly level: number;
   readonly within: TimelineRow | null;
@@ -83,6 +84,7 @@ const timelineRows = Function.memoize(({ runs }: PromptSteps) => {
 
       const row = {
         key: rowKey(place),
+        number: rows.length + 1,
         place,
         level,
         within,
@@ -108,7 +110,16 @@ const timelineRows = Function.memoize(({ runs }: PromptSteps) => {
       }
 
       const place = stepPlace(run.session, step);
-      rows.push({ key: rowKey(place), place, level, within, start, end, item: step });
+      rows.push({
+        key: rowKey(place),
+        number: rows.length + 1,
+        place,
+        level,
+        within,
+        start,
+        end,
+        item: step,
+      });
     }
 
     for (const subagent of waiting) {

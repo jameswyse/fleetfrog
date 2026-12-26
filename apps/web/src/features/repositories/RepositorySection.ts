@@ -2,6 +2,7 @@ import { ChevronRight, Folder, Pin } from "lucide";
 
 import { gitHost } from "#/ui/gitHost.ts";
 import { HostIcon, Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
 
 import { draggedHeading, isDraggedHeading, type GroupDrag } from "../groups/groupDrag.ts";
 import { draggedHeadingClass } from "./gridDrag.ts";
@@ -127,8 +128,10 @@ export function SectionHeader(
                       "rounded-full bg-chip px-1.5 text-xs leading-5 font-medium text-ink-muted tabular-nums",
                     )
                     .children(
-                      String(repositories.length),
-                      h.span.class("sr-only").children(" repositories"),
+                      h.span.attr("aria-hidden", "true").children(String(repositories.length)),
+                      h.span
+                        .class("sr-only")
+                        .children(plural(repositories.length, "repository", "repositories")),
                     ),
                 ),
               StatusCounts(h, repositories),

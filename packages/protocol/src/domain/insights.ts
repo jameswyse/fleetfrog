@@ -22,7 +22,6 @@ const ModelChoices = Schema.Array(Schema.NullOr(Schema.String));
 
 const InsightTotals = Schema.Struct({
   sessions: Count,
-  threads: Count,
   worked: Amount,
   tokens: Amount,
   cost: Schema.NullOr(Amount),
