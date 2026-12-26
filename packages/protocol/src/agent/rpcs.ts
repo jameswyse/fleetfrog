@@ -4,6 +4,7 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action.ts";
 import { RunId } from "../domain/activity.ts";
 import { Checkout } from "../domain/checkout.ts";
+import { CodingAgentProgram } from "../domain/codingAgent.ts";
 import { Count } from "../domain/count.ts";
 import { DiskUseResult } from "../domain/diskUse.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
@@ -52,6 +53,7 @@ export const HubCommand = Schema.TaggedUnion({
     decompressedMessageLimit: Schema.optionalKey(Count),
     readsT3Threads: Schema.optionalKey(Schema.Boolean),
     savesSessionTitles: Schema.optionalKey(Schema.Boolean),
+    recordsCodingAgents: Schema.optionalKey(Schema.Boolean),
   },
   Refresh: {},
   RefreshLimits: {},
@@ -120,6 +122,7 @@ export class AgentRpcs extends RpcGroup.make(
     },
     success: T3CodeTurn,
   }),
+  Rpc.make("ReportCodingAgents", { payload: { programs: Schema.Array(CodingAgentProgram) } }),
   Rpc.make("HistoryPositions", { payload: Schema.Unknown, success: HistoryPositions })
     .annotate(RequestTrace, "history")
     .annotate(Rpc.TracingEnabled, "client"),

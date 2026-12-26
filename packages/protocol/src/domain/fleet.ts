@@ -6,6 +6,7 @@ import { AutomationSettings } from "./automation.ts";
 import { BackupFailure } from "./backup.ts";
 import { Checkout } from "./checkout.ts";
 import { CleanupSettings } from "./cleanup.ts";
+import { CodingAgentProgram } from "./codingAgent.ts";
 import { DiskFigure } from "./disk.ts";
 import { GithubOwner, GithubTokenExpiry, PullRequestReading } from "./github.ts";
 import { HistoryTool } from "./history.ts";
@@ -89,6 +90,7 @@ export const Machine = Schema.Struct({
   update: Schema.NullOr(AgentUpdate),
   sessionCollection: Schema.Array(SessionCollection),
   t3CodeVersion: Schema.NullOr(Schema.String),
+  codingAgents: Schema.NullOr(Schema.Array(CodingAgentProgram)),
   tailscale: Schema.NullOr(TailscaleDevice),
 });
 export type Machine = typeof Machine.Type;

@@ -1,6 +1,5 @@
 import { Effect, Option, PubSub, Schema, Stream } from "effect";
 import { HttpServerRequest } from "effect/http";
-import { SqlClient } from "effect/sql";
 
 import {
   ProjectRpcs,
@@ -12,7 +11,6 @@ import {
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { readSessionVersions } from "../history/activity/readSessionVersions.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
@@ -81,7 +79,6 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* ProjectStore;
     const feed = yield* FleetFeed;
-    const sql = yield* SqlClient.SqlClient;
     const changes = yield* PubSub.unbounded<UserId>();
     const notify = (owner: UserId) => PubSub.publish(changes, owner);
 
@@ -93,17 +90,6 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
 
       return { fleet, selection, snapshot: projectSnapshot(saved, fleet, selection) };
     }).pipe(rpcStorage);
-
-    const sessionVersions = Effect.fnUntraced(
-      function* (machine: string) {
-        const { owner, history } = yield* CurrentCaller;
-
-        return yield* readSessionVersions({ owner, projects: yield* history }, machine);
-      },
-      sql.withTransaction,
-      Effect.catchTag("Denied", () => Effect.succeed(null)),
-      rpcStorage,
-    );
 
     const edit = Effect.fnUntraced(function* (command: ProjectCommand) {
       const caller = yield* CurrentCaller;
@@ -145,17 +131,14 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             visibleRepositories(fleet, snapshot, selection),
           ),
         ),
-      ReadMachines: Effect.fnUntraced(function* ({ machine }) {
-        const { fleet, snapshot } = yield* read;
-
-        if (machine === undefined) {
-          return visibleMachines(fleet, snapshot, null);
-        }
-
-        const machines = visibleMachines(fleet, snapshot, yield* sessionVersions(machine));
-
-        return machines.filter(({ machineId }) => machineId === machine);
-      }),
+      ReadMachines: ({ machine }) =>
+        read.pipe(
+          Effect.map(({ fleet, snapshot }) =>
+            visibleMachines(fleet, snapshot).filter(
+              ({ machineId }) => machine === undefined || machineId === machine,
+            ),
+          ),
+        ),
       WatchProjects: () =>
         Stream.unwrap(
           Effect.gen(function* () {
