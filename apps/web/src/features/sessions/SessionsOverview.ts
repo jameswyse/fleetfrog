@@ -30,13 +30,14 @@ import {
 
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { isFiltered } from "../overview/filters/pageFilters.ts";
-import { emptyPanel, loadFailed, showMore } from "../overview/overviewFeedback.ts";
+import { LoadFailed } from "../overview/LoadFailed.ts";
+import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, ViewMenu } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
-import { LiveProjects } from "../projects/projectCommands.ts";
+import { LiveProjects, reopenRefused } from "../projects/projectCommands.ts";
 import { sessionDaySection } from "./sessionDaySection.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { noFilters, sessionFilters, SessionsPatch } from "./sessionFilters.ts";
@@ -220,7 +221,7 @@ export const SessionsOverview = Html.component({
 
         return $.evolve({ held }).emit(Events.Held({ held }));
       },
-      Retried: ($) => $.run(refreshSessions.make({})),
+      Retried: ($) => $.run(refreshSessions.make({}), ...reopenRefused($.queries.projects)),
     },
     subscriptions: ({ props }) => [
       props.shown &&
@@ -256,10 +257,19 @@ export const SessionsOverview = Html.component({
 
       const failure = refused ? new Denied() : failureOf(projects, sessions);
 
+      const failed =
+        failure !== undefined &&
+        LoadFailed(h, {
+          key: "failure",
+          props: {
+            message: describeFailure(failure, "load sessions"),
+            waiting: projects.waiting || sessions.waiting,
+          },
+          onEmit: () => Message.Retried(),
+        });
+
       if (failure?._tag === "Denied") {
-        return page.children(
-          loadFailed(h, describeFailure(failure, "load sessions"), Message.Retried()),
-        );
+        return page.children(failed);
       }
 
       const counted = describeCounts(
@@ -376,8 +386,7 @@ export const SessionsOverview = Html.component({
           results: [h.queries.sessions, h.queries.counts],
           onRetry: Message.Retried(),
         }),
-        failure !== undefined &&
-          loadFailed(h, describeFailure(failure, "load sessions"), Message.Retried()),
+        failed,
         failure === undefined &&
           awaitsRows &&
           (list === null || sessions.waiting) &&

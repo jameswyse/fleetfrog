@@ -626,3 +626,43 @@ testOwner(
     await expect.poll(width).toBe(320);
   },
 );
+
+testOwner(
+  "[deterministic] trying again after a failed load shows the try and keeps the keyboard's place",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    const project = new URL(await browser.url());
+    project.searchParams.set("tab", "sessions");
+
+    const focused = () =>
+      browser.evaluate<string>(`() => {
+        const { activeElement } = document;
+        return activeElement.getAttribute("aria-label") ?? activeElement.textContent.trim();
+      }`);
+
+    for (const { address, place } of [
+      { address: `${fleet.url}/sessions`, place: "Sessions" },
+      { address: project.href, place: "Sessions" },
+      { address: `${fleet.url}/sessions/${recorded.id}`, place: "Session" },
+      { address: `${fleet.url}/library`, place: "Library" },
+      { address: `${fleet.url}/settings/clients`, place: "Clients" },
+    ]) {
+      await browser.route(/\/client\/$/, (route) => route.abort());
+      await browser.goto(address);
+      const again = button(screen, "Try again").first();
+      await expect(again).toBeVisible();
+
+      await again.focus();
+      await browser.keyboard.press("Enter");
+      await expect(button(screen, "Trying again…")).toBeVisible();
+      await expect(again).toBeVisible();
+      expect(await focused()).toBe("Try again");
+
+      await browser.unroute(/\/client\/$/);
+      await browser.keyboard.press("Enter");
+      await expect(button(screen, "Trying again…")).toBeHidden();
+      await expect.poll(focused).toBe(place);
+    }
+  },
+);

@@ -29,7 +29,8 @@ import { itemsPerPage, LibraryTarget, longestTitle } from "@fleetfrog/protocol/l
 
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { isFiltered } from "../overview/filters/pageFilters.ts";
-import { emptyPanel, loadFailed, showMore } from "../overview/overviewFeedback.ts";
+import { LoadFailed } from "../overview/LoadFailed.ts";
+import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, sortControl, toggled, ViewMenu } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { addButtonClass } from "../overview/OverviewToolbar.ts";
@@ -303,7 +304,14 @@ export const LibraryOverview = Html.component({
 
       const failed =
         failure !== undefined &&
-        loadFailed(h, describeFailure(failure, "load the Library"), Message.Retried());
+        LoadFailed(h, {
+          key: "failure",
+          props: {
+            message: describeFailure(failure, "load the Library"),
+            waiting: listing.waiting,
+          },
+          onEmit: () => Message.Retried(),
+        });
 
       if (failure?._tag === "Denied") {
         return page.children(failed);
