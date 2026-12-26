@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import {
   defaultPreferences,
   defaultLibraryView,
+  defaultLocalWorkView,
   defaultSessionsView,
   defaultUsageView,
 } from "@fleetfrog/protocol/domain/preferences";
@@ -79,6 +80,8 @@ test(
         machine: {},
         usage: defaultUsageView,
         libraryScripts: false,
+        repositoryView: "local-work",
+        localWork: defaultLocalWorkView,
       });
       assert.deepEqual<unknown>(yield* get(null), {
         ...shared,
@@ -90,6 +93,8 @@ test(
         machine: {},
         usage: defaultUsageView,
         libraryScripts: false,
+        repositoryView: "local-work",
+        localWork: defaultLocalWorkView,
       });
       assert.deepEqual(yield* get(newcomer), defaultPreferences);
     }).pipe(Effect.provide(PreferencesStore.layer.pipe(Layer.provide(upgrade)))),

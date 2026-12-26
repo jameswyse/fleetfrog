@@ -9,7 +9,15 @@ export function placeKey(route: AppRoute) {
     return AppRoute.Fleet.href({ search: { compare: true } });
   }
 
-  return route._tag === "Repositories" && route.search.repo !== undefined
+  if (
+    route._tag === "LocalWork" ||
+    (route._tag === "RepositoryGrid" && route.search.repo === undefined)
+  ) {
+    return AppRoute.Repositories.href();
+  }
+
+  return (route._tag === "Repositories" || route._tag === "RepositoryGrid") &&
+    route.search.repo !== undefined
     ? AppRoute.Repositories.href({ search: { repo: route.search.repo } })
     : AppRoute.printPath(route);
 }

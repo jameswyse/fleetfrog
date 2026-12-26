@@ -108,8 +108,13 @@ export const App = Html.component({
     const signInOff = AsyncResult.isSuccess(session) && session.value._tag === "Open";
     const title = route._tag === "Account" && signInOff ? "Appearance" : titles[route._tag];
 
+    const repositorySection =
+      route._tag === "LocalWork" ? "Local work" : route._tag === "RepositoryGrid" ? "Grid" : null;
+
     const section =
-      route._tag === "Insights" && route.search.tab ? insightNames[route.search.tab] : null;
+      route._tag === "Insights" && route.search.tab
+        ? insightNames[route.search.tab]
+        : repositorySection;
 
     return [Head.title(section ? `${section} · ${title} · FleetFrog` : `${title} · FleetFrog`)];
   },

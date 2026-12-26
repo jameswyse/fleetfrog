@@ -13,7 +13,10 @@ export const NameOptions = Html.component({
 }).make({
   init: ($) =>
     $.set(null).run(
-      Router.patchSearch(AppRoute, $.props.address, $.props.opened.search).pipe(Command.asNoop),
+      ($.props.address._tag === "Repositories"
+        ? Router.replace(AppRoute, $.props.opened)
+        : Router.patchSearch(AppRoute, $.props.address, $.props.opened.search)
+      ).pipe(Command.asNoop),
     ),
   update: () => null,
   view: (h) => h.text(""),

@@ -13,6 +13,7 @@ import {
   stateFilter,
   switchBranch,
 } from "./testFleet.ts";
+import { createProject, linkRepository, testOwner } from "./testOwner.ts";
 
 const fixtures = fixturePaths(fleetDirectory());
 
@@ -21,7 +22,7 @@ test("[deterministic] search and changes filters show the matching repositories"
   screen,
   browser,
 }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   const table = screen.getByRole("table");
 
   await expect(table).toContainText("clean-project");
@@ -57,7 +58,7 @@ test("[deterministic] closing a repo's panel keeps the latest search, and Back d
   await browser.setViewport({ width: 1440, height: 900 });
   await app.open("/fleet");
   await expect(screen.getByRole("heading", { name: "Fleet", exact: true })).toBeVisible();
-  await app.open("/repos");
+  await app.open("/repos/grid");
 
   const checkout = (name: string) =>
     screen.getByRole("row").filter({ hasText: name }).getByRole("button", { name: /main/ });
@@ -69,9 +70,9 @@ test("[deterministic] closing a repo's panel keeps the latest search, and Back d
   await expect(screen.getByRole("heading", { name: /^dirty-project/ })).toBeVisible();
   await screen.getByRole("button", { name: "Close", exact: true }).click();
   await expect(checkout("dirty-project")).toBeFocused();
-  await expect(browser).toHaveURL(/\/repos\?q=dirty-project$/);
+  await expect(browser).toHaveURL(/\/repos\/grid\?q=dirty-project$/);
   await browser.back();
-  await expect(browser).toHaveURL(/\/repos$/);
+  await expect(browser).toHaveURL(/\/repos\/grid$/);
   await checkout("clean-project").click();
   await expect(screen.getByRole("heading", { name: /^clean-project/ })).toBeVisible();
   await screen.getByRole("button", { name: "Close", exact: true }).click();
@@ -83,7 +84,7 @@ test("[deterministic] a repository joins a group from its menu and leaves it whe
   app,
   screen,
 }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   const table = screen.getByRole("table");
   const repository = table.getByRole("button", { name: /^clean-project/ }).first();
 
@@ -128,7 +129,7 @@ test("[deterministic] Escape in a repo's panel closes the panel and leaves the f
   screen,
 }) => {
   await browser.setViewport({ width: 1440, height: 900 });
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await stateFilter(screen, "Has changes");
   await screen
     .getByRole("row", { name: /clean-project/ })
@@ -145,7 +146,7 @@ test("[deterministic] Escape in a repo's panel closes the panel and leaves the f
 });
 
 test("[deterministic] switch a clean checkout through the dashboard", async ({ app, screen }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await screen
     .getByRole("row", { name: /clean-project/ })
     .getByRole("button", { name: /main/ })
@@ -160,7 +161,7 @@ test("[deterministic] switching a dirty checkout preserves the changes in a stas
   app,
   screen,
 }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await screen
     .getByRole("row", { name: /dirty-switch-project/ })
     .getByRole("button", { name: /main/ })
@@ -185,7 +186,7 @@ test("[deterministic] switching can discard the changes into the trash instead",
   app,
   screen,
 }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await screen
     .getByRole("row", { name: /discard-switch-project/ })
     .getByRole("button", { name: /main/ })
@@ -210,7 +211,7 @@ test("[deterministic] switching can discard the changes into the trash instead",
 });
 
 test("[deterministic] pull fast-forwards from a local bare remote", async ({ app, screen }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await screen
     .getByRole("row", { name: /pull-project/ })
     .getByRole("button", { name: /main/ })
@@ -233,7 +234,7 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
   browser,
   screen,
 }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await screen
     .getByRole("row", { name: /^archive-project / })
     .getByRole("button", { name: /main/ })
@@ -244,7 +245,7 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
 
   await expect(dialog).toContainText("1 linked worktree");
   await dialog.getByRole("button", { name: "Archive", exact: true }).click();
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await expect(screen.getByRole("table")).toBeVisible();
 
   if (await browser.evaluate<boolean>("window.innerWidth < 640")) {
@@ -286,6 +287,128 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
     .poll(() => existsSync(path.join(fixtures.archiveProject, ".git/fleetfrog-archive.json")))
     .toBe(false);
 
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await expect(screen.getByRole("row", { name: /^archive-project / })).toBeVisible();
 });
+
+test("[deterministic] Local work opens the checkout and Repos remembers the selected view", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await app.open("/repos/grid");
+  await expect(screen.getByRole("table")).toBeVisible();
+  await app.open("/repos");
+  await expect(browser).toHaveURL(/\/repos\/grid$/);
+  const views = screen.getByRole("navigation", { name: "Repos view" });
+  await views.getByRole("link", { name: "Local work" }).click();
+  const search = screen.getByRole("searchbox", { name: "Search local work" });
+  await expect(search).toBeVisible();
+  await search.fill("dirty");
+  const row = screen.getByRole("link", { name: /^dirty-project, main,/ }).first();
+  await expect(row).toContainText("change");
+  await search.fill("dirty-pro");
+  await search.fill("dirty-project");
+  await row.click();
+  await expect(
+    screen.getByRole("button", { name: "More actions for this checkout" }),
+  ).toBeVisible();
+  await browser.back();
+  await expect(search).toHaveValue("dirty-project");
+  await expect(row).toBeFocused();
+  await app.open("/repos");
+  await expect(browser).toHaveURL(/\/repos\/local-work$/);
+  await views.getByRole("link", { name: "Grid" }).click();
+  await expect(screen.getByRole("table")).toBeVisible();
+  await app.open("/repos");
+  await expect(browser).toHaveURL(/\/repos\/grid$/);
+});
+
+test("[deterministic] Local work distinguishes unavailable projects and expired pages from empty results", async ({
+  app,
+  screen,
+}) => {
+  await app.open("/repos/local-work?project=aaaaaaaa-0000-4000-8000-000000000000");
+  await screen.getByRole("button", { name: "Clear project filter", exact: true }).click();
+  const row = screen.getByRole("link", { name: /^dirty-project, main,/ }).first();
+  await expect(row).toBeVisible();
+
+  await app.open("/repos/local-work?page=99");
+  await expect(screen.getByText("This page is empty.")).toBeVisible();
+  await screen.getByRole("link", { name: "Last page" }).click();
+  await expect(row).toBeVisible();
+});
+
+test("[deterministic] closing a checkout returns to the filtered Local work row and scroll position", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/repos/local-work?q=project&page=0");
+  const row = screen.getByRole("list", { name: "Local work" }).getByRole("link").last();
+  const pageTop = () => browser.evaluate<number>("() => Math.round(scrollY)");
+  const close = screen.getByRole("button", { name: "Close", exact: true });
+  await expect(row).toBeVisible();
+  await browser.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)");
+  await expect.poll(pageTop).toBeGreaterThan(0);
+  const top = await pageTop();
+  const checkout = await row.getAttribute("href");
+
+  for (const action of ["Menu", "Forward", "Close"]) {
+    if (action === "Menu") {
+      await row.press("Shift+F10");
+      await screen.getByRole("menuitem", { name: "Open checkout", exact: true }).click();
+    } else if (action === "Forward") {
+      await browser.forward();
+    } else {
+      await row.click();
+    }
+
+    await expect(close).toBeVisible();
+
+    if (action === "Menu") {
+      await browser.keyboard.press("Escape");
+    } else {
+      await close.click();
+    }
+
+    await expect(browser).toHaveURL(/\/repos\/local-work\?q=project&page=0$/);
+    await expect(row).toBeFocused();
+    await expect.poll(pageTop).toBe(top);
+  }
+
+  await app.open("/repos");
+  await expect(browser).toHaveURL(/\/repos\/local-work$/);
+
+  if (!checkout) {
+    throw new Error("The row needs a checkout link");
+  }
+
+  await app.open(checkout);
+  await close.click();
+  await expect(browser).toHaveURL(/\/repos\/grid$/);
+});
+
+testOwner(
+  "[deterministic] closing a checkout waits for the project filter before restoring the scroll position",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    await linkRepository(screen, "dirty-project");
+    await expect(screen.getByRole("link", { name: /^Repos\s*1$/ })).toBeVisible();
+    const project = new URL(await browser.url()).pathname.split("/").at(-1);
+    const width = await browser.evaluate<number>("window.innerWidth");
+    await browser.setViewport({ width, height: 280 });
+    await browser.goto(`${fleet.url}/repos/local-work?project=${project}`);
+    const row = screen.getByRole("list", { name: "Local work" }).getByRole("link").last();
+    await expect(row).toBeVisible();
+    const pageTop = () => browser.evaluate<number>("() => Math.round(scrollY)");
+    await browser.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)");
+    await expect.poll(pageTop).toBeGreaterThan(0);
+    const top = await pageTop();
+    await row.click();
+    await screen.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(row).toBeFocused();
+    await expect.poll(pageTop).toBe(top);
+  },
+);

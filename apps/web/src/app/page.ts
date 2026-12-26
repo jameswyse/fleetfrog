@@ -37,6 +37,10 @@ const Projects = Component.lazy("Projects", () =>
   import("#/features/projects/Projects.ts").then((module) => module.Projects),
 );
 
+const LocalWorkPage = Component.lazy("LocalWorkPage", () =>
+  import("#/features/repositories/local/LocalWorkPage.ts").then((module) => module.LocalWorkPage),
+);
+
 const RepositoriesPage = Component.lazy("RepositoriesPage", () =>
   import("#/features/repositories/RepositoriesPage.ts").then((module) => module.RepositoriesPage),
 );
@@ -173,7 +177,14 @@ export function page<M>(
       : LibraryPage(h, { fallback, key: `${revision}:library`, props: { owner, route } });
 
   return AppRoute.match(current, {
-    Repositories: (route) => RepositoriesPage(h, { fallback, key, props: { route } }),
+    Repositories: (route) =>
+      RepositoriesPage(h, {
+        fallback,
+        key,
+        props: { route: AppRoute.RepositoryGrid({ search: route.search }) },
+      }),
+    RepositoryGrid: (route) => RepositoriesPage(h, { fallback, key, props: { route } }),
+    LocalWork: (route) => LocalWorkPage(h, { fallback, key, props: { route, owner } }),
     Account: (route) => AccountPage(h, { fallback, key, props: { route } }),
     AuditLog: (route) =>
       AuditLogPage(h, { fallback, key, props: { route, admin: user?.role === "admin" } }),

@@ -24,8 +24,7 @@ import type {
 } from "@fleetfrog/protocol/domain/checkout";
 import type { MergeProof } from "@fleetfrog/protocol/domain/checkoutSummary";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
-
-import type { WorkingTree, WorkingTreeProblem } from "../workingTrees.ts";
+import type { WorkingTree, WorkingTreeProblem } from "@fleetfrog/protocol/domain/workingTrees";
 
 const stateWords = {
   ".": "",

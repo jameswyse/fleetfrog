@@ -1,16 +1,10 @@
 import { DateTime } from "effect";
 import { assert, describe, test } from "ubqtest";
 
-import { MachineId } from "@fleetfrog/protocol/domain/machine";
-
+import { MachineId } from "./machine.ts";
 import { outlineCell } from "./workingTrees.ts";
 
-import type {
-  Checkout,
-  GitStatus,
-  MergedPullRequest,
-  Upstream,
-} from "@fleetfrog/protocol/domain/checkout";
+import type { Checkout, GitStatus, MergedPullRequest, Upstream } from "./checkout.ts";
 
 const at = DateTime.makeUnsafe("2026-10-20T00:00:00Z");
 const none = { items: [], total: 0 };

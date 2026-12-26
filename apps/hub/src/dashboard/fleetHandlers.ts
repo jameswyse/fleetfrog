@@ -1,4 +1,4 @@
-import { Effect, Equal, Stream } from "effect";
+import { DateTime, Effect, Equal, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -20,6 +20,8 @@ import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { FolderRequests } from "../agents/folderRequests.ts";
 import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { localWork } from "../catalogue/localWork.ts";
+import { withFolderSessions } from "../history/folderSessions.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
@@ -112,6 +114,35 @@ export const FleetHandlers = FleetRpcs.toLayer(
           }),
         ).pipe(streamStorage),
       StayPresent: () => presence.watch,
+      WatchLocalWork: (input) =>
+        Stream.unwrap(
+          CurrentViewer.useSync((viewer) => {
+            const pages = Stream.zipLatest(
+              feed.watch(viewerRole(viewer)),
+              Stream.tick("1 minute"),
+            ).pipe(
+              Stream.mapEffect(([fleet]) =>
+                Effect.map(DateTime.now, (now) => localWork(fleet, input, now, viewerRole(viewer))),
+              ),
+              Stream.changes,
+            );
+
+            if (viewer._tag === "Anyone") {
+              return pages;
+            }
+
+            const sessionUpdates = notices.watch(viewer.userId).pipe(
+              Stream.filter((topics) => topics.includes("sessions")),
+              Stream.as(undefined),
+              Stream.prepend([undefined]),
+            );
+
+            return Stream.zipLatest(pages, sessionUpdates).pipe(
+              Stream.mapEffect(([page]) => withFolderSessions(sql, viewer.userId, page)),
+              Stream.changes,
+            );
+          }),
+        ).pipe(streamStorage),
       WatchChanges: () =>
         Stream.unwrap(
           CurrentViewer.useSync((viewer) =>

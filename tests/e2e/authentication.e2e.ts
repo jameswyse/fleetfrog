@@ -156,7 +156,7 @@ testOwner(
     await screen.getByRole("link", { name: "Trash", exact: true }).click();
     await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
     await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toHaveCount(0);
-    await browser.goto(`${fleet.url}/repos`);
+    await browser.goto(`${fleet.url}/repos/grid`);
     await screen
       .getByRole("row", { name: /^dirty-project / })
       .getByRole("button", { name: /main/ })
@@ -179,7 +179,7 @@ testOwner(
     for (const route of ["/settings/authentication/users", "/repos/archive"]) {
       await browser.goto(fleet.url + route);
       await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
-      await expect(browser).toHaveURL(/\/repos$/);
+      await expect(browser).toHaveURL(/\/repos\/(local-work|grid)$/);
       await expect(screen.getByText("Only admins can open that page.")).toBeVisible();
     }
 

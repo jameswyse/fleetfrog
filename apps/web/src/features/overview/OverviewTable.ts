@@ -40,6 +40,9 @@ export const overviewGrids = {
   even:
     grid +
     "@machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @machines:grid-cols-[minmax(12rem,1.7fr)] @min-[64rem]:grid-cols-[minmax(12rem,2.75fr)]",
+  work:
+    grid +
+    "@machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @machines:grid-cols-[minmax(10rem,1.1fr)]",
   wideName: grid + "@machines:flex",
 };
 

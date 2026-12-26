@@ -33,7 +33,7 @@ import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutServic
 import { RepositoryToolbar } from "./RepositoryToolbar.ts";
 import { testLayoutDashboard } from "./testLayoutDashboard.ts";
 
-const route = AppRoute.Repositories({
+const route = AppRoute.RepositoryGrid({
   search: {
     q: "shop",
     repo: repository.key,
@@ -83,13 +83,13 @@ test("clearing search or filters replaces just that search parameter, closing dr
   });
   const closed = start().send({ _tag: "Closed" });
   assert.deepEqual(closed.pending[0]?.command.args, {
-    closed: AppRoute.Repositories({ search: { q: "shop", filter: "changes" } }),
+    closed: AppRoute.RepositoryGrid({ search: { q: "shop", filter: "changes" } }),
   });
 });
 
 test("on a narrow screen the summary opens over the grid, and a repository opened from it closes back to it", () => {
-  const grid = AppRoute.Repositories({ search: { q: "shop" } });
-  const summary = AppRoute.Repositories({ search: { q: "shop", summary: true } });
+  const grid = AppRoute.RepositoryGrid({ search: { q: "shop" } });
+  const summary = AppRoute.RepositoryGrid({ search: { q: "shop", summary: true } });
 
   const scene = HtmlScene.start(RepositoriesPage, { route: grid })
     .loaded("hub", live)
@@ -108,7 +108,7 @@ test("on a narrow screen the summary opens over the grid, and a repository opene
   assert(covered());
 
   scene.props({
-    route: AppRoute.Repositories({ search: { ...summary.search, repo: repository.key } }),
+    route: AppRoute.RepositoryGrid({ search: { ...summary.search, repo: repository.key } }),
   });
   scene.childEmit(RepositoryPanel, "panel", { _tag: "Closed" });
   assert.deepEqual(scene.pending.at(-1)?.command.args, { closed: summary });
@@ -126,14 +126,14 @@ test("on a narrow screen the summary opens over the grid, and a repository opene
 });
 
 test("returning from a full-screen checkout restores the previous cell on history navigation", () => {
-  const grid = AppRoute.Repositories({ search: { q: "shop" } });
+  const grid = AppRoute.RepositoryGrid({ search: { q: "shop" } });
 
   const scene = HtmlScene.start(RepositoriesPage, { route: grid })
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
     .mounted(narrowMark, true)
-    .props({ route: AppRoute.Repositories({ search: { repo: repository.key } }) })
+    .props({ route: AppRoute.RepositoryGrid({ search: { repo: repository.key } }) })
     .props({ route })
     .expectMount(EscapeSelection({}));
 
@@ -147,10 +147,10 @@ test("returning from a full-screen checkout restores the previous cell on histor
 });
 
 test("closing a repository returns to the summary section it was opened from, or to the grid", () => {
-  const grid = AppRoute.Repositories({ search: {} });
+  const grid = AppRoute.RepositoryGrid({ search: {} });
   const selection = { repository: repository.key, machine: machine.id };
 
-  const opened = AppRoute.Repositories({
+  const opened = AppRoute.RepositoryGrid({
     search: { repo: selection.repository, machine: selection.machine },
   });
 
@@ -191,7 +191,7 @@ test("closing a repository returns to the summary section it was opened from, or
 });
 
 test("the toolbar and grid navigate independently, resetting the checkout path on selection", () => {
-  const emptyRoute = AppRoute.Repositories({ search: {} });
+  const emptyRoute = AppRoute.RepositoryGrid({ search: {} });
 
   const start = () =>
     HtmlScene.start(RepositoriesPage, { route: emptyRoute })
@@ -283,7 +283,7 @@ test(
   "removing the last repository retains empty groups and the group save result",
   testEffect(() =>
     Effect.gen(function* () {
-      const emptyRoute = AppRoute.Repositories({ search: {} });
+      const emptyRoute = AppRoute.RepositoryGrid({ search: {} });
       const updates = yield* SubscriptionRef.make(live);
 
       const group = {
@@ -431,7 +431,7 @@ test(
         );
 
         const play = yield* HtmlPlay.make(RepositoriesPage, {
-          route: AppRoute.Repositories({ search: {} }),
+          route: AppRoute.RepositoryGrid({ search: {} }),
         }).pipe(Effect.provide(services));
 
         yield* play.expect(HtmlLocator.role("heading", { name: "Repos" })).toExist();

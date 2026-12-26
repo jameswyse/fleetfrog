@@ -8,7 +8,7 @@ test("[deterministic] search shortcut, empty results and URL survive reload", as
   screen,
   browser,
 }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   const search = screen.getByRole("searchbox", { name: "Search repositories" });
   await expect(search).toBeFocused();
@@ -34,7 +34,7 @@ test("[deterministic] out-of-sync filter selects checkouts behind their upstream
   screen,
   browser,
 }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
 
   const outOfSync = await stateFilter(screen, "Out of sync");
   await outOfSync.press("Space");
@@ -154,7 +154,7 @@ test("[deterministic] repository panel shows checkouts and machine menus", async
   app,
   screen,
 }) => {
-  await app.open("/repos");
+  await app.open("/repos/grid");
   await screen.getByRole("button", { name: "dirty-project", exact: true }).click();
   await expect(screen.getByRole("complementary")).toContainText("E2E machine");
   await screen.getByRole("button", { name: "Close", exact: true }).click();

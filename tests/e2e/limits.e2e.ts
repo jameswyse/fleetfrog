@@ -77,7 +77,7 @@ test("[deterministic] the top menu fits on one line and stays in place while act
 
   try {
     await browser.setViewport({ width: 320, height: 844 });
-    await browser.goto(`${hub.url}/repos`);
+    await browser.goto(`${hub.url}/repos/grid`);
     await expect(screen.getByRole("button", { name: "Repos, menu" })).toBeVisible();
     await expect.poll(linesOfLinks).toEqual({ fits: true, links: 0, lines: 0 });
 

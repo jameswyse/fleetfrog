@@ -9,6 +9,7 @@ import { ProjectTab } from "#/features/projects/projectTabs.ts";
 import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
 import { StepName } from "#/features/sessions/timeline/timelineRows.ts";
 import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clientSignIn";
+import { WorkFilter } from "@fleetfrog/protocol/dashboard/localWork";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { BranchKey } from "@fleetfrog/protocol/domain/branchKey";
@@ -162,18 +163,30 @@ export const SessionOrigin = Schema.Struct({
 });
 export type SessionOrigin = typeof SessionOrigin.Type;
 
+const gridOptions = {
+  search: {
+    ...shownRepository,
+    mode: retired,
+    q: Schema.optionalKey(searchText),
+    tab: Schema.optionalKey(Schema.Literal("about")),
+    summary: Schema.optionalKey(Schema.Literal(true)),
+  },
+};
+
 export const AppRoute = Route.union({
   Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
   SetUp: Route.make("/set-up"),
   ClientSignIn: Route.make(authorizePath, { search: ClientSignIn.fields }),
   Home: Route.make("/"),
-  Repositories: Route.make("/repos", {
+  Repositories: Route.make("/repos", gridOptions),
+  RepositoryGrid: Route.make("/repos/grid", gridOptions),
+  LocalWork: Route.make("/repos/local-work", {
     search: {
-      ...shownRepository,
-      mode: retired,
       q: Schema.optionalKey(searchText),
-      tab: Schema.optionalKey(Schema.Literal("about")),
-      summary: Schema.optionalKey(Schema.Literal(true)),
+      filter: Schema.optionalKey(WorkFilter),
+      machine: Schema.optionalKey(MachineId),
+      project: Schema.optionalKey(ProjectId),
+      page: Schema.optionalKey(Count),
     },
   }),
   Archive: Route.make("/repos/archive"),
@@ -332,6 +345,8 @@ export const libraryTrashHref = `${AppRoute.Trash.href()}#${libraryTrashId}`;
 export const titles = {
   Home: "Home",
   Repositories: "Repos",
+  RepositoryGrid: "Repos",
+  LocalWork: "Repos",
   Account: "Profile",
   RetiredActivity: "Audit log",
   RetiredRunning: "Running",

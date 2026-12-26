@@ -67,7 +67,7 @@ const screens = {
     link: 'main a[href^="/sessions/"]:has-text("A customer\'s endpoint was down")',
     ready: "tool calls",
   },
-  repos: { path: "/repos", ready: allOnline },
+  repos: { path: "/repos/grid", ready: allOnline },
   settings: {
     path: "/settings/sessions",
     ready: "MacBook Pro",

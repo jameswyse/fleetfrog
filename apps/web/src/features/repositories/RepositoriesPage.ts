@@ -24,6 +24,7 @@ import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { CurrentLayout } from "./RepositoryLayoutService.ts";
 import { RepositorySelection } from "./RepositorySelection.ts";
 import { RepositoryToolbar, summaryButtonId, ToolbarEvents } from "./RepositoryToolbar.ts";
+import { repositoryViews } from "./repositoryViews.ts";
 
 import type { View } from "effect/ui";
 
@@ -109,7 +110,7 @@ export class RestoreFocus extends Command.Service<RestoreFocus>()("web/RestoreFo
   );
 }
 
-function selectedCell({ search }: Extract<AppRoute, { _tag: "Repositories" }>) {
+function selectedCell({ search }: Extract<AppRoute, { _tag: "RepositoryGrid" }>) {
   return search.repo === undefined
     ? null
     : { repository: search.repo, machine: search.machine ?? null };
@@ -117,7 +118,7 @@ function selectedCell({ search }: Extract<AppRoute, { _tag: "Repositories" }>) {
 
 export const RepositoriesPage = Html.component({
   name: "RepositoriesPage",
-  props: Schema.Struct({ route: AppRoute.subset(["Repositories"]) }),
+  props: Schema.Struct({ route: AppRoute.subset(["RepositoryGrid"]) }),
   model: Schema.Struct({
     narrow: Schema.Boolean,
     summarySection: Schema.NullOr(Schema.String),
@@ -212,7 +213,7 @@ export const RepositoriesPage = Html.component({
 
         return $.run(
           closePanel(
-            AppRoute.Repositories({
+            AppRoute.RepositoryGrid({
               search: {
                 ...(filter && { filter }),
                 ...(q !== undefined && { q }),
@@ -248,6 +249,7 @@ export const RepositoriesPage = Html.component({
         return h.div(
           h.div(
             heading,
+            repositoryViews(h, "grid"),
             EmptyState(
               h,
               "No machines yet",
@@ -274,6 +276,7 @@ export const RepositoriesPage = Html.component({
         return h.div(
           h.div(
             heading,
+            repositoryViews(h, "grid"),
             EmptyState(
               h,
               "No machine has repositories turned on",

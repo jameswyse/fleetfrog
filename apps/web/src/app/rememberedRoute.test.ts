@@ -10,6 +10,7 @@ const machine = "/fleet/aaaaaaaa-0000-4000-8000-000000000000";
 const project = "/projects/bbbbbbbb-0000-4000-8000-000000000000";
 
 const chosen = {
+  repositoryView: "grid",
   usage: {
     range: "week",
     by: "model",
@@ -18,9 +19,9 @@ const chosen = {
     columns: ["output"],
   },
   machine: { metric: "memory", range: "day" },
-} satisfies Pick<Preferences, "usage" | "machine">;
+} satisfies Pick<Preferences, "usage" | "machine" | "repositoryView">;
 
-const nothingChosen = { usage: {}, machine: {} };
+const nothingChosen = { usage: {}, machine: {}, repositoryView: "local-work" } as const;
 
 const parse = (address: string) => Option.getOrThrow(AppRoute.parse(address));
 
@@ -67,3 +68,19 @@ for (const address of [
     assert.equal(opened(address, chosen), null);
   });
 }
+
+test("the first visit opens local work, and only a bare Repos link uses the saved view", () => {
+  assert.deepEqual(opened("/repos", nothingChosen), AppRoute.LocalWork());
+  assert.deepEqual(opened("/repos", chosen), AppRoute.RepositoryGrid());
+
+  for (const search of ["?filter=changes", "?q=api", "?repo=shop"]) {
+    assert.deepEqual<AppRoute | null>(
+      opened(`/repos${search}`, nothingChosen),
+      parse(`/repos/grid${search}`),
+    );
+  }
+
+  for (const address of ["/repos/archive", "/repos/grid", "/repos/local-work"]) {
+    assert.equal(opened(address, nothingChosen), null);
+  }
+});
