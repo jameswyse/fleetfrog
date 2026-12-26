@@ -244,3 +244,50 @@ for (const { provider, service, wrongKey, recorded, secrets } of besideBoat) {
     ),
   );
 }
+
+test(
+  "only admins can see or change runner prices and each actual change is recorded once",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { admin, user, dashboard, sql } = yield* setUp;
+      const linux = { _tag: "BuiltIn", name: "Linux x64" } as const;
+      const large = { _tag: "Label", name: "orchard-large" } as const;
+      const builtin = { runner: linux, price: 0.012 };
+      const custom = { runner: large, price: 0.045 };
+      const restore = { runner: linux, price: null };
+      const remove = { runner: large, price: null };
+
+      const prices = dashboard
+        .WatchRunnerPrices(undefined, admin)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.equal(
+        (yield* Effect.flip(Stream.runHead(dashboard.WatchRunnerPrices(undefined, user))))._tag,
+        "Forbidden",
+      );
+      assert.equal(
+        (yield* Effect.flip(dashboard.UpdateRunnerPrice({ change: builtin }, user)))._tag,
+        "Forbidden",
+      );
+      assert.deepEqual(yield* prices, []);
+
+      for (const change of [builtin, builtin, custom]) {
+        yield* dashboard.UpdateRunnerPrice({ change }, admin);
+      }
+
+      assert.deepEqual(yield* prices, [builtin, custom]);
+      yield* dashboard.UpdateRunnerPrice({ change: restore }, admin);
+      assert.deepEqual(yield* prices, [custom]);
+      yield* dashboard.UpdateRunnerPrice({ change: remove }, admin);
+      assert.deepEqual(yield* prices, []);
+      const entries = yield* recordedEntries(sql, ["Settings"]);
+      assert.deepEqual(
+        entries.map(({ event }) => event),
+        [builtin, custom, restore, remove].map((change) => ({
+          _tag: "RunnerPriceChanged" as const,
+          ...change,
+        })),
+      );
+    }),
+  ),
+);

@@ -12,7 +12,13 @@ export interface StoredSettings<A, Change> {
 }
 
 export const storedSettings = Effect.fnUntraced(function* <A, Change>(
-  column: "polling_json" | "cleanup_json" | "library_json" | "automation_json" | "prices_json",
+  column:
+    | "polling_json"
+    | "cleanup_json"
+    | "library_json"
+    | "automation_json"
+    | "prices_json"
+    | "runner_prices_json",
   codec: Schema.Codec<A, string>,
   initial: A,
   apply: (current: A, change: Change) => { next: A; applied: Change } | null,

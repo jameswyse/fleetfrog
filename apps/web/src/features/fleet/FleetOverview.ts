@@ -63,6 +63,7 @@ import {
   choicesWithSandboxes,
   describeSandboxGroup,
   isActive,
+  awakeCount,
   listSandboxes,
   sandboxGroup,
   sandboxesIndex,
@@ -274,10 +275,7 @@ export const FleetOverview = Html.component({
       const active = status !== null && isActive(status) ? status : null;
       const view = savedView(h.queries.preferences);
 
-      const awake =
-        status === null || status.connected.length === 0
-          ? null
-          : listSandboxes(status).awake.length;
+      const awake = status === null ? null : awakeCount(status);
 
       const offered = new Set(
         machineColumns

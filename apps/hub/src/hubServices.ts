@@ -21,6 +21,7 @@ import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { ChangeNotices } from "./dashboard/changeNotices.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
 import { GithubBilling } from "./github/githubBilling.ts";
+import { GithubJobs } from "./github/githubJobs.ts";
 import { GithubReadings } from "./github/githubReadings.ts";
 import { GithubStore } from "./github/githubStore.ts";
 import { CallPreparer } from "./history/activity/callPreparer.ts";
@@ -49,6 +50,7 @@ import { PollingStore } from "./settings/pollingStore.ts";
 import { PreferencesStore } from "./settings/preferencesStore.ts";
 import { PriceStore } from "./settings/priceStore.ts";
 import { RepositoryLayoutStore } from "./settings/repositoryLayoutStore.ts";
+import { RunnerPriceStore } from "./settings/runnerPriceStore.ts";
 import { TailscaleReadings } from "./tailscale/tailscaleReadings.ts";
 import { TailscaleStore } from "./tailscale/tailscaleStore.ts";
 import { UsageCounter } from "./usage/usageCounter.ts";
@@ -62,6 +64,7 @@ const Stores = Layer.mergeAll(
   CleanupStore.layer,
   AutomationStore.layer,
   PriceStore.layer,
+  RunnerPriceStore.layer,
   PreferencesStore.layer,
   RepositoryLayoutStore.layer,
   LibrarySettingsStore.layer,
@@ -86,7 +89,12 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(AgentUpdates.layer),
   Layer.provide(ReleaseCheck.layer),
   Layer.provideMerge(
-    Layer.mergeAll(GithubBilling.layer, GithubReadings.layer, TailscaleReadings.layer),
+    Layer.mergeAll(
+      GithubBilling.layer,
+      GithubJobs.layer,
+      GithubReadings.layer,
+      TailscaleReadings.layer,
+    ),
   ),
   Layer.provideMerge(AgentSessions.layer),
   Layer.provideMerge(Layer.merge(DashboardPresence.layer, LiveUsage.layer)),

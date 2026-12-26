@@ -11,6 +11,7 @@ import { DemoFleet } from "./demo/demoFleet.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demo/demoVisitor.ts";
 import { DemoWork } from "./demo/demoWork.ts";
 import { keepReadingGithubBilling } from "./github/githubBilling.ts";
+import { keepReadingGithubJobs } from "./github/githubJobs.ts";
 import { keepReadingGithub } from "./github/keepReadingGithub.ts";
 import { HubConfig } from "./hubConfig.ts";
 import { HubServices } from "./hubServices.ts";
@@ -27,6 +28,7 @@ const ReadConnections = Layer.effectDiscard(
   Effect.all([
     Effect.forkScoped(keepReadingGithub),
     Effect.forkScoped(keepReadingGithubBilling),
+    Effect.forkScoped(keepReadingGithubJobs),
     Effect.forkScoped(keepReadingSandboxes),
     Effect.forkScoped(keepReadingTailscale),
   ]),
