@@ -32,8 +32,8 @@ testOwner(
       await button(screen, "Allow access").click();
       await expect(screen.getByText("The client got its answer.")).toBeVisible();
       await client.finishSignIn();
-      expect(await client.listTools()).toContain("history-sessions");
-      expect(await client.listTools()).toContain("act");
+      expect(await client.listTools()).toContain("sessions-list");
+      expect(await client.listTools()).toContain("actions-run");
 
       await browser.goto(`${fleet.url}/settings/clients`);
 

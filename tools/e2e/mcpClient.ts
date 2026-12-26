@@ -22,10 +22,10 @@ const search = Effect.fnUntraced(function* ({ address, token, text }: Search) {
     Effect.provideService(McpClient.Transport, transport),
   );
 
-  const tool = (yield* client.listTools()).find(({ name }) => name === "history-sessions");
+  const tool = (yield* client.listTools()).find(({ name }) => name === "sessions-list");
 
   if (!tool) {
-    return yield* Effect.die(new Error("The hub doesn't offer history-sessions."));
+    return yield* Effect.die(new Error("The hub doesn't offer sessions-list."));
   }
 
   const { isError, content, structuredContent } = yield* client.callTool({

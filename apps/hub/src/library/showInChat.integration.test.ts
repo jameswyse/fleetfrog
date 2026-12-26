@@ -35,13 +35,13 @@ test(
       );
 
       const { tools, call, readResource } = yield* connect(reader.env);
-      const show = tools.find(({ name }) => name === "library-show");
-      const helper = tools.find(({ name }) => name === "library-show-files");
+      const show = tools.find(({ name }) => name === "library-display");
+      const helper = tools.find(({ name }) => name === "library-display-files");
       const resourceUri = "ui://fleetfrog/library-item";
       assert.deepEqual(show?._meta, { ui: { resourceUri } });
       assert.deepEqual(helper?._meta, { ui: { resourceUri, visibility: ["app"] } });
 
-      const shown = yield* call("library-show", { item, version: 1 });
+      const shown = yield* call("library-display", { item, version: 1 });
 
       const visible = {
         item,
@@ -54,7 +54,7 @@ test(
       assert.deepEqual(reply(shown), visible);
       assert.deepEqual(shown.structuredContent, visible);
 
-      assert.match(reply(yield* call("library-show", { item })), {
+      assert.match(reply(yield* call("library-display", { item })), {
         version: 2,
         link: `${url}/library/${item}`,
       });
@@ -74,12 +74,12 @@ test(
 
       assert.equal(yield* read(address), "# Lids");
 
-      const again = yield* call("library-show-files", { item, version: 1 });
+      const again = yield* call("library-display-files", { item, version: 1 });
       const opened = decodeFiles(again.structuredContent);
       assert.deepEqual(opened.files, files);
       assert.equal(yield* read(opened.address), "# Lids");
       assert.equal(
-        decodeItem((yield* call("library-show", { item })).structuredContent).version,
+        decodeItem((yield* call("library-display", { item })).structuredContent).version,
         2,
       );
 
@@ -124,7 +124,7 @@ test(
 
       const { call } = yield* connect(limited.env);
 
-      for (const name of ["library-show", "library-show-files"]) {
+      for (const name of ["library-display", "library-display-files", "library-show"]) {
         const refused = yield* call(name, { item, version: 1 });
         assert.equal(refused.isError, true);
         assert.equal(refused._meta?.[shownFilesKey], undefined);
@@ -143,9 +143,9 @@ test(
       const { call } = yield* connect(reader.env);
       const asked = yield* DateTime.now;
 
-      const shown = yield* call("library-show", { item });
-      const reopened = yield* call("library-show-files", { item });
-      const read = yield* call("library-read", { item });
+      const shown = yield* call("library-display", { item });
+      const reopened = yield* call("library-display-files", { item });
+      const read = yield* call("library-show", { item });
       const downloads = decodeDownloads(reply(yield* call("library-download", { item })));
 
       const isOpenAfter = (address: string, minutes: number) => {
@@ -186,7 +186,7 @@ test(
         const { id, env } = yield* grant(owner, "read", projects);
 
         const { call } = yield* connect(env);
-        const shown = yield* call("library-show", { item });
+        const shown = yield* call("library-display", { item });
         const { address, lead } = decodeFiles(shown._meta?.[shownFilesKey]);
 
         const status = Effect.promise(async () => (await fetch(`${address}/${lead.path}`)).status);

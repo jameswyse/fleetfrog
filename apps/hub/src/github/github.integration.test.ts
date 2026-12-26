@@ -11,6 +11,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
 import { execute, installationWithMachine } from "../client/testInstallation.ts";
+import { connect as connectMcp, reply } from "../client/testMcpClient.ts";
 import { testGithub } from "./testGithub.ts";
 
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
@@ -411,9 +412,15 @@ test(
         [1],
       );
       assert.equal((yield* page(admin)).identified, false);
-      const { client } = yield* grant(user.cookie, "read");
+      const { client, env } = yield* grant(user.cookie, "read");
       const listed = yield* client("ReadPullRequests", { page: 0, machine: null });
       assert.equal(listed.rows.length, 3);
+      const { call } = yield* connectMcp(env);
+      assert.match(reply(yield* call("repos-pulls")), { rows: [{}, {}, {}], total: 3 });
+      assert.match(reply(yield* call("repos-pulls", { page: 1 })), { rows: [], total: 3 });
+      assert.match(reply(yield* call("repos-pulls", { machine: machineId })), {
+        rows: [{ number: 1 }],
+      });
       assert(!("linked" in listed));
       assert(!JSON.stringify(listed).includes("gardener-id"));
       const { client: editor } = yield* grant(user.cookie, "edit");
@@ -424,7 +431,9 @@ test(
         name: "Orchard",
         commandId: randomUUID(),
       });
-      const { client: limited } = yield* grant(user.cookie, "read", [projectId]);
+      const { client: limited, env: restricted } = yield* grant(user.cookie, "read", [projectId]);
+      const reader = yield* connectMcp(restricted);
+      assert.match(reply(yield* reader.call("repos-pulls")), { rows: [], total: 0 });
       assert.equal((yield* limited("ReadPullRequests", { page: 0, machine: null })).total, 0);
       yield* execute(editor, {
         _tag: "Link",
@@ -435,6 +444,7 @@ test(
         commandId: randomUUID(),
       });
       assert.equal((yield* limited("ReadPullRequests", { page: 0, machine: null })).total, 3);
+      assert.match(reply(yield* reader.call("repos-pulls")), { rows: [{}, {}, {}], total: 3 });
       yield* dashboard.LinkGithub({ token: null }, { headers: user });
       assert.deepEqual(yield* login(user), { login: null });
       assert.equal((yield* page(user)).identified, false);

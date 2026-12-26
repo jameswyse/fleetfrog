@@ -45,7 +45,12 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const results = yield* Effect.forEach(
-        [["hstory-sessions"], ["history-session"], ["history-session", "--sesion", "x"]],
+        [
+          ["hstory-sessions"],
+          ["history-session"],
+          ["history-session", "--sesion", "x"],
+          ["repos", "--page=-1"],
+        ],
         (args) => run(args),
         { concurrency: 3 },
       );
@@ -145,6 +150,9 @@ test(
   "a command's help lists the values a flag accepts",
   liveEffect(() =>
     Effect.gen(function* () {
+      const change = yield* run(["act", "--help"]);
+      assert.contains(change.output, "described by actions.");
+      assert.notContains(change.output, "actions-list");
       const { output } = yield* run(["history-usage", "--help"]);
       const option = output.split("\n").find((line) => line.includes("--by"));
       assert.contains(

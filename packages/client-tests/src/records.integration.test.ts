@@ -35,8 +35,8 @@ test(
 
       const mcp = yield* connect(env);
       const tools = yield* mcp.listTools();
-      const record = tools.find((t) => t.name === "record");
-      const locate = tools.find((t) => t.name === "locate");
+      const record = tools.find((t) => t.name === "projects-record");
+      const locate = tools.find((t) => t.name === "projects-find");
       assert(record && locate);
       const remote = "https://example.test/orchard.git";
       const matches = mcp.callTool({ tool: locate, arguments: { remote } });

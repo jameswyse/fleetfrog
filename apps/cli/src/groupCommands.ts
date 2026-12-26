@@ -1,13 +1,19 @@
 import { Array } from "effect";
 import { Command } from "effect/cli";
 
-import type { operations } from "@fleetfrog/client-tools/operations";
+import { cliNames, type operations } from "@fleetfrog/client-tools/operations";
 
-type CommandName =
-  | (typeof operations)[number]["name"]
-  | "library-save"
-  | "library-download"
-  | "mcp";
+export const cliName = (name: (typeof operations)[number]["name"]) => cliNames[name];
+
+const commandReferences = new Map<string, string>([
+  ...Object.entries(cliNames),
+  ["library-display", "library-display over MCP"],
+]);
+
+export const cliDescription = (text: string) =>
+  text.replace(/[a-z]+(?:-[a-z]+)+/gu, (name) => commandReferences.get(name) ?? name);
+
+type CommandName = ReturnType<typeof cliName> | "library-save" | "library-download" | "mcp";
 
 type Group = "Projects" | "Machines" | "Sessions and usage" | "Library" | "Agents";
 

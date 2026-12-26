@@ -145,9 +145,9 @@ export async function startChatHost({
 
   const chat = {
     page: sandboxed(Schema.decodeUnknownSync(Page)(page)),
-    tool: `${prefix}library-show`,
+    tool: `${prefix}library-display`,
     input: { item },
-    result: await callTool("library-show", { item }),
+    result: await callTool("library-display", { item }),
   };
 
   const document = `<!doctype html>

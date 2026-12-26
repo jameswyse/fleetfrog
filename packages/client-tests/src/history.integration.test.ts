@@ -130,20 +130,20 @@ test(
       const { query, key, machineId, project, question, text } = yield* mcpHistory;
       const described = { title: question, startedBy: null };
 
-      assert.match((yield* query("history-sessions", { project })).structuredContent, {
+      assert.match((yield* query("sessions-list", { project })).structuredContent, {
         sessions: [
           { session: key.session, machine: machineId, project, folder, ...described, started: 0 },
         ],
         before: null,
       });
-      assert.match((yield* query("history-search", { text })).structuredContent, {
+      assert.match((yield* query("sessions-search", { text })).structuredContent, {
         hits: [{ session: key.session, ...described }],
       });
-      assert.match((yield* query("history-session", { session: key.session })).structuredContent, {
+      assert.match((yield* query("sessions-show", { session: key.session })).structuredContent, {
         session: { ...described, started: 0 },
       });
       assert.deepEqual(
-        (yield* query("history-sessions", { startedBy: key.session })).structuredContent,
+        (yield* query("sessions-list", { startedBy: key.session })).structuredContent,
         { sessions: [], before: null },
       );
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -158,7 +158,7 @@ test(
 
       const ask = Effect.fnUntraced(function* (client: Effect.Success<ReturnType<typeof connect>>) {
         const tools = yield* client.listTools();
-        const tool = tools.find(({ name }) => name === "history-sessions");
+        const tool = tools.find(({ name }) => name === "sessions-list");
         assert(tool);
 
         return { tools, found: yield* client.callTool({ tool, arguments: { text } }) };
@@ -203,7 +203,7 @@ test(
 
       assert.equal(saved._tag, "Position");
 
-      assert.match((yield* query("history-sessions", { edited: "src/lid.ts" })).structuredContent, {
+      assert.match((yield* query("sessions-list", { edited: "src/lid.ts" })).structuredContent, {
         sessions: [
           {
             session: key.session,
@@ -215,7 +215,7 @@ test(
         ],
       });
       assert.deepEqual(
-        (yield* query("history-sessions", { edited: "src/box.ts" })).structuredContent,
+        (yield* query("sessions-list", { edited: "src/box.ts" })).structuredContent,
         { sessions: [], before: null },
       );
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -229,7 +229,7 @@ test(
       const { query, key, machineId, text } = yield* mcpHistory;
 
       const found = Effect.fnUntraced(function* (filters: Schema.JsonObject) {
-        const answer = yield* query("history-sessions", filters);
+        const answer = yield* query("sessions-list", filters);
         assert(!answer.isError, JSON.stringify(answer));
 
         return answer.structuredContent;
@@ -269,7 +269,7 @@ test(
       const { query, key, text, project } = yield* mcpHistory;
 
       for (const scope of [{ project }, { session: key.session }]) {
-        const search = query("history-search", { text, ...scope });
+        const search = query("sessions-search", { text, ...scope });
         assert.match((yield* search).structuredContent, {
           hits: [{ session: key.session, ordinal: 2, offset: 8192 }],
         });
@@ -283,7 +283,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { query } = yield* mcpHistory;
-      const answer = JSON.stringify(yield* query("history-search", { text: "pu" }));
+      const answer = JSON.stringify(yield* query("sessions-search", { text: "pu" }));
       assert.contains(answer, "Search text needs at least 3 characters.");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
@@ -294,7 +294,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { query, key, text } = yield* mcpHistory;
-      const read = query("history-session", { session: key.session, from: 2, offset: 8192 });
+      const read = query("sessions-show", { session: key.session, from: 2, offset: 8192 });
       const page = (yield* read).structuredContent;
       assert(page);
       assert.match(page, {
@@ -314,7 +314,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { query, key, text, firstPart, question } = yield* mcpHistory;
-      const page = (yield* query("history-session", { session: key.session })).structuredContent;
+      const page = (yield* query("sessions-show", { session: key.session })).structuredContent;
       assert(page);
       assert.match(page, {
         events: [
@@ -339,8 +339,8 @@ test(
       const { query, expected } = hub;
       const { from, to, timeZone } = usageRead;
       const range = { from, to, timeZone };
-      const totals = query("history-usage", range);
-      const elsewhere = query("history-usage", { ...range, project: null });
+      const totals = query("usage-show", range);
+      const elsewhere = query("usage-show", { ...range, project: null });
       assert.match((yield* elsewhere).structuredContent, {
         total: null,
         groups: [],
@@ -353,13 +353,13 @@ test(
         [],
       );
 
-      const overTime = query("history-usage", { ...range, series: true });
+      const overTime = query("usage-show", { ...range, series: true });
       assert.match((yield* overTime).structuredContent, {
         ...expected,
         series: [{ id: expected.groups[0]?.id, tokens: 60 }],
       });
 
-      for (const report of ["history-activity", "history-failures"]) {
+      for (const report of ["insights-show", "insights-failures"]) {
         assert.match((yield* query(report, range)).structuredContent, range);
       }
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -373,11 +373,11 @@ test(
       const { query, setSessionAccess, owner, reader, project, key, text, question } =
         yield* mcpHistory;
 
-      const sessions = query("history-sessions", { project });
-      const search = query("history-search", { text, project, from: "2026-01-01" });
-      const read = query("history-session", { session: key.session, from: 2, offset: 8192 });
-      const totals = query("history-usage", {});
-      const failures = query("history-failures", { project });
+      const sessions = query("sessions-list", { project });
+      const search = query("sessions-search", { text, project, from: "2026-01-01" });
+      const read = query("sessions-show", { session: key.session, from: 2, offset: 8192 });
+      const totals = query("usage-show", {});
+      const failures = query("insights-failures", { project });
       const requests = [sessions, search, read, totals, failures];
 
       for (const request of requests) {
@@ -562,7 +562,7 @@ test(
         }),
       ]);
 
-      const plans = query("plan-limits", {});
+      const plans = query("limits-show", {});
       const result = yield* plans;
       assert.matchOnly(result.structuredContent, {
         accounts: [
@@ -586,10 +586,10 @@ test(
           },
         ],
       });
-      assert.deepEqual((yield* query("plan-limits", { agent: "codex" })).structuredContent, {
+      assert.deepEqual((yield* query("limits-show", { agent: "codex" })).structuredContent, {
         accounts: [],
       });
-      assert((yield* query("plan-limits", { agent: "deepseek" })).isError);
+      assert((yield* query("limits-show", { agent: "deepseek" })).isError);
 
       yield* setSessionAccess(owner, reader.id, false);
       const denied = yield* plans;
@@ -709,10 +709,10 @@ test(
         accounts: [{ tool, plan: "Orchard" }],
       });
       const query = yield* readOnlyTools(env);
-      assert.match((yield* query("history-search", { text: "pear" })).structuredContent, {
+      assert.match((yield* query("sessions-search", { text: "pear" })).structuredContent, {
         hits: [{ tool, snippet: "pear" }],
       });
-      assert((yield* query("history-sessions", { agent: tool })).isError);
+      assert((yield* query("sessions-list", { agent: tool })).isError);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

@@ -543,7 +543,7 @@ test(
 
         assert.match(yield* Effect.promise(() => reply.json()), { _tag: "Saved", version: 1 });
 
-        const read = yield* call("library-read", { item: receipt.item });
+        const read = yield* call("library-show", { item: receipt.item });
         assert.match(read.structuredContent, {
           title: "Lid from above",
           projectName: "Orchard",
@@ -557,14 +557,14 @@ test(
         const { link } = yield* decodeLink(read.structuredContent);
         assert(link.endsWith(`/library/${receipt.item}`));
 
-        const pinned = yield* call("library-read", { item: receipt.item, version: 1 });
+        const pinned = yield* call("library-show", { item: receipt.item, version: 1 });
         assert.match(pinned.structuredContent, { link: `${link}/versions/1` });
 
         const { path: imagePath } = yield* Schema.decodeUnknownEffect(
           Schema.Struct({ file: Schema.Struct({ path: Schema.String }) }),
         )(read.structuredContent).pipe(Effect.map(({ file }) => file));
 
-        const named = yield* call("library-read", { item: receipt.item, path: imagePath });
+        const named = yield* call("library-show", { item: receipt.item, path: imagePath });
         assert.match(named.structuredContent, { link });
 
         const downloads = yield* call("library-download", { item: receipt.item });
@@ -577,7 +577,7 @@ test(
       }
 
       const mcp = yield* connect(env);
-      const locate = (yield* mcp.listTools()).find(({ name }) => name === "locate");
+      const locate = (yield* mcp.listTools()).find(({ name }) => name === "projects-find");
       assert(locate);
       assert.match(
         (yield* mcp.callTool({ tool: locate, arguments: { remote } })).structuredContent,
@@ -644,7 +644,7 @@ test(
         [
           call("library-search", { text: "every day" }),
           call("library-search", { text: "every day", archived: true }),
-          call("library-read", { item: old.item }),
+          call("library-show", { item: old.item }),
           call("library-download", { item: old.item }),
         ],
         { concurrency: 4 },

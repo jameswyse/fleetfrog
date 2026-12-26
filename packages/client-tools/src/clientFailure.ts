@@ -158,14 +158,14 @@ export type ClientFailure =
 
 const messages = {
   ActionChanged:
-    "This changed since you read it. Call actions again and review the difference before trying again.",
+    "This changed since you read it. Read the settings again and review the difference before trying again.",
   Invalid: "Check the arguments against the command or tool description.",
   Configuration:
     "Set FLEETFROG_HUB_URL to your hub's address, such as https://hub.example.com, and FLEETFROG_PROJECTS_TOKEN to a token you create in Settings › Clients.",
   Conflict:
-    "Check current records with locate. Replace only a current record of the same kind and use a fresh command ID for each change.",
+    "Check the project's current records. Replace only a current record of the same kind and use a fresh command ID for each change.",
   ProblemConflict:
-    "That problem isn't in this project, it's already closed and can't be marked as fixed, or this command ID was used for a different change. Check it with problems, and use a fresh command ID for each change.",
+    "That problem isn't in this project, it's already closed and can't be marked as fixed, or this command ID was used for a different change. Check the list of problems, and use a fresh command ID for each change.",
   PlanLimitsDenied: "Plan limits need a token that can read sessions in all projects.",
   Denied:
     "Not found, or this token doesn't have access. Check any ID you gave, then what the token can do in Settings › Clients.",
@@ -182,7 +182,7 @@ const messages = {
   LibraryFull:
     "The hub doesn't have enough free space. Tell the owner, because nothing else can be saved until there is.",
   LibraryItemArchived:
-    "That item is already archived, with a different reason or replacement. Read it with library-read. To change them, restore it first.",
+    "That item is already archived, with a different reason or replacement. To change them, restore it first.",
   LibraryItemMissing: "That item isn't in the Library, or this token can't see it.",
   LibraryUnavailable:
     "The hub can't reach the Library's files at the moment. Titles and details still work. Tell the owner if it continues.",
@@ -309,7 +309,7 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
     return {
       reason: "LibraryItemArchived",
       message:
-        "That item is archived, so it can't take a new version. Read it with library-read. Save to its replacement, or restore it first if it's still right.",
+        "That item is archived, so it can't take a new version. Save to its replacement, or restore it first if it's still right.",
     };
   }
 
@@ -318,7 +318,7 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
       reason: reason._tag,
       message:
         reason.because === "Archived"
-          ? "The replacement is archived too. Read it with library-read and use the item that replaced it."
+          ? "The replacement is archived. Choose an active Library item or leave out the replacement."
           : "The replacement isn't in the Library. Check its item ID, and wait until its first version is saved.",
     };
   }
