@@ -56,7 +56,7 @@ test(
       const { hub, owner, grant, allow, revision } = yield* setup;
       const editor = yield* hub.grant(owner, "edit");
       const { tools } = yield* connect(editor.env);
-      assert(!tools.some(({ name }) => name === "act"));
+      assert(!tools.some(({ name }) => name === "actions-run"));
 
       const update = {
         action: "UpdatePolling",
@@ -116,15 +116,15 @@ test(
     Effect.gen(function* () {
       const { hub, owner, grant, read, change } = yield* setup;
       const { tools, call } = yield* connect(grant.env);
-      assert(tools.some(({ name }) => name === "act"));
-      const page = reply(yield* call("actions", { area: "scanning" }));
+      assert(tools.some(({ name }) => name === "actions-run"));
+      const page = reply(yield* call("actions-list", { area: "scanning" }));
       assert(Predicate.isString(page.revision));
       assert.match(page.inputs, {
         UpdatePolling: { properties: { githubSeconds: { minimum: 5 } } },
       });
       assert.deepEqual(
         reply(
-          yield* call("act", {
+          yield* call("actions-run", {
             action: "UpdatePolling",
             revision: page.revision,
             input: { githubSeconds: 1800 },
@@ -167,9 +167,12 @@ test(
       const scanning = yield* revision("scanning");
 
       for (const [input, reason] of [
-        [{ githubSeconds: 1 }, "Check input.githubSeconds against the schema from actions."],
+        [
+          { githubSeconds: 1 },
+          "Check input.githubSeconds against the input schema for this action.",
+        ],
         [{ githubSeconds: 15, unknown: true }, "Remove the unexpected field from input."],
-        [{}, "Check input against the schema from actions."],
+        [{}, "Check input against the input schema for this action."],
       ] as const) {
         assert.match(yield* Effect.flip(change("UpdatePolling", scanning, input)), {
           _tag: "InvalidAction",
@@ -206,7 +209,7 @@ test(
       assert.match((yield* read("automation")).current, { emptyTrashDays: 90 });
       const { call } = yield* connect(grant.env);
 
-      const refused = yield* call("act", {
+      const refused = yield* call("actions-run", {
         action: "UpdatePrice",
         revision: yield* revision("prices"),
         input: { model: "orchard", price: { input: "wrong value" } },
@@ -215,9 +218,9 @@ test(
       assert.equal(refused.isError, true);
       assert.match(reply(refused), {
         reason: "InvalidAction",
-        message: "Check input.price.input against the schema from actions.",
+        message: "Check input.price.input against the input schema for this action.",
       });
-      const prices = reply(yield* call("actions", { area: "prices" }));
+      const prices = reply(yield* call("actions-list", { area: "prices" }));
       assert(!("unpriced" in prices));
       assert.equal(
         prices.unpricedUnavailable,
@@ -225,7 +228,7 @@ test(
       );
       assert.equal(prices.revision, yield* revision("prices"));
       yield* hub.setSessionAccess(owner, grant.id, true);
-      assert.deepEqual(reply(yield* call("actions", { area: "prices" })).unpriced, []);
+      assert.deepEqual(reply(yield* call("actions-list", { area: "prices" })).unpriced, []);
     }),
   ),
 );
@@ -299,7 +302,7 @@ test(
         links: updated,
       });
       const { call } = yield* connect(grant.env);
-      assert.match(reply(yield* call("machines", { machine: machineId })), {
+      assert.match(reply(yield* call("machines-list", { machine: machineId })), {
         machines: [{ links: updated }],
       });
       yield* change("RenameMachine", yield* revision("machines", machineId), {
@@ -419,7 +422,7 @@ test(
         .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
 
       const { call } = yield* connect(grant.env);
-      const page = reply(yield* call("actions", { area: "prices" }));
+      const page = reply(yield* call("actions-list", { area: "prices" }));
 
       const builtIn = RunnerType.literals.map((name) => ({
         runner: { _tag: "BuiltIn", name },
@@ -456,7 +459,7 @@ test(
         "ActionChanged",
       );
 
-      const updated = yield* call("act", {
+      const updated = yield* call("actions-run", {
         action: "UpdateRunnerPrice",
         revision: page.revision,
         input: rate,

@@ -73,7 +73,7 @@ test(
         },
       ]);
 
-      const timeline = operations.find(({ name }) => name === "history-timeline");
+      const timeline = operations.find(({ name }) => name === "sessions-timeline");
       assert(timeline);
 
       const connection = Effect.succeed({ client: reader.client, origin: "https://hub.test" });
@@ -185,7 +185,7 @@ test(
       const [grandchild] = yield* work("01:30", "02:00", 50_000, child);
       yield* usageCounter.countStale;
 
-      const timeline = operations.find(({ name }) => name === "history-timeline");
+      const timeline = operations.find(({ name }) => name === "sessions-timeline");
       assert(timeline);
 
       const { value } = yield* timeline.run(

@@ -107,6 +107,7 @@ import { reattachedSkills } from "./0107_reattachedSkills.ts";
 import { runnerPrices } from "./0108_runnerPrices.ts";
 import { clientSettings } from "./0109_clientSettings.ts";
 import { unavailableCheckouts } from "./0110_unavailableCheckouts.ts";
+import { problemReportNames } from "./0112_problemReportNames.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -218,4 +219,5 @@ export const migrations = {
   "0108_runnerPrices": runnerPrices,
   "0109_clientSettings": clientSettings,
   "0110_unavailableCheckouts": unavailableCheckouts,
+  "0112_problemReportNames": problemReportNames,
 };

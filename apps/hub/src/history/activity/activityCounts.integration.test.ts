@@ -1240,7 +1240,7 @@ test(
           sql`update history_sessions set moves='[[{"from":1,"by":1}]]' where session=${session}`,
       ).pipe(Effect.provide(database));
 
-      const activity = operations.find(({ name }) => name === "history-activity");
+      const activity = operations.find(({ name }) => name === "insights-show");
       assert(activity);
 
       const answer = (input: Partial<Pick<CallsRead, "by" | "split"> | Pick<TurnsRead, "count">>) =>

@@ -7,7 +7,7 @@ import { clientFailure, internalError } from "@fleetfrog/client-tools/clientFail
 import { operations } from "@fleetfrog/client-tools/operations";
 
 import packageJson from "../package.json" with { type: "json" };
-import { groupCommands, summarize } from "./groupCommands.ts";
+import { cliDescription, cliName, groupCommands, summarize } from "./groupCommands.ts";
 import { hubConnection } from "./hubConnection.ts";
 import { libraryDownload } from "./libraryDownload.ts";
 import { librarySave } from "./librarySave.ts";
@@ -47,7 +47,9 @@ const startMcp = Command.make("mcp", {}, () => mcp).pipe(
   Command.withDescription("Start the MCP server on standard input and output."),
 );
 
-const commands = operations.map(({ name, newIds, description, schema, run }) => {
+const commands = operations.map(({ name: tool, newIds, description, schema, run }) => {
+  const name = cliName(tool);
+
   const flags = Record.map(schema.fields, (field, key) => {
     const type = SchemaAST.toEncoded(field.ast);
     const flagName = String.kebabCase(key);
@@ -125,7 +127,7 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
 
       yield* Console.log(Predicate.isString(result) ? result : JSON.stringify(result, null, 2));
     }),
-  ).pipe(Command.withDescription(description + (help.get(name) ?? "")), summarize);
+  ).pipe(Command.withDescription(cliDescription(description) + (help.get(name) ?? "")), summarize);
 });
 
 const quietPresenter = CliOutput.layerPresenter({

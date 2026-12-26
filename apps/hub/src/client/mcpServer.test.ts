@@ -176,7 +176,7 @@ test(
       const session = yield* startSession(url, first.env.FLEETFROG_PROJECTS_TOKEN);
       const other = yield* startSession(url, second.env.FLEETFROG_PROJECTS_TOKEN);
 
-      assert.contains((yield* send(url, session, listTools)).text, "history-sessions");
+      assert.contains((yield* send(url, session, listTools)).text, "sessions-list");
 
       const sealed = session["mcp-session-id"];
       const [id = "", seal = ""] = sealed.split(".");
@@ -185,7 +185,7 @@ test(
       for (const attempt of [sealed, id, `${id}.`, `${id}.${otherSeal}`, seal, "", "."]) {
         const refused = yield* send(url, { ...other, "mcp-session-id": attempt }, listTools);
         assert.equal(refused.status, 404);
-        assert.notContains(refused.text, "history-sessions");
+        assert.notContains(refused.text, "sessions-list");
       }
 
       assert.equal((yield* send(url, { ...session, "mcp-session-id": id }, listTools)).status, 404);
@@ -230,7 +230,7 @@ for (const protocol of protocols) {
         const link = `${url}/sessions/${key.session}`;
         const match = { ordinal: 2, kind: "assistant", offset: 8, snippet: answer };
 
-        assert.deepEqual(reply(yield* call("history-sessions", { text: "PRIVATE blue" })), {
+        assert.deepEqual(reply(yield* call("sessions-list", { text: "PRIVATE blue" })), {
           sessions: [
             {
               ...source,
@@ -247,7 +247,7 @@ for (const protocol of protocols) {
           before: null,
         });
 
-        assert.deepEqual(reply(yield* call("history-search", { text: "private blue" })), {
+        assert.deepEqual(reply(yield* call("sessions-search", { text: "private blue" })), {
           hits: [
             {
               ...source,
@@ -261,7 +261,7 @@ for (const protocol of protocols) {
           before: null,
         });
 
-        assert.match(reply(yield* call("history-sessions", { project })), {
+        assert.match(reply(yield* call("sessions-list", { project })), {
           sessions: [{ session: key.session, link }],
         });
       }),
@@ -285,16 +285,16 @@ test(
 
       const { call } = yield* connect(reader.env);
       const link = `${url}/sessions/${key.session}`;
-      const found = reply(yield* call("history-search", { text: "Corrected" }));
+      const found = reply(yield* call("sessions-search", { text: "Corrected" }));
       assert.match(found, {
         hits: [{ ordinal: 2, link: `${link}?at=2&numbering=1&offset=0&length=9` }],
       });
       assert.equal(JSON.stringify(found).includes('"numbering"'), false);
 
-      const read = yield* call("history-session", { session: key.session, from: 2 });
+      const read = yield* call("sessions-show", { session: key.session, from: 2 });
       assert.match(reply(read), { link: `${link}?at=2&numbering=1&offset=0` });
 
-      const asked = yield* call("history-timeline", { session: key.session, prompt: 1 });
+      const asked = yield* call("sessions-timeline", { session: key.session, prompt: 1 });
       assert.match(reply(asked), {
         prompt: { link: `${link}?view=timeline&at=1&numbering=1` },
       });
@@ -329,7 +329,7 @@ test(
       const { call } = yield* connect(reader.env);
 
       const read = (place: { from?: number; offset?: number; limit?: number }) =>
-        call("history-session", { session: key.session, ...place }).pipe(Effect.map(reply));
+        call("sessions-show", { session: key.session, ...place }).pipe(Effect.map(reply));
 
       const link = `${url}/sessions/${key.session}`;
       const hit = { from: 1, offset: 100, limit: 1 };
@@ -424,15 +424,15 @@ test(
           protocol === McpProtocol.v2025_03_26
             ? []
             : [
-                "list",
-                "locate",
-                "read",
-                "history-sessions",
-                "history-search",
-                "history-session",
-                "history-timeline",
-                "library-show",
-                "library-show-files",
+                "projects-list",
+                "projects-find",
+                "projects-show",
+                "sessions-list",
+                "sessions-search",
+                "sessions-show",
+                "sessions-timeline",
+                "library-display",
+                "library-display-files",
               ],
         );
       }
@@ -440,12 +440,12 @@ test(
       const readAll = Effect.fnUntraced(function* ({ call }: (typeof connections)[number]) {
         const jira = "SHOP-12";
         const text = "drain the pond";
-        assert.match(reply(yield* call("list", { name: "Elsewhere" })), { projects: [] });
-        assert.match(reply(yield* call("locate", { jira: "NONE-1" })), { matches: [] });
-        assert.match(reply(yield* call("locate", { jira, only: "projects" })), {
+        assert.match(reply(yield* call("projects-list", { name: "Elsewhere" })), { projects: [] });
+        assert.match(reply(yield* call("projects-find", { jira: "NONE-1" })), { matches: [] });
+        assert.match(reply(yield* call("projects-find", { jira, only: "projects" })), {
           matches: [{ projectId: project }],
         });
-        assert.match(reply(yield* call("locate", { jira })), {
+        assert.match(reply(yield* call("projects-find", { jira })), {
           matches: [
             {
               references: [{}],
@@ -454,19 +454,19 @@ test(
             },
           ],
         });
-        yield* call("list");
-        yield* call("read", { projectId: project });
-        assert.match(reply(yield* call("history-sessions", { text: "nowhere" })), {
+        yield* call("projects-list");
+        yield* call("projects-show", { projectId: project });
+        assert.match(reply(yield* call("sessions-list", { text: "nowhere" })), {
           sessions: [],
         });
-        assert.match(reply(yield* call("history-search", { text: "nowhere" })), { hits: [] });
-        yield* call("history-session", { session, limit: 1 });
+        assert.match(reply(yield* call("sessions-search", { text: "nowhere" })), { hits: [] });
+        yield* call("sessions-show", { session, limit: 1 });
 
         return {
-          listed: reply(yield* call("history-sessions")),
-          found: reply(yield* call("history-search", { text })),
-          page: reply(yield* call("history-session", { session })),
-          unplaced: yield* call("history-session", { session: unplaced }),
+          listed: reply(yield* call("sessions-list")),
+          found: reply(yield* call("sessions-search", { text })),
+          page: reply(yield* call("sessions-show", { session })),
+          unplaced: yield* call("sessions-show", { session: unplaced }),
         };
       });
 
@@ -509,7 +509,7 @@ test(
         return JSON.stringify(result.content);
       });
 
-      const reference = yield* refusal("add-reference", {
+      const reference = yield* refusal("projects-add-reference", {
         projectId: randomUUID(),
         linkId: randomUUID(),
         commandId: randomUUID(),
@@ -522,43 +522,38 @@ test(
       assert.notContains(reference, "private");
 
       const session = key.session.toUpperCase();
-      const uppercase = yield* refusal("history-session", { session });
+      const uppercase = yield* refusal("sessions-show", { session });
       assert.match(uppercase, /session: .*lowercase/);
       assert.notContains(uppercase, session);
 
       const machine = randomUUID().toUpperCase();
 
-      for (const tool of [
-        "history-sessions",
-        "history-usage",
-        "history-activity",
-        "library-search",
-      ]) {
+      for (const tool of ["sessions-list", "usage-show", "insights-show", "library-search"]) {
         assert.match(yield* refusal(tool, { machine }), /machine: .*lowercase/);
       }
 
       const turnsByTool = { count: "turns", by: "tool", program: "git" };
-      const refusedTurns = yield* refusal("history-activity", turnsByTool);
+      const refusedTurns = yield* refusal("insights-show", turnsByTool);
       assert.match(refusedTurns, /by: Expected/);
       assert.match(refusedTurns, /program: Not an argument/);
 
-      const twice = yield* refusal("history-activity", { by: "program", split: "program" });
+      const twice = yield* refusal("insights-show", { by: "program", split: "program" });
       assert.match(twice, /split to differ from by/);
 
-      assert.match(yield* refusal("read", { projectId: "private" }), /project: .*UUID/);
-      assert.match(yield* refusal("read", {}), /project: Required/);
+      assert.match(yield* refusal("projects-show", { projectId: "private" }), /project: .*UUID/);
+      assert.match(yield* refusal("projects-show", {}), /project: Required/);
 
       const both = { project, projectId: project };
-      assert.match(yield* refusal("read", both), /projectId: Not an argument here/);
+      assert.match(yield* refusal("projects-show", both), /projectId: Not an argument here/);
 
       for (const time of ["2026-02-30T10:00:00.000Z", "2026-13-01T10:00:00.000Z"]) {
         const before = `${time}/${randomUUID()}`;
         const match = `${before}/1`;
 
         for (const [tool, args] of [
-          ["history-sessions", { before }],
-          ["history-search", { text: "pond", before: match }],
-          ["history-failures", { before: match }],
+          ["sessions-list", { before }],
+          ["sessions-search", { text: "pond", before: match }],
+          ["insights-failures", { before: match }],
         ] as const) {
           const refused = yield* refusal(tool, args);
           assert.match(refused, /before: .*previous page/);
@@ -567,10 +562,13 @@ test(
       }
 
       const undated = { before: `/${randomUUID()}/1` };
-      assert.match(yield* refusal("history-failures", undated), /before: .*previous page/);
-      assert.match(yield* refusal("locate", { remote: "acme/shop" }), /remote: .*github\.com/);
-      assert.match(yield* refusal("history-search", { text: "ab", limit: 51 }), /text: .*limit: /);
-      assert.notContains(yield* refusal("read", { projectId: "private" }), "private");
+      assert.match(yield* refusal("insights-failures", undated), /before: .*previous page/);
+      assert.match(
+        yield* refusal("projects-find", { remote: "acme/shop" }),
+        /remote: .*github\.com/,
+      );
+      assert.match(yield* refusal("sessions-search", { text: "ab", limit: 51 }), /text: .*limit: /);
+      assert.notContains(yield* refusal("projects-show", { projectId: "private" }), "private");
     }),
   ),
 );
@@ -598,60 +596,64 @@ test(
       });
 
       const limited = yield* connect(selected.env);
-      assert.match(reply(yield* limited.call("list")), {
+      assert.match(reply(yield* limited.call("projects-list")), {
         projects: [{ projectId: hidden }],
       });
-      assert.notContains(JSON.stringify(yield* limited.call("list")), project);
-      assert.deepEqual(reply(yield* limited.call("list", { name: "Orchard" })), {
+      assert.notContains(JSON.stringify(yield* limited.call("projects-list")), project);
+      assert.deepEqual(reply(yield* limited.call("projects-list", { name: "Orchard" })), {
         projects: [{ projectId: hidden, name: "Orchard", revision: 2 }],
       });
-      assert.deepEqual(reply(yield* limited.call("list", { name: "Elsewhere" })), { projects: [] });
+      assert.deepEqual(reply(yield* limited.call("projects-list", { name: "Elsewhere" })), {
+        projects: [],
+      });
 
-      const briefly = (remote: string) => limited.call("locate", { remote, only: "projects" });
+      const briefly = (remote: string) =>
+        limited.call("projects-find", { remote, only: "projects" });
+
       assert.deepEqual(reply(yield* briefly("example.test/hidden")), {
         matches: [{ projectId: hidden, name: "Orchard" }],
       });
       assert.deepEqual(reply(yield* briefly("example.test/orchard")), { matches: [] });
-      const oneEvent = limited.call("history-session", { session: key.session, from: 1, limit: 1 });
+      const oneEvent = limited.call("sessions-show", { session: key.session, from: 1, limit: 1 });
       yield* denied(oneEvent);
-      yield* denied(limited.call("history-sessions", { text: "private blue" }));
-      yield* denied(limited.call("read", { projectId: project }));
-      yield* denied(limited.call("problems", { projectId: project }));
+      yield* denied(limited.call("sessions-list", { text: "private blue" }));
+      yield* denied(limited.call("projects-show", { projectId: project }));
+      yield* denied(limited.call("problems-list", { projectId: project }));
 
       yield* setSessionAccess(owner, selected.id, true);
-      assert.deepEqual(reply(yield* limited.call("history-sessions", { text: "private blue" })), {
+      assert.deepEqual(reply(yield* limited.call("sessions-list", { text: "private blue" })), {
         sessions: [],
         before: null,
       });
-      yield* denied(limited.call("history-sessions", { project }));
-      yield* denied(limited.call("history-session", { session: key.session }));
+      yield* denied(limited.call("sessions-list", { project }));
+      yield* denied(limited.call("sessions-show", { session: key.session }));
       yield* denied(oneEvent);
-      yield* denied(limited.call("history-timeline", { session: key.session }));
+      yield* denied(limited.call("sessions-timeline", { session: key.session }));
 
       const reading = yield* connect(reader.env);
       const created = { projectId: randomUUID(), commandId: randomUUID(), name: "Extra" };
-      yield* denied(reading.call("create", created));
+      yield* denied(reading.call("projects-create", created));
       const change = { projectId: project, commandId: randomUUID() };
       const report = { ...change, title: "The guide is wrong", workaround: "Ask first" };
-      yield* denied(reading.call("report-problem", report));
+      yield* denied(reading.call("problems-report", report));
       const fix = { ...change, problem: randomUUID(), note: "Rewritten" };
-      yield* denied(reading.call("fix-problem", fix));
-      assert.deepEqual(reply(yield* reading.call("problems", { projectId: project })), {
+      yield* denied(reading.call("problems-fix", fix));
+      assert.deepEqual(reply(yield* reading.call("problems-list", { projectId: project })), {
         problems: [],
         more: 0,
       });
 
       const editing = yield* connect(editor.env);
-      assert(!(yield* editing.call("create", created)).isError);
-      yield* denied(editing.call("history-sessions", {}));
-      yield* denied(editing.call("history-timeline", { session: key.session }));
+      assert(!(yield* editing.call("projects-create", created)).isError);
+      yield* denied(editing.call("sessions-list", {}));
+      yield* denied(editing.call("sessions-timeline", { session: key.session }));
 
-      const timeline = yield* reading.call("history-timeline", { session: key.session });
+      const timeline = yield* reading.call("sessions-timeline", { session: key.session });
       assert(!timeline.isError);
       assert.contains(JSON.stringify(timeline), `/sessions/${key.session}?view=timeline&at=`);
       assert.match(reply(timeline), { prompts: [{ text: question }] });
 
-      const open = reading.call("history-session", { session: key.session });
+      const open = reading.call("sessions-show", { session: key.session });
       assert(!(yield* open).isError);
       yield* setSessionAccess(owner, reader.id, false);
       yield* denied(open);
@@ -717,7 +719,7 @@ test(
       const { call } = yield* connect(reader.env);
 
       const page = Effect.fnUntraced(function* (args: { before?: string; limit?: number }) {
-        const result = yield* call("history-search", { text: "gasket", ...args });
+        const result = yield* call("sessions-search", { text: "gasket", ...args });
 
         return yield* Schema.decodeUnknownEffect(Page)(result.structuredContent);
       });
@@ -731,7 +733,7 @@ test(
         before: null,
       });
       assert.equal((yield* page({ limit: 1 })).hits.length, 1);
-      assert((yield* call("history-search", { text: "gasket", limit: 51 })).isError);
+      assert((yield* call("sessions-search", { text: "gasket", limit: 51 })).isError);
     }),
   ),
 );
@@ -749,14 +751,14 @@ test(
         const { reader, url, database } = yield* recorded;
         const { call } = yield* connect(reader.env);
         const token = reader.env.FLEETFROG_PROJECTS_TOKEN;
-        yield* call("history-sessions", { text: "private blue" });
-        yield* call("history-sessions", { text: "private blue", unknown: "private argument" });
+        yield* call("sessions-list", { text: "private blue" });
+        yield* call("sessions-list", { text: "private blue", unknown: "private argument" });
         yield* send(url, bearer("private-wrong-token"));
 
         yield* SqlClient.SqlClient.use((sql) =>
           Effect.gen(function* () {
             yield* sql`alter table history_events rename to offline_events`;
-            const failed = JSON.stringify(yield* call("history-search", { text: "private blue" }));
+            const failed = JSON.stringify(yield* call("sessions-search", { text: "private blue" }));
             assert.contains(failed, "NoAnswer");
             assert.notContains(failed, "history_events");
 
@@ -780,4 +782,30 @@ test(
       assert(!/private|Bearer|tools\/call|which lid/i.test(spans));
     }).pipe(Effect.provide(logger));
   }),
+);
+
+test(
+  "calling an old MCP name suggests its replacement without running it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { url, signIn, grant } = yield* installation;
+      const { env } = yield* grant(yield* signIn("owner"), "read");
+      const session = yield* startSession(url, env.FLEETFROG_PROJECTS_TOKEN);
+
+      for (const [name, replacement] of [
+        ["locate", "projects-find"],
+        ["library-show-files", "library-display-files"],
+      ] as const) {
+        const refused = yield* send(url, session, {
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name, arguments: {} },
+        });
+
+        assert.contains(refused.text, `Use ${replacement} instead.`);
+        assert.notContains(refused.text, "matches");
+      }
+    }),
+  ),
 );

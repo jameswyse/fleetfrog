@@ -66,7 +66,7 @@ function invalidInput({ issue }: Schema.SchemaError) {
 
   if (path[0] !== "input") {
     return invalid(
-      "Choose an action from actions or ask your person to open Settings in the dashboard.",
+      "Choose an available action or ask your person to open Settings in the dashboard.",
     );
   }
 
@@ -88,7 +88,7 @@ function invalidInput({ issue }: Schema.SchemaError) {
     return invalid(`Check ${field}. ${machineLinkRequirements}`);
   }
 
-  return invalid(`Check ${field} against the schema from actions.`);
+  return invalid(`Check ${field} against the input schema for this action.`);
 }
 
 const changed = () => new ActionChanged();
@@ -550,7 +550,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
           if (!area) {
             return yield* invalid(
-              "Choose an area from actions or ask your person to open Settings in the dashboard.",
+              "Choose an available area or ask your person to open Settings in the dashboard.",
             );
           }
 

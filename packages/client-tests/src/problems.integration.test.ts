@@ -65,15 +65,15 @@ test(
         return yield* mcp.callTool({ tool, arguments: input });
       });
 
-      const located = call("locate", { remote: "example.test/orchard" });
+      const located = call("projects-find", { remote: "example.test/orchard" });
       const change = () => ({ projectId, commandId: crypto.randomUUID() });
-      const again = () => call("report-problem", { ...change(), problem: seed.recordId });
+      const again = () => call("problems-report", { ...change(), problem: seed.recordId });
 
       yield* again();
       yield* dashboard("CloseProblem", { ...change(), problem: seed.recordId, as: "dismissed" });
       const reworded = { title: "The seed script needs a database", workaround: "Start it first" };
       const edit = { ...change(), problem: seed.recordId, ...reworded };
-      const refused = yield* call("report-problem", edit);
+      const refused = yield* call("problems-report", edit);
       assert(refused.isError);
       assert.contains(JSON.stringify(refused.content), "problem without title for a known one");
       yield* dashboard("ReportProblem", edit);
@@ -96,39 +96,44 @@ test(
       });
 
       const target = { ...change(), problem: guide.recordId };
-      const withoutNote = yield* call("fix-problem", target);
+      const withoutNote = yield* call("problems-fix", target);
       assert(withoutNote.isError);
       assert.contains(JSON.stringify(withoutNote.content), "note: Required");
       const fix = { ...target, note: "Rewrote the guide" };
-      assert.match((yield* call("fix-problem", fix)).structuredContent, { status: "Recorded" });
+      assert.match((yield* call("problems-fix", fix)).structuredContent, { status: "Recorded" });
       assert.match((yield* located).structuredContent, {
         matches: [{ problems: [{ problemId: seed.recordId }], moreProblems: 1 }],
       });
 
-      const dismissed = yield* call("fix-problem", { ...fix, ...change(), problem: seed.recordId });
+      const dismissed = yield* call("problems-fix", {
+        ...fix,
+        ...change(),
+        problem: seed.recordId,
+      });
+
       assert(dismissed.isError);
       assert.contains(JSON.stringify(dismissed.content), "ProblemConflict");
 
-      assert.match((yield* call("problems", { projectId })).structuredContent, {
+      assert.match((yield* call("problems-list", { projectId })).structuredContent, {
         problems: [
           { status: "dismissed" },
           { status: "fixed", closing: { note: "Rewrote the guide" } },
         ],
         more: 0,
       });
-      assert.match((yield* call("problems", { projectId, limit: 1 })).structuredContent, {
+      assert.match((yield* call("problems-list", { projectId, limit: 1 })).structuredContent, {
         problems: [{ problemId: seed.recordId }],
         more: 1,
       });
 
-      yield* call("report-problem", { ...change(), problem: guide.recordId });
+      yield* call("problems-report", { ...change(), problem: guide.recordId });
       assert.match((yield* located).structuredContent, {
         matches: [{ problems: [{ status: "open", reports: 2 }, {}], moreProblems: 0 }],
       });
 
-      const unsolved = yield* call("report-problem", { ...change(), title: "The lint is slow" });
+      const unsolved = yield* call("problems-report", { ...change(), title: "The lint is slow" });
       assert(!unsolved.isError);
-      const { structuredContent } = yield* call("problems", { projectId });
+      const { structuredContent } = yield* call("problems-list", { projectId });
       assert.contains(JSON.stringify(structuredContent), '"workaround":null');
 
       yield* Effect.forEach(["A", "B", "C", "D"], (title) =>

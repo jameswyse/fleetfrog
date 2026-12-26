@@ -98,7 +98,7 @@ test(
       const projectId = crypto.randomUUID();
       const mcp = yield* connect(env);
       const tools = yield* mcp.listTools();
-      const create = tools.find((item) => item.name === "create");
+      const create = tools.find((item) => item.name === "projects-create");
       assert(create);
 
       const created = yield* mcp.callTool({
@@ -117,13 +117,13 @@ test(
       });
       const missing = yield* mcp.callTool({ tool: create, arguments: { name: "Orchard" } });
       assert(missing.isError);
-      const tool = tools.find((item) => item.name === "read");
+      const tool = tools.find((item) => item.name === "projects-show");
       assert(tool);
       const read = mcp.callTool({ tool, arguments: { projectId } });
       assert.match((yield* read).structuredContent, {
         links: [{ copies: [{ path: "/private-path/backend", online: false }] }],
       });
-      const locate = tools.find((item) => item.name === "locate");
+      const locate = tools.find((item) => item.name === "projects-find");
       assert(locate);
 
       const path = "/private-path/backend/src";
@@ -210,7 +210,7 @@ test(
       yield* feed.invalidate;
 
       const mcp = yield* connect(env);
-      const tool = (yield* mcp.listTools()).find((item) => item.name === "machines");
+      const tool = (yield* mcp.listTools()).find((item) => item.name === "machines-list");
       assert(tool);
 
       const read = (input: { readonly machineId?: string }) =>
@@ -410,7 +410,7 @@ test(
 
       const askWith = Effect.fnUntraced(function* (settings: Record<string, string>) {
         const mcp = yield* connect(settings);
-        const tool = (yield* mcp.listTools()).find((item) => item.name === "repos");
+        const tool = (yield* mcp.listTools()).find((item) => item.name === "repos-local");
         assert(tool);
 
         return (input: { readonly machineId?: string }) =>
@@ -511,14 +511,18 @@ test(
       };
 
       const remote = "https://example.test/orchard.git";
-      assert.match(yield* linksFrom("read", { project: projectId }), { links: [mainClones] });
-      assert.match(yield* linksFrom("locate", { remote }), { matches: [{ links: [mainClones] }] });
+      assert.match(yield* linksFrom("projects-show", { project: projectId }), {
+        links: [mainClones],
+      });
+      assert.match(yield* linksFrom("projects-find", { remote }), {
+        matches: [{ links: [mainClones] }],
+      });
 
       const everyCopy = { copies: [{}, {}, { path: "/work/orchard-tree" }, {}] };
-      assert.match(yield* linksFrom("read", { project: projectId, worktrees: true }), {
+      assert.match(yield* linksFrom("projects-show", { project: projectId, worktrees: true }), {
         links: [everyCopy],
       });
-      assert.match(yield* linksFrom("locate", { path: "/work/orchard-tree/src" }), {
+      assert.match(yield* linksFrom("projects-find", { path: "/work/orchard-tree/src" }), {
         matches: [{ links: [{ copies: [{ path: "/work/orchard-tree" }] }] }],
       });
 
@@ -573,7 +577,7 @@ test(
         name: "Orchard",
       });
       const mcp = yield* connect(env);
-      const tool = (yield* mcp.listTools()).find((item) => item.name === "link");
+      const tool = (yield* mcp.listTools()).find((item) => item.name === "projects-link");
       assert(tool);
       const linkId = crypto.randomUUID();
       const commandId = crypto.randomUUID();
@@ -616,7 +620,7 @@ test(
       );
 
       const mcp = yield* connect(env);
-      const tool = (yield* mcp.listTools()).find((item) => item.name === "create");
+      const tool = (yield* mcp.listTools()).find((item) => item.name === "projects-create");
       assert(tool);
 
       const result = yield* mcp.callTool({
@@ -661,7 +665,7 @@ test(
           },
         },
         { method: "notifications/initialized" },
-        { id: 2, method: "tools/call", params: { name: "list", arguments: {} } },
+        { id: 2, method: "tools/call", params: { name: "projects-list", arguments: {} } },
       ]
         .map((request) => JSON.stringify({ jsonrpc: "2.0", ...request }) + "\n")
         .join("");
@@ -832,7 +836,7 @@ test(
         return mcp.callTool({ tool, arguments: args });
       };
 
-      assert.match((yield* call("read", { projectId })).structuredContent, {
+      assert.match((yield* call("projects-show", { projectId })).structuredContent, {
         references: [{ ...reference, revision: 2 }],
       });
 
@@ -848,18 +852,18 @@ test(
         (yield* Effect.flip(execute(reader.client, { _tag: "EditReference", ...edit })))._tag,
         "Denied",
       );
-      const update = call("edit-reference", edit);
+      const update = call("projects-edit-reference", edit);
       const saved = (yield* update).structuredContent;
       assert.match(saved, { status: "Saved", revision: 3 });
       const stale = { ...edit, commandId: crypto.randomUUID() };
-      assert.contains(JSON.stringify(yield* call("edit-reference", stale)), "Conflict");
+      assert.contains(JSON.stringify(yield* call("projects-edit-reference", stale)), "Conflict");
       const remove = { projectId, linkId, revision: 2, commandId: crypto.randomUUID() };
-      assert.contains(JSON.stringify(yield* call("remove-reference", remove)), "Conflict");
+      assert.contains(JSON.stringify(yield* call("projects-remove-reference", remove)), "Conflict");
       assert.match((yield* reader.client("ReadProjects", {})).projects[0]?.references, [
         { label: "Test API" },
       ]);
       assert.match(
-        (yield* call("remove-reference", {
+        (yield* call("projects-remove-reference", {
           ...remove,
           revision: 3,
           commandId: crypto.randomUUID(),
@@ -868,8 +872,11 @@ test(
       );
       assert.deepEqual((yield* update).structuredContent, saved);
       assert.match(
-        (yield* call("add-reference", { ...reference, projectId, commandId: crypto.randomUUID() }))
-          .structuredContent,
+        (yield* call("projects-add-reference", {
+          ...reference,
+          projectId,
+          commandId: crypto.randomUUID(),
+        })).structuredContent,
         { status: "Unchanged" },
       );
       assert.deepEqual((yield* reader.client("ReadProjects", {})).projects[0]?.references, []);
@@ -921,7 +928,7 @@ test(
         repositories: [],
       });
       const mcp = yield* connect(env);
-      const tool = (yield* mcp.listTools()).find((item) => item.name === "locate");
+      const tool = (yield* mcp.listTools()).find((item) => item.name === "projects-find");
       assert(tool);
       const locate = mcp.callTool({ tool, arguments: { machineId, path: "/work/src" } });
       assert.match((yield* locate).structuredContent, {
