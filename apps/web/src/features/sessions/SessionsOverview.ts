@@ -465,7 +465,6 @@ export const SessionsOverview = Html.component({
                       ...(index === 0 && outdated && { onShowLatest: Message.RequestedLatest() }),
                       branch: {
                         owner,
-                        purges,
                         filter,
                         places: places ?? noPlaces,
                         icons: loadedValue(h.queries.icons) ?? [],

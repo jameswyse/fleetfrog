@@ -1590,7 +1590,7 @@ test(
 );
 
 test(
-  "a session with more than fifty beneath it offers the rest",
+  "a session with more than fifty beneath it offers the rest, and still shows them after one is deleted",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, told } = yield* openPage(list);
@@ -1604,6 +1604,11 @@ test(
       yield* play.click(button("Show more sessions"));
       yield* play.expect(link(/Lid helper 60$/)).toExist();
       assert.equal(play.root.query(button("Show more sessions")), undefined);
+
+      yield* hub.purge(lidHelper(3).session);
+      yield* told("sessions");
+      yield* play.expect(link(/Lid helper 3$/)).toBeAbsent();
+      yield* play.expect(link(/Lid helper 60$/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

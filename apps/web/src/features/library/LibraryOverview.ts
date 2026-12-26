@@ -510,22 +510,8 @@ export const LibraryOverview = Html.component({
           drag !== null ||
           (older ?? folds.older.some(({ key }) => opened.some((id) => groupKey(id) === key)));
 
-        const unlisted =
-          drag === null
-            ? []
-            : unlistedProjects(
-                counted.groups.map((group) => group.project),
-                places,
-              ).map((destination): ProjectGroup => ({
-                key: groupKey(destination),
-                project: destination,
-                items: 0,
-                latest: null,
-                folders: [],
-              }));
-
         const band = (group: ProjectGroup) => {
-          const alone = counted.groups.length === 1 && group.items > 0;
+          const alone = counted.groups.length === 1;
           const body = h.children.groups(group.key);
           const known = opened.find((id) => groupKey(id) === group.key);
 
@@ -535,13 +521,12 @@ export const LibraryOverview = Html.component({
                 ? { ...projectOf(places, null), name: "Items" }
                 : projectOf(places, group.project),
             body,
-            onToggle:
-              alone || group.items === 0
-                ? null
-                : Message.ToggledGroup({
-                    opened: toggled(opened, known ?? group.project, known === undefined),
-                    older: showsOlder,
-                  }),
+            onToggle: alone
+              ? null
+              : Message.ToggledGroup({
+                  opened: toggled(opened, known ?? group.project, known === undefined),
+                  older: showsOlder,
+                }),
             drag,
             area: headingArea(group.project),
           });
@@ -566,9 +551,28 @@ export const LibraryOverview = Html.component({
                   plural(folds.older.length, "older project"),
                 ),
             showsOlder && folds.older.map(band),
-            unlisted.map(band),
           );
       };
+
+      const only = onlyProject(search, project);
+
+      const otherProjects = (headingArea: ProjectArea<Message>) =>
+        unlistedProjects(
+          grouped ? counted.groups.map((group) => group.project) : only === undefined ? [] : [only],
+          places,
+        ).map((other) =>
+          groupBand(
+            h,
+            { key: groupKey(other), project: other, items: 0, latest: null, folders: [] },
+            {
+              place: projectOf(places, other),
+              body: null,
+              onToggle: null,
+              drag,
+              area: headingArea(other),
+            },
+          ),
+        );
 
       const results = (area: MenuArea<Message>, headingArea: ProjectArea<Message>) => [
         failed,
@@ -605,6 +609,8 @@ export const LibraryOverview = Html.component({
                   }),
                   h.div.class(drag === null ? sectionBody : unclippedBody).children(listed(area)),
                 )),
+        drag !== null &&
+          h.div.key("other-projects").class("space-y-3").children(otherProjects(headingArea)),
         empty &&
           (narrowed
             ? h.div

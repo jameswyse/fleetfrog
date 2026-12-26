@@ -2132,3 +2132,35 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+for (const { where, narrowed, named } of [
+  { where: "search results", narrowed: AppRoute.Library(), named: "Orchard" },
+  {
+    where: "one project's items",
+    narrowed: AppRoute.Library({ search: { projects: [ProjectId.make(orchard)] } }),
+    named: "No project",
+  },
+]) {
+  test(
+    `an item dragged from ${where} can be dropped on another project`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, hub } = yield* openPage(narrowed);
+        const place = (name: string) => HtmlLocator.role("region", { name });
+
+        if (named === "Orchard") {
+          yield* play.type(searchBox, "pump");
+          yield* TestClock.adjust("300 millis");
+          yield* TestHost.settle;
+        }
+
+        yield* play.expect(place("Workshop")).toBeAbsent();
+        const drop = yield* dragItem(play, "Pump report");
+        yield* play.expect(place(named)).toExist();
+        yield* drop(place("Workshop"));
+        assert.equal((yield* savedCopy(hub, "Pump report")).project, workshop);
+        yield* play.expect(place("Workshop")).toBeAbsent();
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}

@@ -179,7 +179,7 @@ export class ListStarted extends Query.InfiniteService<ListStarted>()("Sessions/
   ...sessionPages,
   ...pushed,
   idleTimeToLive: "1 hour",
-  args: { ...session, filter: SessionFilter },
+  args: { owner: Schema.String, session: SessionId, filter: SessionFilter },
   reactivityKeys: () => ["sessions"],
 }) {
   static readonly layer = this.toLayer(

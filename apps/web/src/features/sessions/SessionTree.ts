@@ -71,7 +71,6 @@ const StartedSessions = Html.component({
   name: "StartedSessions",
   props: Schema.Struct({
     owner: Schema.String,
-    purges: Count,
     session: SessionId,
     expected: Count,
     filter: SessionFilter,
@@ -90,12 +89,7 @@ const StartedSessions = Html.component({
     day: { query: Today, args: () => ({}) },
     started: {
       query: ListStarted,
-      args: ({ props: { owner, purges, session, filter } }) => ({
-        owner,
-        purges,
-        session,
-        filter,
-      }),
+      args: ({ props: { owner, session, filter } }) => ({ owner, session, filter }),
       onChange: (result) =>
         AsyncResult.isSuccess(result) && isNextRefused(result.value)
           ? Message.Refused()
@@ -227,7 +221,6 @@ const StartedSessions = Html.component({
 
 interface Branch<M> extends Omit<Parameters<typeof sessionLink<M>>[2], "depth"> {
   readonly owner: string;
-  readonly purges: number;
   readonly filter: SessionFilter;
   readonly depth: number;
   readonly opened: typeof OpenedSessions.Type;
@@ -240,7 +233,7 @@ export function sessionBranch<M>(
   item: ListedSession,
   branch: Branch<M>,
 ): View.Content<M, Hub | MachineIcons | OwnerClient> {
-  const { owner, purges, filter, text, view, depth, date, opened, project, menu } = branch;
+  const { owner, filter, text, view, depth, date, opened, project, menu } = branch;
   const { onToggle, onRequest } = branch;
   const { session, conversation, started } = item;
   const listId = `started-${conversation}`;
@@ -279,7 +272,6 @@ export function sessionBranch<M>(
           key: conversation,
           props: {
             owner,
-            purges,
             session: conversation,
             expected: started,
             filter,

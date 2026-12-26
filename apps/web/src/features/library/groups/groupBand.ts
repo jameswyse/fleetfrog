@@ -19,7 +19,7 @@ import type { ProjectArea } from "./projectMenu.ts";
 const folded =
   "section-heading flex min-h-10.5 items-center gap-x-2.5 rounded-xl border border-line px-4 py-0.5 max-xs:flex-wrap";
 
-export function groupBand<M, R>(
+export function groupBand<M, R = never>(
   h: Html.H<M>,
   group: ProjectGroup,
   options: {
