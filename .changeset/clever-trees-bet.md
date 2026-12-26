@@ -2,4 +2,4 @@
 "@fleetfrog/hub": patch
 ---
 
-Load Insights, activity reports and tool failures faster on accounts with long session histories.
+Speed up turn and compaction reports when filtering by project or date.
