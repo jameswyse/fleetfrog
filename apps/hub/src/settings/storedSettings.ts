@@ -5,10 +5,11 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 
 export interface StoredSettings<A, Change> {
   readonly settings: SubscriptionRef.SubscriptionRef<A>;
-  readonly update: <R = never>(
+  readonly update: <R = never, E = never>(
     change: Change,
     recordChange?: (change: Change) => Effect.Effect<void, StorageError, R>,
-  ) => Effect.Effect<void, StorageError, R>;
+    check?: (current: A) => Effect.Effect<void, E, R>,
+  ) => Effect.Effect<void, StorageError | E, R>;
 }
 
 export const storedSettings = Effect.fnUntraced(function* <A, Change>(
@@ -33,15 +34,21 @@ export const storedSettings = Effect.fnUntraced(function* <A, Change>(
   const settings = yield* SubscriptionRef.make(yield* read);
 
   const update = Effect.fn("StoredSettings.update")(
-    <R = never>(
+    <R = never, E = never>(
       change: Change,
       recordChange: (change: Change) => Effect.Effect<void, StorageError, R> = () => Effect.void,
+      check?: (current: A) => Effect.Effect<void, E, R>,
     ) =>
       SubscriptionRef.updateEffect(settings, () =>
         Effect.gen(function* () {
           yield* sql`insert into settings (id) values (1)
             on conflict (id) do nothing`;
           const current = yield* read;
+
+          if (check) {
+            yield* check(current);
+          }
+
           const result = apply(current, change);
 
           if (result === null) {

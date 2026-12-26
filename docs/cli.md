@@ -28,7 +28,7 @@ export FLEETFROG_HUB_URL=https://hub.example.com
 printf 'Token: ' && read -rs FLEETFROG_PROJECTS_TOKEN && export FLEETFROG_PROJECTS_TOKEN
 ```
 
-A token can read but not change anything. To let an agent record decisions, report problems or save files, [connect it over MCP](mcp.md#connect-a-client) instead.
+Tokens start with read access. To let an agent record decisions, report problems or save files, [connect it over MCP](mcp.md#connect-a-client) instead.
 
 ## Find your way around
 
@@ -41,6 +41,17 @@ A token can read but not change anything. To let an agent record decisions, repo
 | `fleetfrog-cli history-sessions --help` | Every option of one command         |
 
 Results are JSON, so you can pass them to a tool such as `jq`. Only `guide` and `--help` print text. Some answers leave out detail to stay short: `read --worktrees` and `locate --worktrees` list linked worktrees, `machines --machine` gives every reading of one machine, and `library-read --only details` lists every file. If a command fails, it exits with code 1 and says why on standard error.
+
+## Change settings
+
+For a token with **All projects**, turn on **Allow changing settings** in **Settings › Clients**. Run `fleetfrog-cli actions` to list the areas you can change. For example, to check GitHub every 30 minutes, use the revision from the first command in the second.
+
+```sh
+fleetfrog-cli actions --area scanning
+fleetfrog-cli act --action UpdatePolling --revision "$revision" --input '{"githubSeconds":1800}'
+```
+
+If someone changed the settings, read them again before retrying.
 
 ## Projects
 
@@ -90,7 +101,7 @@ Add `--confirmed` to a search to find only items with a result you've confirmed.
 
 ## Start a local MCP server
 
-For a client that can only start a local program, run `fleetfrog-cli mcp`. It lists every tool, but the ones that change something are refused. Set the hub's address and the token in the client's own secret settings.
+For a client that can only start a local program, run `fleetfrog-cli mcp`. It uses the same access as the token. Set the hub's address and the token in the client's own secret settings.
 
 ```json
 {

@@ -46,6 +46,8 @@ const failureMessages = {
   CannotChangeOwnRole: "You can't change your own role.",
   WrongPassword: "Your current password is wrong.",
   ManagedByProvider: "Your sign-in provider sets this, so change it there.",
+  MachineGroupChanged:
+    "The group changed while you were editing it. Close the editor and check the group before trying again.",
   MachineGroupNameTaken: "Another group has that name. Choose a different one.",
   InvalidImage: "Choose a PNG, JPEG or WebP image under 512 KB.",
   ProviderRejected: "The sign-in provider didn't accept those settings.",

@@ -102,7 +102,8 @@ test(
 
       yield* othersPage.hears("clients", hub.grant(other, "read"));
       const heard = yield* othersPage.heard;
-      assert(heard.every((topic) => topic === "clients"));
+      assert.equal(heard[0], "repositoryLayout");
+      assert(heard.slice(1).every((topic) => topic === "clients"));
     }),
   ),
 );
@@ -151,7 +152,8 @@ test(
 
       yield* othersPage.hears("clients", grant(other, "read"));
       const heard = yield* othersPage.heard;
-      assert(heard.every((topic) => topic === "clients"));
+      assert.equal(heard[0], "repositoryLayout");
+      assert(heard.slice(1).every((topic) => topic === "clients"));
     }),
   ),
 );

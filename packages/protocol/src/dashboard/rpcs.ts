@@ -174,6 +174,11 @@ export class InvalidIcon extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("InvalidIcon", {}) {}
 
+export class MachineGroupChanged extends Schema.TaggedError<
+  MachineGroupChanged,
+  { readonly brand: unique symbol }
+>()("MachineGroupChanged", {}) {}
+
 export class MachineGroupNameTaken extends Schema.TaggedError<
   MachineGroupNameTaken,
   { readonly brand: unique symbol }
@@ -264,6 +269,24 @@ export const PairingOffer = Schema.Struct({
 });
 export type PairingOffer = typeof PairingOffer.Type;
 
+export const machineInputs = {
+  RenameMachine: Schema.Struct({
+    machineId: MachineId,
+    customName: Schema.NullOr(Schema.NonEmptyString),
+  }),
+  SetMachineIcon: Schema.Struct({ machineId: MachineId, icon: Schema.NullOr(MachineIconChoice) }),
+  SetMachinePurpose: Schema.Struct({
+    machineId: MachineId,
+    purpose: Schema.NullOr(MachinePurpose),
+  }),
+  SetMachineLinks: Schema.Struct({ machineId: MachineId, links: MachineLinks }),
+  SetMachineDiskFigure: Schema.Struct({ machineId: MachineId, figure: DiskFigure }),
+  SetMachineGroup: Schema.Struct({ machineId: MachineId, groupId: Schema.NullOr(MachineGroupId) }),
+  SaveMachineGroup: Schema.Struct({ group: MachineGroup, machines: Schema.Array(MachineId) }),
+  ArrangeMachineGroups: Schema.Struct({ groupIds: Schema.Array(MachineGroupId) }),
+  DeleteMachineGroup: Schema.Struct({ groupId: MachineGroupId }),
+};
+
 export const FleetRpcs = RpcGroup.make(
   Rpc.make("WatchFleet", { success: FleetChange, stream: true }).annotate(Access, "user"),
   Rpc.make("StayPresent", { success: Schema.Void, stream: true }).annotate(Access, "user"),
@@ -276,29 +299,33 @@ export const FleetRpcs = RpcGroup.make(
     "user",
   ),
   Rpc.make("RenameMachine", {
-    payload: { machineId: MachineId, customName: Schema.NullOr(Schema.NonEmptyString) },
+    payload: machineInputs.RenameMachine,
     error: MachineNotFound,
   })
     .annotate(RequestTrace, "rename")
     .annotate(Rpc.TracingEnabled, "client"),
   Rpc.make("SetMachineIcon", {
-    payload: { machineId: MachineId, icon: Schema.NullOr(MachineIconChoice) },
+    payload: machineInputs.SetMachineIcon,
     error: Schema.Union([MachineNotFound, InvalidImage]),
   }),
   Rpc.make("SaveMachineGroup", {
-    payload: { group: MachineGroup, machines: Schema.Array(MachineId) },
-    error: MachineGroupNameTaken,
+    payload: {
+      ...machineInputs.SaveMachineGroup.fields,
+      expected: Schema.optionalKey(MachineGroup),
+      membershipChanges: Schema.optionalKey(Schema.Array(machineInputs.SetMachineGroup)),
+    },
+    error: Schema.Union([MachineGroupNameTaken, MachineGroupChanged]),
   }),
   Rpc.make("SetMachineGroup", {
-    payload: { machineId: MachineId, groupId: Schema.NullOr(MachineGroupId) },
+    payload: machineInputs.SetMachineGroup,
     error: MachineNotFound,
   }),
   Rpc.make("SetMachinePurpose", {
-    payload: { machineId: MachineId, purpose: Schema.NullOr(MachinePurpose) },
+    payload: machineInputs.SetMachinePurpose,
     error: MachineNotFound,
   }),
   Rpc.make("SetMachineLinks", {
-    payload: { machineId: MachineId, links: MachineLinks },
+    payload: machineInputs.SetMachineLinks,
     error: MachineNotFound,
   }),
   Rpc.make("SetMachineFeature", {
@@ -306,11 +333,11 @@ export const FleetRpcs = RpcGroup.make(
     error: MachineNotFound,
   }),
   Rpc.make("SetMachineDiskFigure", {
-    payload: { machineId: MachineId, figure: DiskFigure },
+    payload: machineInputs.SetMachineDiskFigure,
     error: MachineNotFound,
   }),
-  Rpc.make("ArrangeMachineGroups", { payload: { groupIds: Schema.Array(MachineGroupId) } }),
-  Rpc.make("DeleteMachineGroup", { payload: { groupId: MachineGroupId } }),
+  Rpc.make("ArrangeMachineGroups", { payload: machineInputs.ArrangeMachineGroups }),
+  Rpc.make("DeleteMachineGroup", { payload: machineInputs.DeleteMachineGroup }),
   Rpc.make("WatchLiveReadings", { success: LiveReadings, stream: true }).annotate(Access, "user"),
   Rpc.make("ReadMachineReadings", {
     payload: { machineId: MachineId, range: ReadingRange },

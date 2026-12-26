@@ -84,6 +84,13 @@ import {
 import { ProjectSnapshot, RepositoryCopies } from "../projects/projectSnapshot.ts";
 import { VisibleMachine } from "../projects/visibleMachine.ts";
 import { Changes } from "./changeTopic.ts";
+import {
+  ActionsPage,
+  ActionsQuery,
+  ActionRequest,
+  InvalidAction,
+  ActionChanged,
+} from "./clientActions.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
 import {
   ApprovedSignIn,
@@ -148,7 +155,12 @@ export class CurrentCaller extends Context.Service<
     readonly history: Check<ProjectSelection>;
   } & (
     | { readonly _tag: "Owner"; readonly write: Check<void> }
-    | { readonly _tag: "Grant"; readonly id: string; readonly access: "read" | "edit" }
+    | {
+        readonly _tag: "Grant";
+        readonly id: string;
+        readonly access: "read" | "edit";
+        readonly settings: Check<void>;
+      }
   )
 >()("fleetfrog/CurrentCaller") {}
 export class ClientAuthentication extends RpcMiddleware.Service<
@@ -500,4 +512,13 @@ export const NameRpcs = RpcGroup.make(
   .annotateRpcs(RequestTrace, "history")
   .middleware(ClientAuthentication);
 
-export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs, NameRpcs);
+export const ActionRpcs = RpcGroup.make(
+  Rpc.make("Actions", { payload: ActionsQuery, success: ActionsPage, error: InvalidAction }),
+  Rpc.make("Act", {
+    payload: ActionRequest,
+    success: Schema.Struct({ applied: Schema.String }),
+    error: Schema.Union([InvalidAction, ActionChanged]),
+  }),
+).middleware(ClientAuthentication);
+
+export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs, NameRpcs, ActionRpcs);

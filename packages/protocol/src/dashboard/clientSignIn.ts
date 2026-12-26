@@ -38,6 +38,7 @@ export const ClientSignInApproval = Schema.Struct({
   request: ClientSignIn,
   access: ClientGrant.fields.access,
   historyRead: ClientGrant.fields.historyRead,
+  settingsWrite: ClientGrant.fields.settingsWrite,
 });
 export type ClientSignInApproval = typeof ClientSignInApproval.Type;
 

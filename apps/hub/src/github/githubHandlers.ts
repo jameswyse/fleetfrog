@@ -13,7 +13,7 @@ import { rpcStorage } from "../persistence/storageFailure.ts";
 import { readLogin } from "./githubApi.ts";
 import { GithubReadings } from "./githubReadings.ts";
 import { githubStatus } from "./githubStatus.ts";
-import { changeIgnoredOwners, GithubStore } from "./githubStore.ts";
+import { GithubStore, saveIgnoredOwners } from "./githubStore.ts";
 
 export const GithubHandlers = GithubRpcs.toLayer(
   Effect.gen(function* () {
@@ -107,19 +107,9 @@ export const GithubHandlers = GithubRpcs.toLayer(
           )
           .pipe(rpcStorage),
       ChangeIgnoredGithubOwners: (change) =>
-        store
-          .save(
-            (settings) => changeIgnoredOwners(settings, change),
-            Effect.fnUntraced(function* (previous) {
-              if (changeIgnoredOwners(previous, change) !== previous) {
-                yield* audit.record(
-                  { _tag: "IgnoredGithubOwnersChanged", ...change },
-                  yield* dashboardActor,
-                );
-              }
-            }),
-          )
-          .pipe(rpcStorage),
+        saveIgnoredOwners(store, change, (event) =>
+          dashboardActor.pipe(Effect.flatMap((by) => audit.record(event, by))),
+        ).pipe(rpcStorage),
     };
   }),
 );

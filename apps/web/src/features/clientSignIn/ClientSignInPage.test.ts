@@ -28,6 +28,7 @@ const refusal = "https://client.example.test/callback?error=access_denied";
 const route = AppRoute.ClientSignIn({ search });
 
 const button = (name: string) => HtmlLocator.role("button", { name });
+const settings = HtmlLocator.role("checkbox", { name: "Allow changing settings" });
 const history = HtmlLocator.role("checkbox", { name: "Allow reading sessions" });
 
 const editing = HtmlLocator.role("checkbox", {
@@ -50,6 +51,7 @@ test("a client gets only project reading unless the person ticks more", () => {
   assert(scene.query(Locator.text("client.example.test")));
   assert(scene.query(Locator.text(admin.email)));
   assert.equal(HtmlLocator.checked(scene.get(history)), false);
+  assert.equal(HtmlLocator.checked(scene.get(settings)), false);
   assert.equal(HtmlLocator.checked(scene.get(editing)), false);
   scene.click(button("Allow access")).expectExact(approval("read", false));
 
@@ -58,6 +60,17 @@ test("a client gets only project reading unless the person ticks more", () => {
     .change(editing, { checked: true })
     .click(button("Allow access"))
     .expectExact(approval("edit", true));
+});
+
+test("a client can change settings without reading sessions or editing projects", () => {
+  const scene = review(site).change(settings, { checked: true });
+  assert.equal(HtmlLocator.checked(scene.get(settings)), true);
+  scene.click(button("Allow access")).expectExact(
+    ApproveSignIn.make({
+      owner: admin.id,
+      approval: { request: search, access: "read", historyRead: false, settingsWrite: true },
+    }),
+  );
 });
 
 test("approving sends the person back to the client once", () => {

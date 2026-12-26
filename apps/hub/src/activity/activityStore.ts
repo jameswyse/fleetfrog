@@ -488,7 +488,9 @@ export class ActivityStore extends Context.Service<
             outcomes.length === 0 &&
             (kinds.length === 0 || kinds.some((kind) => kind !== "Git"))
               ? yield* sql`select at, event_json, actor_json,
-                    case when owner = ${reader.userId} then detail_json end as detail_json
+                    case when owner = ${reader.userId} then detail_json
+                      when actor = ${reader.userId} and client_label is not null then json_build_object('viaClient', client_label)::text
+                    end as detail_json
                   from hub_events
                   where ${sql.and(eventMatching)}
                   order by at desc, id desc limit ${limit + 1}`.pipe(Effect.flatMap(decodeEvents))

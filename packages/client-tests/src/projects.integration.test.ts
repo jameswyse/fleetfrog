@@ -578,10 +578,12 @@ test(
       const commandId = crypto.randomUUID();
       let calls = 0;
 
-      const env = yield* serve(({ id }) =>
-        ++calls === 1
-          ? HttpServerResponse.empty()
-          : reply(id, { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "Denied" } }] }),
+      const env = yield* serve(({ id, tag }) =>
+        tag === "Actions"
+          ? success(id, { areas: [] })
+          : ++calls === 1
+            ? HttpServerResponse.empty()
+            : reply(id, { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "Denied" } }] }),
       );
 
       const mcp = yield* connect(env);

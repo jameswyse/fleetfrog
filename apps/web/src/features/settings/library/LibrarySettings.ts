@@ -31,6 +31,7 @@ class UsageUnread extends Schema.TaggedError<UsageUnread, { readonly brand: uniq
 class ReadUsage extends Query.Service<ReadUsage>()("LibrarySettings/usage", {
   args: {},
   success: LibraryUsage,
+  reactivityKeys: () => ["librarySettings"],
   error: UsageUnread,
   staleTime: "30 seconds",
   refetchInterval: "30 seconds",

@@ -22,6 +22,8 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
+import type { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
+
 const Problem = Schema.Struct({
   argument: Schema.NullOr(Schema.String),
   message: Schema.String,
@@ -131,6 +133,8 @@ export class Unconfirmed extends Schema.TaggedError<
 
 export type ClientFailure =
   | Invalid
+  | ActionChanged
+  | InvalidAction
   | PlanLimitsDenied
   | ProblemConflict
   | Configuration
@@ -153,6 +157,10 @@ export type ClientFailure =
   | Unconfirmed;
 
 const messages = {
+  ActionChanged:
+    "This changed since you read it. Call actions again and review the difference before trying again.",
+  InvalidAction:
+    "Check the action and its input with actions. For other settings, ask your person to open Settings in the dashboard.",
   Invalid: "Check the arguments against the command or tool description.",
   Configuration:
     "Set FLEETFROG_HUB_URL to your hub's address, such as https://hub.example.com, and FLEETFROG_PROJECTS_TOKEN to a token you create in Settings › Clients.",

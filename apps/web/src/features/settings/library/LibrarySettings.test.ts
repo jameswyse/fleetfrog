@@ -1,4 +1,5 @@
 import { Effect, Exit, Layer, Queue } from "effect";
+import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -22,7 +23,11 @@ const openSettings = Effect.fnUntraced(function* (
   const { requests, write, hub } = yield* testDashboard;
 
   const context = yield* Layer.build(
-    Layer.mergeAll(Layer.mock(Hub, hub), Layer.mock(OwnerClient, { request: () => missing })),
+    Layer.mergeAll(
+      Reactivity.layer,
+      Layer.mock(Hub, hub),
+      Layer.mock(OwnerClient, { request: () => missing }),
+    ),
   );
 
   const play = yield* HtmlPlay.make(LibrarySettings, { owner: "tester" }).pipe(

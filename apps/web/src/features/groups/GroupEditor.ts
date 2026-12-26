@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Record, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -26,7 +26,11 @@ const Message = UiSchema.TaggedEnum({
   StartedReading: {},
   RefusedImage: { message: Schema.String },
   Searched: { search: Schema.String },
-  CheckedMember: { id: Schema.String, checked: Schema.Boolean },
+  CheckedMember: {
+    id: Schema.String,
+    checked: Schema.Boolean,
+    groupId: Schema.NullOr(Schema.String),
+  },
   Submitted: {},
   AskedToDelete: {},
   KeptGroup: {},
@@ -39,7 +43,10 @@ const nameRef = Html.ref("Group name", "input");
 
 const finished = (state: SaveState) => Message.Finished({ state });
 
-const Choices = Schema.Record(Schema.String, Schema.Boolean);
+const Choices = Schema.Record(
+  Schema.String,
+  Schema.Struct({ checked: Schema.Boolean, groupId: Schema.NullOr(Schema.String) }),
+);
 
 const belongsTo = (group: Group | null) => (member: GroupMember) =>
   group !== null && member.groupId === group.id;
@@ -49,7 +56,7 @@ function chosenMembers(
   choices: typeof Choices.Type,
 ) {
   return members
-    .filter((member) => choices[member.id] ?? belongsTo(group)(member))
+    .filter((member) => choices[member.id]?.checked ?? belongsTo(group)(member))
     .map(({ id }) => id);
 }
 
@@ -95,8 +102,13 @@ export const GroupEditor = Html.component({
     StartedReading: ($) => $.evolve({ reading: true, error: "" }),
     RefusedImage: ($, { message }) => $.evolve({ reading: false, error: message }),
     Searched: ($, { search }) => $.evolve({ search }),
-    CheckedMember: ($, { id, checked }) =>
-      $.evolve({ choices: (choices) => ({ ...choices, [id]: checked }) }),
+    CheckedMember: ($, { id, checked, groupId }) =>
+      $.evolve({
+        choices: (choices) =>
+          choices[id] === undefined
+            ? { ...choices, [id]: { checked, groupId } }
+            : Record.remove(choices, id),
+      }),
     Submitted: ($) => {
       const { group, groups } = $.props;
       const { color, icon, choices, pending, reading } = $.model;
@@ -123,6 +135,13 @@ export const GroupEditor = Html.component({
         Command.map(
           SaveGroup.make({
             group: { id, name, color, icon },
+            ...($.props.kind === "machine" && {
+              ...(group && { expected: group }),
+              membershipChanges: Object.entries(choices).map(([memberId, { groupId }]) => ({
+                id: memberId,
+                groupId,
+              })),
+            }),
             members: chosenMembers($.props, choices),
           }),
           finished,
@@ -237,7 +256,8 @@ export const GroupEditor = Html.component({
                         key: id,
                         checked: chosen.includes(id),
                         disabled: pending,
-                        onCheck: (checked) => Message.CheckedMember({ id, checked }),
+                        onCheck: (checked) =>
+                          Message.CheckedMember({ id, checked, groupId: member.groupId }),
                         content: [
                           memberArt(h, member),
                           h.span

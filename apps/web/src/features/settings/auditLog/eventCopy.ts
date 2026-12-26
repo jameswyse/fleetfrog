@@ -170,7 +170,13 @@ function describeItemChange({ name, previousName, projectsChanged, folder, pinne
     : list.format([start.first, ...rest.map(({ further }) => further)]);
 }
 
-function describeClientChange({ name, previousName, projectsChanged, sessionAccess }: OwnerDetail) {
+function describeClientChange({
+  name,
+  previousName,
+  projectsChanged,
+  sessionAccess,
+  settingsAccess,
+}: OwnerDetail) {
   const changes: Array<(client: string) => string> = [];
 
   if (previousName !== undefined) {
@@ -186,6 +192,14 @@ function describeClientChange({ name, previousName, projectsChanged, sessionAcce
       sessionAccess
         ? `Allowed ${client} to read sessions`
         : `Stopped ${client} from reading sessions`,
+    );
+  }
+
+  if (settingsAccess !== undefined) {
+    changes.push((client) =>
+      settingsAccess
+        ? `Allowed ${client} to change settings`
+        : `Stopped ${client} from changing settings`,
     );
   }
 
@@ -319,6 +333,14 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       through === "SignIn"
         ? `Connected ${client} by signing in`
         : `Connected ${client} with a token`,
+    ClientSettingChanged: ({ setting }) =>
+      ({
+        icon: "Changed a machine icon",
+        disk: "Changed which disk Fleet shows",
+        groups: "Changed machine groups",
+        repos: "Changed the Repos layout",
+        tailscale: "Changed which Tailscale devices to ignore",
+      })[setting],
     ClientChanged: () => describeClientChange(detail ?? {}),
     ClientRevoked: ({ reason }) => revocations[reason](client),
     SessionMoved: () =>

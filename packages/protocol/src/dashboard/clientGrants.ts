@@ -23,6 +23,7 @@ export const ClientGrant = Schema.Struct({
   access: Schema.Literals(["read", "edit"]),
   projects: ProjectSelection,
   historyRead: Schema.Boolean,
+  settingsWrite: Schema.optionalKey(Schema.Boolean),
   signedIn: Schema.NullOr(Schema.Struct({ through: Schema.String, at: Schema.String })),
   lastUsedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 });
@@ -33,6 +34,7 @@ export const GrantChange = Schema.TaggedUnion({
     id,
     label: ClientLabel,
     access: ClientGrant.fields.access,
+    settingsWrite: ClientGrant.fields.settingsWrite,
     projects: ProjectSelection,
   },
   Update: {
@@ -41,6 +43,7 @@ export const GrantChange = Schema.TaggedUnion({
     label: ClientLabel,
     projects: ProjectSelection,
     historyRead: Schema.Boolean,
+    settingsWrite: Schema.optionalKey(Schema.Boolean),
   },
   Revoke: { id, revision },
 });

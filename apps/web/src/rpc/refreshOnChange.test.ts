@@ -11,6 +11,7 @@ import { Hub } from "./Hub.ts";
 import { makeOwnerClient, OwnerClient } from "./OwnerClient.ts";
 import { pushed } from "./pushed.ts";
 import { refreshOnChange } from "./refreshOnChange.ts";
+import { SessionService } from "./SessionService.ts";
 import { testDashboard } from "./testDashboard.ts";
 
 class CountSaves extends Query.Service<CountSaves>()("test/CountSaves", {
@@ -24,6 +25,7 @@ const setup = Effect.gen(function* () {
   const { request } = yield* testSessionHub;
   const fetches = yield* Queue.unbounded<Deferred.Deferred<number>>();
   const told = yield* Queue.unbounded<void>();
+  const refreshed = yield* Queue.unbounded<void>();
   const shown = yield* Queue.unbounded<number>();
   const visibility = Query.makeSignal(true);
 
@@ -59,6 +61,9 @@ const setup = Effect.gen(function* () {
       Layer.provide([
         client,
         Reactivity.layer,
+        Layer.mock(SessionService, {
+          refresh: () => Queue.offer(refreshed, undefined).pipe(Effect.as({ hubAway: false })),
+        }),
         Layer.mock(Hub, { watch }),
         Layer.succeed(Query.Visibility, visibility),
       ]),
@@ -95,7 +100,14 @@ const setup = Effect.gen(function* () {
     assert.equal(yield* Queue.take(shown), value);
   });
 
-  return { tell, load, nextFetch, fetches, shown, visibility };
+  const layoutChanged = write({
+    _tag: "Chunk",
+    clientId: 0,
+    requestId: id,
+    values: [["repositoryLayout"]],
+  }).pipe(Effect.andThen(Queue.take(told)));
+
+  return { tell, load, nextFetch, fetches, shown, visibility, refreshed, layoutChanged };
 });
 
 test(
@@ -194,3 +206,17 @@ for (const { answered, rest } of [
     ),
   );
 }
+
+test(
+  "a Repos layout notice refreshes the saved layout from the session",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { load, layoutChanged, refreshed } = yield* setup;
+      yield* load(1);
+      yield* layoutChanged;
+      yield* TestClock.adjust("50 millis");
+      yield* TestClock.adjust("1 second");
+      assert.equal(yield* Queue.size(refreshed), 1);
+    }),
+  ),
+);

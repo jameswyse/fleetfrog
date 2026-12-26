@@ -1,6 +1,6 @@
-import { undatedModel } from "@fleetfrog/protocol/domain/modelPrices";
+import { undatedModel } from "./modelPrices.ts";
 
-import type { UsageGroup } from "@fleetfrog/protocol/domain/usage";
+import type { UsageGroup } from "./usage.ts";
 
 type ModelUsage = Pick<UsageGroup, "id" | "cost" | "unpriced">;
 

@@ -7,7 +7,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { AuditLog } from "../activity/auditLog.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
-import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
+import { LibrarySettingsStore, saveLibrarySettings } from "../settings/librarySettingsStore.ts";
 import { readInstalled } from "./installedLibrary.ts";
 import { readStatus } from "./libraryHandlers.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
@@ -40,15 +40,9 @@ export const LibrarySettingsHandlers = LibrarySettingsRpcs.toLayer(
           return { ...status, used, free: status.unavailable === null ? yield* readFree : null };
         }).pipe(rpcStorage),
       SetLibrarySettings: ({ settings }) =>
-        store
-          .update(settings, (applied) =>
-            dashboardActor.pipe(
-              Effect.flatMap((by) =>
-                audit.record({ _tag: "LibrarySettingsChanged", ...applied }, by),
-              ),
-            ),
-          )
-          .pipe(rpcStorage),
+        saveLibrarySettings(store, settings, (event) =>
+          dashboardActor.pipe(Effect.flatMap((by) => audit.record(event, by))),
+        ).pipe(rpcStorage),
     };
   }),
 );

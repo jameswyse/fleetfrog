@@ -1,7 +1,7 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Equal, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { MachineGroupNameTaken } from "@fleetfrog/protocol/dashboard/rpcs";
+import { MachineGroupChanged, MachineGroupNameTaken } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -17,8 +17,13 @@ export class MachineGroupStore extends Context.Service<
     readonly all: Effect.Effect<ReadonlyArray<MachineGroup>, StorageError>;
     readonly save: (group: {
       readonly group: MachineGroup;
+      readonly expected?: MachineGroup;
+      readonly membershipChanges?: ReadonlyArray<{
+        readonly machineId: MachineId;
+        readonly groupId: MachineGroupId | null;
+      }>;
       readonly machines: ReadonlyArray<MachineId>;
-    }) => Effect.Effect<void, StorageError | MachineGroupNameTaken>;
+    }) => Effect.Effect<void, StorageError | MachineGroupNameTaken | MachineGroupChanged>;
     readonly arrange: (
       groupIds: ReadonlyArray<MachineGroupId>,
     ) => Effect.Effect<void, StorageError>;
@@ -34,8 +39,21 @@ export class MachineGroupStore extends Context.Service<
           Effect.flatMap(decodeRows),
         ),
         save: Effect.fn("MachineGroupStore.save")(
-          function* ({ group, machines }) {
+          function* ({ group, machines, expected, membershipChanges }) {
             const { id, name } = group;
+
+            if (expected) {
+              yield* sql`lock table machine_groups in row exclusive mode`;
+
+              const [current] =
+                yield* sql`select id, name, color, icon from machine_groups where id = ${id} for no key update`.pipe(
+                  Effect.flatMap(decodeRows),
+                );
+
+              if (!Equal.equals(current, expected)) {
+                return yield* new MachineGroupChanged();
+              }
+            }
 
             const taken =
               yield* sql`select 1 from machine_groups where lower(name) = lower(${name}) and id <> ${id}`;
@@ -46,9 +64,25 @@ export class MachineGroupStore extends Context.Service<
 
             yield* sql`insert into machine_groups ${sql.insert(group)} on conflict (id) do update
             set name = excluded.name, color = excluded.color, icon = excluded.icon`;
-            yield* sql`update machines set group_id = null where group_id = ${id}`;
 
-            return yield* sql`update machines set group_id = ${id} where ${sql.in("id", machines)}`;
+            if (membershipChanges === undefined) {
+              yield* sql`update machines set group_id = null where group_id = ${id}`;
+              yield* sql`update machines set group_id = ${id} where ${sql.in("id", machines)}`;
+            } else if (membershipChanges.length > 0) {
+              const moved = yield* sql`update machines m
+                set group_id = case when m.group_id = ${id} then null else ${id} end
+                from jsonb_to_recordset(${JSON.stringify(membershipChanges)}::jsonb)
+                  as previous("machineId" text, "groupId" text)
+                where m.id = previous."machineId"
+                  and m.group_id is not distinct from previous."groupId"
+                returning m.id`;
+
+              if (moved.length !== membershipChanges.length) {
+                return yield* new MachineGroupChanged();
+              }
+            }
+
+            return undefined;
           },
           sql.withTransaction,
           Effect.asVoid,

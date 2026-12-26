@@ -68,7 +68,7 @@ export function clientList<M>(
                   h.p
                     .class("mt-0.5 text-sm text-ink-muted")
                     .children(
-                      `${access === "edit" ? "Can edit" : "Can read"} ${describeProjects(projects, data)} · ${historyRead ? "Can read sessions" : "Can’t read sessions"}`,
+                      `${access === "edit" ? "Can edit" : "Can read"} ${describeProjects(projects, data)} · ${historyRead ? "Can read sessions" : "Can’t read sessions"}${grant.settingsWrite ? " · Can change settings" : ""}`,
                     ),
                   h.p
                     .class("mt-0.5 text-sm text-ink-muted")

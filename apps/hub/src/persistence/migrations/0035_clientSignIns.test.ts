@@ -36,6 +36,7 @@ test(
           label: "Workshop",
           access: "edit",
           historyRead: true,
+          settingsWrite: false,
           revision: 1,
           projects: "all",
           signedIn: null,

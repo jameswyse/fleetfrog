@@ -24,6 +24,7 @@ import {
 
 import { activityOperations } from "./activityOperations.ts";
 import { invalid, PlanLimitsDenied, Unconfirmed } from "./clientFailure.ts";
+import { dashboardOperations } from "./dashboardOperations.ts";
 import { libraryOperations, readProjectLibraries } from "./libraryOperations.ts";
 import { withMainClones } from "./mainClones.ts";
 import {
@@ -136,6 +137,7 @@ function withNextOffset(event: (typeof SessionPage.Type.events)[number], start: 
 }
 
 export const operations = [
+  ...dashboardOperations,
   operation(
     "guide",
     "read",

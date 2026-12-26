@@ -4,6 +4,12 @@ import { Connection, type Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 import type { ProjectSnapshot, VisibleMachine } from "@fleetfrog/protocol/projects";
 
+export function privateLink({ address }: { readonly address: string }) {
+  const url = new URL(address);
+
+  return address !== url.origin && address !== url.origin + "/";
+}
+
 export function visibleMachines(
   { machines }: Fleet,
   snapshot: ProjectSnapshot,
@@ -31,7 +37,7 @@ export function visibleMachines(
               machineId,
               label,
               purpose,
-              links,
+              links: links.filter((link) => !privateLink(link)),
               features,
               ...Struct.pick(info, [
                 "hostname",

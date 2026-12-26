@@ -44,10 +44,11 @@ Any client works if it supports Streamable HTTP and OAuth with dynamic client re
 
 ## Choose what a client can do
 
-Every client you allow can read all your projects, everything in your Library and the details of every machine. Two more choices are off until you turn them on:
+Every client you allow can read all your projects, everything in your Library and the details of every machine. You can also allow these actions. Each is off by default.
 
 - **Allow reading sessions** lets it read your prompts, tool results, usage and plan limits.
 - **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files and archive Library items.
+- **Allow changing settings** lets it organise your Repos page. For admins it also covers prices, scanning, cleanup, automatic agent updates, machine details and groups, Library limits and ignored GitHub owners and Tailscale devices. It can extend or stop automatic trash emptying. Starting it or shortening the time needs the dashboard. To find models with unpriced usage, also allow reading sessions.
 
 No client can delete projects, sessions, records or Library items. Only you can confirm a result or mark a problem as not worth fixing.
 
@@ -83,6 +84,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 
 | Tool                                                  | What it does                                              |
 | ----------------------------------------------------- | --------------------------------------------------------- |
+| `actions`, `act`                                      | Read settings and apply one change at a time              |
 | `guide`                                               | Explains to the agent how to use FleetFrog                |
 | `locate`                                              | Finds the project for a folder, Git remote or Jira issue  |
 | `list`, `read`                                        | List projects, and read one                               |
@@ -112,7 +114,7 @@ In a client that supports [MCP Apps](https://modelcontextprotocol.io/docs/extens
 
 ## Use a token instead
 
-Use a token for a client that can't sign in, or to limit a client to some of your projects. A token can read, but it can't edit projects or save to the Library.
+Use a token for a client that can't sign in, or to limit a client to some of your projects. A token for **All projects** can also change settings if you allow it. Tokens can't edit projects or save to the Library.
 
 1. Open **Settings › Clients** and choose **Create token**.
 2. Name the client and choose **All projects** or **Selected projects**.

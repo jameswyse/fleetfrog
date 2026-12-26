@@ -19,6 +19,8 @@ const openPage = Effect.fnUntraced(function* (owner: UserId) {
     Effect.forkScoped({ startImmediately: true }),
   );
 
+  assert.deepEqual(yield* Queue.take(heard), ["repositoryLayout"]);
+
   return heard;
 });
 
