@@ -2,23 +2,37 @@ import { commandsIn, programName } from "../activity/shellPrograms.ts";
 import { stringOrComment } from "../apps/sessionApps.ts";
 import { fileName, validSkill } from "./skillFiles.ts";
 
-function readOperands([program = "", ...words]: readonly string[]) {
-  const args = words.map((word) => word.replace(/^(["'])([^]*)\1$/, "$2"));
+const braceList =
+  /(?:^|\/)([\p{L}\p{N}_.:-]{0,127})\{([\p{L}\p{N}_.:-]+(?:,[\p{L}\p{N}_.:-]+)+)\}([\p{L}\p{N}_.:-]{0,127})\/SKILL\.md$/u;
 
+function expandOperand(word: string) {
+  const [, prefix = "", list, suffix = ""] = braceList.exec(word) ?? [];
+
+  if (list) {
+    return list.split(",").map((name) => prefix + name + suffix + "/SKILL.md");
+  }
+
+  return [word.replace(/^(["'])([^]*)\1$/, "$2")];
+}
+
+function readOperands([program = "", ...words]: readonly string[]) {
   switch (programName(program)) {
     case "cat":
-      return { complete: true, args };
+      return { complete: true, args: words.flatMap(expandOperand) };
     case "head":
     case "tail":
       return {
         complete: false,
-        args: args.filter((word) => word !== "-n" && !/^-?\d+$/.test(word)),
+        args: words.flatMap(expandOperand).filter((word) => word !== "-n" && !/^-?\d+$/.test(word)),
       };
 
-    case "sed":
+    case "sed": {
+      const args = words.flatMap(expandOperand);
+
       if (args[0] === "-n" && /^\d+(?:,(?:\d+|\$))?p$/.test(args[1] ?? "")) {
         return { complete: false, args: args.slice(2) };
       }
+    }
   }
 
   return null;
@@ -33,8 +47,7 @@ function mapsLiteralFiles(code: string) {
   );
 }
 
-const skillPath =
-  /(?:^|[\\/\s"'])(\{[^{}\\/\s]+\}|[\p{L}\p{N}_.:-]{1,128})[\\/]SKILL\.md(?![\w.-])/gu;
+const skillPath = /(?:^|[\\/\s"'])([^\\/\s"']+)[\\/]SKILL\.md(?![\w.-])/gu;
 
 function mentionedSkills(command: readonly string[]) {
   const program = programName(command[0]);
@@ -47,12 +60,7 @@ function mentionedSkills(command: readonly string[]) {
   }
 
   return [...command.join(" ").matchAll(skillPath)].flatMap(([, folder]) =>
-    folder
-      ? folder
-          .replace(/[{}]/g, "")
-          .split(",")
-          .filter((name) => validSkill.test(name))
-      : [],
+    folder && validSkill.test(folder) ? [folder] : [],
   );
 }
 

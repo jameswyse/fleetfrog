@@ -247,10 +247,41 @@ test("Codex counts confirmed paths even when shell operators prevent measurement
 
   const braces = single.replace("prune", "{prune,plant}");
   assert.deepEqual(loads(braces, prune + plant), [
+    { skill: "prune", complete: true, text: prune },
+    { skill: "plant", complete: true, text: plant },
+  ]);
+  assert.deepEqual(loads(braces, prune), [{ skill: "prune", complete: false, text: null }]);
+  assert.deepEqual(loads(braces.replace("SKILL.md", "SKILL.md | head"), prune + plant), [
     { skill: "prune", complete: false, text: null },
     { skill: "plant", complete: false, text: null },
   ]);
-  assert.deepEqual(loads(braces, prune), [{ skill: "prune", complete: false, text: null }]);
+});
+
+test("only simple unquoted lists expand in read operands", () => {
+  const read = (operand: string) => 'await run("cat ' + operand + '")';
+  const before = prune.replace("prune", "tree-prune-now");
+  const after = plant.replace("plant", "tree-plant-now");
+  assert.deepEqual(loads(read("skills/tree-{prune,plant}-now/SKILL.md"), before + after), [
+    { skill: "tree-prune-now", text: before, complete: true },
+    { skill: "tree-plant-now", text: after, complete: true },
+  ]);
+  assert.deepEqual(loads('await run(`cat "$HOME"/skills/{prune,plant}/SKILL.md`)', prune + plant), [
+    { skill: "prune", text: prune, complete: true },
+    { skill: "plant", text: plant, complete: true },
+  ]);
+
+  for (const operand of [
+    "'skills/{prune,plant}/SKILL.md'",
+    'skills/"{prune,plant}"/SKILL.md',
+    "skills/{prune..plant}/SKILL.md",
+    "skills/{prune,{plant,cut}}/SKILL.md",
+    "skills/${prune,plant}/SKILL.md",
+    "skills/\\{prune,plant\\}/SKILL.md",
+  ]) {
+    assert.deepEqual(loads("await run(`cat " + operand + "`)", prune + plant), []);
+  }
+
+  assert.deepEqual(loads('store("files","skills/{prune,plant}/SKILL.md")', prune + plant), []);
 });
 
 test("Codex can confirm a path mentioned in a variable, a template or a stored command", () => {
