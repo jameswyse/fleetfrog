@@ -61,13 +61,17 @@ test(
     Effect.gen(function* () {
       const { hub, owner, grant, commands } = yield* setup;
       const { tools, call } = yield* connect(grant.env);
-      assert(tools.some((tool) => tool.name === "act"));
-      const page = reply(yield* call("actions", { area: "fetch", target: "all" }));
+      assert(tools.some((tool) => tool.name === "actions-run"));
+      const page = reply(yield* call("actions-list", { area: "fetch", target: "all" }));
       assert(Predicate.isString(page.revision));
       assert.match(page.inputs, { Fetch: { properties: { target: { type: "string" } } } });
 
       const { batchId } = reply(
-        yield* call("act", { action: "Fetch", revision: page.revision, input: { target: "all" } }),
+        yield* call("actions-run", {
+          action: "Fetch",
+          revision: page.revision,
+          input: { target: "all" },
+        }),
       );
 
       assert(Predicate.isString(batchId));
@@ -91,7 +95,7 @@ test(
         },
       });
       assert(!JSON.stringify((yield* hub.readActivity(other)).entries).includes("Workshop"));
-      const active = reply(yield* call("actions", { area: "batch", target: batchId }));
+      const active = reply(yield* call("actions-list", { area: "batch", target: batchId }));
       assert.match(active.current, { runs: [{ id: runId, canCancel: true }] });
       assert(Predicate.isString(active.revision));
       const cancel = { action: "Cancel", input: { batchId, runId }, revision: active.revision };
@@ -121,14 +125,14 @@ test(
         },
         hub.asMachine,
       );
-      const finished = reply(yield* call("actions", { area: "batch", target: batchId }));
+      const finished = reply(yield* call("actions-list", { area: "batch", target: batchId }));
       assert.equal(finished.revision, undefined);
       assert.match(finished.current, {
         runs: [{ id: runId, state: { outcome: { _tag: "Cancelled" } } }],
       });
       assert(!JSON.stringify(finished).includes("private command output"));
       assert.equal((yield* Effect.flip(grant.client("Act", cancel)))._tag, "ActionChanged");
-      const activity = reply(yield* call("actions", { area: "activity" }));
+      const activity = reply(yield* call("actions-list", { area: "activity" }));
       assert(JSON.stringify(activity.current).includes("CancellationRequested"));
       assert(!JSON.stringify(activity.current).includes("ClientConnected"));
     }),

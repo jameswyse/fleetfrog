@@ -37,8 +37,8 @@ testOwner(
       await button(screen, "Allow access").click();
       await expect(screen.getByText("The client got its answer.")).toBeVisible();
       await client.finishSignIn();
-      expect(await client.listTools()).toContain("history-sessions");
-      expect(await client.listTools()).toContain("act");
+      expect(await client.listTools()).toContain("sessions-list");
+      expect(await client.listTools()).toContain("actions-run");
 
       const target = "all";
 
@@ -47,7 +47,7 @@ testOwner(
           revision: Schema.String,
           current: Schema.Array(Schema.Struct({ machineId: Schema.String, path: Schema.String })),
         }),
-      )(await client.call("actions", { area: "fetch", target }));
+      )(await client.call("actions-list", { area: "fetch", target }));
 
       const checkout = fixturePaths(fleet.directory).clone;
       git(path.join(fleet.directory, "clone-project.git"), "branch", "new-branch", "main");
@@ -60,7 +60,7 @@ testOwner(
       const before = git(checkout, "rev-parse", "HEAD");
 
       const { batchId } = Schema.decodeUnknownSync(Schema.Struct({ batchId: Schema.String }))(
-        await client.call("act", {
+        await client.call("actions-run", {
           action: "Fetch",
           revision: copies.revision,
           input: { target, ...copy },
@@ -89,8 +89,8 @@ testOwner(
                   batch: Schema.Struct({ counts: Schema.Struct({ Succeeded: Schema.Int }) }),
                 }),
               }),
-            )(await client.call("actions", { area: "batch", target: batchId })).current.batch.counts
-              .Succeeded,
+            )(await client.call("actions-list", { area: "batch", target: batchId })).current.batch
+              .counts.Succeeded,
         )
         .toBe(1);
 

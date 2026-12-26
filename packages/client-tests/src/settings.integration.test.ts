@@ -19,7 +19,7 @@ test(
 
       const canAct = mcp
         .listTools()
-        .pipe(Effect.map((tools) => tools.some(({ name }) => name === "act")));
+        .pipe(Effect.map((tools) => tools.some(({ name }) => name === "actions-run")));
 
       assert.equal(yield* canAct, false);
       assert.equal(

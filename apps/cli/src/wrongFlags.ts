@@ -13,6 +13,8 @@ const flagOf = (name: string) => `--${String.kebabCase(name)}`;
 
 const flags = new Set([
   "--file",
+  "--pull-requests",
+  "--page",
   ...[...operations.map(({ schema }) => schema), SaveDetails].flatMap(({ fields }) =>
     Object.keys(fields).map(flagOf),
   ),
