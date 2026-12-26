@@ -253,11 +253,17 @@ export function arrangeRepositories(options: {
       section._tag === "Group" || (section._tag !== "Rest" && members.length > 0),
   );
 
+  const hidden: Array<ArrangedSection> = [];
+
   const sections = candidates.flatMap(({ id, section, members }) => {
     const repositories = sortRepositories(members.filter(options.matches), layout.sort);
     const keepEmpty = (section._tag === "Group" && !options.filtering) || id === home;
 
     if (repositories.length === 0 && !keepEmpty) {
+      if (section._tag === "Group" && dragging !== null) {
+        hidden.push({ id, section, repositories, collapsed: true });
+      }
+
       return [];
     }
 
@@ -271,7 +277,7 @@ export function arrangeRepositories(options: {
     ];
   });
 
-  return { headed, sections };
+  return { headed, sections: [...sections, ...hidden] };
 }
 
 export function visibleRows(arrangement: Arrangement): ReadonlyArray<Repository> {

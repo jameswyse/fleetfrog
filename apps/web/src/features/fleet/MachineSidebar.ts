@@ -22,6 +22,7 @@ import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
+import { ArrangeGroups } from "../groups/groupCommands.ts";
 import { GroupDialog, GroupDialogs } from "../groups/GroupDialogs.ts";
 import {
   afterDrag,
@@ -352,7 +353,7 @@ export const MachineSidebar = Html.component({
         h.div
           .onMount(
             followDrag<Message>({
-              disabled: !grouped,
+              disabled: !grouped || h.isRunning(SaveMachine) || h.isRunning(ArrangeGroups),
               holdsPage: true,
               onDrag: (event) => Message.Dragged({ event }),
               onMove: (machineId, groupId) => Message.Moved({ machineId, groupId }),

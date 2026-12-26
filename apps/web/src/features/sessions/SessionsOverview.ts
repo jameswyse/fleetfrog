@@ -100,6 +100,7 @@ const Message = UiSchema.TaggedEnum({
   Refined: {},
   RequestedLatest: {},
   Returned: {},
+  Purged: {},
   Retried: {},
 });
 type Message = typeof Message.Type;
@@ -188,10 +189,17 @@ export const SessionsOverview = Html.component({
       actions: null,
       request: null,
     }),
-    onPropsChange: ({ shown, route, text }, previous) =>
-      shown && previous.shown && !Equal.equals([route, text], [previous.route, previous.text])
+    onPropsChange: ({ purges, shown, route, text }, previous) => {
+      if (previous.purges !== null && purges !== previous.purges) {
+        return Message.Purged();
+      }
+
+      return shown &&
+        previous.shown &&
+        !Equal.equals([route, text], [previous.route, previous.text])
         ? Message.Refined()
-        : undefined,
+        : undefined;
+    },
     update: {
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
       RequestedSearch: ($) =>
@@ -237,6 +245,11 @@ export const SessionsOverview = Html.component({
           return $.model;
         }
 
+        const held = holding(null, $);
+
+        return $.evolve({ held }).emit(Events.Held({ held }));
+      },
+      Purged: ($) => {
         const held = holding(null, $);
 
         return $.evolve({ held }).emit(Events.Held({ held }));

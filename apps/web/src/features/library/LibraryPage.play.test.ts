@@ -9,6 +9,7 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { SavedPage, type PageScripts } from "@fleetfrog/protocol/library/savedPage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { TrackGroupDrag } from "../groups/groupDrag.ts";
 import { orchard, studioPicture, workshop } from "../sessions/testSessions.ts";
 import { filesFromInput } from "./adding/chosenFiles.ts";
 import { droppedFiles } from "./adding/droppedFiles.ts";
@@ -2074,6 +2075,60 @@ test(
         play.root.get(HtmlLocator.role("menuitem", { name: "Open in new tab" })).attrs?.href,
         play.root.get(entry(/^Orchard/u)).attrs?.href,
       );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const dragItem = Effect.fnUntraced(function* (
+  play: Effect.Success<ReturnType<typeof openPage>>["play"],
+  title: string,
+) {
+  const row = play.root
+    .all(Locator.attr("data-sortable-item"))
+    .find((lifted) => Locator.textOf(lifted).includes(title));
+
+  const held = {
+    id: String(row?.attrs?.["data-sortable-item"]),
+    from: { list: "results", index: 0 },
+  };
+
+  yield* play.mounted(TrackGroupDrag, { _tag: "Started", ...held });
+
+  return Effect.fnUntraced(function* (place: Locator.Locator) {
+    const list = String(play.root.get(place).attrs?.["data-sortable-list"]);
+    yield* play.mounted(TrackGroupDrag, { _tag: "Dropped", ...held, to: { list, index: 0 } });
+    yield* TestHost.settle;
+  });
+});
+
+test(
+  "a dragged item can be dropped on a project that has no items yet",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(AppRoute.Library(), {
+        items: orchardItems.filter(({ project }) => project === orchard),
+      });
+
+      const emptyWorkshop = HtmlLocator.role("region", { name: "Workshop" });
+      const noProject = HtmlLocator.role("region", { name: "No project" });
+      const panel = HtmlLocator.role("navigation", { name: "Library projects" });
+      const entry = HtmlLocator.role("link", { name: /^Workshop/ }).pipe(Locator.inside(panel));
+
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("switch", { name: "Project panel" }));
+      yield* TestHost.settle;
+      yield* play.expect(emptyWorkshop).toBeAbsent();
+      yield* play.expect(entry).toBeAbsent();
+
+      const drop = yield* dragItem(play, "Pump report");
+      yield* play.expect(noProject).toExist();
+      yield* play.expect(entry).toExist();
+      yield* drop(emptyWorkshop);
+
+      const moved = (yield* Ref.get(hub.items)).find(({ item }) => item === itemId(2));
+      assert.equal(moved?.project, workshop);
+      yield* play.expect(HtmlLocator.role("region", { name: /^Workshop\s*1$/ })).toExist();
+      yield* play.expect(noProject).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

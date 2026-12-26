@@ -203,7 +203,9 @@ export const RepositoryGrid = Html.component({
         return $.run(HtmlCommand.focus(target, () => Component.noop));
       },
       ChangedLayout: ($, { edit }) =>
-        $.evolve({ actions: null }).send(ToastProvider, layoutChange.cleared).run(saveLayout(edit)),
+        $.evolve({ actions: null, moving: null })
+          .send(ToastProvider, layoutChange.cleared)
+          .run(saveLayout(edit)),
       Placed: ($, { edit }) =>
         $.evolve({ actions: null, moving: edit.key })
           .send(ToastProvider, layoutChange.cleared)

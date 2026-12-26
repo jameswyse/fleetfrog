@@ -71,6 +71,7 @@ import {
   projectGroups,
   sectionItems,
   shownSections,
+  unlistedProjects,
 } from "./groups/libraryGroups.ts";
 import { ProjectMenu, type ProjectArea } from "./groups/projectMenu.ts";
 import { projectPanel } from "./groups/projectPanel.ts";
@@ -135,6 +136,7 @@ const Message = UiSchema.TaggedEnum({
   Requested: { request: ItemRequest },
   ClosedDialog: {},
   Finished: ItemResult.fields,
+  FinishedDialog: ItemResult.fields,
   Dragged: { event: DragEvent },
   Dropped: { id: Schema.String, list: Schema.String },
 });
@@ -322,7 +324,8 @@ export const LibraryOverview = Html.component({
           : cleared.run(Command.map(answer, (result) => Message.Finished(result)));
       },
       ClosedDialog: ($) => $.evolve({ dialog: null }),
-      Finished: ($, result) =>
+      Finished: ($, result) => $.send(ToastProvider, announceResult(result)),
+      FinishedDialog: ($, result) =>
         $.evolve({ dialog: null }).send(ToastProvider, announceResult(result)),
       Dragged: ($, { event }) => $.evolve({ drag: afterDrag(event) }),
       Dropped: ($, { id, list }) => {
@@ -363,7 +366,8 @@ export const LibraryOverview = Html.component({
       const { search } = overview;
       const { preferences, projects, status: checked } = h.queries;
       const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
-      const places = loadedPlaces(projects) ?? noPlaces;
+      const loadedProjects = loadedPlaces(projects);
+      const places = loadedProjects ?? noPlaces;
       const view = loadedValue(preferences)?.library ?? defaultLibraryView;
       const heading = project === null ? "h2" : "h3";
       const typed = typedText(text);
@@ -454,7 +458,7 @@ export const LibraryOverview = Html.component({
       const showsPanel = view.sidebar && project === null;
 
       const projectChoices =
-        loadedValue(projects) && [...places.projects].map(([id, { name }]) => ({ id, name }));
+        loadedProjects && [...places.projects].map(([id, { name }]) => ({ id, name }));
 
       const frame = {
         id: "library-section",
@@ -503,10 +507,25 @@ export const LibraryOverview = Html.component({
         const folds = foldOlder(counted.groups, today);
 
         const showsOlder =
-          older ?? folds.older.some(({ key }) => opened.some((id) => groupKey(id) === key));
+          drag !== null ||
+          (older ?? folds.older.some(({ key }) => opened.some((id) => groupKey(id) === key)));
+
+        const unlisted =
+          drag === null
+            ? []
+            : unlistedProjects(
+                counted.groups.map((group) => group.project),
+                places,
+              ).map((destination): ProjectGroup => ({
+                key: groupKey(destination),
+                project: destination,
+                items: 0,
+                latest: null,
+                folders: [],
+              }));
 
         const band = (group: ProjectGroup) => {
-          const alone = counted.groups.length === 1;
+          const alone = counted.groups.length === 1 && group.items > 0;
           const body = h.children.groups(group.key);
           const known = opened.find((id) => groupKey(id) === group.key);
 
@@ -516,12 +535,13 @@ export const LibraryOverview = Html.component({
                 ? { ...projectOf(places, null), name: "Items" }
                 : projectOf(places, group.project),
             body,
-            onToggle: alone
-              ? null
-              : Message.ToggledGroup({
-                  opened: toggled(opened, known ?? group.project, known === undefined),
-                  older: showsOlder,
-                }),
+            onToggle:
+              alone || group.items === 0
+                ? null
+                : Message.ToggledGroup({
+                    opened: toggled(opened, known ?? group.project, known === undefined),
+                    older: showsOlder,
+                  }),
             drag,
             area: headingArea(group.project),
           });
@@ -546,6 +566,7 @@ export const LibraryOverview = Html.component({
                   plural(folds.older.length, "older project"),
                 ),
             showsOlder && folds.older.map(band),
+            unlisted.map(band),
           );
       };
 
@@ -736,7 +757,7 @@ export const LibraryOverview = Html.component({
             view: (areas) =>
               h.div
                 .onMount(
-                  TrackGroupDrag({ disabled: false, holdsPage: false }).pipe(
+                  TrackGroupDrag({ disabled: h.isRunning(EditItem), holdsPage: false }).pipe(
                     Mount.map((event) =>
                       event._tag === "Dropped"
                         ? Message.Dropped({ id: event.id, list: event.to.list })
@@ -762,6 +783,7 @@ export const LibraryOverview = Html.component({
                     items: shownList?.items ?? [],
                     project,
                     available,
+                    movable: loadedProjects !== null,
                     open: itemActions,
                     onChange: (change) => Message.ChangedItemActions({ change }),
                     send: (request) => Message.Requested({ request }),
@@ -781,7 +803,7 @@ export const LibraryOverview = Html.component({
             request: dialog,
             projects: projectChoices,
             onClose: Message.ClosedDialog(),
-            onFinish: (result) => Message.Finished(result),
+            onFinish: (result) => Message.FinishedDialog(result),
           }),
         adding &&
           AddItem(h, {

@@ -44,10 +44,11 @@ export function groupBand<M, R>(
         PickedIcon(h, { key, icon: place.icon, fallback: "project", className: "size-4.5" }),
       ),
     h.span.key("name").attr("dir", "auto").class("truncate").children(place.name),
-    h.span
-      .key("count")
-      .class("text-sm font-normal text-ink-muted tabular-nums")
-      .children(items.toLocaleString()),
+    items > 0 &&
+      h.span
+        .key("count")
+        .class("text-sm font-normal text-ink-muted tabular-nums")
+        .children(items.toLocaleString()),
   ];
 
   const line = "flex min-h-9 w-full min-w-0 items-center gap-2.5 text-start ";

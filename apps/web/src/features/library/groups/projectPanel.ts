@@ -3,7 +3,7 @@ import { sidebarList } from "#/ui/sidebarList.ts";
 
 import { projectOf } from "../../sessions/sessionsView.ts";
 import { dropPlace, type ItemPlace } from "../libraryDrag.ts";
-import { groupKey } from "./libraryGroups.ts";
+import { groupKey, unlistedProjects } from "./libraryGroups.ts";
 import { libraryHref, type ProjectArea } from "./projectMenu.ts";
 
 import type { View } from "effect/ui";
@@ -26,6 +26,18 @@ export function projectPanel<M>(
   const { search, counted, places, area, drag } = options;
   const { projects = [], folders = [] } = search;
   const only = projects.length === 1 ? projects[0] : undefined;
+
+  const listed = counted.projects.filter(
+    ({ value, count }) => count !== null || projects.some((id) => id === value),
+  );
+
+  const unlisted =
+    drag === null
+      ? []
+      : unlistedProjects(
+          listed.map(({ value }) => value),
+          places,
+        ).map((value) => ({ value, label: projectOf(places, value).name, count: null }));
 
   const entry = (
     key: string,
@@ -82,13 +94,8 @@ export function projectPanel<M>(
     .children(
       h.ul.class(sidebarList.rows).children(
         entry("all", projects.length === 0, { count: null }, {})("All projects"),
-        counted.projects.flatMap(({ value, label, count }) => {
+        [...listed, ...unlisted].flatMap(({ value, label, count }) => {
           const isChosen = projects.some((id) => id === value);
-
-          if (count === null && !isChosen) {
-            return [];
-          }
-
           const { icon, group } = projectOf(places, value);
 
           const project = entry(

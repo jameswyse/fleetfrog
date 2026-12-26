@@ -6,6 +6,7 @@ import type { LibraryView } from "@fleetfrog/protocol/domain/preferences";
 import type { LibraryCounts, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { Day } from "../../sessions/sessionQueries.ts";
+import type { SessionPlaces } from "../../sessions/sessionsView.ts";
 
 type Row = (typeof LibraryCounts.Type)[number];
 
@@ -68,6 +69,12 @@ export function projectGroups(rows: ReadonlyArray<Row>): ReadonlyArray<ProjectGr
     return a === b ? 0 : a > b ? -1 : 1;
   });
 }
+
+export const unlistedProjects = (
+  listed: ReadonlyArray<string | null>,
+  { projects }: SessionPlaces,
+): ReadonlyArray<string | null> =>
+  [...projects.keys(), null].filter((project) => !listed.includes(project));
 
 export function foldOlder(groups: ReadonlyArray<ProjectGroup>, { today, zone }: Day) {
   const cutoff = addDays(today, -recentDays);

@@ -243,7 +243,7 @@ testCodexSession(
 
     await button(screen, "Session options").click();
     await button(screen, "Move to a project…").click();
-    const dialog = screen.getByRole("dialog", { name: "Move session" });
+    const dialog = screen.getByRole("dialog", { name: /^Move session/ });
     await dialog.getByRole("combobox", { name: "Project" }).selectOption({ label: "Orchard" });
     await expect(dialog.getByRole("checkbox", { name: /clean-project/ })).toBeChecked();
     await dialog.getByRole("button", { name: "Move session" }).click();

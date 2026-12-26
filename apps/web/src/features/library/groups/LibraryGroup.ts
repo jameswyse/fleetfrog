@@ -95,6 +95,7 @@ export const LibraryGroup = Html.component({
     const grid = view.layout === "grid";
     const heading = { id: `library-section-${project ?? "none"}`, heading: "h3" } as const;
 
+    const places = loadedPlaces(h.queries.projects);
     const available = (loadedValue(h.queries.status)?.unavailable ?? null) === null;
 
     const body = h.div
@@ -132,7 +133,7 @@ export const LibraryGroup = Html.component({
           sectionItems(shown.items, { view, day, hasFolders: hasNamedFolder(folders) }),
           {
             ...heading,
-            places: loadedPlaces(h.queries.projects) ?? noPlaces,
+            places: places ?? noPlaces,
             icons: loadedValue(h.queries.icons) ?? [],
             view: { ...view, hiddenColumns: [...view.hiddenColumns, "project"] },
             available,
@@ -191,6 +192,7 @@ export const LibraryGroup = Html.component({
       items: shown.items,
       project: null,
       available,
+      movable: places !== null,
       open: actions,
       onChange: (change) => Message.ChangedActions({ change }),
       send: (request) => Message.Requested({ request }),

@@ -21,6 +21,7 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
+import { ArrangeGroups } from "../groups/groupCommands.ts";
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
 import {
   afterDrag,
@@ -404,7 +405,7 @@ export const ProjectsOverview = Html.component({
             .class("@container", allColumns && "md:pe-32")
             .onMount(
               followDrag<Message>({
-                disabled: busy || !grouped,
+                disabled: busy || !grouped || h.isRunning(ArrangeGroups),
                 holdsPage: false,
                 onDrag: (event) => Message.Dragged({ event }),
                 onMove: (projectId, to) => Message.Moved({ projectId, groupId: to }),

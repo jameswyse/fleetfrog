@@ -18,6 +18,7 @@ import { sidebarList } from "#/ui/sidebarList.ts";
 import { defaultProjectsView } from "@fleetfrog/protocol/domain/preferences";
 
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
+import { ArrangeGroups } from "../groups/groupCommands.ts";
 import { GroupDialog, GroupDialogs } from "../groups/GroupDialogs.ts";
 import {
   afterDrag,
@@ -344,7 +345,7 @@ export const ProjectSidebar = Html.component({
         h.div
           .onMount(
             followDrag<Message>({
-              disabled: blocked || !grouped,
+              disabled: blocked || !grouped || h.isRunning(ArrangeGroups),
               holdsPage: true,
               onDrag: (event) => Message.Dragged({ event }),
               onMove: (id, groupId) => Message.Moved({ projectId: id, groupId }),

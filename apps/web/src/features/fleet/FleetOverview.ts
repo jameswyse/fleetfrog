@@ -26,6 +26,7 @@ import {
 
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { withBuiltInGroup } from "../groups/builtInGroup.ts";
+import { ArrangeGroups } from "../groups/groupCommands.ts";
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
 import {
   afterDrag,
@@ -482,7 +483,7 @@ export const FleetOverview = Html.component({
           .class("@container " + width.container)
           .onMount(
             followDrag<Message>({
-              disabled: !grouped,
+              disabled: !grouped || h.isRunning(SaveMachine) || h.isRunning(ArrangeGroups),
               holdsPage: false,
               onDrag: (event) => Message.Dragged({ event }),
               onMove: (machineId, groupId) => Message.Moved({ machineId, groupId }),

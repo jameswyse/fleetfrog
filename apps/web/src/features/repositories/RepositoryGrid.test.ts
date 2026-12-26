@@ -234,23 +234,6 @@ test("a focused pin follows its row across sections and falls back to the grid i
   assert.match(scene.pending[0]?.command.args, { ref: { key: /Repositories/ } });
 });
 
-test("a repository dropped in another group keeps focus there, and gets it back when the hub refuses", () => {
-  const scene = startGrid(props);
-  const moved = { ...layout, groups: [{ ...group, repositories: [repository.key] }, other] };
-  const held = { id: repository.key, from: place("rest") };
-
-  scene
-    .mounted(TrackGridDrag, { _tag: "Started", ...held })
-    .mounted(TrackGridDrag, { _tag: "Dropped", ...held, to: place("group:" + group.id) })
-    .keepPending(EditGrid);
-
-  for (const shown of [moved, layout]) {
-    scene.props({ ...props, layout: shown });
-    assert.match(scene.pending.at(-1)?.command.args, { ref: { key: /Repository cell.*shop/ } });
-    scene.resolve(HtmlCommand.Focus, { found: true });
-  }
-});
-
 const mountGrid = Effect.fnUntraced(function* (initial: Component.Props<typeof RepositoryGrid>) {
   const { service, requests, write } = yield* testLayoutDashboard(initial.layout);
 
@@ -322,6 +305,56 @@ test(
       yield* play.click(work);
       assert.deepEqual((yield* save(2)).collapsed, ["group:" + group.id]);
       yield* play.expect(shop).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a repository dropped in another group keeps focus there, gets it back when the hub refuses, and leaves the next pin alone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const second = {
+        ...repository,
+        key: RepositoryKey.make("github.com/acme/till"),
+        label: "till",
+      };
+
+      const both = { ...props, fleet: { ...fleet, repositories: [repository, second] } };
+      const { service, requests, write, play } = yield* mountGrid(both);
+
+      const show = Effect.gen(function* () {
+        yield* TestHost.settle;
+        play.root.setProps({ ...both, layout: yield* service.current });
+        yield* TestHost.settle;
+      });
+
+      const held = { id: repository.key, from: place("rest") };
+      yield* play.mounted(TrackGridDrag, { _tag: "Started", ...held });
+      yield* play.mounted(TrackGridDrag, {
+        _tag: "Dropped",
+        ...held,
+        to: place("group:" + group.id),
+      });
+      const sent = yield* Queue.take(requests);
+      yield* show;
+      yield* play.expect(shop).toBeFocused();
+      yield* play.focus(work);
+
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: sent.id,
+        exit: Exit.fail(new StorageUnavailable()),
+      });
+      yield* show;
+      assert.deepEqual((yield* service.current).groups, [group, other]);
+      yield* play.expect(shop).toBeFocused();
+
+      yield* play.focus(button("Pin till"));
+      yield* play.click(button("Pin till"));
+      yield* Queue.take(requests);
+      yield* show;
+      yield* play.expect(button("Pin till")).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
