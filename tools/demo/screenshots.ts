@@ -70,7 +70,7 @@ const screens = {
   repos: { path: "/repos", ready: allOnline },
   settings: {
     path: "/settings/sessions",
-    ready: "Turning one off keeps the sessions already collected.",
+    ready: "MacBook Pro",
     height: 620,
   },
 } satisfies Record<string, Screen>;

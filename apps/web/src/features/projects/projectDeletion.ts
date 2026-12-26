@@ -30,7 +30,7 @@ export function projectDeletion(
       : h.p
           .class("leading-relaxed")
           .children(
-            "You can’t undo this. FleetFrog removes the project, its records and its links. Your files, external services and collected sessions stay intact.",
+            "This deletes the project, its records, problems and links. You can't undo it. Files, Library items, sessions and external services stay intact.",
           ),
     h.div.class("flex flex-wrap items-center justify-end gap-3 pt-1").children(
       cancelButton(h, { blocked, cancelled: Message.Cancelled() }),

@@ -31,7 +31,9 @@ function describeOwner<M>(h: Html.H<M>, { token, read, unreadable }: GithubOwner
   }
 
   if (token.rejected) {
-    return h.span.class("text-danger").children("GitHub rejected this token.");
+    return h.span
+      .class("text-danger")
+      .children("GitHub rejected this token. Replace it to keep reading pull requests.");
   }
 
   const reads =

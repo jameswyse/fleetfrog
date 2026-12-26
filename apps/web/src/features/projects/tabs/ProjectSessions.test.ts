@@ -72,7 +72,7 @@ test(
       const hub = yield* testSessionHub;
       yield* hub.refuseProjects;
       const { play } = yield* open(hub);
-      assert(play.root.query(Locator.text("The hub refused this request.")));
+      assert(play.root.query(Locator.text("Access denied.")));
 
       yield* hub.recover;
       const { release } = yield* hub.hold("WatchProjects");
@@ -97,7 +97,7 @@ for (const { reason, change, message, kept } of [
   {
     reason: "a session list the hub refuses goes away and says so",
     change: "refuse",
-    message: "The hub refused this request.",
+    message: "Access denied.",
     kept: false,
   },
 ] as const) {

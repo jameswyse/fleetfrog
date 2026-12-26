@@ -13,7 +13,7 @@ export function failureOf(
 
 export function describeFailure(error: ClientError | null, action: string) {
   if (error?._tag === "Denied") {
-    return "The hub refused this request. Only the person who owns these sessions can read them. Check which account you’re using.";
+    return "Access denied. You can only read your own sessions. Check which account you're using.";
   }
 
   return error?._tag === "SearchTimeout"
