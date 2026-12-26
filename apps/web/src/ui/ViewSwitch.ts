@@ -1,3 +1,5 @@
+import { isPlainClick } from "./plainClick.ts";
+
 import type { Html } from "effect/ui/html";
 
 const whole = new Intl.NumberFormat();
@@ -29,8 +31,7 @@ export function ViewSwitch<M>(
           .attrs({ href: view.href, "aria-current": view.isShown ? "page" : undefined })
           .on(
             "click",
-            ({ button, meta, ctrl, shift, alt }) =>
-              button === 0 && !meta && !ctrl && !shift && !alt ? view.onFollow : undefined,
+            (event) => (event.button === 0 && isPlainClick(event) ? view.onFollow : undefined),
             { preventDefault: true },
           )
           .class(

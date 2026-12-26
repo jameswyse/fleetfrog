@@ -449,6 +449,16 @@ test("the Skills preview shows an empty message for the current successful perio
   const card = (name: string) => HtmlLocator.role("link", { name: `Skills ${name}` });
 
   assert(page.query(card("No skill loads match these filters.")));
+  page.loaded("overview", { ...overview, scope: result.scope, uncounted: 1 });
+  assert(page.query(card("Skill loads will appear as sessions are read.")));
+  assert.equal(page.query(card("No skill loads match these filters.")), undefined);
+
+  page.loaded("overview", { ...overview, scope: result.scope });
+  page.loadFailed("skills", new StorageUnavailable());
+  assert(page.query(card("Preview unavailable")));
+  assert(page.query(Locator.text("Couldn’t refresh insights.")));
+  assert(page.query(HtmlLocator.role("button", { name: "Try again" })));
+  page.loaded("skills", result);
   page.props({ owner: "tester", route: AppRoute.Insights() });
   assert(page.query(card("Loading…")));
   page.loadFailed("skills", new StorageUnavailable());

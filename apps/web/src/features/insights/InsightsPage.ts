@@ -443,9 +443,11 @@ export const InsightsView = Html.component({
                   ? skillFindings(skillReport.skills)
                   : null,
               failed: skillFailure,
-              empty: filtered
-                ? "No skill loads match these filters."
-                : "No skill loads in this period.",
+              empty: pending
+                ? "Skill loads will appear as sessions are read."
+                : filtered
+                  ? "No skill loads match these filters."
+                  : "No skill loads in this period.",
             }),
           ),
           retryPreviews &&
