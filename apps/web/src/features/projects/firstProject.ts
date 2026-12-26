@@ -40,6 +40,9 @@ export function firstProject<M>(
   return h.div.class("mx-auto max-w-md text-center").children(
     projectMark(h),
     h.h2.class("mt-4 text-2xl font-semibold tracking-tight").children("No projects yet"),
+    h.p
+      .class("mx-auto mt-2 max-w-sm text-base text-balance text-ink-muted")
+      .children("Link repositories, services and folders to a project."),
     h.div.class("mt-6 flex flex-wrap justify-center gap-3").children(
       h.button
         .attr("type", "button")
