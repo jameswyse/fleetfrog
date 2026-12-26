@@ -1,4 +1,4 @@
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Query } from "effect/ui";
@@ -15,6 +15,7 @@ import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailabl
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { LoadFailed } from "../overview/LoadFailed.ts";
+import { backFrom } from "../sessions/sessionOrigin.ts";
 import { InsightsView } from "./InsightsPage.ts";
 import { ReadInsights, refreshInsights } from "./readInsights.ts";
 
@@ -88,10 +89,18 @@ test("two failures from two calls do not outrank a tool with ten results", () =>
 test("when failures drop to zero the change leads to the previous period's failure", () => {
   const session = SessionId.make("06b2944f-dbfb-452a-9bc8-81c886069684");
 
-  const page = HtmlScene.start(InsightsView, {
-    owner: "tester",
-    route: AppRoute.Insights({ search: { tab: "tools" } }),
-  }).loaded("insights", {
+  const tools = AppRoute.Insights({
+    search: {
+      tab: "tools",
+      agent: "codex",
+      sort: "failed",
+      from: report.from,
+      to: report.to,
+      repository: null,
+    },
+  });
+
+  const page = HtmlScene.start(InsightsView, { owner: "tester", route: tools }).loaded("insights", {
     ...report,
     current: { ...report.current, tools: [{ ...common, failed: 0 }] },
     previous: {
@@ -101,12 +110,13 @@ test("when failures drop to zero the change leads to the previous period's failu
   });
 
   const link = page.get(HtmlLocator.role("link", { name: /previous period/ }));
-  assert.equal(
-    link.attrs?.href,
-    AppRoute.Session.href({
-      params: { session },
-      search: { at: 4, numbering: 1, from: "insights" },
-    }),
+  const route = Option.getOrThrow(AppRoute.parse(String(link.attrs?.href)));
+  assert(route._tag === "Session");
+  assert.equal(route.params.session, session);
+  assert.match(route.search, { at: 4, numbering: 1, from: "insights" });
+  assert.deepEqual(
+    backFrom({ route, overview: AppRoute.Sessions(), library: AppRoute.Library() }).route,
+    tools,
   );
 });
 
@@ -239,6 +249,7 @@ const overview = {
   to: report.to,
   scope: report.scope,
   days: [],
+  modelChoices: [],
   current: values,
   previous: { ...values, sessions: 10 },
   uncounted: 0,
@@ -347,7 +358,7 @@ test("the Model filter ignores a previous provider while tool choices catch up",
     owner: "tester",
     route: AppRoute.Insights({ search: { agent: "codex" } }),
   })
-    .loaded("overview", { ...overview, scope })
+    .loaded("overview", { ...overview, scope, modelChoices: ["orchard", "usage-only"] })
     .loaded("insights", { ...report, scope })
     .loaded(
       "tools",
@@ -361,7 +372,7 @@ test("the Model filter ignores a previous provider while tool choices catch up",
   assert.match(bar(), {
     fields: [
       { id: "provider" },
-      { id: "model", loading: true, options: [{ label: "orchard" }] },
+      { id: "model", loading: true, options: [{ label: "orchard" }, { label: "usage-only" }] },
       { id: "project" },
       { id: "repository" },
       { id: "machine" },
@@ -381,18 +392,22 @@ test("the Model filter ignores a previous provider while tool choices catch up",
     });
   };
 
-  failure([{ label: "orchard" }]);
+  failure([{ label: "orchard" }, { label: "usage-only" }]);
   page.loaded("tools", { ...report, scope, modelChoices: ["selected"] });
   assert.match(bar(), {
     fields: [
       { id: "provider" },
-      { id: "model", loading: false, options: [{ label: "orchard" }, { label: "selected" }] },
+      {
+        id: "model",
+        loading: false,
+        options: [{ label: "orchard" }, { label: "selected" }, { label: "usage-only" }],
+      },
       { id: "project" },
       { id: "repository" },
       { id: "machine" },
     ],
   });
-  failure([{ label: "orchard" }, { label: "selected" }]);
+  failure([{ label: "orchard" }, { label: "selected" }, { label: "usage-only" }]);
 });
 
 test("only offer Sessions when it can apply the entire selection", () => {

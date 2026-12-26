@@ -3,6 +3,7 @@ import { formatShortDuration } from "#/ui/formatDuration.ts";
 
 import { percent } from "../usage/usageLabels.ts";
 
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { ActivityExample } from "@fleetfrog/protocol/domain/activityReport";
@@ -39,8 +40,14 @@ export function change(value: number | null, previous: number | null | undefined
   return whole.format(value / previous - 1);
 }
 
+export type ReportView<M> = View.WithTags<
+  M,
+  { route: Extract<AppRoute, { _tag: "Insights" }> },
+  Html.Elements
+>;
+
 export function example<M>(
-  h: Html.H<M>,
+  h: ReportView<M>,
   value: string,
   source: ActivityExample | null,
   label: string,
@@ -55,7 +62,12 @@ export function example<M>(
     .attrs({
       href: AppRoute.Session.href({
         params: { session },
-        search: { at: from, ...(numbering !== undefined && { numbering }), from: "insights" },
+        search: {
+          at: from,
+          ...(numbering !== undefined && { numbering }),
+          from: "insights",
+          insights: h.props.route.search,
+        },
       }),
       title: label,
       "aria-label": `${value}, ${label}`,

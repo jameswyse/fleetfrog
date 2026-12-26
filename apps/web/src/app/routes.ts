@@ -111,12 +111,6 @@ const shownRepository = {
 export const MachineTab = Schema.Literals(["repos", "disk", "settings"]);
 export type MachineTab = typeof MachineTab.Type;
 
-export const SessionOrigin = Schema.Struct({
-  project: Schema.optionalKey(ProjectId),
-  from: Schema.optionalKey(Schema.Literals(["usage", "library", "insights"])),
-});
-export type SessionOrigin = typeof SessionOrigin.Type;
-
 export const insightNames = {
   turns: "Turns & models",
   tools: "Tools",
@@ -133,6 +127,25 @@ const reportFilters = {
   model: Schema.optionalKey(orNone(Schema.String)),
   agent: Schema.optionalKey(HistoryTool),
 };
+
+const insightSearch = {
+  ...reportFilters,
+  tab: Schema.optionalKey(InsightSection),
+  by: Schema.optionalKey(Schema.Literal("week")),
+  sort: Schema.optionalKey(Schema.Literals(["count", "failed"])),
+  skillSort: Schema.optionalKey(Schema.Literals(["loads", "repeats", "latest"])),
+  skills: Schema.optionalKey(Schema.Literal("all")),
+  tools: Schema.optionalKey(Schema.Literal("all")),
+  models: Schema.optionalKey(Schema.Literal("all")),
+  time: Schema.optionalKey(Schema.Literal("all")),
+};
+
+export const SessionOrigin = Schema.Struct({
+  project: Schema.optionalKey(ProjectId),
+  from: Schema.optionalKey(Schema.Literals(["usage", "library", "insights"])),
+  insights: Schema.optionalKey(Schema.fromJsonString(Schema.Struct(insightSearch))),
+});
+export type SessionOrigin = typeof SessionOrigin.Type;
 
 export const AppRoute = Route.union({
   Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
@@ -235,19 +248,7 @@ export const AppRoute = Route.union({
       project: shownItem.project,
     },
   }),
-  Insights: Route.make("/insights", {
-    search: {
-      ...reportFilters,
-      tab: Schema.optionalKey(InsightSection),
-      by: Schema.optionalKey(Schema.Literal("week")),
-      sort: Schema.optionalKey(Schema.Literals(["count", "failed"])),
-      skillSort: Schema.optionalKey(Schema.Literals(["loads", "repeats", "latest"])),
-      skills: Schema.optionalKey(Schema.Literal("all")),
-      tools: Schema.optionalKey(Schema.Literal("all")),
-      models: Schema.optionalKey(Schema.Literal("all")),
-      time: Schema.optionalKey(Schema.Literal("all")),
-    },
-  }),
+  Insights: Route.make("/insights", { search: insightSearch }),
   Usage: Route.make("/usage", {
     search: {
       by: Schema.optionalKey(UsageGrouping),

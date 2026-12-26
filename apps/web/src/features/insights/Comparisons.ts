@@ -4,9 +4,9 @@ import { agentName, shortMoney, UsageAgentIcon } from "../usage/usageLabels.ts";
 import { ComparisonTable } from "./ComparisonTable.ts";
 import { change, duration, example, failureRate, missing, sampleSize } from "./measures.ts";
 
-import type { Html } from "effect/ui/html";
-
 import type { InsightPeriod, ModelInsight, ToolInsight } from "@fleetfrog/protocol/domain/insights";
+
+import type { ReportView } from "./measures.ts";
 
 type Row = ToolInsight | ModelInsight;
 type Sort = "duration" | "count" | "failed";
@@ -33,7 +33,7 @@ function toolOrder(row: ToolInsight, by: Sort) {
 }
 
 export function Comparisons<M>(
-  h: Html.H<M>,
+  h: ReportView<M>,
   model: {
     section: Section;
     current: InsightPeriod;

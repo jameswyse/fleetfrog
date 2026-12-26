@@ -4,11 +4,10 @@ import { agentName, groupName } from "../usage/usageLabels.ts";
 import { ComparisonTable } from "./ComparisonTable.ts";
 import { example } from "./measures.ts";
 
-import type { Html } from "effect/ui/html";
-
 import type { SkillInsight } from "@fleetfrog/protocol/domain/insights";
 
 import type { UsageNames } from "../usage/usageLabels.ts";
+import type { ReportView } from "./measures.ts";
 
 type Order = "characters" | "loads" | "repeats" | "latest";
 
@@ -25,7 +24,7 @@ const number = (value: number | null) => (value === null ? "Unknown" : value.toL
 const signed = new Intl.NumberFormat(undefined, { signDisplay: "always" });
 
 export function Skills<M>(
-  h: Html.H<M>,
+  h: ReportView<M>,
   model: {
     skills: readonly SkillInsight[];
     names: UsageNames;

@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { wholeDays } from "@fleetfrog/protocol/domain/calendarDay";
@@ -34,6 +34,7 @@ const decode = Schema.decodeUnknownEffect(
           unpriced: fields.unpriced,
         }),
       ),
+      modelChoices: InsightOverview.fields.modelChoices,
       days: InsightOverview.fields.days,
       spanning: Schema.Array(
         Schema.Struct({
@@ -58,6 +59,7 @@ export const readInsightOverview = Effect.fnUntraced(function* (
   const visible = yield* visibleHistory(reader, read.project ? [read.project] : undefined);
   const range = { ...read, from: previousPeriod(read).from };
   const { local, where, chosen, claudeCoverage } = usageSelection(sql, reader, visible, range);
+  const choices = usageSelection(sql, reader, visible, Struct.omit(read, ["model"]));
   const { localTime } = periodOf(sql, range);
   const first = localTime(sql`s.started_at`);
   const last = localTime(sql`s.active_at`);
@@ -112,6 +114,8 @@ export const readInsightOverview = Effect.fnUntraced(function* (
       from selected where spanning and worked>0 group by session,events,started
     )
     select (select json_agg(summary) from summary) as periods,
+      array(select distinct u.model from history_usage u join retained_history_sessions s using(owner,session)
+        where ${choices.where}) as "modelChoices",
       coalesce((select json_agg(daily) from daily),'[]') as days,
       coalesce((select json_agg(spanning) from spanning),'[]') as spanning,
       (select count(*)::int from retained_history_sessions s where ${sql.and([visible, ...chosen])}
@@ -184,6 +188,7 @@ export const readInsightOverview = Effect.fnUntraced(function* (
   return yield* Schema.decodeUnknownEffect(InsightOverview)({
     current: period(true),
     previous: period(false),
+    modelChoices: report.modelChoices,
     days: currentDays,
     uncounted: report.uncounted,
     incomplete: report.incomplete,

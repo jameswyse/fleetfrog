@@ -157,17 +157,6 @@ export const InsightsView = Html.component({
     const fleet = currentFleet(h.queries.fleet);
     const names = { snapshot, fleet };
 
-    const choices = {
-      agent: HistoryTool.literals,
-      model: [...(facets?.modelChoices ?? []), ...(toolFacets?.modelChoices ?? [])],
-      machine: [
-        ...machinesWith(snapshot?.machines ?? [], "sessions").map(({ machineId }) => machineId),
-        ...(facets?.machines ?? []),
-      ],
-      repository: facets?.repositories ?? [],
-      project: [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null],
-    };
-
     const failed =
       AsyncResult.isFailure(insights) ||
       Boolean(report && !matching && !insights.waiting && !overview.waiting);
@@ -176,6 +165,27 @@ export const InsightsView = Html.component({
       AsyncResult.isFailure(tools) ||
       Boolean(calls && !toolsReport && !tools.waiting && !overview.waiting);
 
+    const models = [
+      { source: facets, failed },
+      ...(!tab
+        ? [
+            { source: toolFacets, failed: toolsFailed },
+            { source: changing ? null : totals, failed: AsyncResult.isFailure(overview) },
+          ]
+        : []),
+    ];
+
+    const choices = {
+      agent: HistoryTool.literals,
+      model: models.flatMap(({ source }) => source?.modelChoices ?? []),
+      machine: [
+        ...machinesWith(snapshot?.machines ?? [], "sessions").map(({ machineId }) => machineId),
+        ...(facets?.machines ?? []),
+      ],
+      repository: facets?.repositories ?? [],
+      project: [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null],
+    };
+
     const fromReport = (problem: string) => ({
       loading: facets === null && !failed,
       problem: facets === null && failed ? problem : null,
@@ -183,14 +193,12 @@ export const InsightsView = Html.component({
 
     const projectsLoading = AsyncResult.isInitial(projects);
 
-    const missingModels = failed || (!tab && toolsFailed);
-
     const fetched = {
       agent: null,
       model: {
-        loading: (!facets && !failed) || (!tab && !toolFacets && !toolsFailed),
-        problem: missingModels
-          ? facets || toolFacets
+        loading: models.some((entry) => !entry.source && !entry.failed),
+        problem: models.some((entry) => entry.failed)
+          ? models.some(({ source }) => source)
             ? "Some models could not be loaded."
             : "Unable to load models."
           : null,

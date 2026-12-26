@@ -103,6 +103,37 @@ test(
 );
 
 test(
+  "the overview offers usage models for the selected dates and visible projects even without turns",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, reader, usageCounter, limitReader, project, otherProject } =
+        yield* sessionLibrary;
+
+      const usage = (name: string, at = finished) => ({
+        at,
+        events: [{ kind: "usage", at, model: name, request: null, last: counts, total: counts }],
+      });
+
+      yield* record([
+        usage("usage-only"),
+        usage("another"),
+        usage("previous", started),
+        { ...usage("other-project"), project: otherProject },
+        { ...usage("other-provider"), tool: "claude-code" },
+      ]);
+      yield* usageCounter.countStale;
+      yield* limitReader([project]);
+
+      const selected = { ...period, agent: "codex", model: "another" } as const;
+      const report = yield* reader.client("InsightOverview", selected);
+
+      assert.deepEqual(new Set(report.modelChoices), new Set(["another", "usage-only"]));
+      assert.equal(report.current.sessions, 1);
+    }),
+  ),
+);
+
+test(
   "an inaccessible copy cannot hide work or supply evidence of a T3 thread",
   liveEffect(() =>
     Effect.gen(function* () {

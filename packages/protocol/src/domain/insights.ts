@@ -18,6 +18,8 @@ export function previousPeriod({ from, to }: Pick<InsightsRead, "from" | "to">) 
 export const InsightSection = Schema.Literals(["turns", "tools", "skills"]);
 export type InsightSection = typeof InsightSection.Type;
 
+const ModelChoices = Schema.Array(Schema.NullOr(Schema.String));
+
 const InsightTotals = Schema.Struct({
   sessions: Count,
   threads: Count,
@@ -28,6 +30,7 @@ const InsightTotals = Schema.Struct({
 });
 
 export const InsightOverview = Schema.Struct({
+  modelChoices: ModelChoices,
   current: InsightTotals,
   previous: InsightTotals,
   days: Schema.Array(
@@ -114,7 +117,7 @@ export const InsightPeriod = Schema.Struct({
 export type InsightPeriod = typeof InsightPeriod.Type;
 
 export const InsightChoices = Schema.Struct({
-  modelChoices: Schema.Array(Schema.NullOr(Schema.String)),
+  modelChoices: ModelChoices,
   repositories: Schema.Array(Schema.NullOr(Schema.String)),
   machines: Schema.Array(Schema.String),
 });
