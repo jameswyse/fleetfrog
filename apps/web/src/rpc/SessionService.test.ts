@@ -1,0 +1,107 @@
+import { Effect, Exit, Layer, Queue, Schema, Stream } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { RpcClient } from "effect/rpc";
+import { TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { Session } from "@fleetfrog/protocol/dashboard/auth";
+import { ClientRpcs, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { connection } from "./OwnerClient.ts";
+import { SessionService } from "./SessionService.ts";
+import { admin } from "./testDashboard.ts";
+
+import type { RpcMessage } from "effect/rpc";
+
+const methods = { passwords: true, provider: null, tailscale: null };
+
+const signedIn: Session = {
+  _tag: "SignedIn",
+  user: admin,
+  methods,
+  preferences: defaultPreferences,
+  repositoryLayout: unsavedRepositoryLayout,
+};
+
+const refusingClient = Effect.gen(function* () {
+  const requests = yield* Queue.unbounded<RpcMessage.RequestId>();
+
+  const { client, write } = yield* RpcClient.makeNoSerialization(ClientRpcs, {
+    flatten: true,
+    onFromClient: ({ message }) =>
+      message._tag === "Request" ? Effect.asVoid(Queue.offer(requests, message.id)) : Effect.void,
+  });
+
+  yield* Stream.fromQueue(requests).pipe(
+    Stream.runForEach((requestId) =>
+      write({ _tag: "Exit", clientId: 0, requestId, exit: Exit.fail(new Denied()) }),
+    ),
+    Effect.forkScoped,
+  );
+
+  return client;
+});
+
+const startSession = Effect.fnUntraced(function* (answer: () => Session) {
+  const http = HttpClient.make((request) =>
+    Schema.encodeEffect(Schema.toCodecJson(Session))(answer()).pipe(
+      Effect.orDie,
+      Effect.map((session) => HttpClientResponse.fromWeb(request, Response.json(session))),
+    ),
+  ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+
+  const services = yield* Layer.build(
+    SessionService.layer.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http))),
+  );
+
+  const session = yield* SessionService.pipe(Effect.provideContext(services));
+  yield* session.refresh();
+
+  const { request } = connection(yield* refusingClient, session.refresh());
+
+  return { session, refused: Effect.flip(request((client) => client("ListGrants", {}))) };
+});
+
+test(
+  "the first request refused after a session ends signs the person out, and they stay told why until they sign in",
+  testEffect(() =>
+    Effect.gen(function* () {
+      let answer: Session = signedIn;
+      const { session, refused } = yield* startSession(() => answer);
+
+      answer = { _tag: "SignedOut", methods };
+      assert.equal((yield* refused)._tag, "Denied");
+      assert.deepEqual(yield* session.current, { ...answer, sessionEnded: true });
+
+      yield* session.refresh();
+      assert.deepEqual(yield* session.current, { ...answer, sessionEnded: true });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a request refused for another reason keeps the person signed in",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { session, refused } = yield* startSession(() => signedIn);
+
+      assert.equal((yield* refused)._tag, "Denied");
+      assert.equal((yield* session.current)._tag, "SignedIn");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a visitor who wasn't signed in isn't told that a session ended",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const signedOut: Session = { _tag: "SignedOut", methods };
+      const { session } = yield* startSession(() => signedOut);
+
+      assert.deepEqual(yield* session.current, signedOut);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

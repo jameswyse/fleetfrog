@@ -58,13 +58,13 @@ import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 const open = { preferences: defaultPreferences, repositoryLayout: unsavedRepositoryLayout };
 
-function signedIn(role: Role, id = admin.id): SessionState {
+function signedIn(role: Role, id = admin.id) {
   return {
     ...open,
-    _tag: "SignedIn",
+    _tag: "SignedIn" as const,
     methods: { passwords: true, provider: null, tailscale: null },
     user: { ...admin, id, role },
-  };
+  } satisfies SessionState;
 }
 
 const dashboard = Effect.fnUntraced(function* (
@@ -77,6 +77,7 @@ const dashboard = Effect.fnUntraced(function* (
 ) {
   const preferences = yield* SubscriptionRef.make(remembered);
   const session = yield* SubscriptionRef.make(viewer);
+  const refreshed = yield* SubscriptionRef.make<SessionState | null>(null);
   const { requests, hub, write } = yield* testDashboard;
 
   const hubState = yield* SubscriptionRef.make<HubState>({
@@ -99,6 +100,12 @@ const dashboard = Effect.fnUntraced(function* (
     FetchHttpClient.layer,
     Layer.mock(SessionService, {
       current: SubscriptionRef.get(session),
+      refresh: () =>
+        SubscriptionRef.get(refreshed).pipe(
+          Effect.flatMap((latest) =>
+            latest === null ? Effect.void : SubscriptionRef.set(session, latest),
+          ),
+        ),
       replaceUser: (user) =>
         SubscriptionRef.update(session, (s) => (s._tag === "SignedIn" ? { ...s, user } : s)),
     }),
@@ -141,6 +148,7 @@ const dashboard = Effect.fnUntraced(function* (
   return {
     play,
     session,
+    refreshed,
     preferences,
     hubState,
     runs,
@@ -183,6 +191,51 @@ test(
       yield* play.expect(passwords).toBeAbsent();
       assert(play.root.query(HtmlLocator.role("heading", { name: "Repos" })));
       assert(play.root.query(Locator.text("Only admins can open that page.")));
+    }),
+  ),
+);
+
+test(
+  "someone whose session ends is told so on the sign-in page, which returns them to where they were",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, session, router } = yield* dashboard(AppRoute.Account(), signedIn("user"));
+      const methods = { passwords: true, provider: null, tailscale: null };
+      const ended = Locator.text("Your session ended");
+
+      yield* SubscriptionRef.set(session, { _tag: "SignedOut", methods, sessionEnded: true });
+      yield* play.expect(ended).toExist();
+      assert.equal(router.location().url, "/login?redirect=%2Faccount");
+
+      yield* SubscriptionRef.set(session, signedIn("user"));
+      yield* play.expect(HtmlLocator.role("heading", { name: "Profile" })).toExist();
+      assert.equal(play.root.query(ended), undefined);
+
+      yield* SubscriptionRef.set(session, { _tag: "SignedOut", methods });
+      yield* play.expect(HtmlLocator.role("button", { name: "Sign in" })).toExist();
+      assert.equal(play.root.query(ended), undefined);
+    }),
+  ),
+);
+
+test(
+  "opening Profile offers a provider that was turned on since the tab was opened",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, router, refreshed } = yield* dashboard(
+        AppRoute.Repositories(),
+        signedIn("user"),
+      );
+
+      const linked = HtmlLocator.role("heading", { name: "Linked accounts" });
+
+      yield* SubscriptionRef.set(refreshed, {
+        ...signedIn("user"),
+        methods: { passwords: true, provider: { name: "Pond ID", icon: null }, tailscale: null },
+      });
+      yield* router.navigate(AppRoute.Account.href());
+      yield* play.expect(linked).toExist();
+      assert(play.root.query(HtmlLocator.role("button", { name: "Link again… Pond ID" })));
     }),
   ),
 );

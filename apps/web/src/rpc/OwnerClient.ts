@@ -24,6 +24,7 @@ import { LibraryItemMissing, LibraryVersionMissing } from "@fleetfrog/protocol/l
 
 import { clientFailure, type ClientFailure } from "./clientFailure.ts";
 import { runWrite, type WriteOptions } from "./runWrite.ts";
+import { SessionService } from "./SessionService.ts";
 
 import type { RpcClientError } from "effect/rpc";
 
@@ -59,10 +60,14 @@ function connectionError<E extends ClientError>(
     : error;
 }
 
-function connection(client: Client) {
+export function connection(client: Client, checkSession: Effect.Effect<void>) {
   const request = Effect.fn("OwnerClient.call")(
     <A>(call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>) =>
-      call(client).pipe(Effect.timeout("15 seconds"), Effect.mapError(connectionError)),
+      call(client).pipe(
+        Effect.tapErrorTag("Denied", () => checkSession),
+        Effect.timeout("15 seconds"),
+        Effect.mapError(connectionError),
+      ),
   );
 
   return {
@@ -140,8 +145,12 @@ export class OwnerClient extends Context.Service<
 >()("web/OwnerClient") {
   static readonly layer = Layer.effect(
     this,
-    makeOwnerClient((owner) =>
-      makeClient({ url: "", headers: { "x-fleetfrog-owner": owner } }).pipe(Effect.map(connection)),
+    Effect.flatMap(SessionService, (session) =>
+      makeOwnerClient((owner) =>
+        makeClient({ url: "", headers: { "x-fleetfrog-owner": owner } }).pipe(
+          Effect.map((client) => connection(client, session.refresh())),
+        ),
+      ),
     ),
   );
 }

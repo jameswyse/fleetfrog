@@ -5,6 +5,7 @@ import { Actor } from "@fleetfrog/protocol/domain/activity";
 import { HubEvent, OwnerDetail } from "@fleetfrog/protocol/domain/hubEvent";
 import { AuthSettings } from "@fleetfrog/protocol/domain/user";
 
+import { isLinkedToProvider } from "../auth/isLinkedToProvider.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
@@ -24,6 +25,7 @@ const decodePeople = Schema.decodeUnknownEffect(
     Schema.Struct({
       display_name: Schema.String,
       provider_name: Schema.NullOr(Schema.String),
+      oidc_issuer: Schema.NullOr(Schema.String),
       auth_json: Schema.NullOr(JsonColumn(AuthSettings)),
     }),
   ),
@@ -62,7 +64,7 @@ export class AuditLog extends Context.Service<
       const changes = yield* PubSub.sliding<void>(1);
 
       const person = Effect.fn("AuditLog.person")(function* (userId: UserId) {
-        const [found] = yield* sql`select u.display_name,u.provider_name,s.auth_json
+        const [found] = yield* sql`select u.display_name,u.provider_name,u.oidc_issuer,s.auth_json
           from users u left join settings s on s.id=1 where u.id=${userId}`.pipe(
           Effect.flatMap(decodePeople),
         );
@@ -71,7 +73,12 @@ export class AuditLog extends Context.Service<
           return null;
         }
 
-        const providerName = found.auth_json?.provider ? found.provider_name : null;
+        const settings = found.auth_json;
+
+        const followsProvider =
+          settings?.provider === true && isLinkedToProvider(found.oidc_issuer, settings);
+
+        const providerName = followsProvider ? found.provider_name : null;
 
         return { userId, name: providerName ?? found.display_name };
       });
