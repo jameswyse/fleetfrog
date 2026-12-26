@@ -1,10 +1,7 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { HistoryTool } from "@fleetfrog/protocol/domain/history";
-
 import { chosenSessions, readableBy, visibleHistory } from "../visibleHistory.ts";
-import { activityFormats } from "./activityFormats.ts";
 import { periodOf, placeInTime } from "./activityGroups.ts";
 
 import type { Statement } from "effect/sql";
@@ -19,10 +16,6 @@ export function ranPrograms(sql: SqlClient.SqlClient, program: string | undefine
     : sql`array(select ran from unnest(c.programs) ran
         where ran=${program} or starts_with(ran,${`${program} `}))`;
 }
-
-const copiesWithoutTime = HistoryTool.literals.filter(
-  (agent) => activityFormats[agent].copiedCallsKeep === "id",
-);
 
 type CallFilters = Omit<CallsRead, "count" | "by" | "split" | "order" | "limit">;
 
@@ -39,22 +32,32 @@ export const chosenCalls = Effect.fnUntraced(function* (
   const { localTime, holds, overlaps } = periodOf(sql, read);
   const sessions = sql.and([visible, overlaps, ...chosenSessions(sql, read)]);
 
-  const identity = sql`c.identity,case when c.identity is null then c.session end,
-      case when c.identity is null then c.ordinal end`;
+  const onlyCall = sql`not exists(
+    select 1 from history_tool_calls other where other.identity=c.identity offset 1
+  )`;
 
-  const everyCall = sql`select distinct on (${identity}) c.*,s.project,s.machine,s.tool as agent,
-      s.numbering,${sessions} as chosen
-    from history_tool_calls c join retained_history_sessions s using(owner,session)
-    where s.calls_prepared and ${readableBy(sql, reader, "s")} and ${considered}
-      and (s.tool=any(${copiesWithoutTime}::text[]) or ${holds(sql`c.at`)})
-    order by ${identity},${placeInTime(sql, "s", sql`c.at`)},c.ordinal`;
+  const earlierCall = sql`exists(
+    select 1 from readable earlier
+    where earlier.identity=c.identity
+      and (${placeInTime(sql, "earlier", sql`earlier.at`)},earlier.ordinal)
+        < (${placeInTime(sql, "c", sql`c.at`)},c.ordinal)
+  )`;
+
+  const originals = sql`with readable as not materialized (
+      select c.*,s.project,s.machine,s.tool as agent,s.numbering,s.fork_seen_at,${sessions} as chosen
+      from history_tool_calls c join retained_history_sessions s using(owner,session)
+      where s.calls_prepared and ${readableBy(sql, reader, "s")} and ${considered}
+    )
+    select c.* from (
+      select * from readable c where c.chosen and ${holds(sql`c.at`)}
+      order by c.identity
+    ) c
+    where c.identity is null or ${onlyCall} or not ${earlierCall}`;
 
   return {
     localTime,
-    from: sql`(${everyCall}) c`,
+    from: sql`(${originals}) c`,
     areChosen: sql.and([
-      holds(sql`c.at`),
-      sql`c.chosen`,
       ...(tool === undefined ? [] : [sql`c.tool=${tool}`]),
       ...(program === undefined ? [] : [sql`${ranPrograms(sql, program)}<>'{}'`]),
       ...(model === undefined ? [] : [sql`c.model is not distinct from ${model}::text`]),
