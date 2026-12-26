@@ -4,8 +4,9 @@ use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
+use super::super::record::{Record, Scan};
 use super::super::sources::{SessionFile, Source, session_file};
-use super::super::transcript::{Checkpoint, EventForm, Reading, read};
+use super::super::transcript::{Checkpoint, EventForm, Reading, SkillCoverage, read};
 use super::super::upload::Ended;
 use super::super::{antigravity, grok, opencode_database, zcode_database};
 use super::upload::{ActivityUpload, Batch};
@@ -75,6 +76,10 @@ fn file(tool: HistoryTool, home: &Sandbox) -> SessionFile {
         return grok::list(Path::new(&home.path("projects"))).remove(0);
     }
 
+    log_file(tool, home, &log)
+}
+
+fn log_file(tool: HistoryTool, home: &Sandbox, log: &str) -> SessionFile {
     let path = PathBuf::from(home.path(&format!("{}.jsonl", name(tool))));
     let recording = Recording {
         session: "0f8fad5b-d9cb-469f-a165-70867728950e".to_owned(),
@@ -115,7 +120,11 @@ fn readers_record_the_activity_the_hub_is_tested_with() {
         .into_iter()
         .map(|tool| {
             let file = file(tool, &home);
-            let (facts, _) = facts_from(&file, &Checkpoint::start(tool, EventForm::Extended), None);
+            let mut from = Checkpoint::start(tool, EventForm::Extended);
+            if tool == HistoryTool::ClaudeCode {
+                from.skill_coverage = Some(SkillCoverage::default());
+            }
+            let (facts, _) = facts_from(&file, &from, None);
 
             (name(tool), Value::Array(facts))
         })
@@ -210,6 +219,229 @@ fn uploaded(upload: ActivityUpload) -> (Vec<Batch>, Ended) {
         };
         batches.push(batch);
     }
+}
+
+#[test]
+fn claude_counts_the_recorded_attachment_even_when_it_ends_mid_instruction() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::ClaudeCode;
+    let shortened = format!(
+        "{}{}",
+        "Pick 🪴".repeat(3200),
+        "\n\n[... skill content truncated for compaction; use Read on the skill path if you need the full text]"
+    );
+    let text = "Base directory for this skill: /example/plant\n\nSow in spring.";
+    let command = |uuid: &str| {
+        json!({
+            "type":"user", "uuid":uuid,
+            "message":{"role":"user","content":"<command-message>prune</command-message>\n<command-name>/prune</command-name>\n<command-args>pear</command-args>"}
+        })
+    };
+    let activation = |parent: &str| {
+        json!({
+            "type":"user","isMeta":true,"uuid":"slash","parentUuid":parent,
+            "message":{"role":"user","content":[{"type":"text","text":text}]}
+        })
+    };
+    let rows = [
+        command("first"),
+        activation("another"),
+        command("second"),
+        activation("second"),
+        command("third"),
+        json!({
+            "type":"user","isMeta":true,"uuid":"no-parent",
+            "message":{"role":"user","content":text.replace("/plant", "/prune")}
+        }),
+        json!({
+            "type":"attachment","uuid":"copy","timestamp":"2026-12-18T10:00:00Z",
+            "attachment":{"type":"invoked_skills","skills":[
+                {"name":"prune","path":"/example/prune/SKILL.md","content":shortened},
+                {"name":"garden:plant","content":"Plant 🪴"}
+            ]}
+        }),
+        json!({"type":"user","isMeta":true,"sourceToolUseID":"private-notes.md",
+            "message":{"role":"user","content":text}}),
+    ];
+    let log = rows
+        .iter()
+        .map(|row| format!("{row}\n"))
+        .collect::<String>();
+    let file = log_file(tool, &home, &log);
+    let mut start = Checkpoint::start(tool, EventForm::Extended);
+    start.skill_coverage = Some(SkillCoverage::default());
+    let (rows, _) = facts_from(&file, &start, None);
+    let sizes = rows
+        .iter()
+        .filter(|row| row["kind"] == "skill")
+        .collect::<Vec<_>>();
+    assert_eq!(sizes.len(), 5);
+    assert_eq!(sizes[0]["event"], 3);
+    assert_eq!(sizes[1]["event"], 5);
+    assert_eq!(sizes[2]["characters"], shortened.chars().count());
+    assert_eq!(sizes[3]["reattached"], "garden:plant");
+    assert_eq!(sizes[3]["characters"], 7);
+    let wire = json!(sizes).to_string();
+    for private in ["private-notes.md", "Sow in spring", "Pick", "/example/"] {
+        assert!(!wire.contains(private));
+    }
+}
+
+#[test]
+fn a_recovered_transcript_can_gain_an_attachment_without_more_events() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::ClaudeCode;
+    let mut start = Checkpoint::start(tool, EventForm::Extended);
+    let old = fixture("claude-code.jsonl");
+    let file = log_file(tool, &home, &old);
+    let (_, transcript) = facts_from(&file, &start, None);
+    let mut record: Record = serde_json::from_value(json!({
+        "pairing":{"hub":"orchard","machine":"test"}, "files":{}
+    }))
+    .unwrap();
+    record.read_by(Some(3));
+    start.skill_coverage = record.skill_coverage(&file, transcript.position.pieces);
+    let (prior, end) = facts_from(&file, &start, None);
+    assert!(prior.iter().all(|fact| fact["kind"] != "skill"));
+    record.insert(
+        &file,
+        Scan {
+            end,
+            continued: false,
+        },
+    );
+    let added = json!({"type":"attachment","uuid":"new","attachment":{
+        "type":"invoked_skills","skills":[{"name":"prune","content":"Cut."}]
+    }});
+    let file = log_file(tool, &home, &format!("{old}{added}\n"));
+    start.skill_coverage = record.skill_coverage(&file, transcript.position.pieces);
+    let (rows, end) = facts_from(&file, &start, None);
+    assert_eq!(end.position, transcript.position);
+    let sizes = rows
+        .iter()
+        .filter(|row| row["kind"] == "skill")
+        .collect::<Vec<_>>();
+    assert_eq!(sizes.len(), 1);
+    assert_eq!(sizes[0]["characters"], 4);
+}
+
+#[test]
+fn skill_sizes_start_at_the_upgrade_and_replay_without_sending_the_text() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::ClaudeCode;
+    let text = "Base directory for this skill: /example/prune\n\nCut 🪴";
+    let meta = |id: &str| {
+        json!({
+            "type":"user", "isMeta":true, "sourceToolUseID":id,
+            "message":{"role":"user","content":[{"type":"text","text":text}]}
+        })
+    };
+    let first = format!("{}\n", meta("old"));
+    let previous = log_file(tool, &home, &first);
+    let mut copy = meta("copy");
+    copy["forkedFrom"] = json!("prior");
+    let mut slash = meta("unused");
+    slash["uuid"] = json!("activation");
+    slash["sourceToolUseID"] = Value::Null;
+    let mut log = first.clone();
+    for row in [
+        meta("new"),
+        copy,
+        json!({"type":"user","message":{"role":"user","content":"<command-message>prune</command-message>\n<command-name>/prune</command-name>"}}),
+        slash,
+        meta("/example/secret"),
+        json!({"type":"attachment","uuid":"added","attachment":{"type":"invoked_skills","skills":[
+            {"name":"prune","content":"Cut."},{"name":"plant","content":"Sow. 🪴"},
+            {"name":"/example/secret","content":"Hidden."},{"name":"dry","content":""}
+        ]}}),
+    ] {
+        log.push_str(&format!("{row}\n"));
+    }
+    let file = log_file(tool, &home, &log);
+    let start = Checkpoint::start(tool, EventForm::Extended);
+    let (old, original) = facts_from(&file, &start, None);
+    assert!(old.iter().all(|fact| fact["kind"] != "skill"));
+    let mut record: Record = serde_json::from_value(json!({
+        "pairing":{"hub":"orchard","machine":"test"}, "files":{}
+    }))
+    .unwrap();
+    record.read_by(Some(2));
+    assert_eq!(record.skill_coverage(&previous, 0), None);
+    record.insert(
+        &previous,
+        Scan {
+            end: facts_from(&file, &start, Some(first.len() as u64)).1,
+            continued: false,
+        },
+    );
+    let encoded = serde_json::to_string(&record).unwrap();
+    assert!(!encoded.contains("skill_coverages"));
+    record = serde_json::from_str(&encoded).unwrap();
+    record.read_by(Some(3));
+    let mut saved = record.earlier(&file).unwrap().clone();
+    saved.skill_coverage = record.skill_coverage(&file, 0);
+    let (facts, end) = facts_from(&file, &saved, None);
+    assert_eq!(end.position, original.position);
+    let skills = |facts: Vec<Value>| {
+        facts
+            .into_iter()
+            .filter(|fact| fact["kind"] == "skill")
+            .collect::<Vec<_>>()
+    };
+    let measured = skills(facts);
+    assert_eq!(measured.len(), 4);
+    assert_eq!(
+        measured[0],
+        json!({"kind":"skill","key":crate::sha256_hex(b"new"),"characters":text.chars().count()})
+    );
+    assert_eq!(measured[1]["key"], crate::sha256_hex(b"activation"));
+    assert_eq!(measured[1]["event"], 4);
+    assert_eq!(measured[2]["reattached"], "prune");
+    assert_eq!(measured[2]["characters"], 4);
+    assert_eq!(measured[3]["reattached"], "plant");
+    assert_eq!(measured[3]["characters"], 6);
+    assert!(!json!(measured).to_string().contains("example"));
+    record.insert(
+        &file,
+        Scan {
+            end: end.clone(),
+            continued: true,
+        },
+    );
+    let mut idle = file.clone();
+    idle.active = false;
+    assert!(record.current(&idle).is_none());
+    let mut reread = record
+        .earlier(&idle)
+        .cloned()
+        .unwrap_or_else(|| start.clone());
+    reread.skill_coverage = record.skill_coverage(&idle, 0);
+    assert_eq!(skills(facts_from(&idle, &reread, None).0), measured);
+    record.read_by(Some(2));
+    let partial = facts_from(&file, &start, Some(first.len() as u64)).1;
+    record.describe(&file, partial);
+    let mut resumed: Record = serde_json::from_slice(&record.encode()).unwrap();
+    resumed.read_by(Some(3));
+    assert!(resumed.described(&file).is_none());
+    assert!(resumed.current(&file).is_none());
+    record.keep_only(&[]);
+    record = serde_json::from_slice(&record.encode()).unwrap();
+    record.read_by(Some(3));
+    reread.skill_coverage = record.skill_coverage(&idle, end.position.pieces);
+    assert_eq!(skills(facts_from(&idle, &reread, None).0), measured);
+    record.read_by(Some(2));
+    assert_eq!(record.skill_coverage(&idle, 0), None);
+    let (batches, status) = uploaded(ActivityUpload {
+        file,
+        from: start,
+        resume: beginning(),
+        end,
+    });
+    assert_eq!(status, Ended::Complete);
+    assert_eq!(
+        skills(batches.into_iter().flat_map(|batch| batch.rows).collect()),
+        measured
+    );
 }
 
 #[test]

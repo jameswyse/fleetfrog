@@ -377,6 +377,14 @@
       "outcome": "denied",
       "turn": "turn-5",
       "until": "2026-12-20T10:01:14.000Z"
+    },
+    {
+      "at": "2026-12-20T10:01:15.000Z",
+      "characters": 4,
+      "event": 41,
+      "key": "42bc09218aa6a79b6ec85603a07be32dbb750e201cd810ec05d7bd9954795c7e",
+      "kind": "skill",
+      "reattached": "prune"
     }
   ],
   "codex": [

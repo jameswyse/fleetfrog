@@ -21,13 +21,18 @@ export const readSkillInsights = Effect.fnUntraced(function* (
 
   return yield* sql`with loads as materialized (
       select c.skill,c.agent,c.machine,c.session,c.ordinal as event,c.numbering,
-        c.at,c.characters,c.complete,c.repeat,c.linkable
+        c.at,c.characters,c.complete,c.excerpt,c.repeat,c.linkable,c.attachment<>'' as added
       from ${calls.from} where ${calls.areChosen}
     ), sources as (
-      select skill,agent,machine,count(*) as loads from loads group by skill,agent,machine
+      select skill,agent,machine,count(*) filter(where not added) as loads from loads group by skill,agent,machine
     ), summary as (
-      select skill,count(*)::int as loads,count(distinct session)::int as conversations,
-        count(characters)::int as measured,sum(characters)::double precision as characters,
+      select skill,(count(*) filter(where not added))::int as loads,count(distinct session)::int as conversations,
+        (count(*) filter(where complete or excerpt))::int as measured,sum(characters)::double precision as characters,
+        case when bool_and(complete or excerpt or added) and
+            count(distinct session) filter(where not added)=count(distinct session)
+          then round(sum(characters)::numeric/count(distinct session))::double precision end as average,
+        (count(*) filter(where added))::int as additions,
+        coalesce(sum(characters) filter(where added),0)::double precision as "addedCharacters",
         case when count(distinct agent) filter(where complete)=1
           then (array_agg(characters order by at,session,event) filter(where complete))[1] end as first,
         (array_agg(characters order by at desc,session desc,event desc) filter(where complete))[1] as latest,

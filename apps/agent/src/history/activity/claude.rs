@@ -1,3 +1,5 @@
+mod skills;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::LazyLock;
 
@@ -81,6 +83,8 @@ pub(in super::super) struct Reader {
     background: BTreeMap<String, Vec<Value>>,
     waiting: VecDeque<Waiting>,
     boundary: Option<Boundary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    slash: Option<skills::Command>,
 }
 
 fn blocks(message: &Value) -> &[Value] {
@@ -209,6 +213,7 @@ impl Reader {
         row: &Value,
         main: bool,
         emitted: &Emitted,
+        measure: bool,
         facts: &mut Vec<Value>,
     ) {
         if main && row["isSidechain"] == true && row["agentId"].is_string() {
@@ -218,6 +223,16 @@ impl Reader {
         let at = row["timestamp"].as_str().and_then(Utc::parse);
         let copied = !row["forkedFrom"].is_null();
 
+        if measure && !copied {
+            skills::record(row, at, emitted, self.slash.as_ref(), facts);
+        }
+        if emitted.any {
+            self.slash = if !copied && emitted.user.is_some() {
+                skills::command(row)
+            } else {
+                None
+            };
+        }
         if !copied {
             let settings = &mut self.settings.current;
 

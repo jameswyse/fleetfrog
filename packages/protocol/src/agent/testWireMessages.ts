@@ -759,6 +759,7 @@ export const wireMessages = {
       tag("Positions", { positions: [start, checkpoint, null] }),
       tag("Positions", { positions: [checkpoint, null], activity: [activityPosition, null] }),
       tag("Positions", { positions: [checkpoint], activity: [activityPosition], events: 2 }),
+      tag("Positions", { positions: [checkpoint], activity: [activityPosition], events: 3 }),
       tag("Denied"),
       tag("Unavailable"),
     ],

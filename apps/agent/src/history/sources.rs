@@ -264,6 +264,13 @@ fn codex_recording(relative: &Path) -> Option<Recording> {
     })
 }
 
+pub(super) fn saved_claude_recording(path: &str) -> Option<Recording> {
+    let file = Path::new(path);
+    file.ancestors()
+        .skip(2)
+        .find_map(|root| claude_recording(file.strip_prefix(root).ok()?))
+}
+
 fn claude_recording(relative: &Path) -> Option<Recording> {
     let parts: Vec<&str> = relative
         .iter()

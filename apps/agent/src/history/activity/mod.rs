@@ -397,11 +397,12 @@ impl Progress {
         row: &Value,
         main: bool,
         emitted: &Emitted,
+        measure: bool,
         facts: &mut Vec<Value>,
     ) {
         match &mut self.reader {
             Reader::Codex(reader) => reader.visit(row, emitted, facts),
-            Reader::ClaudeCode(reader) => reader.visit(row, main, emitted, facts),
+            Reader::ClaudeCode(reader) => reader.visit(row, main, emitted, measure, facts),
             Reader::Deepseek(reader) => reader.visit(row, emitted, facts),
             Reader::Pi(reader) => reader.visit(row, emitted, facts),
             Reader::Zcode(reader) => reader.visit(row, emitted, facts),

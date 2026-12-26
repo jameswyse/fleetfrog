@@ -38,7 +38,8 @@ export const chosenCalls = Effect.fnUntraced(function* (
   const visible = yield* visibleHistory(reader, read.project ? [read.project] : undefined);
 
   const { localTime, holds, overlaps } = periodOf(sql, read);
-  const sessions = sql.and([visible, overlaps, ...chosenSessions(sql, read)]);
+  const inPeriod = source === "history_skill_loads" ? sql`true` : overlaps;
+  const sessions = sql.and([visible, inPeriod, ...chosenSessions(sql, read)]);
 
   const identity = sql`c.identity,${source === "history_skill_loads" ? sql`c.skill,` : sql``}case when c.identity is null then c.session end,
       case when c.identity is null then c.ordinal end`;

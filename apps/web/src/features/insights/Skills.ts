@@ -94,7 +94,10 @@ export function Skills<M>(
       loads,
       conversations,
       measured,
+      additions,
+      addedCharacters,
       characters,
+      average,
       latest,
       minimum,
       first,
@@ -102,9 +105,6 @@ export function Skills<M>(
       compacted,
       unknown,
     } = item;
-
-    const average =
-      characters !== null && measured === loads ? Math.round(characters / conversations) : null;
 
     const change =
       latest !== null && first !== null && latest !== first
@@ -126,7 +126,19 @@ export function Skills<M>(
       .children(
         h.div
           .class("col-span-full min-w-0 wrap-anywhere @min-[52rem]:col-span-1")
-          .children(h.h3.class("font-medium").children(skill), skillSources(item)),
+          .children(
+            h.h3.class("font-medium").children(skill),
+            skillSources(item),
+            additions > 0 &&
+              h.p
+                .class("mt-1 text-xs text-ink-muted")
+                .children(
+                  "Added again by Claude Code " +
+                    plural(additions, "time") +
+                    " · " +
+                    plural(addedCharacters, "character"),
+                ),
+          ),
         metric(
           "Loads",
           example(h, number(loads), repeats === 0 ? item.example : null, `Open a load of ${skill}`),
@@ -142,7 +154,7 @@ export function Skills<M>(
           ),
           detail,
         ),
-        measured === 0
+        characters === null
           ? h.span
               .class(
                 "self-center text-sm text-ink-muted @min-[23rem]:col-span-full @min-[52rem]:col-span-3 @min-[52rem]:text-right",
@@ -159,7 +171,7 @@ export function Skills<M>(
               metric("Per conversation", number(average)),
               metric(
                 "Total characters",
-                number(characters),
+                measured < loads ? "At least " + number(characters) : number(characters),
                 measured < loads ? `${number(measured)} of ${number(loads)} measured` : null,
               ),
             ],
@@ -168,7 +180,8 @@ export function Skills<M>(
 
   return ComparisonTable(h, {
     title: "Skills",
-    description: "Sizes in characters, excluding reference files.",
+    description:
+      "Totals include text Claude Code adds again, but exclude reference files. Added copies don’t count as loads.",
     item: "Skill",
     columns,
     count: rows.length,

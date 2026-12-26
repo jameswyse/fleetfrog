@@ -171,6 +171,9 @@ test("Skills can finish separately and a partial total never stands in for the a
     loads: 7,
     conversations: 5,
     measured: 5,
+    additions: 0,
+    addedCharacters: 0,
+    average: null,
     characters: 240,
     first: 101,
     latest: 70,
@@ -187,12 +190,15 @@ test("Skills can finish separately and a partial total never stands in for the a
   page.loaded("skills", result);
   assert(page.query(Locator.text("prune")));
   assert(page.query(Locator.text("5 of 7 measured")));
-  assert(
+  assert(page.query(Locator.text("At least 240")));
+
+  const averageUnknown = () =>
     page
       .all(HtmlLocator.role("listitem"))
       .map(Locator.textOf)
-      .some((text) => /Per conversation\s*Unknown/.test(text)),
-  );
+      .some((text) => /Per conversation\s*Unknown/.test(text));
+
+  assert(averageUnknown());
   assert(page.query(Locator.text("1 after compaction")));
   assert(page.query(Locator.text("-31 from first")));
   page.loaded("skills", {
@@ -206,6 +212,35 @@ test("Skills can finish separately and a partial total never stands in for the a
     skills: [{ ...skill, first: null, latest: null, characters: null, measured: 0 }],
   });
   assert(page.query(Locator.text("Text size unknown")));
+  page.loaded("skills", {
+    ...result,
+    skills: [
+      { ...skill, first: 115, latest: 115, additions: 2, addedCharacters: 125, measured: 1 },
+    ],
+  });
+  assert(page.query(Locator.text("Added again by Claude Code 2 times · 125 characters")));
+  assert(page.query(Locator.text("1 of 7 measured")));
+  assert(averageUnknown());
+  assert.equal(page.query(Locator.text("-31 from first")), undefined);
+  page.loaded("skills", {
+    ...result,
+    skills: [
+      {
+        ...skill,
+        loads: 0,
+        measured: 0,
+        conversations: 1,
+        additions: 1,
+        addedCharacters: 240,
+        repeats: 0,
+        compacted: 0,
+        latest: null,
+        first: null,
+      },
+    ],
+  });
+  assert(averageUnknown());
+  assert(page.query(Locator.text("Added again by Claude Code 1 time · 240 characters")));
   page.loaded("insights", { ...report, current: { time: [], models: [], tools: [] } });
   assert(page.query(Locator.text("prune")));
   page.loaded("skills", { ...result, from: "2026-06-02", to: "2026-07-01" });

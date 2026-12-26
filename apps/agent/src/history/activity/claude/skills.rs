@@ -1,0 +1,123 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{Emitted, Fact, Utc, identifier, sha256_hex, tagged, texts};
+
+const DIRECTORY: &str = "Base directory for this skill: ";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Command {
+    id: Option<String>,
+    name: String,
+}
+
+fn hash(value: &str) -> String {
+    sha256_hex(value.as_bytes())
+}
+
+pub(super) fn command(row: &Value) -> Option<Command> {
+    let text = texts(&row["message"]["content"]).next()?;
+    let name = tagged(text, "command-name")?.strip_prefix('/')?;
+    Some(Command {
+        id: identifier(&row["uuid"]).map(hash),
+        name: hash(name.rsplit(':').next()?),
+    })
+}
+
+fn instructions(row: &Value) -> Option<&str> {
+    let message = &row["message"];
+    if row["isMeta"] != true || message["role"] != "user" {
+        return None;
+    }
+
+    let text = match &message["content"] {
+        Value::String(text) => text.as_str(),
+        Value::Array(parts) => match parts.as_slice() {
+            [part] if part["type"] == "text" => part["text"].as_str()?,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    text.starts_with(DIRECTORY).then_some(text)
+}
+
+pub(super) fn record(
+    row: &Value,
+    at: Option<Utc>,
+    emitted: &Emitted,
+    slash: Option<&Command>,
+    facts: &mut Vec<Value>,
+) {
+    let previous = emitted.first.checked_sub(1);
+    if row["type"] == "user" {
+        let Some(text) = instructions(row) else {
+            return;
+        };
+        let source = &row["sourceToolUseID"];
+        let (id, event) = if source.is_null() {
+            let Some(command) = slash else {
+                return;
+            };
+            let matches = if row["parentUuid"].is_null() {
+                let directory = text[DIRECTORY.len()..]
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end_matches(['/', '\\'])
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or_default();
+                !directory.is_empty() && hash(directory) == command.name
+            } else {
+                command.id.is_some() && identifier(&row["parentUuid"]).map(hash) == command.id
+            };
+            if !matches {
+                return;
+            }
+            (identifier(&row["uuid"]), previous)
+        } else {
+            (identifier(source), None)
+        };
+        if let Some(key) = id
+            && !key.contains('/')
+            && (event.is_some() || !source.is_null())
+        {
+            facts.push(
+                Fact::new("skill", &hash(key), at)
+                    .with("event", event)
+                    .with("characters", text.chars().count())
+                    .into_value(),
+            );
+        }
+        return;
+    }
+
+    let attachment = &row["attachment"];
+    if row["type"] != "attachment" || attachment["type"] != "invoked_skills" {
+        return;
+    }
+    let (Some(event), Some(id), Some(skills)) = (
+        previous,
+        identifier(&row["uuid"]),
+        attachment["skills"].as_array(),
+    ) else {
+        return;
+    };
+    for (index, skill) in skills.iter().enumerate() {
+        let Some(name) = identifier(&skill["name"]).filter(|s| !s.contains('/') && s.len() <= 128)
+        else {
+            continue;
+        };
+        let Some(text) = skill["content"].as_str().filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let key = sha256_hex(format!("{id}:{index}").as_bytes());
+        facts.push(
+            Fact::new("skill", &key, at)
+                .with("event", event)
+                .with("reattached", name)
+                .with("characters", text.chars().count())
+                .into_value(),
+        );
+    }
+}

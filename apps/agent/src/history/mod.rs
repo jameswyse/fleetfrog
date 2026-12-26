@@ -54,7 +54,7 @@ use private_sessions::{PrivateSessions, are_still_shared, screen};
 use record::{Record, Scan};
 use sources::{Listing, SessionFile, SessionKey};
 use titles::CodexNames;
-use transcript::{Checkpoint, EventForm, read};
+use transcript::{Checkpoint, read};
 use upload::{BatchLimit, Ended, LARGEST_BATCH, LARGEST_PLAIN_BATCH, Upload};
 
 const TURN: Duration = Duration::from_secs(15);
@@ -471,6 +471,7 @@ impl Collector {
 
             let begun = Instant::now();
             let collected = self.collect(session).await;
+            retrying |= self.progress.record.unsaved_coverage;
 
             if standing == Standing::DueForRereading {
                 rereading += begun.elapsed();
@@ -534,7 +535,13 @@ impl Collector {
                 self.reported.iter().map(|counts| counts.found).sum::<u64>(),
             ));
         }
+        if self.progress.record.unsaved_coverage {
+            self.progress.saved_at = None;
+        }
         self.save_when_due().await;
+        if self.progress.record.unsaved_coverage {
+            self.back_off().await;
+        }
 
         let described = self.describe_sessions(&sessions, rereading).await;
 
@@ -550,6 +557,9 @@ impl Collector {
         session: &'a Session,
     ) -> Option<(&'a SessionFile, &Checkpoint, &ActivityPosition)> {
         if self.denied.contains(&session.key.tool) || !self.is_collected(session) {
+            return None;
+        }
+        if session.key.tool == HistoryTool::ClaudeCode && self.progress.record.unsaved_coverage {
             return None;
         }
 
@@ -614,10 +624,14 @@ impl Collector {
     async fn describe(
         &mut self,
         file: &SessionFile,
-        end: Checkpoint,
+        mut end: Checkpoint,
         held: ActivityPosition,
         rereading: &mut Duration,
     ) -> Result<(), Interruption> {
+        end.skill_coverage = self
+            .progress
+            .record
+            .skill_coverage(file, end.position.pieces);
         let beginning = end.beginning(file.key.tool);
 
         if held.reader == activity::READER {
@@ -779,7 +793,7 @@ impl Collector {
                     activity,
                     events,
                 }) if positions.len() == keys.len() => {
-                    self.progress.record.form = EventForm::read_by(events);
+                    self.progress.record.read_by(events);
 
                     let mut activity = activity.map(Vec::into_iter);
                     let held = positions.into_iter().map(|transcript| {
@@ -875,6 +889,10 @@ impl Collector {
             }
         }
 
+        if session.key.tool == HistoryTool::ClaudeCode && self.progress.record.unsaved_coverage {
+            return Ok(());
+        }
+
         match self.longest(session) {
             Some((copy, end)) => self.upload(copy, end.clone()).await,
             None => Ok(()),
@@ -912,13 +930,20 @@ impl Collector {
         let stopping = self.client.stop_retries.clone();
         let scanned = file.clone();
         let form = self.progress.record.form;
+        let held = self
+            .positions
+            .get(&file.key)
+            .and_then(Option::as_ref)
+            .map_or(0, |held| held.transcript.pieces);
+        let skill_coverage = self.progress.record.skill_coverage(file, held);
         let result = in_background(move || {
             let earlier = match earlier {
                 Some(earlier) if earlier.precedes(&scanned)? => Some(earlier),
                 _ => None,
             };
             let continued = earlier.is_some();
-            let from = earlier.unwrap_or_else(|| Checkpoint::start(scanned.key.tool, form));
+            let mut from = earlier.unwrap_or_else(|| Checkpoint::start(scanned.key.tool, form));
+            from.skill_coverage = skill_coverage;
 
             read(
                 &scanned,
@@ -1217,7 +1242,10 @@ impl Collector {
         self.progress.saved_at = Some(Instant::now());
 
         match in_background(move || Record::save(&encoded)).await {
-            Ok(()) => self.progress.unsaved = false,
+            Ok(()) => {
+                self.progress.unsaved = false;
+                self.progress.record.unsaved_coverage = false;
+            }
             Err(error) => log::warning("Could not save which sessions were collected", error),
         }
     }

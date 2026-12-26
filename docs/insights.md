@@ -11,3 +11,5 @@ Model times include tools. Compare similar work, since a longer task can make a 
 To find skills worth shortening, sort by total text. Filter by provider or machine if different skills share a name. A repeat can follow an earlier load outside the selected dates. Open one to check why the agent read it again.
 
 Logs can omit skill loads or include extra text around the instructions. A change in size alone can't tell you whether the file changed. A missing skill may still be installed and in use.
+
+Claude Code can add a shorter copy of a skill as a conversation continues. Compare full loads to see whether the instructions got shorter.

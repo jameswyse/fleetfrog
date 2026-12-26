@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
 import { assert, test } from "ubqtest";
@@ -102,6 +102,7 @@ test(
           loads: 3,
           measured: 3,
           characters: 14,
+          average: 14,
           first: 10,
           latest: 3,
           conversations: 1,
@@ -250,7 +251,15 @@ test(
       );
       yield* prepare;
       assert.match(yield* read, [
-        { skill: "prune", loads: 2, characters: 25, first: 21, latest: 21 },
+        {
+          skill: "prune",
+          loads: 2,
+          characters: 25,
+          first: 21,
+          latest: 21,
+          average: null,
+          measured: 1,
+        },
       ]);
     }),
   ),
@@ -338,7 +347,15 @@ test(
       yield* upload("codex", load("limited", 1, output));
       yield* prepare;
       assert.match(yield* read, [
-        { skill: "prune", characters: 8, minimum: 8, latest: null, first: null },
+        {
+          skill: "prune",
+          characters: 8,
+          minimum: 8,
+          latest: null,
+          first: null,
+          average: null,
+          measured: 0,
+        },
       ]);
     }),
   ),
@@ -387,6 +404,12 @@ test(
         ),
         ...script("search", 5, 'await eval(load("s"))("rg plant /skills/plant/SKILL.md")', plant),
         ...script("failed", 6, 'await eval(load("run"))("cat /skills/prune/SKILL.md")', prune),
+        ...script(
+          "cut",
+          7,
+          'await eval(load("run"))("cat /skills/prune/SKILL.md")',
+          "Warning: truncated output (original token count: 9999)\n\n" + prune,
+        ),
       ];
 
       const rows = [{ kind: "tool", key: "failed", event: 10, outcome: "failed" }] as const;
@@ -399,15 +422,148 @@ test(
           loads: 2,
           repeats: 1,
           characters: 2 * plant.length - 2,
+          measured: 2,
+          average: 2 * plant.length - 2,
           latest: plant.length,
         },
         {
           skill: "prune",
-          loads: 2,
-          repeats: 1,
-          characters: 2 * prune.length,
+          loads: 3,
+          repeats: 2,
+          characters: 3 * prune.length,
+          measured: 2,
+          average: null,
           latest: prune.length,
         },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "Claude Code measures new loads and counts reattached text separately",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, read } = yield* orchard;
+
+      const launch = (call: string, minute: number) => {
+        const step = { ...common, model, call, at: time(minute) };
+
+        return [
+          line({ ...step, kind: "call", name: "Skill", body: '{"skill":"prune"}' }),
+          line({ ...step, kind: "result", body: "Launching skill: prune" }),
+        ];
+      };
+
+      const input = (body: string, minute: number) =>
+        line({ ...common, kind: "user", at: time(minute), body });
+
+      const command =
+        "<command-message>prune</command-message>\n<command-name>/prune</command-name>";
+
+      const events = [
+        ...launch("old", 1),
+        ...launch("recent", 2),
+        input("/prune", 3),
+        input(command, 4),
+        input(command, 5),
+        ...launch("failed", 6),
+      ];
+
+      const callKey = (id: string) => createHash("sha256").update(id).digest("hex");
+
+      const rows = [
+        { kind: "skill", key: callKey("recent"), characters: 80 },
+        { kind: "skill", key: "not-a-call", characters: 9000 },
+        { kind: "skill", key: "ordinary", event: 5, characters: 600 },
+        { kind: "skill", key: "slash", event: 6, characters: 60 },
+        {
+          kind: "skill",
+          key: "added-1",
+          event: 6,
+          at: time(4),
+          reattached: "prune",
+          characters: 15,
+        },
+        {
+          kind: "skill",
+          key: "added-2",
+          event: 6,
+          at: time(4),
+          reattached: "prune",
+          characters: 8,
+        },
+        {
+          kind: "skill",
+          key: "added-3",
+          event: 6,
+          at: time(4),
+          reattached: "plant",
+          characters: 20,
+        },
+        { kind: "skill", key: callKey("failed"), characters: 1000 },
+        { kind: "tool", key: "failed", event: 8, outcome: "failed" },
+      ] as const;
+
+      const original = yield* upload("claude-code", events, rows);
+      yield* upload("claude-code", events, rows, original);
+      yield* prepare;
+      assert.match(yield* read, [
+        {
+          skill: "plant",
+          loads: 0,
+          average: null,
+          repeats: 0,
+          characters: 20,
+          additions: 1,
+          addedCharacters: 20,
+          latest: null,
+          first: null,
+        },
+        {
+          skill: "prune",
+          loads: 3,
+          measured: 2,
+          repeats: 2,
+          characters: 163,
+          average: null,
+          additions: 2,
+          addedCharacters: 23,
+          first: 80,
+          latest: 60,
+        },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a late Claude Code attachment counts on its own day without a new transcript event",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, read } = yield* orchard;
+      yield* upload(
+        "claude-code",
+        [line({ ...common, kind: "user", at: time(-1), body: "Choose a branch." })],
+        [
+          {
+            kind: "skill",
+            key: "late",
+            event: 1,
+            at: time(1),
+            characters: 32,
+            reattached: "prune",
+          },
+        ],
+      );
+      yield* prepare;
+      assert.match(yield* read, [
+        { skill: "prune", loads: 0, conversations: 1, additions: 1, characters: 32, average: null },
+      ]);
+      yield* upload("codex", load("load", 4, "Cut."));
+      yield* prepare;
+      assert.match(yield* read, [
+        { skill: "prune", loads: 1, conversations: 2, additions: 1, characters: 36, average: null },
       ]);
     }),
   ),
