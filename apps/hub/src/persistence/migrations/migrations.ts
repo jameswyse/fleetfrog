@@ -99,6 +99,7 @@ import { replacedSlashCommands } from "./0099_replacedSlashCommands.ts";
 import { savedTitles } from "./0100_savedTitles.ts";
 import { antigravityLimits } from "./0101_antigravityLimits.ts";
 import { threadGroups } from "./0102_threadGroups.ts";
+import { codingAgents } from "./0103_codingAgents.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -202,4 +203,5 @@ export const migrations = {
   "0100_savedTitles": savedTitles,
   "0101_antigravityLimits": antigravityLimits,
   "0102_threadGroups": threadGroups,
+  "0103_codingAgents": codingAgents,
 };

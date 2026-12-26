@@ -140,6 +140,7 @@ export class AgentSessions extends Context.Service<
           decompressedMessageLimit,
           readsT3Threads: true,
           savesSessionTitles: true,
+          recordsCodingAgents: true,
         });
       });
 

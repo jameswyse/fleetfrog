@@ -45,6 +45,7 @@ const machine: Machine = {
   features: { repositories: true, sessions: true },
   sessionCollection: [],
   t3CodeVersion: null,
+  codingAgents: null,
   tailscale: null,
   trash: [],
 };

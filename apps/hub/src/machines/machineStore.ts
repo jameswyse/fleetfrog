@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql";
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import { AgentUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
+import { CodingAgentProgram } from "@fleetfrog/protocol/domain/codingAgent";
 import { Amount } from "@fleetfrog/protocol/domain/count";
 import { DiskFigure } from "@fleetfrog/protocol/domain/disk";
 import { HistoryTool, CollectionCounts } from "@fleetfrog/protocol/domain/history";
@@ -40,6 +41,8 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 const Timestamp = Schema.DateTimeUtcFromString;
 const readingsKept = { days: 7 };
 
+const CodingAgentsColumn = JsonColumn(Schema.Array(CodingAgentProgram));
+
 const MachineRow = Schema.Struct({
   id: MachineId,
   info_json: JsonColumn(MachineInfo),
@@ -62,6 +65,7 @@ const MachineRow = Schema.Struct({
   has_repositories: Schema.Boolean,
   has_sessions: Schema.Boolean,
   t3_code_version: Schema.NullOr(Schema.String),
+  coding_agents_json: Schema.NullOr(CodingAgentsColumn),
   agent_update_json: Schema.NullOr(JsonColumn(AgentUpdate)),
   tailscale_node_id: Schema.NullOr(TailscaleNodeId),
 });
@@ -87,6 +91,7 @@ export interface MachineRecord {
   readonly lastStatusAt: DateTime.Utc | null;
   readonly sessionCollection: ReadonlyArray<SessionCollection>;
   readonly t3CodeVersion: string | null;
+  readonly codingAgents: ReadonlyArray<CodingAgentProgram> | null;
   readonly update: AgentUpdate | null;
   readonly tailscaleNode: TailscaleNodeId | null;
 }
@@ -139,6 +144,7 @@ const encodeRootStatuses = Schema.encodeSync(JsonColumn(Schema.Array(ReportedRoo
 const encodeDiskFigure = Schema.encodeSync(JsonColumn(DiskFigure));
 const encodeLinks = Schema.encodeSync(JsonColumn(MachineLinks));
 const encodeUsage = Schema.encodeSync(JsonColumn(SystemUsage));
+const encodeCodingAgents = Schema.encodeSync(CodingAgentsColumn);
 const encodeCollectionCounts = Schema.encodeSync(JsonColumn(Schema.Array(CollectionCounts)));
 const encodeAgentUpdate = Schema.encodeSync(JsonColumn(AgentUpdate));
 
@@ -258,6 +264,10 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly folder: string | null;
     }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly recordCodingAgents: (report: {
+      readonly machineId: MachineId;
+      readonly programs: ReadonlyArray<CodingAgentProgram>;
+    }) => Effect.Effect<boolean, StorageError>;
     readonly recordT3CodeVersion: (report: {
       readonly machineId: MachineId;
       readonly version: string | null;
@@ -310,6 +320,7 @@ export class MachineStore extends Context.Service<
                 enabled: !row.uncollected_tools.includes(tool),
               })),
               t3CodeVersion: row.t3_code_version,
+              codingAgents: row.coding_agents_json,
               update: row.agent_update_json,
               tailscaleNode: row.tailscale_node_id,
             })),
@@ -583,6 +594,16 @@ export class MachineStore extends Context.Service<
             sql`update machines set t3_code_version = ${version}
               where id = ${machineId} and t3_code_version is distinct from ${version}
               returning id`,
+          Effect.map((changed) => changed.length > 0),
+        ),
+        recordCodingAgents: Effect.fn("MachineStore.recordCodingAgents")(
+          ({ machineId, programs }) => {
+            const reported = encodeCodingAgents(programs);
+
+            return sql`update machines set coding_agents_json = ${reported}
+              where id = ${machineId} and coding_agents_json is distinct from ${reported}
+              returning id`;
+          },
           Effect.map((changed) => changed.length > 0),
         ),
         changeAgentUpdate: Effect.fn("MachineStore.changeAgentUpdate")(function* (

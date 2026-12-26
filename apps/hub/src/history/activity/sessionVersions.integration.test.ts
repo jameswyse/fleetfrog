@@ -90,8 +90,6 @@ const versionedHub = Effect.gen(function* () {
   return { ...hub, laptop, report, admin: yield* makeClient({ url, headers: { cookie: owner } }) };
 });
 
-const seen = (at: number) => DateTime.makeUnsafe(hour(at));
-
 const listed = ({ machine, tool, version, seenAt }: SessionVersion) =>
   [machine, tool, version, DateTime.formatIso(seenAt)].join(" ");
 
@@ -205,16 +203,9 @@ test(
 
       const { client, id } = yield* grant(owner, "read", [project]);
 
-      const onMachine = client("ReadMachines", { machine: machineId }).pipe(
-        Effect.map((machines) => machines.map(({ sessionVersions }) => sessionVersions)),
-      );
-
       assert.equal((yield* Effect.flip(client("SessionVersions", {})))._tag, "Denied");
-      assert.deepEqual(yield* onMachine, [undefined]);
 
       yield* setSessionAccess(owner, id, true);
-      const fromProject = { tool: "claude-code", version: "2.3.8", seenAt: seen(1) } as const;
-
       assert.deepEqual(
         new Set((yield* client("SessionVersions", {})).map(listed)),
         new Set([
@@ -222,9 +213,6 @@ test(
           `${laptop} claude-code 2.4.0 ${hour(2)}`,
         ]),
       );
-
-      assert.deepEqual(yield* onMachine, [[fromProject]]);
-      assert.equal((yield* client("ReadMachines", {}))[0]?.sessionVersions, undefined);
 
       assert.deepEqual(
         new Set((yield* admin("SessionVersions", {})).map(listed)),

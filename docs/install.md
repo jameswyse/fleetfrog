@@ -45,7 +45,7 @@ Open the dashboard at the hub's private address, such as `http://192.168.1.20:74
 
 The computer appears in Fleet within a few seconds. [Fleet](fleet.md#add-a-machine) covers what the computer needs and what to do if it doesn't appear.
 
-The agent also sends the hub that computer's coding agent sessions, unless you turn off **Agent sessions** when you add it.
+The agent also sends the hub that computer's coding agent sessions, unless you turn off **Agent sessions** when you add it. It always reports which coding agents are installed, and their versions.
 
 ## Next steps
 

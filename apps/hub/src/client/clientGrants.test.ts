@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { IssuedGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
+import { CodingAgentProgram } from "@fleetfrog/protocol/domain/codingAgent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -113,11 +114,19 @@ test(
         repositories: [{ key: "remote:example.test/personal" }],
       });
       const links = [{ name: "Monitoring", address: "https://monitor.example.test" }];
+      const programs = [CodingAgentProgram.cases.NotInstalled.make({ tool: "pi" })];
       yield* machines.setLinks({ machineId, links });
+      yield* machines.recordCodingAgents({ machineId, programs });
       yield* feed.invalidate;
       const visible = yield* reader("ReadMachines", {});
       assert.match(visible, [
-        { machineId, links, connection: { _tag: "Offline" }, system: { cpu: {} } },
+        {
+          machineId,
+          links,
+          codingAgents: programs,
+          connection: { _tag: "Offline" },
+          system: { cpu: {} },
+        },
       ]);
       assert.equal(visible.length, 1);
       assert.equal((yield* client("ReadMachines", {})).length, 2);

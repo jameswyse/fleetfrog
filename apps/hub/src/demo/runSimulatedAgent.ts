@@ -20,6 +20,7 @@ import { DiskUseResult } from "@fleetfrog/protocol/domain/diskUse";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { createFolder, inspect, planAction } from "./demoActions.ts";
+import { demoCodingAgents } from "./demoCodingAgents.ts";
 import { sampleDiskUse } from "./demoDiskUse.ts";
 import { sampleLimits } from "./demoLimits.ts";
 import { answerDemoThread, demoT3CodeVersion, hasDemoT3Code } from "./demoT3Code.ts";
@@ -249,6 +250,8 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   );
 
   yield* reportLimits.pipe(Effect.repeat(Schedule.spaced(limitsInterval)), Effect.forkScoped);
+
+  yield* send(client.ReportCodingAgents({ programs: demoCodingAgents(machine.spec.key) }));
 
   if (hasDemoT3Code(machine.spec.key)) {
     yield* followT3Code().pipe(Effect.forkScoped);

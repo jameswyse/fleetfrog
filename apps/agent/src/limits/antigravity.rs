@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::{Reading, account_key, decode};
 use crate::history::sources::ToolHome;
+use crate::installed_programs::find_installed;
 use crate::process::Cancel;
 use crate::protocol::{HistoryTool, LimitWindow};
 use crate::t3_code;
@@ -97,7 +98,7 @@ fn read_reply(reply: Value) -> io::Result<Option<Reading>> {
 pub fn home() -> Option<ToolHome> {
     ["t3", "agy"]
         .into_iter()
-        .all(|program| t3_code::find_installed(program).is_some())
+        .all(|program| find_installed(program).is_some())
         .then(|| ToolHome::usual(HistoryTool::Antigravity))
 }
 
