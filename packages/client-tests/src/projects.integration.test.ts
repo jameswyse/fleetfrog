@@ -202,6 +202,7 @@ test(
         { ...disks[1], usedPercent: 100 },
       ];
 
+      yield* machines.rename({ machineId, customName: info.hostname });
       yield* machines.recordUsage({
         machineId,
         usage: {
@@ -245,6 +246,10 @@ test(
         ],
       });
       assert.notContains(JSON.stringify(compared), "hostname");
+
+      yield* machines.rename({ machineId, customName: "Workshop" });
+      yield* feed.invalidate;
+      assert.match(yield* read({}), { machines: [{ label: "Workshop", hostname: info.hostname }] });
 
       yield* machines.recordConnection({ machineId, info: { ...info, agentCommit: "0a1b2c3d4" } });
       yield* feed.invalidate;
@@ -468,7 +473,14 @@ test(
           {
             key: "remote:example.test/cellar",
             copies: [
-              { state: { ...cleanTree, stashes: 0, unpushedBranches: 1 } },
+              {
+                state: {
+                  ...cleanTree,
+                  stashes: 0,
+                  unpushedBranches: 1,
+                  unpushedBranchNames: ["racking"],
+                },
+              },
               { path: "/work/cellar-tree", state: { ...cleanTree, ahead: 1 } },
             ],
           },

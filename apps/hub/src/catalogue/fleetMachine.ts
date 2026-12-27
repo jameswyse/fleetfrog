@@ -14,7 +14,8 @@ export function fleetMachine(
   tailscaleDevices: ReadonlyMap<TailscaleNodeId, TailscaleDevice>,
 ): Machine {
   const { discoveryRoots, archiveFolder } = searchedFolders(record);
-  const statuses = new Map(rootStatuses.map(({ path, status }) => [path, status]));
+  const statuses = new Map(rootStatuses.map((root) => [root.path, root]));
+  const archive = archiveFolder === null ? undefined : statuses.get(archiveFolder);
 
   return {
     ...record,
@@ -22,12 +23,10 @@ export function fleetMachine(
       agent === undefined
         ? Connection.cases.Offline.make({ lastSeenAt })
         : Connection.cases.Online.make({ since: agent.since, capabilities: agent.capabilities }),
-    discoveryRoots: discoveryRoots.map((path) => ({
-      path,
-      status: statuses.get(path) ?? null,
-    })),
+    discoveryRoots: discoveryRoots.map((path) => statuses.get(path) ?? { path, status: null }),
     archiveFolder,
-    archiveFolderStatus: archiveFolder === null ? null : (statuses.get(archiveFolder) ?? null),
+    archiveFolderStatus: archive?.status ?? null,
+    ...(archive?.resolvedPath && { resolvedArchiveFolder: archive.resolvedPath }),
     tailscale: (tailscaleNode && tailscaleDevices.get(tailscaleNode)) ?? null,
   };
 }

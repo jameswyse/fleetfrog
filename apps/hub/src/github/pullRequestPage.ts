@@ -219,7 +219,7 @@ export function pullRequestPage(
     return true;
   });
 
-  const byPath = pullRequestGroups(visible, repositories);
+  const byPath = pullRequestGroups(visible, { readings: repositories, useUnmatched: !connected });
 
   const ignored = new Set<string>(settings?.ignored);
   const query = input.query.trim().toLowerCase();
@@ -267,6 +267,7 @@ export function pullRequestPage(
         : (hub ?? undefined),
       group.checkouts,
       group.matches,
+      connected ? undefined : input.machine,
     );
 
     if (!demo && !reading?.readable && !ignored.has(path.split("/")[0] ?? "")) {

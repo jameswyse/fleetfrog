@@ -265,7 +265,11 @@ const full = {
   originUrl: url,
   placement: tag("Repositories"),
   status: tag("Read", { git: fullGit }),
-  github: { ...github, mergedPullRequests: [{ number: 2, url, branch, sha }] },
+  github: {
+    ...github,
+    unmatchedPullRequests: [{ number: 19, title: "Repair the valve", url, branch, draft: false }],
+    mergedPullRequests: [{ number: 2, url, branch, sha }],
+  },
 };
 
 const other = {
@@ -343,7 +347,11 @@ const Report = rpc(
   [
     tag("Discovery", {
       checkouts,
-      roots: ["Folder", "Missing", "NotFolder"].map((status) => ({ path, status })),
+      roots: [
+        { path, status: "Folder", resolvedPath: "/fixture/volume" },
+        { path, status: "Missing" },
+        { path, status: "NotFolder" },
+      ],
       completedAt: at,
     }),
     tag("Status", {
@@ -353,6 +361,7 @@ const Report = rpc(
       discoveredRoots: ["Folder", "Missing", "NotFolder", "Unavailable"].map((status) => ({
         path,
         status,
+        ...(status === "Folder" && { resolvedPath: "/fixture/volume" }),
       })),
       completedAt: at,
     }),
@@ -503,6 +512,8 @@ const checkoutDiskUse = {
   path,
   bytes: 4096,
   rebuildableBytes: 1024,
+  privateBytes: 3072,
+  privateRebuildableBytes: 512,
   changedAt: at,
   incomplete: false,
 };
@@ -609,6 +620,7 @@ export const wireMessages = {
   ),
   ReportUsage: rpc([
     {
+      readyToMeasureDisk: true,
       usage: {
         cpuUsedShare: 0.375,
         disks: [
@@ -624,6 +636,7 @@ export const wireMessages = {
       tailscaleNode: "n292kg92CNTRL",
     },
     {
+      readyToMeasureDisk: false,
       usage: {
         cpuUsedShare: null,
         disks: [],

@@ -30,6 +30,8 @@ export const CheckoutDiskUse = Schema.Struct({
   path: ReportedText,
   bytes: Amount,
   rebuildableBytes: Amount,
+  privateBytes: Schema.optionalKey(Amount),
+  privateRebuildableBytes: Schema.optionalKey(Amount),
   changedAt: Schema.NullOr(Schema.DateTimeUtc),
   incomplete: Schema.Boolean,
 });

@@ -60,6 +60,8 @@ const groupIds = {
   machine: null,
   agent: "codex",
   day: null,
+  type: "input",
+  speed: "fast",
 };
 
 function report(by: UsageGrouping): Omit<UsagePeriod, "scope"> {
@@ -343,19 +345,24 @@ test(
       );
 
       const links = HtmlLocator.role("link", { name: /Orchard · Codex on/ });
-      const ranked = () => play.root.all(links).map(({ attrs }) => attrs?.href);
 
-      const opens = ({ session: id }: Pick<typeof pricey, "session">) =>
-        `/sessions/${id}?from=usage`;
+      const ranked = () =>
+        play.root.all(links).map(({ attrs }) => {
+          const route = Option.getOrThrow(AppRoute.parse(attrs?.href ?? ""));
+          assert(route._tag === "Session");
+          assert.equal(route.search.from, "usage");
 
-      const paths = [opens(pricey), opens(lengthy)];
+          return route.params.session;
+        });
+
+      const paths = [pricey.session, lengthy.session];
 
       const largestShare = Locator.text(percent.format(0.8));
       const byCost = HtmlLocator.role("link", { name: /Prune the orchard/ });
       const byTokens = HtmlLocator.role("link", { name: /No opening prompt/ });
 
       yield* play.expect(Locator.text(money(10)).pipe(Locator.inside(byCost))).toExist();
-      assert.deepEqual(ranked(), [...paths, opens(partlyPriced)]);
+      assert.deepEqual(ranked(), [...paths, partlyPriced.session]);
       yield* play.expect(largestShare.pipe(Locator.inside(byCost))).toExist();
       yield* play
         .expect(Locator.text(`${money(12.4)} in all`).pipe(Locator.inside(byCost)))
@@ -952,7 +959,57 @@ test(
 );
 
 test(
-  "Usage opens on projects and offers groups and filters in the same order",
+  "fast usage offers Speed and saves the choice, and Type hides the repeated token columns",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, saves } = yield* openPage(({ by }) =>
+        Effect.succeed({
+          ...report(by),
+          hasFast: by !== "speed",
+        }),
+      );
+
+      yield* play.expect(HtmlLocator.role("option", { name: "Speed" })).toExist();
+      yield* play.change(grouping, "speed");
+      assert.deepEqual(yield* Queue.take(saves), { usage: { by: "speed", sort: null } });
+      yield* play.expect(column("Speed")).toExist();
+      yield* play.expect(HtmlLocator.role("option", { name: "Speed" })).toExist();
+      yield* play.change(grouping, "type");
+      assert.deepEqual(yield* Queue.take(saves), { usage: { by: "type", sort: null } });
+      yield* play.expect(column("Type")).toExist();
+      yield* play.expect(column("Input")).toBeAbsent();
+      yield* play.expect(button("Show only Input")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Type offers CSV without editing the extra columns saved for Project",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(({ by }) => Effect.succeed(report(by)));
+      const view = button("View options");
+
+      yield* play.click(view);
+      yield* play.click(HtmlLocator.role("checkbox", { name: "Reasoning" }));
+      yield* play.click(button("Apply"));
+      yield* play.change(grouping, "type");
+      yield* play.click(view);
+      const link = play.root.get(HtmlLocator.role("link", { name: "Download as CSV" }));
+      assert.equal(link.attrs?.["download"], "usage-by-type-2026-03-30-to-2026-04-01.csv");
+      yield* play.expect(HtmlLocator.role("checkbox", { name: "Reasoning" })).toBeAbsent();
+      yield* play.expect(button("Reset columns")).toBeAbsent();
+      yield* play.expect(button("Apply")).toBeAbsent();
+      yield* play.click(view);
+      yield* play.change(grouping, "project");
+      yield* play.expect(column("Input")).toExist();
+      yield* play.expect(column("Reasoning")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Usage offers Type but hides Speed without fast responses",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openPage(({ by }) => Effect.succeed(report(by)));
@@ -968,6 +1025,7 @@ test(
         "Branch",
         "Machine",
         "Day",
+        "Type",
       ]);
 
       yield* play.click(button("Filters"));
@@ -1015,6 +1073,15 @@ test(
         }),
       );
       yield* play.click(button("Cancel"));
+      yield* play.change(grouping, "type");
+      yield* play.click(button("View options"));
+      assert.equal(
+        play.root.get(HtmlLocator.role("link", { name: "Open Usage" })).attrs?.href,
+        AppRoute.Usage.href({
+          search: { by: "type", model: "swift", project: projectId, range: "month" },
+        }),
+      );
+      yield* play.click(button("View options"));
       yield* play.click(button("Remove filter: swift, model"));
       yield* play.expect(button("Filters")).toBeFocused();
       yield* play.change(grouping, "day");
@@ -1027,53 +1094,60 @@ test(
   ),
 );
 
-test(
-  "Back to project from a top session restores the filtered usage report",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const source = AppRoute.Project({
-        params: { projectId },
-        search: {
-          tab: "usage",
-          range: "week",
-          by: "machine",
-          agent: "codex",
-          measure: "tokens",
-          sort: "input",
-          order: "ascending",
-        },
-      });
+const filteredReport = {
+  range: "week",
+  by: "machine",
+  agent: "codex",
+  measure: "tokens",
+  sort: "input",
+  order: "ascending",
+} as const;
 
-      const { play } = yield* openRoute(
-        source,
-        ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
-          Effect.succeed({
-            ...report(by),
-            scope,
-            topSessions: {
-              cost: [],
-              tokens: [
-                {
-                  session: SessionId.make("6a1f0f52-6f0b-4a53-9c1e-0d7d3b1f2a10"),
-                  title: "Test the pump",
-                  project: projectId,
-                  machine: machine.id,
-                  agent: "codex",
-                  unpriced: 0,
-                  tokens: 20,
-                  cost: 10,
-                },
-              ],
-            },
-          }),
-        ),
-      );
+for (const source of [
+  AppRoute.Project({ params: { projectId }, search: { tab: "usage", ...filteredReport } }),
+  AppRoute.Usage({ search: { ...filteredReport, project: projectId } }),
+]) {
+  test(
+    `a top session restores the filtered report on ${source._tag}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play } = yield* openRoute(
+          source,
+          ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
+            Effect.succeed({
+              ...report(by),
+              scope,
+              topSessions: {
+                cost: [],
+                tokens: [
+                  {
+                    session: SessionId.make("6a1f0f52-6f0b-4a53-9c1e-0d7d3b1f2a10"),
+                    title: "Test the pump",
+                    project: projectId,
+                    machine: machine.id,
+                    agent: "codex",
+                    unpriced: 0,
+                    tokens: 20,
+                    cost: 10,
+                  },
+                ],
+              },
+            }),
+          ),
+        );
 
-      const link = play.root.get(HtmlLocator.role("link", { name: /Test the pump/ }));
-      const route = Option.getOrThrow(AppRoute.parse(link.attrs?.href ?? ""));
-      assert(route._tag === "Session");
-      const back = backFrom({ route, overview: AppRoute.Sessions(), library: AppRoute.Library() });
-      assert.deepEqual(back.route, source);
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
+        const link = play.root.get(HtmlLocator.role("link", { name: /Test the pump/ }));
+        const route = Option.getOrThrow(AppRoute.parse(link.attrs?.href ?? ""));
+        assert(route._tag === "Session");
+
+        const back = backFrom({
+          route,
+          overview: AppRoute.Sessions(),
+          library: AppRoute.Library(),
+        });
+
+        assert.deepEqual(back.route, source);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}

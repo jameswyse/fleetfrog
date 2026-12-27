@@ -19,6 +19,7 @@ import {
   type Snapshot,
 } from "./directoryModel.ts";
 import { projectDeletion } from "./projectDeletion.ts";
+import { previewProjects } from "./projectGroupCommands.ts";
 import { missingProject, projectPanel } from "./projectPanel.ts";
 import { namedProject, type ProjectsRoute } from "./projectSelection.ts";
 
@@ -201,7 +202,7 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
                 route,
                 model,
                 project,
-                snapshot,
+                snapshot: previewProjects(snapshot, model.previewGroups ?? undefined),
                 feedback: dialog ? null : feedback,
                 resources: children.resources,
                 editor: children.editor,

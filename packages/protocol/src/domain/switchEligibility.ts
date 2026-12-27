@@ -4,6 +4,12 @@ import { clonePath } from "./checkout.ts";
 import type { Checkout, GitStatus } from "./checkout.ts";
 import type { Machine, Repository } from "./fleet.ts";
 
+export function untrackedReplacements(git: GitStatus) {
+  const putBack = new Set(git.changed.items.map(({ path, originalPath }) => originalPath ?? path));
+
+  return git.untracked.items.filter((name) => putBack.has(name));
+}
+
 export function switchBlocker(git: GitStatus, branch: string): SkipReason | null {
   const { head } = git;
 

@@ -6,6 +6,7 @@ import { finishSaving, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { Select } from "#/ui/Select.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+import { isSshName, sshNameDescription } from "@fleetfrog/protocol/domain/sshName";
 
 import { MachineDiskSelect } from "./MachineDiskSelect.ts";
 import { MachineIconControl } from "./MachineIconControl.ts";
@@ -15,11 +16,13 @@ import { MachineChange, SaveMachine } from "./SaveMachine.ts";
 import { saveSummary } from "./saveSummary.ts";
 
 const input = Html.ref("display-name", "input");
+const sshInput = Html.ref("ssh-name", "input");
 
 const { Group, Purpose, Disk } = MachineChange.cases;
 
 const Saves = Schema.Struct({
   Name: SaveState,
+  SshName: SaveState,
   Icon: SaveState,
   Group: SaveState,
   Purpose: SaveState,
@@ -31,6 +34,9 @@ const Message = UiSchema.TaggedEnum({
   ChangedName: { value: Schema.String },
   PressedEnter: {},
   LeftName: {},
+  ChangedSshName: { value: Schema.String },
+  PressedSshEnter: {},
+  LeftSshName: {},
   Chose: { change: Schema.Union([Group, Purpose, Disk]) },
   ChangedSave: { field: Schema.Literals(Struct.keys(Saves.fields)), state: SaveState },
 });
@@ -48,6 +54,7 @@ export const MachineConfiguration = Html.component({
   props: Schema.Struct({ machine: Machine, fleet: Fleet }),
   model: Schema.Struct({
     name: Schema.NullOr(Schema.String),
+    sshName: Schema.NullOr(Schema.String),
     saves: Saves,
   }),
   message: Message,
@@ -55,8 +62,10 @@ export const MachineConfiguration = Html.component({
   .make({
     init: () => ({
       name: null,
+      sshName: null,
       saves: {
         Name: SaveState.Idle(),
+        SshName: SaveState.Idle(),
         Icon: SaveState.Idle(),
         Group: SaveState.Idle(),
         Purpose: SaveState.Idle(),
@@ -80,6 +89,37 @@ export const MachineConfiguration = Html.component({
               saveChange($.props.machine, { _tag: "Name", customName: name || null }),
             );
       },
+      ChangedSshName: ($, { value }) => $.evolve({ sshName: value }),
+      PressedSshEnter: ($) => $.run(HtmlCommand.blur(sshInput, () => Component.noop)),
+      LeftSshName: ($) => {
+        if ($.model.sshName === null) {
+          return $.model;
+        }
+
+        const sshName = $.model.sshName || null;
+
+        if (sshName === ($.props.machine.sshName ?? null)) {
+          return $.evolve({
+            sshName: null,
+            saves: { ...$.model.saves, SshName: SaveState.Idle() },
+          });
+        }
+
+        if (sshName !== null && !isSshName(sshName)) {
+          return $.evolve({
+            saves: {
+              ...$.model.saves,
+              SshName: SaveState.Failed({
+                message: sshNameDescription,
+              }),
+            },
+          });
+        }
+
+        return $.evolve({ saves: { ...$.model.saves, SshName: SaveState.Saving() } }).run(
+          saveChange($.props.machine, { _tag: "SshName", sshName }),
+        );
+      },
       Chose: ($, { change }) =>
         $.evolve({ saves: { ...$.model.saves, [change._tag]: SaveState.Saving() } }).run(
           saveChange($.props.machine, change),
@@ -88,11 +128,13 @@ export const MachineConfiguration = Html.component({
         $.evolve({
           saves: { ...$.model.saves, [field]: state },
           ...(field === "Name" && state._tag === "Saved" && { name: null }),
+          ...(field === "SshName" && state._tag === "Saved" && { sshName: null }),
         }),
     },
     view: (h, model) => {
       const { machine, fleet } = h.props;
       const nameId = "name-" + machine.id;
+      const sshId = "ssh-name-" + machine.id;
       const groupId = "group-" + machine.id;
       const purposeId = "purpose-" + machine.id;
       const diskId = "disk-" + machine.id;
@@ -125,6 +167,30 @@ export const MachineConfiguration = Html.component({
               .on("blur", Message.LeftName())
               .on("keydown", ({ key, composing }) =>
                 key === "Enter" && !composing ? Message.PressedEnter() : undefined,
+              ),
+          }),
+          SettingsRow(h, {
+            title: "SSH name",
+            description: `Leave blank to use ${machine.info.hostname}.`,
+            htmlFor: sshId,
+            control: h.input
+              .ref(sshInput)
+              .attrs({
+                id: sshId,
+                "aria-describedby": sshId + "-description",
+                placeholder: machine.info.hostname,
+                autocomplete: "off",
+                spellcheck: "false",
+              })
+              .class(
+                "min-h-9 w-64 max-w-full rounded-md border border-line bg-canvas px-2.5 text-sm",
+              )
+              .value(model.sshName ?? machine.sshName ?? "")
+              .disabled(saving("SshName"))
+              .on("input", ({ value }) => Message.ChangedSshName({ value }))
+              .on("blur", Message.LeftSshName())
+              .on("keydown", ({ key, composing }) =>
+                key === "Enter" && !composing ? Message.PressedSshEnter() : undefined,
               ),
           }),
           SettingsRow(h, {

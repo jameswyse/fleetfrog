@@ -40,6 +40,7 @@ import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLay
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { RunnerPrices, RunnerPriceChange } from "../domain/runnerPrices.ts";
 import { CloudSandboxesStatus, NewSandboxConnection, SandboxProvider } from "../domain/sandbox.ts";
+import { SshName } from "../domain/sshName.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import {
   IgnoredTailscaleDeviceChange,
@@ -228,7 +229,7 @@ export class InvalidArchiveFolder extends Schema.TaggedError<
 export class AgentNotUpdatable extends Schema.TaggedError<
   AgentNotUpdatable,
   { readonly brand: unique symbol }
->()("AgentNotUpdatable", { machineId: MachineId }) {}
+>()("AgentNotUpdatable", { machineId: MachineId, busy: Schema.optionalKey(Schema.Boolean) }) {}
 
 export class BatchNotFound extends Schema.TaggedError<
   BatchNotFound,
@@ -284,12 +285,19 @@ export const machineInputs = {
     purpose: Schema.NullOr(MachinePurpose),
   }),
   SetMachineLinks: Schema.Struct({ machineId: MachineId, links: MachineLinks }),
+  SetMachineSshName: Schema.Struct({ machineId: MachineId, sshName: Schema.NullOr(SshName) }),
   SetMachineDiskFigure: Schema.Struct({ machineId: MachineId, figure: DiskFigure }),
   SetMachineGroup: Schema.Struct({ machineId: MachineId, groupId: Schema.NullOr(MachineGroupId) }),
   SaveMachineGroup: Schema.Struct({ group: MachineGroup, machines: Schema.Array(MachineId) }),
   ArrangeMachineGroups: Schema.Struct({ groupIds: Schema.Array(MachineGroupId) }),
   DeleteMachineGroup: Schema.Struct({ groupId: MachineGroupId }),
 };
+
+export const MachineGroups = Schema.Struct({
+  groups: Schema.Array(MachineGroup),
+  members: Schema.Record(MachineId, MachineGroupId),
+  sandboxesBefore: Schema.optionalKey(Schema.NullOr(MachineGroupId)),
+});
 
 export const FleetRpcs = RpcGroup.make(
   Rpc.make("WatchFleet", { success: FleetChange, stream: true }).annotate(Access, "user"),
@@ -321,6 +329,10 @@ export const FleetRpcs = RpcGroup.make(
     payload: machineInputs.SetMachineIcon,
     error: Schema.Union([MachineNotFound, InvalidImage]),
   }),
+  Rpc.make("SaveMachineGroups", {
+    payload: { expected: MachineGroups, next: MachineGroups },
+    error: Schema.Union([MachineGroupNameTaken, MachineGroupChanged]),
+  }),
   Rpc.make("SaveMachineGroup", {
     payload: {
       ...machineInputs.SaveMachineGroup.fields,
@@ -335,6 +347,10 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("SetMachinePurpose", {
     payload: machineInputs.SetMachinePurpose,
+    error: MachineNotFound,
+  }),
+  Rpc.make("SetMachineSshName", {
+    payload: machineInputs.SetMachineSshName,
     error: MachineNotFound,
   }),
   Rpc.make("SetMachineLinks", {

@@ -2,7 +2,7 @@ import { CloudOff, Download, TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
-import { externalLink } from "#/ui/guideLink.ts";
+import { externalLink, guideLink } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
@@ -15,8 +15,12 @@ import type { FleetMachine } from "./fleetView.ts";
 export function MachineNotices<M>(
   h: Html.H<M>,
   { machine, agentUpdate: update, endingKey }: FleetMachine,
+  { diskUnavailable }: { diskUnavailable: boolean },
 ) {
   const { connection } = machine;
+
+  const updateNotice =
+    update && !["waiting", "updating", "retrying"].includes(update.state) ? update : null;
 
   const notice = (
     key: string,
@@ -71,21 +75,26 @@ export function MachineNotices<M>(
         ),
         externalLink(h, "Open Tailscale", "https://console.tailscale.com/admin/machines"),
       ),
-    update !== null &&
-      !["waiting", "updating", "retrying"].includes(update.state) &&
+    (diskUnavailable || updateNotice !== null) &&
       notice(
         "update",
-        update.tone === "danger" ? TriangleAlert : Download,
-        update.tone === "danger" ? "danger" : "changes",
-        `${update.label}.`,
-        forwardLink(
-          h,
-          AppRoute.Machine.href({
-            params: { machineId: machine.id },
-            search: { tab: "settings" },
-          }),
-          "Review update",
+        updateNotice?.tone === "danger" ? TriangleAlert : Download,
+        updateNotice?.tone === "danger" ? "danger" : "changes",
+        h.span.children(
+          updateNotice && `${updateNotice.label}. `,
+          diskUnavailable &&
+            h.span.attr("role", "alert").children("Update the agent before measuring this disk."),
         ),
+        update === null
+          ? guideLink(h, "How to update", "fleet.md#update-an-agent")
+          : forwardLink(
+              h,
+              AppRoute.Machine.href({
+                params: { machineId: machine.id },
+                search: { tab: "settings" },
+              }),
+              diskUnavailable ? "Open machine settings" : "Review update",
+            ),
       ),
   );
 }

@@ -22,7 +22,7 @@ import {
 
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { ArrangeGroups } from "../groups/groupCommands.ts";
-import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
+import { GroupDialog, managingGroups } from "../groups/groupDraft.ts";
 import {
   afterDrag,
   DragEvent,
@@ -32,14 +32,15 @@ import {
   withDropTargets,
 } from "../groups/groupDrag.ts";
 import { memberWords } from "../groups/groupMembers.ts";
-import { manageGroupsButton, manageGroupsRef } from "../groups/manageGroupsButton.ts";
+import { groupPreview, ProjectOptions } from "../groups/GroupOptions.ts";
+import { manageGroupsButton } from "../groups/manageGroupsButton.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
-import { addButtonClass, overviewOptions } from "../overview/overviewMenus.ts";
+import { addButtonClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices, type OverviewSection } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
-import { preview, viewDraft } from "../overview/ViewDialog.ts";
+import { viewButton } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -49,7 +50,7 @@ import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { editorProps, Page } from "./directoryModel.ts";
 import { firstProject } from "./firstProject.ts";
 import { noFilters, projectFilters, ProjectsPatch } from "./projectFilters.ts";
-import { groupedProjects } from "./projectGroupCommands.ts";
+import { groupedProjects, previewProjects } from "./projectGroupCommands.ts";
 import { groupOf, projectGroupMenu, projectMenu } from "./projectMenu.ts";
 import {
   changeInDialog,
@@ -78,12 +79,11 @@ const Message = UiSchema.TaggedEnum({
   ClearedSearch: {},
   Filtered: { patch: ProjectsPatch },
   ShowedAll: {},
-  ToggledView: { draft: viewDraft(ProjectsView) },
+  Previewed: { preview: groupPreview(ProjectsView) },
   ChangedView: { view: ProjectsView },
   FinishedSave: { state: SaveState },
   OpenedDialog: { dialog: GroupDialog },
   ClosedDialog: {},
-  ReturnedToToolbar: {},
   RequestedProject: { groupId: Schema.NullOr(Schema.String) },
   RequestedRepositories: {},
   Opened: openedFromList,
@@ -117,7 +117,7 @@ export const ProjectsOverview = Html.component({
     shown: Schema.Boolean,
   }),
   model: Schema.Struct({
-    viewing: viewDraft(ProjectsView),
+    viewing: groupPreview(ProjectsView),
     dialog: Schema.NullOr(GroupDialog),
     actions: Schema.NullOr(OpenContextMenu),
     drag: Schema.NullOr(GroupDrag),
@@ -138,7 +138,7 @@ export const ProjectsOverview = Html.component({
       args: ({ props: { owner, shown }, queries, model }) =>
         shown &&
         !AsyncResult.isInitial(queries.preferences) &&
-        usesCosts(preview(model.viewing) ?? savedView(queries.preferences))
+        usesCosts(model.viewing?.view ?? savedView(queries.preferences))
           ? recentUsage(owner, "project")
           : undefined,
     },
@@ -175,11 +175,11 @@ export const ProjectsOverview = Html.component({
           narrow($.props.route, { ...noFilters, q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
-      ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
+      Previewed: ($, { preview }) => $.evolve({ viewing: preview }),
       ChangedView: ($, { view }) => {
         const { grouped } = savedView($.queries.preferences);
 
-        return $.evolve({ viewing: null }).run(
+        return $.evolve({ viewing: null, dialog: null }).run(
           Command.map(SavePreference.make({ patch: { projects: view } }), (state) =>
             Message.FinishedSave({ state }),
           ),
@@ -188,9 +188,7 @@ export const ProjectsOverview = Html.component({
       },
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("projects", state)),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
-      ClosedDialog: ($) => $.evolve({ dialog: null }),
-      ReturnedToToolbar: ($) =>
-        $.evolve({ dialog: null }).run(HtmlCommand.focus(manageGroupsRef, () => Component.noop)),
+      ClosedDialog: ($) => $.evolve({ dialog: null, viewing: null }),
       RequestedProject: ($, { groupId }) =>
         $.emit(ListEvents.Opened({ page: Page.Create({ groupId }) })),
       RequestedRepositories: ($) =>
@@ -236,7 +234,8 @@ export const ProjectsOverview = Html.component({
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
     view: (h, { viewing, dialog, actions, drag }) => {
-      const { route, snapshot, blocked, busy } = h.props;
+      const { route, snapshot: source, blocked, busy } = h.props;
+      const snapshot = source && previewProjects(source, viewing?.groups);
 
       if (snapshot === null) {
         return h.div();
@@ -248,14 +247,26 @@ export const ProjectsOverview = Html.component({
         dialog: managingGroups({ hasGroups: groups.length > 0 }),
       });
 
-      const dialogs = GroupDialogs(h, {
-        dialog,
-        kind: "project",
-        groups,
-        members: groupedProjects(snapshot),
-        finished: Message.ReturnedToToolbar(),
-        closedEditor: Message.ClosedDialog(),
-      });
+      const saved = savedView(h.queries.preferences);
+
+      const dialogs =
+        dialog !== null &&
+        ProjectOptions(h, {
+          key: "options",
+          props: {
+            dialog,
+            view: saved,
+            groups,
+            revision: snapshot.directory.revision,
+            members: groupedProjects(snapshot),
+            columns: overviewColumns,
+          },
+          onEmit: {
+            Closed: () => Message.ClosedDialog(),
+            Previewed: Message.Previewed,
+            Applied: Message.ChangedView,
+          },
+        });
 
       if (snapshot.projects.length === 0) {
         return h.div
@@ -273,15 +284,12 @@ export const ProjectsOverview = Html.component({
                   : null,
             }),
             groups.length > 0 &&
-              Button(h, { tone: "quiet", onPress: manageGroups })
-                .ref(manageGroupsRef)
-                .children("Manage groups"),
+              Button(h, { tone: "quiet", onPress: manageGroups }).children("Manage groups"),
             dialogs,
           );
       }
 
-      const saved = savedView(h.queries.preferences);
-      const view = preview(viewing) ?? saved;
+      const view = viewing?.view ?? saved;
       const fleet = currentFleet(h.queries.fleet);
       const projects = describeProjects(snapshot, fleet, loadedValue(h.queries.openProblems));
       const several = projects.length > 1;
@@ -383,15 +391,7 @@ export const ProjectsOverview = Html.component({
                 })
               : null,
             actions: [
-              overviewOptions(h, {
-                view,
-                hasGroups: groups.length > 0,
-                defaultView: defaultProjectsView,
-                columns: overviewColumns,
-                draft: viewing,
-                onDraft: (draft) => Message.ToggledView({ draft }),
-                onApply: changeView,
-              }),
+              viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
               manageGroupsButton(h, { hasGroups: groups.length > 0, onPress: manageGroups }),
               h.button
                 .key("create")

@@ -175,7 +175,14 @@ export class ActionDispatcher extends Context.Service<
               const queued = new Set(pending.map(({ runId }) => runId));
               const blocker = client ? yield* client.checkRuns : undefined;
 
-              for (const { id: runId, machineId, path, repositoryKey, request: action } of runs) {
+              for (const {
+                id: runId,
+                machineId,
+                path,
+                repositoryKey,
+                request: action,
+                guard,
+              } of runs) {
                 if (!queued.has(runId)) {
                   continue;
                 }
@@ -189,7 +196,12 @@ export class ActionDispatcher extends Context.Service<
 
                 const sessionId = yield* sessions.send(
                   machineId,
-                  HubCommand.cases.RunAction.make({ runId, request: action, ...check }),
+                  HubCommand.cases.RunAction.make({
+                    runId,
+                    request: action,
+                    ...(guard && { guard }),
+                    ...check,
+                  }),
                   expected.get(machineId),
                 );
 

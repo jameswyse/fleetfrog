@@ -10,7 +10,9 @@ Use **Needs attention** to find nearly full disks, expiring or expired Tailscale
 
 Right-click a machine or group for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**. Drag a group's heading to change the order of your groups.
 
-Open a machine to see the others beside it, where the same menus and dragging work.
+In **View › Groups**, you can change several groups together. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
+
+Open a machine to see the others beside it, where the same menus and dragging work. Its **Overview** shows the latest actions and coding sessions there. Open **Audit log** or **All sessions** to see more for that machine.
 
 ## Add a machine
 
@@ -31,8 +33,8 @@ On a Mac, `No route to host` in the log means macOS is blocking the agent from y
 
 - **Overview** has charts of CPU and memory use, network speed and CPU temperature, how full each disk is, and the machine's projects and usage. Many virtual machines have no temperature sensor, so theirs isn't shown. FleetFrog remembers the chart and period you choose, and uses them for every machine.
 - **Repos** lists the repos on the machine.
-- **Disk** shows what fills the machine's main disk, and its largest working copies. Choose **Measure disk** to have the agent add it up. If the machine disconnects during a measurement, the hub starts it again when the machine reconnects. Choose **Stop** to cancel it even while the machine is offline. Files shared with a package cache count there, not in each copy.
-- **Settings** has its name, group, icon, purpose, links, features, folders and which disk to show. Links you add there, such as the machine's page in your monitoring or a runbook, show at the top of its page.
+- **Disk** shows what fills the machine's main disk, and its largest working copies. The agent measures once a day at low priority when the machine is plugged in and other work uses less than 20% of the CPU for two readings a minute apart. If the machine gets busy or switches to battery power, the agent stops and waits to try again. Choose **Measure disk** to start a measurement at any time. If the machine disconnects during a measurement, the hub retries on reconnect up to twice. Choose **Stop** to cancel it even while the machine is offline. Files shared with a package cache count there, not in each copy.
+- **Settings** has its name, group, icon, purpose, links, features, folders and which disk to show. Links you add there, such as the machine's page in your monitoring or a runbook, show at the top of its page. Set **SSH name** when you connect using a different hostname, an SSH alias, an IP address or `user@host`.
 
 ### Compare coding agent versions
 
@@ -62,7 +64,7 @@ exe.dev updates its CPU, memory and disk readings about every 10 minutes. If Fle
 
 A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. The CPU, memory and disk figures are the Sprite's limits. FleetFrog doesn't collect live usage, cost or uptime for Sprites.
 
-Move the group among your own in **Manage groups**.
+Reorder this group with your own in **View › Groups**.
 
 FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and Boat shows machine time at list price, before anything your plan includes.
 
@@ -110,7 +112,7 @@ Each agent should run the same version as the hub. When some are behind, update 
 
 To have FleetFrog do it, turn on **Update agents** in **Settings › Automation**. After you update the hub, it updates the agents one machine at a time and waits for each to come back. It tries each update up to three times. If an agent doesn't come back, the others wait and FleetFrog tells you which one to check.
 
-Before it replaces the current agent, the new one reads the saved pairing and policy and checks its version with the hub. If the check fails, the current agent stays in place. Updating the fleet skips machines that failed on this version. To retry, open the machine's settings.
+Before it replaces the current agent, the new one reads the saved pairing and policy and checks its version with the hub. If the check fails, the current agent stays in place. Updating the fleet skips machines with queued or running repo actions and machines that failed on this version. To retry, open the machine's settings.
 
 ## Reconnect or remove a machine
 

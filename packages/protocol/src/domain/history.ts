@@ -233,6 +233,7 @@ const listed = {
   text: Schema.optionalKey(phrase),
   edited: Schema.optionalKey(FilePath),
   folder: Schema.optionalKey(FolderPath),
+  repository: Schema.optionalKey(Schema.String.check(isStorableText)),
 };
 
 const chosen = <Item extends Schema.Top>(item: Item, most: number) =>

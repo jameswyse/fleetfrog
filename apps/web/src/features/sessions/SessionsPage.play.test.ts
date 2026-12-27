@@ -159,6 +159,29 @@ test(
 );
 
 test(
+  "clearing the repository keeps the folder and machine selected",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const folder = "/srv/orchard";
+      const repository = "remote:example.test/orchard";
+      const machines = [MachineId.make(studio)];
+      const route = AppRoute.Sessions({ search: { folder, machines, repository } });
+      const { play, hub, pass, address } = yield* openPage(route);
+
+      assert.match(filtersAsked(hub.requests).at(-1), { folder, machines, repository });
+      const counted = hub.requests.findLast(({ tag }) => tag === "SessionCounts");
+      assert.match(counted?.payload, { folder, repository });
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      const searched = hub.requests.findLast(({ tag }) => tag === "SessionCounts");
+      assert.match(searched?.payload, { text: "sent. order", folder, repository });
+      yield* play.click(button("Remove filter: Repository example.test/orchard"));
+      assert.equal(address(), AppRoute.Sessions.href({ search: { folder, machines } }));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "typing a path in the filter row shows the sessions that edited that file",
   testEffect(() =>
     Effect.gen(function* () {
@@ -986,6 +1009,27 @@ test(
       yield* pass("300 millis");
       yield* play.expect(link(/Print a lid/)).toBeAbsent();
       assert(play.root.all(Locator.tag("mark")).length > 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "deleting a session opened from Usage returns to the filtered report",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const usage = { range: "week", by: "machine", agent: "codex", measure: "tokens" } as const;
+
+      const route = AppRoute.Session({
+        params: { session: pumpSession },
+        search: { from: "usage", usage },
+      });
+
+      const { play, pass, address } = yield* openPage(route);
+      yield* play.click(button("Session options"));
+      yield* play.click(button("Delete session…"));
+      yield* play.click(button("Delete session"));
+      yield* pass("300 millis");
+      assert.equal(address(), AppRoute.Usage.href({ search: usage }));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

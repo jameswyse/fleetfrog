@@ -138,6 +138,7 @@ export function MachineFacts<M, R>(
     column.children(
       FactTable(h, "System", [
         ["Hostname", info.hostname],
+        ["SSH name", machine.sshName],
         ["Model", system && describeModel(system)],
         [
           "Processor",

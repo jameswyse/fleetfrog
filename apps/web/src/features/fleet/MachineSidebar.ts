@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { TriangleAlert } from "lucide";
@@ -19,11 +19,11 @@ import { Icon } from "#/ui/Icon.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
+import { defaultFleetView, FleetView } from "@fleetfrog/protocol/domain/preferences";
 
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { ArrangeGroups } from "../groups/groupCommands.ts";
-import { GroupDialog, GroupDialogs } from "../groups/GroupDialogs.ts";
+import { GroupDialog } from "../groups/groupDraft.ts";
 import {
   afterDrag,
   DragEvent,
@@ -33,17 +33,21 @@ import {
   GroupDrag,
   withDropTargets,
 } from "../groups/groupDrag.ts";
+import { groupPreview, MachineOptions } from "../groups/GroupOptions.ts";
 import { ungrouped } from "../overview/overviewSections.ts";
 import { OverviewSidebar, SidebarGroup, withoutGroup } from "../overview/OverviewSidebar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
+import { SavePreference } from "../preferences/SavePreference.ts";
+import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { AnsweredSandboxes, connectedSandboxes } from "../settings/sandboxes/liveSandboxes.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
 import { describeFleet, fleetSections } from "./fleetView.ts";
-import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts";
+import { groupedMachines, machineGroupCommands, previewFleet } from "./machineGroupCommands.ts";
 import { machineIdentity } from "./machineIdentity.ts";
 import { machineGroupMenu, machineMenu } from "./machineMenu.ts";
 import { MachineRequest } from "./machineRequests.ts";
+import { machineColumns, offeredMachineColumns } from "./machineTable.ts";
 import { shownTab } from "./machineTabs.ts";
 import { machineMove, moveMachine, unfinishedMove } from "./moveMachine.ts";
 import { describeSandboxGroup } from "./sandboxGroup.ts";
@@ -66,6 +70,9 @@ const Message = UiSchema.TaggedEnum({
   Moved: { machineId: Schema.String, groupId: Schema.NullOr(Schema.String) },
   FailedMove: { machine: Machine, error: HubRequestError },
   Requested: { request: MachineRequest },
+  Previewed: { preview: groupPreview(FleetView) },
+  ChangedView: { view: FleetView },
+  SavedView: { state: SaveState },
   OpenedDialog: { dialog: GroupDialog },
   ClosedDialog: {},
 });
@@ -157,6 +164,7 @@ export const MachineSidebar = Html.component({
     listed: Schema.Boolean,
     menu: Schema.NullOr(OpenContextMenu),
     drag: Schema.NullOr(GroupDrag),
+    viewing: groupPreview(FleetView),
     dialog: Schema.NullOr(GroupDialog),
   }),
   message: Message,
@@ -167,17 +175,17 @@ export const MachineSidebar = Html.component({
     preferences: { query: CurrentPreferences, args: () => ({}) },
     usage: {
       query: ReadUsage,
-      args: ({ props: { owner }, queries: { preferences } }) =>
+      args: ({ props: { owner }, queries: { preferences }, model: { viewing } }) =>
         owner !== null &&
         AsyncResult.isSuccess(preferences) &&
-        preferences.value.fleet.sort?.by === "cost"
+        (viewing?.view ?? preferences.value.fleet).sort?.by === "cost"
           ? recentUsage(owner, "machine")
           : undefined,
     },
     sandboxes: {
       query: AnsweredSandboxes,
       args: ({ props: { owner }, model: { dialog } }) =>
-        owner !== null && dialog?._tag === "Manage" ? {} : undefined,
+        owner !== null && dialog !== null ? {} : undefined,
     },
   },
 })
@@ -189,6 +197,7 @@ export const MachineSidebar = Html.component({
       menu: null,
       drag: null,
       dialog: null,
+      viewing: null,
     }),
     onPropsChange: ({ open }, previous) =>
       open?.params.machineId === previous.open?.params.machineId
@@ -247,17 +256,27 @@ export const MachineSidebar = Html.component({
         $.send(ToastProvider, unfinishedMove(machine, error)).run(focusMachine(machine.id)),
       Requested: ($, { request }) => $.emit(request),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
-      ClosedDialog: ($) => $.evolve({ dialog: null }),
+      Previewed: ($, { preview }) => $.evolve({ viewing: preview }),
+      ChangedView: ($, { view }) =>
+        $.evolve({ viewing: null, dialog: null }).run(
+          Command.map(SavePreference.make({ patch: { fleet: view } }), (state) =>
+            Message.SavedView({ state }),
+          ),
+        ),
+      SavedView: ($, { state }) => $.send(ToastProvider, viewSaveNotice("fleet", state)),
+      ClosedDialog: ($) => $.evolve({ dialog: null, viewing: null }),
     },
     subscriptions: () => [
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { search, folded, listed, menu, drag, dialog }) => {
+    view: (h, { search, folded, listed, menu, drag, dialog, viewing }) => {
       const { open } = h.props;
       const { preferences } = h.queries;
-      const snapshot = currentSnapshot(h.queries.fleet);
+      const source = currentSnapshot(h.queries.fleet);
+      const snapshot = source && { ...source, fleet: previewFleet(source.fleet, viewing?.groups) };
       const fleet = snapshot?.fleet ?? null;
-      const view = AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
+      const saved = AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
+      const view = viewing?.view ?? saved;
       const searching = search.trim() !== "";
 
       const sections =
@@ -373,20 +392,30 @@ export const MachineSidebar = Html.component({
             }),
           ),
         fleet !== null &&
-          GroupDialogs(h, {
-            dialog,
-            kind: "machine",
-            groups,
-            builtIn: sandboxes === null ? undefined : describeSandboxGroup(sandboxes),
-            members: groupedMachines(fleet),
-            finished: Message.ClosedDialog(),
-            closedEditor: Message.ClosedDialog(),
+          dialog !== null &&
+          MachineOptions(h, {
+            key: "options",
+            props: {
+              dialog,
+              view: saved,
+              groups: fleet.groups,
+              members: groupedMachines(fleet),
+              columns: machineColumns,
+              offered: offeredMachineColumns(fleet.machines, h.props.owner, sandboxes),
+              ...(sandboxes && { builtIn: describeSandboxGroup(sandboxes) }),
+            },
+            onEmit: {
+              Closed: () => Message.ClosedDialog(),
+              Previewed: Message.Previewed,
+              Applied: Message.ChangedView,
+            },
           }),
       );
     },
   })
   .pipe(
     Component.provide([
+      SavePreference.layer,
       ReadUsage.layer,
       AnsweredSandboxes.layer,
       SaveMachine.layer,

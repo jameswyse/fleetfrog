@@ -9,6 +9,7 @@ import {
   requestTier,
   TargetedRequest,
 } from "./action.ts";
+import { ChangedFile } from "./checkout.ts";
 import { Count } from "./count.ts";
 import { ActivityKind, HubEvent, OwnerDetail } from "./hubEvent.ts";
 import { MachineId } from "./machine.ts";
@@ -46,7 +47,25 @@ const CloneTarget = Schema.Struct({
   destination: Schema.NonEmptyString,
 });
 
-export const TargetedRun = Schema.Struct({ machineId: MachineId, request: TargetedRequest });
+export const GitGuard = Schema.Struct({
+  repositoryKey: RepositoryKey,
+  branch: Schema.NullOr(Schema.String),
+  commit: Schema.NullOr(Schema.String),
+  upstream: Schema.optionalKey(Schema.String),
+  changes: Schema.optionalKey(
+    Schema.Struct({
+      changed: Schema.Array(ChangedFile),
+      untracked: Schema.Array(Schema.String),
+    }),
+  ),
+});
+export type GitGuard = typeof GitGuard.Type;
+
+export const TargetedRun = Schema.Struct({
+  machineId: MachineId,
+  request: TargetedRequest,
+  guard: Schema.optionalKey(GitGuard),
+});
 export type TargetedRun = typeof TargetedRun.Type;
 
 export const RepositoryClone = Schema.Struct({

@@ -7,6 +7,8 @@ import {
   FolderGit2,
   FolderKanban,
   GitBranch,
+  Gauge,
+  Layers,
   Monitor,
   type IconNode,
 } from "lucide";
@@ -45,6 +47,8 @@ export const groupingLabels = {
   machine: { label: "Machine", others: "Other machines", icon: Monitor },
   model: { label: "Model", others: "Other models", icon: Box },
   agent: { label: "Provider", others: "Other providers", icon: Bot },
+  type: { label: "Type", others: "Other types", icon: Layers },
+  speed: { label: "Speed", others: "Other speeds", icon: Gauge },
   day: { label: "Day", others: "Other days", icon: CalendarDays },
 } satisfies Record<UsageGrouping, { label: string; others: string; icon: IconNode }>;
 
@@ -83,6 +87,12 @@ const currency = {
 const roundedDown = { ...currency, roundingMode: "floor" } as const;
 
 const dollars = new Intl.NumberFormat(undefined, currency);
+
+const breakdownDollars = new Intl.NumberFormat(undefined, {
+  ...currency,
+  maximumFractionDigits: 12,
+});
+
 const fullDollars = new Intl.NumberFormat(undefined, roundedDown);
 
 const compactDollars = new Intl.NumberFormat(undefined, {
@@ -157,6 +167,12 @@ export function amountFigure(measure: UsageMeasure, amount: Amount, size: "compa
 
   if (unpriced > 0 && value === 0) {
     return "Unpriced";
+  }
+
+  if (amount.rounded !== undefined) {
+    return amount.rounded === 0 && unpriced === 0
+      ? money(value)
+      : breakdownDollars.format(amount.rounded);
   }
 
   if (isMinimum(amount)) {
@@ -299,6 +315,15 @@ export function groupName(by: UsageGrouping, id: string | null, { snapshot, flee
       return id ?? "Unknown model";
     case "agent":
       return agentName(id);
+
+    case "type": {
+      const column = usageColumns.find((value) => value === id);
+
+      return column ? columnLabels[column] : "Other";
+    }
+
+    case "speed":
+      return id === "fast" ? "Fast" : "Standard";
     case "day":
       return id === null ? "" : describeStart(id);
 
@@ -353,6 +378,9 @@ export function GroupPicture<M>(
 
     case "agent":
       return UsageAgentIcon(h, id, "size-5");
+    case "type":
+    case "speed":
+      return null;
     case "day":
       return Icon(h, CalendarDays, "size-5");
 

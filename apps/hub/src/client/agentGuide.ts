@@ -34,7 +34,7 @@ Anyone who can open the project can read what you record or report, so leave out
 - For what someone said, call \`sessions-search\` with \`saidBy\` set to \`person\`, and compare \`at\` to find the latest. Set \`from\` and \`to\` when you know roughly when it was.
 - For cost, \`usage-show\` ranks sessions and \`sessions-timeline\` finds the prompts that made one slow or expensive. Set \`prompt\` for what one of them spent its time on.
 - For what fails, is denied or repeats, or how agents and models compare, \`insights-show\` counts it across sessions. Give the unknown count with any rate. To see why, \`insights-failures\` counts the reasons, with an example of each, and lists the calls.
-- For work that isn't committed or pushed, \`repos-local\` covers every machine. Use \`repos-pulls\` for open pull requests.
+- Use \`repos-local\` to check where work is still uncommitted or unpushed. If you find the work on another machine, tell the person which machine has it before continuing. Use \`repos-pulls\` for open pull requests.
 - For machines, their disks and whether they're connected, call \`machines-list\`. For what's left of each plan, call \`limits-show\`.
 
 ## When someone asks you to change something

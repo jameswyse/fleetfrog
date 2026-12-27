@@ -113,9 +113,7 @@ export const readTimeline = Effect.fnUntraced(function* (
   const { tokens, cost, complete } = yield* sessionTotals(reader, recordings);
 
   const throughApps = Map.groupBy(
-    (yield* readStartedSessions(reader, sql`${recordings}::uuid[]`)).filter(
-      ({ kind }) => kind === "app",
-    ),
+    yield* readStartedSessions(reader, sql`${recordings}::uuid[]`, "apps"),
     ({ startedAt }) => {
       const time = eventTime(startedAt);
 

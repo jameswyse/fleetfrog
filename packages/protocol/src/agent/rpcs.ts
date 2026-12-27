@@ -2,8 +2,8 @@ import { Context, Schema } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
 import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action.ts";
-import { RunId } from "../domain/activity.ts";
-import { ChangedFile, ReportedCheckout } from "../domain/checkout.ts";
+import { GitGuard, RunId } from "../domain/activity.ts";
+import { ReportedCheckout } from "../domain/checkout.ts";
 import { CodingAgentProgram } from "../domain/codingAgent.ts";
 import { Count } from "../domain/count.ts";
 import { DiskUseResult } from "../domain/diskUse.ts";
@@ -12,7 +12,6 @@ import { HistoryTool, CollectionCounts } from "../domain/history.ts";
 import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
 import { LiveUsage, ReportedMachineInfo } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
-import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { T3CodeTurn, T3ThreadAnswer } from "../domain/t3Code.ts";
@@ -22,19 +21,7 @@ import { ReportedUsage } from "./reportedUsage.ts";
 
 import type { MachineId } from "../domain/machine.ts";
 
-export const GitGuard = Schema.Struct({
-  repositoryKey: RepositoryKey,
-  branch: Schema.NullOr(Schema.String),
-  commit: Schema.NullOr(Schema.String),
-  upstream: Schema.optionalKey(Schema.String),
-  changes: Schema.optionalKey(
-    Schema.Struct({
-      changed: Schema.Array(ChangedFile),
-      untracked: Schema.Array(Schema.String),
-    }),
-  ),
-});
-export type GitGuard = typeof GitGuard.Type;
+export type { GitGuard };
 
 export class CurrentMachine extends Context.Service<CurrentMachine, { readonly id: MachineId }>()(
   "fleetfrog/CurrentMachine",
@@ -86,7 +73,11 @@ export const HubCommand = Schema.TaggedUnion({
 });
 export type HubCommand = typeof HubCommand.Type;
 
-export const ReportedRoot = Schema.Struct({ path: ReportedText, status: FolderStatus });
+export const ReportedRoot = Schema.Struct({
+  path: ReportedText,
+  status: FolderStatus,
+  resolvedPath: Schema.optionalKey(ReportedText),
+});
 export type ReportedRoot = typeof ReportedRoot.Type;
 
 export const ScanReport = Schema.TaggedUnion({
@@ -122,7 +113,11 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("ReportAction", { payload: { runId: RunId, update: ActionUpdate } }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),
   Rpc.make("ReportUsage", {
-    payload: { usage: ReportedUsage, tailscaleNode: Schema.optionalKey(ReportedText) },
+    payload: {
+      usage: ReportedUsage,
+      tailscaleNode: Schema.optionalKey(ReportedText),
+      readyToMeasureDisk: Schema.optionalKey(Schema.Boolean),
+    },
   }),
   Rpc.make("ReportLiveUsage", { payload: { usage: LiveUsage } }),
   Rpc.make("ReportInspection", {

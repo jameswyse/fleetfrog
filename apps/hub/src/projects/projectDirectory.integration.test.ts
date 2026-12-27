@@ -234,3 +234,49 @@ test(
     }),
   ),
 );
+
+test(
+  "a group draft saves once and a second editor cannot overwrite it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn, url, rpc } = yield* installation;
+      const cookie = yield* signIn("owner");
+      const client = yield* makeClient({ url, headers: { cookie } });
+      const projectId = randomUUID();
+      assert.equal(
+        (yield* rpc(cookie, {
+          _tag: "Create",
+          name: "Orchard",
+          projectId,
+          commandId: randomUUID(),
+        })).outcome,
+        "Success",
+      );
+      const other = { ...garden, id: randomUUID(), name: "Work" };
+      const first = { revision: 0, groups: [garden, other], members: { [projectId]: garden.id } };
+      yield* client("SaveGroups", first);
+
+      const groups = [
+        { ...other, name: "Garden" },
+        { ...garden, name: "Work" },
+      ];
+
+      yield* client("SaveGroups", { revision: 1, groups, members: { [projectId]: other.id } });
+      assert.equal(
+        (yield* Effect.flip(client("SaveGroups", { ...first, revision: 1, groups: [] })))._tag,
+        "Conflict",
+      );
+      assert.match(yield* directory(url, cookie), {
+        revision: 2,
+        groups,
+        appearances: [{ projectId, groupId: other.id }],
+      });
+      yield* client("SaveGroups", { revision: 2, groups: [], members: {} });
+      assert.match(yield* directory(url, cookie), {
+        revision: 3,
+        groups: [],
+        appearances: [{ projectId, groupId: null }],
+      });
+    }),
+  ),
+);

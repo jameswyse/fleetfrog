@@ -8,6 +8,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { hubVersion } from "../hubBuild.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
+import { overlapWrites } from "../persistence/testDatabase.ts";
 import {
   adminClient,
   checkoutPath,
@@ -251,6 +252,8 @@ test(
                   path: checkoutPath,
                   bytes: 250,
                   rebuildableBytes: 50,
+                  privateBytes: 200,
+                  privateRebuildableBytes: 0,
                   changedAt: null,
                   incomplete: false,
                 },
@@ -272,7 +275,15 @@ test(
       });
       assert.match((yield* list("disk-use-copies", machineId)).current, {
         total: 1,
-        copies: [{ path: checkoutPath, repositoryKey: orchard, bytes: 250 }],
+        copies: [
+          {
+            path: checkoutPath,
+            repositoryKey: orchard,
+            bytes: 250,
+            privateBytes: 200,
+            privateRebuildableBytes: 0,
+          },
+        ],
       });
 
       yield* act("MeasureDiskUse", start, yield* review("disk-use", machineId));
@@ -446,6 +457,83 @@ test(
       const failure = yield* Effect.flip(act("UpdateAgent", { target: machineId }, revision));
       assert(failure._tag === "InvalidAction");
       assert.contains(failure.reason, "hasn't allowed updates");
+    }),
+  ),
+);
+
+test(
+  "a repo action queued while the second agent waits for its lock stops that restart",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, act, review, owner } = yield* adminClient(updatable);
+      const first = MachineId.make(randomUUID());
+      yield* hub.machines.create({
+        ...(yield* hub.machines.find(machineId)),
+        id: first,
+        owner: null,
+        tokenHash: issueAgentToken().tokenHash,
+        pairedAt: hub.now,
+      });
+      yield* hub.agents
+        .connect({
+          machineId: first,
+          capabilities: { ...updatable, reportsLiveUsage: true, policyReadable: true },
+        })
+        .pipe(Effect.asVoid);
+      yield* hub.feed.invalidate;
+      const revision = yield* review("update-agent", "all");
+
+      const [, updated] = yield* overlapWrites(
+        hub.sql`select id from machines where id = ${machineId} for update`,
+        act("UpdateAgent", { target: "all", machineIds: [first, machineId] }, revision),
+        hub.dashboard
+          .StartBatch(
+            { request: { _tag: "Fetch", scope: { _tag: "All" } } },
+            { headers: { cookie: owner } },
+          )
+          .pipe(Effect.orDie),
+      ).pipe(Effect.provide(hub.database));
+
+      assert.match(updated.result, {
+        restarting: [{ machineId: first }],
+        skipped: [{ machineId }],
+      });
+      assert.equal((yield* hub.machines.find(machineId)).update, null);
+
+      const blocked = yield* Effect.flip(
+        hub.dashboard.UpdateAgent({ machineId }, { headers: { cookie: owner } }),
+      );
+
+      assert.match(blocked, { _tag: "AgentNotUpdatable", busy: true });
+      assert.equal((yield* hub.machines.find(machineId)).update, null);
+    }),
+  ),
+);
+
+test(
+  "removing a repo folder needs another look when a scan finds a new copy",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, act, review, setRoots } = yield* adminClient();
+      yield* setRoots(["/private-path", "~/Projects"]);
+      const remove = { machineId, change: "Remove", path: "/private-path" };
+      const revision = yield* review("folders", machineId);
+      const [checkout] = (yield* hub.checkouts.onMachine(machineId)).values();
+      assert(checkout);
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [{ ...checkout, path: "/private-path/another" }],
+        removedPaths: [],
+      });
+      yield* hub.feed.invalidate;
+      assert.equal(
+        (yield* Effect.flip(act("ChangeFolder", remove, revision)))._tag,
+        "ActionChanged",
+      );
+      assert.deepEqual((yield* hub.machines.find(machineId)).discoveryRoots, [
+        "/private-path",
+        "~/Projects",
+      ]);
     }),
   ),
 );

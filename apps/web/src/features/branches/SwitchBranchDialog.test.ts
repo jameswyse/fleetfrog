@@ -9,10 +9,23 @@ import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLa
 
 import { ActionEvents } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { checkout, machine } from "../actions/testActionTargets.ts";
+import {
+  checkout,
+  checkoutWith,
+  machine,
+  mainGit,
+  repository,
+} from "../actions/testActionTargets.ts";
 import { SwitchBranchDialog } from "./SwitchBranchDialog.ts";
 
-const props = { machine, checkout, branch: "local", changedFiles: 2 };
+const edits = [{ path: "notes", originalPath: null, staged: ".", unstaged: "M" }] as const;
+
+const props = {
+  machine,
+  checkout: checkoutWith({ ...mainGit, changed: { items: edits, total: 1 } }),
+  branch: "local",
+  changedFiles: 1,
+};
 
 const session = {
   _tag: "Open",
@@ -56,11 +69,62 @@ test("switch defaults to stash and only sends discard after an explicit choice a
     .expectExact(
       startBatch({
         _tag: "Targeted",
-        runs: [{ machineId: machine.id, request: { ...request, discardChanges: true } }],
+        runs: [
+          {
+            machineId: machine.id,
+            request: { ...request, stashChanges: false, discardChanges: true },
+            guard: {
+              repositoryKey: repository.key,
+              branch: "current",
+              commit: null,
+              changes: { changed: edits, untracked: [] },
+            },
+          },
+        ],
       }),
     )
     .resolve(StartBatch, batchId)
     .emitted(ActionEvents.Started({ batchId }));
+});
+
+test("switch names replacements, leaves siblings out and explains the check for an incomplete list", () => {
+  const git = {
+    ...mainGit,
+    changed: {
+      items: [{ path: "new", originalPath: "src/file", staged: "R", unstaged: "." }],
+      total: 1,
+    },
+    untracked: { items: ["src/file", "src/other"], total: 2 },
+  } as const;
+
+  const scene = HtmlScene.start(SwitchBranchDialog, {
+    ...props,
+    checkout: checkoutWith(git),
+  }).loaded("session", session);
+
+  assert(scene.query(Locator.text("src/file")));
+  assert.equal(scene.query(Locator.text("src/other")), undefined);
+  scene.click(discard);
+  assert(scene.query(Locator.text("src/file")));
+
+  const partial = HtmlScene.start(SwitchBranchDialog, {
+    ...props,
+    checkout: checkoutWith({ ...git, untracked: { ...git.untracked, total: 201 } }),
+  }).loaded("session", session);
+
+  assert(partial.query(Locator.text("The agent reported only some files")));
+  partial.click(discard);
+  assert.equal(partial.get(button("Discard and switch")).attrs?.disabled, undefined);
+});
+
+test("a refresh that clears tracked changes stops discard and switch", () => {
+  const scene = HtmlScene.start(SwitchBranchDialog, props)
+    .loaded("session", session)
+    .click(discard);
+
+  scene.props({ ...props, checkout, changedFiles: 0 });
+  assert.equal(scene.query(button("Discard and switch")), undefined);
+  assert(scene.query(Locator.text("There are no tracked changes left")));
 });
 
 test("switch hides discard without permission", () => {

@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -42,6 +42,41 @@ const changeDirectory = Effect.fn("Directory.change")(function* (
     returning directory_revision as revision`;
 
   switch (input._tag) {
+    case "SaveGroups": {
+      const { groups, members, revision } = input;
+      const ids = groups.map(({ id }) => id);
+      const projects = Object.keys(members);
+
+      if (
+        updated?.revision !== revision + 1 ||
+        new Set(ids).size !== groups.length ||
+        new Set(groups.map(({ name }) => name.toLowerCase())).size !== groups.length ||
+        Object.values(members).some((id) => id !== null && !ids.includes(id)) ||
+        (projects.length > 0 && !(yield* selectedProjectsExist(owner, projects)))
+      ) {
+        return yield* conflict;
+      }
+
+      yield* sql`update project_appearance set group_id=null,revision=revision+1
+        where owner=${owner} and group_id is not null and not group_id=any(${ids}::text[])`;
+      yield* sql`delete from directory_groups where owner=${owner} and not id=any(${ids}::text[])`;
+      yield* sql`update directory_groups set name=' '||id where owner=${owner}`;
+
+      if (Array.isReadonlyArrayNonEmpty(groups)) {
+        yield* sql`insert into directory_groups ${sql.insert(Array.map(groups, (group) => ({ owner, ...group })))}
+          on conflict (owner,id) do update set name=excluded.name,color=excluded.color,
+            icon=excluded.icon,position=excluded.position`;
+      }
+
+      yield* sql`insert into project_appearance (owner,project_id,group_id)
+        select ${owner},key,value from jsonb_each_text(${JSON.stringify(members)}::jsonb)
+        on conflict (owner,project_id) do update
+        set group_id=excluded.group_id,revision=project_appearance.revision+1
+        where project_appearance.group_id is distinct from excluded.group_id`;
+
+      break;
+    }
+
     case "SaveGroup": {
       const { group, projects } = input;
       const { id, name } = group;
@@ -115,7 +150,7 @@ export const manageDirectory = Effect.fnUntraced(function* (
   { owner, write }: Owner,
   input: DirectoryChange,
 ) {
-  if (input._tag === "SetAppearance" || input._tag === "SaveGroup") {
+  if (input._tag === "SetAppearance" || input._tag === "SaveGroup" || input._tag === "SaveGroups") {
     yield* ProjectStore.use((store) => store.available);
   }
 

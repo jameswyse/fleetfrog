@@ -31,7 +31,7 @@ export function backFrom({
       };
     case "usage":
       return project === undefined
-        ? { route: AppRoute.Usage(), label: "Back to Usage" }
+        ? { route: AppRoute.Usage({ search: route.search.usage ?? {} }), label: "Back to Usage" }
         : inProject(
             AppRoute.Project({
               params: { projectId: project },

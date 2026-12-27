@@ -108,7 +108,7 @@ pub(super) struct Emitted {
     any: bool,
     started: bool,
     calls: Vec<EmittedCall>,
-    results: Vec<String>,
+    results: Vec<(String, Value)>,
     user: Option<u64>,
 }
 
@@ -139,8 +139,9 @@ impl Emitted {
                 }
             }
             Some("result") => {
-                self.results
-                    .extend(event["call"].as_str().map(str::to_owned));
+                if let Some(call) = event["call"].as_str() {
+                    self.results.push((call.to_owned(), event["at"].clone()));
+                }
             }
             Some("user" | "compaction") => {
                 self.user.get_or_insert(ordinal);
@@ -278,10 +279,9 @@ pub(super) fn unless_implied(mut fact: Value, emitted: &Emitted) -> Option<Value
         fields.remove("exitCode");
     }
 
-    let has_result = emitted
-        .results
-        .iter()
-        .any(|call| fields["key"] == call.as_str());
+    let has_result = emitted.results.iter().any(|(call, at)| {
+        fields["key"] == call.as_str() && fields.get("until").is_none_or(|until| until == at)
+    });
     let implied = has_result
         && fields.iter().all(|(name, value)| match name.as_str() {
             "kind" | "key" | "at" | "until" | "event" | "turn" | "outcome" => true,
@@ -359,7 +359,7 @@ enum Reader {
 }
 
 pub fn version(tool: HistoryTool, events: Option<u32>) -> u32 {
-    if tool == HistoryTool::ClaudeCode && events >= Some(3) {
+    if tool == HistoryTool::Pi || (tool == HistoryTool::ClaudeCode && events >= Some(3)) {
         READER
     } else {
         BASE_READER

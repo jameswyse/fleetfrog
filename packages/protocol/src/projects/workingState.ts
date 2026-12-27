@@ -13,6 +13,7 @@ export const WorkingState = Schema.Struct({
   behind: Schema.NullOr(Count),
   stashes: Schema.optionalKey(Count),
   unpushedBranches: Schema.optionalKey(Schema.NullOr(Count)),
+  unpushedBranchNames: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type WorkingState = typeof WorkingState.Type;
 

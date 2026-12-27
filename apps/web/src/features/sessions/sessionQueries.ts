@@ -47,6 +47,7 @@ export const SessionFilter = Schema.Struct({
   activeTo: listed.activeTo,
   edited: listed.edited,
   folder: listed.folder,
+  repository: listed.repository,
 });
 export type SessionFilter = typeof SessionFilter.Type;
 
@@ -185,6 +186,7 @@ export class CountSessions extends Query.Service<CountSessions>()("Sessions/coun
     activeTo: listed.activeTo,
     edited: listed.edited,
     folder: listed.folder,
+    repository: listed.repository,
     fromList: SessionCounts,
   },
   success: SessionCounts,

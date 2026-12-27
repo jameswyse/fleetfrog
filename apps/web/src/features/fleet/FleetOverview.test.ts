@@ -704,16 +704,20 @@ test(
   "a fleet with no sessions anywhere offers no Cost column or sort",
   testEffect(() =>
     withFleet(
-      ({ play }) =>
+      ({ play, preferences: { saves } }) =>
         Effect.gen(function* () {
           yield* play.click(button("View options"));
           yield* play.expect(HtmlLocator.role("checkbox", { name: "Repos" })).toExist();
           assert.equal(play.root.query(HtmlLocator.role("checkbox", { name: "Cost" })), undefined);
           assert.equal(play.root.query(button("Sort by Cost")), undefined);
           assert.equal(play.root.query(HtmlLocator.role("option", { name: "Cost" })), undefined);
+          yield* play.click(button("Hide all"));
+          yield* play.click(button("Apply"));
+          assert((yield* Queue.take(saves)).fleet?.hiddenColumns.includes("cost"));
         }),
       {
         costs,
+        hiddenColumns: ["cost"],
         shown: {
           ...grouped,
           machines: grouped.machines.map((each) => ({

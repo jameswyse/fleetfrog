@@ -153,7 +153,7 @@ test(
 );
 
 test(
-  "cancelling a group deletion returns to its editor with the uploaded icon",
+  "undoing a group deletion keeps its uploaded icon",
   testEffect(() =>
     Effect.gen(function* () {
       const group = {
@@ -181,17 +181,10 @@ test(
       yield* play.click(button("Manage groups"));
       yield* play.click(button("Edit Garden"));
       yield* play.click(button("Delete group"));
-      yield* play
-        .expect(Locator.text("Its 1 project will stay in Projects without a group."))
-        .toExist();
-      yield* play.click(button("Cancel"));
+      yield* play.click(button("Undo"));
+      yield* play.click(button("Edit Garden"));
       assert(
-        play.root.query(
-          Locator.inside(
-            HtmlLocator.role("dialog", { name: "Edit Garden" }),
-            Locator.attr("src", group.icon),
-          ),
-        ),
+        play.root.query(Locator.inside(Locator.tag("summary"), Locator.attr("src", group.icon))),
       );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -216,13 +209,13 @@ test(
       const { play } = yield* openPage(services, AppRoute.Projects());
       yield* play.click(button("Manage groups"));
       yield* play.expect(HtmlLocator.role("button", { name: /Garden/ })).toExist();
-      assert(play.root.query(HtmlLocator.role("dialog", { name: "Manage groups" })));
+      assert(play.root.query(HtmlLocator.role("dialog", { name: "View options" })));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "an unsaved group survives a dropped connection and keeps a project added to it elsewhere",
+  "an unsaved group survives a dropped connection and submits its original revision",
   testEffect(() =>
     Effect.gen(function* () {
       const group = { id: other, name: "Garden", color: null, icon: null };
@@ -265,12 +258,12 @@ test(
       yield* TestHost.settle;
       yield* SubscriptionRef.set(state, holding([other, projectId]));
       yield* TestClock.adjust("3 seconds");
-      yield* play.submit(Locator.tag("form"));
-
+      yield* play.click(button("Apply"));
       assert.deepEqual(yield* Deferred.await(saved), {
-        _tag: "SaveGroup",
-        group: { ...group, name: "Allotment" },
-        projects: [other, projectId],
+        _tag: "SaveGroups",
+        revision: 1,
+        groups: [{ ...group, name: "Allotment" }],
+        members: {},
       });
     }).pipe(Effect.provide(TestHost.layer())),
   ),

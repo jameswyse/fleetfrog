@@ -45,6 +45,15 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await browser.setViewport({ width: 390, height: 844 });
     await browser.goto(`${hub.url}/usage`);
     await expect(screen.getByRole("region", { name: "Usage overview" })).toBeVisible();
+    const grouping = screen.getByRole("combobox", { name: "Group by" });
+    const extra = screen.getByText("Extra for fast", { exact: false });
+    await grouping.selectOption("Speed");
+    await expect(extra).toBeVisible();
+    await expect(screen.getByRole("region", { name: "Usage by speed" })).toBeVisible();
+    await expect.poll(sidewaysScroll).toBe(0);
+    await grouping.selectOption("Type");
+    await expect(screen.getByRole("region", { name: "Usage by type" })).toBeVisible();
+    await expect(extra).toBeHidden();
     await enlargeText("125%");
     await expect.poll(sidewaysScroll).toBe(0);
     await expect.poll(overlappingDates).toBe(0);

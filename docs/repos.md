@@ -27,7 +27,7 @@ Right-click a repo, group or machine for its actions, or hold it on a touchscree
 
 If you're the only person on the hub and all working tokens belong to the same GitHub account, FleetFrog uses that account. Otherwise, choose **Profile › Link GitHub** and verify your account with a fine-grained token. Public read-only access is enough. You can revoke the token afterwards.
 
-Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. While FleetFrog is on screen, it checks repos that changed in the last hour more often than the rest. To also see open pull requests for branches no machine has, and while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
+Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. When the hub has no GitHub connection, the list also includes open pull requests those machines find that have no local branch. When a machine scans several worktrees of the same repo together, they share one GitHub check. While FleetFrog is on screen, it checks repos that changed in the last hour more often than the rest. For checks, direct review requests and updates while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
 
 It needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=FleetFrog&expires_in=366&pull_requests=read) with read access to pull requests. Start with one for your own account. GitHub tokens cover one owner each, so every organisation with private repos needs its own. **Settings › GitHub** then lists the owners it can't read yet, with a link that creates the right token for each. An organisation may have to approve its token before it works. FleetFrog warns admins 14 days before a token expires.
 
@@ -41,7 +41,7 @@ To include [GitHub Actions costs](fleet.md#see-cloud-sandboxes), give the token 
 
 You can't create a token for an organisation that you aren't a member of, or one that doesn't allow them. Machines signed in to the GitHub CLI still find the pull requests for their branches there.
 
-Everyone who can see a repo in FleetFrog can see the pull requests the hub reads, even if they can't open the repo on GitHub. The hub checks up to 100 recently updated pull requests per repo and 20 review requests per pull request. On public repos with limited access, the hub shows the token owner's pull requests. The Pull requests view also includes yours and your direct reviews when GitHub returns them.
+Everyone who can see a repo in FleetFrog can see the pull requests FleetFrog reads, even if they can't open the repo on GitHub. The hub reads open pull requests and checks up to 20 review requests per pull request. On public repos with limited access, the hub shows the token owner's pull requests. The Pull requests view also includes yours and your direct reviews when GitHub returns them.
 
 Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list. Pages start at 0.
 
@@ -62,11 +62,15 @@ In **Local work**, choose **Clean up** to find merged worktrees. Open a checkout
 
 Admins can also discard changes, delete branches, stashes and worktrees, and remove whole copies.
 
+When you confirm a discard, the agent checks the branch, commit and list of changes again. If they differ, review the files again. If the agent reports only part of the list, the dashboard still checks the repo, branch and commit. An approval request needs the complete list. The file check compares names and Git status, so it can miss further edits to a file already marked as changed. Discarding an untracked folder includes new files added inside it since the scan. If Git leaves changes in a submodule or nested repo, check that folder separately. You can still restore what Git saved from the Trash.
+
 Finish or abort a paused Git operation before removing a worktree. If only that worktree holds a commit, you can restore it from Trash as a branch named `detached-` followed by the short commit ID.
 
 Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. FleetFrog then permanently deletes each checkout 7, 30 or 90 days after it went to the trash, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
 
 To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page, or under **View** on a smaller screen.
+
+If a repository folder or the Archive folder is a symbolic link, FleetFrog shows the destination using the path the link points to. It keeps the subfolders under that path.
 
 To protect a branch from **Tidy branches**, add its name in **Settings › Cleanup**.
 

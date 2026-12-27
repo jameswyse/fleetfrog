@@ -20,6 +20,7 @@ import { PollingSettings } from "./polling.ts";
 import { ReportedText } from "./reported.ts";
 import { RepositoryIdentity, RepositoryKey } from "./repositoryIdentity.ts";
 import { RepositoryTotals } from "./repositoryTotals.ts";
+import { SshName } from "./sshName.ts";
 import { TailscaleDevice } from "./tailscale.ts";
 import { RecordedTrashedCheckout } from "./trash.ts";
 
@@ -41,6 +42,7 @@ export type FolderStatus = typeof FolderStatus.Type;
 
 export const DiscoveryRoot = Schema.Struct({
   path: Schema.String,
+  resolvedPath: Schema.optionalKey(Schema.String),
   status: Schema.NullOr(FolderStatus),
 });
 export type DiscoveryRoot = typeof DiscoveryRoot.Type;
@@ -84,6 +86,7 @@ export const Machine = Schema.Struct({
   id: MachineId,
   info: MachineInfo,
   customName: Schema.NullOr(Schema.String),
+  sshName: Schema.optionalKey(Schema.NullOr(SshName)),
   customIcon: Schema.NullOr(MachineIcon),
   groupId: Schema.NullOr(MachineGroupId),
   purpose: Schema.NullOr(MachinePurpose),
@@ -92,6 +95,7 @@ export const Machine = Schema.Struct({
   connection: Connection,
   discoveryRoots: Schema.Array(DiscoveryRoot),
   archiveFolder: Schema.NullOr(Schema.String),
+  resolvedArchiveFolder: Schema.optionalKey(Schema.String),
   archiveFolderStatus: Schema.NullOr(FolderStatus),
   lastDiscoveryAt: Schema.NullOr(Schema.DateTimeUtc),
   lastStatusAt: Schema.NullOr(Schema.DateTimeUtc),

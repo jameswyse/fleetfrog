@@ -7,20 +7,15 @@ import { DirectoryGroup } from "@fleetfrog/protocol/dashboard/projectDirectory";
 export const Group = DirectoryGroup;
 export type Group = typeof Group.Type;
 
-export class SaveGroup extends Command.Service<SaveGroup>()("web/SaveGroup", {
-  args: {
-    group: Group,
-    expected: Schema.optionalKey(Group),
-    membershipChanges: Schema.optionalKey(
-      Schema.Array(Schema.Struct({ id: Schema.String, groupId: Schema.NullOr(Schema.String) })),
-    ),
-    members: Schema.Array(Schema.String),
-  },
-  success: SaveState,
-}) {}
+export const GroupSet = Schema.Struct({
+  groups: Schema.Array(Group),
+  members: Schema.Record(Schema.String, Schema.String),
+  sandboxesBefore: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+export type GroupSet = typeof GroupSet.Type;
 
-export class DeleteGroup extends Command.Service<DeleteGroup>()("web/DeleteGroup", {
-  args: { groupId: Schema.String },
+export class SaveGroups extends Command.Service<SaveGroups>()("web/SaveGroups", {
+  args: { expected: GroupSet, next: GroupSet, revision: Schema.Int },
   success: SaveState,
 }) {}
 

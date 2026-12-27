@@ -384,7 +384,7 @@ export function readGit(fleet: GitFleet, action: GitAction["_tag"], target: stri
     Stash:
       "Give the machineId and path. Stash includes untracked files and leaves ignored files in place.",
     Discard:
-      "Give the machineId and path to discard tracked and untracked changes. Give a listed local branch too to switch to it, which leaves untracked files in place. Your person approves it on a page before anything changes. Give a short reason for them to read, without secrets.",
+      "Give the machineId and path to discard tracked and untracked changes. Give a listed local branch too to switch to it, which keeps untracked files unless Git replaces them with tracked files. Your person approves it on a page before anything changes. Give a short reason for them to read, without secrets.",
   };
 
   return current.length ? { current, revision, identities, help: help[action] } : undefined;

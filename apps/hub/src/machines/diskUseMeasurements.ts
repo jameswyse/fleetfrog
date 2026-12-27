@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  Clock,
   Context,
   Data,
   DateTime,
@@ -24,12 +25,18 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
+const maxRestarts = 2;
+const day = 24 * 60 * 60 * 1000;
+
 type Attempt = Data.TaggedEnum<{
   Running: {
     readonly requestId: string;
     readonly sessionId: string;
     readonly startedAt: DateTime.Utc;
+    readonly restarts: number;
+    readonly automatic: boolean;
   };
+  WaitingForIdle: { readonly restarts: number };
   Failed: { readonly message: string };
 }>;
 const Attempt = Data.taggedEnum<Attempt>();
@@ -46,6 +53,7 @@ function measurementOf(attempt: Attempt | null) {
   return attempt === null
     ? DiskMeasurement.cases.Idle.make({})
     : Attempt.$match(attempt, {
+        WaitingForIdle: () => DiskMeasurement.cases.Idle.make({}),
         Running: ({ startedAt }) => DiskMeasurement.cases.Measuring.make({ startedAt }),
         Failed: ({ message }) => DiskMeasurement.cases.Failed.make({ message }),
       });
@@ -60,6 +68,10 @@ export class DiskUseMeasurements extends Context.Service<
   {
     readonly watch: (machineId: MachineId) => Stream.Stream<DiskUseState, StorageError>;
     readonly measure: (machineId: MachineId) => Effect.Effect<void>;
+    readonly updateReadiness: (
+      machineId: MachineId,
+      ready: boolean,
+    ) => Effect.Effect<void, StorageError>;
     readonly stop: (machineId: MachineId) => Effect.Effect<void>;
     readonly receive: (report: {
       readonly machineId: MachineId;
@@ -75,6 +87,7 @@ export class DiskUseMeasurements extends Context.Service<
       const attempts = yield* SubscriptionRef.make<Attempts>(new Map());
 
       const commands = yield* Semaphore.make(1);
+      const nextDaily = new Map<MachineId, number>();
 
       const record = (machineId: MachineId, attempt: Attempt) =>
         SubscriptionRef.update(attempts, (current) => new Map(current).set(machineId, attempt));
@@ -102,23 +115,33 @@ export class DiskUseMeasurements extends Context.Service<
         return row?.measurement ?? null;
       });
 
-      const start = Effect.fnUntraced(function* (machineId: MachineId, session: OnlineAgent) {
+      const start = Effect.fnUntraced(function* (
+        machineId: MachineId,
+        session: OnlineAgent,
+        { automatic, restarts }: { automatic: boolean; restarts: number },
+      ) {
         if (!session.capabilities.measuresDiskUse) {
           yield* record(
             machineId,
-            Attempt.Failed({ message: "Update the agent before measuring this disk." }),
+            Attempt.Failed({
+              message: "Measurement stopped because that agent version couldn't measure disk use.",
+            }),
           );
 
           return;
         }
 
         const requestId = randomUUID();
+        const startedAt = yield* DateTime.now;
+        nextDaily.set(machineId, DateTime.toEpochMillis(startedAt) + day);
         yield* record(
           machineId,
           Attempt.Running({
             requestId,
             sessionId: session.sessionId,
-            startedAt: yield* DateTime.now,
+            restarts,
+            startedAt,
+            automatic,
           }),
         );
         yield* sessions.send(
@@ -128,14 +151,76 @@ export class DiskUseMeasurements extends Context.Service<
         );
       });
 
+      const pauseDaily = (machineId: MachineId, attempt: Extract<Attempt, { _tag: "Running" }>) =>
+        SubscriptionRef.update(attempts, (current) => {
+          if (current.get(machineId) !== attempt) {
+            return current;
+          }
+
+          const next =
+            attempt.restarts >= maxRestarts
+              ? Attempt.Failed({
+                  message:
+                    "Measurement stopped after two restarts. Try again when the machine is idle and plugged in.",
+                })
+              : Attempt.WaitingForIdle({ restarts: attempt.restarts + 1 });
+
+          return new Map(current).set(machineId, next);
+        });
+
+      const applyReadiness = Effect.fnUntraced(
+        function* (machineId: MachineId, session: OnlineAgent, ready: boolean) {
+          if ((yield* sessions.online).get(machineId)?.sessionId !== session.sessionId) {
+            return;
+          }
+
+          const attempt = (yield* SubscriptionRef.get(attempts)).get(machineId);
+
+          if (attempt?._tag === "Running") {
+            if (!ready && attempt.automatic && attempt.sessionId === session.sessionId) {
+              yield* pauseDaily(machineId, attempt);
+              yield* sessions.send(
+                machineId,
+                HubCommand.cases.StopMeasuringDiskUse.make({}),
+                session.since,
+              );
+            }
+
+            return;
+          }
+
+          if (!ready) {
+            return;
+          }
+
+          if (attempt?._tag === "WaitingForIdle") {
+            yield* start(machineId, session, { automatic: true, restarts: attempt.restarts });
+          } else if ((yield* Clock.currentTimeMillis) >= (nextDaily.get(machineId) ?? 0)) {
+            yield* start(machineId, session, { automatic: true, restarts: 0 });
+          }
+        },
+        Semaphore.withPermits(commands, 1),
+      );
+
       const restartInterrupted = Effect.gen(function* () {
         const online = yield* sessions.online;
 
         for (const [machineId, attempt] of yield* SubscriptionRef.get(attempts)) {
           const session = online.get(machineId);
 
-          if (attempt._tag === "Running" && session && session.sessionId !== attempt.sessionId) {
-            yield* start(machineId, session);
+          if (attempt._tag !== "Running" || session?.sessionId === attempt.sessionId) {
+            continue;
+          }
+
+          if (attempt.restarts >= maxRestarts) {
+            yield* finish(
+              { machineId, requestId: attempt.requestId },
+              "Measurement stopped after two restarts. Try again when the connection is stable.",
+            );
+          } else if (session && attempt.automatic && session.capabilities.measuresDiskUse) {
+            yield* pauseDaily(machineId, attempt);
+          } else if (session) {
+            yield* start(machineId, session, { automatic: false, restarts: attempt.restarts + 1 });
           }
         }
       }).pipe(Semaphore.withPermits(commands, 1));
@@ -177,9 +262,34 @@ export class DiskUseMeasurements extends Context.Service<
               return;
             }
 
-            yield* start(machineId, session);
+            yield* start(machineId, session, { automatic: false, restarts: 0 });
           },
           Semaphore.withPermits(commands, 1),
+        ),
+        updateReadiness: Effect.fn("DiskUseMeasurements.updateReadiness")(
+          function* (machineId, ready) {
+            const session = (yield* sessions.online).get(machineId);
+
+            if (!session?.capabilities.measuresDiskUse) {
+              return;
+            }
+
+            if (ready && !nextDaily.has(machineId)) {
+              const last = yield* latest(machineId);
+
+              if (last && !nextDaily.has(machineId)) {
+                nextDaily.set(
+                  machineId,
+                  Math.min(
+                    DateTime.toEpochMillis(last.measuredAt),
+                    yield* Clock.currentTimeMillis,
+                  ) + day,
+                );
+              }
+            }
+
+            yield* applyReadiness(machineId, session, ready);
+          },
         ),
         stop: Effect.fn("DiskUseMeasurements.stop")(
           function* (machineId) {
@@ -224,6 +334,13 @@ export class DiskUseMeasurements extends Context.Service<
                 machine_id: machineId,
                 measurement_json: encodeDiskUse(use),
               })} on conflict (machine_id) do update set measurement_json = excluded.measurement_json`.pipe(
+                Effect.andThen(SubscriptionRef.get(attempts)),
+                Effect.filterOrFail(
+                  (current) => current.get(machineId) === attempt,
+                  () => ({ _tag: "Superseded" as const }),
+                ),
+                sql.withTransaction,
+                Effect.catchTag("Superseded", () => Effect.void),
                 Effect.tapError(() =>
                   finish(request, "The hub couldn't save the measurement. Try again."),
                 ),

@@ -15,6 +15,7 @@ import { UsageSummary } from "../usage/UsageSummary.ts";
 import { AgentUpdate } from "./AgentUpdate.ts";
 import { CodingAgents } from "./CodingAgents.ts";
 import { describeMachine } from "./fleetView.ts";
+import { MachineActivity } from "./MachineActivity.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
 import { MachineDisks } from "./MachineDisks.ts";
 import { MachineDiskUse } from "./MachineDiskUse.ts";
@@ -112,13 +113,17 @@ export const MachinePage = Html.component({
 
     const content = {
       overview: () => [
-        MachineNotices(h, described),
+        MachineNotices(h, described, { diskUnavailable: requested === "disk" }),
         MachinePerformance(h, { key: "performance", props: { route, machine } }),
         MachineDisks(h, { key: "disks", props: { machine } }),
         owner !== null &&
           (features.repositories || features.sessions) &&
           MachineProjects(h, { key: "projects", props: { owner, machineId } }),
         h.div.class("space-y-6 peer-aria-busy/projects:invisible").children(
+          MachineActivity(h, {
+            key: "activity",
+            props: { owner: features.sessions ? owner : null, machineId },
+          }),
           owner !== null &&
             features.sessions &&
             UsageSummary(h, { key: "usage", props: { owner, route, titleClass: sectionTitle } }),

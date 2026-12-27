@@ -20,7 +20,14 @@ import {
   shortMoney,
   wholeNumber,
 } from "./usageLabels.ts";
-import { amountOf, dayColor, groupKey, sortGroups } from "./usageView.ts";
+import {
+  isBreakdown,
+  breakdownCosts,
+  amountOf,
+  dayColor,
+  groupKey,
+  sortGroups,
+} from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -150,9 +157,13 @@ export function UsageTable<M>(
 
   const hiddenOnPhone = (column: UsageMeasure) => (column === measure ? "" : "max-sm:hidden ");
 
-  const amounts = (row: UsageTotal, tone: string) =>
+  const breakdown = isBreakdown(by);
+  const costs = breakdownCosts(period);
+
+  const amounts = (row: UsageTotal, tone: string, id?: string | null) =>
     UsageMeasure.literals.map((column) => {
-      const amount = amountOf(column, row);
+      const cost = column === "cost" && id !== undefined ? costs?.get(id) : undefined;
+      const amount = cost ?? amountOf(column, row);
 
       return h.td
         .key(column)
@@ -163,7 +174,13 @@ export function UsageTable<M>(
             ? `${amountText(column, amount)}. ${describeUnpriced(amount.unpriced)}`
             : amountText(column, amount),
         )
-        .children(AmountFigure(h, { measure: column, amount }));
+        .children(
+          AmountFigure(h, {
+            measure: column,
+            amount,
+            size: column === "cost" && breakdown ? "whole" : "compact",
+          }),
+        );
     });
 
   const rest = (row: UsageTotal) => [
@@ -268,9 +285,12 @@ export function UsageTable<M>(
                         h.span
                           .attr("aria-hidden", "true")
                           .class("size-2.5 shrink-0 rounded-xs xl:hidden " + paint.swatch),
-                      h.span
-                        .class("grid w-7 shrink-0 place-items-center text-ink-muted max-sm:hidden")
-                        .children(GroupPicture(h, { key: id ?? "none", by, id, names })),
+                      !breakdown &&
+                        h.span
+                          .class(
+                            "grid w-7 shrink-0 place-items-center text-ink-muted max-sm:hidden",
+                          )
+                          .children(GroupPicture(h, { key: id ?? "none", by, id, names })),
                       h.span.class("flex min-w-0 flex-wrap items-center gap-x-3").children(
                         onDrill === null
                           ? h.span.class("min-w-0 wrap-anywhere").children(name)
@@ -298,7 +318,7 @@ export function UsageTable<M>(
                       ),
                     ),
                 ),
-              amounts(group, "font-semibold"),
+              amounts(group, "font-semibold", id),
               h.td
                 .key("share")
                 .class(cell + "ps-3 text-ink-muted")

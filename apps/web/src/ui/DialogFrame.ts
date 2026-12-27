@@ -14,7 +14,7 @@ export function DialogFrame<M, R>(
     onClose: M | undefined;
     closesOnPressOutside: boolean;
     modal?: boolean;
-    trigger?: (parts: Parts<M>) => View.Content<M, R>;
+    trigger?: ((parts: Parts<M>) => View.Content<M, R>) | undefined;
     returnFocus?: boolean | undefined;
     describedBy?: string | undefined;
     className: string;

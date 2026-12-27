@@ -1,4 +1,4 @@
-import { Equal, Schema, Stream } from "effect";
+import { Equal, Schema, Stream, Struct } from "effect";
 
 import { buildFleet, groupCheckouts } from "./buildFleet.ts";
 import { Checkout } from "./checkout.ts";
@@ -26,9 +26,14 @@ const {
 
 export const fleetViewHeader = "x-fleetfrog-view";
 
+const DashboardCheckout = Checkout.mapFields((fields) => ({
+  ...fields,
+  github: Schema.NullOr(fields.github.members[0].mapFields(Struct.omit(["unmatchedPullRequests"]))),
+}));
+
 const MachineChange = Schema.Struct({
   machine: Machine,
-  changedCheckouts: Schema.Array(Checkout),
+  changedCheckouts: Schema.Array(DashboardCheckout),
   removedPaths: Schema.Array(Schema.String),
 });
 type MachineChange = typeof MachineChange.Type;

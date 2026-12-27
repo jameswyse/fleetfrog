@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
@@ -15,11 +15,11 @@ import {
 } from "#/ui/ContextMenu.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
-import { defaultProjectsView } from "@fleetfrog/protocol/domain/preferences";
+import { defaultProjectsView, ProjectsView } from "@fleetfrog/protocol/domain/preferences";
 
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { ArrangeGroups } from "../groups/groupCommands.ts";
-import { GroupDialog, GroupDialogs } from "../groups/GroupDialogs.ts";
+import { GroupDialog } from "../groups/groupDraft.ts";
 import {
   afterDrag,
   DragEvent,
@@ -29,13 +29,16 @@ import {
   GroupDrag,
   withDropTargets,
 } from "../groups/groupDrag.ts";
+import { groupPreview, ProjectOptions } from "../groups/GroupOptions.ts";
 import { ungrouped, type OverviewSection } from "../overview/overviewSections.ts";
 import { OverviewSidebar, SidebarGroup, withoutGroup } from "../overview/OverviewSidebar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
+import { SavePreference } from "../preferences/SavePreference.ts";
+import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
 import { opensDialog, Snapshot } from "./directoryModel.ts";
-import { groupedProjects } from "./projectGroupCommands.ts";
+import { groupedProjects, previewProjects } from "./projectGroupCommands.ts";
 import { projectIdentity } from "./projectIdentity.ts";
 import { groupOf, projectGroupMenu, projectMenu } from "./projectMenu.ts";
 import {
@@ -47,6 +50,7 @@ import {
   projectMove,
   wasRefused,
 } from "./projectMoves.ts";
+import { overviewColumns } from "./projectRow.ts";
 import { describeProjects, projectSections, type OverviewProject } from "./projectsView.ts";
 
 const Change = Schema.Struct({ ...ListedChange.fields, from: Schema.String });
@@ -66,6 +70,9 @@ export const Message = UiSchema.TaggedEnum({
   ClearedSearch: {},
   ChoseProject: {},
   OpenedProject: {},
+  Previewed: { preview: groupPreview(ProjectsView) },
+  ChangedView: { view: ProjectsView },
+  SavedView: { state: SaveState },
   OpenedDialog: { dialog: GroupDialog },
   ClosedDialog: {},
 });
@@ -131,6 +138,7 @@ export const ProjectSidebar = Html.component({
     menu: Schema.NullOr(OpenContextMenu),
     drag: Schema.NullOr(GroupDrag),
     changing: Schema.NullOr(Change),
+    viewing: groupPreview(ProjectsView),
     dialog: Schema.NullOr(GroupDialog),
   }),
   message: Message,
@@ -139,16 +147,18 @@ export const ProjectSidebar = Html.component({
   queries: {
     fleet: {
       ...repositoryQuery,
-      args: ({ queries: { preferences } }) =>
-        AsyncResult.isSuccess(preferences) && preferences.value.projects.sort?.by === "activity"
+      args: ({ queries: { preferences }, model: { viewing } }) =>
+        AsyncResult.isSuccess(preferences) &&
+        (viewing?.view ?? preferences.value.projects).sort?.by === "activity"
           ? repositoryQuery.args()
           : undefined,
     },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     usage: {
       query: ReadUsage,
-      args: ({ props: { owner }, queries: { preferences } }) =>
-        AsyncResult.isSuccess(preferences) && preferences.value.projects.sort?.by === "cost"
+      args: ({ props: { owner }, queries: { preferences }, model: { viewing } }) =>
+        AsyncResult.isSuccess(preferences) &&
+        (viewing?.view ?? preferences.value.projects).sort?.by === "cost"
           ? recentUsage(owner, "project")
           : undefined,
     },
@@ -163,6 +173,7 @@ export const ProjectSidebar = Html.component({
       drag: null,
       changing: null,
       dialog: null,
+      viewing: null,
     }),
     onPropsChange: ({ projectId, snapshot, blocked }, previous) => {
       if (previous.blocked && !blocked) {
@@ -186,7 +197,18 @@ export const ProjectSidebar = Html.component({
       },
       ChangedMenu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog, menu: null }),
-      ClosedDialog: ($) => $.evolve({ dialog: null }),
+      Previewed: ($, { preview }) =>
+        $.evolve({ viewing: preview }).emit(
+          ListEvents.PreviewedGroups({ groups: preview?.groups ?? null }),
+        ),
+      ChangedView: ($, { view }) =>
+        $.evolve({ viewing: null, dialog: null }).run(
+          Command.map(SavePreference.make({ patch: { projects: view } }), (state) =>
+            Message.SavedView({ state }),
+          ),
+        ),
+      SavedView: ($, { state }) => $.send(ToastProvider, viewSaveNotice("projects", state)),
+      ClosedDialog: ($) => $.evolve({ dialog: null, viewing: null }),
       Dragged: ($, { event }) => $.evolve({ drag: afterDrag(event) }),
       Arranged: ($, move) =>
         $.evolve({ drag: null }).run(
@@ -246,8 +268,9 @@ export const ProjectSidebar = Html.component({
     subscriptions: () => [
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { search, listed, folded, menu, drag, dialog }) => {
-      const { snapshot, projectId, overviewUrl, blocked } = h.props;
+    view: (h, { search, listed, folded, menu, drag, dialog, viewing }) => {
+      const { snapshot: source, projectId, overviewUrl, blocked } = h.props;
+      const snapshot = source && previewProjects(source, viewing?.groups);
       const { preferences } = h.queries;
 
       if (snapshot === null) {
@@ -256,9 +279,11 @@ export const ProjectSidebar = Html.component({
 
       const { groups } = snapshot.directory;
 
-      const view = AsyncResult.isSuccess(preferences)
+      const saved = AsyncResult.isSuccess(preferences)
         ? preferences.value.projects
         : defaultProjectsView;
+
+      const view = viewing?.view ?? saved;
 
       const grouped = view.grouped && groups.length > 0;
       const searching = search.trim() !== "";
@@ -363,15 +388,24 @@ export const ProjectSidebar = Html.component({
               view: list,
             }),
           ),
-        GroupDialogs(h, {
-          dialog,
-          kind: "project",
-          groups,
-          members: groupedProjects(snapshot),
-          finished: Message.ClosedDialog(),
-          closedEditor: Message.ClosedDialog(),
-        }),
+        dialog !== null &&
+          ProjectOptions(h, {
+            key: "options",
+            props: {
+              dialog,
+              view: saved,
+              groups,
+              revision: snapshot.directory.revision,
+              members: groupedProjects(snapshot),
+              columns: overviewColumns,
+            },
+            onEmit: {
+              Closed: () => Message.ClosedDialog(),
+              Previewed: Message.Previewed,
+              Applied: Message.ChangedView,
+            },
+          }),
       );
     },
   })
-  .pipe(Component.provide(ReadUsage.layer));
+  .pipe(Component.provide([ReadUsage.layer, SavePreference.layer]));

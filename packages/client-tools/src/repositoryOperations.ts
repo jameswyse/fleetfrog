@@ -7,7 +7,7 @@ export const repositoryOperations = [
     "repos-list",
     "read",
     [],
-    "List repositories and working copies, including clean ones. Filter by repository key or machine ID. See repos-local for unfinished work.",
+    "List repositories and working copies, including clean ones. Filter by repository key or machine ID. Each main copy lists its unpushed branch names when known. See repos-local for unfinished work.",
     Schema.Struct({ repo: Schema.optionalKey(Schema.String), machine: machineFilter }),
     (client, { repo, machine }) =>
       client("ReadRepositories", {}).pipe(

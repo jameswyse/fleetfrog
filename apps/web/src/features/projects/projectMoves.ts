@@ -1,12 +1,14 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
+import { GroupSet } from "../groups/groupCommands.ts";
 import { opensDialog, Page, Submission, type Snapshot } from "./directoryModel.ts";
 import { groupOf } from "./projectMenu.ts";
 
 export const openedFromList = { page: Page, projectId: Schema.optionalKey(Schema.String) };
 
 export const ListEvents = UiSchema.TaggedEnum({
+  PreviewedGroups: { groups: Schema.NullOr(GroupSet) },
   Opened: openedFromList,
   Submitted: { submission: Submission },
 });

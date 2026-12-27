@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::super::content::{clean, identifier, tokens};
 use super::{
     Call, Emitted, EmittedCall, Fact, Files, Outcome, SettingsInUse, Turn, Unread, changed_lines,
-    cut, line_count, shortened, update,
+    cut, line_count, replaced_lines, shortened, update,
 };
 use crate::sha256_hex;
 use crate::time::Utc;
@@ -166,7 +166,7 @@ fn edited_line(result: &Value) -> Option<usize> {
     .then(|| original[..start].matches('\n').count() + 1)
 }
 
-fn changed_files(result: &Value) -> Option<Vec<Value>> {
+fn changed_files(result: &Value, outcome: Outcome) -> Option<Vec<Value>> {
     let mut files = Files::default();
 
     if let Some(path) = result["filePath"].as_str()
@@ -184,6 +184,23 @@ fn changed_files(result: &Value) -> Option<Vec<Value>> {
         if let Some(line) = edited_line(result) {
             files.edited_from(line);
         }
+    }
+    if outcome == Outcome::Ok
+        && result["error"].is_null()
+        && let Some(mode @ ("insert" | "delete" | "replace")) = result["edit_mode"].as_str()
+        && let Some(path) = result["notebook_path"].as_str()
+        && !path.trim().is_empty()
+    {
+        let old = result["old_source"].as_str();
+        let new = result["new_source"].as_str();
+        let (added, removed) = match (mode, old, new) {
+            ("insert", _, Some(new)) => (line_count(new), 0),
+            ("delete", Some(old), _) => (0, line_count(old)),
+            ("replace", Some(old), Some(new)) => replaced_lines(old, new),
+            _ => (0, 0),
+        };
+
+        files.add(path, added, removed);
     }
     for file in result["bashEditDiff"]["files"]
         .as_array()
@@ -419,7 +436,7 @@ impl Reader {
             .with("permission", permission(decision))
             .flag("background", background)
             .flag("shortened", details["persistedOutputPath"].is_string())
-            .with("files", changed_files(details))
+            .with("files", changed_files(details, outcome))
             .into_value();
 
         if background {
@@ -634,7 +651,9 @@ mod tests {
             .unwrap()
             .extend(change.as_object().unwrap().clone());
 
-        changed_files(&result).unwrap()[0].get("line").cloned()
+        changed_files(&result, Outcome::Ok).unwrap()[0]
+            .get("line")
+            .cloned()
     }
 
     #[test]

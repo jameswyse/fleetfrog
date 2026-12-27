@@ -271,7 +271,15 @@ pub fn places(page: &mut Page, current: &Value, area: &str, input: &Value) -> Op
     });
     page.note(RENAMED);
     page.note(SCANNED);
-    let copies = json!([{"machineId": place.machine_id, "path": place.path}]);
+    let mut command = format!(
+        "fleetfrog actions run {area} --target {}",
+        shell_word(target)
+    );
+    if ready.len() > 1 {
+        let copies = json!([{"machineId": place.machine_id, "path": place.path}]);
+        command.push(' ');
+        command.push_str(&shell_word(&format!("copies={copies}")));
+    }
     let one = match places.len() {
         1 => "it".into(),
         _ => format!("the one on {}", one_line(&place.machine)),
@@ -282,11 +290,7 @@ pub fn places(page: &mut Page, current: &Value, area: &str, input: &Value) -> Op
         } else {
             format!("Move {one} back with")
         },
-        format!(
-            "fleetfrog actions run {area} --target {} {}",
-            shell_word(target),
-            shell_word(&format!("copies={copies}"))
-        ),
+        command,
     );
     if ready.len() > 1 {
         page.note(OTHERS);
@@ -623,23 +627,29 @@ fn trashed_tables(page: &mut Page, items: &[Trashed], folder: &'static str) {
 pub fn trashed(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     let items: Vec<Trashed> = read(current)?;
     trashed_tables(page, &items, "GOES BACK TO");
-    let Some(item) = items.iter().find(|item| item.blocked.is_none()) else {
+    let mut ready = items.iter().filter(|item| item.blocked.is_none());
+    let Some(item) = ready.next() else {
         return Some(());
     };
-    let chosen = json!([{"machineId": item.machine_id, "item": item.item}]);
+    let mut command = format!(
+        "fleetfrog actions run restore --target {}",
+        shell_word(typed(input, "target"))
+    );
+    let several_ready = ready.next().is_some();
+    if several_ready {
+        let chosen = json!([{"machineId": item.machine_id, "item": item.item}]);
+        command.push(' ');
+        command.push_str(&shell_word(&format!("items={chosen}")));
+    }
     page.hint(
         &if items.len() == 1 {
             "Put it back with".into()
         } else {
             format!("Put {} back with", one_line(&item.name))
         },
-        format!(
-            "fleetfrog actions run restore --target {} {}",
-            shell_word(typed(input, "target")),
-            shell_word(&format!("items={chosen}"))
-        ),
+        command,
     );
-    if items.len() > 1 {
+    if several_ready {
         page.note(OTHERS);
     }
     page.note("FleetFrog picks another name if the old one is taken.");

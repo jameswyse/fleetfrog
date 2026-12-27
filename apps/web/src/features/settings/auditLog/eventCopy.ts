@@ -288,6 +288,10 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       purpose === null
         ? `Removed the purpose of ${machineName}`
         : `Set the purpose of ${machineName} to ${purposeLabels[purpose]}`,
+    MachineSshNameChanged: ({ machineName, sshName }) =>
+      sshName
+        ? `Set the SSH name for ${machineName} to ${sshName}`
+        : `Cleared the SSH name for ${machineName}`,
     MachineLinksChanged: ({ machineName, links }) =>
       links.length === 0
         ? `Removed every link on ${machineName}`

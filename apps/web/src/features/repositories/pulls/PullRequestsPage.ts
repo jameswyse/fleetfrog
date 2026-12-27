@@ -260,7 +260,7 @@ export const PullRequestsPage = Html.component({
                   h.p
                     .class("mt-1 max-w-prose")
                     .children(
-                      "GitHub can limit access to public repos or individual fields. Each reading covers up to 100 open pull requests per repo and 20 review requests per pull request.",
+                      "GitHub can hide pull requests or details such as reviews and checks. FleetFrog stops fetching pull requests near GitHub's rate limit. It checks up to 20 review requests per pull request.",
                     ),
                 ),
           );
@@ -366,7 +366,7 @@ export const PullRequestsPage = Html.component({
               .children(
                 !page.connected &&
                   h.p.children(
-                    "Only branches reported by machines are available. ",
+                    "Only pull requests reported by machines are available. ",
                     h.props.owner === null
                       ? "Enable sign-in before connecting GitHub."
                       : isAdmin(session)

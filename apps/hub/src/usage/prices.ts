@@ -32,6 +32,7 @@ function ratesFor(model: string, price: ListedPrice) {
           return {
             model,
             speed,
+            factor,
             promptOver,
             input,
             cacheRead: price.cacheRead * factor * (long?.input ?? 1),

@@ -576,6 +576,8 @@ pub struct GithubState {
     pub remote_sha: String,
     pub tracking_sha: Option<String>,
     pub pull_requests: Vec<PullRequest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unmatched_pull_requests: Option<Vec<PullRequest>>,
     pub merged_pull_requests: Vec<MergedPullRequest>,
     pub checked_at: Utc,
 }
@@ -789,6 +791,8 @@ pub enum FolderStatus {
 pub struct ReportedRoot {
     pub path: String,
     pub status: FolderStatus,
+    #[serde(rename = "resolvedPath", skip_serializing_if = "Option::is_none")]
+    pub resolved_path: Option<String>,
 }
 
 // Machines.
@@ -883,6 +887,10 @@ pub struct CheckoutDiskUse {
     pub path: String,
     pub bytes: u64,
     pub rebuildable_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_rebuildable_bytes: Option<u64>,
     pub changed_at: Option<Utc>,
     pub incomplete: bool,
 }
@@ -1579,6 +1587,7 @@ pub enum AgentRequest {
     },
     ReportUsage {
         usage: SystemUsage,
+        ready_to_measure_disk: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         tailscale_node: Option<String>,
     },

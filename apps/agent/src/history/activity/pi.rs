@@ -61,6 +61,17 @@ fn changed_files(patch: &Value) -> Option<Vec<Value>> {
     files.into_option()
 }
 
+fn finished_at(start: Option<Utc>, recorded: Option<Utc>, duration: &Value) -> Option<Utc> {
+    if let (Some(start), Some(recorded), Some(ms)) = (start, recorded, duration.as_i64())
+        && ms >= 0
+        && let Some(end) = start.millis().checked_add(ms)
+        && end <= recorded.millis()
+    {
+        return Some(Utc::from_millis(end));
+    }
+    recorded
+}
+
 impl Reader {
     pub(super) fn visit(&mut self, row: &Value, emitted: &Emitted, facts: &mut Vec<Value>) {
         let at = recorded_at(row);
@@ -197,10 +208,11 @@ impl Reader {
             (Outcome::Ok, None)
         };
 
+        let start = call.as_ref().and_then(|call| call.at);
         facts.push(
-            Fact::new("tool", &id, call.as_ref().and_then(|call| call.at))
+            Fact::new("tool", &id, start)
                 .with("event", call.as_ref().map(|call| call.event))
-                .time("until", at)
+                .time("until", finished_at(start, at, &message["durationMs"]))
                 .with("turn", self.turn_id())
                 .outcome(outcome)
                 .exit_code(code)
@@ -208,5 +220,24 @@ impl Reader {
                 .with("files", changed_files(&details["patch"]))
                 .into_value(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn pi_falls_back_to_the_result_time_for_an_unusable_duration() {
+        let start = Some(Utc::from_millis(100));
+        let recorded = Some(Utc::from_millis(500));
+        for duration in [Value::Null, json!(-1), json!(401), json!(i64::MAX)] {
+            assert_eq!(finished_at(start, recorded, &duration), recorded);
+        }
+        assert_eq!(finished_at(None, recorded, &json!(50)), recorded);
+        assert_eq!(finished_at(start, None, &json!(50)), None);
+        assert_eq!(finished_at(start, recorded, &json!(0)), start);
     }
 }

@@ -3,6 +3,7 @@ import { Predicate } from "effect";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { homeRelative } from "@fleetfrog/protocol/domain/cloneDestination";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { untrackedReplacements } from "@fleetfrog/protocol/domain/switchEligibility";
 
 import { branchProblem, checkoutPage, location } from "../client/gitActions.ts";
 import { showUnseen } from "./untrustedText.ts";
@@ -63,11 +64,7 @@ export function findDiscard(fleet: GitFleet, { target, machineId, path, branch }
   const { machine, checkout, current, label } = copy;
   const { git } = copy.checkout.status;
 
-  const putBack = new Set(
-    git.changed.items.map(({ path: name, originalPath }) => originalPath ?? name),
-  );
-
-  const untracked = git.untracked.items.filter((name) => branch === undefined || putBack.has(name));
+  const untracked = branch === undefined ? git.untracked.items : untrackedReplacements(git);
 
   const names = [...git.changed.items.map((file) => file.path), ...untracked];
 

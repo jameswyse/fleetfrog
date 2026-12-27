@@ -23,6 +23,10 @@ pub struct FolderUse {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct CheckoutUse {
     pub bytes: u64,
+    pub private_bytes: u64,
+    pub private_size_unknown: bool,
+    pub private_rebuildable_bytes: u64,
+    pub unclassified_bytes: u64,
     pub incomplete: bool,
     pub rebuildable: BTreeMap<&'static str, u64>,
     pub modified_seconds: Option<i64>,
@@ -40,11 +44,13 @@ struct Candidate {
     path: PathBuf,
     name: &'static str,
     bytes: u64,
+    private_bytes: u64,
 }
 
-fn rebuildable(candidates: Vec<Candidate>, stop: &Cancel) -> BTreeMap<&'static str, u64> {
+const PATHS_PER_CHECK: usize = 200;
+
+fn count_rebuildable(candidates: Vec<Candidate>, stop: &Cancel, found: &mut CheckoutUse) {
     let mut by_repository: HashMap<Rc<PathBuf>, Vec<Candidate>> = HashMap::new();
-    let mut sizes = BTreeMap::new();
 
     for candidate in candidates {
         by_repository
@@ -54,20 +60,33 @@ fn rebuildable(candidates: Vec<Candidate>, stop: &Cancel) -> BTreeMap<&'static s
     }
 
     for (repository, candidates) in by_repository {
-        let paths: Vec<&Path> = candidates
-            .iter()
-            .filter_map(|candidate| candidate.path.strip_prefix(&*repository).ok())
-            .collect();
-        let ignored = ignored_by_git(&repository, &paths, stop);
-
-        for (candidate, path) in candidates.iter().zip(&paths) {
-            if ignored.contains(*path) {
-                *sizes.entry(candidate.name).or_default() += candidate.bytes;
+        for batch in candidates.chunks(PATHS_PER_CHECK) {
+            if stop.is_cancelled() {
+                return;
+            }
+            let paths: Vec<&Path> = batch
+                .iter()
+                .map(|candidate| {
+                    candidate
+                        .path
+                        .strip_prefix(&*repository)
+                        .expect("candidate within repository")
+                })
+                .collect();
+            let Some(ignored) = ignored_by_git(&repository, &paths) else {
+                found.incomplete = true;
+                found.unclassified_bytes +=
+                    batch.iter().map(|candidate| candidate.bytes).sum::<u64>();
+                continue;
+            };
+            for (candidate, path) in batch.iter().zip(paths) {
+                if ignored.contains(path) {
+                    *found.rebuildable.entry(candidate.name).or_default() += candidate.bytes;
+                    found.private_rebuildable_bytes += candidate.private_bytes;
+                }
             }
         }
     }
-
-    sizes
 }
 
 pub struct Walk {
@@ -127,6 +146,7 @@ impl Walk {
 
             let counted = self.counted_by_device.entry(folder.device).or_default();
             let mut bytes = folder.own_bytes;
+            let mut private_bytes = folder.own_bytes;
             let mut folders = Vec::new();
             let mut is_repository = false;
             let mut note_change = |seconds: i64| {
@@ -150,6 +170,10 @@ impl Walk {
                         if size.shared_id.is_none_or(|id| counted.insert(id)) {
                             bytes += size.bytes;
                         }
+                        match size.private_bytes {
+                            Some(allocated) => private_bytes += allocated,
+                            None => found.private_size_unknown = true,
+                        }
 
                         if name != FINDER_SETTINGS {
                             note_change(size.modified_seconds);
@@ -170,9 +194,11 @@ impl Walk {
 
             found.incomplete |= listed.is_err();
             found.bytes += bytes;
+            found.private_bytes += private_bytes;
 
             if let Part::Candidate(index) = part {
                 candidates[index].bytes += bytes;
+                candidates[index].private_bytes += private_bytes;
             }
 
             if is_repository && let Part::Source { repository } = &mut part {
@@ -196,6 +222,7 @@ impl Walk {
                                     path: child.clone(),
                                     name,
                                     bytes: 0,
+                                    private_bytes: 0,
                                 });
                                 Part::Candidate(candidates.len() - 1)
                             }
@@ -209,7 +236,7 @@ impl Walk {
             }
         }
 
-        found.rebuildable = rebuildable(candidates, &self.stop);
+        count_rebuildable(candidates, &self.stop, &mut found);
 
         if self.stop.is_cancelled() {
             Err(Stopped)

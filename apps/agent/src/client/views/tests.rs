@@ -122,6 +122,56 @@ Greenhouse   $1.50  ██░░░░░░░░░░░░░░    801K    
 }
 
 #[test]
+fn usage_names_token_types_and_shows_the_fast_premium() {
+    let mut answer = usage();
+    let groups = &mut answer["groups"];
+    groups[0]["name"] = Value::Null;
+    groups[1]["name"] = Value::Null;
+    groups[0]["id"] = json!("cacheRead");
+    groups[1]["id"] = json!("cacheWrite");
+    let types = at(80, "usage-show", &answer, json!({"by": "type"}));
+    assert!(
+        types.contains("TYPE") && types.contains("Cache read") && types.contains("Cache write"),
+        "{types}"
+    );
+
+    answer["groups"][0]["id"] = json!("standard");
+    answer["groups"][1]["id"] = json!("fast");
+    answer["groups"][1]["extraForFast"] = json!(6);
+    let speeds = at(80, "usage-show", &answer, json!({"by":"speed"}));
+    assert!(
+        speeds.contains("SPEED") && speeds.contains("Standard"),
+        "{speeds}"
+    );
+    assert!(
+        speeds.contains("Fast includes $6.00 extra over the standard rate."),
+        "{speeds}"
+    );
+}
+
+#[test]
+fn usage_balances_cents_and_reports_partial_fast_prices() {
+    let mut answer = usage();
+    answer["total"]["cost"] = json!(0.028);
+    for (index, speed) in ["standard", "fast"].iter().enumerate() {
+        answer["groups"][index]["name"] = Value::Null;
+        answer["groups"][index]["id"] = json!(speed);
+        answer["groups"][index]["cost"] = json!(0.014);
+    }
+    answer["groups"][1]["extraForFast"] = json!(0.007);
+    answer["groups"][1]["unpriced"] = json!(100);
+    let shown = at(80, "usage-show", &answer, json!({"by": "speed"}));
+    assert!(
+        shown.starts_with("$0.03") && shown.contains("$0.02") && shown.contains(" $0.01 "),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Priced Fast responses include <$0.01 extra"),
+        "{shown}"
+    );
+}
+
+#[test]
 fn a_request_for_approval_shows_its_link_and_says_nothing_has_changed() {
     let answer = json!({"applied": "ApprovalRequested", "result": {"requestId": "r",
         "link": "https://hub.example/approve/r", "expiresAt": "2026-06-11T02:00:00Z"}});
@@ -287,6 +337,20 @@ fn work_that_could_not_be_counted_is_not_none() {
 }
 
 #[test]
+fn repo_details_and_local_work_name_unpushed_branches() {
+    let mut answer = local();
+    answer["repositories"][0]["copies"][0]["branch"] = json!("main");
+    answer["repositories"][0]["copies"][0]["state"]["unpushedBranches"] = json!(2);
+    answer["repositories"][0]["copies"][0]["state"]["unpushedBranchNames"] =
+        json!(["main", "grafting"]);
+    for command in ["repos-show", "repos-local"] {
+        let shown = at(80, command, &answer, json!({}));
+        assert!(shown.contains("1 unpushed: grafting"), "{shown}");
+        assert!(!shown.contains("unpushed: main"), "{shown}");
+    }
+}
+
+#[test]
 fn a_waiting_request_says_what_it_would_do_at_any_width() {
     let answer = json!({"current": [{"requestId": "r", "action": "Discard",
         "name": "greenhouse-climate-controller", "machine": "potting-shed", "state": "Waiting",
@@ -320,6 +384,7 @@ fn machine_usage_percentages_fit_the_list_and_detail_at_eighty_columns() {
         let shown = at(80, command, &answer, json!({}));
         assert!(shown.contains("50%"), "{shown}");
         assert!(shown.contains("99% used"), "{shown}");
+        assert!(shown.contains("nearly full"), "{shown}");
     }
 }
 
@@ -593,6 +658,34 @@ fn an_agent_whose_update_failed_is_tried_again_by_name() {
 }
 
 #[test]
+fn private_space_is_shown_only_when_the_measurement_identifies_shared_files() {
+    let mut answer = json!({"current":{"copies":[{
+        "repositoryKey":"remote:example.test/kit/plum","path":"/work/plum","bytes":8000000,
+        "rebuildableBytes":4000000,"changedAt":null
+    }]}});
+    let show = |value: &Value| {
+        at(
+            110,
+            "actions-list",
+            value,
+            json!({"area":"disk-use-copies","target":"barn"}),
+        )
+    };
+    assert!(!show(&answer).contains("PRIVATE"));
+    answer["current"]["copies"][0]["privateBytes"] = json!(8000000);
+    assert!(!show(&answer).contains("PRIVATE"));
+    answer["current"]["copies"][0]["privateBytes"] = json!(3000000);
+    answer["current"]["copies"][0]["privateRebuildableBytes"] = json!(0);
+    let shared = show(&answer);
+    assert!(
+        shared.contains("PRIVATE")
+            && shared.contains("3.0 MB")
+            && shared.contains("4.0 MB (0 B private)"),
+        "{shared}"
+    );
+}
+
+#[test]
 fn a_measurement_that_fails_at_once_does_not_say_it_started() {
     let answer = json!({"applied": "MeasureDiskUse",
         "result": {"state": "Failed", "message": "The machine disconnected."}});
@@ -706,8 +799,7 @@ fn archiving_shows_what_moves_where_and_how_to_put_it_back() {
 The whole folder moves, ignored files too. A program using it can break.
 FleetFrog adds a number if something is already there.
 The last scan doesn't count ignored files, or changes in linked worktrees.
-Archive it with
-  fleetfrog actions run archive --target orchard 'copies=[{"machineId":"m-1","path":"/home/kit/src/orchard"}]'
+Archive it with fleetfrog actions run archive --target orchard
 Put it back later with fleetfrog actions unarchive --target orchard
 "#
     );
@@ -754,8 +846,7 @@ fn the_trash_says_where_things_go_back_to_and_when_they_are_deleted() {
 GOES BACK TO           MACHINE       TRASHED  DELETED
 /home/kit/src/orchard  potting-shed  3d ago   in 2d
 
-Put it back with
-  fleetfrog actions run restore --target all 'items=[{"item":{"_tag":"Checkout","id":"/home/kit/src/orchard"},"machineId":"m-1"}]'
+Put it back with fleetfrog actions run restore --target all
 FleetFrog picks another name if the old one is taken.
 "#
     );

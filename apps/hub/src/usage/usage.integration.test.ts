@@ -98,6 +98,7 @@ const priced = (
 const costs = Effect.fnUntraced(function* (
   pieces: readonly string[],
   tool: HistoryTool = "claude-code",
+  by: UsageGrouping = "model",
 ) {
   const hub = yield* setup;
   const session = { ...hub.key, tool, session: NativeSessionId.make(randomUUID()) };
@@ -111,8 +112,85 @@ const costs = Effect.fnUntraced(function* (
 
   yield* hub.usageCounter.countStale;
 
-  return yield* hub.reader.client("Usage", { ...usageRead, by: "model" });
+  return yield* hub.reader.client("Usage", { ...usageRead, by });
 });
+
+test(
+  "type separates read and write prices, includes reasoning once and leaves unknown costs out",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { groups, total, hasFast } = yield* costs(
+        [
+          priced(
+            "cached",
+            "claude-opus-5-6",
+            {
+              uncached: 100_000,
+              cached: 200_000,
+              cacheWrite: 100_000,
+              cacheWriteHour: 50_000,
+              output: 20_000,
+              reasoning: 10_000,
+            },
+            "fast",
+          ),
+          priced("unknown", "heron", { uncached: 21, output: 4 }),
+          priced("partial", "grok-4.7", { uncached: 100_000, cacheWrite: 8, output: 0 }),
+        ],
+        "claude-code",
+        "type",
+      );
+
+      assert.equal(hasFast, true);
+      assert.match(total, {
+        sessions: 1,
+        cost: 3.18,
+        unpriced: 33,
+        reasoning: 10_000,
+        cacheSaving: 1.02,
+      });
+      assert.deepEqual(
+        Object.fromEntries(groups.map(({ id, cost, unpriced }) => [id, [cost, unpriced]])),
+        {
+          input: [1, 21],
+          cacheRead: [0.08, 0],
+          cacheWrite: [1.3, 8],
+          output: [0.8, 4],
+        },
+      );
+    }),
+  ),
+);
+
+test(
+  "fast includes ultrafast at its own rate and the premium excludes unpriced work",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const counts = { uncached: 10_000, output: 1_000 };
+
+      const { groups, total } = yield* costs(
+        [
+          priced("normal", "claude-opus-5-6", counts),
+          priced("quick", "claude-opus-5-6", counts, "fast"),
+          priced("quicker", "gpt-6.2-sol", counts, "ultrafast"),
+          priced("unknown", "heron", counts, "fast"),
+        ],
+        "claude-code",
+        "speed",
+      );
+
+      assert.match(total, { sessions: 1, cost: 0.27, unpriced: 11_000 });
+      assert.match(
+        groups.find(({ id }) => id === "standard"),
+        { cost: 0.06, unpriced: 0 },
+      );
+      assert.match(
+        groups.find(({ id }) => id === "fast"),
+        { cost: 0.21, extraForFast: 0.12, unpriced: 11_000 },
+      );
+    }),
+  ),
+);
 
 const cents = (cost: number | null | undefined) => cost && Number(cost.toFixed(6));
 
@@ -1051,7 +1129,7 @@ test(
       yield* save({ repository: { _tag: "Remote", host: "example.test", path: "meadow" } }, [
         priced("three", "claude-opus-5-6", third),
         priced("four", "heron", third),
-        priced("five", "swift", third),
+        priced("five", "swift", third, "fast"),
       ]);
       yield* PriceStore.use(({ update }) =>
         update({
@@ -1105,6 +1183,11 @@ test(
         }
       }
 
+      const bySpeed = reports[UsageGrouping.literals.indexOf("speed")];
+      assert.match(
+        bySpeed?.groups.find(({ id }) => id === "fast"),
+        { cost: 25.6447, extraForFast: 0 },
+      );
       const byModel = reports[UsageGrouping.literals.indexOf("model")]?.groups;
       assert.equal(byModel?.find(({ id }) => id === "swift")?.cost, 25.6447);
 

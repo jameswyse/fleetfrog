@@ -4,7 +4,7 @@ import { groupingLabels, groupName } from "./usageLabels.ts";
 import { groupKey, sortGroups } from "./usageView.ts";
 
 import type { UsageSort } from "@fleetfrog/protocol/domain/preferences";
-import type { UsageTotal } from "@fleetfrog/protocol/domain/usage";
+import type { UsageTotal, UsageGroup } from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageNames } from "./usageLabels.ts";
 import type { UsagePeriod } from "./usageView.ts";
@@ -44,15 +44,22 @@ export function usageCsv(
   const { label } = groupingLabels[by];
   const name = (id: string | null) => (by === "day" ? groupKey(id) : groupName(by, id, names));
 
-  const row = (title: string, figures: UsageTotal) => [
+  const extra = groups.find(({ id }) => id === "fast")?.extraForFast;
+
+  const row = (title: string, figures: UsageTotal, premium?: UsageGroup["extraForFast"]) => [
     textCell(title),
     ...Object.values(amounts).map((amount) => amount(figures) ?? ""),
+    ...(by === "speed" ? [premium ?? ""] : []),
   ];
 
   const lines = [
-    [label, ...Object.keys(amounts)].map(textCell),
-    ...sortGroups(groups, { sort, ascending, name }).map((group) => row(name(group.id), group)),
-    row("Total", total),
+    [label, ...Object.keys(amounts), ...(by === "speed" ? ["Extra for fast (USD)"] : [])].map(
+      textCell,
+    ),
+    ...sortGroups(groups, { sort, ascending, name }).map((group) =>
+      row(name(group.id), group, group.extraForFast),
+    ),
+    row("Total", total, extra),
   ];
 
   return {

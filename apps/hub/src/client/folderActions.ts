@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { machineAllows } from "@fleetfrog/protocol/domain/actionAvailability";
+import { archivePath } from "@fleetfrog/protocol/domain/archivePlan";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
 import {
@@ -42,40 +43,56 @@ function copiesOn({ repositories, archive }: Fleet, machineId: MachineId) {
 }
 
 export function copiesOnlyIn(fleet: Fleet, machine: Machine, folder: string) {
-  const { discoveryRoots, archiveFolder, info } = machine;
+  const { discoveryRoots, info } = machine;
 
   const within = (path: string, parent: string) =>
     isWithin(path, expandHome(parent, info.homeDirectory));
 
-  const kept = [
-    ...discoveryRoots.flatMap(({ path }) => (path === folder ? [] : [path])),
-    ...(archiveFolder === null ? [] : [archiveFolder]),
-  ];
+  const removed = discoveryRoots.find(({ path }) => path === folder)?.resolvedPath ?? folder;
+
+  const remaining = discoveryRoots.filter(({ path }) => path !== folder);
+  const kept = remaining.map(({ path, resolvedPath }) => resolvedPath ?? path);
+  const archive = archivePath({ ...machine, discoveryRoots: remaining });
+
+  if (archive !== null) {
+    kept.push(archive);
+  }
 
   const clones = Map.groupBy(copiesOn(fleet, machine.id), ({ checkout }) => clonePath(checkout));
 
   return [...clones.values()].flatMap((copies) =>
-    copies.some(({ checkout }) => within(checkout.path, folder)) &&
+    copies.some(({ checkout }) => within(checkout.path, removed)) &&
     !copies.some(({ checkout }) => kept.some((parent) => within(checkout.path, parent)))
       ? copies.map(({ repositoryKey, checkout }) => ({ repositoryKey, path: checkout.path }))
       : [],
   );
 }
 
-function folderRevision({ id, pairedAt, features, discoveryRoots, archiveFolder }: Machine) {
-  return revisionOf("folders", [
-    id,
-    pairedAt,
-    features.repositories,
-    discoveryRoots.map(({ path }) => path),
-    archiveFolder,
+function folderReview(fleet: Fleet, machine: Machine) {
+  const copies = new Map(
+    machine.discoveryRoots.map(({ path }) => [
+      path,
+      copiesOnlyIn(fleet, machine, path).toSorted((a, b) => a.path.localeCompare(b.path)),
+    ]),
+  );
+
+  const revision = revisionOf("folders", [
+    machine.id,
+    machine.pairedAt,
+    machine.features.repositories,
+    [...copies],
+    machine.archiveFolder,
   ]);
+
+  return { copies, revision };
 }
 
 const folderProblem = ({ features }: Machine) =>
   features.repositories ? null : "Turn on Repositories for this machine in the dashboard first.";
 
 function folderPage(fleet: Fleet, machine: Machine) {
+  const { copies, revision } = folderReview(fleet, machine);
+
   return {
     current: {
       machineId: machine.id,
@@ -86,11 +103,11 @@ function folderPage(fleet: Fleet, machine: Machine) {
         path,
         status,
         default: index === 0,
-        copiesOnlyHere: copiesOnlyIn(fleet, machine, path).length,
+        copiesOnlyHere: copies.get(path)?.length ?? 0,
       })),
       archiveFolder: machine.archiveFolder,
     },
-    revision: folderRevision(machine),
+    revision,
     help: "Give machineId, change and path. Add creates a missing folder if the machine allows it. Remove deletes no files. FleetFrog stops tracking the copies counted in copiesOnlyHere, which goes by path, so the next scan can differ. Adding the folder back finds them again. MakeDefault suggests that folder for new clones. repos-list shows a machine's copies.",
   };
 }
@@ -144,7 +161,9 @@ export const folderActions = Effect.gen(function* () {
       const fleet = yield* feed.current(caller.role, true);
       const machine = fleet.machines.find(({ id }) => id === machineId);
 
-      if (!machine || folderRevision(machine) !== revision) {
+      const review = machine && folderReview(fleet, machine);
+
+      if (!machine || review?.revision !== revision) {
         return yield* new ActionChanged();
       }
 
@@ -162,7 +181,7 @@ export const folderActions = Effect.gen(function* () {
 
       yield* machineSettings(record).SetDiscoveryRoots({ machineId, action: change, path });
 
-      return { machine, untracked: change === "Remove" ? copiesOnlyIn(fleet, machine, path) : [] };
+      return { machine, untracked: review.copies.get(path) ?? [] };
     }).pipe(sql.withTransaction);
 
     yield* feed.invalidate;

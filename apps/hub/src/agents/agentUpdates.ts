@@ -1,4 +1,5 @@
 import { Context, DateTime, Duration, Effect, Layer } from "effect";
+import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { AgentNotUpdatable } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -10,6 +11,7 @@ import {
 import { Connection, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HubEvent } from "@fleetfrog/protocol/domain/hubEvent";
 
+import { ActivityStore } from "../activity/activityStore.ts";
 import { hubVersion } from "../hubBuild.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
@@ -57,6 +59,8 @@ export class AgentUpdates extends Context.Service<
     Effect.gen(function* () {
       const sessions = yield* AgentSessions;
       const machines = yield* MachineStore;
+      const activity = yield* ActivityStore;
+      const sql = yield* SqlClient.SqlClient;
       const targetVersion = hubVersion;
       const hubStartedAt = yield* DateTime.now;
 
@@ -78,25 +82,41 @@ export class AgentUpdates extends Context.Service<
           let before: AgentUpdate | null = null;
 
           const requestUpdate = Effect.gen(function* () {
-            const claimed = yield* machines.changeAgentUpdate(machineId, (machine) => {
-              const connection =
-                agent === undefined
-                  ? Connection.cases.Offline.make({ lastSeenAt: machine.lastSeenAt })
-                  : Connection.cases.Online.make({
-                      since: agent.since,
-                      capabilities: agent.capabilities,
-                    });
+            const claimed = yield* machines
+              .changeAgentUpdate(machineId, (machine) => {
+                const connection =
+                  agent === undefined
+                    ? Connection.cases.Offline.make({ lastSeenAt: machine.lastSeenAt })
+                    : Connection.cases.Online.make({
+                        since: agent.since,
+                        capabilities: agent.capabilities,
+                      });
 
-              before = machine.update;
+                before = machine.update;
 
-              return canUpdateAgent({ ...machine, connection }, targetVersion)
-                ? AgentUpdate.cases.Updating.make({
-                    version: targetVersion,
-                    failures: automatic ? (machine.update?.failures ?? 0) : 0,
-                    since,
-                  })
-                : machine.update;
-            });
+                return canUpdateAgent({ ...machine, connection }, targetVersion)
+                  ? AgentUpdate.cases.Updating.make({
+                      version: targetVersion,
+                      failures: automatic ? (machine.update?.failures ?? 0) : 0,
+                      since,
+                    })
+                  : machine.update;
+              })
+              .pipe(
+                Effect.flatMap(
+                  Effect.fnUntraced(function* (started) {
+                    if (
+                      started &&
+                      (yield* activity.unfinished({ _tag: "Machine", machineId })).length > 0
+                    ) {
+                      return yield* new AgentNotUpdatable({ machineId, busy: true });
+                    }
+
+                    return started;
+                  }),
+                ),
+                sql.withTransaction,
+              );
 
             if (!claimed) {
               return false;

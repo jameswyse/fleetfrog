@@ -36,14 +36,18 @@ const answerFor = (
     fieldError,
     commitError,
   }: TestRepository,
+  after: number,
 ) => ({
   nameWithOwner: canonical ?? path,
   isPrivate,
   viewerPermission: permission,
   pullRequests: {
-    pageInfo: { hasNextPage: open.length > 100 },
+    pageInfo: {
+      hasNextPage: open.length > after + 100,
+      endCursor: open.length > after + 100 ? String(after + 100) : null,
+    },
     nodes: open
-      .slice(0, 100)
+      .slice(after, after + 100)
       .map(({ number, branch, fork, mine = false, review, sha = "tip", checks = "SUCCESS" }) => ({
         author: mine ? { login: "gardener", id: "gardener-id" } : { login: "bee", id: "bee-id" },
         headRefOid: sha,
@@ -214,7 +218,12 @@ export function testGithub(
             asked.map((path, index) => {
               const repository = readable(path);
 
-              return [`repository${index}`, repository ? answerFor(path, repository) : null];
+              return [
+                `repository${index}`,
+                repository
+                  ? answerFor(path, repository, Number(variables[`after${index}`] ?? 0))
+                  : null,
+              ];
             }),
           ),
         },

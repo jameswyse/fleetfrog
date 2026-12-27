@@ -34,7 +34,11 @@ fleetfrog library search 'bed drawing'
 
 `fleetfrog problems` lists the open problems in every project. Name a project to see all of its problems and their workarounds in full.
 
-Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote.
+Use `fleetfrog machines show <name>` to find the computer's hostname and its configured SSH name.
+
+Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote. Run `fleetfrog repos local` before switching machines to see where unpushed branches and other unfinished work are still held.
+
+Use `fleetfrog ssh <machine>` to connect by label, hostname, SSH name or ID. FleetFrog uses your OpenSSH config and falls back to the reported hostname when the machine has no SSH name.
 
 ## Make changes
 
@@ -88,7 +92,7 @@ fleetfrog actions run inspect --target orchard machine-id=studio path=/Users/sam
 fleetfrog actions run disk-use --target studio change=Start
 fleetfrog actions run update-agent --target all
 fleetfrog actions run folders --target studio change=Add 'path=~/Work'
-fleetfrog actions run archive --target orchard 'copies=[{"machineId":"…","path":"/Users/sam/Projects/orchard"}]'
+fleetfrog actions run archive --target orchard
 fleetfrog actions run trash --target "$inspection"
 fleetfrog actions run delete-copy --target "$inspection"
 fleetfrog actions run remove-worktree --target "$inspection"
@@ -101,16 +105,19 @@ fleetfrog actions run remove-machine --target studio
 
 - `inspect` finds what only that copy holds, such as unpushed commits, stashes and ignored files. It waits for the machine and prints the counts with an `inspectionId`. For names and sizes, run `fleetfrog actions list inspection-files --target "$inspection"` within 30 minutes. The machine must allow cleanup.
 - `disk-use` measures what fills a machine's main disk. Run `fleetfrog actions list disk-use --target studio` for the result.
+- `disk-use-copies` lists working copies by size. **Private** estimates how much belongs to the copy alone, excluding shared files. Snapshots can keep that space in use after deletion.
 - `update-agent` takes a machine name or ID, or `all` for every agent older than the hub. Each agent restarts. Machines with repo actions queued or running are skipped, and the result says why.
-- `folders` changes where FleetFrog looks for repos. Removing a folder deletes no files. The result lists the copies FleetFrog stops tracking until you add the folder again.
-- `archive` moves whole copies to the machine's Archive folder, and `unarchive` moves them back. The list shows unpushed branches and stashes. Run `inspect` first to see ignored files too. Take each `machineId` and `path` from the list. To set the folder, run `fleetfrog settings set machines --target studio 'archive-folder=~/Archive'`.
-- `trash` moves the copy you inspected to the Trash with everything in it. If the copy has changed since, nothing moves and you inspect it again. The Trash uses disk space until it's emptied. `restore` puts back copies, branches and stashes.
+- `folders` changes where FleetFrog looks for repos. Removing a folder deletes no files. If a scan changes which copies only one folder covers, list the folders again before changing them. The result lists the copies FleetFrog stops tracking until you add the folder again.
+- `archive` moves whole copies to the machine's Archive folder, and `unarchive` moves them back. The list shows unpushed branches and stashes. Run `inspect` first to see ignored files too. When one copy is ready, give its repo or machine as `--target`. To pick from several, pass the choices from the list, such as `'copies=[{"machineId":"…","path":"/Users/sam/Projects/orchard"}]'`. To set the folder, run `fleetfrog settings set machines --target studio 'archive-folder=~/Archive'`.
+- `trash` moves the copy you inspected to the Trash with everything in it. If the copy has changed since, nothing moves and you inspect it again. The Trash uses disk space until it's emptied. `restore` puts back copies, branches and stashes. When one item is ready, give its repo or machine as `--target`. To pick from several, pass `items` from the list.
 - `delete-copy` asks to delete the copy you inspected for good, skipping the Trash. Remove its linked worktrees first.
 - `empty-trash` asks to delete everything in the Trash for a repo, a machine or `all`. To choose items, pass them from the list, such as `'items=[{"machineId":"…","item":{"_tag":"Checkout","id":"…"}}]'`.
 - `remove-worktree` deletes the folder of the linked worktree you inspected, caches included. Its branch stays in the repo. The machine's agent must be at least as new as the hub. If it has changes, ignored files other than caches, or a lock, you approve it first. Its changes go to a new stash, or to the Trash with `changes=Discard`. It refuses while a rebase, merge or other Git operation is in progress.
 - `delete-branches` and `drop-stashes` move local branches and stashes to the Trash. The list shows which branches hold commits that are only on that machine. Pass the ones you want from the list, such as `'branches=[{"machineId":"…","path":"/Users/sam/Projects/orchard","name":"old-gate","sha":"…"}]'`. A stash takes only `machineId`, `path` and `sha`.
 - `forget` takes an unavailable copy off the list. No files are deleted, and it comes back if a scan finds it again.
 - `remove-machine` asks to remove a machine from FleetFrog. Its files and sessions stay.
+
+If Git has lost track of a linked worktree, run `git worktree repair <path-to-worktree>` from the checkout that owns it, then retry the action.
 
 ## Scripts
 

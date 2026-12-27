@@ -10,7 +10,7 @@ A computer's sessions belong to the person who added it to Fleet, so only add co
 
 Search finds words in titles, messages and tool calls. Use an exact phrase that someone would have written. You can also filter by group, project, machine, provider and date.
 
-**Filters › Edited file** finds the sessions that edited a file, and each one opens at its last edit. Enter the file's name or the end of its path. A full path finds only that file, including in the repository's other clones and worktrees. Agents don't record every edit, especially those made by shell commands, so a session can be missing.
+**Filters › Edited file** finds the sessions that edited a file, and each one opens at its last edit. Enter the file's name or the end of its path. A full path finds only that file, including in the repository's other clones and worktrees. Newly collected edits can include both names of a file renamed by Codex and notebooks named in Claude Code edit results. Agents don't record every edit, especially those made by shell commands, so a session can be missing.
 
 The list starts with the sessions that were active most recently. New sessions appear automatically. The list keeps its order while you scroll down, select text, drag or use a menu. At the top, it waits five seconds after you stop moving the pointer over a row or using the keyboard on it. **View** changes that order, chooses which columns to show, and lets you drag them into another order. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
 
@@ -33,6 +33,8 @@ A session takes the title its tool saved for it, including one you gave it there
 If you use [T3 Code](https://t3.codes), sessions from its threads take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. When a thread moves to another provider, it stays one row in the list, with its earlier sessions beneath the latest one. Titles and links can take a while to appear as FleetFrog reads older sessions.
 
 From the menu on a session, you can see the files it edited, find other sessions in its folder, move it to another project or delete it. A deleted session isn't collected again.
+
+A folder search includes subfolders and skips linked worktrees. When FleetFrog knows the repository, it filters by that too, so you can tell apart repositories that used the same folder. Remove the repository filter to see them all. In MCP, pass `machine`, `folder` and `repository` to `sessions-list` to find a single checkout.
 
 ## What's collected
 

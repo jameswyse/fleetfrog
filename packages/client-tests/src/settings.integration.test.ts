@@ -383,17 +383,39 @@ test(
       });
       yield* hub.machines.setArchiveFolder({ machineId, folder: "/archive" });
       yield* hub.feed.invalidate;
-      const copies = JSON.stringify([{ machineId, path: "/private-path/backend" }]);
-      assert.match(
-        yield* actions("run", "archive", "--target", "pond", `copies=${copies}`, "--yes"),
-        { applied: "Archive", batchId: Schema.is(Schema.String) },
-      );
+      assert.match(yield* actions("run", "archive", "--target", "pond", "--yes"), {
+        applied: "Archive",
+        batchId: Schema.is(Schema.String),
+      });
       assert.match(yield* actions("list", "archive", "--target", "orchard"), {
         current: [{ machineId, movesTo: "/archive/backend" }],
       });
       assert.match(yield* actions("list", "forget", "--target", "pond"), {
         current: { machineId, copies: [] },
       });
+      const [checkout] = (yield* hub.checkouts.onMachine(machineId)).values();
+      assert(checkout);
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [{ ...checkout, path: "/private-path/second-copy" }],
+        removedPaths: [],
+      });
+      yield* hub.feed.invalidate;
+
+      const ambiguous = yield* cliProcess(
+        ["actions", "run", "archive", "--target", "orchard", "--yes"],
+        { env, stderr: "pipe" },
+      );
+
+      const error = yield* ambiguous.stderr.pipe(Stream.decodeText(), Stream.mkString);
+      assert.equal<number>(yield* ambiguous.exitCode, 2);
+      assert.contains(error, "/private-path/backend");
+      assert.contains(error, "/private-path/second-copy");
+      const copies = JSON.stringify([{ machineId, path: "/private-path/second-copy" }]);
+      assert.match(
+        yield* actions("run", "archive", "--target", "orchard", `copies=${copies}`, "--yes"),
+        { applied: "Archive", batchId: Schema.is(Schema.String) },
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

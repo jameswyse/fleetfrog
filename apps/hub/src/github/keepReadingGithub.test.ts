@@ -807,7 +807,7 @@ test(
 );
 
 test(
-  "a sole user sees direct requests and the list limit with multiple existing tokens for one account",
+  "a sole user sees direct requests from later pages when multiple tokens share one account",
   testEffect(() =>
     Effect.gen(function* () {
       const { open, settled, repositories, fleet, connection } = yield* setUp(
@@ -820,7 +820,7 @@ test(
           number: index + 1,
           branch: "change",
           mine: index === 0,
-          review: index === 1,
+          review: index === 100,
         })),
       });
       yield* open;
@@ -852,12 +852,127 @@ test(
       assert.equal(remaining.identified, false);
       assert.equal(remaining.rows.length, 50);
       const page = personal(true);
-      assert.equal(page.partial, 1);
-      assert.equal(page.total, 100);
+      assert.equal(page.partial, 0);
+      assert.equal(page.total, 101);
       assert.deepEqual(
         page.rows.map((row) => row.number),
-        [2, 1],
+        [101, 1],
       );
+    }),
+  ),
+);
+
+test(
+  "a restricted partial page replaces an older unrestricted reading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const path = "orchard/pump";
+
+      const { open, settled, repositories, reading, allowance, answerReadsWith } = yield* setUp([
+        path,
+      ]);
+
+      repositories.set(path, {
+        private: false,
+        permission: "WRITE",
+        open: [
+          { number: 1, branch: "other" },
+          { number: 2, branch: "mine", mine: true },
+        ],
+      });
+      yield* open;
+      yield* settled(1);
+      assert.match(yield* reading(path), {
+        onlyOwn: false,
+        pullRequests: [{ number: 1 }, { number: 2 }],
+      });
+
+      repositories.set(path, {
+        private: false,
+        permission: "READ",
+        open: Array.from({ length: 101 }, (_, index) => ({
+          number: index + 1,
+          branch: "change",
+          mine: index === 1,
+        })),
+      });
+      allowance.remaining = 999;
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(2);
+      assert.match(yield* reading(path), {
+        onlyOwn: true,
+        pullRequests: [{ number: 2 }],
+      });
+
+      allowance.remaining = 4999;
+      yield* TestClock.adjust("15 minutes");
+      yield* settled(4);
+      repositories.set(path, {
+        private: false,
+        permission: "WRITE",
+        open: [{ number: 1, branch: "other" }],
+      });
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(5);
+      assert.match(yield* reading(path), {
+        onlyOwn: false,
+        pullRequests: [{ number: 1 }],
+      });
+
+      repositories.set(path, {
+        private: false,
+        permission: "READ",
+        open: Array.from({ length: 101 }, (_, index) => ({
+          number: index + 1,
+          branch: "change",
+          mine: index === 1,
+        })),
+      });
+      let pages = 0;
+
+      answerReadsWith(() =>
+        ++pages === 2
+          ? Response.json({
+              data: { repository0: null },
+              errors: [{ type: "FORBIDDEN", path: ["repository0"] }],
+            })
+          : null,
+      );
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(7);
+      assert.match(yield* reading(path), {
+        onlyOwn: true,
+        pullRequests: [{ number: 2 }],
+      });
+    }),
+  ),
+);
+
+test(
+  "a rate-limited continuation preserves the repos that read all their pulls",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { answerReadsWith, open, settled, repositories, numbers } = yield* setUp([
+        "orchard/pump",
+        "orchard/fence",
+      ]);
+
+      repositories.set("orchard/pump", {
+        open: Array.from({ length: 101 }, (_, index) => ({
+          number: index + 1,
+          branch: "change",
+        })),
+      });
+      repositories.set("orchard/fence", { open: [{ number: 112, branch: "gate" }] });
+      answerReadsWith((asked) =>
+        asked.length === 1
+          ? Response.json({ errors: [{ message: "Secondary rate limit" }] })
+          : null,
+      );
+
+      yield* open;
+      assert.equal((yield* settled(2)).failure?.reason, "RateLimited");
+      assert.deepEqual(yield* numbers("orchard/fence"), [112]);
     }),
   ),
 );

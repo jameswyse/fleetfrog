@@ -130,8 +130,9 @@ function row(
   path: string,
   index: number,
 ) {
-  const status = machine.discoveryRoots.find((root) => root.path === path)?.status;
-  const folder = expandHome(path, machine.info.homeDirectory);
+  const root = machine.discoveryRoots.find((candidate) => candidate.path === path);
+  const status = root?.status;
+  const folder = root?.resolvedPath ?? expandHome(path, machine.info.homeDirectory);
   const creation = model.creations[path]?.creation;
 
   const count = repositoryPaths.filter((checkouts) =>
