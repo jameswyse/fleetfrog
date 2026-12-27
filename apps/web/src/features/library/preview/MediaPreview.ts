@@ -49,7 +49,7 @@ export const MediaPreview = Html.component({
 
     return format === "image"
       ? h.div.class("relative size-full p-3").children(
-          state === "Loading" && paneLoadingMark(h, "absolute inset-0"),
+          state === "Loading" && paneLoadingMark(h, "Hub", "absolute inset-0"),
           h.img
             .attrs({ src: source, alt: label, decoding: "async" })
             .on("load", Message.Loaded())

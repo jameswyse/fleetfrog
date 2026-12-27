@@ -55,7 +55,7 @@ import {
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { editView, preview, viewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
-import { SavePreference } from "../preferences/SavePreference.ts";
+import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
@@ -297,7 +297,7 @@ export const LibraryOverview = Html.component({
       ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
       ChangedView: ($, { view }) =>
         $.evolve({ viewing: null }).run(
-          Command.map(SavePreference.make({ patch: { library: view } }), (state) =>
+          Command.map(saveView($.queries.preferences, "library", view), (state) =>
             Message.FinishedSave({ state }),
           ),
         ),
@@ -608,8 +608,8 @@ export const LibraryOverview = Html.component({
           (refined
             ? !searching && PanelLoading(h, "Loading the Library…")
             : project === null
-              ? pageLoadingMark(h)
-              : paneLoadingMark(h)),
+              ? pageLoadingMark(h, "Hub")
+              : paneLoadingMark(h, "Hub")),
         grouped && loaded && day !== null && groupList(day, headingArea),
         !grouped &&
           list !== null &&

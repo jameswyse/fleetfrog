@@ -374,7 +374,7 @@ export const PairMachine = Html.component({
       const known = fleet?.machines.find(({ id }) => id === again);
 
       if (fleet === null) {
-        return waitingForHub(h, h.queries.fleet, "page");
+        return waitingForHub(h, h.queries.fleet, "page", "Hub");
       }
 
       if (again !== undefined && known === undefined) {

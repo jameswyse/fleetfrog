@@ -146,7 +146,7 @@ export const RunningPage = Html.component({
       title: "Audit log",
       tabs: AuditLogTabs(h, { key: "views", props: { route } }),
       content: [
-        !loaded && waitingForHub(h, fleet, "settings"),
+        !loaded && waitingForHub(h, fleet, "settings", "Hub"),
         loaded &&
           activeBatches.length === 0 &&
           h.div

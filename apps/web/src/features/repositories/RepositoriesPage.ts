@@ -271,7 +271,7 @@ export const RepositoriesPage = Html.component({
         .children("Repos");
 
       if (!state?.snapshot) {
-        return h.div(h.div(heading, waitingForHub(h, hub, "page")));
+        return h.div(h.div(heading, waitingForHub(h, hub, "page", "Repositories")));
       }
 
       const { receivedAt } = state.snapshot;
@@ -328,7 +328,7 @@ export const RepositoriesPage = Html.component({
       }
 
       if (!AsyncResult.isSuccess(layout)) {
-        return h.div(h.div(heading, pageLoadingMark(h)));
+        return h.div(h.div(heading, pageLoadingMark(h, "Hub")));
       }
 
       const owner =

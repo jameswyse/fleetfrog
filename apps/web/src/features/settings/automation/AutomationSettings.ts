@@ -144,7 +144,7 @@ export const AutomationSettings = Html.component({
       title: "Automation",
       content: [
         fleet === null
-          ? waitingForHub(h, h.queries.fleet, "settings")
+          ? waitingForHub(h, h.queries.fleet, "settings", "Hub")
           : Chores(h, { key: "chores", props: { fleet } }),
       ],
     });

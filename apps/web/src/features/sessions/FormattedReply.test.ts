@@ -348,6 +348,34 @@ test("a reply renders inline, display and fenced equations with their source as 
   assert.equal(open(body, "x").all(marks).length, 1);
 });
 
+test("a price before a link keeps the dollar in the destination", () => {
+  const address = "https://example.org/prices?currency=$";
+  const scene = open(`Costs $25, see [prices](${address}). Then $x$.`);
+
+  assert.equal(scene.get(links).attrs?.href, address);
+  assert(Locator.textOf(scene.root).includes("Costs $25, see prices."));
+  assert.equal(scene.all(Locator.attr("title", "x")).length, 1);
+});
+
+test("a price and a dollar in a link label leave the next equation intact", () => {
+  const scene = open(
+    "Costs $25. See [the \\$30 plan](https://example.org/plans) and **$\\frac{5}{25}$**.",
+  );
+
+  assert.equal(scene.get(links).attrs?.href, "https://example.org/plans");
+  assert.equal(Locator.textOf(scene.get(links)), "the $30 plan");
+  assert.equal(scene.all(Locator.attr("title", "\\frac{5}{25}")).length, 1);
+});
+
+test("inline and display equations keep escaped dollars", () => {
+  const price = "\\text{Price: \\$5}";
+
+  for (const delimiter of ["$", "$$"]) {
+    const scene = open(delimiter + price + delimiter);
+    assert.equal(scene.all(Locator.attr("title", price)).length, 1);
+  }
+});
+
 test("prices, code, escaped dollars and an unfinished formula stay literal", () => {
   const body = "From $20 to $30.\n\n`$x$` and \\$y$.\n\n```txt\n$$z$$\n```\n\n$unfinished";
   const scene = open(body);

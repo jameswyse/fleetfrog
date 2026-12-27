@@ -15,7 +15,7 @@ New to FleetFrog? [Install it](install.md), then [connect your coding agents](mc
 
 Press `Ctrl K`, or `⌘K` on a Mac, to find a machine, project, repo, session, Library item, setting or problem by name.
 
-To see the exact date and time for a label like "2 hours ago", hover over it, tap it or press `Tab` to focus it. If the time is part of a link, focus the link. Press `Escape` to dismiss the time.
+If a page is taking a while, you can leave it open. It keeps loading even after **Reload** appears. Save any edits before reloading.
 
 ## Running the hub
 

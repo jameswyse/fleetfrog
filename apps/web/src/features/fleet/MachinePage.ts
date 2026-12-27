@@ -87,7 +87,7 @@ export const MachinePage = Html.component({
     const snapshot = currentSnapshot(h.queries.fleet);
 
     if (snapshot === null) {
-      return waitingForHub(h, h.queries.fleet, "page");
+      return waitingForHub(h, h.queries.fleet, "page", "Hub");
     }
 
     const { fleet, receivedAt } = snapshot;
@@ -141,12 +141,12 @@ export const MachinePage = Html.component({
       ],
       repos: () => [
         details === null
-          ? waitingForHub(h, h.queries.details, "pane")
+          ? waitingForHub(h, h.queries.details, "pane", "Repositories")
           : MachineRepositories(h, { fleet: details.fleet, machine }),
       ],
       disk: () => [
         details === null
-          ? waitingForHub(h, h.queries.details, "pane")
+          ? waitingForHub(h, h.queries.details, "pane", "Repositories")
           : MachineDiskUse(h, { key: "disk-use", props: { fleet: details.fleet, machine } }),
       ],
       settings: () => [

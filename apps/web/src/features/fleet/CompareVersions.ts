@@ -141,7 +141,7 @@ export const CompareVersions = Html.component({
 
       const content = () => {
         if (fleet === null) {
-          return [waitingForHub(h, h.queries.fleet, "pane")];
+          return [waitingForHub(h, h.queries.fleet, "pane", "Hub")];
         }
 
         const { differing, matching, missing, unreported } = compareTools(fleet.machines);

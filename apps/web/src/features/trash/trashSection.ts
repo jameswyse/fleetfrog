@@ -2,20 +2,21 @@ import { Schema } from "effect";
 import { Router } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { pageLoadingMark } from "#/ui/Loading.ts";
+import { LoadingReason, pageLoadingMark } from "#/ui/Loading.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 
 import type { Renderer, View } from "effect/ui";
 
 export const LoadingTrash = Html.component({
   name: "LoadingTrash",
+  props: Schema.Struct({ reason: LoadingReason }),
   model: Schema.Null,
   message: Schema.Never,
 }).make({
   init: () => null,
   update: () => null,
   subscriptions: () => [Router.unsettled],
-  view: (h) => pageLoadingMark(h),
+  view: (h) => pageLoadingMark(h, h.props.reason),
 });
 
 export const trashList = `divide-y divide-line text-sm ${sectionBody}`;
