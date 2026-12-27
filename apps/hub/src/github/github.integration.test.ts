@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Option, Stream } from "effect";
+import { DateTime, Effect, Option, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
 
+import { PullRequestPage } from "@fleetfrog/protocol/dashboard/pullRequests";
 import { fleetsFrom } from "@fleetfrog/protocol/domain/fleetChange";
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 import { testCheckout } from "@fleetfrog/protocol/domain/testFleet";
@@ -34,9 +35,28 @@ type Placement = Checkout["placement"];
 
 const archived: Placement = { _tag: "Archive", originalPath: null, archivedAt: null };
 
-const checkoutOf = (path: string, placement: Placement) => ({
+const none = { items: [], total: 0 };
+
+const checkoutOf = (path: string, placement: Placement): Checkout => ({
   ...testCheckout(`/work/${path}`, { _tag: "Remote", host: "github.com", path }),
   placement,
+  status: {
+    _tag: "Read",
+    git: {
+      head: { _tag: "Branch", name: "mine", upstream: null },
+      operation: null,
+      lastCommit: null,
+      changed: none,
+      untracked: none,
+      stashes: none,
+      branches: none,
+      defaultBranch: "main",
+      deletedBranches: none,
+      droppedStashes: none,
+      worktrees: [],
+      lastFetchedAt: null,
+    },
+  },
 });
 
 const setUp = Effect.gen(function* () {
@@ -409,17 +429,36 @@ test(
       assert.equal(linked.total, 3);
       assert.deepEqual(
         (yield* page(user, machineId)).rows.map((row) => row.number),
-        [1],
+        [1, 2],
       );
       assert.equal((yield* page(admin)).identified, false);
       const { client, env } = yield* grant(user.cookie, "read");
       const listed = yield* client("ReadPullRequests", { page: 0, machine: null });
       assert.equal(listed.rows.length, 3);
       const { call } = yield* connectMcp(env);
-      assert.match(reply(yield* call("repos-pulls")), { rows: [{}, {}, {}], total: 3 });
+      const result = yield* call("repos-pulls");
+
+      const pulls = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(PullRequestPage))(
+        result.structuredContent,
+      );
+
+      assert.deepEqual<unknown>(reply(result), result.structuredContent);
+      assert(pulls.latestReadAt !== null);
+      assert.equal(pulls.total, 3);
+      assert.deepEqual(
+        pulls.rows.map((row) => [row.number, row.copies.map((copy) => copy.machine)]),
+        [
+          [1, []],
+          [2, [machineId]],
+          [3, []],
+        ],
+      );
       assert.match(reply(yield* call("repos-pulls", { page: 1 })), { rows: [], total: 3 });
       assert.match(reply(yield* call("repos-pulls", { machine: machineId })), {
-        rows: [{ number: 1 }],
+        rows: [{ number: 1 }, { number: 2 }],
+      });
+      assert.match(reply(yield* call("repos-pulls", { machine: randomUUID() })), {
+        rows: [{ number: 1, copies: [] }],
       });
       assert(!("linked" in listed));
       assert(!JSON.stringify(listed).includes("gardener-id"));
