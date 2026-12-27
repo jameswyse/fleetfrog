@@ -25,16 +25,18 @@ export async function startDemoHub(options: {
     }
   }
 
-  const database = startPostgres();
+  const testServer = process.env.FLEETFROG_E2E_DATABASE_URL;
+  const database = testServer ? undefined : startPostgres();
+  const entry = testServer ? "apps/hub/dist/main.mjs" : "apps/hub/src/main.ts";
   const port = options.port ?? (await freePort());
   const url = `http://127.0.0.1:${port}`;
 
-  const hub = spawn(process.execPath, ["apps/hub/src/main.ts"], {
+  const hub = spawn(process.execPath, [entry], {
     cwd: repository,
     env: {
       ...environment,
       FLEETFROG_DEMO: "1",
-      FLEETFROG_TEST_DATABASE_URL: database.url,
+      FLEETFROG_TEST_DATABASE_URL: database?.url ?? testServer,
       FLEETFROG_HOST: "127.0.0.1",
       FLEETFROG_DASHBOARD_PORT: String(port),
       FLEETFROG_WEB_ROOT: path.join(repository, "apps/web/dist"),
@@ -50,7 +52,7 @@ export async function startDemoHub(options: {
 
   const close = async () => {
     await stop(hub);
-    database.close();
+    database?.close();
     rmSync(log, { force: true });
     rmdirSync(path.dirname(log));
   };
@@ -84,7 +86,7 @@ export async function startDemoHub(options: {
     }
   } catch (error) {
     await stop(hub);
-    database.close();
+    database?.close();
     throw error;
   }
 }
