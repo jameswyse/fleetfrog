@@ -420,11 +420,10 @@ test("deleting a copy leads with everything only it has, by name", () => {
   scene.click(button("Approve and delete")).expectExact(approval());
 });
 
-test("a copy is called safe only when FleetFrog could check everything in it", () => {
+test("a copy with nothing of its own says what FleetFrog found, and what it couldn't check", () => {
   const empty = { lost: [], unpushedCommits: 0 };
-  const isSafe = "Everything here is on its remote or can be rebuilt";
-  const safe = open(waiting({ action: "DeleteCopy", findings: copy(empty) }));
-  assert(seen(safe, isSafe));
+  const lead = "FleetFrog found nothing that's only in this copy";
+  assert(seen(open(waiting({ action: "DeleteCopy", findings: copy(empty) })), lead));
 
   for (const [unchecked, note] of [
     [
@@ -438,8 +437,7 @@ test("a copy is called safe only when FleetFrog could check everything in it", (
       waiting({ action: "DeleteCopy", findings: copy({ ...empty, ...unchecked }) }),
     );
 
-    assert(!seen(scene, isSafe));
-    assert(seen(scene, "There may be work here that FleetFrog can't list"));
+    assert(seen(scene, lead));
     assert(seen(scene, note), note);
   }
 
@@ -559,7 +557,7 @@ test("emptying the Trash lists each item, and says how many went if some stayed"
 
   for (const text of [
     "1 copy and 1 stash will be deleted for good",
-    "Copy, on main, at f00dcaf Fix the gate, 8 MB, with worktree ~/code/orchard-fix, trashed 4 May 2026",
+    "Copy, on main, at f00dcaf Fix the gate, 8 MB, with worktree ~/code/orchard-fix, trashed 4 May 2026, ",
     "Stash from orchard, in ~/code/orchard, at beefbee, trashed",
     "FleetFrog can't list what's inside a copy in the Trash.",
     "FleetFrog can't find 1 item Notebook asked about, so it isn't included.",

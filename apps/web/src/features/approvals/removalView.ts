@@ -22,7 +22,7 @@ import type { FoundItems } from "@fleetfrog/protocol/dashboard/approvals";
 
 import type { Phase } from "./approvalCopy.ts";
 
-const day = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric" });
+const trashedAt = new Intl.DateTimeFormat("en-AU", { dateStyle: "medium", timeStyle: "short" });
 
 const named = <M>(h: Html.H<M>, name: string, basis: "basis-28" | "basis-full" = "basis-28") =>
   h.span
@@ -82,7 +82,7 @@ export function trashLoss<M>(h: Html.H<M>, trash: Trash, revision: string, phase
   const rows = trash.items.map((item) =>
     listRow(h, {
       name: named(h, item.name, "basis-full"),
-      note: `${trashedNote(item, { severalMachines })}, trashed ${day.format(DateTime.toEpochMillis(item.trashedAt))}`,
+      note: `${trashedNote(item, { severalMachines })}, trashed ${trashedAt.format(DateTime.toEpochMillis(item.trashedAt))}`,
     }),
   );
 

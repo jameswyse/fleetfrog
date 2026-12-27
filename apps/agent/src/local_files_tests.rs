@@ -158,12 +158,55 @@ async fn a_repository_without_a_remote_names_its_tags_and_commits_on_no_branch()
     git(&main.path, &["tag", "-a", "refs/tags/v1", "-m", "notes"]).await;
     git(&main.path, &["switch", "-q", "--detach"]).await;
     commit_file(&main.path, "sketch", "untracked idea").await;
+    git(
+        &main.path,
+        &["update-ref", "refs/remotes/origin/left", "HEAD"],
+    )
+    .await;
+    git(&main.path, &["config", "core.fsyncObjectFiles", "true"]).await;
 
-    let subject = git(&main.path, &["log", "-1", "--oneline"]).await;
+    let subject = git(&main.path, &["show", "-s", "--format=%h %s"]).await;
     let names = inspect_clone(&main).await.names;
 
     assert_eq!(names.unpushed_tags.items, ["refs/tags/v1"]);
     assert_eq!(names.commits_on_no_branch.items, [subject]);
+}
+
+#[tokio::test]
+async fn an_inspection_names_a_commit_that_only_a_stash_holds() {
+    use crate::actions::stashes::drop_stashes;
+    use crate::protocol::StashAtCommit;
+
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+
+    commit_file(&source.path, "tracked", "committed").await;
+
+    let checkout = clone(&home, &source).await;
+
+    git(&checkout.path, &["switch", "-q", "--detach"]).await;
+    commit_file(&checkout.path, "sketch", "a loose idea").await;
+
+    let subject = git(&checkout.path, &["show", "-s", "--format=%h %s"]).await;
+
+    fs::write(home.path("clone/tracked"), "more").unwrap();
+    git(&checkout.path, &["stash", "push"]).await;
+    git(&checkout.path, &["switch", "-q", "main"]).await;
+
+    let stashed = inspect_clone(&checkout).await;
+
+    assert_eq!(stashed.unpushed_commits, 1);
+    assert_eq!(stashed.names.commits_on_no_branch.items, [subject.as_str()]);
+
+    let sha = git(&checkout.path, &["rev-parse", "stash"]).await;
+
+    drop_stashes(&checkout, &[StashAtCommit { index: 0, sha }], &context())
+        .await
+        .unwrap();
+
+    let dropped = inspect_clone(&checkout).await.names;
+
+    assert_eq!(dropped.commits_on_no_branch.items, [subject]);
 }
 
 #[tokio::test]

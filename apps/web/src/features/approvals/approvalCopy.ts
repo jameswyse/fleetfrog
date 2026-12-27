@@ -3,7 +3,7 @@ import { plural } from "#/ui/plural.ts";
 import { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 
 import { dayAndTime } from "./approvalTime.ts";
-import { isAllSafe, joined, lossesOf, trashedItems } from "./removalCopy.ts";
+import { joined, lossesOf, trashedItems } from "./removalCopy.ts";
 
 import type {
   Approval,
@@ -113,13 +113,9 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
       return lostForGood(losses, phase);
     }
 
-    if (findings._tag === "RemoveWorktree") {
-      return "Nothing is lost for good";
-    }
-
-    return isAllSafe(findings)
-      ? "Everything here is on its remote or can be rebuilt"
-      : "There may be work here that FleetFrog can't list";
+    return findings._tag === "DeleteCopy"
+      ? "FleetFrog found nothing that's only in this copy"
+      : "Nothing is lost for good";
   }
 
   const [count, what, done] =

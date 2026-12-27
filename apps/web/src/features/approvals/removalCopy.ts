@@ -43,9 +43,6 @@ function countOf(found: ReadonlyArray<FoundItems>, kinds: ReadonlySet<FoundKind>
 const counted = (parts: ReadonlyArray<readonly [number, string, string?]>) =>
   parts.flatMap(([count, one, several]) => (count > 0 ? [plural(count, one, several)] : []));
 
-export const isAllSafe = ({ remote, submodules, operation }: Copy) =>
-  remote._tag === "Fetched" && submodules === 0 && operation === null;
-
 export function lossesOf(findings: Copy | Worktree) {
   const { lost } = findings;
 

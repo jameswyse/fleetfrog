@@ -561,10 +561,10 @@ async fn list_commits_on_no_remote(
     remote_refs: &RemoteRefLines,
     stop: &Cancel,
 ) -> Result<String, GitError> {
-    let excluded: &[&str] = if *remote == RemoteCheck::Fetched {
-        &["--stdin"]
-    } else {
-        &["--not", "--remotes"]
+    let excluded: &[&str] = match remote {
+        RemoteCheck::Fetched => &["--stdin"],
+        RemoteCheck::NoRemote => &[],
+        RemoteCheck::Unreachable { .. } => &["--not", "--remotes"],
     };
     let args = [&["rev-list", "--ignore-missing"], options, excluded].concat();
     let on_remotes: HashSet<&str> = remote_refs
@@ -846,9 +846,19 @@ pub async fn inspect_checkout(
             .find_map(|line| line.parse::<Count>().ok())
             .ok_or_else(|| GitError::Failed("Git could not count the unpushed commits.".into()))
     };
+    let under_stashes: Vec<String> = status
+        .stashes
+        .items
+        .iter()
+        .filter_map(|stash| stash.sha.as_ref())
+        .chain(status.dropped_stashes.items.iter().map(|stash| &stash.sha))
+        .map(|sha| format!("{sha}^1"))
+        .collect();
     // Every ref counts, including notes and the trash's, and HEAD too, since a detached HEAD can
     // hold commits no branch has. Stashes are counted on their own.
     let mut tips = vec!["--exclude=refs/stash", "--all"];
+
+    tips.extend(under_stashes.iter().map(String::as_str));
 
     if !matches!(status.head, Head::Unborn { .. }) {
         tips.push("HEAD");
@@ -868,15 +878,21 @@ pub async fn inspect_checkout(
         }
 
         let elsewhere = [
-            &["--oneline"],
+            &["--format=%x09%h %s", "--exclude=refs/fleetfrog/stashes/*"],
             tips.as_slice(),
-            &["--not", "--branches", "--glob=refs/fleetfrog", "--not"],
+            &[
+                "--not",
+                "--branches",
+                "--glob=refs/fleetfrog/deleted",
+                "--not",
+            ],
         ]
         .concat();
 
         commits_on_no_branch = list_unpushed(&elsewhere)
             .await?
             .lines()
+            .filter_map(|line| line.strip_prefix('\t'))
             .map(String::from)
             .collect();
     }
