@@ -132,6 +132,27 @@ impl Account {
         choose_pair(&candidates, "repo or machine")
     }
 
+    pub async fn ssh_machine(&self, name: &str) -> Result<Value, String> {
+        let answer = self.call("machines-list", json!({})).await?;
+        let wanted = name.to_lowercase();
+        let matches: Vec<&Value> = rows(&answer, "machines")?
+            .iter()
+            .filter(|machine| {
+                ["label", "hostname", "sshName", "machineId"]
+                    .iter()
+                    .filter_map(|key| machine[*key].as_str())
+                    .any(|alias| alias.to_lowercase() == wanted)
+            })
+            .collect();
+        let id = choose(&matches, "machine", "label", "machineId")?;
+        let answer = self.call("machines-list", json!({"machine":id})).await?;
+        rows(&answer, "machines")?
+            .iter()
+            .find(|machine| machine["machineId"].as_str() == Some(&id))
+            .cloned()
+            .ok_or_else(|| not_found("machine"))
+    }
+
     pub async fn machine_names(&self) -> Value {
         let mut names = json!({});
         if let Ok(page) = self.call("actions-list", json!({"area":"rescan"})).await {
