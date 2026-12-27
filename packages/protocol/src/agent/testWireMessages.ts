@@ -195,6 +195,7 @@ const stream = [
   tag("Inspect", { requestId, path, worktree: null }),
   tag("Inspect", { requestId, path, worktree }),
   tag("MeasureDiskUse", { requestId }),
+  tag("MeasureDiskUse", { requestId, refresh: true }),
   tag("StopMeasuringDiskUse"),
   tag("Update", { version }),
 ];
@@ -617,6 +618,7 @@ export const wireMessages = {
   ReportUsage: rpc([
     {
       readyToMeasureDisk: true,
+      diskFoldersChanged: true,
       usage: {
         cpuUsedShare: 0.375,
         disks: [
@@ -633,6 +635,7 @@ export const wireMessages = {
     },
     {
       readyToMeasureDisk: false,
+      diskFoldersChanged: false,
       usage: {
         cpuUsedShare: null,
         disks: [],

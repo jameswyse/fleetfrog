@@ -376,3 +376,218 @@ async fn counts_a_cloned_file_once_and_what_changed_in_each_copy() {
             .is_some_and(|private| (LARGE_BYTES / 2..LARGE_BYTES).contains(&private))
     );
 }
+
+#[tokio::test]
+async fn refresh_reuses_unchanged_checkouts_and_detects_ignored_builds_and_git_changes() {
+    let home = Sandbox::new();
+    let plum = home.path("Projects/plum");
+    let pear = home.path("Projects/pear");
+    let checkouts = vec![
+        repository(&plum, "node_modules\n").await,
+        repository(&pear, "").await,
+    ];
+    let disk = HomeDisk::read(&home.path(""));
+    let start = || Starts::claim(folders(&home, checkouts.clone()), &disk);
+    write(&format!("{plum}/node_modules/beet"), LARGE);
+    let (starts, claimed) = start();
+    let mut walk = Walk::new(Cancel::new(), claimed);
+    let before = measure_starts(starts, &mut walk).unwrap();
+    let stamps = HashMap::from([
+        (PathBuf::from(&plum), DiskStamp::default()),
+        (PathBuf::from(&pear), DiskStamp::default()),
+    ]);
+    let snapshot = Snapshot {
+        measured_at: Utc::now(),
+        containers: None,
+        readings: walk.readings,
+        started: SystemTime::now(),
+        checkouts: stamps.clone(),
+    };
+    assert!(snapshot.changed(&stamps).is_empty());
+    let mut changed = stamps.clone();
+    changed.get_mut(Path::new(&pear)).unwrap().changed_at = Some(std::time::Instant::now());
+    assert_eq!(
+        snapshot.changed(&changed),
+        HashSet::from([PathBuf::from(&pear)])
+    );
+    write(&format!("{plum}/node_modules/new"), LARGE);
+    File::open(format!("{plum}/node_modules"))
+        .unwrap()
+        .set_modified(snapshot.started + Duration::from_secs(2))
+        .unwrap();
+    let dirty = snapshot.changed(&stamps);
+    assert_eq!(dirty, HashSet::from([PathBuf::from(&plum)]));
+    let (starts, claimed) = start();
+    let mut next = Walk::new(Cancel::new(), claimed);
+    next.reuse(&snapshot.readings, &dirty);
+    let after = measure_starts(starts, &mut next).unwrap();
+    assert!(
+        after.checkout(&plum).rebuildable_bytes
+            >= before.checkout(&plum).rebuildable_bytes + LARGE_BYTES
+    );
+    let untouched = Path::new(&pear);
+    assert!(Arc::ptr_eq(
+        &next.readings[untouched],
+        &snapshot.readings[untouched]
+    ));
+}
+
+#[tokio::test]
+async fn a_removed_working_copy_releases_its_shared_files_to_the_next_copy() {
+    let home = Sandbox::new();
+    let pear = home.path("Projects/pear");
+    let plum = home.path("Projects/plum");
+    let first = repository(&pear, "").await;
+    let second = repository(&plum, "").await;
+    write(&format!("{pear}/shared"), LARGE);
+    fs::hard_link(format!("{pear}/shared"), format!("{plum}/shared")).unwrap();
+    let disk = HomeDisk::read(&home.path(""));
+    let (starts, claimed) = Starts::claim(folders(&home, vec![first, second.clone()]), &disk);
+    let mut walk = Walk::new(Cancel::new(), claimed);
+    let before = measure_starts(starts, &mut walk).unwrap();
+    let (starts, claimed) = Starts::claim(folders(&home, vec![second]), &disk);
+    let mut next = Walk::new(Cancel::new(), claimed);
+    next.reuse(&walk.readings, &HashSet::from([PathBuf::from(&pear)]));
+    let after = measure_starts(starts, &mut next).unwrap();
+    assert_eq!(after.checkouts.len(), 1);
+    assert_eq!(
+        after.checkout(&plum).bytes,
+        before.checkout(&plum).bytes + LARGE_BYTES
+    );
+}
+
+#[tokio::test]
+async fn refreshing_a_new_link_to_a_previously_private_package_counts_the_file_once() {
+    let home = Sandbox::new();
+    let plum = home.path("Projects/plum");
+    let checkout = repository(&plum, "node_modules\n").await;
+    let disk = HomeDisk::read(&home.path(""));
+    let start = || Starts::claim(folders(&home, vec![checkout.clone()]), &disk);
+    write(&home.path(".npm/stone"), LARGE);
+    let (starts, claimed) = start();
+    let mut walk = Walk::new(Cancel::new(), claimed);
+    measure_starts(starts, &mut walk).unwrap();
+    fs::create_dir_all(format!("{plum}/node_modules")).unwrap();
+    fs::hard_link(
+        home.path(".npm/stone"),
+        format!("{plum}/node_modules/stone"),
+    )
+    .unwrap();
+    let (starts, claimed) = start();
+    let mut next = Walk::new(Cancel::new(), claimed);
+    next.reuse(&walk.readings, &HashSet::from([PathBuf::from(&plum)]));
+    let after = measure_starts(starts, &mut next).unwrap();
+    let full = measure_now(folders(&home, vec![checkout]));
+    assert_eq!(after.checkout(&plum).bytes, full.checkout(&plum).bytes);
+    assert_eq!(
+        after.group(DiskUseKind::Rebuildable).bytes,
+        full.group(DiskUseKind::Rebuildable).bytes
+    );
+}
+
+#[tokio::test]
+async fn restoring_a_working_copy_removes_its_size_from_trash_on_refresh() {
+    let home = Sandbox::new();
+    let plum = home.path("Projects/plum");
+    let trash = home.path("trash/plum");
+    repository(&trash, "").await;
+    write(&format!("{trash}/large"), LARGE);
+    let disk = HomeDisk::read(&home.path(""));
+    let (starts, claimed) = Starts::claim(folders(&home, vec![]), &disk);
+    let mut walk = Walk::new(Cancel::new(), claimed);
+    let before = measure_starts(starts, &mut walk).unwrap();
+    assert!(before.group(DiskUseKind::Trash).bytes >= LARGE_BYTES);
+    fs::create_dir_all(home.path("Projects")).unwrap();
+    fs::rename(&trash, &plum).unwrap();
+    let checkout = locate_checkout(&plum).await.unwrap();
+    let (starts, claimed) = Starts::claim(folders(&home, vec![checkout.clone()]), &disk);
+    let mut next = Walk::new(Cancel::new(), claimed);
+    next.reuse(&walk.readings, &HashSet::from([PathBuf::from(&plum)]));
+    let after = measure_starts(starts, &mut next).unwrap();
+    let full = measure_now(folders(&home, vec![checkout]));
+    assert_eq!(
+        after.group(DiskUseKind::Trash).bytes,
+        full.group(DiskUseKind::Trash).bytes
+    );
+    assert_eq!(after.checkout(&plum).bytes, full.checkout(&plum).bytes);
+}
+
+#[tokio::test]
+async fn appending_to_an_untracked_file_refreshes_a_copy_even_if_git_status_stays_the_same() {
+    let home = Sandbox::new();
+    let plum = home.path("Projects/plum");
+    let checkout = repository(&plum, "").await;
+    let file = format!("{plum}/notes");
+    write(&file, 1024);
+    let before = crate::git::read_git_status(&checkout).await.unwrap();
+    let disk = HomeDisk::read(&home.path(""));
+    let (starts, claimed) = Starts::claim(folders(&home, vec![checkout.clone()]), &disk);
+    let mut walk = Walk::new(Cancel::new(), claimed);
+    measure_starts(starts, &mut walk).unwrap();
+    let stamps = HashMap::from([(
+        PathBuf::from(&plum),
+        DiskStamp {
+            changed_at: None,
+            edited: before.untracked.items.clone().into(),
+        },
+    )]);
+    let snapshot = Snapshot {
+        measured_at: Utc::now(),
+        containers: None,
+        readings: walk.readings,
+        started: SystemTime::now(),
+        checkouts: stamps.clone(),
+    };
+    assert!(snapshot.changed(&stamps).is_empty());
+    let mut notes = File::options().append(true).open(file).unwrap();
+    std::io::Write::write_all(&mut notes, &vec![42; LARGE]).unwrap();
+    notes
+        .set_modified(snapshot.started + Duration::from_secs(1))
+        .unwrap();
+    assert_eq!(
+        crate::git::read_git_status(&checkout)
+            .await
+            .unwrap()
+            .untracked,
+        before.untracked
+    );
+    assert_eq!(
+        snapshot.changed(&stamps),
+        HashSet::from([PathBuf::from(&plum)])
+    );
+}
+
+#[tokio::test]
+async fn swapping_a_working_copy_for_a_trashed_copy_at_the_same_path_updates_both_totals() {
+    let home = Sandbox::new();
+    let plum = home.path("Projects/plum");
+    let trash = home.path("trash/plum");
+    let small = repository(&plum, "").await;
+    repository(&trash, "").await;
+    write(&format!("{trash}/large"), LARGE);
+    let disk = HomeDisk::read(&home.path(""));
+    let (starts, claimed) = Starts::claim(folders(&home, vec![small]), &disk);
+    let mut walk = Walk::new(Cancel::new(), claimed);
+    measure_starts(starts, &mut walk).unwrap();
+    let stamps = HashMap::from([(PathBuf::from(&plum), DiskStamp::default())]);
+    let snapshot = Snapshot {
+        measured_at: Utc::now(),
+        containers: None,
+        readings: walk.readings,
+        started: SystemTime::now(),
+        checkouts: stamps.clone(),
+    };
+    fs::rename(&plum, home.path("trash/small")).unwrap();
+    fs::rename(&trash, &plum).unwrap();
+    let large = locate_checkout(&plum).await.unwrap();
+    let (starts, claimed) = Starts::claim(folders(&home, vec![large.clone()]), &disk);
+    let mut next = Walk::new(Cancel::new(), claimed);
+    next.reuse(&snapshot.readings, &snapshot.changed(&stamps));
+    let after = measure_starts(starts, &mut next).unwrap();
+    let full = measure_now(folders(&home, vec![large]));
+    assert_eq!(after.checkout(&plum).bytes, full.checkout(&plum).bytes);
+    assert_eq!(
+        after.group(DiskUseKind::Trash).bytes,
+        full.group(DiskUseKind::Trash).bytes
+    );
+}

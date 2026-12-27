@@ -3,11 +3,14 @@ mod listing;
 mod places;
 mod priority;
 mod readiness;
+mod refresh;
 mod walk;
 
-use std::collections::{BTreeMap, HashSet};
+use crate::scanner::DiskStamp;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::disks::{HomeDisk, read_disks_with};
@@ -20,6 +23,8 @@ use crate::protocol::{
 use crate::time::Utc;
 pub use places::{Place, session_places};
 pub use readiness::Readiness;
+pub use refresh::Cache;
+use refresh::{Readings, Snapshot};
 use walk::{Stopped, Walk};
 
 const TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
@@ -187,14 +192,24 @@ struct Measured {
 }
 
 fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Stopped> {
+    walk.check_moves(&starts);
+    let measured = read_starts(&starts, walk)?;
+    if walk.recount_if_sharing_changed() {
+        read_starts(&starts, walk)
+    } else {
+        Ok(measured)
+    }
+}
+
+fn read_starts(starts: &Starts, walk: &mut Walk) -> Result<Measured, Stopped> {
     let package_caches = measure_places(walk, DiskUseKind::PackageCaches, &starts.package_caches)?;
     let mut rebuildable = Sizes::default();
     let mut repositories = Sizes::default();
     let mut incomplete = starts.skipped_checkouts;
     let mut checkouts = Vec::new();
 
-    for Start { path, of: checkout } in starts.checkouts {
-        let found = walk.measure_checkout(&path)?;
+    for Start { path, of: checkout } in &starts.checkouts {
+        let found = walk.measure_checkout(path)?;
         let rebuildable_bytes = found.rebuildable.values().sum();
         let last_commit = modified_seconds(&Path::new(&checkout.git_directory).join("logs/HEAD"));
 
@@ -213,7 +228,7 @@ fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Stopped> 
         let can_estimate =
             !starts.shares_blocks && !found.incomplete && !found.private_size_unknown;
         checkouts.push(CheckoutDiskUse {
-            path: checkout.path,
+            path: checkout.path.clone(),
             bytes: found.bytes,
             rebuildable_bytes,
             private_bytes: can_estimate.then_some(found.private_bytes),
@@ -247,7 +262,9 @@ async fn measure_folders(
     folders: MeasuredFolders,
     disk: HomeDisk,
     stop: &Cancel,
-) -> Option<Result<Measured, Stopped>> {
+    previous: Option<Arc<Snapshot>>,
+    stamps: HashMap<PathBuf, DiskStamp>,
+) -> Option<Result<(Measured, Readings), Stopped>> {
     let (sender, measured) = tokio::sync::oneshot::channel();
     let stop = stop.clone();
 
@@ -255,13 +272,31 @@ async fn measure_folders(
         priority::run_in_background();
 
         let (starts, claimed) = Starts::claim(folders, &disk);
-        let _ = sender.send(measure_starts(starts, &mut Walk::new(stop, claimed)));
+        let mut walk = Walk::new(stop, claimed);
+        if let Some(snapshot) = previous {
+            walk.reuse(&snapshot.readings, &snapshot.changed(&stamps));
+        }
+        let result = measure_starts(starts, &mut walk);
+        let _ = sender.send(result.map(|measured| (measured, walk.readings)));
     });
 
     measured.await.ok()
 }
 
-pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseResult> {
+pub async fn measure(
+    folders: MeasuredFolders,
+    stop: &Cancel,
+    cache: &std::sync::Mutex<Cache>,
+    refresh: bool,
+    stamps: HashMap<PathBuf, DiskStamp>,
+) -> Option<DiskUseResult> {
+    let started = SystemTime::now();
+    let previous = if refresh {
+        cache.lock().unwrap().previous()
+    } else {
+        None
+    };
+    let measured_at = previous.as_ref().map(|snapshot| snapshot.measured_at);
     let failed = |message: &str| {
         Some(DiskUseResult::Failed {
             message: message.into(),
@@ -276,27 +311,49 @@ pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseR
         return failed("The agent couldn't read this disk's size.");
     };
     let shares_blocks = disk.shares_blocks();
-    let containers = containers::measure(&folders.home, &disk).await;
+    let containers = match &previous {
+        Some(snapshot) => snapshot.containers.clone(),
+        None => containers::measure(&folders.home, &disk).await,
+    };
     let limit = stop.child();
-    let walked = tokio::time::timeout(TIME_LIMIT, measure_folders(folders, disk, &limit)).await;
+    let walked = tokio::time::timeout(
+        TIME_LIMIT,
+        measure_folders(folders, disk, &limit, previous, stamps.clone()),
+    )
+    .await;
 
     limit.cancel();
 
-    let Measured {
-        mut groups,
-        checkouts,
-    } = match walked {
+    let (
+        Measured {
+            mut groups,
+            checkouts,
+        },
+        readings,
+    ) = match walked {
         Ok(Some(Ok(measured))) => measured,
         Ok(Some(Err(Stopped))) => return None,
         Ok(None) => return failed("The agent couldn't finish measuring this disk."),
         Err(_) => return failed("Measuring took longer than an hour, so the agent stopped."),
     };
 
+    let measured_at = measured_at.unwrap_or_else(Utc::now);
+    let mut cache = cache.lock().unwrap();
+    if stop.is_cancelled() {
+        return None;
+    }
+    cache.save(Snapshot {
+        measured_at,
+        containers: containers.clone(),
+        started,
+        checkouts: stamps,
+        readings,
+    });
     groups.extend(containers);
 
     Some(DiskUseResult::Measured {
         r#use: DiskUse {
-            measured_at: Utc::now(),
+            measured_at,
             disk: space,
             shares_blocks,
             groups,

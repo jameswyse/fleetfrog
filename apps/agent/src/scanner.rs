@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -92,9 +93,39 @@ struct Followed {
     unavailable: Vec<String>,
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct DiskStamp {
+    pub changed_at: Option<Instant>,
+    pub edited: Arc<[String]>,
+}
+
 struct Sent {
     content: String,
-    changed_at: Option<Instant>,
+    stamp: DiskStamp,
+}
+
+fn sent_checkout(checkout: &Checkout) -> (String, Sent) {
+    let edited = match &checkout.status {
+        CheckoutStatus::Read { git } => git
+            .changed
+            .items
+            .iter()
+            .map(|file| &file.path)
+            .chain(&git.untracked.items)
+            .cloned()
+            .collect(),
+        CheckoutStatus::Failed { .. } => Arc::default(),
+    };
+    (
+        checkout.path.clone(),
+        Sent {
+            content: content_key(checkout),
+            stamp: DiskStamp {
+                changed_at: None,
+                edited,
+            },
+        },
+    )
 }
 
 #[derive(Default)]
@@ -137,7 +168,8 @@ impl State {
 
     fn is_quiet(&self, location: &CheckoutLocation) -> bool {
         self.sent.get(&location.path).is_some_and(|sent| {
-            sent.changed_at
+            sent.stamp
+                .changed_at
                 .is_none_or(|changed_at| changed_at.elapsed() > RECENTLY_CHANGED)
         })
     }
@@ -609,10 +641,7 @@ impl Scanner {
                 state.sent.remove(path);
             }
         }
-        let keys: Vec<(String, String)> = changed
-            .iter()
-            .map(|checkout| (checkout.path.clone(), content_key(checkout)))
-            .collect();
+        let keys: Vec<_> = changed.iter().map(sent_checkout).collect();
 
         self.forget_sent(keys.iter().map(|(path, _)| path).chain(&removed_paths));
         self.report(ScanReport::Status {
@@ -646,17 +675,10 @@ impl Scanner {
         for path in removed_paths {
             state.unavailable.remove(&path);
         }
-        for (path, content) in keys {
+        for (path, mut sent) in keys {
             state.unavailable.remove(&path);
-            let changed_at = Some(Instant::now());
-
-            state.sent.insert(
-                path,
-                Sent {
-                    content,
-                    changed_at,
-                },
-            );
+            sent.stamp.changed_at = Some(Instant::now());
+            state.sent.insert(path, sent);
         }
 
         Ok(())
@@ -807,10 +829,7 @@ impl Scanner {
             .filter(|path| !read.contains(path) && unavailable_paths.binary_search(path).is_err())
             .cloned()
             .collect();
-        let contents = checkouts
-            .iter()
-            .map(|checkout| (checkout.path.clone(), content_key(checkout)))
-            .collect();
+        let contents = checkouts.iter().map(sent_checkout).collect();
         let completed_at = Utc::now();
         let report = if configured.is_empty()
             || (unavailable_paths.is_empty()
@@ -855,7 +874,7 @@ impl Scanner {
 
     fn record_discovery(
         &self,
-        contents: Vec<(String, String)>,
+        contents: Vec<(String, Sent)>,
         locations: &[CheckoutLocation],
         finished: Finished,
     ) {
@@ -864,22 +883,15 @@ impl Scanner {
 
         state.sent = contents
             .into_iter()
-            .map(|(path, content)| {
-                let changed_at = previous.remove(&path).and_then(|sent| {
-                    if sent.content == content {
-                        sent.changed_at
+            .map(|(path, mut current)| {
+                current.stamp.changed_at = previous.remove(&path).and_then(|sent| {
+                    if sent.content == current.content {
+                        sent.stamp.changed_at
                     } else {
                         Some(Instant::now())
                     }
                 });
-
-                (
-                    path,
-                    Sent {
-                        content,
-                        changed_at,
-                    },
-                )
+                (path, current)
             })
             .collect();
         state.refs_by_common_directory.retain(|directory, _| {
@@ -1311,6 +1323,28 @@ impl Scanner {
         identities
             .all(|identity| identity == first)
             .then(|| first.clone())
+    }
+
+    pub fn disk_stamps(&self) -> HashMap<PathBuf, DiskStamp> {
+        let state = self.state.lock().unwrap();
+        state
+            .locations
+            .iter()
+            .filter(|location| {
+                location.placement == Placement::Repositories
+                    && !state.unavailable.contains(&location.path)
+            })
+            .map(|location| {
+                (
+                    location.path.clone().into(),
+                    state
+                        .sent
+                        .get(&location.path)
+                        .map(|sent| sent.stamp.clone())
+                        .unwrap_or_default(),
+                )
+            })
+            .collect()
     }
 
     pub fn locations(&self) -> Vec<CheckoutLocation> {

@@ -149,6 +149,7 @@ struct Session {
     /// Inspections, which the runner stops when the session ends, so any fetch stops cleanly.
     inspections: Mutex<Vec<JoinHandle<()>>>,
     disk_use: Mutex<Cancel>,
+    disk_cache: Arc<Mutex<disk_use::Cache>>,
     collected_tools: watch::Sender<Vec<HistoryTool>>,
     dashboard_visible: watch::Sender<bool>,
     limit_tools: watch::Sender<Vec<HistoryTool>>,
@@ -454,13 +455,16 @@ impl Session {
                     }
                 }));
             }
-            HubCommand::MeasureDiskUse { request_id } => self.measure_disk_use(request_id),
+            HubCommand::MeasureDiskUse {
+                request_id,
+                refresh,
+            } => self.measure_disk_use(request_id, refresh),
             HubCommand::StopMeasuringDiskUse {} => self.disk_use.lock().unwrap().cancel(),
             HubCommand::Update { version } => self.update(version),
         }
     }
 
-    fn measure_disk_use(self: &Arc<Self>, request_id: String) {
+    fn measure_disk_use(self: &Arc<Self>, request_id: String, refresh: bool) {
         let session = self.clone();
         let stop = Cancel::new();
 
@@ -473,6 +477,7 @@ impl Session {
                 let may_read_sessions =
                     load_policy().is_ok_and(|policy| policy.allows(Tier::Sessions));
 
+                let stamps = session.scanner.disk_stamps();
                 disk_use::measure(
                     MeasuredFolders {
                         checkouts: session.scanner.locations(),
@@ -484,6 +489,9 @@ impl Session {
                             .unwrap_or_default(),
                     },
                     &stop,
+                    &session.disk_cache,
+                    refresh,
+                    stamps,
                 )
                 .await
             };
@@ -645,6 +653,7 @@ async fn run_session(
         tasks: Mutex::new(Vec::new()),
         inspections: Mutex::new(Vec::new()),
         disk_use: Mutex::new(Cancel::new()),
+        disk_cache: Arc::default(),
         collected_tools: watch::channel(Vec::new()).0,
         dashboard_visible: watch::channel(false).0,
         limit_tools: watch::channel(Vec::new()).0,
@@ -701,14 +710,19 @@ async fn run_session(
         let reader = usage_reader.clone();
         let mut tailscale = NodeReader::default();
         let mut readiness = disk_use::Readiness::default();
+        let cache = session.disk_cache.clone();
+        let scanner = session.scanner.clone();
 
         tokio::spawn(async move {
             loop {
                 let usage = reader.read().await;
+                let ready_to_measure_disk = readiness.sample(usage.live.cpu_used_share).await;
                 if let Err(error) = client
                     .call(AgentRequest::ReportUsage {
                         tailscale_node: tailscale.read().await,
-                        ready_to_measure_disk: readiness.sample(usage.live.cpu_used_share).await,
+                        ready_to_measure_disk,
+                        disk_folders_changed: ready_to_measure_disk
+                            && disk_use::Cache::due(&cache, &scanner),
                         usage,
                     })
                     .await

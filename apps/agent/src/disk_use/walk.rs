@@ -1,8 +1,10 @@
+use super::refresh::{Reading, Readings, SharedFiles};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::ErrorKind;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::listing::{Entry, Folder};
 use crate::inspect::cache_folder_name;
@@ -20,7 +22,7 @@ pub struct FolderUse {
     pub incomplete: bool,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CheckoutUse {
     pub bytes: u64,
     pub private_bytes: u64,
@@ -93,6 +95,9 @@ pub struct Walk {
     stop: Cancel,
     started_seconds: i64,
     claimed: HashSet<PathBuf>,
+    previous: Readings,
+    invalid: HashSet<PathBuf>,
+    pub(super) readings: Readings,
     counted_by_device: HashMap<u64, HashSet<u64>>,
 }
 
@@ -102,8 +107,85 @@ impl Walk {
             stop,
             started_seconds: Utc::now().millis() / 1000,
             claimed,
+            previous: Readings::new(),
+            invalid: HashSet::new(),
+            readings: Readings::new(),
             counted_by_device: HashMap::new(),
         }
+    }
+
+    pub(super) fn reuse(&mut self, previous: &Readings, changed: &HashSet<PathBuf>) {
+        let mut invalid = changed.clone();
+        invalid.extend(
+            self.claimed
+                .iter()
+                .filter(|path| !previous.contains_key(*path))
+                .cloned(),
+        );
+        invalid.extend(
+            previous
+                .keys()
+                .filter(|path| !self.claimed.contains(*path))
+                .cloned(),
+        );
+        self.previous = previous.clone();
+        for path in invalid {
+            for ancestor in path.ancestors() {
+                self.invalid.insert(ancestor.to_owned());
+            }
+        }
+    }
+
+    pub(super) fn check_moves(&mut self, starts: &super::Starts) {
+        if self.previous.is_empty() {
+            return;
+        }
+        if starts.checkouts.len()
+            != self
+                .previous
+                .values()
+                .filter(|reading| reading.checkout)
+                .count()
+            || starts.checkouts.iter().any(|start| {
+                !self
+                    .previous
+                    .get(&start.path)
+                    .is_some_and(|reading| reading.checkout && reading.same_root(&start.path))
+            })
+        {
+            self.invalid.extend(
+                starts
+                    .archive
+                    .iter()
+                    .chain(&starts.trash)
+                    .map(|start| start.path.clone()),
+            );
+        }
+    }
+
+    pub(super) fn recount_if_sharing_changed(&mut self) -> bool {
+        if !self.readings.iter().any(|(path, current)| {
+            self.previous
+                .get(path)
+                .is_some_and(|old| Arc::ptr_eq(current, old))
+        }) {
+            return false;
+        }
+        let differs = |a: &Readings, b: &Readings| {
+            a.iter().any(|(path, reading)| {
+                !reading.shared.ids.is_empty()
+                    && b.get(path).is_none_or(|other| {
+                        !Arc::ptr_eq(reading, other) && reading.shared != other.shared
+                    })
+            })
+        };
+        if !differs(&self.readings, &self.previous) && !differs(&self.previous, &self.readings) {
+            return false;
+        }
+        self.previous.clear();
+        self.readings.clear();
+        self.counted_by_device.clear();
+        true
     }
 
     pub fn measure_folder(&mut self, folder: &Path) -> Result<FolderUse, Stopped> {
@@ -125,10 +207,30 @@ impl Walk {
     }
 
     fn measure(&mut self, start: &Path, part: Part) -> Result<CheckoutUse, Stopped> {
+        if self.stop.is_cancelled() {
+            return Err(Stopped);
+        }
+        let checkout = matches!(part, Part::Source { .. });
+        if let Some(reading) = self.previous.get(start)
+            && !self.invalid.contains(start)
+            && !reading.found.incomplete
+            && reading.checkout == checkout
+            && reading.same_root(start)
+        {
+            self.counted_by_device
+                .entry(reading.shared.device)
+                .or_default()
+                .extend(&reading.shared.ids);
+            self.readings.insert(start.to_owned(), reading.clone());
+            return Ok(reading.found.clone());
+        }
+        let mut shared = SharedFiles::default();
+        let mut generated = Vec::new();
         let mut found = CheckoutUse::default();
         let mut candidates: Vec<Candidate> = Vec::new();
         let mut pending = vec![(start.to_path_buf(), part)];
         let mut start_device = None;
+        let mut inode = 0;
 
         while let Some((path, mut part)) = pending.pop() {
             let folder = match Folder::open(&path) {
@@ -140,10 +242,14 @@ impl Walk {
                 }
             };
 
+            if path == start {
+                inode = folder.inode;
+            }
             if *start_device.get_or_insert(folder.device) != folder.device {
                 continue;
             }
 
+            shared.device = folder.device;
             let counted = self.counted_by_device.entry(folder.device).or_default();
             let mut bytes = folder.own_bytes;
             let mut private_bytes = folder.own_bytes;
@@ -167,7 +273,10 @@ impl Walk {
                     Entry::File { name, size } => {
                         is_repository |= name == ".git";
 
-                        if size.shared_id.is_none_or(|id| counted.insert(id)) {
+                        if size.shared_id.is_none_or(|id| {
+                            shared.ids.insert(id);
+                            counted.insert(id)
+                        }) {
                             bytes += size.bytes;
                         }
                         match size.private_bytes {
@@ -217,6 +326,7 @@ impl Walk {
                     Part::Source { repository } => {
                         match name.to_str().and_then(cache_folder_name) {
                             Some(name) => {
+                                generated.push(child.clone());
                                 candidates.push(Candidate {
                                     repository: repository.clone(),
                                     path: child.clone(),
@@ -241,6 +351,16 @@ impl Walk {
         if self.stop.is_cancelled() {
             Err(Stopped)
         } else {
+            self.readings.insert(
+                start.to_owned(),
+                Arc::new(Reading {
+                    checkout,
+                    inode,
+                    found: found.clone(),
+                    shared,
+                    generated,
+                }),
+            );
             Ok(found)
         }
     }

@@ -155,7 +155,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
       Heartbeat: () => CurrentMachine.use(({ id }) => sessions.heartbeat(id)),
       Advertise: ({ capabilities }) =>
         CurrentMachine.use(({ id }) => sessions.advertise({ machineId: id, capabilities })),
-      ReportUsage: ({ usage, tailscaleNode, readyToMeasureDisk }) =>
+      ReportUsage: ({ usage, tailscaleNode, readyToMeasureDisk, diskFoldersChanged }) =>
         CurrentMachine.use(({ id }) =>
           machines
             .recordUsage({ machineId: id, usage, tailscaleNode })
@@ -164,7 +164,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
               Effect.andThen(
                 readyToMeasureDisk === undefined
                   ? Effect.void
-                  : diskUse.updateReadiness(id, readyToMeasureDisk),
+                  : diskUse.updateReadiness(id, readyToMeasureDisk, diskFoldersChanged),
               ),
             ),
         ).pipe(rpcStorage),

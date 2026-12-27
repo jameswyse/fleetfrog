@@ -442,3 +442,62 @@ test(
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );
+
+test(
+  "only idle changes refresh a measured session and the next full scan stays due",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const commands = yield* connectPump;
+      yield* measurements.updateReadiness(machineId, true, true);
+      const first = yield* Queue.take(commands);
+      assert(first._tag === "MeasureDiskUse" && !first.refresh);
+      yield* report(first.requestId, 40);
+      yield* TestClock.adjust("2 seconds");
+      yield* measurements.updateReadiness(machineId, false, true);
+      yield* measurements.updateReadiness(machineId, true, false);
+      yield* measurements.updateReadiness(machineId, true, true);
+      const refresh = yield* Queue.take(commands);
+      assert(refresh._tag === "MeasureDiskUse" && refresh.refresh);
+      yield* report(refresh.requestId, 60);
+      yield* TestClock.adjust("86398 seconds");
+      const reconnected = yield* connect();
+      yield* measurements.updateReadiness(machineId, true, true);
+      const daily = yield* Queue.take(reconnected);
+      assert(daily._tag === "MeasureDiskUse" && !daily.refresh);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "Stop cancels a folder refresh and reconnects can't refresh a previous session's scan",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const sessions = yield* AgentSessions;
+      const commands = yield* connectPump;
+      yield* measurements.measure(machineId);
+      yield* report(yield* nextMeasuring(commands), 40);
+      yield* measurements.updateReadiness(machineId, true, true);
+      const first = yield* Queue.take(commands);
+      assert(first._tag === "MeasureDiskUse" && first.refresh);
+      yield* measurements.updateReadiness(machineId, false);
+      assert.equal((yield* Queue.take(commands))._tag, "StopMeasuringDiskUse");
+      yield* measurements.updateReadiness(machineId, true, true);
+      const retry = yield* Queue.take(commands);
+      assert(retry._tag === "MeasureDiskUse" && retry.refresh);
+      yield* measurements.stop(machineId);
+      assert.equal((yield* Queue.take(commands))._tag, "StopMeasuringDiskUse");
+      yield* report(retry.requestId, 60);
+      yield* measurements.updateReadiness(machineId, true, true);
+      yield* sessions.refresh([machineId]);
+      assert.equal((yield* Queue.take(commands))._tag, "Refresh");
+      yield* measurements.measure(machineId);
+      yield* report(yield* nextMeasuring(commands), 50);
+      const replacement = yield* connect();
+      yield* measurements.updateReadiness(machineId, true, true);
+      yield* sessions.refresh([machineId]);
+      assert.equal((yield* Queue.take(replacement))._tag, "Refresh");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);

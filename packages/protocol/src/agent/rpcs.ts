@@ -67,7 +67,7 @@ export const HubCommand = Schema.TaggedUnion({
     path: Schema.String,
     worktree: Schema.NullOr(Schema.String),
   },
-  MeasureDiskUse: { requestId: Schema.String },
+  MeasureDiskUse: { requestId: Schema.String, refresh: Schema.optionalKey(Schema.Boolean) },
   StopMeasuringDiskUse: {},
   Update: { version: Schema.String },
 });
@@ -117,6 +117,7 @@ export class AgentRpcs extends RpcGroup.make(
       usage: ReportedUsage,
       tailscaleNode: Schema.optionalKey(ReportedText),
       readyToMeasureDisk: Schema.optionalKey(Schema.Boolean),
+      diskFoldersChanged: Schema.optionalKey(Schema.Boolean),
     },
   }),
   Rpc.make("ReportLiveUsage", { payload: { usage: LiveUsage } }),

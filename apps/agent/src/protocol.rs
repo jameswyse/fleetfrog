@@ -1090,6 +1090,8 @@ pub enum HubCommand {
     },
     MeasureDiskUse {
         request_id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        refresh: bool,
     },
     StopMeasuringDiskUse {},
     /// Replaces the agent with the release of `version`, the hub's own, then restarts on it.
@@ -1586,6 +1588,7 @@ pub enum AgentRequest {
     ReportUsage {
         usage: SystemUsage,
         ready_to_measure_disk: bool,
+        disk_folders_changed: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         tailscale_node: Option<String>,
     },
