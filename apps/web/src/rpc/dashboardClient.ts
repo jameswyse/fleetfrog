@@ -70,6 +70,10 @@ export function describeCause(cause: Cause.Cause<DashboardError>): string {
     return "The hub request failed. Try again.";
   }
 
+  if (error.success._tag === "AgentNotUpdatable" && error.success.busy) {
+    return "Wait for the repo actions on this machine to finish or cancel them before updating the agent.";
+  }
+
   return error.success._tag === "ProviderRejected" ||
     error.success._tag === "BucketRejected" ||
     error.success._tag === "GithubRejected" ||

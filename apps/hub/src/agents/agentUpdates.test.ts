@@ -6,6 +6,7 @@ import { AgentNotUpdatable } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { ActivityStore } from "../activity/activityStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
 import { AgentUpdates } from "./agentUpdates.ts";
@@ -16,7 +17,10 @@ import type { MachineInfo } from "@fleetfrog/protocol/domain/machine";
 
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 
-const TestUpdates = AgentUpdates.layer.pipe(Layer.provideMerge(TestAgentSessions));
+const TestUpdates = AgentUpdates.layer.pipe(
+  Layer.provideMerge(ActivityStore.layer),
+  Layer.provideMerge(TestAgentSessions),
+);
 
 const capabilities = (updatesItself: boolean) =>
   ({

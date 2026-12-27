@@ -200,7 +200,10 @@ export class ActivityStore extends Context.Service<
       },
     ) => Effect.Effect<boolean, StorageError>;
     readonly unfinished: (
-      within: { readonly _tag: "All" } | CancelTarget,
+      within:
+        | { readonly _tag: "All" }
+        | { readonly _tag: "Machine"; readonly machineId: MachineId }
+        | CancelTarget,
     ) => Effect.Effect<
       ReadonlyArray<UnfinishedRun & { readonly request: ActionRequest }>,
       StorageError
@@ -381,6 +384,7 @@ export class ActivityStore extends Context.Service<
         unfinished: Effect.fn("ActivityStore.unfinished")((within) =>
           sql`select id, machine_id, request_json from action_runs where ${sql.and([
             sql.in("status", activeStatuses),
+            ...(within._tag === "Machine" ? [sql`machine_id = ${within.machineId}`] : []),
             ...(within._tag === "Batch" ? [sql`batch_id = ${within.batchId}`] : []),
             ...(within._tag === "Run" ? [sql`id = ${within.runId}`] : []),
           ])}`.pipe(

@@ -46,6 +46,9 @@ function updateState(machine: Machine, hubVersion: string) {
   return update ? ({ state: "Updating" } as const) : ({ state: "OutOfDate" } as const);
 }
 
+const busy =
+  "Repo actions are queued or running, and restarting the agent would stop them. Wait for them to finish or cancel them.";
+
 function updateProblem(machine: Machine, hubVersion: string, runs: number) {
   if (!agentBehindHub(machine, hubVersion)) {
     return "The agent is up to date.";
@@ -60,7 +63,7 @@ function updateProblem(machine: Machine, hubVersion: string, runs: number) {
   }
 
   if (runs > 0) {
-    return "Repo actions are queued or running, and restarting the agent would stop them. Wait for them to finish or cancel them.";
+    return busy;
   }
 
   return (
@@ -196,11 +199,16 @@ export const agentUpdateActions = Effect.gen(function* () {
       return null;
     });
 
+    const unavailable = "The update couldn't start. List it again.";
+
     const results = yield* Effect.forEach(chosen, (machineId) =>
       start(machineId).pipe(
+        Effect.catchTag("AgentNotUpdatable", (error) =>
+          Effect.succeed(error.busy ? busy : unavailable),
+        ),
         Effect.catch((error) =>
           (isStorageError(error) ? logStorageFailure(error) : Effect.void).pipe(
-            Effect.as("The update couldn't start. List it again."),
+            Effect.as(unavailable),
           ),
         ),
         Effect.map((skipped) => ({
