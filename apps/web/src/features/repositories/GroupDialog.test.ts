@@ -346,6 +346,51 @@ test(
 );
 
 test(
+  "a corrected save after an unconfirmed move restores membership on a revision conflict",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const work = { id: props.id, name: "Work", repositories: [] };
+      const initial = { ...layout, groups: [other, work] };
+
+      const { play, requests, write, conflict, service } = yield* connectedEditor(
+        { ...props, name: work.name },
+        initial,
+      );
+
+      const shop = HtmlLocator.role("checkbox", { name: /shop/ });
+      const save = HtmlLocator.role("button", { name: "Save" });
+      yield* play.click(shop);
+      yield* play.click(save);
+      const request = yield* Queue.take(requests);
+      const accepted = yield* service.current;
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: request.id,
+        exit: Exit.fail(new StorageUnavailable()),
+      });
+      yield* play.expect(Locator.text("may have applied")).toExist();
+      yield* play.click(shop);
+      yield* play.click(save);
+      assert.deepEqual(play.root.emitted, []);
+      yield* conflict({ ...accepted, sort: "updated" });
+      const retry = yield* Queue.take(requests);
+      const expected: RepositoryLayout = { ...initial, sort: "updated" };
+      assert.deepEqual(retry.payload, { layout: expected, revision: 1 });
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: retry.id,
+        exit: Exit.succeed({ revision: 2 }),
+      });
+      yield* TestHost.settle;
+      assert.deepEqual(yield* service.current, expected);
+      assert.deepEqual(play.root.emitted, [{ _tag: "Closed" }]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "the group name and membership unlock after an unconfirmed save",
   testEffect(() =>
     Effect.gen(function* () {

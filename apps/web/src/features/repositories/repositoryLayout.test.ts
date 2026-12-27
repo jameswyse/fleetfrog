@@ -425,6 +425,67 @@ describe("layout changes", () => {
     ]);
   });
 
+  test("retrying a partial correction keeps the rename and restores the removed repository", () => {
+    const expected = [{ id: work, name: "Work", repositories: [shop.key] }];
+    const removed = [{ id: work, name: "Client", repositories: [] }];
+    const restored = [{ id: work, name: "Client", repositories: [shop.key] }];
+    const saved = { ...defaultRepositoryLayout, groups: removed };
+
+    for (const unconfirmed of [
+      [removed, restored],
+      [restored, removed],
+    ]) {
+      assert.deepEqual(applyGroups(saved, { expected, unconfirmed, next: restored }), {
+        ...saved,
+        groups: restored,
+      });
+    }
+  });
+
+  test("reversing an unconfirmed deletion or reorder restores the original groups", () => {
+    const expected = [
+      { id: work, name: "Work", repositories: [shop.key] },
+      { id: tools, name: "Tools", repositories: [] },
+    ];
+
+    for (const unconfirmed of [expected.toReversed(), expected.slice(1)]) {
+      const saved = { ...defaultRepositoryLayout, groups: unconfirmed };
+      assert.deepEqual(
+        applyGroups(saved, { expected, unconfirmed: [unconfirmed], next: expected }),
+        { ...saved, groups: expected },
+      );
+    }
+  });
+
+  test("correcting an uncertain move leaves a later move to a third group intact", () => {
+    const expected = [
+      { id: work, name: "Work", repositories: [shop.key] },
+      { id: tools, name: "Tools", repositories: [] },
+    ];
+
+    const unconfirmed = [
+      { id: work, name: "Work", repositories: [] },
+      { id: tools, name: "Tools", repositories: [shop.key] },
+    ];
+
+    const current = {
+      ...defaultRepositoryLayout,
+      groups: [
+        ...groups,
+        {
+          id: RepositoryGroupId.make("9c8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10"),
+          name: "Client",
+          repositories: [shop.key],
+        },
+      ],
+    };
+
+    assert.deepEqual(
+      applyGroups(current, { expected, unconfirmed: [unconfirmed], next: expected }),
+      current,
+    );
+  });
+
   test("adding a group keeps the order another tab saved", () => {
     const added = {
       id: RepositoryGroupId.make("9c8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10"),

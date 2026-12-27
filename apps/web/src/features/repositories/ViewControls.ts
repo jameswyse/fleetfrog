@@ -95,6 +95,12 @@ const Tab = Schema.Literals(["display", "groups"]);
 const focusName = HtmlCommand.focus(groupName, () => Component.noop);
 const focusView = HtmlCommand.focus(viewTrigger, () => Component.noop);
 
+const Unconfirmed = Schema.Struct({
+  attempts: Schema.Array(Schema.Array(RepositoryGroup)),
+  sort: Schema.Boolean,
+  owner: Schema.Boolean,
+});
+
 const Message = UiSchema.TaggedEnum({
   Edited: { draft: viewDraft(GridView) },
   Applied: { view: GridView },
@@ -104,7 +110,11 @@ const Message = UiSchema.TaggedEnum({
   Select: { id: Schema.String },
   Back: {},
   Saved: { view: GridView },
-  Failed: { error: Schema.String, nameError: Schema.Boolean },
+  Failed: {
+    error: Schema.String,
+    nameError: Schema.Boolean,
+    unconfirmed: Schema.NullOr(Unconfirmed),
+  },
   FailedChangeViewLayout: { error: Schema.String },
 });
 
@@ -156,11 +166,29 @@ export function repositoryViewOptions<M>(h: Html.H<M>, options: ViewOptions<M, R
   });
 }
 
-function groupChanges(draft: GroupDraft, next: GroupDraft["expected"]) {
-  return Equal.equals(draft.expected, next)
+function groupChanges(
+  draft: GroupDraft,
+  next: GroupDraft["expected"],
+  unconfirmed: typeof Unconfirmed.Type | null,
+) {
+  return unconfirmed === null && Equal.equals(draft.expected, next)
     ? undefined
-    : { expected: repositoryGroups(draft.expected), next: repositoryGroups(next) };
+    : {
+        expected: repositoryGroups(draft.expected),
+        next: repositoryGroups(next),
+        ...(unconfirmed && { unconfirmed: unconfirmed.attempts }),
+      };
 }
+
+const closedView = {
+  draft: null,
+  groups: null,
+  unconfirmed: null,
+  tab: "display",
+  busy: false,
+  error: "",
+  nameError: false,
+} as const;
 
 export const ViewControls = Html.component({
   name: "ViewControls",
@@ -168,6 +196,7 @@ export const ViewControls = Html.component({
   model: Schema.Struct({
     draft: viewDraft(GridView),
     groups: Schema.NullOr(GroupDraft),
+    unconfirmed: Schema.NullOr(Unconfirmed),
     tab: Tab,
     busy: Schema.Boolean,
     nameError: Schema.Boolean,
@@ -179,12 +208,9 @@ export const ViewControls = Html.component({
 })
   .make({
     init: ({ props }) => ({
-      draft: null,
+      ...closedView,
       groups: props.opening ? startRepositoryGroups(props.layout, props.opening) : null,
       tab: props.opening ? "groups" : "display",
-      busy: false,
-      nameError: false,
-      error: "",
     }),
     update: {
       Tab: ($, { tab }) => $.evolve({ tab }),
@@ -224,9 +250,7 @@ export const ViewControls = Html.component({
             return $.emit(Events.Closed());
           }
 
-          const closed = $.evolve({ draft: null, groups: null, tab: "display", error: "" }).run(
-            focusView,
-          );
+          const closed = $.evolve(closedView).run(focusView);
 
           return $.model.draft?.preview ? closed.emit(Events.Previewed({ preview: null })) : closed;
         }
@@ -250,7 +274,7 @@ export const ViewControls = Html.component({
           }).run(focusName);
         }
 
-        const changes = groupChanges(groups, result.next);
+        const changes = groupChanges(groups, result.next, $.model.unconfirmed);
         const preview = changes && applyGroups($.props.layout, changes);
 
         if (preview && "reason" in preview) {
@@ -282,9 +306,10 @@ export const ViewControls = Html.component({
           }).run(focusName);
         }
 
-        const changes = groupChanges(groups, result.next);
-        const sort = view.sort !== layout.sort;
-        const owner = view.groupByOwner !== layout.groupByOwner;
+        const changes = groupChanges(groups, result.next, $.model.unconfirmed);
+        const { unconfirmed } = $.model;
+        const sort = view.sort !== layout.sort || Boolean(unconfirmed?.sort);
+        const owner = view.groupByOwner !== layout.groupByOwner || Boolean(unconfirmed?.owner);
 
         const edit = {
           _tag: "Display" as const,
@@ -300,6 +325,14 @@ export const ViewControls = Html.component({
                 onFailure: (error) =>
                   Message.Failed({
                     error: layoutFailure(error),
+                    unconfirmed:
+                      error._tag === "HubRequestUnconfirmed"
+                        ? {
+                            attempts: [...(unconfirmed?.attempts ?? []), changes.next],
+                            sort,
+                            owner,
+                          }
+                        : unconfirmed,
                     nameError:
                       $.props.opening !== undefined &&
                       error._tag === "WriteRejected" &&
@@ -314,7 +347,7 @@ export const ViewControls = Html.component({
           return $.emit(Events.Closed());
         }
 
-        const next = $.evolve({ draft: null, groups: null, tab: "display", error: "" })
+        const next = $.evolve(closedView)
           .emit(Events.Applied({ columns: view.columns, sessions: view.sessions }))
           .run(focusView);
 
@@ -325,11 +358,11 @@ export const ViewControls = Html.component({
       Saved: ($, { view }) =>
         $.props.opening
           ? $.emit(Events.Closed())
-          : $.evolve({ draft: null, groups: null, tab: "display", busy: false, error: "" })
+          : $.evolve(closedView)
               .emit(Events.Applied({ columns: view.columns, sessions: view.sessions }))
               .run(focusView),
-      Failed: ($, { error, nameError }) =>
-        $.evolve({ error, nameError, busy: false, tab: "groups" }).run(focusName),
+      Failed: ($, { error, nameError, unconfirmed }) =>
+        $.evolve({ error, nameError, unconfirmed, busy: false, tab: "groups" }).run(focusName),
       FailedChangeViewLayout: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
     },
     view: (h, { draft, groups, tab, busy, error, nameError }) => {

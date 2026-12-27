@@ -102,15 +102,19 @@ export class RestoreFocus extends Command.Service<RestoreFocus>()("web/RestoreFo
   static readonly layer = this.toLayer(({ selection, inSummary, section }) =>
     Effect.map(nextFrame, () => {
       const active = document.activeElement;
+      const heading = document.querySelector<HTMLElement>("[data-fills-viewport] h1");
 
-      if (active === document.body || active?.closest("#" + repositoryPanelId)) {
+      if (
+        active === document.body ||
+        active === heading ||
+        active?.closest("#" + repositoryPanelId)
+      ) {
         const target =
           (selection === null
             ? document.getElementById(summaryButtonId)
             : inSummary
               ? (findSummaryRow(selection, section) ?? document.getElementById(headingId))
-              : findGridCell(selection)) ??
-          document.querySelector<HTMLElement>("[data-fills-viewport] h1");
+              : findGridCell(selection)) ?? heading;
 
         target?.focus();
       }

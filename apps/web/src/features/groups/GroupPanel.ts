@@ -111,11 +111,16 @@ export function GroupPanel<M>(
                 checked: current === selected,
                 disabled: busy,
                 onCheck: (checked) => {
-                  const original = draft.expected.members[member.id];
-                  const restore = single && original !== group.id ? original : undefined;
-                  const target = checked ? group.id : restore;
+                  const movedFrom = draft.movedFrom ?? {};
+                  const target = checked ? group.id : movedFrom[member.id];
 
                   return patch({
+                    ...(kind === "repository" && {
+                      movedFrom:
+                        checked && current !== undefined
+                          ? { ...movedFrom, [member.id]: current }
+                          : Record.remove(movedFrom, member.id),
+                    }),
                     members:
                       target === undefined
                         ? Record.remove(draft.members, member.id)
