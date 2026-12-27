@@ -1,11 +1,11 @@
 import { Schema, SchemaGetter, Struct } from "effect";
 
-import { Disk } from "../domain/disk.ts";
+import { FilesystemDisk } from "../domain/disk.ts";
 import { SystemUsage } from "../domain/machine.ts";
 
 const UsageFromAgent1_0 = Schema.Struct({
   ...Struct.omit(SystemUsage.fields, ["disks"]),
-  disk: Schema.NullOr(Schema.Struct(Struct.omit(Disk.fields, ["name", "holdsHome"]))),
+  disk: Schema.NullOr(Schema.Struct(Struct.omit(FilesystemDisk.fields, ["name", "holdsHome"]))),
 }).pipe(
   Schema.decodeTo(Schema.toType(SystemUsage), {
     decode: SchemaGetter.transform(({ disk, ...usage }) => ({
