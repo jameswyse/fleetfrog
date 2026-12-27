@@ -609,6 +609,7 @@ export const wireMessages = {
   ),
   ReportUsage: rpc([
     {
+      readyToMeasureDisk: true,
       usage: {
         cpuUsedShare: 0.375,
         disks: [
@@ -624,6 +625,7 @@ export const wireMessages = {
       tailscaleNode: "n292kg92CNTRL",
     },
     {
+      readyToMeasureDisk: false,
       usage: {
         cpuUsedShare: null,
         disks: [],

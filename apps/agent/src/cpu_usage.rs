@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 pub trait TickCounter: Copy {
     fn ticks_since(self, previous: Self) -> u64;
 }
@@ -85,6 +87,26 @@ pub fn read_ticks() -> Option<SystemTicks> {
             idle: ticks(libc::CPU_STATE_IDLE),
         }
     })
+}
+
+pub fn processor_time(who: libc::c_int) -> Duration {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+
+    if unsafe { libc::getrusage(who, usage.as_mut_ptr()) } != 0 {
+        return Duration::ZERO;
+    }
+
+    let usage = unsafe { usage.assume_init() };
+
+    [usage.ru_utime, usage.ru_stime]
+        .iter()
+        .map(|time| {
+            Duration::new(
+                u64::try_from(time.tv_sec).unwrap_or(0),
+                u32::try_from(time.tv_usec).unwrap_or(0) * 1_000,
+            )
+        })
+        .sum()
 }
 
 #[cfg(test)]

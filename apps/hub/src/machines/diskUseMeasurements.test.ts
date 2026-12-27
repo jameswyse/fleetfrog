@@ -1,5 +1,6 @@
 import { DateTime, Deferred, Effect, Fiber, Layer, Queue, Stream } from "effect";
 import { SqlClient, Statement } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -314,6 +315,130 @@ test(
       const [state] = yield* measurements.watch(machineId).pipe(Stream.take(1), Stream.runCollect);
       assert.equal(state?.measurement._tag, "Idle");
       assert.equal(state?.latest?.groups[0]?.bytes, 70);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "the first idle report after a day starts one measurement, even after a hub restart",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const sessions = yield* AgentSessions;
+      const sql = yield* SqlClient.SqlClient;
+      const commands = yield* connectPump;
+
+      const recent = {
+        ...diskUse(30),
+        measuredAt: DateTime.subtract(yield* DateTime.now, { hours: 23, minutes: 59, seconds: 58 }),
+      };
+
+      yield* sql`insert into disk_use(machine_id, measurement_json) values (${machineId}, ${JSON.stringify(recent)})`;
+      yield* measurements.updateReadiness(machineId, true);
+      yield* sessions.refresh([machineId]);
+      assert.equal((yield* Queue.take(commands))._tag, "Refresh");
+      yield* TestClock.adjust("2 seconds");
+      yield* measurements.updateReadiness(machineId, false);
+      yield* sessions.refresh([machineId]);
+      assert.equal((yield* Queue.take(commands))._tag, "Refresh");
+      yield* measurements.updateReadiness(machineId, true);
+      const request = yield* nextMeasuring(commands);
+      yield* measurements.updateReadiness(machineId, true);
+      yield* report(request, 70);
+      yield* measurements.updateReadiness(machineId, true);
+      yield* sessions.refresh([machineId]);
+      assert.equal((yield* Queue.take(commands))._tag, "Refresh");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "losing power or becoming busy interrupts only background work, and Stop cancels it for the day",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const sessions = yield* AgentSessions;
+      const commands = yield* connectPump;
+      yield* measurements.updateReadiness(machineId, true);
+      const initial = yield* nextMeasuring(commands);
+      yield* measurements.updateReadiness(machineId, false);
+      assert.equal((yield* Queue.take(commands))._tag, "StopMeasuringDiskUse");
+      yield* report(initial, 10);
+      yield* measurements.updateReadiness(machineId, true);
+      assert.notEqual(yield* nextMeasuring(commands), initial);
+      yield* measurements.stop(machineId);
+      assert.equal((yield* Queue.take(commands))._tag, "StopMeasuringDiskUse");
+      yield* measurements.updateReadiness(machineId, true);
+      yield* sessions.refresh([machineId]);
+      assert.equal((yield* Queue.take(commands))._tag, "Refresh");
+      yield* measurements.measure(machineId);
+      const manual = yield* nextMeasuring(commands);
+      yield* measurements.updateReadiness(machineId, false);
+      yield* sessions.refresh([machineId]);
+      assert.equal((yield* Queue.take(commands))._tag, "Refresh");
+      yield* report(manual, 80);
+      const [state] = yield* measurements.watch(machineId).pipe(Stream.take(1), Stream.runCollect);
+      assert.equal(state?.latest?.groups[0]?.bytes, 80);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "reconnecting waits for fresh idle reports and cannot restart a daily measurement forever",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const sessions = yield* AgentSessions;
+      const commands = yield* connectPump;
+      const states = yield* watchedStates;
+      assert.deepEqual(yield* Queue.take(states), ["Idle", null]);
+      yield* measurements.updateReadiness(machineId, true);
+      yield* nextMeasuring(commands);
+      assert.deepEqual(yield* Queue.take(states), ["Measuring", null]);
+
+      for (let n = 0; n < 2; n++) {
+        yield* sessions.disconnect(machineId);
+        const back = yield* connect();
+        assert.deepEqual(yield* Queue.take(states), ["Idle", null]);
+        yield* measurements.updateReadiness(machineId, false);
+        yield* sessions.refresh([machineId]);
+        assert.equal((yield* Queue.take(back))._tag, "Refresh");
+        yield* measurements.updateReadiness(machineId, true);
+        yield* nextMeasuring(back);
+        assert.deepEqual(yield* Queue.take(states), ["Measuring", null]);
+      }
+
+      yield* sessions.disconnect(machineId);
+      assert.deepEqual(yield* Queue.take(states), ["Failed", null]);
+      const back = yield* connect();
+      yield* measurements.updateReadiness(machineId, true);
+      yield* sessions.refresh([machineId]);
+      assert.equal((yield* Queue.take(back))._tag, "Refresh");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "an interrupted daily measurement stays cancellable while offline",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const sessions = yield* AgentSessions;
+      const commands = yield* connectPump;
+      yield* measurements.updateReadiness(machineId, true);
+      yield* nextMeasuring(commands);
+      yield* sessions.disconnect(machineId);
+
+      const [offline] = yield* measurements
+        .watch(machineId)
+        .pipe(Stream.take(1), Stream.runCollect);
+
+      assert.equal(offline?.measurement._tag, "Measuring");
+      yield* measurements.stop(machineId);
+      const back = yield* connect();
+      yield* measurements.updateReadiness(machineId, true);
+      yield* sessions.refresh([machineId]);
+      assert.equal((yield* Queue.take(back))._tag, "Refresh");
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );

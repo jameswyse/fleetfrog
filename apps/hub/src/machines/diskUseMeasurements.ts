@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  Clock,
   Context,
   Data,
   DateTime,
@@ -25,6 +26,7 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { StorageError } from "../persistence/storageFailure.ts";
 
 const maxRestarts = 2;
+const day = 24 * 60 * 60 * 1000;
 
 type Attempt = Data.TaggedEnum<{
   Running: {
@@ -32,7 +34,9 @@ type Attempt = Data.TaggedEnum<{
     readonly sessionId: string;
     readonly startedAt: DateTime.Utc;
     readonly restarts: number;
+    readonly automatic: boolean;
   };
+  WaitingForIdle: { readonly restarts: number };
   Failed: { readonly message: string };
 }>;
 const Attempt = Data.taggedEnum<Attempt>();
@@ -49,6 +53,7 @@ function measurementOf(attempt: Attempt | null) {
   return attempt === null
     ? DiskMeasurement.cases.Idle.make({})
     : Attempt.$match(attempt, {
+        WaitingForIdle: () => DiskMeasurement.cases.Idle.make({}),
         Running: ({ startedAt }) => DiskMeasurement.cases.Measuring.make({ startedAt }),
         Failed: ({ message }) => DiskMeasurement.cases.Failed.make({ message }),
       });
@@ -63,6 +68,10 @@ export class DiskUseMeasurements extends Context.Service<
   {
     readonly watch: (machineId: MachineId) => Stream.Stream<DiskUseState, StorageError>;
     readonly measure: (machineId: MachineId) => Effect.Effect<void>;
+    readonly updateReadiness: (
+      machineId: MachineId,
+      ready: boolean,
+    ) => Effect.Effect<void, StorageError>;
     readonly stop: (machineId: MachineId) => Effect.Effect<void>;
     readonly receive: (report: {
       readonly machineId: MachineId;
@@ -78,6 +87,7 @@ export class DiskUseMeasurements extends Context.Service<
       const attempts = yield* SubscriptionRef.make<Attempts>(new Map());
 
       const commands = yield* Semaphore.make(1);
+      const nextDaily = new Map<MachineId, number>();
 
       const record = (machineId: MachineId, attempt: Attempt) =>
         SubscriptionRef.update(attempts, (current) => new Map(current).set(machineId, attempt));
@@ -108,7 +118,7 @@ export class DiskUseMeasurements extends Context.Service<
       const start = Effect.fnUntraced(function* (
         machineId: MachineId,
         session: OnlineAgent,
-        restarts: number,
+        { automatic, restarts }: { automatic: boolean; restarts: number },
       ) {
         if (!session.capabilities.measuresDiskUse) {
           yield* record(
@@ -122,13 +132,16 @@ export class DiskUseMeasurements extends Context.Service<
         }
 
         const requestId = randomUUID();
+        const startedAt = yield* DateTime.now;
+        nextDaily.set(machineId, DateTime.toEpochMillis(startedAt) + day);
         yield* record(
           machineId,
           Attempt.Running({
             requestId,
             sessionId: session.sessionId,
             restarts,
-            startedAt: yield* DateTime.now,
+            startedAt,
+            automatic,
           }),
         );
         yield* sessions.send(
@@ -137,6 +150,57 @@ export class DiskUseMeasurements extends Context.Service<
           session.since,
         );
       });
+
+      const pauseDaily = (machineId: MachineId, attempt: Extract<Attempt, { _tag: "Running" }>) =>
+        SubscriptionRef.update(attempts, (current) => {
+          if (current.get(machineId) !== attempt) {
+            return current;
+          }
+
+          const next =
+            attempt.restarts >= maxRestarts
+              ? Attempt.Failed({
+                  message:
+                    "Measurement stopped after two restarts. Try again when the machine is idle and plugged in.",
+                })
+              : Attempt.WaitingForIdle({ restarts: attempt.restarts + 1 });
+
+          return new Map(current).set(machineId, next);
+        });
+
+      const applyReadiness = Effect.fnUntraced(
+        function* (machineId: MachineId, session: OnlineAgent, ready: boolean) {
+          if ((yield* sessions.online).get(machineId)?.sessionId !== session.sessionId) {
+            return;
+          }
+
+          const attempt = (yield* SubscriptionRef.get(attempts)).get(machineId);
+
+          if (attempt?._tag === "Running") {
+            if (!ready && attempt.automatic && attempt.sessionId === session.sessionId) {
+              yield* pauseDaily(machineId, attempt);
+              yield* sessions.send(
+                machineId,
+                HubCommand.cases.StopMeasuringDiskUse.make({}),
+                session.since,
+              );
+            }
+
+            return;
+          }
+
+          if (!ready) {
+            return;
+          }
+
+          if (attempt?._tag === "WaitingForIdle") {
+            yield* start(machineId, session, { automatic: true, restarts: attempt.restarts });
+          } else if ((yield* Clock.currentTimeMillis) >= (nextDaily.get(machineId) ?? 0)) {
+            yield* start(machineId, session, { automatic: true, restarts: 0 });
+          }
+        },
+        Semaphore.withPermits(commands, 1),
+      );
 
       const restartInterrupted = Effect.gen(function* () {
         const online = yield* sessions.online;
@@ -153,8 +217,10 @@ export class DiskUseMeasurements extends Context.Service<
               { machineId, requestId: attempt.requestId },
               "Measurement stopped after two restarts. Try again when the connection is stable.",
             );
+          } else if (session && attempt.automatic && session.capabilities.measuresDiskUse) {
+            yield* pauseDaily(machineId, attempt);
           } else if (session) {
-            yield* start(machineId, session, attempt.restarts + 1);
+            yield* start(machineId, session, { automatic: false, restarts: attempt.restarts + 1 });
           }
         }
       }).pipe(Semaphore.withPermits(commands, 1));
@@ -196,9 +262,34 @@ export class DiskUseMeasurements extends Context.Service<
               return;
             }
 
-            yield* start(machineId, session, 0);
+            yield* start(machineId, session, { automatic: false, restarts: 0 });
           },
           Semaphore.withPermits(commands, 1),
+        ),
+        updateReadiness: Effect.fn("DiskUseMeasurements.updateReadiness")(
+          function* (machineId, ready) {
+            const session = (yield* sessions.online).get(machineId);
+
+            if (!session?.capabilities.measuresDiskUse) {
+              return;
+            }
+
+            if (ready && !nextDaily.has(machineId)) {
+              const last = yield* latest(machineId);
+
+              if (last && !nextDaily.has(machineId)) {
+                nextDaily.set(
+                  machineId,
+                  Math.min(
+                    DateTime.toEpochMillis(last.measuredAt),
+                    yield* Clock.currentTimeMillis,
+                  ) + day,
+                );
+              }
+            }
+
+            yield* applyReadiness(machineId, session, ready);
+          },
         ),
         stop: Effect.fn("DiskUseMeasurements.stop")(
           function* (machineId) {

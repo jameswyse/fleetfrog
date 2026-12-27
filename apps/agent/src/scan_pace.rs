@@ -41,7 +41,10 @@ impl Finished {
 }
 
 pub async fn measure_read<T>(read: impl Future<Output = T>) -> (T, Finished) {
-    measure(read, child_processor_time).await
+    measure(read, || {
+        crate::cpu_usage::processor_time(libc::RUSAGE_CHILDREN)
+    })
+    .await
 }
 
 async fn measure<T>(read: impl Future<Output = T>, cpu: impl Fn() -> Duration) -> (T, Finished) {
@@ -56,26 +59,6 @@ async fn measure<T>(read: impl Future<Output = T>, cpu: impl Fn() -> Duration) -
     .await;
 
     (result, Finished::now(cost))
-}
-
-fn child_processor_time() -> Duration {
-    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
-
-    if unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, usage.as_mut_ptr()) } != 0 {
-        return Duration::ZERO;
-    }
-
-    let usage = unsafe { usage.assume_init() };
-
-    [usage.ru_utime, usage.ru_stime]
-        .iter()
-        .map(|time| {
-            Duration::new(
-                u64::try_from(time.tv_sec).unwrap_or(0),
-                u32::try_from(time.tv_usec).unwrap_or(0) * 1_000,
-            )
-        })
-        .sum()
 }
 
 #[cfg(test)]
