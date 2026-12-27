@@ -26,6 +26,7 @@ struct Group {
     id: Option<String>,
     name: Option<String>,
     cost: Option<f64>,
+    extra_for_fast: Option<f64>,
     #[serde(deserialize_with = "or_zero")]
     input: f64,
     #[serde(deserialize_with = "or_zero")]
@@ -70,6 +71,30 @@ fn priced(cost: Option<f64>) -> String {
     cost.map_or("no price".into(), dollars)
 }
 
+fn breakdown_prices(groups: &[Group], total: f64) -> Vec<String> {
+    let mut prices: Vec<_> = groups.iter().map(|group| priced(group.cost)).collect();
+    if total < 0.01 {
+        return prices;
+    }
+    let mut remaining = (total * 100.0).round() as usize;
+    let mut parts = Vec::new();
+    for (index, group) in groups.iter().enumerate() {
+        if let Some(cost) = group.cost {
+            let cents = cost * 100.0;
+            remaining = remaining.saturating_sub(cents.floor() as usize);
+            parts.push((index, cents));
+        }
+    }
+    parts.sort_by(|a, b| b.1.fract().total_cmp(&a.1.fract()));
+    for (rank, (index, cents)) in parts.into_iter().enumerate() {
+        let assigned = cents.floor() + f64::from(rank < remaining);
+        if assigned > 0.0 {
+            prices[index] = dollars(assigned / 100.0);
+        }
+    }
+    prices
+}
+
 pub fn period(from: &str, to: &str) -> String {
     let from = day(from);
     let to = day(to);
@@ -100,6 +125,12 @@ pub fn group_name(by: &str, id: Option<&str>, name: Option<&str>) -> String {
     };
     match (by, id) {
         (_, None) => missing.into(),
+        ("type", Some("input")) => "Input".into(),
+        ("type", Some("cacheRead")) => "Cache read".into(),
+        ("type", Some("cacheWrite")) => "Cache write".into(),
+        ("type", Some("output")) => "Output".into(),
+        ("speed", Some("standard")) => "Standard".into(),
+        ("speed", Some("fast")) => "Fast".into(),
         ("day", Some(id)) => day(id),
         ("week", Some(id)) => format!("Week of {}", day(id)),
         ("agent", Some(id)) => agent_name(id).into(),
@@ -111,6 +142,8 @@ pub fn group_name(by: &str, id: Option<&str>, name: Option<&str>) -> String {
 
 pub fn heading(by: &str) -> &'static str {
     match by {
+        "type" => "TYPE",
+        "speed" => "SPEED",
         "model" => "MODEL",
         "machine" => "MACHINE",
         "branch" => "BRANCH",
@@ -165,16 +198,25 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         .iter()
         .filter_map(|group| group.cost)
         .fold(0.0, f64::max);
+    let prices = match (by, total.cost) {
+        ("type" | "speed", Some(cost)) => breakdown_prices(&usage.groups, cost),
+        _ => usage
+            .groups
+            .iter()
+            .map(|group| priced(group.cost))
+            .collect(),
+    };
     let rows: Vec<Vec<Cell>> = usage
         .groups
         .iter()
-        .map(|group| {
+        .zip(prices)
+        .map(|(group, price)| {
             vec![
                 cell(match (by, &group.id) {
                     ("day", Some(id)) => page.screen.day(id),
                     (_, id) => group_name(by, id.as_deref(), group.name.as_deref()),
                 }),
-                cell(priced(group.cost)).strong(),
+                cell(price).strong(),
                 cell(match group.cost {
                     Some(cost) if most > 0.0 => bar(cost / most, BAR),
                     _ => String::new(),
@@ -202,6 +244,24 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         ],
         &rows,
     );
+    if by == "speed"
+        && let Some(fast) = usage
+            .groups
+            .iter()
+            .find(|group| group.id.as_deref() == Some("fast"))
+    {
+        match fast.extra_for_fast {
+            Some(extra) if fast.unpriced > 0.0 => page.note(format!(
+                "Priced Fast responses include {} extra over the standard rate.",
+                dollars(extra)
+            )),
+            Some(extra) => page.note(format!(
+                "Fast includes {} extra over the standard rate.",
+                dollars(extra)
+            )),
+            None => page.note("No price for Fast responses."),
+        }
+    }
     if let Some(series) = usage
         .series
         .as_ref()
@@ -261,7 +321,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     }
     if by == "project" && !input["by"].is_string() {
         page.note(
-            "Group it another way with --by day, model, agent, machine, repository or branch.",
+            "Group it another way with --by day, model, agent, machine, repository, branch, type or speed.",
         );
     }
     Some(())

@@ -60,6 +60,8 @@ const groupIds = {
   machine: null,
   agent: "codex",
   day: null,
+  type: "input",
+  speed: "fast",
 };
 
 function report(by: UsageGrouping): Omit<UsagePeriod, "scope"> {
@@ -952,7 +954,32 @@ test(
 );
 
 test(
-  "Usage opens on projects and offers groups and filters in the same order",
+  "fast usage offers Speed and saves the choice, and Type hides the repeated token columns",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, saves } = yield* openPage(({ by }) =>
+        Effect.succeed({
+          ...report(by),
+          hasFast: by !== "speed",
+        }),
+      );
+
+      yield* play.expect(HtmlLocator.role("option", { name: "Speed" })).toExist();
+      yield* play.change(grouping, "speed");
+      assert.deepEqual(yield* Queue.take(saves), { usage: { by: "speed", sort: null } });
+      yield* play.expect(column("Speed")).toExist();
+      yield* play.expect(HtmlLocator.role("option", { name: "Speed" })).toExist();
+      yield* play.change(grouping, "type");
+      assert.deepEqual(yield* Queue.take(saves), { usage: { by: "type", sort: null } });
+      yield* play.expect(column("Type")).toExist();
+      yield* play.expect(column("Input")).toBeAbsent();
+      yield* play.expect(button("Show only Input")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Usage offers Type but hides Speed without fast responses",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openPage(({ by }) => Effect.succeed(report(by)));
@@ -968,6 +995,7 @@ test(
         "Branch",
         "Machine",
         "Day",
+        "Type",
       ]);
 
       yield* play.click(button("Filters"));

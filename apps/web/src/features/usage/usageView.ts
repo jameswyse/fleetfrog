@@ -87,6 +87,7 @@ export interface ChartSeries {
 export interface Amount {
   readonly value: number;
   readonly unpriced: number;
+  readonly rounded?: number;
 }
 
 export interface ChartSlot {
@@ -111,6 +112,48 @@ export function measuredAmount(
 
 export function amountOf(measure: UsageMeasure, row: UsageTotal) {
   return measuredAmount(measure, { ...row, tokens: totalTokens(row) });
+}
+
+export function isBreakdown(by: UsageGrouping): by is "type" | "speed" {
+  return by === "type" || by === "speed";
+}
+
+export function roundedCosts(amounts: ReadonlyArray<Amount>, total: Amount) {
+  const cents = (value: number) => Number((value * 100).toPrecision(15));
+
+  const target =
+    total.unpriced > 0 || total.value < 0.01
+      ? Math.floor(cents(total.value))
+      : Math.round(cents(total.value));
+
+  const parts = amounts.map((amount) => {
+    const exact = cents(amount.value);
+    const whole = Math.floor(exact);
+
+    return { amount, whole, fraction: exact - whole };
+  });
+
+  const remaining = target - parts.reduce((sum, part) => sum + part.whole, 0);
+  const order = parts.toSorted((a, b) => b.fraction - a.fraction);
+
+  for (const part of order.slice(0, remaining)) {
+    part.whole++;
+  }
+
+  return parts.map(({ amount, whole }) => ({ ...amount, rounded: whole / 100 }));
+}
+
+export function breakdownCosts({ by, groups, total }: UsagePeriod) {
+  if (!isBreakdown(by)) {
+    return undefined;
+  }
+
+  const rounded = roundedCosts(
+    groups.map((row) => amountOf("cost", row)),
+    amountOf("cost", total),
+  );
+
+  return new Map(groups.map(({ id }, index) => [id, rounded[index]]));
 }
 
 export function groupKey(id: GroupId) {
@@ -306,6 +349,8 @@ export function sortGroups(
   });
 }
 
+type Drillable = Exclude<UsageGrouping, "type" | "speed">;
+
 const nextGrouping = {
   project: ["model", "machine", "day"],
   repository: ["model", "machine", "day"],
@@ -314,9 +359,9 @@ const nextGrouping = {
   model: ["project", "machine", "day"],
   agent: ["model", "project", "day"],
   day: ["project", "model", "machine"],
-} satisfies Record<UsageGrouping, ReadonlyArray<UsageGrouping>>;
+} satisfies Record<Drillable, ReadonlyArray<Drillable>>;
 
-export function groupingAfter(chosen: UsageGrouping, filters: UsageFilters) {
+export function groupingAfter(chosen: Drillable, filters: UsageFilters) {
   return (
     nextGrouping[chosen].find(
       (grouping) => grouping === "day" || filters[grouping] === undefined,

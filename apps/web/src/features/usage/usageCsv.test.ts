@@ -56,3 +56,18 @@ test("days export as dates a spreadsheet can sort", () => {
     /^"2026-03-31",2,/mu,
   );
 });
+
+test("speed exports the premium separately without adding it to cost", () => {
+  const speed = {
+    ...period,
+    by: "speed",
+    groups: [{ ...counts, id: "fast", extraForFast: 6.172839 }],
+    total: counts,
+  } as const;
+
+  const { text } = usageCsv(speed, { names, sort: "cost", ascending: false });
+  assert.match(
+    text,
+    /"Extra for fast \(USD\)"\r\n"Fast",.*12\.345678,-0\.5,6\.172839\r\n"Total",.*12\.345678,-0\.5,6\.172839/u,
+  );
+});

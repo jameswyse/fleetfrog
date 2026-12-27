@@ -7,6 +7,7 @@ import {
   chartUsage,
   labelledSlots,
   sortGroups,
+  roundedCosts,
 } from "./usageView.ts";
 
 import type { UsageGroup } from "@fleetfrog/protocol/domain/usage";
@@ -320,4 +321,34 @@ test("a chart labels every bar that has room, and evenly spaced ones when they d
   );
   assert.deepEqual(labelledSlots(7, 3.4), [0, 3, 6]);
   assert.deepEqual(labelledSlots(30, 0.5), [14]);
+});
+
+test("displayed costs share the total's cents without rounding up an incomplete total", () => {
+  const amounts = [40.412, 37.343, 11.904, 10.431].map((value) => ({ value, unpriced: 0 }));
+
+  const figures = (unpriced: number) =>
+    roundedCosts(amounts, { value: 100.09, unpriced }).map((part) => part.rounded);
+
+  assert.deepEqual(figures(0), [40.41, 37.34, 11.91, 10.43]);
+
+  const parts = [
+    { value: 1.005, unpriced: 0 },
+    { value: 0.004, unpriced: 2 },
+  ];
+
+  assert.deepEqual(
+    roundedCosts(parts, { value: 1.009, unpriced: 2 }).map((part) => part.rounded),
+    [1, 0],
+  );
+  assert.deepEqual(
+    roundedCosts([{ value: 1.005, unpriced: 0 }], { value: 1.005, unpriced: 0 }).map(
+      (part) => part.rounded,
+    ),
+    [1.01],
+  );
+});
+
+test("a breakdown below one cent never assigns a full cent to a row", () => {
+  const input = { value: 0.006, unpriced: 0 };
+  assert.equal(roundedCosts([input], input)[0]?.rounded, 0);
 });

@@ -50,3 +50,7 @@ test("a repository goes by its name in Repos, and one that isn't there by its fu
     "Local repository (0123456)",
   );
 });
+
+test("a positive share below one cent still reads as less than a cent", () => {
+  assert.equal(amountText("cost", { value: 0.003, rounded: 0, unpriced: 0 }), "<$0.01");
+});

@@ -41,6 +41,7 @@ function groupBy<M>(
   by: UsageGrouping,
   onGroup: (by: UsageGrouping) => M,
   withinProject: boolean,
+  hasFast: boolean,
 ) {
   return h.label
     .key("grouping")
@@ -57,6 +58,7 @@ function groupBy<M>(
             onGroup(UsageGrouping.literals.find((literal) => literal === value) ?? by),
           ),
         children: UsageGrouping.literals
+          .filter((value) => value !== "speed" || hasFast || by === "speed")
           .filter((value) => !withinProject || value !== "project")
           .map((grouping) =>
             h.option.key(grouping).attr("value", grouping).children(groupingLabels[grouping].label),
@@ -125,6 +127,7 @@ export function UsageToolbar<M>(
     readonly period: PageFilter<M, DatesField>;
     readonly filters: ReadonlyArray<PageFilter<M> | false>;
     readonly by: UsageGrouping;
+    readonly hasFast: boolean;
     readonly view: ViewOptions<M>;
     readonly onGroup: (by: UsageGrouping) => M;
     readonly onClear: M;
@@ -140,7 +143,7 @@ export function UsageToolbar<M>(
     period,
     filters,
     search: null,
-    grouping: [groupBy(h, by, onGroup, view.usageHref !== null)],
+    grouping: [groupBy(h, by, onGroup, view.usageHref !== null, options.hasFast)],
     actions: [viewOptions(h, view)],
     onClear,
     onOpened,

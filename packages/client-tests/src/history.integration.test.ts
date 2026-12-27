@@ -351,6 +351,9 @@ test(
         [],
       );
 
+      assert.match((yield* query("usage-show", { ...range, by: "speed" })).structuredContent, {
+        groups: [{ id: "standard", ...tokens }],
+      });
       const overTime = query("usage-show", { ...range, series: true });
       assert.match((yield* overTime).structuredContent, {
         ...expected,
@@ -419,6 +422,13 @@ test(
       const report = (by: string) =>
         cli("usage", "show", "--by", by, "--from", "2026-06-01", "--to", "2026-07-02");
 
+      assert.match(JSON.parse(yield* report("type")), {
+        groups: [
+          { id: "cacheRead", cacheRead: 12 },
+          { id: "input", input: 28 },
+          { id: "output", output: 20 },
+        ],
+      });
       const byProject = yield* report("project");
 
       const top = {

@@ -15,7 +15,14 @@ import {
   measureLabels,
   shortStart,
 } from "./usageLabels.ts";
-import { addAmounts, axisTop, chartUsage, labelledSlots } from "./usageView.ts";
+import {
+  breakdownCosts,
+  roundedCosts,
+  addAmounts,
+  axisTop,
+  chartUsage,
+  labelledSlots,
+} from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -135,17 +142,24 @@ export function UsageChart<M>(
   const pointed = cursor === null ? null : Math.min(count - 1, Math.floor(cursor * count));
   const slot = pointed === null ? undefined : slots[pointed];
 
+  const described = slot ?? slots.at(-1);
+  const costs = measure === "cost" ? breakdownCosts(period) : undefined;
+
+  const describedValues =
+    costs && described ? roundedCosts(described.values, described.total) : described?.values;
+
   const amounts = slot
-    ? slot.values
-    : series.map((_, index) =>
-        slots.reduce(
-          (sum, { values: { [index]: amount } }) => (amount ? addAmounts(sum, amount) : sum),
-          { value: 0, unpriced: 0 },
-        ),
+    ? (describedValues ?? [])
+    : series.map(
+        ({ ids }, index) =>
+          costs?.get(ids[0] ?? null) ??
+          slots.reduce(
+            (sum, { values: { [index]: amount } }) => (amount ? addAmounts(sum, amount) : sum),
+            { value: 0, unpriced: 0 },
+          ),
       );
 
   const label = `${stepLabels[step]} ${measureLabels[measure].toLowerCase()}`;
-  const described = slot ?? slots.at(-1);
 
   return h.figure
     .attr("aria-label", label)
@@ -218,7 +232,7 @@ export function UsageChart<M>(
                       ...(by === "day"
                         ? []
                         : series.flatMap((item, index) => {
-                            const amount = described.values[index];
+                            const amount = describedValues?.[index];
 
                             return amount && amount.value + amount.unpriced > 0
                               ? [

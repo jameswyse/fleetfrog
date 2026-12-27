@@ -122,6 +122,56 @@ Greenhouse   $1.50  ██░░░░░░░░░░░░░░    801K    
 }
 
 #[test]
+fn usage_names_token_types_and_shows_the_fast_premium() {
+    let mut answer = usage();
+    let groups = &mut answer["groups"];
+    groups[0]["name"] = Value::Null;
+    groups[1]["name"] = Value::Null;
+    groups[0]["id"] = json!("cacheRead");
+    groups[1]["id"] = json!("cacheWrite");
+    let types = at(80, "usage-show", &answer, json!({"by": "type"}));
+    assert!(
+        types.contains("TYPE") && types.contains("Cache read") && types.contains("Cache write"),
+        "{types}"
+    );
+
+    answer["groups"][0]["id"] = json!("standard");
+    answer["groups"][1]["id"] = json!("fast");
+    answer["groups"][1]["extraForFast"] = json!(6);
+    let speeds = at(80, "usage-show", &answer, json!({"by":"speed"}));
+    assert!(
+        speeds.contains("SPEED") && speeds.contains("Standard"),
+        "{speeds}"
+    );
+    assert!(
+        speeds.contains("Fast includes $6.00 extra over the standard rate."),
+        "{speeds}"
+    );
+}
+
+#[test]
+fn usage_balances_cents_and_reports_partial_fast_prices() {
+    let mut answer = usage();
+    answer["total"]["cost"] = json!(0.028);
+    for (index, speed) in ["standard", "fast"].iter().enumerate() {
+        answer["groups"][index]["name"] = Value::Null;
+        answer["groups"][index]["id"] = json!(speed);
+        answer["groups"][index]["cost"] = json!(0.014);
+    }
+    answer["groups"][1]["extraForFast"] = json!(0.007);
+    answer["groups"][1]["unpriced"] = json!(100);
+    let shown = at(80, "usage-show", &answer, json!({"by": "speed"}));
+    assert!(
+        shown.starts_with("$0.03") && shown.contains("$0.02") && shown.contains(" $0.01 "),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Priced Fast responses include <$0.01 extra"),
+        "{shown}"
+    );
+}
+
+#[test]
 fn a_request_for_approval_shows_its_link_and_says_nothing_has_changed() {
     let answer = json!({"applied": "ApprovalRequested", "result": {"requestId": "r",
         "link": "https://hub.example/approve/r", "expiresAt": "2026-06-11T02:00:00Z"}});

@@ -49,6 +49,7 @@ import {
   filterNames,
   groupingAfter,
   isSameScope,
+  isBreakdown,
   SeriesColors,
   shownMeasure,
   UsagePeriod,
@@ -272,6 +273,11 @@ export const UsageView = Html.component({
       $.run(patch($.props.route, nothingFiltered), ...(refocus ? [focusHeading] : [])),
     Drilled: ($, { by, id }) => {
       const { route } = $.props;
+
+      if (isBreakdown(by)) {
+        return $;
+      }
+
       const next = groupingAfter(by, filtersOf(route));
 
       return $.run(
@@ -370,6 +376,7 @@ export const UsageView = Html.component({
           onFilter: (name, id) => Message.Filtered({ name, id }),
         }),
         by,
+        hasFast: period?.hasFast ?? false,
         view: {
           columns,
           columnOrder,
@@ -420,7 +427,9 @@ export const UsageView = Html.component({
     const sorting = sortOf(route, measure);
 
     const drillable =
-      period.by === "day" ? period.from !== period.to : filters[period.by] === undefined;
+      period.by === "day"
+        ? period.from !== period.to
+        : !isBreakdown(period.by) && filters[period.by] === undefined;
 
     const counting = uncounted > 0 ? countingText(uncounted) : null;
 
@@ -473,9 +482,12 @@ export const UsageView = Html.component({
           measure,
           names,
           colors,
-          columns: inColumnOrder(extraColumns, columnOrder)
-            .map(({ column }) => column)
-            .filter((column) => columns.includes(column)),
+          columns:
+            period.by === "type"
+              ? []
+              : inColumnOrder(extraColumns, columnOrder)
+                  .map(({ column }) => column)
+                  .filter((column) => columns.includes(column)),
           ...sorting,
           onSort: (sort) =>
             Message.Sorted({
