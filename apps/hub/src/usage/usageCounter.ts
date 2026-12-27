@@ -9,7 +9,7 @@ import { lockHistory } from "../history/lockHistory.ts";
 import { readTime } from "../history/sessionSummary.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
-import { codexTurnKey, modelResponses, type ModelResponse } from "./modelResponses.ts";
+import { modelResponses, type ModelResponse } from "./modelResponses.ts";
 import { readBranches } from "./recordedBranch.ts";
 import { totalsBy, usageRows } from "./usageTotals.ts";
 
@@ -29,95 +29,6 @@ export interface HeldResponse extends ModelResponse {
   readonly key: string;
   readonly at: string;
 }
-
-function heldKeys({ key, copyKey }: HeldResponse) {
-  return copyKey ? [key, copyKey] : [key];
-}
-
-export function responseKeys(response: HeldResponse) {
-  return response.coveredBy ? [response.key, response.coveredBy] : heldKeys(response);
-}
-
-const decodePeerReports = Schema.decodeUnknownResult(
-  Schema.Array(Schema.Struct({ session: SessionId, details: Schema.fromJsonString(Usage) })),
-);
-
-type RecordedUsage = { readonly session: typeof SessionId.Type; readonly details: Usage };
-
-function legacyReports(reports: readonly RecordedUsage[]) {
-  const keys = new Map<Usage, string>();
-
-  for (const recorded of Map.groupBy(reports, ({ session }) => session).values()) {
-    let anchor: string | null = null;
-    let offset = 0;
-
-    for (const { details } of recorded.toReversed()) {
-      const { last, turn, total } = details;
-
-      if (total) {
-        anchor = codexTurnKey(details);
-        offset = 0;
-      }
-
-      if (anchor && last) {
-        keys.set(details, JSON.stringify([anchor, offset, turn, last.input, last.output]));
-      }
-
-      offset++;
-    }
-  }
-
-  return keys;
-}
-
-export const copiedResponseIds = Effect.fnUntraced(function* (
-  owner: UserId,
-  reports: readonly RecordedUsage[],
-) {
-  const missing = reports.flatMap(({ session, details }) => {
-    const key = codexTurnKey(details);
-
-    return key && details.last && !details.responseId ? [{ session, key }] : [];
-  });
-
-  if (!missing.length) {
-    return (report: Usage) => report;
-  }
-
-  const sql = yield* SqlClient.SqlClient;
-
-  const copies = yield* sql`with peers as (
-    select distinct r.session from jsonb_to_recordset(${JSON.stringify(missing)}::jsonb) m(session uuid,key text)
-    join history_responses r on r.owner=${owner} and r.key=m.key and r.session<>m.session
-  )
-  select e.session,e.details from peers p join history_events e using(session)
-  join history_sessions s on s.owner=e.owner and s.session=e.session
-  where e.owner=${owner} and e.kind='usage' and e.ordinal<s.events
-  order by e.session,e.ordinal`;
-
-  const parsed = decodePeerReports(copies);
-
-  if (parsed._tag === "Failure" || !parsed.success.length) {
-    return (report: Usage) => report;
-  }
-
-  const ids = new Map<string, string | null>();
-
-  for (const [{ responseId }, key] of legacyReports(parsed.success)) {
-    if (responseId) {
-      ids.set(key, ids.has(key) && ids.get(key) !== responseId ? null : responseId);
-    }
-  }
-
-  const keys = legacyReports(reports);
-
-  return (report: Usage) => {
-    const key = keys.get(report);
-    const responseId = key && ids.get(key);
-
-    return responseId && !report.responseId ? { ...report, responseId } : report;
-  };
-});
 
 export const bucketMillis = 15 * 60 * 1000;
 
@@ -179,19 +90,8 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
 
   const reports = decodeUsage(rows);
   const events = reports._tag === "Failure" ? [] : reports.success.map(({ details }) => details);
-
-  const identify = yield* copiedResponseIds(
-    owner,
-    events.map((details) => ({ session, details })),
-  );
-
-  const { held, unusable } = heldResponses(session, modelResponses(events.map(identify)));
-
-  const holdings = JSON.stringify(
-    held.flatMap((response) =>
-      heldKeys(response).map((key) => ({ key, at: response.at, output: response.output })),
-    ),
-  );
+  const { held, unusable } = heldResponses(session, modelResponses(events));
+  const holdings = JSON.stringify(held.map(({ key, at, output }) => ({ key, at, output })));
 
   yield* sql`with current as (
       select key,at,output
@@ -231,7 +131,7 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
   const branchAt = yield* readBranches(owner, session);
 
   const byBranch = Map.groupBy(
-    held.filter((response) => !responseKeys(response).some((key) => copies.has(key))),
+    held.filter(({ key }) => !copies.has(key)),
     ({ at }) => branchAt(at),
   );
 

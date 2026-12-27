@@ -2,7 +2,6 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { responseCosts } from "../../usage/responseCosts.ts";
-import { responseKeys } from "../../usage/usageCounter.ts";
 import { recordedFailures } from "../activity/callFailures.ts";
 import { readCompactions } from "../activity/readCompactions.ts";
 import { callSummary } from "../callSummary.ts";
@@ -119,7 +118,7 @@ const priceResponses = Effect.fnUntraced(function* (
   owner: UserId,
   responses: readonly PlacedResponse[],
 ) {
-  const keys = responses.flatMap(responseKeys);
+  const keys = responses.map(({ key }) => key);
   const counted = [...(yield* responsesCountedHere(owner, responses, keys))];
   const position = new Map(counted.map((response, index) => [response, index]));
   const costs = yield* responseCosts(counted, (response) => position.get(response) ?? 0);
