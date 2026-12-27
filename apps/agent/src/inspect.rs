@@ -187,6 +187,86 @@ pub async fn tracked_files_a_stash_loses(path: &str) -> Result<Vec<String>, Comm
     Ok(shown(&lost))
 }
 
+pub async fn untracked_files_a_stash_overwrites(path: &str) -> Result<Vec<String>, CommandFailed> {
+    let replaced = run_tool_bytes(
+        "git",
+        path,
+        &[
+            "diff-index",
+            "--raw",
+            "--no-renames",
+            "--diff-filter=DT",
+            "-z",
+            "HEAD",
+        ],
+    )
+    .await?;
+    let mut entries = replaced.split(|byte| *byte == 0);
+    let mut removed = Vec::new();
+    let mut lost = Vec::new();
+
+    while let (Some(change), Some(name)) = (entries.next(), entries.next()) {
+        let mut modes = change.split(|byte| *byte == b' ');
+        let (before, after) = (modes.next(), modes.next());
+
+        if before == Some(b":160000") {
+            continue;
+        }
+
+        if after == Some(b"160000") {
+            lost.push(path_from_git(name));
+        } else {
+            removed.push(path_from_git(name));
+        }
+    }
+
+    let checkout = PathBuf::from(path);
+    let in_the_way = ask(path, move || {
+        removed
+            .iter()
+            .filter_map(|file| in_the_way_of(&checkout, file))
+            .collect::<HashSet<_>>()
+    })
+    .await?;
+    let mut arguments = vec!["--literal-pathspecs", "ls-files", "--others", "-z", "--"];
+    let listed = arguments.len();
+
+    for place in &in_the_way {
+        match place.to_str() {
+            Some(name) => arguments.push(name),
+            None => lost.push(place.clone()),
+        }
+    }
+
+    if arguments.len() > listed {
+        let untracked = run_tool_bytes("git", path, &arguments).await?;
+        lost.extend(
+            untracked
+                .split(|byte| *byte == 0)
+                .filter(|name| !name.is_empty())
+                .map(path_from_git),
+        );
+    }
+
+    Ok(shown(&lost))
+}
+
+fn in_the_way_of(checkout: &Path, file: &Path) -> Option<PathBuf> {
+    let is_folder = |place: &Path| {
+        std::fs::symlink_metadata(checkout.join(place))
+            .ok()
+            .map(|found| found.is_dir())
+    };
+    let replaced_parent = file
+        .ancestors()
+        .skip(1)
+        .find(|parent| is_folder(parent) == Some(false));
+
+    replaced_parent
+        .or_else(|| (is_folder(file) == Some(true)).then_some(file))
+        .map(Path::to_path_buf)
+}
+
 async fn tracked_files_a_stash_leaves(path: &str) -> Result<Vec<PathBuf>, CommandFailed> {
     tracked_files_tagged(path, |tag| tag.eq_ignore_ascii_case("s")).await
 }

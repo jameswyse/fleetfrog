@@ -2950,6 +2950,67 @@ async fn guarded_switch_and_stash_skip_a_replacement_repo_at_the_same_commit() {
 }
 
 #[tokio::test]
+async fn untracked_work_where_git_puts_a_tracked_file_back_is_never_lost() {
+    use crate::actions::git_actions::{discard_changes, stash_changes, switch_branch};
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    fs::write(home.path("main/plan"), "tracked").unwrap();
+    fs::create_dir(home.path("main/notes")).unwrap();
+    fs::write(home.path("main/notes/today"), "tracked").unwrap();
+    fs::write(home.path("main/.gitignore"), "*.log\n").unwrap();
+    git(&main.path, &["add", "."]).await;
+    git(&main.path, &["commit", "-m", "Plan"]).await;
+    git(&main.path, &["branch", "next"]).await;
+
+    let refuses = async |lost: &str| {
+        for outcome in [
+            switch_branch(&main, "next", false, true, &context()).await,
+            stash_changes(&main, &context()).await,
+            discard_changes(&main, &context()).await,
+        ] {
+            let message = format!("{outcome:?}");
+            assert!(message.contains(lost), "{message}");
+        }
+        assert!(fs::exists(home.path(&format!("main/{lost}"))).unwrap());
+        assert_eq!(git(&main.path, &["stash", "list"]).await, "");
+    };
+
+    git(&main.path, &["mv", "plan", "old-plan"]).await;
+    fs::create_dir(home.path("main/plan")).unwrap();
+    fs::write(home.path("main/plan/work"), "only copy").unwrap();
+    refuses("plan/work").await;
+    fs::rename(home.path("main/plan/work"), home.path("main/plan/run.log")).unwrap();
+    refuses("plan/run.log").await;
+    fs::remove_dir_all(home.path("main/plan")).unwrap();
+    git(&main.path, &["reset", "--hard"]).await;
+
+    fs::remove_file(home.path("main/plan")).unwrap();
+    git(&home.path("main"), &["init", "plan"]).await;
+    git(
+        &home.path("main/plan"),
+        &["commit", "--allow-empty", "-m", "Inner"],
+    )
+    .await;
+    refuses("plan").await;
+    fs::remove_dir_all(home.path("main/plan")).unwrap();
+    git(&main.path, &["reset", "--hard"]).await;
+
+    fs::remove_dir_all(home.path("main/notes")).unwrap();
+    fs::write(home.path("main/notes"), "only copy").unwrap();
+    refuses("notes").await;
+
+    git(&main.path, &["add", "."]).await;
+    switch_branch(&main, "next", false, true, &context())
+        .await
+        .unwrap();
+    assert_eq!(git(&main.path, &["branch", "--show-current"]).await, "next");
+    assert_eq!(
+        fs::read_to_string(home.path("main/notes/today")).unwrap(),
+        "tracked"
+    );
+}
+
+#[tokio::test]
 async fn guarded_stash_leaves_a_new_file_and_the_reviewed_file_in_place() {
     use crate::actions::git_actions::stash_changes;
     use crate::protocol::{ActionOutcome, ReviewedChanges, SkipReason, skipped};
