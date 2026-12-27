@@ -1,5 +1,4 @@
 import { branchStanding } from "@fleetfrog/protocol/domain/branchStanding";
-import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 
 import type { BranchStanding } from "@fleetfrog/protocol/domain/branchStanding";
 import type {
@@ -8,7 +7,6 @@ import type {
   GitStatus,
   LocalBranch,
 } from "@fleetfrog/protocol/domain/checkout";
-import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
 export interface TidyCandidate {
   readonly name: string;
@@ -26,38 +24,6 @@ interface BranchTidying {
   readonly candidates: ReadonlyArray<TidyCandidate>;
   readonly kept: ReadonlyArray<KeptBranch>;
   readonly ignored: ReadonlyArray<string>;
-}
-
-export function branchesInOtherWorktrees({
-  repository,
-  machineId,
-  checkout,
-}: {
-  readonly repository: Repository;
-  readonly machineId: Machine["id"];
-  readonly checkout: Checkout;
-}): ReadonlyMap<string, string> {
-  const clone = repository.checkouts.filter(
-    (entry) => entry.machineId === machineId && clonePath(entry.checkout) === clonePath(checkout),
-  );
-
-  const read = clone
-    .filter((entry) => entry.checkout.path !== checkout.path)
-    .flatMap<readonly [string, string]>(({ checkout: other }) =>
-      other.status._tag === "Read" && other.status.git.head._tag === "Branch"
-        ? [[other.status.git.head.name, other.path]]
-        : [],
-    );
-
-  const listed = clone.flatMap(({ checkout: other }) =>
-    other.status._tag === "Read"
-      ? other.status.git.worktrees
-          .filter(({ path }) => path !== checkout.path)
-          .flatMap(({ branch, path }) => (branch === null ? [] : [[branch, path] as const]))
-      : [],
-  );
-
-  return new Map([...listed, ...read]);
 }
 
 export function recentFirst(left: LocalBranch, right: LocalBranch): number {
@@ -118,3 +84,5 @@ export function isPreselected(candidate: TidyCandidate): boolean {
     (standing._tag === "Merged" || standing._tag === "MergedPullRequest") && !candidate.isDefault
   );
 }
+
+export { branchesInOtherWorktrees } from "@fleetfrog/protocol/domain/switchEligibility";

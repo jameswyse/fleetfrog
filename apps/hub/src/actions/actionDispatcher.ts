@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Array as Arr, Context, DateTime, Effect, Layer, Queue, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
+import { HubCommand, type GitGuard } from "@fleetfrog/protocol/agent/rpcs";
 import { Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
 import { ActionOutcome, ActionUpdate, requestTier } from "@fleetfrog/protocol/domain/action";
 import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
@@ -41,7 +41,10 @@ export class ActionDispatcher extends Context.Service<
         readonly fleet: Fleet;
         readonly label: string | null;
         readonly checkRuns: Effect.Effect<
-          (machineId: MachineId, path: string) => ActionOutcome | null,
+          (
+            machineId: MachineId,
+            path: string,
+          ) => ActionOutcome | { readonly guard: GitGuard } | null,
           StorageError
         >;
       },
@@ -169,16 +172,16 @@ export class ActionDispatcher extends Context.Service<
                   continue;
                 }
 
-                const outcome = blocker?.(machineId, path);
+                const check = blocker?.(machineId, path);
 
-                if (outcome) {
-                  yield* settle({ runId, machineId }, outcome);
+                if (check && "_tag" in check) {
+                  yield* settle({ runId, machineId }, check);
                   continue;
                 }
 
                 const sessionId = yield* sessions.send(
                   machineId,
-                  HubCommand.cases.RunAction.make({ runId, request: action }),
+                  HubCommand.cases.RunAction.make({ runId, request: action, ...check }),
                   expected.get(machineId),
                 );
 

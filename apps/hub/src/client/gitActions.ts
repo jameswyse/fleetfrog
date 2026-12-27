@@ -1,0 +1,462 @@
+import { Array as Arr, Effect, Predicate, Schema } from "effect";
+
+import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
+import { ActionRequest, SkipReason, type ActionOutcome } from "@fleetfrog/protocol/domain/action";
+import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
+import { BatchRequest, maximumBatchRuns } from "@fleetfrog/protocol/domain/activity";
+import { clonePath } from "@fleetfrog/protocol/domain/checkout";
+import { validateCloneDestination, cloneSource } from "@fleetfrog/protocol/domain/cloneDestination";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { pullBlocker } from "@fleetfrog/protocol/domain/pullEligibility";
+import { stashBlocker } from "@fleetfrog/protocol/domain/stashEligibility";
+import {
+  branchesInOtherWorktrees,
+  switchBlocker,
+} from "@fleetfrog/protocol/domain/switchEligibility";
+
+import { revisionOf } from "./settingActions.ts";
+
+import type { GitGuard } from "@fleetfrog/protocol/agent/rpcs";
+import type { ActionScope } from "@fleetfrog/protocol/domain/activity";
+import type { GitStatus } from "@fleetfrog/protocol/domain/checkout";
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+
+import type { GitFleet } from "../catalogue/fleetFeed.ts";
+
+const Target = Schema.NonEmptyString;
+const checkoutInputs = { target: Target, machineId: MachineId, path: Schema.NonEmptyString };
+
+export const gitInputs = {
+  Pull: {
+    input: Schema.Struct({
+      target: Target,
+      targets: BatchRequest.cases.Pull.fields.targets.check(Schema.isMaxLength(maximumBatchRuns)),
+    }),
+  },
+  Clone: {
+    input: Schema.Struct({
+      target: Target,
+      clones: BatchRequest.cases.CloneRepositories.fields.clones,
+    }),
+  },
+  Switch: {
+    input: Schema.Struct({ ...checkoutInputs, branch: ActionRequest.cases.Switch.fields.branch }),
+  },
+  Stash: { input: Schema.Struct(checkoutInputs) },
+};
+
+const GitAction = Schema.TaggedUnion(gitInputs);
+type GitAction = typeof GitAction.Type;
+
+export const gitAreas = { pull: "Pull", clone: "Clone", switch: "Switch", stash: "Stash" } as const;
+
+export const unavailable =
+  "The checkout is unavailable. Reconnect the drive or check the agent can read the folder, then rescan.";
+
+export const originConflict =
+  "The worktrees report different origins. Rescan the machine before trying again.";
+
+export function location(machineId: MachineId, path: string) {
+  return JSON.stringify([machineId, path]);
+}
+
+const invalid = (reason: string) => new InvalidAction({ reason });
+
+function machineProblem(machine: Machine, action: GitAction["_tag"]) {
+  const label = machineLabel(machine);
+  const blocker = actionBlocker(machine, action);
+
+  if (blocker !== null) {
+    return blocker._tag === "MachineOffline"
+      ? `${label} is offline. Reconnect it first.`
+      : `Check the Git permissions and repo settings on ${label}.`;
+  }
+
+  if (action === "Clone") {
+    return machine.discoveryRoots.length ? null : `Set a repository folder on ${label} first.`;
+  }
+
+  return machine.connection._tag === "Online" && machine.connection.capabilities.checksGitState
+    ? null
+    : `Update the FleetFrog agent on ${label} before changing working files.`;
+}
+
+function gitProblem(action: "Pull" | "Switch" | "Stash", git: GitStatus) {
+  if (action === "Pull") {
+    return pullBlocker(git);
+  }
+
+  if (action === "Stash") {
+    return git.changed.total !== git.changed.items.length ||
+      git.untracked.total !== git.untracked.items.length
+      ? "The agent reported only some of the files. Review and stash them on the machine."
+      : stashBlocker(git);
+  }
+
+  if (git.operation !== null) {
+    return SkipReason.cases.OperationInProgress.make({ operation: git.operation });
+  }
+
+  return git.changed.total ? "Stash the tracked changes before switching branches." : null;
+}
+
+function checkoutPage(fleet: GitFleet, action: "Pull" | "Switch" | "Stash", target: string) {
+  const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
+
+  const copies = fleet.repositories.flatMap((repository) =>
+    repository.checkouts.flatMap(({ machineId, checkout }) => {
+      const machine = machines.get(machineId);
+      const repositoryKey = repository.key;
+
+      if (
+        !machine ||
+        (target !== repositoryKey &&
+          !(action === "Pull" && (target === "all" || target === machineId)))
+      ) {
+        return [];
+      }
+
+      const { path, status } = checkout;
+      const git = status._tag === "Read" ? status.git : null;
+
+      const statusProblem = git
+        ? gitProblem(action, git)
+        : "Git status is unavailable. Rescan the machine first.";
+
+      const blocked = checkout.unavailable
+        ? unavailable
+        : fleet.hasOriginConflict(machineId, checkout)
+          ? originConflict
+          : (machineProblem(machine, action) ?? statusProblem);
+
+      const taken =
+        action === "Switch" ? branchesInOtherWorktrees({ repository, machineId, checkout }) : null;
+
+      const branches =
+        git && taken
+          ? git.branches.items.flatMap(({ name, tip }) =>
+              taken.has(name) || switchBlocker(git, name)
+                ? []
+                : [{ name, commit: tip?.sha ?? null }],
+            )
+          : undefined;
+
+      const changes =
+        action === "Stash" && git
+          ? { changed: git.changed.items, untracked: git.untracked.items }
+          : undefined;
+
+      const current = {
+        machineId,
+        path,
+        repositoryKey,
+        blocked,
+        ...(git && { head: git.head, commit: git.lastCommit?.sha ?? null }),
+        ...(branches && { branches }),
+        ...(changes && { changes }),
+      };
+
+      const guard: GitGuard | undefined =
+        git && !blocked
+          ? {
+              repositoryKey,
+              branch: git.head._tag === "Detached" ? null : git.head.name,
+              commit: git.lastCommit?.sha ?? null,
+              ...(action === "Pull" &&
+                git.head._tag === "Branch" &&
+                git.head.upstream && {
+                  upstream: git.head.upstream.name,
+                }),
+              ...(changes && { changes }),
+            }
+          : undefined;
+
+      return [
+        { current, guard, identity: [machine.pairedAt, clonePath(checkout), checkout.originUrl] },
+      ];
+    }),
+  );
+
+  return {
+    current: copies.map(({ current }) => current),
+    revision: revisionOf(action, [target, copies]),
+    copies: new Map(
+      copies.map((copy) => [location(copy.current.machineId, copy.current.path), copy]),
+    ),
+  };
+}
+
+function clonePage(fleet: GitFleet, target: string) {
+  const sources = fleet.repositories
+    .filter(({ key }) => target === "all" || target === key)
+    .map((repository) => {
+      const url = cloneSource(repository);
+
+      const available = repository.checkouts.some(
+        ({ machineId, checkout }) =>
+          checkout.originUrl === url &&
+          !checkout.unavailable &&
+          !fleet.hasOriginConflict(machineId, checkout),
+      );
+
+      return {
+        repositoryKey: repository.key,
+        name: repository.label,
+        url,
+        blocked: !url
+          ? "No clone URL is available for this repo."
+          : !available
+            ? "The source is unavailable or has conflicting origins. Rescan first."
+            : null,
+      };
+    });
+
+  const machines = fleet.machines.map((machine) => ({
+    machineId: machine.id,
+    name: machineLabel(machine),
+    roots: machine.discoveryRoots,
+    blocked: machineProblem(machine, "Clone"),
+  }));
+
+  const occupied = fleet.repositories.flatMap((repo) =>
+    repo.checkouts.map(({ machineId, checkout }) => [
+      machineId,
+      checkout.path,
+      checkout.unavailable,
+    ]),
+  );
+
+  return {
+    current: {
+      repositories: sources.map(({ repositoryKey, name, blocked }) => ({
+        repositoryKey,
+        name,
+        blocked,
+      })),
+      machines,
+    },
+    revision: revisionOf("Clone", [
+      target,
+      sources,
+      machines,
+      occupied,
+      fleet.machines.map((machine) => [
+        machine.pairedAt,
+        machine.info.homeDirectory,
+        machine.archiveFolder,
+      ]),
+    ]),
+  };
+}
+
+export function readGit(fleet: GitFleet, action: GitAction["_tag"], target: string) {
+  if (action === "Clone") {
+    const { current, revision } = clonePage(fleet, target);
+
+    return current.repositories.length
+      ? {
+          current,
+          revision,
+          help: "Give clones with repositoryKey, machineId and a new destination under a listed repo folder. Use the same target.",
+        }
+      : undefined;
+  }
+
+  const { current, revision } = checkoutPage(fleet, action, target);
+
+  const help = {
+    Pull: "Choose one or more unblocked copies. Give each machineId, repositoryKey and path in targets.",
+    Switch:
+      "Give the machineId, path and a listed local branch. Stash tracked changes separately first.",
+    Stash:
+      "Give the machineId and path. Stash includes untracked files and leaves ignored files in place.",
+  };
+
+  return current.length ? { current, revision, help: help[action] } : undefined;
+}
+
+const planClone = Effect.fnUntraced(function* (
+  fleet: GitFleet,
+  { target, clones }: Extract<GitAction, { _tag: "Clone" }>["input"],
+  revision: string,
+) {
+  const page = clonePage(fleet, target);
+
+  if (page.revision !== revision) {
+    return yield* new ActionChanged();
+  }
+
+  const destinations = new Set<string>();
+
+  for (const { repositoryKey, machineId, destination } of clones) {
+    const source = page.current.repositories.find((repo) => repo.repositoryKey === repositoryKey);
+    const machine = fleet.machines.find((item) => item.id === machineId);
+
+    if (!source || !machine) {
+      return yield* invalid("Choose a repo and machine listed in the clone area.");
+    }
+
+    const problem = source.blocked ?? machineProblem(machine, "Clone");
+
+    if (problem) {
+      return yield* invalid(problem);
+    }
+
+    if (destination.includes("\0") || !destination.isWellFormed()) {
+      return yield* invalid("Choose a valid folder name for the clone.");
+    }
+
+    const folder = validateCloneDestination({
+      destination,
+      machine,
+      repositories: fleet.repositories,
+    });
+
+    if ("problem" in folder) {
+      return yield* invalid(folder.problem);
+    }
+
+    if (destinations.has(location(machineId, folder.path))) {
+      return yield* invalid("Choose a different destination for each clone.");
+    }
+
+    destinations.add(location(machineId, folder.path));
+  }
+
+  const [first, ...others] = clones;
+
+  const request: BatchRequest = others.every((item) => item.repositoryKey === first.repositoryKey)
+    ? {
+        _tag: "Clone",
+        repositoryKey: first.repositoryKey,
+        targets: Arr.map(clones, ({ machineId, destination }) => ({ machineId, destination })),
+      }
+    : { _tag: "CloneRepositories", groupName: "Selected repos", clones };
+
+  return { request, guards: null };
+});
+
+function pullScope({
+  target,
+  targets: [first, ...others],
+}: Extract<GitAction, { _tag: "Pull" }>["input"]): ActionScope {
+  if (!others.length) {
+    return { _tag: "Checkout", machineId: first.machineId, path: first.path };
+  }
+
+  if (target === "all") {
+    return { _tag: "All" };
+  }
+
+  return target === first.machineId
+    ? { _tag: "Machine", machineId: first.machineId }
+    : { _tag: "Repository", repositoryKey: first.repositoryKey };
+}
+
+const prepareGit = Effect.fnUntraced(function* (
+  fleet: GitFleet,
+  action: GitAction,
+  revision: string,
+) {
+  if (action._tag === "Clone") {
+    return yield* planClone(fleet, action.input, revision);
+  }
+
+  const { target } = action.input;
+  const page = checkoutPage(fleet, action._tag, target);
+  const guards = new Map<string, GitGuard>();
+  const targets = action._tag === "Pull" ? action.input.targets : [action.input];
+
+  for (const item of targets) {
+    const key = location(item.machineId, item.path);
+    const copy = page.copies.get(key);
+
+    if (
+      !copy ||
+      ("repositoryKey" in item && item.repositoryKey !== copy.current.repositoryKey) ||
+      guards.has(key)
+    ) {
+      return yield* invalid("Choose each checkout once from the reviewed target.");
+    }
+
+    if (!copy.guard) {
+      return yield* invalid(
+        Predicate.isString(copy.current.blocked)
+          ? copy.current.blocked
+          : "Choose an unblocked checkout. Check its Git status first.",
+      );
+    }
+
+    if (
+      action._tag === "Switch" &&
+      !copy.current.branches?.some(({ name }) => name === action.input.branch)
+    ) {
+      return yield* invalid("Choose an available local branch from the switch area.");
+    }
+
+    guards.set(key, copy.guard);
+  }
+
+  if (page.revision !== revision) {
+    return yield* new ActionChanged();
+  }
+
+  if (action._tag === "Pull") {
+    const scope = pullScope(action.input);
+
+    return {
+      request: { _tag: "Pull", scope, targets: action.input.targets } satisfies BatchRequest,
+      guards,
+    };
+  }
+
+  const { path, machineId } = action.input;
+
+  const request =
+    action._tag === "Switch"
+      ? ({
+          _tag: "Switch",
+          path,
+          branch: action.input.branch,
+          stashChanges: false,
+          discardChanges: false,
+        } as const)
+      : ({ _tag: "Stash", path } as const);
+
+  return {
+    request: { _tag: "Targeted", runs: [{ machineId, request }] } satisfies BatchRequest,
+    guards,
+  };
+});
+
+export const changed: ActionOutcome = {
+  _tag: "Skipped",
+  reason: { _tag: "ChangedSinceInspection" },
+};
+
+export const planGit = Effect.fnUntraced(function* (
+  fleet: GitFleet,
+  action: GitAction,
+  revision: string,
+) {
+  const { request, guards } = yield* prepareGit(fleet, action, revision);
+
+  const check = (latest: GitFleet) => {
+    if (readGit(latest, action._tag, action.input.target)?.revision !== revision) {
+      return () => changed;
+    }
+
+    return (id: MachineId, path: string) => {
+      if (!guards) {
+        return null;
+      }
+
+      const guard = guards.get(location(id, path));
+
+      return guard ? { guard } : changed;
+    };
+  };
+
+  return { request, check };
+});

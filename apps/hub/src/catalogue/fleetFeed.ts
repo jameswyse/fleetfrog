@@ -12,6 +12,8 @@ import {
 
 import { compareVersions } from "@fleetfrog/protocol/domain/agentUpdate";
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
+import { clonePath } from "@fleetfrog/protocol/domain/checkout";
+import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
 import { fleetChanges } from "@fleetfrog/protocol/domain/fleetChange";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { machineRepositoryTotals } from "@fleetfrog/protocol/domain/repositoryTotals";
@@ -59,11 +61,53 @@ function fleetOverview(parts: FleetParts): FleetParts {
   };
 }
 
+export type GitFleet = Fleet & {
+  readonly hasOriginConflict: (machineId: string, checkout: Checkout) => boolean;
+};
+
+function gitFleet(fleet: Fleet, parts: FleetParts): GitFleet {
+  const origins = new Map<string, string | null>();
+
+  const archives = new Map<string, string>();
+
+  for (const [id, { machine, checkouts }] of parts.machines) {
+    if (machine.archiveFolder !== null) {
+      archives.set(id, expandHome(machine.archiveFolder, machine.info.homeDirectory));
+    }
+
+    for (const checkout of checkouts.values()) {
+      if (checkout.unavailable) {
+        continue;
+      }
+
+      const clone = JSON.stringify([id, clonePath(checkout)]);
+      const origin = JSON.stringify([repositoryKey(checkout.identity), checkout.originUrl]);
+      origins.set(clone, origins.has(clone) && origins.get(clone) !== origin ? null : origin);
+    }
+  }
+
+  return {
+    ...fleet,
+    repositories: fleet.repositories.flatMap((repository) => {
+      const checkouts = repository.checkouts.filter(({ machineId, checkout }) => {
+        const archive = archives.get(machineId);
+
+        return archive === undefined || !isWithin(checkout.path, archive);
+      });
+
+      return checkouts.length ? [{ ...repository, checkouts }] : [];
+    }),
+    hasOriginConflict: (id, checkout) =>
+      origins.get(JSON.stringify([id, clonePath(checkout)])) === null,
+  };
+}
+
 export class FleetFeed extends Context.Service<
   FleetFeed,
   {
     readonly invalidate: Effect.Effect<void>;
     readonly current: (role: Role, fresh?: boolean) => Effect.Effect<Fleet, StorageError>;
+    readonly git: (role: Role, fresh?: boolean) => Effect.Effect<GitFleet, StorageError>;
     readonly watch: (role: Role) => Stream.Stream<Fleet, StorageError>;
     readonly changesFor: (
       role: Role,
@@ -223,6 +267,11 @@ export class FleetFeed extends Context.Service<
         current: Effect.fn("FleetFeed.current")((role, fresh) =>
           Effect.flatMap(fresh ? read(true) : latest, ({ fleet }) => fleet[role]),
         ),
+        git: Effect.fn("FleetFeed.git")(function* (role, fresh) {
+          const snapshot = yield* fresh ? read(true) : latest;
+
+          return gitFleet(yield* snapshot.fleet[role], yield* snapshot.full.admin);
+        }),
         watch: (role) => Stream.mapEffect(states, ({ fleet }) => fleet[role]),
         changesFor: (role, view) =>
           states.pipe(

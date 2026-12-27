@@ -6,54 +6,8 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { installationWithMachine } from "./testInstallation.ts";
+import { fleetClient as setup } from "./testFleetClient.ts";
 import { connect, reply } from "./testMcpClient.ts";
-
-const setup = Effect.gen(function* () {
-  const hub = yield* installationWithMachine;
-  const owner = yield* hub.signIn("member", "user");
-  const grant = yield* hub.grant(owner, "read");
-
-  const access = (revision: number, fleetActions: boolean) =>
-    hub.rpc(owner, {
-      _tag: "Update",
-      id: grant.id,
-      revision,
-      label: "Workshop",
-      historyRead: false,
-      projects: "all",
-      fleetActions,
-    });
-
-  assert.equal((yield* access(1, true)).outcome, "Success");
-  const { machineId } = hub;
-
-  const commands = yield* hub.agents.connect({
-    machineId,
-    capabilities: {
-      allowedTiers: ["git"],
-      policyReadable: true,
-      updatesItself: false,
-      reportsLiveUsage: true,
-    },
-  });
-
-  yield* hub.scan("orchard");
-
-  const review = (area: string, target: string) =>
-    grant.client("Actions", { area, target }).pipe(
-      Effect.map((page) => {
-        assert(page.revision);
-
-        return page.revision;
-      }),
-    );
-
-  const fetch = (revision: string) =>
-    grant.client("Act", { action: "Fetch", input: { target: "all" }, revision });
-
-  return { hub, owner, grant, commands, access, machineId, review, fetch };
-});
 
 test(
   "an opt-in client can fetch, see the dashboard batch, cancel and check its outcome",
@@ -564,6 +518,54 @@ test(
       );
 
       assert.deepEqual(sent.request, { _tag: "Fetch", path: other.path });
+    }),
+  ),
+);
+
+test(
+  "a conflicting origin outside the reviewed repo tells the client to rescan",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, grant, copy } = yield* twoCopies;
+      const [repository] = (yield* hub.feed.current("user")).repositories;
+      assert(repository);
+
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [
+          {
+            ...copy,
+            path: "/work/linked",
+            worktree: { _tag: "Linked", mainPath: copy.path },
+            identity: { _tag: "Remote", host: "example.test", path: "replacement" },
+            originUrl: "https://example.test/replacement",
+          },
+        ],
+        removedPaths: [],
+      });
+      yield* hub.feed.invalidate;
+
+      const target = repository.key;
+      const page = yield* grant.client("Actions", { area: "fetch", target });
+      assert(page.revision);
+      assert.match(page.current, [
+        {
+          path: copy.path,
+          blocked:
+            "The worktrees report different origins. Rescan the machine before trying again.",
+        },
+        { blocked: null },
+      ]);
+
+      const failure = yield* Effect.flip(
+        grant.client("Act", {
+          action: "Fetch",
+          input: { target, machineId, path: copy.path },
+          revision: page.revision,
+        }),
+      );
+
+      assert(failure._tag === "InvalidAction" && /rescan/i.test(failure.reason));
     }),
   ),
 );

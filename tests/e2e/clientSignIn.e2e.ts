@@ -45,7 +45,13 @@ testOwner(
       const copies = Schema.decodeUnknownSync(
         Schema.Struct({
           revision: Schema.String,
-          current: Schema.Array(Schema.Struct({ machineId: Schema.String, path: Schema.String })),
+          current: Schema.Array(
+            Schema.Struct({
+              machineId: Schema.String,
+              path: Schema.String,
+              repositoryKey: Schema.String,
+            }),
+          ),
         }),
       )(await client.call("actions-list", { area: "fetch", target }));
 
@@ -63,7 +69,7 @@ testOwner(
         await client.call("actions-run", {
           action: "Fetch",
           revision: copies.revision,
-          input: { target, ...copy },
+          input: { target, machineId: copy.machineId, path: copy.path },
         }),
       );
 
@@ -80,19 +86,66 @@ testOwner(
         )
         .toBe(before);
       expect(git(checkout, "rev-parse", "HEAD")).toBe(before);
-      await expect
-        .poll(
-          async () =>
-            Schema.decodeUnknownSync(
-              Schema.Struct({
-                current: Schema.Struct({
-                  batch: Schema.Struct({ counts: Schema.Struct({ Succeeded: Schema.Int }) }),
+
+      const succeeded = async (id: string) => {
+        await expect
+          .poll(
+            async () =>
+              Schema.decodeUnknownSync(
+                Schema.Struct({
+                  current: Schema.Struct({
+                    batch: Schema.Struct({ counts: Schema.Struct({ Succeeded: Schema.Int }) }),
+                  }),
                 }),
-              }),
-            )(await client.call("actions-list", { area: "batch", target: batchId })).current.batch
-              .counts.Succeeded,
-        )
-        .toBe(1);
+              )(await client.call("actions-list", { area: "batch", target: id })).current.batch
+                .counts.Succeeded,
+          )
+          .toBe(1);
+      };
+
+      await succeeded(batchId);
+
+      const run = async (action: string, input: Schema.JsonObject & { target: string }) => {
+        const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
+          await client.call("actions-list", { area: action.toLowerCase(), target: input.target }),
+        );
+
+        const result = Schema.decodeUnknownSync(Schema.Struct({ batchId: Schema.String }))(
+          await client.call("actions-run", { action, revision, input }),
+        );
+
+        await succeeded(result.batchId);
+      };
+
+      const { machineId, repositoryKey } = copy;
+      await run("Pull", { target: repositoryKey, targets: [copy] });
+      const fixtures = fixturePaths(fleet.directory);
+      const dirty = copies.current.find((item) => item.path === fixtures.dirty);
+
+      if (!dirty) {
+        throw new Error("The checkout with changes is missing.");
+      }
+
+      await run("Stash", {
+        target: dirty.repositoryKey,
+        machineId: dirty.machineId,
+        path: dirty.path,
+      });
+      expect(git(dirty.path, "status", "--porcelain")).toBe("");
+      expect(git(dirty.path, "stash", "show", "--name-only")).toBe("README.md");
+      await run("Switch", {
+        target: repositoryKey,
+        machineId,
+        path: checkout,
+        branch: "feature/e2e",
+      });
+      expect(git(checkout, "branch", "--show-current")).toBe("feature/e2e");
+      const destination = path.join(fixtures.projects, "client-clone");
+      await run("Clone", {
+        target: repositoryKey,
+        clones: [{ machineId, repositoryKey, destination }],
+      });
+      expect(git(destination, "rev-parse", "HEAD")).toBe(before);
 
       await browser.goto(`${fleet.url}/settings/clients`);
 

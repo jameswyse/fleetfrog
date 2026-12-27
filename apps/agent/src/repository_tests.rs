@@ -1047,6 +1047,7 @@ async fn cleanup_needs_a_discoverable_survivor_even_when_the_main_checkout_is_ba
     };
     let cancel = Cancel::new();
     let context = Context {
+        guard: None,
         cancel: &cancel,
         output: &crate::output::ActionOutput::new(),
     };
@@ -2842,4 +2843,151 @@ async fn an_unborn_checkout_can_restore_its_last_branch_from_trash_after_discove
         .await
         .unwrap();
     assert_eq!(git(&found.path, &["rev-parse", "main"]).await, sha);
+}
+
+async fn reviewed_head(checkout: &CheckoutLocation) -> crate::protocol::GitGuard {
+    crate::protocol::GitGuard {
+        repository_key: checkout.identity.key(),
+        branch: Some("main".into()),
+        commit: Some(git(&checkout.path, &["rev-parse", "HEAD"]).await),
+        upstream: None,
+        changes: None,
+    }
+}
+
+#[tokio::test]
+async fn guarded_pull_skips_a_different_branch_or_commit_at_the_front_of_the_queue() {
+    use crate::actions::git_actions::pull_checkout;
+    use crate::protocol::{SkipReason, skipped};
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let review = reviewed_head(&main).await;
+    let action = crate::actions::Context {
+        guard: Some(&review),
+        ..context()
+    };
+    let pull = async || {
+        pull_checkout(&main, &review.repository_key, &action)
+            .await
+            .unwrap()
+    };
+    git(&main.path, &["switch", "-c", "other"]).await;
+    assert_eq!(pull().await, skipped(SkipReason::ChangedSinceInspection));
+    git(&main.path, &["switch", "main"]).await;
+    git(&main.path, &["commit", "--allow-empty", "-m", "another"]).await;
+    assert_eq!(pull().await, skipped(SkipReason::ChangedSinceInspection));
+}
+
+#[tokio::test]
+async fn guarded_pull_skips_a_retargeted_upstream() {
+    use crate::actions::git_actions::pull_checkout;
+    use crate::protocol::{SkipReason, skipped};
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    git(&main.path, &["branch", "original"]).await;
+    git(&main.path, &["branch", "--set-upstream-to", "original"]).await;
+    let mut review = reviewed_head(&main).await;
+    review.upstream = Some("original".into());
+    git(&linked.path, &["commit", "--allow-empty", "-m", "another"]).await;
+    git(&main.path, &["branch", "--set-upstream-to", "topic"]).await;
+    let action = crate::actions::Context {
+        guard: Some(&review),
+        ..context()
+    };
+    assert_eq!(
+        pull_checkout(&main, &review.repository_key, &action)
+            .await
+            .unwrap(),
+        skipped(SkipReason::ChangedSinceInspection)
+    );
+    assert_eq!(
+        git(&main.path, &["rev-parse", "HEAD"]).await,
+        review.commit.unwrap()
+    );
+}
+
+#[tokio::test]
+async fn guarded_switch_and_stash_skip_a_replacement_repo_at_the_same_commit() {
+    use crate::actions::git_actions::{stash_changes, switch_branch};
+    use crate::protocol::{SkipReason, skipped};
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let review = reviewed_head(&main).await;
+    git(&main.path, &["branch", "next"]).await;
+    fs::rename(&main.path, home.path("moved")).unwrap();
+    git(&home.path(""), &["clone", &home.path("moved"), &main.path]).await;
+    git(
+        &main.path,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://example.invalid/other.git",
+        ],
+    )
+    .await;
+    git(&main.path, &["branch", "next"]).await;
+    let action = crate::actions::Context {
+        guard: Some(&review),
+        ..context()
+    };
+    assert_eq!(
+        switch_branch(&main, "next", false, false, &action)
+            .await
+            .unwrap(),
+        skipped(SkipReason::ChangedSinceInspection)
+    );
+    fs::write(home.path("main/notes"), "keep me").unwrap();
+    assert_eq!(
+        stash_changes(&main, &action).await.unwrap(),
+        skipped(SkipReason::ChangedSinceInspection)
+    );
+    assert_eq!(git(&main.path, &["branch", "--show-current"]).await, "main");
+    assert_eq!(
+        fs::read_to_string(home.path("main/notes")).unwrap(),
+        "keep me"
+    );
+}
+
+#[tokio::test]
+async fn guarded_stash_leaves_a_new_file_and_the_reviewed_file_in_place() {
+    use crate::actions::git_actions::stash_changes;
+    use crate::protocol::{ActionOutcome, ReviewedChanges, SkipReason, skipped};
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    fs::write(home.path("main/notes"), "keep me").unwrap();
+    let mut review = reviewed_head(&main).await;
+    review.changes = Some(ReviewedChanges {
+        changed: vec![],
+        untracked: vec!["notes".into()],
+    });
+    fs::write(home.path("main/later"), "new").unwrap();
+    let action = crate::actions::Context {
+        guard: Some(&review),
+        ..context()
+    };
+    assert_eq!(
+        stash_changes(&main, &action).await.unwrap(),
+        skipped(SkipReason::ChangedSinceInspection)
+    );
+    assert_eq!(
+        fs::read_to_string(home.path("main/notes")).unwrap(),
+        "keep me"
+    );
+    assert_eq!(fs::read_to_string(home.path("main/later")).unwrap(), "new");
+    assert_eq!(git(&main.path, &["stash", "list"]).await, "");
+    review
+        .changes
+        .as_mut()
+        .unwrap()
+        .untracked
+        .insert(0, "later".into());
+    let action = crate::actions::Context {
+        guard: Some(&review),
+        ..context()
+    };
+    assert!(matches!(
+        stash_changes(&main, &action).await.unwrap(),
+        ActionOutcome::Succeeded { .. }
+    ));
 }

@@ -29,12 +29,21 @@ import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
-import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { FleetFeed, type GitFleet } from "../catalogue/fleetFeed.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import {
+  changed,
+  gitAreas,
+  gitInputs,
+  location,
+  originConflict,
+  planGit,
+  readGit,
+  unavailable,
+} from "./gitActions.ts";
 import { revisionOf } from "./settingActions.ts";
 
-import type { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 import type { ActionScope, BatchDetail, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -42,6 +51,10 @@ type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
 
 export const fleetAreas = [
   "fetch",
+  "pull",
+  "clone",
+  "switch",
+  "stash",
   "rescan",
   "live",
   "hour",
@@ -54,6 +67,7 @@ export const fleetAreas = [
 export type FleetArea = (typeof fleetAreas)[number];
 
 export const FleetAction = Schema.TaggedUnion({
+  ...gitInputs,
   Fetch: {
     input: Schema.Struct({
       target: Schema.NonEmptyString,
@@ -67,6 +81,10 @@ export const FleetAction = Schema.TaggedUnion({
 type FleetAction = typeof FleetAction.Type;
 
 const descriptions = {
+  Pull: "Fetch and fast-forward one or more selected checkouts.",
+  Clone: "Clone one or more known repos into new folders on selected machines.",
+  Switch: "Switch a checkout to a local branch without discarding changes.",
+  Stash: "Stash tracked and untracked changes in a checkout.",
   Fetch: "Fetch once per clone without changing working files.",
   Rescan: "Ask a connected machine to look for repos and changes.",
   Cancel: "Ask to cancel one run or the rest of a batch.",
@@ -89,9 +107,6 @@ function inputsFor(action: FleetAction["_tag"]) {
 
 const invalid = (reason: string) => new InvalidAction({ reason });
 
-const unavailable =
-  "The checkout is unavailable. Reconnect the drive or check the agent can read the folder, then rescan.";
-
 const checkBatch = "Give the batch ID as target in the batch area to check each run.";
 
 function machineTarget(machine: Machine) {
@@ -112,26 +127,8 @@ function machineRevision(machine: Machine) {
   ]);
 }
 
-function location(machineId: MachineId, path: string) {
-  return JSON.stringify([machineId, path]);
-}
-
-function fetchTargets(fleet: Fleet, target: string) {
+function fetchTargets(fleet: GitFleet, target: string) {
   const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
-
-  const origins = new Map<string, string | null>();
-
-  for (const { key, checkouts } of fleet.repositories) {
-    for (const { machineId, checkout } of checkouts) {
-      if (checkout.unavailable) {
-        continue;
-      }
-
-      const clone = location(machineId, clonePath(checkout));
-      const origin = JSON.stringify([key, checkout.originUrl]);
-      origins.set(clone, origins.has(clone) && origins.get(clone) !== origin ? null : origin);
-    }
-  }
 
   const copies = fleet.repositories
     .flatMap(({ key, checkouts }) =>
@@ -143,7 +140,12 @@ function fetchTargets(fleet: Fleet, target: string) {
         }
 
         const { path, worktree, status, originUrl } = checkout;
-        const blocked = checkout.unavailable ? unavailable : actionBlocker(machine, "Fetch");
+
+        const blocked = checkout.unavailable
+          ? unavailable
+          : fleet.hasOriginConflict(machineId, checkout)
+            ? originConflict
+            : actionBlocker(machine, "Fetch");
 
         const current = {
           repositoryKey: key,
@@ -184,9 +186,7 @@ function fetchTargets(fleet: Fleet, target: string) {
     revision: revisionOf("fetch", [target, copies.map((copy) => copy.identity)]),
     identities: new Map(
       copies
-        .filter(
-          ({ current }) => origins.get(location(current.machineId, clonePath(current))) !== null,
-        )
+        .filter(({ current }) => current.blocked !== originConflict)
         .map(({ current, identity }) => [location(current.machineId, current.path), identity]),
     ),
   };
@@ -330,9 +330,34 @@ export const fleetActions = Effect.gen(function* () {
         return yield* batch(caller, target);
       }
 
-      const fleet = yield* feed.current(caller.role);
+      if (area === "pull" || area === "switch" || area === "clone" || area === "stash") {
+        const fleet = yield* feed.git(caller.role);
+
+        if (target === undefined) {
+          return {
+            current: fleet.repositories.map(({ key, label }) => ({ key, label })),
+            help:
+              area === "pull"
+                ? "Give a repo key, machine ID or all to review checkouts."
+                : area === "clone"
+                  ? "Give a repo key or all to review clone sources and machines."
+                  : "Give a repo key to review its checkouts.",
+          };
+        }
+
+        const action = gitAreas[area];
+        const page = readGit(fleet, action, target);
+
+        if (!page) {
+          return yield* invalid("Choose a listed target with active checkouts.");
+        }
+
+        return { ...page, inputs: inputsFor(action) };
+      }
 
       if (area === "fetch") {
+        const fleet = yield* feed.git(caller.role);
+
         if (target === undefined) {
           return {
             current: fleet.repositories.map(({ key, label }) => ({ key, label })),
@@ -355,6 +380,8 @@ export const fleetActions = Effect.gen(function* () {
           help: "Use the same target. To fetch just one clone, also give its machineId and path. Unavailable copies are skipped.",
         };
       }
+
+      const fleet = yield* feed.current(caller.role);
 
       if (target === undefined) {
         return {
@@ -428,7 +455,84 @@ export const fleetActions = Effect.gen(function* () {
   const lockedFleet = Effect.fnUntraced(function* (caller: Grant) {
     yield* sql`select id from machines order by id for share`;
 
-    return yield* feed.current(caller.role, true);
+    return yield* feed.git(caller.role, true);
+  });
+
+  const planFetch = Effect.fnUntraced(function* (
+    caller: Grant,
+    fleet: GitFleet,
+    action: Extract<FleetAction, { _tag: "Fetch" }>,
+    revision: string,
+  ) {
+    const page = fetchTargets(fleet, action.input.target);
+    const { machineId, path } = action.input;
+
+    const selected = page.current.filter(
+      (copy) => path === undefined || (copy.machineId === machineId && copy.path === path),
+    );
+
+    const blocked = selected.filter((copy) => copy.blocked === unavailable);
+
+    if (
+      selected.length &&
+      selected.every((copy) => copy.blocked === unavailable || copy.blocked === originConflict)
+    ) {
+      return yield* invalid(blocked.length === selected.length ? unavailable : originConflict);
+    }
+
+    const reviewed =
+      page.revision === revision
+        ? page.identities
+        : yield* Cache.getOption(reviews, reviewKey(caller, action.input.target, revision)).pipe(
+            Effect.map(Option.getOrUndefined),
+          );
+
+    if (!reviewed) {
+      return yield* new ActionChanged();
+    }
+
+    const matches = (id: MachineId, folder: string) => {
+      const key = location(id, folder);
+
+      return reviewed.has(key) && reviewed.get(key) === page.identities.get(key);
+    };
+
+    if (!selected.some((copy) => matches(copy.machineId, copy.path))) {
+      return yield* new ActionChanged();
+    }
+
+    const scope = fetchScope(fleet, action.input, page.current);
+
+    if (!scope) {
+      return yield* invalid(
+        "Use the target you reviewed. For one checkout give both machineId and path.",
+      );
+    }
+
+    const request: BatchRequest = { _tag: "Fetch", scope };
+
+    const check = (current: GitFleet) => {
+      const { identities } = fetchTargets(current, action.input.target);
+      const byMachine = new Map(current.machines.map((machine) => [machine.id, machine]));
+
+      const stillMatches = (id: MachineId, folder: string) => {
+        const key = location(id, folder);
+
+        return matches(id, folder) && reviewed.get(key) === identities.get(key);
+      };
+
+      if (scope._tag === "Checkout" && !stillMatches(scope.machineId, scope.path)) {
+        return () => changed;
+      }
+
+      return (id: MachineId, folder: string) => {
+        const machine = byMachine.get(id);
+
+        return machine && stillMatches(id, folder) ? actionBlocker(machine, "Fetch") : changed;
+      };
+    };
+
+    return { request, blocked, check };
   });
 
   const run = Effect.fn("Client.runFleetAction")(function* (action: FleetAction, revision: string) {
@@ -555,49 +659,13 @@ export const fleetActions = Effect.gen(function* () {
         yield* caller.fleetActions;
         const by = yield* requester;
         const fleet = yield* lockedFleet(caller);
-        const page = fetchTargets(fleet, action.input.target);
-        const { machineId, path } = action.input;
 
-        const blocked = page.current.filter(
-          (copy) =>
-            copy.blocked === unavailable &&
-            (path === undefined || (copy.machineId === machineId && copy.path === path)),
-        );
+        const plan =
+          action._tag === "Fetch"
+            ? yield* planFetch(caller, fleet, action, revision)
+            : yield* planGit(fleet, action, revision);
 
-        if (blocked.length && (path !== undefined || blocked.length === page.current.length)) {
-          return yield* invalid(unavailable);
-        }
-
-        const reviewed =
-          page.revision === revision
-            ? page.identities
-            : yield* Cache.get(reviews, reviewKey(caller, action.input.target, revision));
-
-        const matches = (id: MachineId, folder: string) => {
-          const key = location(id, folder);
-
-          return reviewed.has(key) && reviewed.get(key) === page.identities.get(key);
-        };
-
-        if (
-          !page.current.some(
-            (copy) =>
-              (path === undefined || (copy.machineId === machineId && copy.path === path)) &&
-              matches(copy.machineId, copy.path),
-          )
-        ) {
-          return yield* new ActionChanged();
-        }
-
-        const scope = fetchScope(fleet, action.input, page.current);
-
-        if (!scope) {
-          return yield* invalid(
-            "Use the target you reviewed. For one checkout give both machineId and path.",
-          );
-        }
-
-        const request: BatchRequest = { _tag: "Fetch", scope };
+        const { request } = plan;
 
         if (!mayRun(caller.role, batchTier(request))) {
           return yield* new Denied();
@@ -612,36 +680,11 @@ export const fleetActions = Effect.gen(function* () {
             fleet,
             label,
             checkRuns: Effect.gen(function* () {
-              const changed: ActionOutcome = {
-                _tag: "Skipped",
-                reason: { _tag: "ChangedSinceInspection" },
-              };
-
               if (!(yield* Effect.isSuccess(caller.fleetActions))) {
                 return () => changed;
               }
 
-              const current = yield* lockedFleet(caller);
-              const { identities } = fetchTargets(current, action.input.target);
-              const byMachine = new Map(current.machines.map((machine) => [machine.id, machine]));
-
-              const stillMatches = (id: MachineId, folder: string) => {
-                const key = location(id, folder);
-
-                return matches(id, folder) && reviewed.get(key) === identities.get(key);
-              };
-
-              if (scope._tag === "Checkout" && !stillMatches(scope.machineId, scope.path)) {
-                return () => changed;
-              }
-
-              return (id: MachineId, folder: string) => {
-                const machine = byMachine.get(id);
-
-                return machine && stillMatches(id, folder)
-                  ? actionBlocker(machine, "Fetch")
-                  : changed;
-              };
+              return plan.check(yield* lockedFleet(caller));
             }),
           },
         );
@@ -649,7 +692,7 @@ export const fleetActions = Effect.gen(function* () {
         return {
           applied: action._tag,
           batchId,
-          result: { unavailable: blocked },
+          ...("blocked" in plan && { result: { unavailable: plan.blocked } }),
           help: checkBatch,
         };
       }),
