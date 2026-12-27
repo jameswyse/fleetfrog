@@ -257,6 +257,36 @@ pub async fn ref_commit(path: &str, name: &str) -> Option<String> {
 const NOTHING_STASHED: &str = "Git found no changes it could stash. Changes inside a submodule have to be stashed in the submodule.";
 const NOTHING_DISCARDED: &str = "Git found no changes it could stash, so nothing was discarded. Changes inside a submodule have to be discarded in the submodule.";
 
+async fn check_discard(path: &str, include_untracked: bool) -> Result<(), GitError> {
+    let output = run_git(
+        path,
+        &["status", "--porcelain=v2", "-z", "--untracked-files=normal"],
+    )
+    .await?;
+    let mut status = git::parse::parse_status(&output);
+    if !include_untracked {
+        status.untracked.items.clear();
+        status.untracked.total = 0;
+    }
+    let remaining = status.changed.total + status.untracked.total;
+    if remaining == 0 {
+        return Ok(());
+    }
+    let paths = status
+        .changed
+        .items
+        .iter()
+        .map(|file| &file.path)
+        .chain(&status.untracked.items)
+        .take(5)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(GitError::Failed(format!(
+        "Git left changes in the checkout ({remaining} remaining). Check {paths} before trying again."
+    )))
+}
+
 /// Files in a worktree's Git directory naming a branch an operation is part-way through.
 const OPERATION_BRANCH_FILES: [&str; 3] = [
     "rebase-merge/head-name",
@@ -346,7 +376,6 @@ pub async fn switch_branch(
                 }));
             }
 
-            // Untracked files stay, as they would for a switch without changes.
             let verb = if discard_changes {
                 "Discarded"
             } else {
@@ -372,9 +401,11 @@ pub async fn switch_branch(
             .await?;
 
             if discard_changes {
-                if trash_new_stash(&location.path, before.as_deref(), context).await? {
-                    discarded_files = changed_files;
+                if !trash_new_stash(&location.path, before.as_deref(), context).await? {
+                    return Ok(failed(NOTHING_DISCARDED));
                 }
+                check_discard(&location.path, false).await?;
+                discarded_files = changed_files;
             } else if stash_tip(&location.path).await? != before {
                 stashed_files = changed_files;
             }
@@ -477,6 +508,7 @@ pub async fn discard_changes(
             return Ok(failed(NOTHING_DISCARDED));
         }
 
+        check_discard(&location.path, true).await?;
         Ok(succeeded(ActionResult::Discarded {
             files: status.changed.total + status.untracked.total,
         }))

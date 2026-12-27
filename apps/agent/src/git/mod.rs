@@ -877,6 +877,43 @@ async fn read_status(
     }
 }
 
+async fn working_files(path: &str) -> Result<parse::ParsedStatus, CommandFailed> {
+    let mut args = vec![
+        "--literal-pathspecs",
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "--show-stash",
+        "--untracked-files=normal",
+        "-z",
+    ];
+    let status = parse::parse_status(&run_git(path, &args).await?);
+    let folders: HashSet<_> = status
+        .untracked
+        .items
+        .iter()
+        .filter_map(|path| path.strip_suffix('/'))
+        .collect();
+    if folders.is_empty() {
+        return Ok(status);
+    }
+    args.extend(["--", "."]);
+    for file in &status.changed.items {
+        let original = file.original_path.as_ref().unwrap_or(&file.path);
+        if matches!(file.staged, "D" | "R")
+            && original
+                .match_indices('/')
+                .any(|(end, _)| folders.contains(&original[..end]))
+        {
+            args.push(original);
+        }
+    }
+    if args.last() == Some(&".") {
+        return Ok(status);
+    }
+    Ok(parse::parse_status(&run_git(path, &args).await?))
+}
+
 async fn read_status_from_git(
     location: &CheckoutLocation,
     repository: &OnceCell<RepositoryRefs>,
@@ -897,21 +934,10 @@ async fn read_status_from_git(
         })
         .await?
     };
-    let (status_output, shared) = tokio::try_join!(
-        run_git(
-            &location.path,
-            &[
-                "status",
-                "--porcelain=v2",
-                "--branch",
-                "--show-stash",
-                "--untracked-files=normal",
-                "-z"
-            ]
-        ),
+    let (status, shared) = tokio::try_join!(
+        working_files(&location.path),
         repository.get_or_try_init(|| read_repository_refs(location)),
     )?;
-    let status = parse::parse_status(&status_output);
     let worktrees = if let Some(common) = &files.worktree_owner
         && !matches!(check, LinkCheck::Skip)
     {

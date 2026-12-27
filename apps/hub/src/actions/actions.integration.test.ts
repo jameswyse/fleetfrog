@@ -121,7 +121,13 @@ const connected = Effect.gen(function* () {
 
   const commands = yield* sessions.connect({
     machineId,
-    capabilities: { allowedTiers: ["git", "cleanup"], policyReadable: true, updatesItself: false },
+    capabilities: {
+      allowedTiers: ["git", "cleanup"],
+      policyReadable: true,
+      updatesItself: false,
+      checksGitState: true,
+      checksDiscard: true,
+    },
   });
 
   const path = "/repo";
@@ -151,6 +157,37 @@ const connected = Effect.gen(function* () {
     commands,
   };
 });
+
+test(
+  "the agent checks the files the dashboard confirmed, even if the latest scan differs",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, machineId, path, key, commands } = yield* connected;
+
+      const guard = {
+        repositoryKey: key,
+        branch: "before",
+        commit: "abc",
+        changes: { changed: [], untracked: ["notes"] },
+      };
+
+      yield* dashboard.StartBatch({
+        request: {
+          _tag: "Targeted",
+          runs: [{ machineId, request: { _tag: "Discard", path }, guard }],
+        },
+      });
+
+      const command = yield* commands.pipe(
+        Stream.filter((c) => c._tag === "RunAction"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.deepEqual(command.guard, guard);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  ),
+);
 
 test(
   "Pull runs only on the machine, repository and path confirmed before the scan",

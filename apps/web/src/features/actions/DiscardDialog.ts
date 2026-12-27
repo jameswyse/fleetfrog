@@ -1,8 +1,9 @@
 import { plural } from "#/ui/plural.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
+import { discardReviewProblem } from "./actionAvailability.ts";
 import { CheckoutActionProps } from "./ActionForm.ts";
-import { DiscardWarning } from "./ChangesChoice.ts";
+import { discardGuard, DiscardWarning } from "./ChangesChoice.ts";
 import { confirmation } from "./confirmation.ts";
 
 export const DiscardDialog = confirmation(
@@ -10,6 +11,15 @@ export const DiscardDialog = confirmation(
   CheckoutActionProps,
   (h, { repository, machine, checkout, git }) => {
     const files = git.changed.total + git.untracked.total;
+    const problem = discardReviewProblem(checkout);
+
+    if (files === 0 || problem) {
+      return {
+        title: `Discard changes in ${repository.label}?`,
+        body: [h.p(problem ?? "There are no changes left to discard.")],
+        action: null,
+      };
+    }
 
     const paths = [
       ...git.changed.items.map(({ path }) => path),
@@ -44,7 +54,13 @@ export const DiscardDialog = confirmation(
         label: `Discard ${plural(files, "file")}`,
         request: {
           _tag: "Targeted",
-          runs: [{ machineId: machine.id, request: { _tag: "Discard", path: checkout.path } }],
+          runs: [
+            {
+              machineId: machine.id,
+              request: { _tag: "Discard", path: checkout.path },
+              guard: discardGuard(checkout, git),
+            },
+          ],
         },
       },
     };

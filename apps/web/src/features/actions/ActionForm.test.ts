@@ -178,7 +178,18 @@ test(
         assert.deepEqual(sent.payload, {
           request: {
             _tag: "Targeted",
-            runs: [{ machineId: machine.id, request: { _tag: "Discard", path: checkout.path } }],
+            runs: [
+              {
+                machineId: machine.id,
+                request: { _tag: "Discard", path: checkout.path },
+                guard: {
+                  repositoryKey: repository.key,
+                  branch: "current",
+                  commit: null,
+                  changes: { changed: [], untracked: ["notes", "scratch"] },
+                },
+              },
+            ],
           },
         });
         yield* write({ _tag: "Exit", clientId: 0, requestId: sent.id, exit: Exit.fail(error) });
@@ -201,6 +212,17 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test("a discard that becomes empty or incomplete no longer offers confirmation", () => {
+  const scene = HtmlScene.start(DiscardDialog, discard);
+  scene.props({ ...target, checkout, git: mainGit });
+  assert(scene.query(Locator.text("There are no changes left to discard.")));
+  assert.equal(scene.query(button("Discard 0 files")), undefined);
+  const incomplete = { ...mainGit, untracked: { items: ["one"], total: 201 } };
+  scene.props({ ...target, checkout: checkoutWith(incomplete), git: incomplete });
+  assert(scene.query(Locator.text("Review and discard them on the machine")));
+  assert.equal(scene.query(button("Discard 201 files")), undefined);
+});
 
 test("discard counts changed and untracked files even when the preview is capped", () => {
   const mixed = {

@@ -3,22 +3,40 @@ import { TriangleAlert } from "lucide";
 
 import { canRun } from "#/rpc/viewerRole.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
-import { machineBlocker } from "./actionAvailability.ts";
+import { discardReviewProblem, machineBlocker } from "./actionAvailability.ts";
 
 import type { AsyncResult } from "effect/reactivity";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { SessionState } from "#/rpc/SessionService.ts";
+import type { GitGuard } from "@fleetfrog/protocol/domain/activity";
+import type { Checkout, GitStatus } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 export const ChangesHandling = Schema.Literals(["Stash", "Discard"]);
 export type ChangesHandling = typeof ChangesHandling.Type;
 
-export function discardOption(result: AsyncResult.AsyncResult<SessionState>, machine: Machine) {
+export function discardGuard(checkout: Checkout, git: GitStatus): GitGuard {
+  return {
+    repositoryKey: repositoryKey(checkout.identity),
+    branch: git.head._tag === "Detached" ? null : git.head.name,
+    commit: git.lastCommit?.sha ?? null,
+    changes: { changed: git.changed.items, untracked: git.untracked.items },
+  };
+}
+
+export function discardOption(
+  result: AsyncResult.AsyncResult<SessionState>,
+  machine: Machine,
+  checkout?: Checkout,
+) {
   const offered = canRun(result, "Discard");
-  const blocked = machineBlocker(machine, "Discard");
+
+  const blocked =
+    machineBlocker(machine, "Discard") ?? (checkout ? discardReviewProblem(checkout) : null);
 
   return { offered, blocked, allowed: offered && blocked === null };
 }

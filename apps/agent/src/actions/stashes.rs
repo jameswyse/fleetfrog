@@ -103,16 +103,14 @@ pub async fn say_where_changes_went(
         .iter()
         .any(|change| change.starts_with(DROPPED_STASH_PREFIX))
     {
-        "the Trash"
+        "A new stash is in the Trash."
     } else if saved.is_empty() {
         return outcome;
     } else {
-        "a new stash"
+        "Git created a new stash."
     };
 
-    Ok(failed(format!(
-        "Your changes are in {place}. What went wrong: {message}"
-    )))
+    Ok(failed(format!("{place} {message}")))
 }
 
 pub async fn trash_new_stash(

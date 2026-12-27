@@ -6,6 +6,7 @@ import { CurrentSession } from "#/rpc/SessionService.ts";
 import { plural } from "#/ui/plural.ts";
 import { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
+import { untrackedReplacements } from "@fleetfrog/protocol/domain/switchEligibility";
 
 import {
   ActionEvents,
@@ -14,7 +15,12 @@ import {
   ready,
   submission,
 } from "../actions/ActionForm.ts";
-import { ChangesChoice, ChangesHandling, discardOption } from "../actions/ChangesChoice.ts";
+import {
+  ChangesChoice,
+  ChangesHandling,
+  discardGuard,
+  discardOption,
+} from "../actions/ChangesChoice.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { StashPopInstructions } from "../actions/StashPopInstructions.ts";
 
@@ -47,7 +53,8 @@ export const SwitchBranchDialog = Html.component({
 
         if (
           $.model.pending ||
-          (discardChanges && !discardOption($.queries.session, machine).allowed)
+          $.props.changedFiles === 0 ||
+          (discardChanges && !discardOption($.queries.session, machine, checkout).allowed)
         ) {
           return $.model;
         }
@@ -58,11 +65,15 @@ export const SwitchBranchDialog = Html.component({
             runs: [
               {
                 machineId: machine.id,
+                ...(discardChanges &&
+                  checkout.status._tag === "Read" && {
+                    guard: discardGuard(checkout, checkout.status.git),
+                  }),
                 request: {
                   _tag: "Switch",
                   path: checkout.path,
                   branch,
-                  stashChanges: true,
+                  stashChanges: !discardChanges,
                   discardChanges,
                 },
               },
@@ -75,10 +86,24 @@ export const SwitchBranchDialog = Html.component({
     },
     view: (h, model) => {
       const { machine, checkout, branch, changedFiles } = h.props;
-      const head = checkout.status._tag === "Read" ? checkout.status.git.head : null;
+
+      if (changedFiles === 0) {
+        return ActionForm(h, {
+          ...model,
+          title: `Switch to ${branch}?`,
+          label: null,
+          onClose: Message.Closed(),
+          onSubmit: Message.Closed(),
+          body: [h.p("There are no tracked changes left. Choose the branch again to switch.")],
+        });
+      }
+
+      const git = checkout.status._tag === "Read" ? checkout.status.git : null;
+      const head = git?.head ?? null;
+      const replacements = git ? untrackedReplacements(git) : [];
       const discarding = model.handling === "Discard";
 
-      const { offered, blocked, allowed } = discardOption(h.queries.session, machine);
+      const { offered, blocked, allowed } = discardOption(h.queries.session, machine, checkout);
 
       return ActionForm(h, {
         ...model,
@@ -89,11 +114,22 @@ export const SwitchBranchDialog = Html.component({
         onClose: Message.Closed(),
         onSubmit: Message.Submitted(),
         body: [
-          h.p(
-            `${plural(changedFiles, "file has", "files have")} changes, which are cleared first so none are carried to `,
-            h.span.class("font-mono break-all").children(branch),
-            ". Untracked files stay where they are.",
-          ),
+          h.p(`${plural(changedFiles, "tracked file has", "tracked files have")} changes.`),
+          replacements.length > 0 &&
+            h.div
+              .class("space-y-2")
+              .children(
+                h.p(
+                  "Git will also replace these untracked files and save their contents with your changes.",
+                ),
+                h.ul
+                  .class("max-h-48 overflow-auto rounded-md border border-line px-3 py-2")
+                  .children(
+                    replacements.map((path) =>
+                      h.li.class("font-mono text-[0.8125rem] break-all").children(path),
+                    ),
+                  ),
+              ),
           ChangesChoice(h, {
             blocked,
             offered,

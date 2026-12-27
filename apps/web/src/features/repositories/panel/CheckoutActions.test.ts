@@ -100,6 +100,13 @@ function menu(target: typeof props) {
     });
 }
 
+test("discard explains when the agent reported only part of the list", () => {
+  const partial = checkoutWith({ ...mainGit, untracked: { items: ["notes"], total: 201 } });
+  const scene = menu({ ...props, checkout: partial });
+  assert.equal(scene.get(button("Discard changes…")).attrs?.disabled, "");
+  assert(scene.query(Locator.text("Review and discard them on the machine")));
+});
+
 test("an open discard shows the latest files for the selected checkout", () => {
   const dirty = (items: string[]) =>
     checkoutWith({ ...mainGit, untracked: { items, total: items.length } });

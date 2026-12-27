@@ -1077,6 +1077,74 @@ async fn a_stash_that_fails_after_saving_says_where_the_changes_went() {
 }
 
 #[tokio::test]
+async fn discard_reports_a_nested_repo_left_beside_a_saved_file() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    git(&main.path, &["init", "-q", "nested"]).await;
+    fs::write(home.path("main/nested/keep"), "kept").unwrap();
+    fs::write(home.path("main/notes"), "to trash").unwrap();
+
+    let result = discard_changes(&main, &context()).await.unwrap();
+    assert!(
+        matches!(&result, ActionOutcome::Failed { message } if message.contains("nested") && message.contains("Trash")),
+        "{result:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(home.path("main/nested/keep")).unwrap(),
+        "kept"
+    );
+    assert!(!Path::new(&home.path("main/notes")).exists());
+    assert_eq!(
+        crate::git::read_git_status(&main)
+            .await
+            .unwrap()
+            .dropped_stashes
+            .total,
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_switch_lists_the_replacement_inside_an_untracked_folder_and_keeps_its_sibling() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    fs::create_dir(home.path("main/src")).unwrap();
+    commit_file(&main.path, "src/file", "committed").await;
+    git(&main.path, &["branch", "next"]).await;
+    git(&main.path, &["rm", "--cached", "src/file"]).await;
+    fs::write(home.path("main/src/file"), "replacement").unwrap();
+    fs::write(home.path("main/src/other"), "kept").unwrap();
+    fs::create_dir(home.path("main/unrelated")).unwrap();
+    fs::write(home.path("main/unrelated/file"), "also kept").unwrap();
+    let status = crate::git::read_git_status(&main).await.unwrap();
+    assert_eq!(
+        status.untracked.items,
+        ["src/file", "src/other", "unrelated/"]
+    );
+    let outcome = switch_branch(&main, "next", false, true, &context())
+        .await
+        .unwrap();
+    assert!(
+        matches!(outcome, ActionOutcome::Succeeded { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(home.path("main/src/other")).unwrap(),
+        "kept"
+    );
+    assert_eq!(
+        fs::read_to_string(home.path("main/src/file")).unwrap(),
+        "committed"
+    );
+    let status = crate::git::read_git_status(&main).await.unwrap();
+    let saved = &status.dropped_stashes.items[0];
+    assert_eq!(
+        git(&main.path, &["show", &format!("{}:src/file", saved.sha)]).await,
+        "replacement"
+    );
+}
+
+#[tokio::test]
 async fn a_change_git_cannot_stash_is_not_reported_as_stashed() {
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
@@ -1097,8 +1165,25 @@ async fn a_change_git_cannot_stash_is_not_reported_as_stashed() {
     git(&main.path, &["commit", "-m", "module"]).await;
     git(&main.path, &["branch", "next"]).await;
     fs::write(home.path("main/module/.gitmodules"), "changed").unwrap();
-    git(&home.path("main/module"), &["add", "--intent-to-add", "."]).await;
+    let discard = switch_branch(&main, "next", false, true, &context())
+        .await
+        .unwrap();
+    assert!(
+        matches!(discard, ActionOutcome::Failed { .. }),
+        "{discard:?}"
+    );
+    fs::write(home.path("main/another"), "changed").unwrap();
+    git(&main.path, &["add", "another"]).await;
+    let partial = switch_branch(&main, "next", false, true, &context())
+        .await
+        .unwrap();
+    assert!(
+        matches!(&partial, ActionOutcome::Failed { message } if message.contains("module") && message.contains("Trash")),
+        "{partial:?}"
+    );
+    assert_eq!(git(&main.path, &["branch", "--show-current"]).await, "main");
 
+    git(&home.path("main/module"), &["add", "--intent-to-add", "."]).await;
     let stashed = stash_changes(&main, &context()).await.unwrap();
 
     assert!(
