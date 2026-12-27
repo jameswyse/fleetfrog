@@ -217,6 +217,8 @@ test(
         say("04:00", "It is at the seal."),
         { kind: "user", at: time("06:00"), body: "Which one?" },
         say("07:00", "The blue one."),
+        { kind: "user", at: time("08:00"), body: "Check the pressure." },
+        call("09:00", "gauge", "shell", "read-gauge"),
       ];
 
       const [session, elsewhere] = yield* record([{ machine: machineId, events }, { events }]);
@@ -227,7 +229,9 @@ test(
       (${machineId},${time("02:00")},0.75,0.5,'{}'),
       (${machineId},${time("03:00")},null,null,'{}'),
       (${machineId},${time("04:00")},null,0.75,'{}'),
-      (${machineId},${time("04:01")},1,1,'{}')`;
+      (${machineId},${time("04:01")},1,1,'{}'),
+      (${machineId},${time("08:30")},0.5,null,'{}'),
+      (${machineId},${time("09:01")},1,1,'{}')`;
       const read = (at: number) => reader.client("PromptSteps", { session, at });
       assert(!("machineUsage" in (yield* read(1))));
 
@@ -259,6 +263,9 @@ test(
       assert.equal((yield* grant(2, true)).outcome, "Success");
       assert.deepEqual((yield* read(1)).machineUsage, expected);
       assert(!("machineUsage" in (yield* read(3))));
+      const running = yield* read(5);
+      assert.equal(running.runs[0].end, 60000);
+      assert.deepEqual(running.machineUsage?.cpu, { average: 0.5, peak: 0.5, readings: 1 });
       assert(
         !("machineUsage" in (yield* reader.client("PromptSteps", { session: elsewhere, at: 1 }))),
       );
@@ -284,21 +291,21 @@ test(
           machine: machineId,
           events: [
             { kind: "user", at: time("00:00"), body: "Review the water mains." },
-            { ...say("01:00", "Checked."), at: "2026-09-01T12:00:00.000Z" },
+            { kind: "assistant", at: "2026-09-01T12:00:00.000Z", body: "Checked." },
           ],
         },
       ]);
 
       yield* sql`insert into machine_readings(machine_id,at,cpu,disks_json)
-      select ${machineId},${time("00:00")}::timestamptz + n * interval '1 minute',
-        case when n=0 then 1 else 0 end,'{}' from generate_series(0,99)n`;
+      select ${machineId},${time("00:00")}::timestamptz + n * interval '1 second',
+        case when n=0 then 1 else 0 end,'{}' from generate_series(0,5999)n`;
       const page = yield* rpc(owner, { _tag: "PromptSteps", session, at: 1 });
       const { machineUsage } = yield* Schema.decodeUnknownEffect(PromptSteps)(page.value);
       assert(machineUsage);
-      assert.deepEqual(machineUsage.cpu, { average: 0.01, peak: 1, readings: 100 });
+      assert.deepEqual(machineUsage.cpu, { average: 1 / 6000, peak: 1, readings: 6000 });
       assert.equal(machineUsage.memory, null);
-      assert(machineUsage.samples.length <= 60);
-      assert(machineUsage.samples.every(({ offsetMs }) => offsetMs <= 99 * 60000));
+      assert.equal(machineUsage.samples.length, 50);
+      assert(machineUsage.samples.every(({ offsetMs }) => offsetMs < 100 * 60000));
     }),
   ),
 );
