@@ -282,6 +282,17 @@ test("a client's sign-in request survives signing in to the dashboard unchanged"
   }
 });
 
+test("an approval link survives signing in, whatever the person's role", () => {
+  const path = "/approve/6a1f1f0e-7a5b-4c56-8a9c-0d3c5c0e6f11";
+  const login = redirectFor(parse(path), "SignedOut");
+  assert(Predicate.isString(login));
+
+  for (const role of ["admin", "user"] as const) {
+    assert.equal(redirectFor(parse(login), role), path);
+    assert.equal(redirectFor(parse(path), role), null);
+  }
+});
+
 test("a project Usage link ignores an invalid model without losing the tab or range", () => {
   const path = "/projects/f036d74d-b741-4c46-a7ea-cf941322049a";
   assert.deepEqual(

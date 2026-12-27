@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 
 import { LoginPage } from "#/features/account/LoginPage.ts";
 import { SetUpPage } from "#/features/account/SetUpPage.ts";
+import { ApprovalPage } from "#/features/approvals/ApprovalPage.ts";
 import { ClientSignInPage } from "#/features/clientSignIn/ClientSignInPage.ts";
 import { AppShell } from "#/features/shell/AppShell.ts";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
@@ -174,6 +175,13 @@ export const App = Html.component({
       const user = state._tag === "SignedIn" ? state.user : null;
 
       return ClientSignInPage(h, { key: user?.id ?? "open", props: { route, user } });
+    }
+
+    if (route._tag === "Approval" && state._tag !== "Unreachable") {
+      const user = state._tag === "SignedIn" ? state.user : null;
+      const { id } = route.params;
+
+      return ApprovalPage(h, { key: `${user?.id ?? "open"}:${id}`, props: { id, user } });
     }
 
     return AppShell(h, {
