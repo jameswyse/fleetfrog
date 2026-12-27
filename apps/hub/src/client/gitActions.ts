@@ -8,6 +8,7 @@ import { BatchRequest, maximumBatchRuns } from "@fleetfrog/protocol/domain/activ
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { validateCloneDestination, cloneSource } from "@fleetfrog/protocol/domain/cloneDestination";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { GithubClonePath, githubClone } from "@fleetfrog/protocol/domain/github";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
   cleanPullBlocker,
@@ -341,8 +342,8 @@ export function cloneSources(fleet: GitFleet) {
   }));
 }
 
-function clonePage(fleet: GitFleet, target: string) {
-  const sources = cloneSources(fleet)
+function knownSources(fleet: GitFleet, target: string) {
+  return cloneSources(fleet)
     .filter(({ key }) => target === "all" || target === key)
     .map((repository) => {
       const url = cloneSource(repository);
@@ -358,6 +359,22 @@ function clonePage(fleet: GitFleet, target: string) {
             : null,
       };
     });
+}
+
+function clonePage(fleet: GitFleet, target: string) {
+  const path = target.startsWith("github:") ? target.slice("github:".length) : undefined;
+  const github = Schema.is(GithubClonePath)(path) ? githubClone(path) : undefined;
+
+  const sources = github
+    ? [
+        {
+          repositoryKey: github.repository.key,
+          name: github.repository.label,
+          url: github.url,
+          blocked: null,
+        },
+      ]
+    : knownSources(fleet, target);
 
   const identities = new Map<string, string>();
 
@@ -387,6 +404,7 @@ function clonePage(fleet: GitFleet, target: string) {
   });
 
   return {
+    github,
     current: {
       repositories: sources.map(({ repositoryKey, name, blocked }) => ({
         repositoryKey,
@@ -511,13 +529,13 @@ const planClone = Effect.fnUntraced(function* (
 
   const [first, ...others] = clones;
 
-  const request: BatchRequest = others.every((item) => item.repositoryKey === first.repositoryKey)
-    ? {
-        _tag: "Clone",
-        repositoryKey: first.repositoryKey,
-        targets: Arr.map(clones, ({ machineId, destination }) => ({ machineId, destination })),
-      }
-    : { _tag: "CloneRepositories", groupName: "Selected repos", clones };
+  const targets = Arr.map(clones, ({ machineId, destination }) => ({ machineId, destination }));
+
+  const request: BatchRequest = page.github
+    ? { _tag: "CloneGithub", path: page.github.path, targets }
+    : others.every((item) => item.repositoryKey === first.repositoryKey)
+      ? { _tag: "Clone", repositoryKey: first.repositoryKey, targets }
+      : { _tag: "CloneRepositories", groupName: "Selected repos", clones };
 
   const check = (latest: GitFleet) => {
     const { identities } = clonePage(latest, target);

@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { ChevronDown, Ellipsis } from "lucide";
+import { ChevronDown, Ellipsis, FolderDown } from "lucide";
 
 import { writeProblem } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
@@ -13,6 +13,8 @@ import { Menu } from "#/ui/Menu.ts";
 import { actionButton, menuButton } from "#/ui/MenuItem.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
+import { cloneBlocker } from "../actions/actionAvailability.ts";
+import { CloneDialog } from "../actions/CloneDialog.ts";
 import { PullDialog } from "../actions/PullDialog.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { toolClass } from "../overview/overviewMenus.ts";
@@ -29,7 +31,7 @@ const RequestFailure = batchResults.FailedToConfirm.error;
 const Model = Schema.Struct({
   error: Schema.NullOr(RequestFailure),
   open: Schema.Boolean,
-  pulling: Schema.Boolean,
+  dialog: Schema.NullOr(Schema.Literals(["pull", "clone"])),
 });
 
 const Message = UiSchema.TaggedEnum({
@@ -37,7 +39,8 @@ const Message = UiSchema.TaggedEnum({
   ChangedOpen: { open: Schema.Boolean },
   RequestedFetch: {},
   RequestedPull: {},
-  ClosedPull: {},
+  RequestedClone: {},
+  ClosedDialog: {},
   RequestedRescan: {},
   FailedRescan: { error: RequestFailure },
   SucceededRescan: {},
@@ -59,7 +62,7 @@ export const FleetActions = Html.component({
     init: () => ({
       error: null,
       open: false,
-      pulling: false,
+      dialog: null,
     }),
     update: {
       ChangedOpen: ($, { open }) => $.evolve({ open }),
@@ -73,8 +76,9 @@ export const FleetActions = Html.component({
         $.model.open
           ? $.evolve({ error })
           : $.send(ToastProvider, actionStart.unfinished("fetch", writeProblem(error))),
-      RequestedPull: ($) => $.evolve({ open: false, pulling: true }),
-      ClosedPull: ($) => $.evolve({ pulling: false }).run(focusTrigger),
+      RequestedPull: ($) => $.evolve({ open: false, dialog: "pull" }),
+      RequestedClone: ($) => $.evolve({ open: false, dialog: "clone" }),
+      ClosedDialog: ($) => $.evolve({ dialog: null }).run(focusTrigger),
       RequestedRescan: ($) =>
         $.evolve({ error: null })
           .send(ToastProvider, rescanNotice.cleared)
@@ -143,7 +147,7 @@ export const FleetActions = Html.component({
               ),
             ];
 
-      const closePull = () => Message.ClosedPull();
+      const close = () => Message.ClosedDialog();
 
       return h.div.class("contents").children(
         Menu(h, {
@@ -158,6 +162,19 @@ export const FleetActions = Html.component({
           content: [
             actionButton(h, fetch, { busy, progress: fetching ? "Starting…" : null }),
             actionButton(h, pull, { busy }),
+            machine === null &&
+              actionButton(
+                h,
+                {
+                  kind: "action",
+                  label: "Clone from GitHub",
+                  icon: Icon(h, FolderDown),
+                  opensDialog: true,
+                  disabled: !live || !fleet.machines.some((item) => cloneBlocker(item) === null),
+                  onPick: Message.RequestedClone(),
+                },
+                { busy },
+              ),
             actionButton(h, rescan, { busy, progress: rescanning ? "Requesting rescan…" : null }),
             settings && menuButton(h, settings, Message.ChangedOpen({ open: false })),
             h.p
@@ -166,11 +183,17 @@ export const FleetActions = Html.component({
               .children(model.error?.message),
           ],
         }),
-        model.pulling &&
+        model.dialog === "clone" &&
+          CloneDialog(h, {
+            key: "clone",
+            props: { fleet, repository: "github" },
+            onEmit: { Closed: close, Started: close },
+          }),
+        model.dialog === "pull" &&
           PullDialog(h, {
             key: "pull",
             props: { fleet, scope },
-            onEmit: { Closed: closePull, Started: closePull },
+            onEmit: { Closed: close, Started: close },
           }),
       );
     },

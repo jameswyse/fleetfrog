@@ -3,7 +3,7 @@ import { DateTime, Schema } from "effect";
 import { PullRequest } from "./checkout.ts";
 import { Count } from "./count.ts";
 import { ReportedList } from "./reported.ts";
-import { RepositoryKey } from "./repositoryIdentity.ts";
+import { RepositoryKey, repositoryKey } from "./repositoryIdentity.ts";
 
 import type { GithubState } from "./checkout.ts";
 import type { Repository } from "./fleet.ts";
@@ -18,6 +18,24 @@ export type GithubOwner = typeof GithubOwner.Type;
 export const GithubPath = Schema.String.check(
   Schema.isPattern(/^[a-zA-Z0-9_-]+\/(?!\.{1,2}$)[a-zA-Z0-9_.-]+$/u),
 );
+
+export const GithubClonePath = GithubPath.check(
+  Schema.makeFilter((path) => !path.toLowerCase().endsWith(".git") || "Leave off the .git suffix."),
+);
+
+export function githubClone(path: string) {
+  const identity = { _tag: "Remote", host: "github.com", path: path.toLowerCase() } as const;
+
+  const repository: Repository = {
+    identity,
+    key: repositoryKey(identity),
+    name: path.slice(path.indexOf("/") + 1),
+    label: path,
+    checkouts: [],
+  };
+
+  return { repository, path, url: `https://github.com/${path}.git` };
+}
 
 export const PullRequestReading = Schema.Struct({
   key: RepositoryKey,

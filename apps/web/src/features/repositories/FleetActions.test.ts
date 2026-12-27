@@ -73,6 +73,25 @@ const offlineMachine: RepositoryMachine = {
 const offlineFleet = { ...fleet, machines: [offlineMachine] };
 
 test(
+  "an empty fleet inventory still offers GitHub cloning and returns focus on cancel",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(FleetActions, {
+        fleet: { ...fleet, repositories: [] },
+        machine: null,
+        live: true,
+      });
+
+      yield* play.click(fleetTrigger);
+      yield* play.click(HtmlLocator.role("button", { name: "Clone from GitHub" }));
+      assert(play.root.query(HtmlLocator.role("textbox", { name: "GitHub repository" })));
+      yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
+      yield* play.expect(fleetTrigger).toBeFocused();
+    }).pipe(Effect.provide(layer(signedIn("user")))),
+  ),
+);
+
+test(
   "the fleet menu keeps focus on its trigger and Escape closes it",
   testEffect(() =>
     Effect.gen(function* () {

@@ -139,8 +139,8 @@ type FleetAction = typeof FleetAction.Type;
 
 const descriptions = {
   Pull: "Fetch and fast-forward one or more selected checkouts.",
+  Clone: "Clone existing repos or a GitHub repo into new folders on selected machines.",
   FastForward: "Fast-forward a local branch that is not checked out.",
-  Clone: "Clone one or more known repos into new folders on selected machines.",
   Switch: "Switch a checkout to a local branch without discarding changes.",
   Stash: "Stash tracked and untracked changes in a checkout.",
   Discard:
@@ -468,7 +468,7 @@ export const fleetActions = Effect.gen(function* () {
               area === "pull"
                 ? "Give a repo key, machine ID or all to review checkouts."
                 : area === "clone"
-                  ? "Give a repo key or all to review clone sources and machines."
+                  ? "Give a repo key or all for existing repos. Use github:owner/repo to clone from GitHub over HTTPS, even without a local copy."
                   : "Give a repo key to review its checkouts.",
           };
         }
@@ -477,7 +477,11 @@ export const fleetActions = Effect.gen(function* () {
         const page = readGit(fleet, action, target, cleanOnly);
 
         if (!page) {
-          return yield* invalid("Choose a listed target with active checkouts.");
+          return yield* invalid(
+            area === "clone"
+              ? "Choose a listed repo, all or github:owner/repo."
+              : "Choose a listed target with active checkouts.",
+          );
         }
 
         const { identities, ...result } = page;
