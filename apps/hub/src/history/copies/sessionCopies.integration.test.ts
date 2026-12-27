@@ -1112,6 +1112,12 @@ test(
       yield* copyFinder.findCopies;
       assert.match(yield* reader.client("Session", { session: fork.id }), { session: { project } });
       assert.deepEqual(yield* listed(reader.client), bySession([alone(main.id), alone(fork.id)]));
+      assert.equal(
+        (yield* rpc(owner, { ...move, from: otherProject, project })).outcome,
+        "Success",
+      );
+      yield* copyFinder.findCopies;
+      assert.equal((yield* listed(reader.client)).length, 1);
     }),
   ),
 );
@@ -1397,9 +1403,11 @@ test(
         { tool, from: original },
       );
 
+      const previous = yield* record([start], { tool });
+
       const third = yield* record(
         messages.map((row) => row.replace("T10:", "T12:")),
-        { tool, from: second },
+        { tool, from: second, native: previous.native },
       );
 
       yield* usageCounter.countStale;
@@ -1458,6 +1466,34 @@ test(
       });
       yield* copyFinder.findCopies;
       assert.deepEqual(yield* listed(reader.client), bySession([alone(first.id), alone(last.id)]));
+    }),
+  ),
+);
+
+test(
+  "identical Codex forks group when their longer source arrives last",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const tool = "codex";
+      const from = { native: randomUUID() };
+
+      const first = yield* record(
+        turns(1).map((row) => row.replace("T10:", "T11:")),
+        { tool, from },
+      );
+
+      const last = yield* record(
+        turns(1).map((row) => row.replace("T10:", "T12:")),
+        { tool, from },
+      );
+
+      assert.deepEqual(yield* listed(reader.client), bySession([alone(first.id), alone(last.id)]));
+      const source = yield* record(turns(2), { tool, native: from.native });
+      assert.deepEqual(
+        (yield* listed(reader.client)).map((row) => row.session),
+        [source.id, last.id].toSorted(),
+      );
     }),
   ),
 );

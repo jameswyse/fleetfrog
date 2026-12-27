@@ -1178,8 +1178,11 @@ test(
 
       const scratch = `/private/tmp/claude-501/-private-path-backend/${claude.session}/scratchpad`;
 
-      const upload = Effect.fnUntraced(function* (path: string, at: string) {
-        const session = randomUUID();
+      const upload = Effect.fnUntraced(function* (
+        path: string,
+        at: string,
+        session: string = randomUUID(),
+      ) {
         const pieces = [header, line({ ...common, at, kind: "user", body: "Check the pond." })];
         yield* history.append(machineId, {
           ...key,
@@ -1233,6 +1236,13 @@ test(
       const sibling = yield* upload(`${scratch}/second`, later);
       yield* describer.describeUnread;
       assert.equal(yield* projectOf(hub, sibling), project);
+
+      const changed = yield* upload(scratch, later);
+      yield* describer.describeUnread;
+      assert.equal(yield* projectOf(hub, changed), project);
+      yield* upload(scratch.replace(claude.session, randomUUID()), later, changed);
+      yield* describer.describeUnread;
+      assert.equal(yield* projectOf(hub, changed), null);
 
       const separate = randomUUID();
       yield* hub.create(separate, hub.editor.client, "remote:example.test/garden");

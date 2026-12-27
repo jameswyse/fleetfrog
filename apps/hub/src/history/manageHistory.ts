@@ -68,6 +68,10 @@ export const moveSession = Effect.fnUntraced(function* (
   yield* placeScratchSessions(owner);
 
   if (current.moved) {
+    yield* sql`update history_sessions set compared_events=0
+      where owner=${owner} and source_tool is null and copy_of is null and fork_of is not null
+        and (fork_of=any(${recordings}::uuid[]) or session=any(${recordings}::uuid[]))`;
+
     yield* audit.recordForOwner({
       owner,
       by: { grant: null },

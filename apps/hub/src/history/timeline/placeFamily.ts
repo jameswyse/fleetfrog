@@ -85,7 +85,7 @@ const readFamily = Effect.fnUntraced(function* (
       where ${readableBy(sql, reader, "s")}
     )
     select s.session,s.parent,s.title,s.events,s.counted,
-      (s.tool='codex' and s.fork_seen_at is not null and exists(
+      (s.tool='codex' and exists(
         select 1 from history_sessions h where h.owner=s.owner and h.session=s.session and h.fork_of is not null
       )) as "codexFork",
       ${milliseconds("started_at")} as "startedAt",${milliseconds("active_at")} as "activeAt"

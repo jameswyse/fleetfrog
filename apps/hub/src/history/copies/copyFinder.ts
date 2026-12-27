@@ -76,6 +76,13 @@ const skipUnique = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
   yield* lockHistory(owner);
 
+  yield* sql`update history_sessions f set compared_events=0
+    from history_sessions h
+    where h.owner=${owner} and h.source_tool is null and h.compared_events=0
+      and h.compared_events<h.events and ${isSettled(sql, "h")}
+      and f.owner=h.owner and f.machine=h.machine and f.source_tool is null
+      and f.fork_of=h.session and f.copy_of is null and f.compared_events>0`;
+
   yield* sql`update history_sessions h set compared_events=events
     where h.owner=${owner} and h.compared_events<h.events and (
       h.parent is not null
