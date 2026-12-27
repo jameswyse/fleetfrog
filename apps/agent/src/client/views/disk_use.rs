@@ -1,0 +1,298 @@
+use super::super::page::{Cell, Page, cell, column, one_line, shell_word};
+use super::super::terminal::Tone;
+use super::super::values::{bar, bytes, counted};
+use super::{read, repo_name, typed, when};
+use crate::time::Utc;
+use serde::Deserialize;
+use serde_json::Value;
+
+const BAR: usize = 16;
+
+#[derive(Deserialize)]
+struct DiskUse {
+    name: String,
+    blocked: Option<String>,
+    measurement: Measurement,
+    latest: Option<Latest>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Measurement {
+    state: String,
+    started_at: Option<Utc>,
+    message: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Latest {
+    measured_at: Option<Utc>,
+    disk: Disk,
+    groups: Vec<Group>,
+    everything_else_bytes: Option<f64>,
+    unchanged_for_a_month: Amount,
+    largest_copies: Vec<Copy>,
+    copies: Amount,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Disk {
+    name: String,
+    total_bytes: f64,
+    used_bytes: f64,
+}
+
+#[derive(Deserialize)]
+struct Group {
+    kind: String,
+    bytes: f64,
+    #[serde(default)]
+    incomplete: bool,
+}
+
+#[derive(Deserialize)]
+struct Amount {
+    total: u64,
+    bytes: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Copy {
+    repository_key: String,
+    path: String,
+    bytes: f64,
+    rebuildable_bytes: f64,
+    changed_at: Option<Utc>,
+    #[serde(default)]
+    incomplete: bool,
+}
+
+fn label(kind: &str) -> &str {
+    match kind {
+        "repositories" => "Repos",
+        "rebuildable" => "Dependencies and build output",
+        "sessions" => "Agent sessions",
+        "containers" => "Containers",
+        "package-caches" => "Package caches",
+        "trash" => "Trash",
+        "archive" => "Archive",
+        other => other,
+    }
+}
+
+fn size(value: f64, incomplete: bool) -> String {
+    if incomplete {
+        format!("over {}", bytes(value))
+    } else {
+        bytes(value)
+    }
+}
+
+fn largest(page: &mut Page, indent: usize, copies: &[Copy]) {
+    let rows: Vec<Vec<Cell>> = copies
+        .iter()
+        .map(|copy| {
+            vec![
+                cell(repo_name(&copy.repository_key)).strong(),
+                cell(size(copy.bytes, copy.incomplete)),
+                cell(if copy.rebuildable_bytes > 0.0 {
+                    bytes(copy.rebuildable_bytes)
+                } else {
+                    String::new()
+                }),
+                cell(when(page, copy.changed_at)).quiet(),
+                cell(&copy.path).quiet(),
+            ]
+        })
+        .collect();
+    page.table(
+        indent,
+        &[
+            column("REPO").shrinks_to(14),
+            column("SIZE").right(),
+            column("REBUILDABLE").right().optional(),
+            column("CHANGED").optional(),
+            column("FOLDER").shrinks_to(14).keeps_end().optional(),
+        ],
+        &rows,
+    );
+}
+
+pub fn show(page: &mut Page, current: &Value) -> Option<()> {
+    let disk: DiskUse = read(current)?;
+    let name = shell_word(&disk.name);
+    page.title(&disk.name);
+    if let Some(latest) = &disk.latest {
+        page.facts(
+            0,
+            &[
+                &format!(
+                    "{} used of {} on {}",
+                    bytes(latest.disk.used_bytes),
+                    bytes(latest.disk.total_bytes),
+                    latest.disk.name
+                ),
+                &format!("measured {}", when(page, latest.measured_at)),
+            ],
+            None,
+        );
+        page.gap();
+        let rest = latest
+            .everything_else_bytes
+            .map(|bytes| ("Everything else", bytes, false));
+        let rows: Vec<Vec<Cell>> = latest
+            .groups
+            .iter()
+            .map(|group| (label(&group.kind), group.bytes, group.incomplete))
+            .chain(rest)
+            .map(|(name, value, incomplete)| {
+                vec![
+                    cell(name),
+                    cell(size(value, incomplete)).strong(),
+                    cell(bar(value / latest.disk.used_bytes.max(1.0), BAR)).quiet(),
+                ]
+            })
+            .collect();
+        page.table(
+            0,
+            &[
+                column("").shrinks_to(14),
+                column("").right(),
+                column("").optional(),
+            ],
+            &rows,
+        );
+        if !latest.largest_copies.is_empty() {
+            page.heading("Largest repos");
+            largest(page, 0, &latest.largest_copies);
+        }
+        let unchanged = &latest.unchanged_for_a_month;
+        if unchanged.total > 0 {
+            page.note(format!(
+                "{} unchanged for a month, {} in all.",
+                counted(unchanged.total, "copy", "copies"),
+                bytes(unchanged.bytes)
+            ));
+        }
+        if latest.copies.total > latest.largest_copies.len() as u64 {
+            page.hint(
+                &format!(
+                    "See all {} with",
+                    counted(latest.copies.total, "copy", "copies")
+                ),
+                format!("fleetfrog actions disk-use-copies --target {name}"),
+            );
+        }
+    }
+    let state = &disk.measurement;
+    if state.state == "Measuring" {
+        page.note(format!(
+            "Measuring now, started {}.",
+            when(page, state.started_at)
+        ));
+        page.hint(
+            "Look again with",
+            format!("fleetfrog actions disk-use --target {name}"),
+        );
+        return Some(());
+    }
+    if let Some(message) = &state.message {
+        page.gap();
+        page.prose(
+            0,
+            Tone::Bad,
+            &format!("The last try failed: {}", one_line(message)),
+            None,
+        );
+    }
+    if let Some(blocked) = &disk.blocked {
+        page.gap();
+        page.prose(0, Tone::Warning, blocked, None);
+        return Some(());
+    }
+    if disk.latest.is_none() {
+        page.note("Not measured yet. It can take several minutes.");
+    }
+    page.hint(
+        if disk.latest.is_some() {
+            "Measure it again with"
+        } else {
+            "Start with"
+        },
+        format!("fleetfrog actions run disk-use --target {name} change=Start"),
+    );
+    Some(())
+}
+
+pub fn copies(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Copies {
+        measured_at: Option<Utc>,
+        copies: Vec<Copy>,
+    }
+    let Copies {
+        measured_at,
+        copies,
+    } = read(current)?;
+    if copies.is_empty() {
+        page.title(if measured_at.is_some() {
+            "The last measurement found no repos."
+        } else {
+            "Not measured yet."
+        });
+        page.hint(
+            "Measure it with",
+            format!(
+                "fleetfrog actions run disk-use --target {} change=Start",
+                shell_word(typed(input, "target"))
+            ),
+        );
+        return Some(());
+    }
+    largest(page, 0, &copies);
+    page.note(format!(
+        "{}, measured {}.",
+        counted(copies.len() as u64, "copy", "copies"),
+        when(page, measured_at)
+    ));
+    Some(())
+}
+
+pub fn question(current: &Value, change: &Value) -> Option<String> {
+    let name = one_line(current["name"].as_str()?);
+    Some(if change["change"] == "Stop" {
+        format!("Stop measuring {name}? The last result stays.")
+    } else {
+        format!("Measure what fills {name}'s main disk? It can take several minutes.")
+    })
+}
+
+pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    if answer["result"].is_null() {
+        page.title("Stopped measuring. The last result stays.");
+        return Some(());
+    }
+    if answer["result"]["state"] == "Failed" {
+        page.title("The measurement failed.");
+        page.prose(
+            0,
+            Tone::Bad,
+            &one_line(answer["result"]["message"].as_str()?),
+            None,
+        );
+        return Some(());
+    }
+    page.title("Started measuring. It can take several minutes.");
+    page.hint(
+        "See the result with",
+        format!(
+            "fleetfrog actions disk-use --target {}",
+            shell_word(typed(input, "target"))
+        ),
+    );
+    Some(())
+}

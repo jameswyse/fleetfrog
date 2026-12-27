@@ -158,13 +158,13 @@ impl Account {
         }
         match response.status {
             401 | 403 if message["method"] == "tools/call" => {
-                let error = json!({"reason":"Denied","message":"The hub refused access. Check your token or sign in again."});
+                let error = json!({"reason":"Denied","message":"The hub refused access. Sign in again with `fleetfrog login`, or check FLEETFROG_TOKEN if you set it."});
                 return Ok(Some(
                     json!({"jsonrpc":"2.0","id":message["id"],"result":{"isError":true,"content":[{"type":"text","text":error.to_string()}]}}),
                 ));
             }
             401 | 403 => {
-                return Err("The hub refused access. Check your token or sign in again.".into());
+                return Err("The hub refused access. Sign in again with `fleetfrog login`, or check FLEETFROG_TOKEN if you set it.".into());
             }
             202 | 204 => return Ok(None),
             200 | 400 | 404 => {}

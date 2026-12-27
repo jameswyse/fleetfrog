@@ -1,4 +1,5 @@
 use super::connection::Account;
+use super::page::one_line;
 use crate::{config, git};
 use serde_json::{Value, json};
 
@@ -9,13 +10,49 @@ fn rows<'a>(value: &'a Value, key: &str) -> Result<&'a [Value], String> {
         .ok_or_else(|| format!("The hub didn't return {key}."))
 }
 
-fn choose<'a>(
-    items: impl Iterator<Item = &'a Value>,
-    kind: &str,
-    name: &str,
-    id: &str,
-) -> Result<String, String> {
+pub fn not_found(kind: &str) -> String {
+    let find = match kind {
+        "project" => "Run fleetfrog projects to see yours.",
+        "problem" => "Run fleetfrog problems to see the open ones.",
+        "machine" => "Run fleetfrog machines to see yours.",
+        "repo" => "Run fleetfrog repos to see yours.",
+        "repo or machine" => "Run fleetfrog repos or fleetfrog machines to see yours.",
+        "session" => "Run fleetfrog sessions list --text <words> to find it.",
+        "item" => "Run fleetfrog library search <words> to find it.",
+        _ => "Run fleetfrog projects show <project> to see what it has.",
+    };
+    let kind = match kind {
+        "item" => "Library item",
+        "problem" => "open problem",
+        _ => kind,
+    };
+    json!({"reason":"NotFound","message":format!("No {kind} matches that name or ID. {find}")})
+        .to_string()
+}
+
+fn named<'a>(items: &'a [Value], name: &str, labels: &[&str]) -> Vec<&'a Value> {
+    let matching = |same: fn(&str, &str) -> bool| -> Vec<&'a Value> {
+        items
+            .iter()
+            .filter(|item| {
+                labels
+                    .iter()
+                    .filter_map(|label| item[*label].as_str())
+                    .any(|label| same(label, name))
+            })
+            .collect()
+    };
+    let exact = matching(|label, name| label == name);
+    if exact.is_empty() {
+        matching(|label, name| label.to_lowercase() == name.to_lowercase())
+    } else {
+        exact
+    }
+}
+
+fn choose(items: &[&Value], kind: &str, name: &str, id: &str) -> Result<String, String> {
     let candidates: Vec<_> = items
+        .iter()
         .filter_map(|v| {
             v[id]
                 .as_str()
@@ -27,23 +64,16 @@ fn choose<'a>(
 
 fn choose_pair(candidates: &[(&str, &str)], kind: &str) -> Result<String, String> {
     match candidates {
-        [] => Err(format!(
-            "No matching {kind}. Use its ID or check your access."
-        )),
+        [] => Err(not_found(kind)),
         [(_, key)] => Ok(key.to_string()),
         _ => {
             let list = candidates
                 .iter()
-                .map(|(label, key)| {
-                    format!("  {label}  {key}")
-                        .chars()
-                        .filter(|c| !c.is_control())
-                        .collect::<String>()
-                })
+                .map(|(label, key)| format!("  {}  {}", one_line(label), one_line(key)))
                 .collect::<Vec<_>>()
                 .join("\n");
             Err(format!(
-                "More than one {kind} matches. Choose an ID.\n{list}"
+                "More than one {kind} matches. Use an ID instead of the name.\n{list}"
             ))
         }
     }
@@ -84,10 +114,8 @@ impl Account {
         }
         let repos = self.call("actions-list", json!({"area":area})).await?;
         let mut candidates = Vec::new();
-        for repo in rows(&repos, "current")? {
-            if (repo["label"] == name || repo["name"] == name)
-                && let Some(key) = repo["key"].as_str()
-            {
+        for repo in named(rows(&repos, "current")?, name, &["label", "name"]) {
+            if let Some(key) = repo["key"].as_str() {
                 candidates.push((repo["label"].as_str().unwrap_or(name), key));
             }
         }
@@ -95,14 +123,38 @@ impl Account {
             return choose_pair(&candidates, "repo");
         }
         let machines = self.call("actions-list", json!({"area":"rescan"})).await?;
-        for machine in rows(&machines, "current")? {
-            if machine["name"] == name
-                && let Some(id) = machine["machineId"].as_str()
-            {
+        for machine in named(rows(&machines, "current")?, name, &["name"]) {
+            if let Some(id) = machine["machineId"].as_str() {
                 candidates.push((name, id));
             }
         }
         choose_pair(&candidates, "repo or machine")
+    }
+
+    pub async fn machine_names(&self) -> Value {
+        let mut names = json!({});
+        if let Ok(page) = self.call("actions-list", json!({"area":"rescan"})).await {
+            for machine in page["current"].as_array().into_iter().flatten() {
+                if let Some(id) = machine["machineId"].as_str() {
+                    names[id] = machine["name"].clone();
+                }
+            }
+        }
+        names
+    }
+
+    pub async fn closed_problem(&self, input: &Value) -> Option<&'static str> {
+        let query = json!({"project":input["project"],"limit":2147483647});
+        let list = self.call("problems-list", query).await.ok()?;
+        let problems = list["problems"].as_array()?;
+        let problem = problems
+            .iter()
+            .find(|row| row["problemId"] == input["problem"])?;
+        match problem["status"].as_str()? {
+            "fixed" => Some("That problem is already marked as fixed."),
+            "dismissed" => Some("That problem was dismissed, so it can't be marked as fixed."),
+            _ => None,
+        }
     }
 
     async fn search_title(&self, kind: &str, name: &str, archived: bool) -> Result<String, String> {
@@ -125,7 +177,11 @@ impl Account {
             matches.extend(
                 rows(&page, key)?
                     .iter()
-                    .filter(|v| v["title"] == name)
+                    .filter(|v| {
+                        v["title"]
+                            .as_str()
+                            .is_some_and(|title| title.to_lowercase() == name.to_lowercase())
+                    })
                     .cloned(),
             );
             let Some(next) = page["before"].as_str() else {
@@ -136,7 +192,7 @@ impl Account {
             }
             query["before"] = json!(next);
         }
-        choose(matches.iter(), kind, "title", kind)
+        choose(&named(&matches, name, &["title"]), kind, "title", kind)
     }
 
     pub async fn resolve(&self, command: &str, input: &mut Value) -> Result<(), String> {
@@ -153,18 +209,26 @@ impl Account {
         if let Some(name) = input["machine"].as_str().filter(|s| !config::is_uuid(s)) {
             let machines = self.call("machines-list", json!({})).await?;
             input["machine"] = json!(choose(
-                rows(&machines, "machines")?
-                    .iter()
-                    .filter(|m| m["label"] == name),
+                &named(rows(&machines, "machines")?, name, &["label"]),
                 "machine",
                 "label",
                 "machineId"
             )?);
         }
-        if matches!(command, "projects-show" | "problems-list") && input.get("project").is_none() {
+        if matches!(command, "projects-show" | "problems-report") && input.get("project").is_none()
+        {
             let found = self.find_here(&json!({"only":"projects"})).await?;
+            let matches = rows(&found, "matches")?;
+            if matches.is_empty() {
+                return Err(if command == "projects-show" {
+                    "No project includes this folder. Give a project name. Run fleetfrog projects to see yours."
+                } else {
+                    "No project includes this folder. Add --project <project>. Run fleetfrog projects to see yours."
+                }
+                .into());
+            }
             input["project"] = json!(choose(
-                rows(&found, "matches")?.iter(),
+                &matches.iter().collect::<Vec<_>>(),
                 "project",
                 "name",
                 "projectId"
@@ -175,20 +239,18 @@ impl Account {
             .filter(|s| !s.is_empty() && !config::is_uuid(s))
             && command != "projects-create"
         {
-            let found = self.call("projects-list", json!({"name":name})).await?;
+            let found = self.call("projects-list", json!({})).await?;
             input["project"] = json!(choose(
-                rows(&found, "projects")?
-                    .iter()
-                    .filter(|p| p["name"] == name),
+                &named(rows(&found, "projects")?, name, &["name"]),
                 "project",
                 "name",
                 "projectId"
             )?);
         }
         if command == "repos-show" && input.get("repo").is_none() {
-            let checkout = enclosing_checkout(&folder()?)
-                .await
-                .ok_or("No repo in this folder. Give a repo name or key.")?;
+            let checkout = enclosing_checkout(&folder()?).await.ok_or(
+                "This folder isn't in a repo. Give a repo name. Run fleetfrog repos to see yours.",
+            )?;
             input["repo"] = json!(checkout.identity.key());
         }
         for key in ["repo", "key", "repository"] {
@@ -200,38 +262,42 @@ impl Account {
                     continue;
                 }
                 let all = self.call("repos-list", json!({})).await?;
-                input[key] = json!(choose(
-                    rows(&all, "repositories")?
+                let all = rows(&all, "repositories")?;
+                let mut found = named(all, name, &["label", "name"]);
+                if found.is_empty() {
+                    let keys = [
+                        format!("remote:{name}"),
+                        format!("remote:github.com/{name}"),
+                    ];
+                    found = keys
                         .iter()
-                        .filter(|r| r["label"] == name
-                            || r["name"] == name
-                            || r["key"]
-                                .as_str()
-                                .is_some_and(|s| s.strip_prefix("remote:") == Some(name))),
-                    "repo",
-                    "label",
-                    "key"
-                )?);
+                        .flat_map(|key| named(all, key, &["key"]))
+                        .collect();
+                }
+                input[key] = json!(choose(&found, "repo", "label", "key")?);
             }
         }
-        if let Some(title) = input["problem"]
-            .as_str()
-            .filter(|name| !config::is_uuid(name))
+        if let Some(name) = input["problem"].as_str().map(str::to_owned)
+            && (!config::is_uuid(&name) || input.get("project").is_none())
         {
-            let list = self
-                .call(
-                    "problems-list",
-                    json!({"project":input["project"],"limit":2147483647}),
-                )
-                .await?;
-            input["problem"] = json!(choose(
-                rows(&list, "problems")?
-                    .iter()
-                    .filter(|row| row["title"] == title),
+            let mut query = json!({"limit":2147483647});
+            if let Some(project) = input.get("project") {
+                query["project"] = project.clone();
+            }
+            let list = self.call("problems-list", query).await?;
+            let list = rows(&list, "problems")?;
+            let id = choose(
+                &named(list, &name, &["title", "problemId"]),
                 "problem",
                 "title",
-                "problemId"
-            )?);
+                "problemId",
+            )?;
+            if input.get("project").is_none()
+                && let Some(row) = list.iter().find(|row| row["problemId"] == id)
+            {
+                input["project"] = row["projectId"].clone();
+            }
+            input["problem"] = json!(id);
         }
         for key in ["session", "item", "replacement"] {
             if let Some(name) = input[key].as_str().filter(|s| !config::is_uuid(s)) {
@@ -268,16 +334,24 @@ impl Account {
                 } else {
                     ("links", "key")
                 };
-                let target = &input["linkId"];
+                let target = input["linkId"].as_str().unwrap_or_default();
                 let links = rows(&project, kind)?;
-                let id = choose(
-                    links.iter().filter(|r| {
-                        r["linkId"] == *target || r[label] == *target || r["title"] == *target
-                    }),
-                    "link",
-                    label,
-                    "linkId",
-                )?;
+                let mut found = named(links, target, &["linkId", label, "title"]);
+                if found.is_empty() && label == "key" {
+                    found = named(links, &format!("remote:github.com/{target}"), &["key"]);
+                }
+                if found.is_empty() && label == "key" {
+                    let end = format!("/{}", target.to_lowercase());
+                    found = links
+                        .iter()
+                        .filter(|link| {
+                            link["key"]
+                                .as_str()
+                                .is_some_and(|key| key.to_lowercase().ends_with(&end))
+                        })
+                        .collect();
+                }
+                let id = choose(&found, "link", label, "linkId")?;
                 input["linkId"] = json!(id);
                 links
                     .iter()

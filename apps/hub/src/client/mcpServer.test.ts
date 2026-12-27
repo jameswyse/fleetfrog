@@ -604,7 +604,7 @@ test(
       });
       assert.notContains(JSON.stringify(yield* limited.call("projects-list")), project);
       assert.deepEqual(reply(yield* limited.call("projects-list", { name: "Orchard" })), {
-        projects: [{ projectId: hidden, name: "Orchard", revision: 2 }],
+        projects: [{ projectId: hidden, name: "Orchard", revision: 2, repos: 1 }],
       });
       assert.deepEqual(reply(yield* limited.call("projects-list", { name: "Elsewhere" })), {
         projects: [],

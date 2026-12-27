@@ -20,9 +20,10 @@ When you sign in, the CLI sends this machine's hostname to the hub. The approval
 
 ## Find your work
 
-Run `fleetfrog --help` for the groups. A group on its own runs a read command. Add `--help` to any group or command to see its arguments. Put `--` before a name that starts with a dash, as in `fleetfrog projects show -- --help`.
+Run `fleetfrog --help` for the groups. A group on its own lists what it holds, and a name after it opens that one, as in `fleetfrog projects Orchard`. Add `--help` to any group or command to see its arguments. Put `--` before a name that starts with a dash, as in `fleetfrog projects show -- --help`.
 
 ```sh
+fleetfrog problems
 fleetfrog machines show studio
 fleetfrog repos local
 fleetfrog repos pulls
@@ -31,7 +32,9 @@ fleetfrog sessions search 'calibration error'
 fleetfrog library search 'bed drawing'
 ```
 
-Use an exact name or ID. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show`, `fleetfrog projects show` or `fleetfrog problems` without a name. A project lookup checks the current folder, then its Git remote.
+`fleetfrog problems` lists the open problems in every project. Name a project to see all of its problems and their workarounds in full.
+
+Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote.
 
 ## Make changes
 
@@ -48,7 +51,7 @@ Saving a folder skips hidden entries and symbolic links inside it. Downloading l
 
 When you change settings, check the proposed values before confirming. In scripts, pass the revision you read with `--revision` or use `--yes` to apply the change to the current settings. For a project edit, pass the revision you read if you need to detect intervening changes. To add a Library version from a script, give `--item` and `--expected-version`.
 
-If you lose a reply, check the hub before retrying. For a project change, reuse the IDs and revision printed on standard error. For a Library save, use the same files and options and pass the printed `save` ID with `--save`. Leave out `--item` for a new item. If you were adding a version, pass the printed `item` and `expectedVersion` as `--item` and `--expected-version`, even if you confirmed the version interactively.
+If you lose a reply, check the hub before retrying. For a project change, reuse the command ID and revision it printed with the error. Scripts, pipes and `--json` print them on standard error before every change. For a Library save, use the same files and options and pass the printed `save` ID with `--save`. Leave out `--item` for a new item. If you were adding a version, pass the printed `item` and `expectedVersion` as `--item` and `--expected-version`, even if you confirmed the version interactively.
 
 ## Review repo and machine actions
 
@@ -63,7 +66,7 @@ fleetfrog actions list batch --target "$batch"
 
 Use the batch ID from the fetch to check progress or run `fleetfrog actions run cancel --target "$batch"`. For a new scan, run `fleetfrog actions run rescan --target studio`.
 
-For `pull` and `clone`, use a repo name, key or `all`, then choose the copies to pull or the destinations to clone into. Pull also accepts a machine name or ID and only fast-forwards. Clone uses the repo's existing remote and needs a new folder inside a machine's repository folders.
+For `pull`, use a repo name or key, a machine name or ID, or `all`. It pulls every copy that's ready, only fast-forwards and leaves copies with unfinished work alone. For `clone`, use a repo name, key or `all`, then choose the destinations. Clone uses the repo's existing remote and needs a new folder inside a machine's repository folders.
 
 For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
 
@@ -96,7 +99,7 @@ fleetfrog actions list restore --target studio
 
 ## Scripts
 
-The terminal shows text and tables. Redirect or pipe a command result to get JSON, or request it with `--json`. Help and version output stay in plain text. Errors go to standard error. Exit code 2 means the arguments were invalid. Other failures return 1. Check the exit code before using a result. Keep retry IDs from standard error and reuse them with the same input if you lose a receipt.
+The terminal shows text and tables that fit its width. Set `NO_COLOR` to leave out colour. Redirect or pipe a command result to get JSON, or request it with `--json`. Help and version output stay in plain text. Errors go to standard error. Exit code 2 means the arguments were invalid. Other failures return 1. Check the exit code before using a result. Keep retry IDs from standard error and reuse them with the same input if you lose a receipt.
 
 ```sh
 fleetfrog projects list | jq '.projects[] | .name'

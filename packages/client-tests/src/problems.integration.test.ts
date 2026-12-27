@@ -148,3 +148,95 @@ test(
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
+
+test(
+  "problems lists the open ones in every project the person can read, wherever they run it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn, grant } = yield* installation;
+      const owner = yield* signIn("owner");
+      const { env, client } = yield* grant(owner, "edit");
+
+      const create = Effect.fnUntraced(function* (name: string) {
+        const projectId = crypto.randomUUID();
+        yield* client("Create", { projectId, commandId: crypto.randomUUID(), name });
+
+        return projectId;
+      });
+
+      const report = Effect.fnUntraced(function* (projectId: string, title: string) {
+        const { recordId } = yield* client("ReportProblem", {
+          projectId,
+          commandId: crypto.randomUUID(),
+          title,
+        });
+
+        return recordId;
+      });
+
+      const orchard = yield* create("Orchard");
+      const pond = yield* create("Pond");
+      const seed = yield* report(orchard, "The seed script fails");
+      yield* report(pond, "The pump test is flaky");
+      const guide = yield* report(pond, "The guide is out of date");
+      yield* client("ReportProblem", {
+        projectId: orchard,
+        commandId: crypto.randomUUID(),
+        problem: seed,
+      });
+
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const run = Effect.fnUntraced(function* (
+        args: readonly string[],
+        signedIn: Record<string, string> = env,
+      ) {
+        const output = yield* spawner.string(cliProcess(args, { env: signedIn, cwd: "/" }));
+
+        return yield* Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject))(output);
+      });
+
+      const fixed = yield* run(["problems", "fix", "the guide is out of date", "--note", "Done"]);
+      assert.match(fixed, { status: "Recorded" });
+      assert.match(yield* run(["problems", "fix", seed, "--note", "Done"]), {
+        status: "Recorded",
+      });
+      yield* client("ReportProblem", {
+        projectId: orchard,
+        commandId: crypto.randomUUID(),
+        problem: seed,
+      });
+
+      const everywhere = yield* run(["problems"]);
+      assert.match(everywhere, {
+        problems: [
+          { projectId: orchard, projectName: "Orchard", title: "The seed script fails" },
+          { projectId: pond, projectName: "Pond", title: "The pump test is flaky" },
+        ],
+        more: 0,
+      });
+      assert.notContains(JSON.stringify(everywhere), guide);
+      assert.match(yield* run(["problems", "list", "--limit", "1"]), {
+        problems: [{ projectId: orchard }],
+        more: 1,
+      });
+
+      const limited = yield* grant(owner, "read", [pond]);
+      const permitted = yield* run(["problems"], limited.env);
+      assert.match(permitted, { problems: [{ projectId: pond }], more: 0 });
+      assert.notContains(JSON.stringify(permitted), "seed");
+
+      assert.match(yield* run(["problems", "Pond"]), {
+        problems: [{ title: "The pump test is flaky" }, { problemId: guide, status: "fixed" }],
+        more: 0,
+      });
+
+      const again = yield* spawner.string(
+        cliProcess(["problems", "fix", guide, "--project", "Pond", "--note", "Done"], { env }),
+        { includeStderr: true },
+      );
+
+      assert.contains(again, "That problem is already marked as fixed.");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);

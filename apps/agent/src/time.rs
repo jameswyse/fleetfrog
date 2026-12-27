@@ -27,6 +27,10 @@ impl Utc {
         self.0
     }
 
+    pub fn local_offset(self) -> i64 {
+        local_parts(self).tm_gmtoff
+    }
+
     pub fn format_iso(self) -> String {
         let days = self.0.div_euclid(86_400_000);
         let in_day = self.0.rem_euclid(86_400_000);
@@ -164,17 +168,21 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
-/// A time such as 27/09/2026 14:05 in the machine's own time zone, for a stash message.
-pub fn stash_date(now: Utc) -> String {
-    let seconds = now.millis().div_euclid(1000) as _;
+fn local_parts(at: Utc) -> libc::tm {
+    let seconds = at.millis().div_euclid(1000) as _;
     // SAFETY: `localtime_r` writes only into the zeroed struct it is given.
-    let parts = unsafe {
+    unsafe {
         let mut parts: libc::tm = std::mem::zeroed();
 
         libc::localtime_r(&seconds, &mut parts);
 
         parts
-    };
+    }
+}
+
+/// A time such as 27/09/2026 14:05 in the machine's own time zone, for a stash message.
+pub fn stash_date(now: Utc) -> String {
+    let parts = local_parts(now);
 
     format!(
         "{:02}/{:02}/{} {:02}:{:02}",

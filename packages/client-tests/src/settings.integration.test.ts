@@ -1,5 +1,5 @@
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Fiber, Option, Predicate, Schema, Stream } from "effect";
+import { Effect, Option, Predicate, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
@@ -300,15 +300,19 @@ test(
           .string(cliProcess(["actions", ...args], { env }))
           .pipe(Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))));
 
-      const inspecting = yield* actions(
-        "run",
-        "inspect",
-        "--target",
-        "orchard",
-        "machine-id=pond",
-        "path=/private-path/backend",
-        "--yes",
-      ).pipe(Effect.forkScoped);
+      const inspecting = yield* cliProcess(
+        [
+          "actions",
+          "run",
+          "inspect",
+          "--target",
+          "orchard",
+          "machine-id=pond",
+          "path=/private-path/backend",
+          "--yes",
+        ],
+        { env },
+      );
 
       const asked = yield* commands.pipe(
         Stream.filter((command) => command._tag === "Inspect"),
@@ -339,10 +343,19 @@ test(
         },
         hub.asMachine,
       );
-      assert.match(yield* Fiber.join(inspecting), {
+
+      const problem = yield* inspecting.stderr.pipe(
+        Stream.decodeText(),
+        Stream.mkString,
+        Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))),
+      );
+
+      assert.match(problem, {
+        reason: "Failed",
         inspectionId: Schema.is(Schema.String),
-        current: { state: "Failed", message: "Git can't read this repository." },
+        message: "Git can't read this repository.",
       });
+      assert.equal<number>(yield* inspecting.exitCode, 1);
 
       assert.match(yield* actions("run", "disk-use", "--target", "pond", "change=Start", "--yes"), {
         applied: "MeasureDiskUse",
