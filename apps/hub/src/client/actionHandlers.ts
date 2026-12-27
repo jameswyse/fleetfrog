@@ -126,12 +126,13 @@ const requireSettings = Effect.gen(function* () {
 
 function machineSettings(machine: MachineRecord) {
   const { id, customName, customIcon, purpose, links, diskFigure, groupId } = machine;
-  const { archiveFolder, features } = machine;
+  const { archiveFolder, features, sshName } = machine;
 
   return {
     machineId: id,
     name: machineLabel(machine),
     customName,
+    sshName,
     customIcon,
     purpose,
     links,
@@ -486,6 +487,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
         }
 
         case "RenameMachine":
+        case "SetMachineSshName":
         case "SetMachineLinks":
         case "SetMachinePurpose":
         case "SetMachineIcon":
@@ -542,6 +544,8 @@ export const ActionHandlers = ActionRpcs.toLayer(
             switch (action._tag) {
               case "RenameMachine":
                 return yield* edit.RenameMachine(action.input);
+              case "SetMachineSshName":
+                return yield* edit.SetMachineSshName(action.input);
               case "SetMachineLinks":
                 return yield* edit.SetMachineLinks(action.input);
               case "SetMachinePurpose":

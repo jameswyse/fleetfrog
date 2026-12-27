@@ -54,6 +54,20 @@ export const changeMachineSettings = Effect.gen(function* () {
         });
       }
     }),
+    SetMachineSshName: Effect.fnUntraced(function* (
+      update: typeof machineInputs.SetMachineSshName.Type,
+    ) {
+      const machine = yield* machines.findForChange(update.machineId);
+
+      if (machine.sshName !== update.sshName) {
+        yield* machines.setSshName(update);
+        yield* recordChange({
+          _tag: "MachineSshNameChanged",
+          machineName: machineLabel(machine),
+          ...update,
+        });
+      }
+    }),
     SetMachineLinks: Effect.fnUntraced(function* (
       update: typeof machineInputs.SetMachineLinks.Type,
     ) {

@@ -118,6 +118,7 @@ import { personalApprovals } from "./0118_personalApprovals.ts";
 import { activityRereads } from "./0119_activityRereads.ts";
 import { earlierCalls } from "./0120_earlierCalls.ts";
 import { usageBreakdowns } from "./0121_usageBreakdowns.ts";
+import { machineSshNames } from "./0122_machineSshNames.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -240,4 +241,5 @@ export const migrations = {
   "0119_activityRereads": activityRereads,
   "0120_earlierCalls": earlierCalls,
   "0121_usageBreakdowns": usageBreakdowns,
+  "0122_machineSshNames": machineSshNames,
 };

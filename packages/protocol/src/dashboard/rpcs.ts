@@ -40,6 +40,7 @@ import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLay
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { RunnerPrices, RunnerPriceChange } from "../domain/runnerPrices.ts";
 import { CloudSandboxesStatus, NewSandboxConnection, SandboxProvider } from "../domain/sandbox.ts";
+import { SshName } from "../domain/sshName.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import {
   IgnoredTailscaleDeviceChange,
@@ -284,6 +285,7 @@ export const machineInputs = {
     purpose: Schema.NullOr(MachinePurpose),
   }),
   SetMachineLinks: Schema.Struct({ machineId: MachineId, links: MachineLinks }),
+  SetMachineSshName: Schema.Struct({ machineId: MachineId, sshName: Schema.NullOr(SshName) }),
   SetMachineDiskFigure: Schema.Struct({ machineId: MachineId, figure: DiskFigure }),
   SetMachineGroup: Schema.Struct({ machineId: MachineId, groupId: Schema.NullOr(MachineGroupId) }),
   SaveMachineGroup: Schema.Struct({ group: MachineGroup, machines: Schema.Array(MachineId) }),
@@ -345,6 +347,10 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("SetMachinePurpose", {
     payload: machineInputs.SetMachinePurpose,
+    error: MachineNotFound,
+  }),
+  Rpc.make("SetMachineSshName", {
+    payload: machineInputs.SetMachineSshName,
     error: MachineNotFound,
   }),
   Rpc.make("SetMachineLinks", {

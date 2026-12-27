@@ -20,6 +20,7 @@ import { PollingSettings } from "./polling.ts";
 import { ReportedText } from "./reported.ts";
 import { RepositoryIdentity, RepositoryKey } from "./repositoryIdentity.ts";
 import { RepositoryTotals } from "./repositoryTotals.ts";
+import { SshName } from "./sshName.ts";
 import { TailscaleDevice } from "./tailscale.ts";
 import { RecordedTrashedCheckout } from "./trash.ts";
 
@@ -84,6 +85,7 @@ export const Machine = Schema.Struct({
   id: MachineId,
   info: MachineInfo,
   customName: Schema.NullOr(Schema.String),
+  sshName: Schema.optionalKey(Schema.NullOr(SshName)),
   customIcon: Schema.NullOr(MachineIcon),
   groupId: Schema.NullOr(MachineGroupId),
   purpose: Schema.NullOr(MachinePurpose),

@@ -384,6 +384,7 @@ fn machine_usage_percentages_fit_the_list_and_detail_at_eighty_columns() {
         let shown = at(80, command, &answer, json!({}));
         assert!(shown.contains("50%"), "{shown}");
         assert!(shown.contains("99% used"), "{shown}");
+        assert!(shown.contains("nearly full"), "{shown}");
     }
 }
 

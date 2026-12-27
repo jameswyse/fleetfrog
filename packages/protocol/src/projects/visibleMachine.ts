@@ -7,11 +7,13 @@ import { Connection } from "../domain/fleet.ts";
 import { MachineInfo, SystemUsage } from "../domain/machine.ts";
 import { MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
 import { MachineLinks } from "../domain/machineLink.ts";
+import { SshName } from "../domain/sshName.ts";
 import { Id } from "./projectFields.ts";
 
 export const VisibleMachine = Schema.Struct({
   machineId: Id,
   label: Schema.String,
+  sshName: Schema.optionalKey(SshName),
   purpose: Schema.NullOr(replyName(MachinePurpose)),
   links: MachineLinks,
   features: MachineFeatures,

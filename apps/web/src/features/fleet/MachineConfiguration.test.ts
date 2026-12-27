@@ -21,6 +21,7 @@ const page = {
 
 const nameField = HtmlLocator.role("textbox", { name: "Display name" });
 const groupField = HtmlLocator.role("combobox", { name: "Group" });
+const sshField = HtmlLocator.role("textbox", { name: "SSH name" });
 const purposeField = HtmlLocator.role("combobox", { name: "Purpose" });
 const diskField = HtmlLocator.role("combobox", { name: "Disk use" });
 
@@ -47,6 +48,35 @@ const settingsOf = Effect.fnUntraced(function* (changes: Partial<Machine>) {
 });
 
 const refused = Exit.fail(new MachineNotFound({ machineId: machine.id }));
+
+test(
+  "an SSH destination is checked before saving",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, reply, sent } = yield* settingsOf({});
+      yield* play.focus(sshField);
+      yield* play.type(sshField, "-oProxyCommand=evil");
+      yield* play.blur(sshField);
+      yield* TestHost.settle;
+      assert.equal(yield* Queue.size(sent), 0);
+      assert(
+        play.root.query(
+          Locator.text(
+            "Use a hostname, SSH alias, IP address or user@host without spaces, ports or options.",
+          ),
+        ),
+      );
+
+      yield* play.focus(sshField);
+      yield* play.type(sshField, "worker@workshop");
+      yield* play.blur(sshField);
+      assert.deepEqual(yield* reply(Exit.void), {
+        tag: "SetMachineSshName",
+        payload: { machineId: machine.id, sshName: "worker@workshop" },
+      });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "a chosen group shows while it saves and goes back when the hub refuses it",

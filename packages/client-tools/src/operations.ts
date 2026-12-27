@@ -103,7 +103,8 @@ const MachineForClient = VisibleMachine.mapFields((fields) => ({
 }));
 
 const ComparedMachine = MachineForClient.mapFields((fields) => ({
-  ...Struct.pick(fields, ["machineId", "label", "purpose", "connection"]),
+  ...Struct.pick(fields, ["machineId", "label", "purpose", "connection", "sshName"]),
+  hostname: Schema.optionalKey(fields.hostname),
   system: Schema.NullOr(
     fields.system.members[0].mapFields(Struct.pick(["os", "cpu", "memoryBytes"])),
   ),
@@ -242,7 +243,7 @@ export const operations = [
     "machines-list",
     "read",
     [],
-    "Compare machines and their latest readings. Give a machine ID for full details, including features, agent versions, hardware and links. Check usage.sampledAt on offline machines. memoryUsedPercent and each disk's usedPercent are whole percentages, or null if unknown. Disk usage treats purgeable space as free. usage.disks covers local disks and ZFS pools on Linux, the startup disk on Mac, and sometimes fewer with older agents. holdsHome marks the home disk. codingAgents is null until reported. Disabling repositories hides them. Disabling sessions stops collection but leaves earlier sessions readable.",
+    "Compare machines and their latest readings. sshName is the configured SSH destination. When hostname is omitted, use the label as the hostname. Give a machine ID for full details, including features, agent versions, hardware and links. Check usage.sampledAt on offline machines. memoryUsedPercent and each disk's usedPercent are whole percentages, or null if unknown. Disk usage treats purgeable space as free. usage.disks covers local disks and ZFS pools on Linux, the startup disk on Mac, and sometimes fewer with older agents. holdsHome marks the home disk. codingAgents is null until reported. Disabling repositories hides them. Disabling sessions stops collection but leaves earlier sessions readable.",
     Schema.Struct({ machine: machineFilter }),
     (client, { machine: chosen }) =>
       client("ReadMachines", chosen === undefined ? {} : { machine: chosen }).pipe(
@@ -250,7 +251,13 @@ export const operations = [
         Effect.map((machines) => ({
           machines:
             chosen === undefined
-              ? encodeComparison(machines.map(withUsedPercent))
+              ? encodeComparison(
+                  machines.map(withUsedPercent).map(({ hostname, label, ...machine }) => ({
+                    ...machine,
+                    label,
+                    ...(hostname !== label && { hostname }),
+                  })),
+                )
               : encodeMachines(
                   machines.filter(({ machineId }) => machineId === chosen).map(withUsedPercent),
                 ),

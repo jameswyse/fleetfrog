@@ -22,6 +22,7 @@ const record: MachineRecord = {
     system: null,
   },
   customName: null,
+  sshName: null,
   customIcon: null,
   groupId: null,
   discoveryRoots: ["~/Projects", "~/Code"],

@@ -321,6 +321,20 @@ test(
         machineId,
         customName: "Workbench",
       });
+      const reviewed = yield* revision("machines", machineId);
+      assert.match(
+        yield* Effect.flip(
+          change("SetMachineSshName", reviewed, { machineId, sshName: "-oProxyCommand=evil" }),
+        ),
+        { _tag: "InvalidAction" },
+      );
+      yield* change("SetMachineSshName", reviewed, { machineId, sshName: "builder@workshop" });
+      assert.match(reply(yield* call("machines-list")), {
+        machines: [{ sshName: "builder@workshop", hostname: /./ }],
+      });
+      assert.match(reply(yield* call("machines-list", { machine: machineId })), {
+        machines: [{ sshName: "builder@workshop", hostname: /./ }],
+      });
       assert.match((yield* read("machines", machineId)).current, {
         customName: "Workbench",
         groupId: group.id,

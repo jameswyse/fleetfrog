@@ -196,6 +196,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
         machineSettings.SetMachineGroup(input).pipe(commitMachineChange(), rpcStorage),
       SetMachinePurpose: (input) =>
         machineSettings.SetMachinePurpose(input).pipe(commitMachineChange(), rpcStorage),
+      SetMachineSshName: (input) =>
+        machineSettings.SetMachineSshName(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineLinks: (input) =>
         machineSettings.SetMachineLinks(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineFeature: (update) =>

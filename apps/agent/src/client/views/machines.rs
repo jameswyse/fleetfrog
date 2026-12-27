@@ -19,6 +19,7 @@ struct Machine {
     label: String,
     purpose: Option<String>,
     hostname: Option<String>,
+    ssh_name: Option<String>,
     agent_version: Option<String>,
     connection: Connection,
     system: Option<System>,
@@ -131,17 +132,15 @@ impl Disk {
         let used = self
             .used_percent
             .map_or_else(String::new, |used| format!("{used}% used · "));
+        let nearly_full = self.used() >= NEARLY_FULL;
+        let warning = if nearly_full { "nearly full · " } else { "" };
         let free = bytes(self.free());
         let space = if detailed {
-            format!("{used}{free} free of {}", bytes(self.total_bytes))
+            format!("{warning}{used}{free} free of {}", bytes(self.total_bytes))
         } else {
-            format!("{used}{free} free")
+            format!("{warning}{used}{free} free")
         };
-        cell(space).tone(if self.used() >= NEARLY_FULL {
-            Tone::Bad
-        } else {
-            Tone::Plain
-        })
+        cell(space).tone(if nearly_full { Tone::Bad } else { Tone::Plain })
     }
 }
 
@@ -209,6 +208,8 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                         .unwrap_or_default(),
                 )
                 .quiet(),
+                cell(machine.hostname.as_deref().unwrap_or(&machine.label)).quiet(),
+                cell(machine.ssh_name.as_deref().unwrap_or_default()),
             ]
         })
         .collect();
@@ -219,8 +220,10 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             column("STATUS").shrinks_to(12),
             column("CPU").right(),
             column("MEMORY").optional(),
-            column("DISK").shrinks_to(16),
+            column("DISK").gives_way_to(24),
             column("SYSTEM").shrinks_to(12).optional(),
+            column("HOSTNAME").shrinks_to(10).optional(),
+            column("SSH NAME").shrinks_to(10).optional(),
         ],
         &rows,
     );
@@ -255,12 +258,11 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             .tone(Tone::Bad),
         };
         let mut pairs = vec![("Status", status)];
-        if let Some(hostname) = machine
-            .hostname
-            .as_deref()
-            .filter(|name| *name != machine.label)
-        {
+        if let Some(hostname) = &machine.hostname {
             pairs.push(("Hostname", cell(hostname)));
+        }
+        if let Some(name) = &machine.ssh_name {
+            pairs.push(("SSH name", cell(name)));
         }
         pairs.push((
             "Purpose",
