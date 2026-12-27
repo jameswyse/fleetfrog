@@ -651,7 +651,7 @@ test("emptying the Trash automatically lists what goes first and says it keeps g
     "From then on, FleetFrog deletes every copy 30 days after it goes to the Trash, without asking again.",
     "goes 7 May 2026",
     "2 more copies in the Trash go later, 30 days after being trashed.",
-    "workshop is offline. Copies there go once it reconnects.",
+    "workshop is offline. Its copies go once it reconnects.",
     "Branches and stashes in the Trash stay.",
     "Copies stay until someone empties the Trash",
     "decline this and restore it first",
@@ -682,6 +682,11 @@ test("emptying the Trash automatically lists what goes first and says it keeps g
   assert(seen(nothing, "Nothing is old enough to delete yet"));
   assert(seen(nothing, "Copies go after 90 days"));
   assert(!seen(nothing, "restore it first"));
+  assert(!seen(nothing, "offline"));
+
+  const both = { ...findings, offline: ["workshop", "shed"] } as const;
+  const waitingForTwo = open(waiting({ ...about, findings: both }));
+  assert(seen(waitingForTwo, "are offline. Their copies go once they reconnect."));
 });
 
 test("removing a machine says what FleetFrog forgets, what stays and how to get it back", () => {

@@ -38,6 +38,16 @@ export const emptyingNote = ({ days }: AutomaticEmptying) =>
 export const settingBefore = ({ was }: AutomaticEmptying) =>
   was === null ? "Copies stay until someone empties the Trash" : `Copies go after ${was} days`;
 
+function offlineNote([machine, ...others]: AutomaticEmptying["offline"]) {
+  if (machine === undefined) {
+    return false;
+  }
+
+  return others.length === 0
+    ? `${machine} is offline. Its copies go once it reconnects.`
+    : `${joined([machine, ...others])} are offline. Their copies go once they reconnect.`;
+}
+
 export function emptyingLoss<M>(
   h: Html.H<M>,
   { now, soon, later, offline, days }: AutomaticEmptying,
@@ -79,8 +89,7 @@ export function emptyingLoss<M>(
         later > 0 &&
           `${plural(later, "more copy", "more copies")} in the Trash ${later === 1 ? "goes" : "go"} later, ${days} days after being trashed.`,
         phase === "Waiting" && listed.length > 0 && trashedContentsNote,
-        offline.length > 0 &&
-          `${joined(offline)} ${offline.length === 1 ? "is" : "are"} offline. Copies there go once it reconnects.`,
+        offlineNote(offline),
         "Branches and stashes in the Trash stay. You can turn this off in Settings > Automation.",
       ]),
     ),
