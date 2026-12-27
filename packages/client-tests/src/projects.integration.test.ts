@@ -428,7 +428,7 @@ test(
         const tool = (yield* mcp.listTools()).find((item) => item.name === "repos-local");
         assert(tool);
 
-        return (input: { readonly machine?: string }) =>
+        return (input: { readonly machine?: string; readonly repo?: string }) =>
           mcp
             .callTool({ tool, arguments: input })
             .pipe(Effect.map(({ structuredContent }) => structuredContent));
@@ -499,6 +499,14 @@ test(
         repositories: [],
         clean: 0,
       });
+
+      const repo = "remote:example.test/orchard";
+      const elsewhere = yield* ask({ repo, machine: crypto.randomUUID() });
+      assert.match(elsewhere, { repositories: [], clean: 0, unfinishedElsewhere: [/./] });
+      const here = yield* ask({ repo, machine: machineId });
+      assert(
+        here !== null && typeof here === "object" && !Object.hasOwn(here, "unfinishedElsewhere"),
+      );
 
       const projectId = crypto.randomUUID();
       const ids = () => ({ projectId, commandId: crypto.randomUUID() });

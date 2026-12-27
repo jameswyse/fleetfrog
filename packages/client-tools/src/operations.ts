@@ -45,6 +45,7 @@ import {
 import { describePlans } from "./planPace.ts";
 import { locateProblems, problemOperations } from "./problemOperations.ts";
 import { describePrompt } from "./promptSteps.ts";
+import { repositoryFilter, unfinishedElsewhere } from "./repositoryOperations.ts";
 import { eventLink, foundLink, matchLink, sessionLink, timelineLink } from "./sessionLinks.ts";
 import {
   listedSession,
@@ -209,15 +210,19 @@ export const operations = [
     "repos-local",
     "read",
     [],
-    "Show repository copies with uncommitted or unpushed work, on every machine or just machine. In state, uncommitted counts changed and untracked files, ahead unpushed commits, including any only a detached HEAD holds, and behind unpulled ones. unpushedBranches counts local-only branches. unpushedBranchNames lists their names when any are known. Linked worktrees leave out the clone's stashes and branch counts. A null state or unpushedBranches couldn't be read. When unavailable is true the drive can't be read. For unavailable copies and offline machines, state is the last reading from observedAt. clean counts the rest.",
-    Schema.Struct({ machine: machineFilter }),
-    (client, { machine: chosen }) =>
-      client("ReadRepositories", {}).pipe(
+    "Show repository copies with uncommitted or unpushed work. Filter by repo and machine. When both are set, unfinishedElsewhere names machines where FleetFrog last saw work for that repo if none was found on the selected machine. In state, uncommitted counts changed and untracked files, ahead unpushed commits, including any only a detached HEAD holds, and behind unpulled ones. unpushedBranches counts local-only branches. unpushedBranchNames lists their names when any are known. Linked worktrees leave out the clone's stashes and branch counts. A null state or unpushedBranches couldn't be read. When unavailable is true the drive can't be read. For unavailable copies and offline machines, state is the last reading from observedAt. clean counts the rest.",
+    repositoryFilter,
+    (client, filter) => {
+      const { repo, machine } = filter;
+
+      return client("ReadRepositories", {}).pipe(
         requestResult,
         Effect.map((repositories) => {
-          const copies = repositories.flatMap((repository) =>
+          const selected = repositories.filter(({ key }) => repo === undefined || key === repo);
+
+          const copies = selected.flatMap((repository) =>
             repository.copies.filter(
-              ({ machineId }) => chosen === undefined || machineId === chosen,
+              ({ machineId }) => machine === undefined || machineId === machine,
             ),
           );
 
@@ -228,7 +233,8 @@ export const operations = [
           );
 
           return {
-            repositories: repositories
+            ...unfinishedElsewhere(selected, filter),
+            repositories: selected
               .map((repository) => ({
                 ...repository,
                 copies: repository.copies.filter((copy) => unfinished.has(copy)),
@@ -237,7 +243,8 @@ export const operations = [
             clean: copies.length - unfinished.size,
           };
         }),
-      ),
+      );
+    },
   ),
   operation(
     "machines-list",
