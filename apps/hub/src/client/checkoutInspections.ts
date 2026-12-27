@@ -15,6 +15,8 @@ import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { blockedAction, unavailable } from "./gitActions.ts";
 import { revisionOf } from "./settingActions.ts";
 
+import type { DateTime } from "effect";
+
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { Inspection, WorktreeInspection } from "@fleetfrog/protocol/domain/trash";
 
@@ -35,6 +37,8 @@ export const Inspect = Schema.Struct({
 export interface HeldInspection {
   readonly id: string;
   readonly copy: { readonly machineId: MachineId; readonly name: string; readonly path: string };
+  readonly repositoryKey: string;
+  readonly pairedAt: DateTime.Utc;
   readonly startedAt: number;
   readonly answer: Deferred.Deferred<InspectionResult>;
 }
@@ -273,6 +277,8 @@ export const checkoutInspections = Effect.gen(function* () {
     const inspection: HeldInspection = {
       id: randomUUID(),
       copy: { machineId, name: copy.current.machine, path },
+      repositoryKey: target,
+      pairedAt: copy.pairedAt,
       startedAt,
       answer: Deferred.makeUnsafe(),
     };

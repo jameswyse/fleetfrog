@@ -5,7 +5,7 @@ import {
   InvalidImage,
   type machineInputs,
 } from "@fleetfrog/protocol/dashboard/rpcs";
-import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
+import { archiveFolderProblem } from "@fleetfrog/protocol/domain/archiveFolder";
 import { changeRoots, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { isSupportedImage } from "../images/isSupportedImage.ts";
@@ -95,15 +95,17 @@ export const changeMachineSettings = Effect.gen(function* () {
       const machine = yield* machines.findForChange(machineId);
       const trimmed = folder?.trim() ?? null;
 
-      if (
-        trimmed !== null &&
-        checkArchiveFolder({
-          folder: trimmed,
-          home: machine.info.homeDirectory,
-          roots: machine.discoveryRoots,
-        })._tag !== "Valid"
-      ) {
-        return yield* new InvalidArchiveFolder();
+      const reason =
+        trimmed === null
+          ? null
+          : archiveFolderProblem({
+              folder: trimmed,
+              home: machine.info.homeDirectory,
+              roots: machine.discoveryRoots,
+            });
+
+      if (reason !== null) {
+        return yield* new InvalidArchiveFolder({ reason });
       }
 
       yield* machines.setArchiveFolder({ machineId, folder: trimmed });

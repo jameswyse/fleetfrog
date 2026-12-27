@@ -28,6 +28,10 @@ export function checkArchiveFolder(options: {
 export function archiveFolderProblem(
   options: Parameters<typeof checkArchiveFolder>[0],
 ): string | null {
+  if (options.folder.includes("\0") || !options.folder.isWellFormed()) {
+    return "Choose a valid folder name.";
+  }
+
   const check = checkArchiveFolder(options);
 
   if (check._tag === "NotAbsolute") {

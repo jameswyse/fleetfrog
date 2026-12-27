@@ -301,7 +301,7 @@ function batchPage({ batch, runs }: BatchDetail) {
   const current = {
     batch: Schema.encodeSync(Schema.toCodecJson(ActionBatch))(batch),
     runs: runs.map(({ run }) => {
-      const { id, machineId, machineName, repositoryKey, path, state } = run;
+      const { id, machineId, machineName, repositoryKey, path, request, state } = run;
 
       const status =
         state._tag === "Finished"
@@ -322,6 +322,7 @@ function batchPage({ batch, runs }: BatchDetail) {
         machineName,
         repositoryKey,
         path,
+        ...(request._tag === "Restore" && { item: request.target }),
         state: status,
         canCancel: canCancel(run),
       };

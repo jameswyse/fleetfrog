@@ -9,7 +9,6 @@ import {
   InvalidAction,
 } from "@fleetfrog/protocol/dashboard/clientActions";
 import { ActionRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { archiveFolderProblem } from "@fleetfrog/protocol/domain/archiveFolder";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { machineLinkRequirements } from "@fleetfrog/protocol/domain/machineLink";
 import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
@@ -499,23 +498,6 @@ export const ActionHandlers = ActionRpcs.toLayer(
                   "Choose a group ID from the machine-groups area or use null to ungroup the machine.",
                 );
               }
-
-              if (action._tag === "SetArchiveFolder" && action.input.archiveFolder !== null) {
-                const folder = action.input.archiveFolder.trim();
-
-                const problem =
-                  folder.includes("\0") || !folder.isWellFormed()
-                    ? "Choose a valid folder name."
-                    : archiveFolderProblem({
-                        folder,
-                        home: machine.info.homeDirectory,
-                        roots: machine.discoveryRoots,
-                      });
-
-                if (problem) {
-                  return yield* invalid(problem);
-                }
-              }
             } else {
               yield* sql`lock table machine_groups in share row exclusive mode`;
               yield* sql`select id from machines order by id for no key update`;
@@ -561,14 +543,11 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
                 return yield* note("disk");
 
-              case "SetArchiveFolder": {
-                const { machineId, archiveFolder: folder } = action.input;
-
-                return yield* edit
-                  .SetArchiveFolder({ machineId, folder })
-                  .pipe(Effect.catchTag("InvalidArchiveFolder", Effect.die));
-              }
-
+              case "SetArchiveFolder":
+                return yield* edit.SetArchiveFolder({
+                  machineId: action.input.machineId,
+                  folder: action.input.archiveFolder,
+                });
               case "SetMachineRepos":
                 return yield* edit.SetMachineFeature({
                   machineId: action.input.machineId,
@@ -711,6 +690,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
                   MachineNotFound: () =>
                     Effect.fail(invalid("Choose a machine ID from the machines area.")),
                   MachineGroupChanged: () => Effect.fail(changed()),
+                  InvalidArchiveFolder: ({ reason }) => Effect.fail(invalid(reason)),
                   MachineGroupNameTaken: () =>
                     Effect.fail(invalid("Choose a different name for this machine group.")),
                   InvalidImage: () =>

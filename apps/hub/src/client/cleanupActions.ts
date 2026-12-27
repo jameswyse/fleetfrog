@@ -1,4 +1,4 @@
-import { Array as Arr, Deferred, Effect, Option, Schema, Struct } from "effect";
+import { Array as Arr, Deferred, Effect, Equal, Option, Schema, Struct } from "effect";
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { TrashTarget, type ActionRequest } from "@fleetfrog/protocol/domain/action";
@@ -11,7 +11,6 @@ import {
 } from "@fleetfrog/protocol/domain/archivePlan";
 import { trashKeptUntil } from "@fleetfrog/protocol/domain/automation";
 import { branchStanding } from "@fleetfrog/protocol/domain/branchStanding";
-import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { trashEntries, type TrashEntry } from "@fleetfrog/protocol/domain/trashEntries";
@@ -118,7 +117,7 @@ function pageOf<Current extends { readonly blocked: string | null }>(
   }
 
   const identities = new Map(
-    entries.map(({ key, current, identity }) => [key, revisionOf(action, [current, identity])]),
+    entries.map(({ key, identity }) => [key, revisionOf(action, identity)]),
   );
 
   return {
@@ -141,7 +140,7 @@ function localWork({ status, github }: Checkout) {
     head,
     changedFiles: changes.total,
     untrackedFiles: untracked.total,
-    stashes: stashes.total,
+    stashes: { total: stashes.total, messages: stashes.items.map(({ message }) => message) },
     unpushedBranches: branches.items.flatMap(({ name, tip }) => {
       const standing = tip && branchStanding({ name, tip }, github?.mergedPullRequests ?? []);
 
@@ -152,7 +151,7 @@ function localWork({ status, github }: Checkout) {
 
 const placeHelp = {
   Archive:
-    "Give the machineId and path of each copy. Its whole folder moves to movesTo, with its changes, stashes and ignored files, and so do the listed worktrees. FleetFrog adds a number if something is already there. Unarchive puts it back. Programs using the folder can break. localWork is from the last scan, and null if that failed.",
+    "Give the machineId and path of each copy. Its whole folder moves to movesTo, with its changes, stashes and ignored files, and so do the listed worktrees. FleetFrog adds a number if something is already there. Unarchive puts it back. Programs using the folder can break. localWork and worktrees are from the last scan, and null if it failed. For ignored files, inspect the copy first.",
   Unarchive:
     "Give the machineId and path of each copy. Its whole folder moves back to movesTo, with the worktrees archived with it. FleetFrog adds a number if something is already there.",
 };
@@ -169,7 +168,11 @@ function placeFor(action: "Archive" | "Unarchive", machine: Machine, checkout: C
   const plan = archivePlan({ machine, checkout });
 
   if (plan._tag === "Ready") {
-    return { movesTo: plan.destination, worktrees: plan.worktrees, problem: null };
+    return {
+      movesTo: plan.destination,
+      worktrees: checkout.status._tag === "Read" ? plan.worktrees : null,
+      problem: null,
+    };
   }
 
   return {
@@ -200,19 +203,21 @@ function placePage(fleet: Fleet, action: "Archive" | "Unarchive", target: string
       const { path, originUrl } = checkout;
       const { problem, ...place } = placeFor(action, machine, checkout);
 
+      const current = {
+        machineId,
+        machine: machineLabel(machine),
+        path,
+        repositoryKey,
+        blocked: checkout.unavailable ? unavailable : (machineProblem(machine) ?? problem),
+        ...place,
+        localWork: localWork(checkout),
+      };
+
       return [
         {
           key: location(machineId, path),
-          current: {
-            machineId,
-            machine: machineLabel(machine),
-            path,
-            repositoryKey,
-            blocked: checkout.unavailable ? unavailable : (machineProblem(machine) ?? problem),
-            ...place,
-            localWork: localWork(checkout),
-          },
-          identity: [machine.pairedAt, originUrl],
+          current,
+          identity: [current, machine.pairedAt, originUrl],
         },
       ];
     }),
@@ -256,20 +261,18 @@ function restorePage(fleet: Fleet, target: string) {
           ? trashKeptUntil(entry.item.checkout, machine, fleet.automation)
           : null;
 
-      return {
-        key: itemKey(machine.id, item),
-        current: {
-          machineId: machine.id,
-          machine: machineLabel(machine),
-          repositoryKey,
-          item,
-          ...describeEntry(entry),
-          trashedAt: deletedAt.toJSON(),
-          keptUntil: keptUntil?.toJSON() ?? null,
-          blocked: machineProblem(machine),
-        },
-        identity: machine.pairedAt,
+      const current = {
+        machineId: machine.id,
+        machine: machineLabel(machine),
+        repositoryKey,
+        item,
+        ...describeEntry(entry),
+        trashedAt: deletedAt.toJSON(),
+        keptUntil: keptUntil?.toJSON() ?? null,
+        blocked: machineProblem(machine),
       };
+
+      return { key: itemKey(machine.id, item), current, identity: [current, machine.pairedAt] };
     });
 
   return pageOf(
@@ -285,40 +288,53 @@ const trashDeadline = ({ automation: { emptyTrashDays } }: Fleet) =>
     ? "It stays there until someone empties the Trash."
     : `FleetFrog deletes it for good after ${emptyTrashDays} days there.`;
 
-function trashPage(fleet: Fleet, { id, copy }: HeldInspection, inspection: Inspection) {
+const unlistedWorktrees =
+  "The last scan and this inspection found different linked worktrees. Rescan the machine, then inspect the copy again.";
+
+function trashPage(
+  fleet: Fleet,
+  { id, copy, repositoryKey, pairedAt }: HeldInspection,
+  inspection: Inspection,
+) {
   const { machineId, path } = copy;
   const machine = fleet.machines.find((candidate) => candidate.id === machineId);
 
   const checkout = [...fleet.repositories, ...fleet.archive]
+    .filter(({ key }) => key === repositoryKey)
     .flatMap(({ checkouts }) => checkouts)
     .find((entry) => entry.machineId === machineId && entry.checkout.path === path)?.checkout;
 
-  if (!machine || !checkout) {
+  if (!machine || !checkout || !Equal.equals(machine.pairedAt, pairedAt)) {
     return undefined;
   }
 
+  const { emptyTrashDays } = fleet.automation;
   const result: InspectionResult = { _tag: "Inspected", inspection };
   const stashes = checkout.status._tag === "Read" ? checkout.status.git.stashes.items : [];
+  const worktrees = linkedWorktrees(checkout).filter(({ state }) => state === "Present");
+
+  const blocked = checkout.unavailable
+    ? unavailable
+    : (machineProblem(machine) ??
+      (worktrees.length === inspection.linkedWorktrees ? null : unlistedWorktrees));
 
   return pageOf(
     "Trash",
     id,
-    `Give inspectionId to move this copy to the Trash on its machine, with everything in it and its linkedWorktrees. The inspection didn't check inside those worktrees, so inspect each one first. Nothing here is deleted, so its caches keep using disk space until the Trash is emptied. ${trashDeadline(fleet)} The restore area puts it back. Tell your person about anything only this copy has before you move it.`,
+    `Give inspectionId to move this copy to the Trash on its machine, with everything in it and its linkedWorktrees. The inspection didn't check inside those worktrees, so inspect each one first. Stash messages are from the last scan. Nothing here is deleted, so its caches keep using disk space until the Trash is emptied. ${trashDeadline(fleet)} The restore area puts it back. Tell your person about anything only this copy has before you move it.`,
     [
       {
         key: location(machineId, path),
         current: {
           ...copy,
-          blocked: checkout.unavailable ? unavailable : machineProblem(machine),
+          blocked,
           ...summariseInspection(result),
           ...namesInspected(result),
           stashes: { total: inspection.stashes, messages: stashes.map(({ message }) => message) },
-          linkedWorktrees: {
-            total: inspection.linkedWorktrees,
-            items: linkedWorktrees(checkout).map(Struct.pick(["path", "branch"])),
-          },
+          linkedWorktrees: worktrees.map(Struct.pick(["path", "branch"])),
+          deletedForGoodAfterDays: emptyTrashDays,
         },
-        identity: [inspection.fingerprint, machine.pairedAt, clonePath(checkout)],
+        identity: [blocked, inspection.fingerprint, emptyTrashDays],
       },
     ],
   );
@@ -326,11 +342,11 @@ function trashPage(fleet: Fleet, { id, copy }: HeldInspection, inspection: Inspe
 
 const resultHelp = {
   Archive:
-    "Each copy moves to its movesTo folder. To put one back, list the unarchive area with its machine ID.",
-  Unarchive: "Each copy moves back to its movesTo folder.",
+    "Each finished run gives the copy's new path. To put a copy back, list the unarchive area with its machine ID.",
+  Unarchive: "Each finished run gives the copy's new path.",
   Trash:
     "The copy goes to the Trash on its machine, which holds its space, caches included, until it's emptied. To put it back, list the restore area with its machine ID.",
-  Restore: "Each item goes back to where it was.",
+  Restore: "Each finished run gives the path or branch name it went back to.",
 };
 
 const choose = {
@@ -385,7 +401,9 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
 
       return page
         ? { ...page, current: page.current[0] }
-        : yield* invalid("This copy is no longer listed. Rescan the machine.");
+        : yield* invalid(
+            "The copy at this path isn't the one you inspected any more. Inspect it again.",
+          );
     }
 
     if (target === undefined) {

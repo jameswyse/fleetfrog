@@ -145,7 +145,10 @@ test(
           blocked: null,
           movesTo: "/archive/backend",
           worktrees: [{ from: "/elsewhere/pruning", to: "/archive/pruning" }],
-          localWork: { stashes: 1, unpushedBranches: [{ name: "grafting", commits: 3 }] },
+          localWork: {
+            stashes: { total: 1, messages: ["Half a trellis"] },
+            unpushedBranches: [{ name: "grafting", commits: 3 }],
+          },
         },
         { path: sibling.path, movesTo: "/archive/shed" },
       ]);
@@ -179,7 +182,7 @@ test(
   "archive refuses copies outside the review and machines that can't archive",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, machineId, sibling, report, act, review } = yield* setup;
+      const { hub, machineId, copy, sibling, report, act, list, review } = yield* setup;
       const revision = yield* review("archive", "all");
       const chosen = { machineId, path: checkoutPath };
       yield* report(sibling);
@@ -190,6 +193,12 @@ test(
           reason: "Choose each item once from the list you reviewed.",
         });
       }
+
+      yield* report({ ...copy, status: { _tag: "Failed", message: "Unreadable" } });
+      assert.match((yield* list("archive", machineId)).current, [
+        { path: checkoutPath, worktrees: null, localWork: null },
+        { path: sibling.path },
+      ]);
 
       yield* hub.machines.setArchiveFolder({ machineId, folder: null });
       yield* hub.feed.invalidate;
@@ -247,7 +256,8 @@ test(
         stashes: { total: 1, messages: ["Half a trellis"] },
         ignored: { items: [{ path: ".env" }], total: 1 },
         caches: [{ path: "node_modules", sizeBytes: 4000 }],
-        linkedWorktrees: { total: 1, items: [{ path: "/elsewhere/pruning", branch: "pruning" }] },
+        linkedWorktrees: [{ path: "/elsewhere/pruning", branch: "pruning" }],
+        deletedForGoodAfterDays: null,
       });
       assert(!JSON.stringify(page).includes("machine-secret"));
       assert(page.revision);
@@ -275,8 +285,8 @@ test(
       const client = yield* setup;
       const { git, copy, report, act, inspect, review, finish } = client;
       const inspectionId = yield* inspect(inspected);
-      yield* report({ ...copy, status: { _tag: "Read", git: { ...git, stashes: none } } });
       const revision = yield* review("trash", inspectionId);
+      yield* report({ ...copy, status: { _tag: "Read", git: { ...git, stashes: none } } });
       const started = yield* act("Trash", { inspectionId }, revision);
       assert.match(yield* finish({ _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } }), {
         _tag: "Trash",
@@ -284,6 +294,70 @@ test(
       });
       assert.contains((yield* batchOf(client, started)).help ?? "", "Nothing moved");
       assert.contains((yield* batchOf(client, started)).help ?? "", "Inspect it again");
+    }),
+  ),
+);
+
+test(
+  "trash waits for a scan and an inspection that agree on the linked worktrees",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { copy, git, report, list, act, inspect } = yield* setup;
+      yield* report({ ...copy, status: { _tag: "Read", git: { ...git, worktrees: [] } } });
+      const inspectionId = yield* inspect(inspected);
+      const page = yield* list("trash", inspectionId);
+      assert.match(page.current, { linkedWorktrees: [] });
+      assert(page.revision);
+      const failure = yield* Effect.flip(act("Trash", { inspectionId }, page.revision));
+      assert(failure._tag === "InvalidAction" && failure.unavailable);
+      assert.contains(failure.reason, "then inspect the copy again");
+    }),
+  ),
+);
+
+test(
+  "an inspection can't move another repo's copy that has taken the same path",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { copy, report, list, act, inspect, review } = yield* setup;
+      const inspectionId = yield* inspect(inspected);
+      const revision = yield* review("trash", inspectionId);
+      yield* report({
+        ...copy,
+        identity: { _tag: "Remote", host: "example.test", path: "orchard-fork" },
+      });
+      assert.equal(
+        (yield* Effect.flip(act("Trash", { inspectionId }, revision)))._tag,
+        "ActionChanged",
+      );
+      const failure = yield* Effect.flip(list("trash", inspectionId));
+      assert(failure._tag === "InvalidAction");
+      assert.contains(failure.reason, "Inspect it again");
+    }),
+  ),
+);
+
+test(
+  "a new Trash deadline needs another look before anything moves",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, owner, list, act, inspect, review } = yield* setup;
+      const inspectionId = yield* inspect(inspected);
+      const revision = yield* review("trash", inspectionId);
+      yield* hub.dashboard.UpdateAutomation(
+        { patch: { emptyTrashDays: 7 } },
+        { headers: { cookie: owner } },
+      );
+      yield* hub.feed.invalidate;
+      assert.equal(
+        (yield* Effect.flip(act("Trash", { inspectionId }, revision)))._tag,
+        "ActionChanged",
+      );
+      const page = yield* list("trash", inspectionId);
+      assert.match(page.current, { deletedForGoodAfterDays: 7 });
+      assert(page.revision);
+      const { help } = yield* act("Trash", { inspectionId }, page.revision);
+      assert.contains(help ?? "", "deletes it for good after 7 days");
     }),
   ),
 );
@@ -395,7 +469,7 @@ test(
       );
       assert(page.revision);
       const items = listed.map(({ item }) => ({ machineId, item }));
-      yield* act("Restore", { target: orchard, items }, page.revision);
+      const started = yield* act("Restore", { target: orchard, items }, page.revision);
 
       const sent = yield* commands.pipe(
         Stream.filter((command) => command._tag === "RunAction"),
@@ -409,6 +483,15 @@ test(
       for (const target of [{ _tag: "Checkout", id }, stash]) {
         assert(requests.has(JSON.stringify({ _tag: "Restore", target })));
       }
+
+      const { current } = yield* batchOf({ list }, started);
+
+      const Runs = Schema.Struct({
+        runs: Schema.Array(Schema.Struct({ item: Schema.JsonObject })),
+      });
+
+      const { runs } = yield* Schema.decodeUnknownEffect(Runs)(current);
+      assert.deepEqual(new Set(runs.map(({ item }) => item._tag)), new Set(["Checkout", "Stash"]));
     }),
   ),
 );
