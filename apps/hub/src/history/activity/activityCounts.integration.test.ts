@@ -1453,3 +1453,36 @@ test(
     }),
   ),
 );
+
+test(
+  "a fork can supply the result missing from an earlier command",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, project } = yield* countedHub;
+      const prompt = said("user", 1, "Check the pond filter");
+      const command = ran("one", "pnpm test", minute(2), "Done", "exec_command");
+
+      const original = yield* upload({
+        tool: "codex",
+        events: [prompt, ...command.slice(0, 1)],
+        rows: [],
+      });
+
+      const fork = yield* upload({
+        tool: "codex",
+        events: [prompt, ...ran("one", "pnpm test", minute(3), "Done", "exec_command")],
+        place: { forkedFrom: original.native },
+        rows: [],
+      });
+
+      yield* prepare;
+
+      const found = yield* reader.client("LastSuccessfulCommand", {
+        projects: [project],
+        text: "pond filter",
+      });
+
+      assert.match(found, { session: fork.session, summary: "pnpm test" });
+    }),
+  ),
+);

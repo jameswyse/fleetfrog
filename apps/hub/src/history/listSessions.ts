@@ -422,6 +422,7 @@ export const readLastSuccessfulCommand = Effect.fnUntraced(function* (
         and not exists (
           select 1 from history_tool_calls earlier join retained_history_sessions original using(owner,session)
           where earlier.owner=c.owner and earlier.identity=c.identity and original.calls_prepared
+            and earlier.outcome is not null
             and ${readableBy(sql, reader, "original")}
             and (${placeInTime(sql, "original", sql`earlier.at`)},earlier.ordinal)
               < (${placeInTime(sql, "s", sql`c.at`)},c.ordinal))
