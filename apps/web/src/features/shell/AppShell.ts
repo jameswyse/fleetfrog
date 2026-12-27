@@ -228,7 +228,7 @@ export const AppShell = Html.component({
         view: (toasts) => {
           const body =
             remembering !== null && remembered === null
-              ? PageFallback(h, { key: "remembering", props: { route, status: "Initial" } })
+              ? PageFallback(h, { key: "remembering", props: { route, status: "Remembering" } })
               : page(h, remembered ?? route, user, pageRevision, asked);
 
           return h.div

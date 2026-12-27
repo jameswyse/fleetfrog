@@ -77,7 +77,7 @@ export const MachineFeatures = Html.component({
             description: "Searched up to 5 levels deep.",
             children: [
               repositoryPaths === undefined
-                ? waitingForHub(h, h.queries.fleet, "pane")
+                ? waitingForHub(h, h.queries.fleet, "pane", "Repositories")
                 : RepositoryFolders(h, {
                     key: "roots",
                     props: { machine, repositoryPaths, receivedAt },

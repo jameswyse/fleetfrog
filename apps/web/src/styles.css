@@ -500,6 +500,34 @@ body:has(> #root:empty, [data-loading]) .page-loader {
   anchor-name: --loading;
 }
 
+body:has(.loading-detail) .page-loader > p > span {
+  visibility: hidden;
+}
+
+.loading-detail {
+  position: fixed;
+  inset: 0;
+  visibility: visible;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 4.875rem 0.5rem 0;
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  pointer-events: none;
+}
+
+.loading-detail button {
+  pointer-events: auto;
+}
+
+[data-loading="pane"] .loading-detail {
+  position-anchor: --loading;
+  inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+}
+
 .page-loader > .anchored-loader {
   position-anchor: --loading;
   inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
@@ -526,6 +554,11 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
     }
   }
 
+  :root:not([data-opens-settings]) main [data-loading="settings"] .loading-detail {
+    position-anchor: --loading;
+    inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+  }
+
   :root[data-opens-settings] #content > :has([data-loading="settings"]) {
     visibility: hidden;
   }
@@ -538,6 +571,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 
 @container page (width >= 47rem) {
   :root[data-opens-settings] body:has(> #root:empty) .page-loader > p:not(.anchored-loader),
+  [data-loading="settings"] .loading-detail,
   body:has([data-loading="settings"]) .page-loader > p:not(.anchored-loader) {
     left: 16rem;
   }
@@ -549,7 +583,8 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   color: var(--ink-muted);
 }
 
-:is(:fullscreen, [data-preview-frame]:popover-open) [data-loading="pane"]::after {
+:is(:fullscreen, [data-preview-frame]:popover-open)
+  [data-loading="pane"]:not(:has(.loading-detail))::after {
   content: "Loading…";
 }
 

@@ -121,7 +121,7 @@ export const ClientSettings = Html.component({
         if (loading) {
           return namesUnavailable
             ? PanelLoading(h, "Loading client access…")
-            : settingsLoadingMark(h);
+            : settingsLoadingMark(h, "Hub");
         }
 
         if (denied) {

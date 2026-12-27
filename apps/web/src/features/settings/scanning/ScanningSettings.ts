@@ -262,7 +262,7 @@ export const ScanningSettings = Html.component({
       title: "Scanning",
       content: [
         fleet === null
-          ? waitingForHub(h, h.queries.fleet, "settings")
+          ? waitingForHub(h, h.queries.fleet, "settings", "Hub")
           : Intervals(h, { key: "intervals", props: { polling: fleet.polling } }),
       ],
     });

@@ -539,7 +539,10 @@ export const LibraryItemPage = Html.component({
             .key("body")
             .class(body)
             .children(
-              loadingFrame(h, opened ? paneLoadingMark(h, "size-full") : pageLoadingMark(h)),
+              loadingFrame(
+                h,
+                opened ? paneLoadingMark(h, "Hub", "size-full") : pageLoadingMark(h, "Hub"),
+              ),
             ),
         );
       }
@@ -635,7 +638,7 @@ export const LibraryItemPage = Html.component({
                             "Reload the page to try again.",
                             Button(h, { onPress: Message.ClosedEditor() }).children("Close editor"),
                           )
-                        : paneLoadingMark(h),
+                        : paneLoadingMark(h, "Page"),
                     ),
                 })
               : FilePreview(h, {

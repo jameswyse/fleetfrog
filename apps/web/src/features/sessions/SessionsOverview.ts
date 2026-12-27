@@ -529,8 +529,8 @@ export const SessionsOverview = Html.component({
           (refined
             ? !searching && PanelLoading(h, "Loading sessions…")
             : project === null
-              ? pageLoadingMark(h)
-              : paneLoadingMark(h)),
+              ? pageLoadingMark(h, "Hub")
+              : paneLoadingMark(h, "Hub")),
         list !== null &&
           day !== null &&
           filter !== null &&

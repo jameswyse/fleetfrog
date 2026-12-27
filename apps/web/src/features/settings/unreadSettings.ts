@@ -11,7 +11,7 @@ export function unreadSettings<M>(
   hub: AsyncResult.AsyncResult<HubState>,
 ) {
   if (read === null) {
-    return waitingForHub(h, hub, "settings");
+    return waitingForHub(h, hub, "settings", "Hub");
   }
 
   return (

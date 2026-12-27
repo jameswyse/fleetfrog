@@ -266,7 +266,7 @@ export const LibraryComparePage = Html.component({
         }
 
         if (files === null) {
-          return loaded ? paneLoadingMark(h) : pageLoadingMark(h);
+          return loaded ? paneLoadingMark(h, "Hub") : pageLoadingMark(h, "Hub");
         }
 
         const others = files.changes.filter((change) => !isReadable(change));
