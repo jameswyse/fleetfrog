@@ -214,10 +214,10 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         ],
         &rows,
     );
-    page.note(format!(
-        "See one in detail with fleetfrog machines show {}.",
-        shell_word(&first.label)
-    ));
+    page.hint(
+        "See one in detail with",
+        format!("fleetfrog machines show {}", shell_word(&first.label)),
+    );
     Some(())
 }
 

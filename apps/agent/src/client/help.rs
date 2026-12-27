@@ -432,9 +432,10 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
             })
             .collect();
         choices(&mut page, &rows);
-        page.note(format!(
-            "Run fleetfrog {group} <command> --help for its options."
-        ));
+        page.hint(
+            "See a command's options with",
+            format!("fleetfrog {group} <command> --help"),
+        );
         write!(out, "{}", page.finish())?;
     }
     Ok(())

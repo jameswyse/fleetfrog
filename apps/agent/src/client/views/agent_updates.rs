@@ -43,6 +43,10 @@ impl Agent {
     fn is_ready(&self) -> bool {
         self.blocked.is_none()
     }
+
+    fn joins_all(&self) -> bool {
+        self.is_ready() && self.update.state != "Failed"
+    }
 }
 
 fn table(page: &mut Page, agents: &Agents) {
@@ -98,11 +102,28 @@ pub fn list(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     page.title(format!("The hub is on {}", agents.hub_version));
     page.gap();
     table(page, &agents);
-    if agents.machines.iter().any(Agent::is_ready) {
-        page.note(format!(
-            "Each agent restarts when it updates. Start with fleetfrog actions run update-agent --target {}",
-            shell_word(typed(input, "target"))
-        ));
+    let update = |target: &str| {
+        format!(
+            "fleetfrog actions run update-agent --target {}",
+            shell_word(target)
+        )
+    };
+    let target = typed(input, "target");
+    if target != "all" {
+        if agents.machines.iter().any(Agent::is_ready) {
+            page.hint("Update and restart it with", update(target));
+        }
+        return Some(());
+    }
+    if agents.machines.iter().any(Agent::joins_all) {
+        page.hint("Update and restart each one with", update(target));
+    }
+    if let Some(failed) = agents
+        .machines
+        .iter()
+        .find(|agent| agent.is_ready() && !agent.joins_all())
+    {
+        page.hint("Try a failed one again with", update(&failed.name));
     }
     Some(())
 }
@@ -118,7 +139,13 @@ pub fn review(page: &mut Page, current: &Value, change: &Value) -> Option<String
     let ready = agents
         .machines
         .iter()
-        .filter(|agent| agent.is_ready() && !(everything && agent.update.state == "Failed"))
+        .filter(|agent| {
+            if everything {
+                agent.joins_all()
+            } else {
+                agent.is_ready()
+            }
+        })
         .count() as u64;
     table(page, &agents);
     page.gap();
@@ -161,9 +188,13 @@ pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             );
         }
     }
-    page.note(format!(
-        "Each one restarts and reconnects. Check with fleetfrog actions update-agent --target {}",
-        shell_word(typed(input, "target"))
-    ));
+    page.note("Each one restarts and reconnects.");
+    page.hint(
+        "Check with",
+        format!(
+            "fleetfrog actions update-agent --target {}",
+            shell_word(typed(input, "target"))
+        ),
+    );
     Some(())
 }

@@ -228,6 +228,7 @@ impl Account {
         mut input: Value,
         paths: Vec<String>,
         command: &Command,
+        replaced: Vec<(&str, &str)>,
     ) -> Result<Value, String> {
         if input["item"].is_string() && input.get("expectedVersion").is_none() {
             let details = self
@@ -306,7 +307,7 @@ impl Account {
             .filter(|field| matches!(field.key.as_str(), "save" | "expectedVersion"))
             .filter_map(|field| Some((field.flag.clone(), retry.get(&field.key)?)))
             .collect();
-        super::retry::keep(&retry, options, Vec::new());
+        super::retry::keep(&retry, options, replaced);
         let mut answer = self.call("library-save", input.clone()).await?;
         let uploads = answer["uploads"].as_array().ok_or(INVALID)?;
         if !uploads.is_empty() {

@@ -5,8 +5,6 @@ use super::{read, repo_name, typed};
 use serde::Deserialize;
 use serde_json::Value;
 
-const COPIES: usize = 10;
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Folders {
@@ -54,7 +52,7 @@ pub fn list(page: &mut Page, current: &Value) -> Option<()> {
         rows.push(vec![cell(archive), cell(""), cell("archive").quiet()]);
     }
     if rows.is_empty() {
-        page.say(Tone::Plain, "No folders yet.");
+        page.prose(0, Tone::Plain, "No folders yet.", None);
     }
     page.table(
         0,
@@ -70,10 +68,14 @@ pub fn list(page: &mut Page, current: &Value) -> Option<()> {
         page.prose(0, Tone::Warning, blocked, None);
         return Some(());
     }
-    page.note(format!(
-        "Add one with fleetfrog actions run folders --target {} change=Add path=<folder>. Use change=Remove or change=MakeDefault for one that's listed. Removing one deletes no files.",
-        shell_word(&machine.name)
-    ));
+    page.hint(
+        "Add one with",
+        format!(
+            "fleetfrog actions run folders --target {} change=Add path=<folder>",
+            shell_word(&machine.name)
+        ),
+    );
+    page.note("Use change=Remove or change=MakeDefault for one that's listed. Removing one deletes no files.");
     Some(())
 }
 
@@ -123,7 +125,6 @@ pub fn changed(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             let rows: Vec<Vec<Cell>> = untracked
                 .copies
                 .iter()
-                .take(COPIES)
                 .map(|copy| {
                     vec![
                         cell(repo_name(&copy.repository_key)),
@@ -139,10 +140,6 @@ pub fn changed(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 ],
                 &rows,
             );
-            let left_out = untracked.total.saturating_sub(rows.len() as u64);
-            if left_out > 0 {
-                page.line(2, &[cell(format!("and {} more", count(left_out))).quiet()]);
-            }
             page.note("Add the folder again to find them.");
         }
         return Some(());
@@ -150,12 +147,18 @@ pub fn changed(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     if let Some(message) = result["folder"]["message"].as_str() {
         page.title("Added the folder to the list, but it couldn't be created.");
         page.prose(0, Tone::Bad, &one_line(message), None);
+    } else if result.is_null() && input["change"] == "Add" {
+        page.title("Added the folder to the list.");
+        page.note("If it doesn't exist, create it on the machine.");
     } else {
         page.title("Saved.");
     }
-    page.note(format!(
-        "See the folders with fleetfrog actions folders --target {}",
-        shell_word(typed(input, "target"))
-    ));
+    page.hint(
+        "See the folders with",
+        format!(
+            "fleetfrog actions folders --target {}",
+            shell_word(typed(input, "target"))
+        ),
+    );
     Some(())
 }

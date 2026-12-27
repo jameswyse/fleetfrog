@@ -37,16 +37,11 @@ pub fn keep(ids: &Value, options: Vec<(String, &Value)>, replaced: Vec<(&str, &s
     }
 }
 
-pub fn hint(problem: &Value) -> Option<String> {
+pub fn changes(problem: &Value) -> Option<String> {
     let refused = !matches!(
         problem["reason"].as_str(),
         Some("Failed" | "Unavailable" | "InternalError" | "ProjectNotVisible")
     ) && problem["outcome"] != "Unknown";
     let kept = KEPT.lock().ok()?;
-    (!refused && !kept.is_empty()).then(|| {
-        format!(
-            "To try again without doing it twice, run the same command with {}.",
-            kept.join(", ")
-        )
-    })
+    (!refused && !kept.is_empty()).then(|| kept.join(", "))
 }

@@ -54,6 +54,9 @@ struct Details {
     file_count: usize,
     file: Option<File>,
     content: Option<Content>,
+    address: Option<String>,
+    expires_at: Option<Utc>,
+    reason: Option<String>,
     source: Option<Source>,
     archived: Option<Value>,
 }
@@ -92,7 +95,10 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             page.title("Nothing in the Library matches.");
         } else {
             page.title("The Library is empty.");
-            page.note("Save a file with fleetfrog library save <files> --title 'My file'.");
+            page.hint(
+                "Save a file with",
+                "fleetfrog library save <files> --title 'My file'",
+            );
         }
         archived_note(page, listing.archived_matches);
         return Some(());
@@ -143,14 +149,15 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             &rows,
         );
     }
-    page.note(format!(
-        "Open one with fleetfrog library show {}.",
-        shell_word(if input["archived"] == true {
-            &first.item
-        } else {
-            &first.title
-        })
-    ));
+    let name = if input["archived"] == true {
+        &first.item
+    } else {
+        &first.title
+    };
+    page.hint(
+        "Open one with",
+        format!("fleetfrog library show {}", shell_word(name)),
+    );
     more(page, listing.before.as_deref());
     archived_note(page, listing.archived_matches);
     Some(())
@@ -158,11 +165,14 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
 
 fn archived_note(page: &mut Page, archived: u64) {
     if archived > 0 {
-        page.note(format!(
-            "{} left out. Add --archived to see {}.",
-            counted(archived, "archived item", "archived items"),
-            if archived == 1 { "it" } else { "them" }
-        ));
+        page.hint(
+            &format!(
+                "{} left out. See {} with",
+                counted(archived, "archived item", "archived items"),
+                if archived == 1 { "it" } else { "them" }
+            ),
+            "--archived",
+        );
     }
 }
 
@@ -223,7 +233,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         );
     }
     page.link(0, &item.link);
-    if item.files.len() > 1 || item.content.is_none() {
+    if item.files.len() > 1 || (item.content.is_none() && !item.files.is_empty()) {
         page.heading("Files");
         let rows: Vec<Vec<Cell>> = item
             .files
@@ -235,6 +245,38 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         if left_out > 0 {
             page.line(2, &[cell(format!("and {left_out} more")).quiet()]);
         }
+    }
+    match item.reason.as_deref() {
+        Some("LibraryFileMissing") => {
+            page.gap();
+            page.prose(
+                0,
+                Tone::Bad,
+                "The file is missing from the Library's folder.",
+                None,
+            );
+        }
+        Some(_) => {
+            page.gap();
+            page.prose(
+                0,
+                Tone::Bad,
+                "The Library's folder can't be read right now. Try again later.",
+                None,
+            );
+        }
+        None => {}
+    }
+    if let Some(address) = &item.address {
+        page.gap();
+        page.line(
+            0,
+            &[
+                cell("Download link"),
+                cell(format!("expires {}", when(page, item.expires_at))).quiet(),
+            ],
+        );
+        page.link(0, address);
     }
     if let Some(content) = &item.content
         && let Some(text) = &content.text
@@ -249,19 +291,20 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             let which = file
                 .map(|path| format!(" --path {}", shell_word(path)))
                 .unwrap_or_default();
-            page.note(format!(
-                "There's more. Read on with fleetfrog library show {name}{which} --offset {next}."
-            ));
+            page.hint(
+                "There's more. Read on with",
+                format!("fleetfrog library show {name}{which} --offset {next}"),
+            );
         }
     }
-    page.note(format!(
-        "Get the {} with fleetfrog library download {name}.",
+    page.hint(
         if item.file_count == 1 {
-            "file"
+            "Get the file with"
         } else {
-            "files"
-        }
-    ));
+            "Get the files with"
+        },
+        format!("fleetfrog library download {name}"),
+    );
     Some(())
 }
 
@@ -285,7 +328,10 @@ pub fn saved(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         }
     }
     if let Some(similar) = answer["similar"]["items"].as_array() {
-        page.note("These look similar. If this replaces one, archive the other with fleetfrog library archive.");
+        page.hint(
+            "If this replaces one of these, archive the old one with",
+            "fleetfrog library archive <item>",
+        );
         for title in similar.iter().filter_map(|item| item["title"].as_str()) {
             page.line(2, &[cell(title)]);
         }
@@ -293,10 +339,16 @@ pub fn saved(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     if let Some(folders) = answer["folders"]["names"].as_array() {
         let names: Vec<_> = folders.iter().filter_map(Value::as_str).collect();
         page.note(format!(
-            "This project has the folders {}. Move the item with fleetfrog library edit {} --folder <folder>.",
-            names.join(", "),
-            shell_word(&title)
+            "This project has the folders {}.",
+            names.join(", ")
         ));
+        page.hint(
+            "Move the item with",
+            format!(
+                "fleetfrog library edit {} --folder <folder>",
+                shell_word(answer["item"].as_str().unwrap_or(&title))
+            ),
+        );
     }
     Some(())
 }
@@ -361,10 +413,10 @@ pub fn archived(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     answer["item"].as_str()?;
     let item = typed(input, "item");
     page.title(format!("Archived {item}."));
-    page.note(format!(
-        "Bring it back with fleetfrog library restore {}.",
-        shell_word(item)
-    ));
+    page.hint(
+        "Bring it back with",
+        format!("fleetfrog library restore {}", shell_word(item)),
+    );
     Some(())
 }
 

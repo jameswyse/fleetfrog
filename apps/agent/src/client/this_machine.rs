@@ -75,11 +75,13 @@ pub fn text(screen: &Screen, status: &Status) -> String {
         ],
     );
     if matches!(status.service, Some(Ok(false))) {
-        page.note("Start it with fleetfrog agent install.");
+        page.hint("Start it with", "fleetfrog agent install");
     } else {
-        page.note(
-            "Change what the hub can do here with fleetfrog agent allow and fleetfrog agent deny.",
+        page.hint(
+            "Change what the hub can do here with",
+            "fleetfrog agent allow <tier>",
         );
+        page.hint("or", "fleetfrog agent deny <tier>");
     }
     page.finish()
 }

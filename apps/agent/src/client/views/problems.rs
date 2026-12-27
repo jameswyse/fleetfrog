@@ -96,7 +96,10 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         } else {
             "No problems have been reported here."
         });
-        page.note("When something in a project trips you up, record it with fleetfrog problems report '<what goes wrong>' --project <project> --workaround '<how to get past it>'.");
+        page.hint(
+            "When something in a project trips you up, record it with",
+            "fleetfrog problems report '<what goes wrong>' --project <project> --workaround '<how to get past it>'",
+        );
         return Some(());
     }
     let shown = problems.len() as u64;
@@ -112,8 +115,12 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 projects.push(project);
             }
         }
+        let shared = |name| projects.iter().filter(|(_, other)| *other == name).count() > 1;
         for (id, name) in &projects {
             super::projects::heading(page, name);
+            if shared(*name) {
+                page.facts(2, &[], Some(id));
+            }
             for problem in &problems {
                 if problem.project_id.as_deref() == Some(id) {
                     brief(page, problem);
@@ -121,11 +128,13 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             }
         }
         let (id, name) = projects[0];
-        let shared = projects.iter().filter(|(_, other)| *other == name).count() > 1;
-        page.note(format!(
-            "See one project's problems in full with fleetfrog problems list {}.",
-            shell_word(if shared { id } else { name })
-        ));
+        page.hint(
+            "See one project's problems in full with",
+            format!(
+                "fleetfrog problems list {}",
+                shell_word(if shared(name) { id } else { name })
+            ),
+        );
     } else {
         for (status, title) in [
             ("open", "Open"),

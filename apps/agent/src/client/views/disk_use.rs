@@ -178,18 +178,25 @@ pub fn show(page: &mut Page, current: &Value) -> Option<()> {
             ));
         }
         if latest.copies.total > latest.largest_copies.len() as u64 {
-            page.note(format!(
-                "See all {} with fleetfrog actions disk-use-copies --target {name}",
-                counted(latest.copies.total, "copy", "copies")
-            ));
+            page.hint(
+                &format!(
+                    "See all {} with",
+                    counted(latest.copies.total, "copy", "copies")
+                ),
+                format!("fleetfrog actions disk-use-copies --target {name}"),
+            );
         }
     }
     let state = &disk.measurement;
     if state.state == "Measuring" {
         page.note(format!(
-            "Measuring now, started {}. Look again with fleetfrog actions disk-use --target {name}",
+            "Measuring now, started {}.",
             when(page, state.started_at)
         ));
+        page.hint(
+            "Look again with",
+            format!("fleetfrog actions disk-use --target {name}"),
+        );
         return Some(());
     }
     if let Some(message) = &state.message {
@@ -206,14 +213,17 @@ pub fn show(page: &mut Page, current: &Value) -> Option<()> {
         page.prose(0, Tone::Warning, blocked, None);
         return Some(());
     }
-    page.note(format!(
-        "{} with fleetfrog actions run disk-use --target {name} change=Start",
+    if disk.latest.is_none() {
+        page.note("Not measured yet. It can take several minutes.");
+    }
+    page.hint(
         if disk.latest.is_some() {
-            "Measure it again"
+            "Measure it again with"
         } else {
-            "Not measured yet. It can take several minutes. Start"
-        }
-    ));
+            "Start with"
+        },
+        format!("fleetfrog actions run disk-use --target {name} change=Start"),
+    );
     Some(())
 }
 
@@ -234,10 +244,13 @@ pub fn copies(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
         } else {
             "Not measured yet."
         });
-        page.note(format!(
-            "Measure it with fleetfrog actions run disk-use --target {} change=Start",
-            shell_word(typed(input, "target"))
-        ));
+        page.hint(
+            "Measure it with",
+            format!(
+                "fleetfrog actions run disk-use --target {} change=Start",
+                shell_word(typed(input, "target"))
+            ),
+        );
         return Some(());
     }
     largest(page, 0, &copies);
@@ -263,10 +276,23 @@ pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         page.title("Stopped measuring. The last result stays.");
         return Some(());
     }
+    if answer["result"]["state"] == "Failed" {
+        page.title("The measurement failed.");
+        page.prose(
+            0,
+            Tone::Bad,
+            &one_line(answer["result"]["message"].as_str()?),
+            None,
+        );
+        return Some(());
+    }
     page.title("Started measuring. It can take several minutes.");
-    page.note(format!(
-        "See the result with fleetfrog actions disk-use --target {}",
-        shell_word(typed(input, "target"))
-    ));
+    page.hint(
+        "See the result with",
+        format!(
+            "fleetfrog actions disk-use --target {}",
+            shell_word(typed(input, "target"))
+        ),
+    );
     Some(())
 }

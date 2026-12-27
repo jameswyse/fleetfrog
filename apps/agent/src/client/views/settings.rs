@@ -96,7 +96,10 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             .map(|area| vec![cell(area).strong(), cell(about(area))])
             .collect();
         page.table(0, &[column(""), column("").shrinks_to(20)], &rows);
-        page.note("See the values in one with fleetfrog settings <name>, such as fleetfrog settings scanning.");
+        page.hint(
+            "See the values in one, such as with",
+            "fleetfrog settings scanning",
+        );
         return Some(());
     }
     let current = &answer["current"];
@@ -117,26 +120,30 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             for machine in &machines {
                 page.line(2, &[cell(&machine.name)]);
             }
-            page.note(format!(
-                "See its settings with fleetfrog settings machines --target {}.",
-                shell_word(&first.name)
-            ));
+            page.hint(
+                "See its settings with",
+                format!(
+                    "fleetfrog settings machines --target {}",
+                    shell_word(&first.name)
+                ),
+            );
         }
         ("machines", Some(target)) => {
             let machine = current.as_object()?;
             page.title(machine.get("name")?.as_str()?);
             page.gap();
             values(page, machine, &["machineId", "name"]);
-            page.note(format!(
-                "Change one with fleetfrog settings set machines --target {target} purpose=server."
-            ));
+            page.hint(
+                "Change one with",
+                format!("fleetfrog settings set machines --target {target} purpose=server"),
+            );
         }
         ("prices", None) => prices(page, answer)?,
         ("prices", Some(_)) => price(page, current)?,
         ("machine-groups", _) => groups(page, current)?,
         ("repos", _) => layout(page, current)?,
-        ("github", _) => ignored(page, current, "owners", "owner", "owner")?,
-        ("tailscale", _) => ignored(page, current, "devices", "device", "node-id")?,
+        ("github", _) => ignored(page, current, "github", "owners", "owner", "owner")?,
+        ("tailscale", _) => ignored(page, current, "tailscale", "devices", "device", "node-id")?,
         ("cleanup", _) => {
             let branches: Vec<String> = read(&current["ignoredBranches"])?;
             page.title("Branches the clean-up leaves alone");
@@ -146,9 +153,11 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             if branches.is_empty() {
                 page.line(2, &[cell("none").quiet()]);
             }
-            page.note(
-                "Add one with fleetfrog settings set cleanup branch=release ignored=true, or take it off with ignored=false.",
+            page.hint(
+                "Add one with",
+                "fleetfrog settings set cleanup branch=release ignored=true",
             );
+            page.note("Take one off with ignored=false.");
         }
         _ => {
             let current = current.as_object()?;
@@ -160,12 +169,15 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             let value = value
                 .as_str()
                 .map_or_else(|| value.to_string(), str::to_owned);
-            page.note(format!(
-                "Change one with fleetfrog settings set {} {}={}.",
-                shell_word(area),
-                spelling(key),
-                shell_word(&value)
-            ));
+            page.hint(
+                "Change one with",
+                format!(
+                    "fleetfrog settings set {} {}={}",
+                    shell_word(area),
+                    spelling(key),
+                    shell_word(&value)
+                ),
+            );
         }
     }
     Some(())
@@ -299,7 +311,10 @@ fn prices(page: &mut Page, answer: &Value) -> Option<()> {
         &[column("").shrinks_to(12), column("").right(), column("")],
         &rows,
     );
-    page.note("See one model's price with fleetfrog settings prices --target <model>.");
+    page.hint(
+        "See one model's price with",
+        "fleetfrog settings prices --target <model>",
+    );
     Some(())
 }
 
@@ -320,8 +335,10 @@ fn price(page: &mut Page, current: &Value) -> Option<()> {
     }
     if rows.is_empty() {
         page.title(format!("{model} has no price, so its cost isn't counted."));
-        page.note(format!(
-            "Set one, in US dollars per million tokens, with fleetfrog settings set prices --target {} price='{{\"input\":1,\"output\":5,\"cacheRead\":null,\"cacheWrite\":null}}'.",
+        page.hint(
+            "Set one, in US dollars per million tokens, with",
+            format!(
+            "fleetfrog settings set prices --target {} price='{{\"input\":1,\"output\":5,\"cacheRead\":null,\"cacheWrite\":null}}'",
             shell_word(model)
         ));
         return Some(());
@@ -439,7 +456,14 @@ fn layout(page: &mut Page, current: &Value) -> Option<()> {
     Some(())
 }
 
-fn ignored(page: &mut Page, current: &Value, all: &str, noun: &str, field: &str) -> Option<()> {
+fn ignored(
+    page: &mut Page,
+    current: &Value,
+    area: &str,
+    all: &str,
+    noun: &str,
+    field: &str,
+) -> Option<()> {
     let left_out: Vec<String> = read(&current["ignored"])?;
     let entries = current[all].as_array()?;
     let id = |entry: &Value| {
@@ -472,9 +496,10 @@ fn ignored(page: &mut Page, current: &Value, all: &str, noun: &str, field: &str)
         return Some(());
     }
     page.table(0, &[column(""), column(""), column("")], &rows);
-    page.note(format!(
-        "Leave one out with {field}=<{noun}> ignored=true after fleetfrog settings set."
-    ));
+    page.hint(
+        "Leave one out with",
+        format!("fleetfrog settings set {area} {field}=<{noun}> ignored=true"),
+    );
     Some(())
 }
 

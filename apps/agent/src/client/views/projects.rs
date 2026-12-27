@@ -90,18 +90,18 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let Some(first) = projects.first() else {
         if input["name"].is_string() {
             page.title("No project has that name.");
-            page.note("fleetfrog projects lists them all.");
+            page.hint("See them all with", "fleetfrog projects");
         } else {
             page.title("No projects yet.");
-            page.note("Create one with fleetfrog projects create 'My project'.");
+            page.hint("Create one with", "fleetfrog projects create 'My project'");
         }
         return Some(());
     };
     names(page, &projects);
-    page.note(format!(
-        "Open one with fleetfrog projects show {}.",
-        shell_word(&first.name)
-    ));
+    page.hint(
+        "Open one with",
+        format!("fleetfrog projects show {}", shell_word(&first.name)),
+    );
     Some(())
 }
 
@@ -117,8 +117,10 @@ pub fn find(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             } else {
                 "No project includes this folder."
             });
-            page.note(
-                "See your projects with fleetfrog projects. Add a repo to one with fleetfrog projects link <project> <repo>.",
+            page.hint("See your projects with", "fleetfrog projects");
+            page.hint(
+                "Add a repo to one with",
+                "fleetfrog projects link <project> <repo>",
             );
         }
         [project] => {
@@ -128,20 +130,20 @@ pub fn find(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             if input["only"].is_string() {
                 return Some(());
             }
-            page.note(format!(
-                "See its decisions, problems and other repos with fleetfrog projects show {}.",
-                shell_word(&project.name)
-            ));
+            page.hint(
+                "See its decisions, problems and other repos with",
+                format!("fleetfrog projects show {}", shell_word(&project.name)),
+            );
         }
         several => {
             page.title(format!("{} projects match.", several.len()));
             for project in several {
                 page.line(2, &[cell(&project.name)]);
             }
-            page.note(format!(
-                "Open one with fleetfrog projects show {}.",
-                shell_word(&several[0].name)
-            ));
+            page.hint(
+                "Open one with",
+                format!("fleetfrog projects show {}", shell_word(&several[0].name)),
+            );
         }
     }
     Some(())
@@ -240,9 +242,10 @@ fn details(page: &mut Page, project: &Project) {
     let name = shell_word(&project.name);
     page.title(&project.name);
     let Some(links) = &project.links else {
-        page.note(format!(
-            "See what's in it with fleetfrog projects show {name}."
-        ));
+        page.hint(
+            "See what's in it with",
+            format!("fleetfrog projects show {name}"),
+        );
         return;
     };
     page.facts(
@@ -299,14 +302,15 @@ fn details(page: &mut Page, project: &Project) {
         }
     }
     if project.more_problems > 0 || !project.problems.is_empty() {
-        page.note(format!("See every problem with fleetfrog problems {name}."));
+        page.hint(
+            "See every problem with",
+            format!("fleetfrog problems list {name}"),
+        );
     }
     repos(page, links);
     references(page, &project.references);
     if links.is_empty() {
-        page.note(format!(
-            "Add a repo with fleetfrog projects link {name} <repo>. fleetfrog repos lists them."
-        ));
+        add_a_repo(page, &project.name);
     }
 }
 
@@ -327,13 +331,18 @@ fn receipt(page: &mut Page, answer: &Value, done: String) -> Option<()> {
     Some(())
 }
 
+fn add_a_repo(page: &mut Page, project: &str) {
+    page.hint(
+        "Add a repo with",
+        format!("fleetfrog projects link {} <repo>", shell_word(project)),
+    );
+    page.hint("See your repos with", "fleetfrog repos");
+}
+
 pub fn created(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let name = typed(input, "name");
     receipt(page, answer, format!("Created {name}."))?;
-    page.note(format!(
-        "Add a repo with fleetfrog projects link {} <repo>. fleetfrog repos lists them.",
-        shell_word(name)
-    ));
+    add_a_repo(page, name);
     Some(())
 }
 

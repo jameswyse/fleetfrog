@@ -123,9 +123,8 @@ pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
     let Repositories { repositories, .. } = read(answer)?;
     let Some(first) = repositories.first() else {
         page.title("No repos found.");
-        page.note(
-            "FleetFrog finds repos in each machine's repo folders. Check a machine with fleetfrog machines.",
-        );
+        page.note("FleetFrog finds repos in each machine's repo folders.");
+        page.hint("Check your machines with", "fleetfrog machines");
         return Some(());
     };
     let rows: Vec<Vec<Cell>> = repositories
@@ -149,11 +148,12 @@ pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         ],
         &rows,
     );
-    page.note(format!(
-        "{}. See each copy with fleetfrog repos show {}. See only unfinished work with fleetfrog repos local.",
-        counted(repositories.len() as u64, "repo", "repos"),
-        shell_word(&first.label)
-    ));
+    page.note(counted(repositories.len() as u64, "repo", "repos"));
+    page.hint(
+        "See each copy with",
+        format!("fleetfrog repos show {}", shell_word(&first.label)),
+    );
+    page.hint("See only unfinished work with", "fleetfrog repos local");
     Some(())
 }
 
@@ -380,13 +380,10 @@ pub fn pulls(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let end = start + pulls.rows.len() as u64;
     let read_at = when(page, pulls.latest_read_at);
     if end < pulls.total {
-        page.note(format!(
-            "{} to {} of {}. See more with fleetfrog repos pulls --page {}.",
-            start + 1,
-            end,
-            pulls.total,
-            start / 50 + 1
-        ));
+        page.hint(
+            &format!("{} to {end} of {}. See more with", start + 1, pulls.total),
+            format!("--page {}", start / 50 + 1),
+        );
     } else {
         page.gap();
         page.facts(

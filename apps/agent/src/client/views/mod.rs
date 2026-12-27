@@ -55,10 +55,10 @@ fn when(page: &Page, at: Option<Utc>) -> String {
 
 fn more(page: &mut Page, before: Option<&str>) {
     if let Some(before) = before {
-        page.note(format!(
-            "There are more. See the next ones by adding --before {}",
-            shell_word(before)
-        ));
+        page.hint(
+            "There are more. See the next ones with",
+            format!("--before {}", shell_word(before)),
+        );
     }
 }
 
@@ -74,11 +74,15 @@ fn note_more(page: &mut Page, command: &str, shown: usize, more: u64) {
         .map_or(u64::MAX, |most| most.unsigned_abs());
     let shown = shown as u64;
     let next = (shown + more).min(most);
-    page.note(if next > shown {
-        format!("{} more. See them by adding --limit {next}", count(more))
+    let more = count(more);
+    if next > shown {
+        page.hint(
+            &format!("{more} more. See them with"),
+            format!("--limit {next}"),
+        );
     } else {
-        format!("{} more. Add filters to narrow it down.", count(more))
-    });
+        page.note(format!("{more} more. Add filters to narrow it down."));
+    }
 }
 
 fn typed<'a>(input: &'a Value, key: &str) -> &'a str {
@@ -144,7 +148,8 @@ pub fn text(command: &str, answer: &Value, input: &Value, screen: &Screen) -> St
 
 fn signed_in(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
     page.title(format!("Signed in to {}.", answer["hub"].as_str()?));
-    page.note("fleetfrog projects shows your projects, and fleetfrog --help everything else.");
+    page.hint("See your projects with", "fleetfrog projects");
+    page.hint("See everything else with", "fleetfrog --help");
     Some(())
 }
 

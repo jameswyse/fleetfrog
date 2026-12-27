@@ -1,4 +1,4 @@
-use super::page::{clean, one_line};
+use super::page::one_line;
 use serde_json::Value;
 use std::fmt::Write;
 
@@ -37,7 +37,7 @@ fn render(out: &mut String, value: &Value, indent: &str) {
                 if child.is_null() {
                     continue;
                 }
-                let title = label(&clean(key));
+                let title = label(&one_line(key));
                 if child.is_object() || child.is_array() {
                     let _ = writeln!(out, "{indent}{title}");
                     render(out, child, &format!("{indent}  "));

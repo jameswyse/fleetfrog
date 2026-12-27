@@ -72,7 +72,8 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
     let Limits { accounts } = read(answer)?;
     if accounts.is_empty() {
         page.title("No limits to show.");
-        page.note("FleetFrog reads them from the coding agents signed in on your machines. Check a machine with fleetfrog machines show <machine>.");
+        page.note("FleetFrog reads them from the coding agents signed in on your machines.");
+        page.hint("Check a machine with", "fleetfrog machines show <machine>");
         return Some(());
     }
     for account in &accounts {
@@ -112,7 +113,7 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
                 } else {
                     window
                         .runs_out_at
-                        .map(|at| format!("runs out {} at this pace", page.screen.when(at)))
+                        .map(|at| format!("runs out {}", page.screen.when(at)))
                         .unwrap_or_default()
                 };
                 vec![

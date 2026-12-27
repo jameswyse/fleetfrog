@@ -258,6 +258,7 @@ fn fit(columns: &[Column], natural: &[usize], room: usize) -> Vec<Option<usize>>
 pub struct Page<'a> {
     pub screen: &'a Screen,
     out: String,
+    noted_at: usize,
 }
 
 impl<'a> Page<'a> {
@@ -265,6 +266,7 @@ impl<'a> Page<'a> {
         Page {
             screen,
             out: String::new(),
+            noted_at: 0,
         }
     }
 
@@ -451,61 +453,33 @@ impl<'a> Page<'a> {
     }
 
     pub fn note(&mut self, text: impl AsRef<str>) {
-        self.gap();
-        self.say(Tone::Quiet, text.as_ref());
+        self.aside();
+        self.prose(0, Tone::Quiet, text.as_ref(), None);
+        self.noted_at = self.out.len();
     }
 
-    pub fn say(&mut self, tone: Tone, text: &str) {
-        let mut words = String::new();
-        for sentence in sentences(text) {
-            if !sentence.contains("fleetfrog ") && !sentence.contains(" adding --") {
-                if !words.is_empty() {
-                    words.push(' ');
-                }
-                words.push_str(sentence);
-                continue;
-            }
-            if !words.is_empty() {
-                self.prose(0, tone, &std::mem::take(&mut words), None);
-            }
-            let sentence = one_line(sentence);
-            let sentence = sentence.strip_suffix('.').unwrap_or(&sentence);
-            self.out.push_str(&self.screen.paint(tone, sentence));
-            self.out.push('\n');
-        }
-        if !words.is_empty() {
-            self.prose(0, tone, &words, None);
-        }
+    pub fn hint(&mut self, words: &str, command: impl AsRef<str>) {
+        self.aside();
+        self.out.push_str(&self.screen.paint(Tone::Quiet, words));
+        self.out.push(' ');
+        self.out.push_str(&clean(command.as_ref()));
+        self.out.push('\n');
+        self.noted_at = self.out.len();
     }
-}
 
-fn sentences(text: &str) -> Vec<&str> {
-    let mut found = Vec::new();
-    let mut start = 0;
-    let mut quoted = false;
-    let mut before = ' ';
-    for (at, ch) in text.char_indices() {
-        let after = text[at + ch.len_utf8()..].chars().next().unwrap_or(' ');
-        if ch == '\'' {
-            if quoted {
-                quoted = !matches!(after, ' ' | '.' | ',');
-            } else {
-                quoted = matches!(before, ' ' | '=');
-            }
+    fn aside(&mut self) {
+        if self.out.len() != self.noted_at {
+            self.gap();
         }
-        if !quoted && after == ' ' && ch == '.' {
-            found.push(text[start..=at].trim());
-            start = at + 1;
-        }
-        before = ch;
     }
-    found.push(text[start..].trim());
-    found.retain(|sentence| !sentence.is_empty());
-    found
 }
 
 pub fn shell_word(text: &str) -> String {
-    let text = one_line(text);
+    let text = if clean(text) == text && !text.contains('\n') {
+        text.to_owned()
+    } else {
+        one_line(text)
+    };
     if !text.is_empty()
         && text
             .chars()
@@ -618,9 +592,24 @@ mod tests {
     }
 
     #[test]
+    fn a_suggested_command_is_never_wrapped_or_changed() {
+        let screen = plain(20);
+        let mut page = Page::new(&screen);
+        page.line(0, &[cell("Pond")]);
+        page.hint("Open it with", "fleetfrog open '/work/two  ponds.'");
+        page.note("Nothing is deleted.");
+        assert_eq!(
+            page.finish(),
+            "Pond\n\nOpen it with fleetfrog open '/work/two  ponds.'\nNothing is deleted.\n"
+        );
+    }
+
+    #[test]
     fn a_name_in_a_suggested_command_is_quoted() {
         assert_eq!(shell_word("Lilypad"), "Lilypad");
         assert_eq!(shell_word("Kit's $(pond)"), r"'Kit'\''s $(pond)'");
         assert_eq!(shell_word("--help"), "-- '--help'");
+        assert_eq!(shell_word("path=/work/pear."), "path=/work/pear.");
+        assert_eq!(shell_word("/work/two  ponds"), "'/work/two  ponds'");
     }
 }

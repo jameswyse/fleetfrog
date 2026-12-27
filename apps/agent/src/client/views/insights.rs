@@ -161,6 +161,18 @@ fn nested_more(more: u64, columns: usize) -> Option<Vec<Cell>> {
     })
 }
 
+fn note_nested(page: &mut Page, count: &str, by: &str, split: &str) {
+    if matches!(
+        by,
+        "tool" | "program" | "model" | "project" | "agent" | "machine"
+    ) {
+        page.hint(
+            &format!("See everything in one {by} with"),
+            format!("fleetfrog insights show{count} --by {split} --{by} <{by}>"),
+        );
+    }
+}
+
 pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let turns = answer["count"] == "turns";
     let by = match typed(input, "by") {
@@ -208,6 +220,9 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             &rows,
         );
         note_more(page, "insights-show", groups.len(), more);
+        if groups.iter().any(|group| group.more > 0) {
+            note_nested(page, " --count turns", by, split);
+        }
         return Some(());
     }
     let Calls {
@@ -252,8 +267,11 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         &rows,
     );
     note_more(page, "insights-show", groups.len(), more);
+    if groups.iter().any(|group| group.more > 0) {
+        note_nested(page, "", by, split);
+    }
     if total.failed > 0 {
-        page.note("See what went wrong with fleetfrog insights failures.");
+        page.hint("See what went wrong with", "fleetfrog insights failures");
     }
     Some(())
 }
@@ -352,10 +370,13 @@ pub fn failures_list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         );
     }
     let first = &failures.calls[0];
-    page.note(format!(
-        "See one in its conversation with fleetfrog sessions show {} --from {}.",
-        first.session, first.ordinal
-    ));
+    page.hint(
+        "See one in its conversation with",
+        format!(
+            "fleetfrog sessions show {} --from {}",
+            first.session, first.ordinal
+        ),
+    );
     more_pages(page, failures.before.as_deref());
     Some(())
 }

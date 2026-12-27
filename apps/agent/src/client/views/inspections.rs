@@ -10,6 +10,7 @@ const NAMES: usize = 20;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Copy {
+    machine_id: String,
     machine: String,
     path: String,
     kind: String,
@@ -66,12 +67,15 @@ pub fn copies(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
         }
     }
     if let Some(copy) = copies.iter().find(|copy| copy.blocked.is_none()) {
-        page.note(format!(
-            "Check what only one copy holds with fleetfrog actions run inspect --target {} {} {}",
-            shell_word(typed(input, "target")),
-            shell_word(&format!("machine-id={}", copy.machine)),
-            shell_word(&format!("path={}", copy.path)),
-        ));
+        page.hint(
+            "Check what only one copy holds with",
+            format!(
+                "fleetfrog actions run inspect --target {} {} {}",
+                shell_word(typed(input, "target")),
+                shell_word(&format!("machine-id={}", copy.machine_id)),
+                shell_word(&format!("path={}", copy.path)),
+            ),
+        );
     }
     Some(())
 }
@@ -124,9 +128,10 @@ fn unfinished(page: &mut Page, current: &Value, area: &str, id: &str) -> Option<
     ));
     match current["state"].as_str()? {
         "Checking" => {
-            page.note(format!(
-                "Still checking. Look again with fleetfrog actions {area} --target {id}"
-            ));
+            page.hint(
+                "Still checking. Look again with",
+                format!("fleetfrog actions {area} --target {id}"),
+            );
             Some(true)
         }
         "Failed" => {
@@ -149,9 +154,11 @@ pub fn counts(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let size = found.size_bytes.map(bytes).unwrap_or_default();
     page.facts(0, &[&size], None);
     let amount = |value: u64, one: &str, many: &str| {
-        (value > 0)
-            .then(|| counted(value, one, many))
-            .unwrap_or_default()
+        if value > 0 {
+            counted(value, one, many)
+        } else {
+            String::new()
+        }
     };
     let only_here: Vec<String> = [
         amount(
@@ -183,15 +190,20 @@ pub fn counts(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     .filter(|part| !part.is_empty())
     .collect();
     if only_here.is_empty() {
-        page.gap();
-        page.say(
-            Tone::Plain,
-            if found.nothing_unique {
-                "Everything here is also on the remote."
-            } else {
-                "Found no work that's only in this copy."
-            },
-        );
+        if found.missing.is_none() {
+            page.gap();
+            let elsewhere = found.linked_worktrees + found.broken_worktrees;
+            page.prose(
+                0,
+                Tone::Plain,
+                if found.nothing_unique && elsewhere == 0 {
+                    "Everything here is also on the remote."
+                } else {
+                    "Found no work that's only in this folder."
+                },
+                None,
+            );
+        }
     } else {
         page.heading("Only in this copy");
         for part in &only_here {
@@ -223,6 +235,18 @@ pub fn counts(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             .nested_repository
             .map(|path| format!("It holds another repo: {path}"))
             .unwrap_or_default(),
+        match found.linked_worktrees {
+            0 => String::new(),
+            1 => "It has a linked worktree, which this didn't check. Inspect that one too.".into(),
+            many => format!(
+                "It has {many} linked worktrees, which this didn't check. Inspect each one too."
+            ),
+        },
+        match found.submodules {
+            0 => String::new(),
+            1 => "It has a submodule, which this didn't check.".into(),
+            many => format!("It has {many} submodules, which this didn't check."),
+        },
         found.deletion_problem.unwrap_or_default(),
     ];
     if warnings.iter().any(|warning| !warning.is_empty()) {
@@ -232,12 +256,6 @@ pub fn counts(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         page.prose(0, Tone::Warning, &one_line(warning), None);
     }
     let others = [
-        amount(found.submodules, "submodule", "submodules"),
-        amount(
-            found.linked_worktrees,
-            "linked worktree",
-            "linked worktrees",
-        ),
         amount(
             found.broken_worktrees,
             "broken worktree",
@@ -260,9 +278,12 @@ pub fn counts(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         }
     }
     if found.unpushed_branches + found.ignored + found.caches.total > 0 {
-        page.note(format!(
-            "See the names and sizes with fleetfrog actions inspection-files --target {id}"
-        ));
+        page.hint(
+            "See the names and sizes with",
+            format!("fleetfrog actions inspection-files --target {id}"),
+        );
+    } else {
+        page.note(format!("Inspection {id}"));
     }
     Some(())
 }
@@ -341,25 +362,19 @@ pub fn names(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
             &[column("").gives_way_to(12).keeps_end(), column("").right()],
             &shown,
         );
-        let left_out = total.saturating_sub(shown.len() as u64);
-        if left_out > 0 {
-            page.line(
-                2,
-                &[cell(format!(
-                    "and {} more{}",
-                    count(left_out),
-                    if rows.len() > shown.len() {
-                        ", which --json lists"
-                    } else {
-                        ""
-                    }
-                ))
-                .quiet()],
-            );
+        let listed = (rows.len() - shown.len()) as u64;
+        if listed > 0 {
+            let more = format!("and {} more, which --json lists", count(listed));
+            page.line(2, &[cell(more).quiet()]);
+        }
+        let unnamed = total.saturating_sub(rows.len() as u64);
+        if unnamed > 0 {
+            let more = format!("and {} the machine didn't name", count(unnamed));
+            page.line(2, &[cell(more).quiet()]);
         }
     }
     if empty {
-        page.say(Tone::Plain, "There's nothing to name.");
+        page.prose(0, Tone::Plain, "There's nothing to name.", None);
     }
     Some(())
 }

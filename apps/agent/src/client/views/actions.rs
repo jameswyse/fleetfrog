@@ -50,7 +50,14 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             .map(|area| vec![cell(area).strong(), cell(about(area))])
             .collect();
         page.table(0, &[column(""), column("").shrinks_to(20)], &rows);
-        page.note("Look before you act with fleetfrog actions <name>, such as fleetfrog actions pull --target all. Start one with fleetfrog actions run.");
+        page.hint(
+            "Look before you act, such as with",
+            "fleetfrog actions pull --target all",
+        );
+        page.hint(
+            "Then start it with",
+            "fleetfrog actions run pull --target all",
+        );
         return Some(());
     }
     if input["target"].is_string() {
@@ -92,10 +99,13 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             for repo in &repos {
                 page.line(2, &[cell(&repo.label)]);
             }
-            page.note(format!(
-                "Look at its copies with fleetfrog actions {area} --target {}.",
-                shell_word(&first.label)
-            ));
+            page.hint(
+                "Look at its copies with",
+                format!(
+                    "fleetfrog actions {area} --target {}",
+                    shell_word(&first.label)
+                ),
+            );
             Some(())
         }
         _ => {
@@ -120,10 +130,13 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                     ],
                 );
             }
-            page.note(format!(
-                "For example, fleetfrog actions {area} --target {}.",
-                shell_word(&first.name)
-            ));
+            page.hint(
+                "Look at one with",
+                format!(
+                    "fleetfrog actions {area} --target {}",
+                    shell_word(&first.name)
+                ),
+            );
             Some(())
         }
     }
@@ -335,13 +348,26 @@ fn copies(page: &mut Page, current: &Value, area: &str, input: &Value) -> Option
     if ready == 0 {
         return Some(());
     }
-    page.note(match area {
-        "fetch" => format!("Start it with fleetfrog actions run fetch --target {target}."),
-        "switch" => format!("Switch one with fleetfrog actions run switch --target {target} machine-id=<machine> path=<folder> branch=<branch>."),
-        "discard" => format!("Ask to discard one with fleetfrog actions run discard --target {target} machine-id=<machine> path=<folder>. Nothing changes until you approve it."),
-        "stash" => format!("Stash one with fleetfrog actions run stash --target {target} machine-id=<machine> path=<folder>."),
-        _ => format!("Pull them with fleetfrog actions run pull --target {target}."),
-    });
+    let (words, copy) = match area {
+        "fetch" => ("Start it with", ""),
+        "switch" => (
+            "Switch one with",
+            " machine-id=<machine> path=<folder> branch=<branch>",
+        ),
+        "discard" => (
+            "Ask to discard one with",
+            " machine-id=<machine> path=<folder>",
+        ),
+        "stash" => ("Stash one with", " machine-id=<machine> path=<folder>"),
+        _ => ("Pull them with", ""),
+    };
+    page.hint(
+        words,
+        format!("fleetfrog actions run {area} --target {target}{copy}"),
+    );
+    if area == "discard" {
+        page.note("Nothing changes until you approve it.");
+    }
     Some(())
 }
 
@@ -355,6 +381,8 @@ fn clone(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     #[serde(rename_all = "camelCase")]
     struct Repository {
         repository_key: String,
+        name: String,
+        blocked: Option<String>,
     }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -399,25 +427,38 @@ fn clone(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
         ],
         &rows,
     );
+    for repository in &repositories {
+        if let Some(reason) = &repository.blocked {
+            page.gap();
+            page.prose(
+                0,
+                Tone::Warning,
+                &one_line(&format!("Can't clone {}. {reason}", repository.name)),
+                None,
+            );
+        }
+    }
     let ready = machines
         .iter()
         .filter(|machine| machine.blocked.is_none())
         .find_map(|machine| Some((machine, machine.roots.first()?)));
     if let Some((machine, root)) = ready
-        && let Some(key) = repositories.first().map(|repo| &repo.repository_key)
+        && let Some(repository) = repositories.iter().find(|repo| repo.blocked.is_none())
     {
-        let folder = key.rsplit('/').next().unwrap_or(key);
         let clones = serde_json::json!({"clones": [{
-            "repositoryKey": key,
+            "repositoryKey": repository.repository_key,
             "machineId": machine.machine_id,
-            "destination": format!("{}/{folder}", root.path),
+            "destination": format!("{}/<new folder>", root.path.trim_end_matches('/')),
         }]});
-        page.note(format!(
-            "Clone from the dashboard, under Repos. Or clone to {} with fleetfrog actions run clone --target {} --input {}",
-            machine.name,
-            shell_word(typed(input, "target")),
-            shell_word(&clones.to_string())
-        ));
+        page.note("Clone from the dashboard, under Repos.");
+        page.hint(
+            &format!("Or name a new folder on {} in", one_line(&machine.name)),
+            format!(
+                "fleetfrog actions run clone --target {} --input {}",
+                shell_word(typed(input, "target")),
+                shell_word(&clones.to_string())
+            ),
+        );
     }
     Some(())
 }
@@ -433,10 +474,16 @@ pub fn library_question(current: &Value) -> Option<String> {
 
 fn library_item(page: &mut Page, current: &Value) -> Option<()> {
     page.title(library_question(current)?);
-    page.note(format!(
-        "Ask to delete it for good with fleetfrog actions run library-item --target {}. Nothing is deleted until you approve it. To put it aside instead, use fleetfrog library archive.",
-        current["item"].as_str()?
-    ));
+    let item = shell_word(current["item"].as_str()?);
+    page.hint(
+        "Ask to delete it for good with",
+        format!("fleetfrog actions run library-item --target {item}"),
+    );
+    page.note("Nothing is deleted until you approve it.");
+    page.hint(
+        "Put it aside instead with",
+        format!("fleetfrog library archive {item}"),
+    );
     Some(())
 }
 
@@ -504,9 +551,10 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
         .iter()
         .find_map(|request| request.batch_id.as_ref())
     {
-        page.note(format!(
-            "See how an approved one went with fleetfrog actions batch --target {batch}."
-        ));
+        page.hint(
+            "See how an approved one went with",
+            format!("fleetfrog actions batch --target {batch}"),
+        );
     }
     Some(())
 }
@@ -540,10 +588,13 @@ fn rescan(page: &mut Page, current: &Value) -> Option<()> {
     ];
     page.pairs(2, &pairs);
     if scan.online {
-        page.note(format!(
-            "Look again with fleetfrog actions run rescan --target {}.",
-            shell_word(&scan.name)
-        ));
+        page.hint(
+            "Look again with",
+            format!(
+                "fleetfrog actions run rescan --target {}",
+                shell_word(&scan.name)
+            ),
+        );
     }
     Some(())
 }
@@ -551,7 +602,10 @@ fn rescan(page: &mut Page, current: &Value) -> Option<()> {
 fn live(page: &mut Page, answer: &Value) -> Option<()> {
     if answer["current"].is_null() {
         page.title("No live reading. The machine may be offline.");
-        page.note("See its latest saved readings with fleetfrog actions hour --target <machine>.");
+        page.hint(
+            "See its latest saved readings with",
+            "fleetfrog actions hour --target <machine>",
+        );
         return Some(());
     }
     #[derive(Deserialize)]
@@ -661,8 +715,8 @@ fn readings(page: &mut Page, current: &Value) -> Option<()> {
         &[
             column(""),
             column("LATEST").right(),
-            column("LOWEST").right(),
-            column("AVERAGE").right(),
+            column("LOWEST").right().optional(),
+            column("AVERAGE").right().optional(),
             column("HIGHEST").right(),
         ],
         &rows,
@@ -832,9 +886,10 @@ fn activity(page: &mut Page, current: &Value) -> Option<()> {
         }
     }
     if let Some(id) = last {
-        page.note(format!(
-            "See how one went with fleetfrog actions batch --target {id}."
-        ));
+        page.hint(
+            "See how one went with",
+            format!("fleetfrog actions batch --target {id}"),
+        );
     }
     Some(())
 }
@@ -934,10 +989,10 @@ fn batch(page: &mut Page, current: &Value) -> Option<()> {
         &rows,
     );
     if runs.iter().any(|run| run.can_cancel) {
-        page.note(format!(
-            "Stop the rest with fleetfrog actions run cancel --target {}.",
-            batch.id
-        ));
+        page.hint(
+            "Stop the rest with",
+            format!("fleetfrog actions run cancel --target {}", batch.id),
+        );
     }
     Some(())
 }
@@ -958,20 +1013,23 @@ pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         page.title("Nothing has changed yet. Review and approve it here:");
         page.link(0, request["link"].as_str()?);
         let expires = request["expiresAt"].as_str().and_then(Utc::parse);
-        page.note(format!(
-            "The link expires {}. Check what happened with fleetfrog actions requests --target {}.",
-            when(page, expires),
-            request["requestId"].as_str()?
-        ));
+        page.note(format!("The link expires {}.", when(page, expires)));
+        page.hint(
+            "Check what happened with",
+            format!(
+                "fleetfrog actions requests --target {}",
+                request["requestId"].as_str()?
+            ),
+        );
         return Some(());
     }
     if applied == "Rescan" {
         let target = typed(input, "target");
         page.title(format!("Asked {target} to look for repos and changes."));
-        page.note(format!(
-            "Check when it finished with fleetfrog actions rescan --target {}.",
-            shell_word(target)
-        ));
+        page.hint(
+            "Check when it finished with",
+            format!("fleetfrog actions rescan --target {}", shell_word(target)),
+        );
         return Some(());
     }
     let id = answer["batchId"].as_str()?;
@@ -997,8 +1055,9 @@ pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             .tone(Tone::Warning)],
         );
     }
-    page.note(format!(
-        "See how it went with fleetfrog actions batch --target {id}."
-    ));
+    page.hint(
+        "See how it went with",
+        format!("fleetfrog actions batch --target {id}"),
+    );
     Some(())
 }

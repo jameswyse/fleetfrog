@@ -29,12 +29,16 @@ fn diagnostic(raw: &str, reason: &str, code: u8) -> ExitCode {
         .unwrap_or_else(|| json!({"reason":reason,"message":raw}));
     if let Some(screen) = Screen::of(&io::stderr()) {
         let mut page = Page::new(&screen);
-        page.say(Tone::Bad, problem["message"].as_str().unwrap_or(raw));
+        let message = problem["message"].as_str().unwrap_or(raw);
+        page.prose(0, Tone::Bad, message, None);
         if let Some(id) = problem["inspectionId"].as_str() {
-            page.say(Tone::Plain, &format!("Inspection {id}"));
+            page.prose(0, Tone::Plain, &format!("Inspection {id}"), None);
         }
-        if let Some(hint) = retry::hint(&problem) {
-            page.say(Tone::Plain, &hint);
+        if let Some(changes) = retry::changes(&problem) {
+            page.hint(
+                "To try again without doing it twice, run the same command with",
+                changes,
+            );
         }
         let _ = write!(io::stderr(), "{}", page.finish());
     } else {
@@ -315,8 +319,15 @@ async fn execute(
         return account.settings(request.clone(), command).await;
     }
     let typed = request.input.clone();
+    account.resolve(name, &mut request.input).await?;
+    let resolved = request.input.clone();
+    let replaced: Vec<(&str, &str)> = command
+        .fields
+        .iter()
+        .filter_map(|field| Some((typed[&field.key].as_str()?, resolved[&field.key].as_str()?)))
+        .filter(|(name, id)| name != id)
+        .collect();
     let input = &mut request.input;
-    account.resolve(name, input).await?;
     if name == "projects-find"
         && ["path", "remote", "jira"]
             .iter()
@@ -327,7 +338,12 @@ async fn execute(
     match name {
         "library-save" => {
             return account
-                .save(request.input.clone(), request.paths.clone(), command)
+                .save(
+                    request.input.clone(),
+                    request.paths.clone(),
+                    command,
+                    replaced,
+                )
                 .await;
         }
         "library-download" => {
@@ -343,12 +359,6 @@ async fn execute(
     if input.get("commandId").is_some() {
         let mut ids = json!({});
         let mut options = Vec::new();
-        let replaced = command
-            .fields
-            .iter()
-            .filter_map(|field| Some((typed[&field.key].as_str()?, input[&field.key].as_str()?)))
-            .filter(|(name, id)| name != id)
-            .collect();
         for field in &command.fields {
             if field.generate
                 || (matches!(field.key.as_str(), "revision" | "linkId" | "project")

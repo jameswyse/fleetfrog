@@ -225,7 +225,8 @@ fn projects_that_share_a_name_keep_their_own_problems() {
     let mut answer = problems();
     answer["problems"][1]["projectName"] = json!("Orchard");
     let shown = at(80, "problems-list", &answer, json!({}));
-    assert_eq!(shown.matches("\nOrchard\n").count(), 2, "{shown}");
+    assert!(shown.contains("\nOrchard\n  id-of-Orchard\n"), "{shown}");
+    assert!(shown.contains("\nOrchard\n  id-of-Greenhouse\n"), "{shown}");
     assert!(
         shown.ends_with("fleetfrog problems list id-of-Orchard\n"),
         "{shown}"
@@ -238,7 +239,7 @@ fn a_search_that_paused_does_not_say_nothing_matches() {
         let answer = json!({list: [], "before": "1/a"});
         let shown = at(80, command, &answer, json!({"text": "pears"}));
         assert!(shown.starts_with("Nothing found so far."), "{shown}");
-        assert!(shown.ends_with("adding --before 1/a\n"), "{shown}");
+        assert!(shown.ends_with("with --before 1/a\n"), "{shown}");
     }
 }
 
@@ -479,4 +480,143 @@ shed: It's offline. Reconnect it first.
 Update 1 agent to 1.2.0? Each one restarts.
 "
     );
+}
+
+fn checked(more: Value) -> Value {
+    let mut current = json!({"machineId": "m", "name": "barn", "path": "/orchard",
+        "state": "Checked", "nothingUnique": true, "sizeBytes": 1000,
+        "remote": {"_tag": "Fetched"}, "changedFiles": 0, "untrackedFiles": 0, "ignored": 0,
+        "caches": {"total": 0, "bytes": 0}});
+    for (key, value) in more.as_object().unwrap() {
+        current[key] = value.clone();
+    }
+    json!({"inspectionId": "i", "current": current})
+}
+
+#[test]
+fn an_inspection_only_vouches_for_what_it_checked() {
+    let shown = |more| {
+        at(
+            80,
+            "actions-run",
+            &checked(more),
+            json!({"area": "inspect"}),
+        )
+    };
+    assert_eq!(
+        shown(json!({})),
+        "/orchard on barn\n1.0 KB\n\nEverything here is also on the remote.\n\nInspection i\n"
+    );
+    let linked = shown(json!({"linkedWorktrees": 2}));
+    assert!(!linked.contains("Everything"), "{linked}");
+    assert!(
+        linked.contains("2 linked worktrees, which this didn't check"),
+        "{linked}"
+    );
+    let missing = shown(json!({"nothingUnique": false, "missing": {"_tag": "Gone"}}));
+    assert!(missing.contains("The folder is missing."), "{missing}");
+    assert!(!missing.contains("Found no work"), "{missing}");
+}
+
+#[test]
+fn names_left_out_say_whether_json_has_them() {
+    let items: Vec<Value> = (0..100)
+        .map(|at| json!({"path": format!("pear-{at}"), "sizeBytes": 10}))
+        .collect();
+    let answer = json!({"current": {"name": "barn", "path": "/orchard", "state": "Checked",
+        "ignored": {"items": items, "total": 150}, "caches": []}});
+    let shown = at(
+        80,
+        "actions-list",
+        &answer,
+        json!({"area": "inspection-files", "target": "i"}),
+    );
+    assert!(
+        shown.ends_with("  and 80 more, which --json lists\n  and 50 the machine didn't name\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn an_agent_whose_update_failed_is_tried_again_by_name() {
+    let answer = json!({"current": {"hubVersion": "1.2.0", "machines": [{"machineId": "m",
+        "name": "barn", "agentVersion": "1.1.0", "blocked": null,
+        "update": {"state": "Failed", "message": "The disk is full."}}]}});
+    let shown = at(
+        80,
+        "actions-list",
+        &answer,
+        json!({"area": "update-agent", "target": "all"}),
+    );
+    assert!(
+        shown.ends_with(
+            "Try a failed one again with fleetfrog actions run update-agent --target barn\n"
+        ),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_measurement_that_fails_at_once_does_not_say_it_started() {
+    let answer = json!({"applied": "MeasureDiskUse",
+        "result": {"state": "Failed", "message": "The machine disconnected."}});
+    assert_eq!(
+        at(
+            80,
+            "actions-run",
+            &answer,
+            json!({"area": "disk-use", "target": "barn"})
+        ),
+        "The measurement failed.\nThe machine disconnected.\n"
+    );
+}
+
+#[test]
+fn a_repo_that_cannot_be_cloned_says_why_and_suggests_nothing() {
+    let answer = |blocked: Value| {
+        json!({"current": {
+            "repositories": [{"repositoryKey": "remote:example.test/orchard", "name": "orchard", "blocked": blocked}],
+            "machines": [{"machineId": "m", "name": "barn", "blocked": null, "roots": [{"path": "/work"}]}]}})
+    };
+    let input = json!({"area": "clone", "target": "orchard"});
+    let blocked = at(
+        80,
+        "actions-list",
+        &answer(json!("Rescan first.")),
+        input.clone(),
+    );
+    assert!(
+        blocked.contains("Can't clone orchard. Rescan first."),
+        "{blocked}"
+    );
+    assert!(!blocked.contains("actions run clone"), "{blocked}");
+    let ready = at(80, "actions-list", &answer(Value::Null), input);
+    assert!(ready.contains("/work/<new folder>"), "{ready}");
+}
+
+#[test]
+fn a_library_file_that_is_not_text_can_still_be_opened() {
+    let file = |more: Value| {
+        let mut answer = json!({"item": "i", "version": 1, "latestVersion": 1,
+            "link": "https://hub.example/i", "file": {"path": "pear.pdf", "size": 9}, "content": null});
+        for (key, value) in more.as_object().unwrap() {
+            answer[key] = value.clone();
+        }
+        at(
+            80,
+            "library-show",
+            &answer,
+            json!({"item": "Notes", "path": "pear.pdf"}),
+        )
+    };
+    let shown = file(
+        json!({"address": "https://hub.example/d/pear.pdf", "expiresAt": "2026-06-10T03:00:00Z"}),
+    );
+    assert!(
+        shown.contains("\nhttps://hub.example/d/pear.pdf\n"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Files"), "{shown}");
+    let shown = file(json!({"reason": "LibraryFileMissing"}));
+    assert!(shown.contains("The file is missing"), "{shown}");
 }

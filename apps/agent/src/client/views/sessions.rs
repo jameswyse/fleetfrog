@@ -63,10 +63,15 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             unfinished(page, before.as_deref());
         } else if input.as_object().is_some_and(|input| !input.is_empty()) {
             page.title("No sessions match.");
-            page.note("--text looks in titles and opening messages. fleetfrog sessions search <words> looks through whole conversations.");
+            page.note("--text looks in titles and opening messages.");
+            page.hint(
+                "Look through whole conversations with",
+                "fleetfrog sessions search <words>",
+            );
         } else {
             page.title("No sessions yet.");
-            page.note("FleetFrog collects them from each machine that sends its sessions. Check one with fleetfrog machines show <machine>.");
+            page.note("FleetFrog collects them from each machine that sends its sessions.");
+            page.hint("Check a machine with", "fleetfrog machines show <machine>");
         }
         return Some(());
     };
@@ -84,10 +89,10 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             Some(&session.session),
         );
     }
-    page.note(format!(
-        "Read one with fleetfrog sessions show {}.",
-        first.session
-    ));
+    page.hint(
+        "Read one with",
+        format!("fleetfrog sessions show {}", first.session),
+    );
     more(page, before.as_deref());
     Some(())
 }
@@ -145,10 +150,13 @@ pub fn search(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             ],
         );
     }
-    page.note(format!(
-        "Read on from a match with fleetfrog sessions show {} --from {}.",
-        first.session, first.ordinal
-    ));
+    page.hint(
+        "Read on from a match with",
+        format!(
+            "fleetfrog sessions show {} --from {}",
+            first.session, first.ordinal
+        ),
+    );
     more(page, before.as_deref());
     Some(())
 }
@@ -290,9 +298,10 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         );
     }
     if let Some(latest) = &shown.session.latest {
-        page.note(format!(
-            "This is an earlier copy. The latest is fleetfrog sessions show {latest}."
-        ));
+        page.hint(
+            "This is an earlier copy. See the latest with",
+            format!("fleetfrog sessions show {latest}"),
+        );
     }
     for Numbered {
         ordinal,
@@ -340,17 +349,21 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             _ => {}
         }
         if let Some(next) = next {
-            page.note(format!(
-                "This one is longer. Read on with fleetfrog sessions show {id} --from {ordinal} --offset {next}."
-            ));
+            page.hint(
+                "This one is longer. Read on with",
+                format!("fleetfrog sessions show {id} --from {ordinal} --offset {next}"),
+            );
         }
     }
     if let Some(from) = shown.from {
-        page.note(format!(
-            "There's more: entry {} of {}. Read on with fleetfrog sessions show {id} --from {from}.",
-            count(from),
-            count(shown.session.events)
-        ));
+        page.hint(
+            &format!(
+                "There's more: entry {} of {}. Read on with",
+                count(from),
+                count(shown.session.events)
+            ),
+            format!("fleetfrog sessions show {id} --from {from}"),
+        );
     }
     Some(())
 }
@@ -505,15 +518,21 @@ pub fn timeline(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         ],
         &rows,
     );
-    page.note(format!(
-        "See the steps in one with fleetfrog sessions timeline {id} --prompt {}.",
-        prompts[0].ordinal
-    ));
+    page.hint(
+        "See the steps in one with",
+        format!(
+            "fleetfrog sessions timeline {id} --prompt {}",
+            prompts[0].ordinal
+        ),
+    );
     if let Some(after) = timeline.after {
-        page.note(format!(
-            "There are more. See the next ones with fleetfrog sessions timeline {id}{} --after {after}.",
-            ordered(input)
-        ));
+        page.hint(
+            "There are more. See the next ones with",
+            format!(
+                "fleetfrog sessions timeline {id}{} --after {after}",
+                ordered(input)
+            ),
+        );
     }
     Some(())
 }
@@ -619,10 +638,13 @@ fn steps(page: &mut Page, prompt: Steps, input: &Value) -> Option<()> {
         &rows,
     );
     if let Some(after) = prompt.after {
-        page.note(format!(
-            "There are more steps. See them with fleetfrog sessions timeline {id} --prompt {number}{} --after {after}.",
-            ordered(input)
-        ));
+        page.hint(
+            "There are more steps. See them with",
+            format!(
+                "fleetfrog sessions timeline {id} --prompt {number}{} --after {after}",
+                ordered(input)
+            ),
+        );
     }
     Some(())
 }
