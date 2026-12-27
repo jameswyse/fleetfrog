@@ -1,6 +1,6 @@
 use super::super::page::{Cell, Page, cell, clean, column, one_line, width};
 use super::super::terminal::Tone;
-use super::super::values::{count, counted, dollars, duration, tokens};
+use super::super::values::{count, counted, dollars, duration, percent, tokens};
 use super::{agent_name, more, read, typed, when};
 use crate::time::Utc;
 use serde::Deserialize;
@@ -397,6 +397,7 @@ struct Prompt {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Steps {
+    machine_usage: Option<MachineUsage>,
     started_at: Option<Utc>,
     duration_ms: Option<f64>,
     time: Option<Times>,
@@ -404,6 +405,19 @@ struct Steps {
     runs: Vec<Run>,
     steps: Vec<Step>,
     after: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct MachineUsage {
+    cpu: Option<Readings>,
+    memory: Option<Readings>,
+}
+
+#[derive(Deserialize)]
+struct Readings {
+    average: f64,
+    peak: f64,
+    readings: u64,
 }
 
 #[derive(Deserialize)]
@@ -566,6 +580,26 @@ fn steps(page: &mut Page, prompt: Steps, input: &Value) -> Option<()> {
             &parts.iter().map(String::as_str).collect::<Vec<_>>(),
             None,
         );
+    }
+    if let Some(usage) = prompt.machine_usage {
+        for (name, readings) in [("CPU", usage.cpu), ("memory", usage.memory)] {
+            if let Some(values) = readings {
+                let average = percent(values.average);
+                let detail = if values.readings == 1 {
+                    format!("Machine {name} {average}")
+                } else {
+                    format!(
+                        "Machine {name} {average} average, {} peak",
+                        percent(values.peak)
+                    )
+                };
+                page.facts(
+                    0,
+                    &[&detail, &counted(values.readings, "reading", "readings")],
+                    None,
+                );
+            }
+        }
     }
     let subagents: Vec<_> = prompt
         .runs

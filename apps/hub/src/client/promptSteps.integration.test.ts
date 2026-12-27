@@ -2,11 +2,10 @@ import { Effect, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
 import { operations } from "@fleetfrog/client-tools/operations";
+import { PromptSteps, type SessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { sessionLibrary } from "../history/testSessions.ts";
-
-import type { SessionId } from "@fleetfrog/protocol/domain/history";
 
 const time = (clock: string) => `2026-09-01T10:${clock}.000Z`;
 const say = (at: string, body: string) => ({ kind: "assistant", at: time(at), body });
@@ -203,6 +202,103 @@ test(
           ],
         },
       });
+    }),
+  ),
+);
+
+test(
+  "a prompt includes only its machine's readings during the run, with separate permission for clients",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, reader, owner, rpc, machineId, sql } = yield* sessionLibrary;
+
+      const events = [
+        { kind: "user", at: time("01:00"), body: "Find the leak." },
+        say("04:00", "It is at the seal."),
+        { kind: "user", at: time("06:00"), body: "Which one?" },
+        say("07:00", "The blue one."),
+      ];
+
+      const [session, elsewhere] = yield* record([{ machine: machineId, events }, { events }]);
+      assert(elsewhere);
+      yield* sql`insert into machine_readings(machine_id,at,cpu,memory,disks_json) values
+      (${machineId},${time("00:59")},1,1,'{}'),
+      (${machineId},${time("01:00")},0.25,null,'{}'),
+      (${machineId},${time("02:00")},0.75,0.5,'{}'),
+      (${machineId},${time("03:00")},null,null,'{}'),
+      (${machineId},${time("04:00")},null,0.75,'{}'),
+      (${machineId},${time("04:01")},1,1,'{}')`;
+      const read = (at: number) => reader.client("PromptSteps", { session, at });
+      assert(!("machineUsage" in (yield* read(1))));
+
+      const expected = {
+        machineId,
+        cpu: { average: 0.5, peak: 0.75, readings: 2 },
+        memory: { average: 0.625, peak: 0.75, readings: 2 },
+        samples: [
+          { offsetMs: 0, cpu: 0.25, memory: null },
+          { offsetMs: 60000, cpu: 0.75, memory: 0.5 },
+          { offsetMs: 180000, cpu: null, memory: 0.75 },
+        ],
+      } as const;
+
+      const page = yield* rpc(owner, { _tag: "PromptSteps", session, at: 1 });
+      assert.match(page.value, { machineUsage: expected });
+
+      const grant = (revision: number, fleetActions: boolean) =>
+        rpc(owner, {
+          _tag: "Update",
+          id: reader.id,
+          revision,
+          historyRead: true,
+          projects: "all",
+          label: "Planner",
+          fleetActions,
+        });
+
+      assert.equal((yield* grant(2, true)).outcome, "Success");
+      assert.deepEqual((yield* read(1)).machineUsage, expected);
+      assert(!("machineUsage" in (yield* read(3))));
+      assert(
+        !("machineUsage" in (yield* reader.client("PromptSteps", { session: elsewhere, at: 1 }))),
+      );
+      const timeline = operations.find(({ name }) => name === "sessions-timeline");
+      assert(timeline);
+      const connection = Effect.succeed({ client: reader.client, origin: "https://hub.test" });
+      const ask = timeline.run({ session, prompt: 1 }, connection);
+      assert.match((yield* ask).value, { prompt: { machineUsage: expected } });
+      assert.equal((yield* grant(3, false)).outcome, "Success");
+      assert(!("machineUsage" in (yield* read(1))));
+    }),
+  ),
+);
+
+test(
+  "a long prompt keeps peaks and bounds the chart without filling gaps or inventing memory readings",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, owner, rpc, machineId, sql } = yield* sessionLibrary;
+
+      const [session] = yield* record([
+        {
+          machine: machineId,
+          events: [
+            { kind: "user", at: time("00:00"), body: "Review the water mains." },
+            { ...say("01:00", "Checked."), at: "2026-09-01T12:00:00.000Z" },
+          ],
+        },
+      ]);
+
+      yield* sql`insert into machine_readings(machine_id,at,cpu,disks_json)
+      select ${machineId},${time("00:00")}::timestamptz + n * interval '1 minute',
+        case when n=0 then 1 else 0 end,'{}' from generate_series(0,99)n`;
+      const page = yield* rpc(owner, { _tag: "PromptSteps", session, at: 1 });
+      const { machineUsage } = yield* Schema.decodeUnknownEffect(PromptSteps)(page.value);
+      assert(machineUsage);
+      assert.deepEqual(machineUsage.cpu, { average: 0.01, peak: 1, readings: 100 });
+      assert.equal(machineUsage.memory, null);
+      assert(machineUsage.samples.length <= 60);
+      assert(machineUsage.samples.every(({ offsetMs }) => offsetMs <= 99 * 60000));
     }),
   ),
 );

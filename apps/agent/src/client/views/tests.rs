@@ -294,6 +294,25 @@ fn a_search_that_paused_does_not_say_nothing_matches() {
 }
 
 #[test]
+fn prompt_readings_distinguish_a_single_sample_from_a_peak() {
+    let shown = at(
+        80,
+        "sessions-timeline",
+        &json!({"prompt":{"runs":[],"steps":[],"machineUsage":{
+          "cpu":{"average":0.5,"peak":0.75,"readings":2},
+          "memory":{"average":0.25,"peak":0.25,"readings":1}
+        }}}),
+        json!({"session": "s", "prompt": 1}),
+    );
+    assert!(
+        shown.contains("Machine CPU 50% average, 75% peak"),
+        "{shown}"
+    );
+    assert!(shown.contains("Machine memory 25%"), "{shown}");
+    assert!(!shown.contains("25% peak"), "{shown}");
+}
+
+#[test]
 fn more_of_a_timeline_keeps_its_order() {
     let prompt = json!({"ordinal": 4, "text": "Prune", "startedAt": null, "durationMs": null,
         "cost": null, "startedCount": 0});

@@ -35,6 +35,7 @@ type Step = typeof Step.Type;
 
 export const PromptAnswer = Schema.Struct({
   startedAt: PromptSteps.fields.startedAt,
+  machineUsage: PromptSteps.fields.machineUsage,
   durationMs: Schema.NullOr(Count),
   time: Schema.NullOr(
     Schema.Struct({
@@ -133,6 +134,7 @@ export function describePrompt(prompt: PromptSteps, { order, skip, limit }: List
 
   return {
     startedAt: prompt.startedAt,
+    ...(prompt.machineUsage && { machineUsage: prompt.machineUsage }),
     ...promptTime(prompt),
     cost,
     runs: prompt.runs.map(({ session, ordinal, title, ownCost, parent, steps: own, ...run }) => ({
