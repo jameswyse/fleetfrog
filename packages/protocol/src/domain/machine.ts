@@ -50,7 +50,7 @@ export const SystemInfo = Schema.Struct({
   bootedAt: Schema.DateTimeUtc,
   versions: Schema.Struct({
     git: Schema.NullOr(ReportedText),
-    node: Schema.optionalKey(ReportedText),
+    nodejs: Schema.optionalKey(ReportedText),
     pnpm: Schema.optionalKey(ReportedText),
     docker: Schema.optionalKey(ReportedText),
   }),

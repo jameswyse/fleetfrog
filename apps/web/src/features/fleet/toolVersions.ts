@@ -4,14 +4,14 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
-const developerTools = ["node", "pnpm", "git", "docker"] as const;
+const developerTools = ["nodejs", "pnpm", "git", "docker"] as const;
 type Agent = HistoryTool | "t3-code";
 type ComparedTool = Agent | (typeof developerTools)[number];
 
 export const comparedToolNames = {
   ...agentNames,
   "t3-code": "T3 Code",
-  node: "Node.js",
+  nodejs: "Node.js",
   pnpm: "pnpm",
   git: "Git",
   docker: "Docker",

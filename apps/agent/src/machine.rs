@@ -560,7 +560,7 @@ async fn developer_versions(folders: Vec<PathBuf>) -> Versions {
 
     Versions {
         git: git.ok().and_then(|output| parse_git_version(&output)),
-        node,
+        nodejs: node,
         pnpm,
         docker,
     }
@@ -742,7 +742,7 @@ mod tests {
             std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let versions = developer_versions(vec![sandbox.path("").into()]).await;
-        assert_eq!(versions.node.as_deref(), Some("24.11.0"));
+        assert_eq!(versions.nodejs.as_deref(), Some("24.11.0"));
         assert_eq!(versions.pnpm.as_deref(), Some("10.7.1"));
         assert_eq!(versions.docker, None);
     }
