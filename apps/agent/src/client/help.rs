@@ -287,7 +287,9 @@ fn detail(page: &mut Page, command: &Command) {
         "library-download" => {
             "Saves to a new folder named after the item's ID unless you give one."
         }
-        "library-edit" => "To rename a folder, give only --project, --folder and --rename-folder.",
+        "library-edit" => {
+            "To rename a folder, give only --project, --folder and --rename-folder. If any item in it is in the trash, ask the owner to rename the folder in the dashboard."
+        }
         "library-save" => "Give --title for a new item, or --item for a new version of one.",
         "actions-list" => {
             "Give an action to see what it would do, or a reading to see how a machine is going."
