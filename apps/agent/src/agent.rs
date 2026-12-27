@@ -700,13 +700,16 @@ async fn run_session(
         let client = client.clone();
         let reader = usage_reader.clone();
         let mut tailscale = NodeReader::default();
+        let mut readiness = disk_use::Readiness::default();
 
         tokio::spawn(async move {
             loop {
+                let usage = reader.read().await;
                 if let Err(error) = client
                     .call(AgentRequest::ReportUsage {
                         tailscale_node: tailscale.read().await,
-                        usage: reader.read().await,
+                        ready_to_measure_disk: readiness.sample(usage.live.cpu_used_share).await,
+                        usage,
                     })
                     .await
                 {

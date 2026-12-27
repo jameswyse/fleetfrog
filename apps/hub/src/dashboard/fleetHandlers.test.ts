@@ -17,6 +17,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "../agents/agentHandlers.ts";
+import { AgentSessions } from "../agents/agentSessions.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
@@ -480,5 +481,41 @@ test(
         [[machineId, null]],
       );
     }).pipe(Effect.provide(openDashboard)),
+  ),
+);
+
+test(
+  "only agents reporting idle on external power get a daily measurement command",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const reports = yield* RpcTest.makeClient(AgentRpcs);
+      const { machineId, spec, now, agent } = yield* addMachine;
+      const sessions = yield* AgentSessions;
+
+      const stream = yield* sessions.connect({
+        machineId,
+        capabilities: {
+          allowedTiers: [],
+          policyReadable: true,
+          updatesItself: false,
+          measuresDiskUse: true,
+        },
+      });
+
+      const commands = yield* stream.pipe(
+        Stream.filter((command) => command._tag !== "Configure"),
+        Stream.toQueue({ capacity: "unbounded" }),
+      );
+
+      const usage = sampleUsage(spec, now);
+      yield* reports.ReportUsage({ usage }, agent);
+      yield* reports.ReportUsage({ usage, readyToMeasureDisk: false }, agent);
+      yield* sessions.refresh([machineId]);
+      assert.equal((yield* Queue.take(commands))._tag, "Refresh");
+      yield* reports.ReportUsage({ usage, readyToMeasureDisk: true }, agent);
+      assert.equal((yield* Queue.take(commands))._tag, "MeasureDiskUse");
+      yield* reports.ReportUsage({ usage, readyToMeasureDisk: false }, agent);
+      assert.equal((yield* Queue.take(commands))._tag, "StopMeasuringDiskUse");
+    }).pipe(Effect.scoped, Effect.provide(dashboard)),
   ),
 );

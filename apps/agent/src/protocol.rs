@@ -1579,6 +1579,7 @@ pub enum AgentRequest {
     },
     ReportUsage {
         usage: SystemUsage,
+        ready_to_measure_disk: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         tailscale_node: Option<String>,
     },

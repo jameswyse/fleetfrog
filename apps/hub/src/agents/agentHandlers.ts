@@ -155,11 +155,18 @@ export const AgentHandlers = AgentRpcs.toLayer(
       Heartbeat: () => CurrentMachine.use(({ id }) => sessions.heartbeat(id)),
       Advertise: ({ capabilities }) =>
         CurrentMachine.use(({ id }) => sessions.advertise({ machineId: id, capabilities })),
-      ReportUsage: ({ usage, tailscaleNode }) =>
+      ReportUsage: ({ usage, tailscaleNode, readyToMeasureDisk }) =>
         CurrentMachine.use(({ id }) =>
           machines
             .recordUsage({ machineId: id, usage, tailscaleNode })
-            .pipe(Effect.andThen(feed.invalidate)),
+            .pipe(
+              Effect.andThen(feed.invalidate),
+              Effect.andThen(
+                readyToMeasureDisk === undefined
+                  ? Effect.void
+                  : diskUse.updateReadiness(id, readyToMeasureDisk),
+              ),
+            ),
         ).pipe(rpcStorage),
       ReportLiveUsage: ({ usage }) =>
         CurrentMachine.use(({ id }) => liveUsage.record({ machineId: id, usage })),
