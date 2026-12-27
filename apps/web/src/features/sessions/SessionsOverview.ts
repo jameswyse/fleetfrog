@@ -38,7 +38,7 @@ import { menuChoice, menuRow, DisplayOptions } from "../overview/overviewMenus.t
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { editView, preview, viewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
-import { SavePreference } from "../preferences/SavePreference.ts";
+import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { LiveProjects, reopenRefused } from "../projects/projectCommands.ts";
@@ -278,7 +278,7 @@ export const SessionsOverview = Html.component({
 
         const updated = apply
           ? next.run(
-              Command.map(SavePreference.make({ patch: { sessions: apply } }), (state) =>
+              Command.map(saveView($.queries.preferences, "sessions", apply), (state) =>
                 Message.FinishedSave({ state }),
               ),
             )

@@ -34,7 +34,7 @@ import { toolClass, DisplayOptions } from "../../overview/overviewMenus.ts";
 import { overviewSearch } from "../../overview/overviewSearch.ts";
 import { preview, viewDraft } from "../../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
-import { SavePreference } from "../../preferences/SavePreference.ts";
+import { SavePreference, saveView } from "../../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../../projects/projectCommands.ts";
 import { repositoryViews } from "../repositoryViews.ts";
@@ -234,7 +234,7 @@ export const LocalWorkPage = Html.component({
         ),
       ChangedView: ($, { view }) =>
         $.evolve({ viewing: null }).run(
-          Command.map(SavePreference.make({ patch: { localWork: view } }), (state) =>
+          Command.map(saveView($.queries.preferences, "localWork", view), (state) =>
             Message.Saved({ state }),
           ),
         ),

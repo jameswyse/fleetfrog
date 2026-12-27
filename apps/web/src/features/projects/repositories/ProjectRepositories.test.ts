@@ -180,7 +180,7 @@ test(
       yield* TestHost.settle;
       yield* play.click(button("Apply"));
       assert.deepEqual(yield* Queue.take(preferences.saves), {
-        gridColumns: { columnOrder, hiddenColumns: [studio.id] },
+        gridColumns: { hiddenColumns: [studio.id] },
       });
     }).pipe(Effect.provide(TestHost.layer())),
   ),

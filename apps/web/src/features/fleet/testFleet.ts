@@ -25,7 +25,7 @@ import { CurrentPreferences, PreferencesService } from "../preferences/Preferenc
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
-import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
+import type { PreferencesPatch } from "@fleetfrog/protocol/domain/preferences";
 import type { TailscaleDevice } from "@fleetfrog/protocol/domain/tailscale";
 
 import type { RepositoryFleet, RepositoryMachine } from "../repositories/repositoryFleet.ts";
@@ -132,7 +132,7 @@ export const unconfirmed = new HubRequestUnconfirmed().message;
 
 export const testPreferences = Effect.gen(function* () {
   const state = yield* SubscriptionRef.make(defaultPreferences);
-  const saves = yield* Queue.unbounded<Partial<Preferences>>();
+  const saves = yield* Queue.unbounded<PreferencesPatch>();
   const outcome = yield* Ref.make<Effect.Effect<void, HubRequestFailed>>(Effect.void);
 
   const layer = Layer.merge(

@@ -38,7 +38,7 @@ import { ungrouped } from "../overview/overviewSections.ts";
 import { OverviewSidebar, SidebarGroup, revealGroup } from "../overview/OverviewSidebar.ts";
 import { FoldChange, FoldedGroups, ReadFolds, SaveFold } from "../overview/sidebarFolds.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
-import { SavePreference } from "../preferences/SavePreference.ts";
+import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { AnsweredSandboxes, connectedSandboxes } from "../settings/sandboxes/liveSandboxes.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
@@ -268,7 +268,7 @@ export const MachineSidebar = Html.component({
       Previewed: ($, { preview }) => $.evolve({ viewing: preview }),
       ChangedView: ($, { view }) =>
         $.evolve({ viewing: null, dialog: null }).run(
-          Command.map(SavePreference.make({ patch: { fleet: view } }), (state) =>
+          Command.map(saveView($.queries.preferences, "fleet", view), (state) =>
             Message.SavedView({ state }),
           ),
         ),

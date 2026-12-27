@@ -47,7 +47,7 @@ import { groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
 import { viewButton, viewTrigger } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
-import { SavePreference } from "../preferences/SavePreference.ts";
+import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { AnsweredSandboxes, connectedSandboxes } from "../settings/sandboxes/liveSandboxes.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
@@ -211,7 +211,7 @@ export const FleetOverview = Html.component({
         const { grouped } = savedView($.queries.preferences);
 
         return $.evolve({ viewing: null, dialog: null }).run(
-          Command.map(SavePreference.make({ patch: { fleet: view } }), (state) =>
+          Command.map(saveView($.queries.preferences, "fleet", view), (state) =>
             Message.FinishedSave({ state }),
           ),
           ...(grouped && !view.grouped ? [narrow($.props.route, { group: undefined })] : []),

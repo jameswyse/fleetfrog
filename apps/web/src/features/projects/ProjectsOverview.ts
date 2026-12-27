@@ -43,7 +43,7 @@ import { groupChoices, type OverviewSection } from "../overview/overviewSections
 import { OverviewTable } from "../overview/OverviewTable.ts";
 import { viewButton, viewTrigger } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
-import { SavePreference } from "../preferences/SavePreference.ts";
+import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
@@ -192,7 +192,7 @@ export const ProjectsOverview = Html.component({
         const { grouped } = savedView($.queries.preferences);
 
         return $.evolve({ viewing: null, dialog: null }).run(
-          Command.map(SavePreference.make({ patch: { projects: view } }), (state) =>
+          Command.map(saveView($.queries.preferences, "projects", view), (state) =>
             Message.FinishedSave({ state }),
           ),
           ...(grouped && !view.grouped ? [narrow($.props.route, { group: undefined })] : []),
