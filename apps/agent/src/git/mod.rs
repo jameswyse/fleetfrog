@@ -323,11 +323,10 @@ async fn explain_failure(location: &CheckoutLocation, error: CommandFailed) -> C
 }
 
 /// The files Git leaves in a worktree's Git directory while each operation waits to continue.
-const OPERATION_MARKERS: [(&str, Operation); 7] = [
+const OPERATION_MARKERS: [(&str, Operation); 6] = [
     ("rebase-merge", Operation::Rebase),
     ("rebase-apply", Operation::Rebase),
     ("MERGE_HEAD", Operation::Merge),
-    ("MERGE_AUTOSTASH", Operation::Merge),
     ("CHERRY_PICK_HEAD", Operation::CherryPick),
     ("REVERT_HEAD", Operation::Revert),
     ("BISECT_LOG", Operation::Bisect),
