@@ -68,6 +68,7 @@ struct Usage {
     cpu_used_share: Option<f64>,
     cpu_celsius: Option<f64>,
     memory_used_bytes: Option<f64>,
+    memory_used_percent: Option<u64>,
     #[serde(default)]
     disks: Vec<Disk>,
     sampled_at: Option<Utc>,
@@ -87,6 +88,7 @@ struct Disk {
     name: String,
     total_bytes: f64,
     free_bytes: f64,
+    used_percent: Option<u64>,
     #[serde(default)]
     purgeable_bytes: f64,
     #[serde(default)]
@@ -125,13 +127,21 @@ impl Disk {
         }
     }
 
-    fn cell(&self) -> Cell {
-        let free = format!("{} free of {}", bytes(self.free()), bytes(self.total_bytes));
-        if self.used() >= NEARLY_FULL {
-            cell(format!("nearly full, {free}")).tone(Tone::Bad)
+    fn cell(&self, detailed: bool) -> Cell {
+        let used = self
+            .used_percent
+            .map_or_else(String::new, |used| format!("{used}% used · "));
+        let free = bytes(self.free());
+        let space = if detailed {
+            format!("{used}{free} free of {}", bytes(self.total_bytes))
         } else {
-            cell(free)
-        }
+            format!("{used}{free} free")
+        };
+        cell(space).tone(if self.used() >= NEARLY_FULL {
+            Tone::Bad
+        } else {
+            Tone::Plain
+        })
     }
 }
 
@@ -171,7 +181,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             let usage = machine.usage.as_ref().filter(|_| online);
             let system = machine.system.as_ref();
             let total = system.and_then(|system| system.memory_bytes);
-            let used = usage.and_then(|usage| usage.memory_used_bytes);
+            let used = usage.and_then(|usage| usage.memory_used_percent);
             vec![
                 cell(&machine.label).strong(),
                 status,
@@ -182,8 +192,8 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                         .unwrap_or_default(),
                 ),
                 cell(match (used, total) {
-                    (Some(used), Some(total)) if total > 0.0 => {
-                        format!("{} of {}", percent(used / total), memory(total))
+                    (Some(used), Some(total)) => {
+                        format!("{used}% of {}", memory(total))
                     }
                     (_, Some(total)) => memory(total),
                     _ => String::new(),
@@ -192,7 +202,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                     .usage
                     .as_ref()
                     .and_then(|usage| fullest(&usage.disks))
-                    .map_or(cell(""), Disk::cell),
+                    .map_or(cell(""), |disk| disk.cell(false)),
                 cell(
                     system
                         .and_then(|system| system.os.as_deref())
@@ -281,9 +291,12 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
                 .as_ref()
                 .and_then(|system| system.memory_bytes);
             if let (Some(used), Some(total)) = (usage.memory_used_bytes, total) {
+                let share = usage
+                    .memory_used_percent
+                    .map_or_else(String::new, |used| format!("{used}% · "));
                 pairs.push((
                     "Memory",
-                    cell(format!("{} used of {}", memory(used), memory(total))),
+                    cell(format!("{share}{} used of {}", memory(used), memory(total))),
                 ));
             }
             if let Some(network) = &usage.network_speed {
@@ -323,7 +336,7 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             let rows: Vec<Vec<Cell>> = usage
                 .disks
                 .iter()
-                .map(|disk| vec![cell(&disk.name), disk.cell()])
+                .map(|disk| vec![cell(&disk.name), disk.cell(true)])
                 .collect();
             page.table(2, &[column("").shrinks_to(10), column("")], &rows);
         }
