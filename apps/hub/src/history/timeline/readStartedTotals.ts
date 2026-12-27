@@ -38,12 +38,6 @@ const decodeTree = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: SessionId, recording: SessionId })),
 );
 
-const wasStartedBy = (
-  sql: SqlClient.SqlClient,
-  reader: HistoryReader,
-  starters: Statement.Fragment,
-) => sql`s.starter=any(${starters}) and not ${isEarlierCopy(sql, reader, "s")}`;
-
 export function startedBeneath(
   sql: SqlClient.SqlClient,
   reader: HistoryReader,
@@ -67,14 +61,18 @@ export function startedBeneath(
 export const readStartedSessions = Effect.fnUntraced(function* (
   reader: HistoryReader,
   starters: Statement.Fragment,
+  scope: "apps" | "all",
 ) {
   const sql = yield* SqlClient.SqlClient;
+
+  const chosen = sql`s.starter=any(${starters}) and not ${isEarlierCopy(sql, reader, "s")}
+    ${scope === "apps" ? sql`and s.parent is null` : sql``}`;
 
   return yield* sql`select s.session,s.title,s.tool,s.machine,
       case when s.parent is null then 'app' else 'subagent' end as kind,s.starter,
       ${isoTime(sql, sql`beneath.started_at`)} as "startedAt",${isoTime(sql, sql`s.active_at`)} as "activeAt",
       t.known,t.complete,t.tokens
-    from (${familyTotals(sql, reader, conversations(sql, reader, wasStartedBy(sql, reader, starters)))}) t
+    from (${familyTotals(sql, reader, conversations(sql, reader, chosen))}) t
     join retained_history_sessions s on s.owner=${reader.owner} and s.session=t.session
     join ${startedBeneath(sql, reader, starters)} beneath on beneath.session=s.session
     order by beneath.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));
@@ -111,9 +109,11 @@ export const readStartedTotals = Effect.fnUntraced(function* (
   const tree = yield* readTree(reader, session);
   const holding = new Map(tree.map((member) => [member.recording, member.session]));
 
-  const started = (yield* readStartedSessions(reader, sql`${[...holding.keys()]}::uuid[]`)).filter(
-    (run) => holding.get(run.session) !== holding.get(session),
-  );
+  const started = (yield* readStartedSessions(
+    reader,
+    sql`${[...holding.keys()]}::uuid[]`,
+    "all",
+  )).filter((run) => holding.get(run.session) !== holding.get(session));
 
   const working = yield* workingPeriods(reader.owner, started);
 
