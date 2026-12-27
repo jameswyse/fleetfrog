@@ -14,6 +14,11 @@ fn sequence_end(kind: char, rest: &str) -> Option<usize> {
             .iter()
             .filter_map(|end| Some(rest.find(end)? + end.len()))
             .min(),
+        ' '..='/' => rest
+            .find(|ch| !(' '..='/').contains(&ch))
+            .filter(|at| rest[*at..].starts_with(|ch| ('0'..='~').contains(&ch)))
+            .map(|at| at + 1),
+        '0'..='~' => Some(0),
         _ => None,
     }
 }
@@ -106,7 +111,12 @@ pub fn wrap(text: &str, room: usize) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in text.lines() {
         let indent = paragraph.len() - paragraph.trim_start_matches(' ').len();
-        let indent = " ".repeat(indent.min(room / 2));
+        let indent = if width(paragraph) > room {
+            indent.min(room / 2)
+        } else {
+            indent
+        };
+        let indent = " ".repeat(indent);
         let mut line = indent.clone();
         let mut empty = true;
         let mut rest = paragraph.trim();
@@ -546,6 +556,8 @@ mod tests {
             ("\u{1b}]0;never ends", "]0;never ends"),
             ("\u{9b}31mred", "red"),
             ("\u{9d}0;title\u{9c}text", "text"),
+            ("bold\u{1b}(B\u{1b}[m off", "bold off"),
+            ("\u{1b}7saved\u{1b}8", "saved"),
             ("over\rwrite\u{8}", "overwrite"),
             ("\u{202e}txt.exe", "txt.exe"),
         ] {
@@ -603,6 +615,7 @@ mod tests {
     #[test]
     fn wrapping_keeps_the_spaces_inside_a_line() {
         assert_eq!(wrap("a  = 1   ; b", 20), ["a  = 1   ; b"]);
+        assert_eq!(wrap("            }", 14), ["            }"]);
         assert_eq!(
             wrap("  pear   quince  fig", 12),
             ["  pear", "  quince", "  fig"]

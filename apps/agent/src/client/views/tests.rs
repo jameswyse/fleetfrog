@@ -668,8 +668,8 @@ fn archiving_shows_what_moves_where_and_how_to_put_it_back() {
   (feat/quince)
 
 The whole folder moves, ignored files too. A program using it can break.
-FleetFrog adds a number if something is already there. The last scan doesn't count ignored files, or
-changes in linked worktrees.
+FleetFrog adds a number if something is already there.
+The last scan doesn't count ignored files, or changes in linked worktrees.
 Archive it with
   fleetfrog actions run archive --target orchard 'copies=[{"machineId":"m-1","path":"/home/kit/src/orchard"}]'
 Put it back later with fleetfrog actions unarchive --target orchard
@@ -827,4 +827,16 @@ fn a_saved_text_file_is_shown_exactly_as_it_was_saved() {
         shown.contains(&format!("\ntwo  spaces\n\ttab\n{long}\n  end\n")),
         "{shown}"
     );
+}
+
+#[test]
+fn two_stashes_with_one_name_can_be_told_apart() {
+    let mut other = trashed("Stash", "On main: grafts");
+    other["commit"] = json!("bf8c116c597647d3");
+    let answer = json!({"current": [trashed("Stash", "On main: grafts"), other]});
+    let input = json!({"area": "restore", "target": "all"});
+    let shown = at(80, "actions-list", &answer, input);
+    for part in ["33d6257", "bf8c116", "/home/kit/src/orchard"] {
+        assert!(shown.contains(part), "{shown}");
+    }
 }

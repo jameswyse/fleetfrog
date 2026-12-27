@@ -261,6 +261,7 @@ pub fn places(page: &mut Page, current: &Value, area: &str, input: &Value) -> Op
         place.show(page);
     }
     let Some(place) = ready.first() else {
+        page.note(SCANNED);
         return Some(());
     };
     page.note(if area == "archive" {
@@ -268,7 +269,8 @@ pub fn places(page: &mut Page, current: &Value, area: &str, input: &Value) -> Op
     } else {
         "The whole folder moves back, with the worktrees archived with it."
     });
-    page.note(format!("{RENAMED} {SCANNED}"));
+    page.note(RENAMED);
+    page.note(SCANNED);
     let copies = json!([{"machineId": place.machine_id, "path": place.path}]);
     let one = match places.len() {
         1 => "it".into(),
@@ -306,7 +308,8 @@ pub fn place_question(page: &mut Page, current: &Value, area: &str) -> Option<St
     for place in &places {
         place.show(page);
     }
-    page.note(format!("{RENAMED} {SCANNED}"));
+    page.note(RENAMED);
+    page.note(SCANNED);
     page.gap();
     let what = match &places[..] {
         [] => return None,
@@ -532,8 +535,8 @@ fn trashed_tables(page: &mut Page, items: &[Trashed]) {
             &[
                 column("NAME").shrinks_to(14),
                 column(""),
-                column("COMMIT").optional(),
-                column("GOES BACK TO").shrinks_to(14).keeps_end(),
+                column("COMMIT"),
+                column("FOLDER").shrinks_to(14).keeps_end(),
                 column("MACHINE").shrinks_to(10),
                 column("TRASHED").optional(),
             ],
