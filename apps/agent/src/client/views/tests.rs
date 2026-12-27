@@ -375,13 +375,21 @@ fn machine_usage_percentages_fit_the_list_and_detail_at_eighty_columns() {
     let answer = json!({"machines": [{
         "label": "potting-shed", "connection": {"_tag": "Online"},
         "system": {"memoryBytes": 16_000_000_000.0},
-        "usage": {"memoryUsedBytes": 8_000_000_000.0, "memoryUsedPercent": 50, "disks": [
+        "usage": {"runningCodingAgents": 3, "memoryUsedBytes": 8_000_000_000.0, "memoryUsedPercent": 50, "disks": [
             {"name": "/", "holdsHome": true, "totalBytes": 100_000_000_000.0,
                 "freeBytes": 1_000_000_000.0, "usedPercent": 99}
         ]}
     }]});
     for command in ["machines-list", "machines-show"] {
         let shown = at(80, command, &answer, json!({}));
+        if command == "machines-show" {
+            assert!(
+                shown
+                    .lines()
+                    .any(|line| line.contains("Coding agent processes") && line.ends_with('3')),
+                "{shown}"
+            );
+        }
         assert!(shown.contains("50%"), "{shown}");
         assert!(shown.contains("99% used"), "{shown}");
         assert!(shown.contains("nearly full"), "{shown}");

@@ -228,7 +228,16 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   const sendHeartbeat = send(client.Heartbeat());
 
   const reportUsage = DateTime.now.pipe(
-    Effect.flatMap((now) => send(client.ReportUsage({ usage: sampleUsage(machine.spec, now) }))),
+    Effect.flatMap((now) =>
+      send(
+        client.ReportUsage({
+          usage: {
+            ...sampleUsage(machine.spec, now),
+            runningCodingAgents: machine.spec.key === "studio" ? 3 : 0,
+          },
+        }),
+      ),
+    ),
   );
 
   const reportLiveUsage = DateTime.now.pipe(

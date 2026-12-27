@@ -944,6 +944,8 @@ pub struct SystemUsage {
     #[serde(flatten)]
     pub live: LiveUsage,
     pub disks: Vec<Disk>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub running_coding_agents: Option<usize>,
     pub sampled_at: Utc,
 }
 

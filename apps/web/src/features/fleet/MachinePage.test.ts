@@ -567,6 +567,14 @@ test(
 
       const reporting = {
         ...machine,
+        usage: {
+          cpuUsedShare: null,
+          memoryUsedBytes: null,
+          disks: [],
+          loadAverage: [0, 0, 0] as const,
+          sampledAt: machine.pairedAt,
+          runningCodingAgents: 0,
+        },
         codingAgents: HistoryTool.literals.map((tool) =>
           tool === "kimi-code"
             ? CodingAgentProgram.cases.Installed.make({ tool, version: null })
@@ -594,9 +602,16 @@ test(
         yield* play.expect(Locator.text("Waiting for the FleetFrog agent’s first check")).toExist();
         assert.equal(play.root.query(Locator.text("Not installed")), undefined);
 
+        assert.equal(play.root.query(Locator.text("Running processes")), undefined);
         yield* SubscriptionRef.set(state, live({ ...fleet, machines: [reporting] }));
+        yield* play.expect(Locator.text("Running processes")).toExist();
         yield* play.expect(Locator.text("Installed, version unknown")).toExist();
         yield* play.expect(Locator.text("Claude Code, Codex, OpenCode")).toExist();
+        yield* SubscriptionRef.set(
+          state,
+          live({ ...fleet, machines: [{ ...reporting, connection: offline.connection }] }),
+        );
+        yield* play.expect(Locator.text("Running processes")).toBeAbsent();
       }).pipe(Effect.provide(unconfirmedHub(SubscriptionRef.changes(state))));
     }),
   ),

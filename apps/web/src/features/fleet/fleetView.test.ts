@@ -128,6 +128,15 @@ test("a reading from before a machine disconnected doesn't count as current", ()
   );
 });
 
+test("running coding agents do not put the machine in Needs attention", () => {
+  const busy = named(1, "work", { usage: { ...usage, runningCodingAgents: 8 } });
+
+  assert.deepEqual(
+    shown([busy], { grouped: false, filters: ["attention"] }).flatMap(([, found]) => found),
+    [],
+  );
+});
+
 test("a nearly full home filesystem needs attention even when its thin pool has room", () => {
   const pool = {
     name: "vg/store",

@@ -622,6 +622,7 @@ export const wireMessages = {
     {
       readyToMeasureDisk: true,
       usage: {
+        runningCodingAgents: 2,
         cpuUsedShare: 0.375,
         disks: [
           {

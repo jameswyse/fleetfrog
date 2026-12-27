@@ -1,0 +1,59 @@
+use std::path::Path;
+
+use super::programs::is_agent_executable;
+use crate::process::run_tool;
+
+pub async fn running_count() -> Option<usize> {
+    let user = unsafe { libc::getuid() }.to_string();
+    let flags = if cfg!(target_os = "macos") {
+        "-wwx"
+    } else {
+        "-ww"
+    };
+    let output = run_tool(
+        "/bin/ps",
+        "/",
+        &[flags, "-U", &user, "-o", "ppid=,stat=,comm="],
+    )
+    .await
+    .ok()?;
+    Some(count(&output, std::process::id()))
+}
+
+fn count(output: &str, agent: u32) -> usize {
+    output
+        .lines()
+        .filter(|line| {
+            let Some((parent, rest)) = line.trim().split_once(char::is_whitespace) else {
+                return false;
+            };
+            let Some((state, command)) = rest.trim_start().split_once(char::is_whitespace) else {
+                return false;
+            };
+            parent.parse::<u32>().is_ok_and(|pid| pid != agent)
+                && !state.starts_with('Z')
+                && is_agent_executable(Path::new(command.trim_start()))
+        })
+        .count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_processes_by_executable_without_arguments_or_version_checks() {
+        let processes = "  10  S+ codex
+  10  R  codex
+  12  SN /Applications/Agent Tools/claude
+  12  S  /opt/claude/versions/2.0.1
+  20  S  opencode
+  11  Z+ pi
+  11  S  agent-host
+  11  S  codex-helper
+  11  S  node
+  11  S  fleetfrog";
+        assert_eq!(count(processes, 20), 4);
+        assert_eq!(count("12 S /bin/sh\n12 R ps", 20), 0);
+    }
+}
