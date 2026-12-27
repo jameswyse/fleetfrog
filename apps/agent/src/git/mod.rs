@@ -337,6 +337,14 @@ pub fn read_operation(git_directory: &Path) -> Option<Operation> {
         .iter()
         .find(|(marker, _)| std::fs::metadata(git_directory.join(marker)).is_ok())
         .map(|(_, operation)| *operation)
+        .or_else(|| {
+            let todo = std::fs::read(git_directory.join("sequencer/todo")).ok()?;
+            if todo.starts_with(b"revert ") {
+                Some(Operation::Revert)
+            } else {
+                Some(Operation::CherryPick)
+            }
+        })
 }
 
 struct FilesInGit {
