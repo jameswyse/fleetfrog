@@ -60,7 +60,7 @@ Archived items are kept until you restore or delete them, and their links still 
 
 ## Delete an item
 
-Deleted items and versions go to the trash for 30 days, then they're deleted for good. To restore one, open **Trash** at the bottom of the Library.
+Deleted items and versions go to the trash for 30 days, then they're deleted for good. The audit log shows what FleetFrog deleted automatically. To restore one, open **Trash** at the bottom of the Library.
 
 An agent can ask to delete an item or one version for good, which skips the trash. Nothing goes until [you approve it](mcp.md#approve-a-request).
 
