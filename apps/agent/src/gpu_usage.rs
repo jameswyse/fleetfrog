@@ -14,8 +14,10 @@ fn busiest_card(drm: &Path) -> Option<u8> {
                 .parse::<u32>()
                 .ok()?;
             let device = entry.path().join("device");
-            if std::fs::read_to_string(device.join("power/runtime_status"))
-                .is_ok_and(|status| status.trim() == "suspended")
+            if std::fs::read_to_string(device.join("power/control"))
+                .ok()?
+                .trim()
+                != "on"
             {
                 return None;
             }
@@ -86,24 +88,31 @@ mod tests {
 
     #[cfg(not(target_os = "macos"))]
     #[test]
-    fn reports_the_busiest_awake_card_with_a_valid_counter() {
+    fn reports_only_cards_with_runtime_suspend_disabled() {
         let sandbox = crate::test_support::Sandbox::new();
         let drm = sandbox.path("");
         let read = || busiest_card(Path::new(&drm));
-        for (name, text) in [
-            ("card0", "bad"),
-            ("card1", "101"),
-            ("card2-HDMI-A-1", "80"),
-            ("card3", "90"),
+        for (name, text, control) in [
+            ("card0", "bad", Some("on")),
+            ("card1", "101", Some("on")),
+            ("card2-HDMI-A-1", "80", Some("on")),
+            ("card3", "90", Some("auto")),
+            ("card4", "95", None),
         ] {
             let folder = sandbox.path(&format!("{name}/device"));
-            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::create_dir_all(Path::new(&folder).join("power")).unwrap();
+            if let Some(control) = control {
+                std::fs::write(
+                    Path::new(&folder).join("power/control"),
+                    format!("{control}\n"),
+                )
+                .unwrap();
+            }
             std::fs::write(Path::new(&folder).join("gpu_busy_percent"), text).unwrap();
         }
-        std::fs::create_dir_all(sandbox.path("card3/device/power")).unwrap();
         std::fs::write(
             sandbox.path("card3/device/power/runtime_status"),
-            "suspended\n",
+            "active\n",
         )
         .unwrap();
         assert_eq!(read(), None);
