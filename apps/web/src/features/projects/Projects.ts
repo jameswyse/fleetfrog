@@ -133,6 +133,7 @@ export const Projects = Html.component({
         ? undefined
         : Message.ChangedRoute({ previous: previous.route }),
     update: {
+      PreviewedGroups: ($, { groups }) => $.evolve({ previewGroups: groups }),
       ChangedRoute: ($, { previous }) => {
         const { route } = $.props;
         const { model } = $;

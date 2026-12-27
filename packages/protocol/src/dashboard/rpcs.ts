@@ -291,6 +291,12 @@ export const machineInputs = {
   DeleteMachineGroup: Schema.Struct({ groupId: MachineGroupId }),
 };
 
+export const MachineGroups = Schema.Struct({
+  groups: Schema.Array(MachineGroup),
+  members: Schema.Record(MachineId, MachineGroupId),
+  sandboxesBefore: Schema.optionalKey(Schema.NullOr(MachineGroupId)),
+});
+
 export const FleetRpcs = RpcGroup.make(
   Rpc.make("WatchFleet", { success: FleetChange, stream: true }).annotate(Access, "user"),
   Rpc.make("WatchGridSessions", { success: Schema.Array(GridSession), stream: true }).annotate(
@@ -320,6 +326,10 @@ export const FleetRpcs = RpcGroup.make(
   Rpc.make("SetMachineIcon", {
     payload: machineInputs.SetMachineIcon,
     error: Schema.Union([MachineNotFound, InvalidImage]),
+  }),
+  Rpc.make("SaveMachineGroups", {
+    payload: { expected: MachineGroups, next: MachineGroups },
+    error: Schema.Union([MachineGroupNameTaken, MachineGroupChanged]),
   }),
   Rpc.make("SaveMachineGroup", {
     payload: {

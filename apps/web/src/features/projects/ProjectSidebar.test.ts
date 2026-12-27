@@ -11,7 +11,7 @@ import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
-import { ArrangeGroups, DeleteGroup, SaveGroup } from "../groups/groupCommands.ts";
+import { ArrangeGroups, SaveGroups } from "../groups/groupCommands.ts";
 import { TrackGroupDrag } from "../groups/groupDrag.ts";
 import { ProjectSidebar } from "./ProjectSidebar.ts";
 import { snapshot, projectId, other } from "./testProjects.ts";
@@ -37,8 +37,7 @@ const openSidebar = (appearances: Snapshot["directory"]["appearances"]) =>
         layer,
         LiveFleet.toLayer(() => Stream.never),
         Layer.mock(OwnerClient, {}),
-        Layer.mock(SaveGroup, {}),
-        Layer.mock(DeleteGroup, {}),
+        Layer.mock(SaveGroups, {}),
         Layer.mock(ArrangeGroups, {}),
       ),
     );
@@ -157,6 +156,25 @@ test(
       assert.match(play.root.emitted.at(-1), {
         submission: { change: { projectId, groupId: other, icon: "leaf", revision: 2 } },
       });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "previewing Last commit in the sidebar reads repositories before Apply",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* openSidebar([]);
+      assert.equal(play.root.entry(LiveFleet, { repositories: true }), undefined);
+      play.root.send({
+        _tag: "Previewed",
+        preview: {
+          view: { ...defaultPreferences.projects, sort: { by: "activity", descending: true } },
+          groups: { groups: [garden], members: {} },
+        },
+      });
+      yield* TestHost.settle;
+      assert(play.root.entry(LiveFleet, { repositories: true }));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -10,6 +10,8 @@ Use **Needs attention** to find nearly full disks, expiring or expired Tailscale
 
 Right-click a machine or group for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**. Drag a group's heading to change the order of your groups.
 
+In **View › Groups**, you can change several groups together. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
+
 Open a machine to see the others beside it, where the same menus and dragging work.
 
 ## Add a machine
@@ -62,7 +64,7 @@ exe.dev updates its CPU, memory and disk readings about every 10 minutes. If Fle
 
 A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. The CPU, memory and disk figures are the Sprite's limits. FleetFrog doesn't collect live usage, cost or uptime for Sprites.
 
-Move the group among your own in **Manage groups**.
+Reorder this group with your own in **View › Groups**.
 
 FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and Boat shows machine time at list price, before anything your plan includes.
 

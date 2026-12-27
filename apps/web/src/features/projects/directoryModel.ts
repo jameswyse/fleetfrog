@@ -10,6 +10,7 @@ import {
 } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { ProjectSnapshot, ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 
+import { GroupSet } from "../groups/groupCommands.ts";
 import { OverviewRoute, ProjectsRoute } from "./projectSelection.ts";
 import { Draft } from "./referenceDraft.ts";
 
@@ -91,6 +92,7 @@ export const Submission = UiSchema.TaggedEnum({
 });
 
 export const Model = Schema.Struct({
+  previewGroups: Schema.NullOr(GroupSet),
   target: Schema.NullOr(Schema.String),
   openedFrom: Schema.NullOr(Schema.String),
   fromList: Schema.Boolean,
@@ -104,6 +106,7 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
+  PreviewedGroups: { groups: Schema.NullOr(GroupSet) },
   Received: {},
   ChangedRoute: { previous: ProjectsRoute },
   Opened: {
@@ -133,6 +136,7 @@ export const EditorEvents = UiSchema.TaggedEnum({
 export const editorProps = { snapshot: Schema.NullOr(Snapshot), blocked: Schema.Boolean };
 
 export const closed = {
+  previewGroups: null,
   target: null,
   openedFrom: null,
   fromList: false,

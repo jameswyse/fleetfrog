@@ -27,19 +27,21 @@ test("[deterministic] a group let go outside the list in Manage groups moves to 
   try {
     await app.open("/fleet");
     await screen.getByRole("button", { name: "Manage groups" }).click();
-    const dialog = screen.getByRole("dialog", { name: "Manage groups" });
+    const dialog = screen.getByRole("dialog", { name: "View options" });
     const first = dialog.getByRole("listitem").first();
     await expect(first).toContainText("Cloud");
 
     await dialog
       .getByRole("button", { name: "Move Workstations" })
-      .dragTo(dialog.getByRole("heading", { name: "Manage groups" }));
+      .dragTo(dialog.getByRole("heading", { name: "View options" }));
     await expect(first).toContainText("Workstations");
 
     await dialog
       .getByRole("button", { name: "Move Workstations" })
-      .dragTo(dialog.getByRole("button", { name: "New group" }));
-    await expect(dialog.getByRole("listitem").last()).toContainText("Workstations");
+      .dragTo(dialog.getByRole("button", { name: "Cancel" }));
+    await expect(dialog.getByRole("list").first().getByRole("listitem").last()).toContainText(
+      "Workstations",
+    );
     await expect(first).toContainText("Cloud");
   } finally {
     await withDashboard(dashboardUrl(), (client) =>
@@ -90,14 +92,14 @@ test("[deterministic] groups reordered from the machine list stay in order, a ma
 
     await sidebar.getByRole("button", { name: /^Cloud/ }).press("Shift+F10");
     await screen.getByRole("menuitem", { name: "Manage groups" }).click();
-    const groupsDialog = screen.getByRole("dialog", { name: "Manage groups" });
+    const groupsDialog = screen.getByRole("dialog", { name: "View options" });
 
     await groupsDialog
       .getByRole("button", { name: "Move Homelab" })
-      .dragTo(groupsDialog.getByRole("heading", { name: "Manage groups" }));
+      .dragTo(groupsDialog.getByRole("heading", { name: "View options" }));
     await expect(groupsDialog.getByRole("listitem").first()).toContainText("Homelab");
+    await groupsDialog.getByRole("button", { name: "Apply", exact: true }).click();
     await expect.poll(groupOrder).toEqual(["Homelab", "Cloud"]);
-    await groupsDialog.press("Escape");
     await expect(groupsDialog).toBeHidden();
 
     await row.dragTo(sidebar.getByRole("button", { name: /^Cloud/ }));

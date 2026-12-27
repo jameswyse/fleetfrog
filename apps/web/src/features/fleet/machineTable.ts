@@ -23,6 +23,8 @@ import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
 import { MachineReadingCell } from "./ReadingCell.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
+import { isActive } from "./sandboxGroup.ts";
+import { isSandboxColumn } from "./sandboxRow.ts";
 import { statusLabel } from "./statusLabel.ts";
 
 import type { View } from "effect/ui";
@@ -32,6 +34,7 @@ import type { Hub } from "#/rpc/Hub.ts";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 import type { ChartedMetric, FleetColumn } from "@fleetfrog/protocol/domain/preferences";
+import type { CloudSandboxesStatus } from "@fleetfrog/protocol/domain/sandbox";
 
 import type { RecentCosts } from "../usage/recentCosts.ts";
 import type { FleetMachine } from "./fleetView.ts";
@@ -58,6 +61,22 @@ export const machineColumns = [
 
 export function hasColumn({ features }: Machine, { feature }: MachineColumn) {
   return feature === undefined || features[feature];
+}
+
+export function offeredMachineColumns(
+  machines: ReadonlyArray<Machine>,
+  owner: string | null,
+  sandboxes: CloudSandboxesStatus | null,
+) {
+  const active = sandboxes !== null && isActive(sandboxes);
+
+  return machineColumns.flatMap((column) =>
+    (active && isSandboxColumn(column.column)) ||
+    ((column.column !== "cost" || owner !== null) &&
+      machines.some((machine) => hasColumn(machine, column)))
+      ? [column.column]
+      : [],
+  );
 }
 
 function attentionNote<M>(h: Html.H<M>, item: FleetMachine) {
