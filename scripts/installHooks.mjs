@@ -2,19 +2,26 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+function gitPath(...args) {
+  return path.normalize(
+    execFileSync("git", ["rev-parse", "--path-format=absolute", ...args], {
+      encoding: "utf8",
+    }).trimEnd(),
+  );
+}
+
 if (process.env.HUSKY !== "0" && !process.env.CI && existsSync(".git")) {
   const { default: husky } = await import("husky");
 
-  const commonDirectory = execFileSync(
-    "git",
-    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    { encoding: "utf8" },
-  ).trim();
-
-  const hooksDirectory = path.join(commonDirectory, "husky");
+  const hooksDirectory = path.join(gitPath("--git-common-dir"), "husky");
+  const dispatchers = path.join(hooksDirectory, "_");
   const linked = statSync(".git").isFile();
 
-  if (!linked || !existsSync(path.join(hooksDirectory, "_", "husky.sh"))) {
+  if (
+    !linked ||
+    gitPath("--git-path", "hooks") !== dispatchers ||
+    !existsSync(path.join(dispatchers, "husky.sh"))
+  ) {
     const error = husky(hooksDirectory);
 
     if (error) {
