@@ -6,6 +6,8 @@ While you have Fleet or a machine's page open, CPU, memory, network speed and te
 
 You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**. **View** chooses which columns to show, and you can drag them into another order there.
 
+Use **Needs attention** to find nearly full disks, expiring or expired Tailscale keys and failed agent updates. On a Mac, available space includes storage macOS can reclaim. Git changes don't put a machine in this list.
+
 Right-click a machine or group for its actions, or hold it on a touchscreen. To move a machine to another group, drag it there or choose **Move to group**. Drag a group's heading to change the order of your groups.
 
 Open a machine to see the others beside it, where the same menus and dragging work.

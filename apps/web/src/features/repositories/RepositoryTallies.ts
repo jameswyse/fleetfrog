@@ -1,4 +1,4 @@
-import { TriangleAlert } from "lucide";
+import { GitBranch } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -30,6 +30,9 @@ export function RepositoryTallies<M>(
   { total, cloned, problems, uncommitted, toPush, toPull }: RepositoryTotals,
   className: string,
 ) {
+  const states =
+    "with conflicts, Git operations, missing branches, unavailable folders or unreadable checkouts";
+
   const clean = problems + uncommitted + toPush + toPull === 0;
 
   return h.span
@@ -44,12 +47,12 @@ export function RepositoryTallies<M>(
             : plural(total, "repo"),
           problems > 0 &&
             h.span
-              .attr("title", `${plural(problems, "repository", "repositories")} with problems`)
-              .class("inline-flex items-center gap-1 text-danger")
+              .attr("title", `${plural(problems, "repository", "repositories")} ${states}`)
+              .class("inline-flex items-center gap-1 text-ink-muted")
               .children(
-                Icon(h, TriangleAlert, "size-3.5"),
+                Icon(h, GitBranch, "size-3.5"),
                 String(problems),
-                h.span.class("sr-only").children(" with problems "),
+                h.span.class("sr-only").children(` ${states} `),
               ),
         ),
       total > 0 &&
@@ -65,7 +68,7 @@ export function RepositoryTallies<M>(
               count: uncommitted,
               symbol: "● ",
               label: "with uncommitted changes",
-              tone: "text-changes",
+              tone: "text-ink-muted",
             }),
             tally(h, { count: toPush, symbol: "↑", label: "to push", tone: "text-sync" }),
             tally(h, { count: toPull, symbol: "↓", label: "to pull", tone: "text-sync" }),

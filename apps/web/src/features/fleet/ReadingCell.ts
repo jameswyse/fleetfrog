@@ -37,7 +37,6 @@ export function ReadingCell<M>(
     compact,
     problem = false,
     keepsAmount = false,
-    warning = null,
     stopped = false,
     past = false,
     title,
@@ -50,7 +49,6 @@ export function ReadingCell<M>(
     readonly compact: boolean;
     readonly problem?: boolean;
     readonly keepsAmount?: boolean;
-    readonly warning?: string | null;
     readonly stopped?: boolean;
     readonly past?: boolean;
     readonly title?: string;
@@ -114,15 +112,6 @@ export function ReadingCell<M>(
               (keepsAmount ? "block" : "hidden @min-[64rem]:block"),
           )
           .children(amount),
-      warning !== null &&
-        h.span
-          .class(
-            "col-span-2 flex items-start gap-1 text-[0.8125rem] leading-snug font-medium text-danger",
-          )
-          .children(
-            Icon(h, TriangleAlert, "mt-0.5 size-3.5 shrink-0"),
-            h.span.class("min-w-0 wrap-anywhere").children(warning),
-          ),
     );
 }
 

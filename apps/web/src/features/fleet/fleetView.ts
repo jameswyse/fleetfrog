@@ -122,10 +122,7 @@ function describe(
     agentUpdate,
     endingKey: key,
     needsAttention:
-      key !== null ||
-      readings.nearlyFullDisks.length > 0 ||
-      repositories.problems > 0 ||
-      agentUpdate?.tone === "danger",
+      key !== null || readings.nearlyFullDisks.length > 0 || agentUpdate?.tone === "danger",
   };
 }
 

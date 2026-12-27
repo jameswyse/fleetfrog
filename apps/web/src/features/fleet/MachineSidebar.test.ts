@@ -9,7 +9,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { checkoutWith, mainGit, repository } from "../actions/testActionTargets.ts";
 import { MachineSidebar } from "./MachineSidebar.ts";
-import { fleet, homelab, live, machine, unconfirmedHub } from "./testFleet.ts";
+import { fleet, homelab, live, machine, offline, unconfirmedHub } from "./testFleet.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -181,4 +181,24 @@ test(
       ),
     ),
   ),
+);
+
+test(
+  "the sidebar still identifies an offline agent missing after an update",
+  testEffect(() => {
+    const missing: Machine = {
+      ...offline,
+      update: { _tag: "Missing", version: "1.1.0", failures: 0 },
+    };
+
+    return Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(MachineSidebar, {
+        open: openMachine(missing),
+        owner: null,
+        overviewUrl,
+      });
+
+      assert(play.root.query(Locator.text("Agent hasn't come back")));
+    }).pipe(Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines: [missing] })))));
+  }),
 );

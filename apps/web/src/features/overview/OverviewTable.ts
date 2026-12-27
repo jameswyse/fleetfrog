@@ -158,7 +158,14 @@ export function OverviewPlainRow<M>(
 
 export function OverviewRow<M, R = never>(
   h: Html.H<M>,
-  { compact, ...options }: OverviewLinkOptions<M, R> & { readonly compact: boolean },
+  {
+    compact,
+    note,
+    ...options
+  }: OverviewLinkOptions<M, R> & {
+    readonly compact: boolean;
+    readonly note?: View.Children<M, R>[number];
+  },
 ) {
   const { id, menu } = options;
   const link = OverviewLink(h, { ...options, density: compact ? "compact" : "regular" });
@@ -166,7 +173,10 @@ export function OverviewRow<M, R = never>(
   return h.li
     .key(id)
     .class(listedRow)
-    .children(menu?.area(id).children(link) ?? link);
+    .children(
+      menu?.area(id).children(link) ?? link,
+      note && h.div.class("px-4 pb-1 max-xs:px-3 @min-[68rem]:px-6").children(note),
+    );
 }
 
 export function sortButton<M, By extends string>(

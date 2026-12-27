@@ -1,6 +1,8 @@
+import { TriangleAlert } from "lucide";
+
 import { AppRoute } from "#/app/routes.ts";
+import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { diskShare } from "@fleetfrog/protocol/domain/disk";
 
 import {
   besideStackedName,
@@ -14,15 +16,14 @@ import {
 } from "../overview/OverviewTable.ts";
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
 import { CostCell } from "../usage/CostCell.ts";
-import { diskLabel } from "./diskNames.ts";
 import { isNearlyFull } from "./fleetView.ts";
 import { LiveReadingCell } from "./LiveReadingCell.ts";
 import { machineIdentity } from "./machineIdentity.ts";
+import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
 import { MachineReadingCell } from "./ReadingCell.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { statusLabel } from "./statusLabel.ts";
-import { percent } from "./systemFormat.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -59,19 +60,39 @@ export function hasColumn({ features }: Machine, { feature }: MachineColumn) {
   return feature === undefined || features[feature];
 }
 
-const listed = new Intl.ListFormat(undefined, { type: "conjunction" });
-
-function nearlyFullNote({ machine, diskName, nearlyFullDisks }: FleetMachine) {
-  const unnamed = nearlyFullDisks.filter((disk) => disk.name !== diskName);
-  const [disk, ...others] = unnamed;
-
-  if (disk === undefined || machine.usage?.disks.length === 1) {
+function attentionNote<M>(h: Html.H<M>, item: FleetMachine) {
+  if (!item.needsAttention) {
     return null;
   }
 
-  return others.length === 0
-    ? `${diskLabel(disk)} is ${percent.format(diskShare(disk) ?? 0)} full`
-    : `${listed.format(unnamed.map(diskLabel))} are nearly full`;
+  const { machine, nearlyFullDisks, endingKey, agentUpdate } = item;
+  const params = { machineId: machine.id };
+
+  const link = (
+    label: string,
+    { tab, tone }: { tab?: "settings" | "disk"; tone?: "changes" | "danger" } = {},
+  ) =>
+    h.a
+      .attr("href", AppRoute.Machine.href({ params, search: tab ? { tab } : {} }))
+      .class(
+        "inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded py-1 wrap-anywhere text-[0.8125rem] font-medium hover:underline pointer-coarse:min-h-11",
+        tone === "changes" ? "text-changes" : "text-danger",
+      )
+      .children(Icon(h, TriangleAlert, "size-3.5 shrink-0"), label);
+
+  return h.div.class("flex flex-wrap gap-x-4").children(
+    nearlyFullDisks.map((disk) =>
+      link(
+        describeNearlyFullDisk(disk, machine.usage?.disks.length ?? 1),
+        disk.holdsHome ? { tab: "disk" } : {},
+      ),
+    ),
+    endingKey &&
+      link(endingKey.expired ? "Tailscale key expired" : "Tailscale key expires soon", {
+        tone: endingKey.expired ? "danger" : "changes",
+      }),
+    agentUpdate?.tone === "danger" && link(agentUpdate.label, { tab: "settings" }),
+  );
 }
 
 function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact: boolean) {
@@ -128,6 +149,10 @@ export function machineRow<M>(
   },
 ) {
   const { id } = machine.machine;
+
+  const identity =
+    machine.agentUpdate?.tone === "danger" ? { ...machine, agentUpdate: null } : machine;
+
   const marksStatus = columns.every(({ column }) => column !== "status");
 
   const liveCell = (reading: ChartedMetric) =>
@@ -148,7 +173,6 @@ export function machineRow<M>(
         compact,
         problem: isNearlyFull(machine.disk),
         keepsAmount: machine.diskName !== null,
-        warning: nearlyFullNote(machine),
       }),
     network: () => liveCell("network"),
     temperature: () => liveCell("temperature"),
@@ -160,12 +184,13 @@ export function machineRow<M>(
     id,
     href: AppRoute.Machine.href({ params: { machineId: id } }),
     label: machine.name,
+    note: attentionNote(h, machine),
     describedBy: "machine-note-" + id,
     menu,
     compact,
     identity: h.span
       .class(stackedNameCell + (marksStatus ? "col-span-6" : "col-span-4"))
-      .children(machineIdentity(h, machine, { compact, marksStatus })),
+      .children(machineIdentity(h, identity, { compact, marksStatus })),
     cells: columns.map((column) =>
       hasColumn(machine.machine, column)
         ? cells[column.column]()

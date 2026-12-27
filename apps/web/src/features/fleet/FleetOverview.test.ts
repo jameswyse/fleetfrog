@@ -19,12 +19,15 @@ import { usageCosting } from "../usage/testUsage.ts";
 import { FleetPage, FleetRoute } from "./FleetPage.ts";
 import { sandboxGroup } from "./sandboxGroup.ts";
 import {
+  at,
   cloud,
   controlledHub,
   fleet,
   homelab,
   live,
   machine,
+  offline,
+  tailscaleDevice,
   takeRequest,
   testPreferences,
 } from "./testFleet.ts";
@@ -355,7 +358,7 @@ test(
           }));
           yield* TestHost.settle;
           assert(play.root.query(Locator.text("crates, 2 of 4 TB")));
-          assert(play.root.query(Locator.text("plums is 95% full")));
+          assert(play.root.query(HtmlLocator.role("link", { name: /plums disk is 95% full/ })));
         }
       }),
     ),
@@ -1136,6 +1139,119 @@ test(
           assert.equal(play.root.query(sandboxesHeading), undefined);
         }),
       { sandboxes: onlyBoat },
+    ),
+  ),
+);
+
+test(
+  "Needs attention names expired keys and failed updates on offline machines",
+  testEffect(() =>
+    withFleet(
+      ({ play }) =>
+        Effect.gen(function* () {
+          assert(play.root.query(link("Tailscale key expired")));
+          yield* play.expect(link("Agent update failed")).toHaveAttribute(
+            "href",
+            AppRoute.Machine.href({
+              params: { machineId: offline.id },
+              search: { tab: "settings" },
+            }),
+          );
+        }),
+      {
+        shown: {
+          ...fleet,
+          machines: [
+            {
+              ...offline,
+              tailscale: { ...tailscaleDevice, keyExpiresAt: at },
+              update: { _tag: "Failed", version: "1.1.0", failures: 1, message: "Disk full", at },
+            },
+          ],
+        },
+        route: AppRoute.Fleet({ search: { filters: ["attention"] } }),
+      },
+    ),
+  ),
+);
+
+test(
+  "Needs attention shows the disk and usable space even when Disk is hidden",
+  testEffect(() =>
+    withFleet(
+      ({ play }) =>
+        Effect.sync(() => {
+          assert.equal(
+            play.root.get(
+              HtmlLocator.role("link", { name: /Disk is 90% full, with 10 GB available/ }),
+            ).attrs?.href,
+            AppRoute.Machine.href({ params: { machineId: machine.id }, search: { tab: "disk" } }),
+          );
+        }),
+      {
+        hiddenColumns: ["disk"],
+        route: AppRoute.Fleet({ search: { filters: ["attention"] } }),
+        shown: {
+          ...fleet,
+          machines: [
+            {
+              ...machine,
+              usage: {
+                cpuUsedShare: null,
+                memoryUsedBytes: null,
+                loadAverage: [0, 0, 0],
+                sampledAt: at,
+                disks: [
+                  {
+                    name: "/",
+                    holdsHome: true,
+                    totalBytes: 100e9,
+                    freeBytes: 1e9,
+                    purgeableBytes: 9e9,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    ),
+  ),
+);
+
+test(
+  "a repository can have a Git status without a machine alert or any changes to sync",
+  testEffect(() =>
+    withFleet(
+      ({ play }) =>
+        Effect.sync(() => {
+          assert(
+            play.root.query(
+              Locator.text(
+                "with conflicts, Git operations, missing branches, unavailable folders or unreadable checkouts",
+              ),
+            ),
+          );
+          assert.equal(play.root.query(Locator.text("✓ Clean")), undefined);
+        }),
+      {
+        shown: {
+          ...fleet,
+          machines: [
+            {
+              ...machine,
+              repositoryTotals: {
+                total: 1,
+                cloned: 1,
+                problems: 1,
+                uncommitted: 0,
+                toPush: 0,
+                toPull: 0,
+              },
+            },
+          ],
+        },
+      },
     ),
   ),
 );
