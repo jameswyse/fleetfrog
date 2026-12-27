@@ -231,9 +231,9 @@ test(
           },
         ],
       });
-      assert.notContains(JSON.stringify(compared), "hostname");
-
       const { info } = yield* machines.find(machineId);
+      assert.match(compared, { machines: [{ hostname: info.hostname }] });
+
       yield* machines.recordConnection({ machineId, info: { ...info, agentCommit: "0a1b2c3d4" } });
       yield* feed.invalidate;
       assert.match(yield* read({ machine: machineId }), {

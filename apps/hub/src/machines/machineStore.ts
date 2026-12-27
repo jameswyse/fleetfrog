@@ -16,6 +16,7 @@ import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
 import { MachineLinks } from "@fleetfrog/protocol/domain/machineLink";
 import { MachineReading, readingRanges } from "@fleetfrog/protocol/domain/machineReading";
+import { SshName } from "@fleetfrog/protocol/domain/sshName";
 import { TailscaleNodeId } from "@fleetfrog/protocol/domain/tailscale";
 import { RecordedTrashedCheckout, type TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
@@ -47,6 +48,7 @@ const MachineRow = Schema.Struct({
   id: MachineId,
   info_json: JsonColumn(MachineInfo),
   custom_name: Schema.NullOr(Schema.String),
+  ssh_name: Schema.NullOr(SshName),
   custom_icon_json: Schema.NullOr(JsonColumn(MachineIcon)),
   group_id: Schema.NullOr(MachineGroupId),
   discovery_roots_json: JsonColumn(Schema.Array(Schema.String)),
@@ -74,6 +76,7 @@ export interface MachineRecord {
   readonly id: MachineId;
   readonly info: MachineInfo;
   readonly customName: string | null;
+  readonly sshName: string | null;
   readonly customIcon: MachineIcon | null;
   readonly groupId: MachineGroupId | null;
   readonly purpose: MachinePurpose | null;
@@ -238,6 +241,10 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly purpose: MachinePurpose | null;
     }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly setSshName: (update: {
+      readonly machineId: MachineId;
+      readonly sshName: string | null;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
     readonly setLinks: (update: {
       readonly machineId: MachineId;
       readonly links: MachineLinks;
@@ -300,6 +307,7 @@ export class MachineStore extends Context.Service<
               id: row.id,
               info: row.info_json,
               customName: row.custom_name,
+              sshName: row.ssh_name,
               customIcon: row.custom_icon_json,
               groupId: row.group_id,
               purpose: row.purpose,
@@ -532,6 +540,12 @@ export class MachineStore extends Context.Service<
           updateOne(
             machineId,
             sql`update machines set purpose = ${purpose} where id = ${machineId} returning id`,
+          ),
+        ),
+        setSshName: Effect.fn("MachineStore.setSshName")(({ machineId, sshName }) =>
+          updateOne(
+            machineId,
+            sql`update machines set ssh_name = ${sshName} where id = ${machineId} returning id`,
           ),
         ),
         setLinks: Effect.fn("MachineStore.setLinks")(({ machineId, links }) =>

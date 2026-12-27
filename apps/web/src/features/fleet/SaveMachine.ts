@@ -8,12 +8,14 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
+import { SshName } from "@fleetfrog/protocol/domain/sshName";
 
 import type { DashboardClient } from "#/rpc/dashboardClient.ts";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 export const MachineChange = Schema.TaggedUnion({
   Name: { customName: Schema.NullOr(Schema.String) },
+  SshName: { sshName: Schema.NullOr(SshName) },
   Group: { groupId: Schema.NullOr(MachineGroupId) },
   Purpose: { purpose: Schema.NullOr(MachinePurpose) },
   Disk: { figure: DiskFigure },
@@ -32,6 +34,7 @@ export const patchMachine = (machineId: MachineId, change: (machine: Machine) =>
 const apply = (change: MachineChange) => (machine: Machine) =>
   MachineChange.match(change, {
     Name: ({ customName }) => ({ ...machine, customName }),
+    SshName: ({ sshName }) => ({ ...machine, sshName }),
     Group: ({ groupId }) => ({ ...machine, groupId }),
     Purpose: ({ purpose }) => ({ ...machine, purpose }),
     Disk: ({ figure }) => ({ ...machine, diskFigure: figure }),
@@ -46,6 +49,7 @@ const apply = (change: MachineChange) => (machine: Machine) =>
 const send = (client: DashboardClient, machineId: MachineId, change: MachineChange) =>
   MachineChange.match(change, {
     Name: ({ customName }) => client.RenameMachine({ machineId, customName }),
+    SshName: ({ sshName }) => client.SetMachineSshName({ machineId, sshName }),
     Group: ({ groupId }) => client.SetMachineGroup({ machineId, groupId }),
     Purpose: ({ purpose }) => client.SetMachinePurpose({ machineId, purpose }),
     Disk: ({ figure }) => client.SetMachineDiskFigure({ machineId, figure }),

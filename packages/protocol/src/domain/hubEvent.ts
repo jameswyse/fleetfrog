@@ -10,6 +10,7 @@ import { MachineFeature, MachinePurpose } from "./machineFeature.ts";
 import { PriceChange } from "./modelPrices.ts";
 import { PollingPatch } from "./polling.ts";
 import { RunnerPriceChange } from "./runnerPrices.ts";
+import { SshName } from "./sshName.ts";
 import { Role, UserId } from "./user.ts";
 
 export const ActivityKind = Schema.Literals([
@@ -113,6 +114,11 @@ export const HubEvent = Schema.TaggedUnion({
     machineId: MachineId,
     machineName: Schema.String,
     purpose: Schema.NullOr(MachinePurpose),
+  },
+  MachineSshNameChanged: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    sshName: Schema.NullOr(SshName),
   },
   MachineLinksChanged: {
     machineId: MachineId,
@@ -228,6 +234,7 @@ const eventRules = {
   MachineFeatureChanged: { kind: "Machines", audience: "Everyone" },
   MachinePurposeChanged: { kind: "Machines", audience: "Everyone" },
   MachineLinksChanged: { kind: "Machines", audience: "Everyone" },
+  MachineSshNameChanged: { kind: "Machines", audience: "Everyone" },
   RepositoryFolderCreated: { kind: "Machines", audience: "Everyone" },
   PollingChanged: { kind: "Settings", audience: "Everyone" },
   IntegrationsChanged: { kind: "Settings", audience: "Everyone" },
