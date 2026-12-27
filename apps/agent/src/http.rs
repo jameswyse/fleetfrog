@@ -157,9 +157,46 @@ pub async fn upload(
     mut file: std::fs::File,
     size: u64,
 ) -> Result<Response, String> {
-    use std::io::Read;
-    let mut reader = send_head(url, tls, "PUT", &[], size).await?;
-    let mut left = size;
+    const RESUMABLE_BYTES: u64 = 8 * 1024 * 1024;
+    if size >= RESUMABLE_BYTES {
+        let mut reader = send(url, tls.clone(), "HEAD", &[], &[]).await?;
+        let head = read_head(&mut reader).await?;
+        if head.status == 200
+            && let Some(offset) = head
+                .header("Upload-Offset")
+                .and_then(|s| s.parse::<u64>().ok())
+            && (1..size).contains(&offset)
+        {
+            let response = upload_from(url, tls.clone(), &mut file, size, offset).await?;
+            if response.status != 412 {
+                return Ok(response);
+            }
+        }
+    }
+    upload_from(url, tls, &mut file, size, 0).await
+}
+
+async fn upload_from(
+    url: &Url,
+    tls: Option<rustls::ClientConfig>,
+    file: &mut std::fs::File,
+    size: u64,
+    offset: u64,
+) -> Result<Response, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|_| "Could not seek in the file.")?;
+    let value = offset.to_string();
+    let headers = [("Upload-Offset", value.as_str())];
+    let mut left = size - offset;
+    let mut reader = send_head(
+        url,
+        tls,
+        "PUT",
+        if offset == 0 { &[] } else { &headers },
+        left,
+    )
+    .await?;
     let mut buffer = vec![0; 65536];
     while left > 0 {
         let count = left.min(buffer.len() as u64) as usize;
@@ -435,6 +472,77 @@ mod tests {
         let body = read_body(&mut reader, &head).await?;
 
         Ok((head.status, String::from_utf8_lossy(&body).into_owned()))
+    }
+
+    #[tokio::test]
+    async fn library_uploads_resume_or_restart_when_the_offset_is_stale_or_unsupported() {
+        let dir = crate::test_support::Sandbox::new();
+        let path = dir.path("sample");
+        let mut data = vec![0; 8 * 1024 * 1024];
+        data.extend_from_slice(b"tail");
+        std::fs::write(&path, &data).unwrap();
+
+        for probe in ["200 OK\r\nUpload-Offset: 8388608", "404 Not Found"] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url =
+                Url::parse(&format!("http://{}/file", listener.local_addr().unwrap())).unwrap();
+            let client = upload(
+                &url,
+                None,
+                std::fs::File::open(&path).unwrap(),
+                data.len() as u64,
+            );
+            let server = async {
+                let mut partial = probe.starts_with("200");
+                for method in ["HEAD", "PUT", "PUT"] {
+                    let (stream, _) = listener.accept().await.unwrap();
+                    let mut reader = BufReader::new(stream);
+                    let line = read_line(&mut reader, MAXIMUM_HEAD).await.unwrap();
+                    assert_eq!(line, format!("{method} /file HTTP/1.1"));
+                    let mut headers = Vec::new();
+                    loop {
+                        let line = read_line(&mut reader, MAXIMUM_HEAD).await.unwrap();
+                        if line.is_empty() {
+                            break;
+                        }
+                        let (key, value) = line.split_once(": ").unwrap();
+                        headers.push((key.to_string(), value.to_string()));
+                    }
+                    let head = Head { status: 0, headers };
+                    let status = if method == "HEAD" {
+                        probe
+                    } else {
+                        let expected = if partial { &data[8388608..] } else { &data[..] };
+                        assert_eq!(head.header("Upload-Offset"), partial.then_some("8388608"));
+                        assert_eq!(
+                            head.header("Content-Length")
+                                .unwrap()
+                                .parse::<usize>()
+                                .unwrap(),
+                            expected.len()
+                        );
+                        let mut body = vec![0; expected.len()];
+                        reader.read_exact(&mut body).await.unwrap();
+                        assert!(body == expected);
+                        if partial {
+                            "412 Precondition Failed"
+                        } else {
+                            "200 OK"
+                        }
+                    };
+                    let reply = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n");
+                    reader.get_mut().write_all(reply.as_bytes()).await.unwrap();
+                    if method == "PUT" {
+                        if !partial {
+                            break;
+                        }
+                        partial = false;
+                    }
+                }
+            };
+            let (result, ()) = tokio::join!(client, server);
+            assert_eq!(result.unwrap().status, 200);
+        }
     }
 
     #[tokio::test]

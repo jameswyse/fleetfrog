@@ -55,7 +55,7 @@ Saving a folder skips hidden entries and symbolic links inside it. Downloading l
 
 When you change settings, check the proposed values before confirming. Starting to empty the Trash automatically, or doing it sooner, returns a link where you [review and approve it](mcp.md#approve-a-request). In scripts, pass the revision you read with `--revision` or use `--yes` to apply the change to the current settings. For a project edit, pass the revision you read if you need to detect intervening changes. To add a Library version from a script, give `--item` and `--expected-version`.
 
-If you lose a reply, check the hub before retrying. For a project change, reuse the command ID and revision it printed with the error. Scripts, pipes and `--json` print them on standard error before every change. For a Library save, use the same files and options and pass the printed `save` ID with `--save`. Leave out `--item` for a new item. If you were adding a version, pass the printed `item` and `expectedVersion` as `--item` and `--expected-version`, even if you confirmed the version interactively.
+If you lose a reply, check the hub before retrying. For a project change, reuse the command ID and revision it printed with the error. Scripts, pipes and `--json` print them on standard error before every change. For a Library save, use the same files and options and pass the printed `save` ID with `--save`. This lets the hub resume large files from the last byte it received. Leave out `--item` for a new item. If you were adding a version, pass the printed `item` and `expectedVersion` as `--item` and `--expected-version`, even if you confirmed the version interactively.
 
 ## Review repo and machine actions
 
