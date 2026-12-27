@@ -31,10 +31,12 @@ const keepAltForSelecting = (lists: HTMLElement) =>
       const listening = new AbortController();
       const capture = { capture: true, signal: listening.signal };
       let selecting: PointerEvent | undefined;
+      let selected = false;
 
       lists.addEventListener(
         "pointerdown",
         (event) => {
+          selected = false;
           selecting = event.altKey ? event : undefined;
 
           if (selecting) {
@@ -45,15 +47,15 @@ const keepAltForSelecting = (lists: HTMLElement) =>
       );
 
       window.addEventListener(
-        "click",
+        "pointerup",
         (event) => {
           const start = selecting;
-          selecting = undefined;
 
-          if (!start || event.detail === 0 || !event.composedPath().includes(lists)) {
+          if (start?.pointerId !== event.pointerId) {
             return;
           }
 
+          selecting = undefined;
           const selection = window.getSelection();
 
           if (
@@ -65,7 +67,15 @@ const keepAltForSelecting = (lists: HTMLElement) =>
             selection.selectAllChildren(start.target);
           }
 
-          if (selection?.isCollapsed === false) {
+          selected = selection?.isCollapsed === false;
+        },
+        capture,
+      );
+
+      window.addEventListener(
+        "click",
+        (event) => {
+          if (selected && event.detail > 0 && event.composedPath().includes(lists)) {
             event.preventDefault();
             event.stopPropagation();
           }
