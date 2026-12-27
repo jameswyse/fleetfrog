@@ -396,6 +396,9 @@
       "_tag": "LibraryErased"
     },
     {
+      "_tag": "LibraryExpired"
+    },
+    {
       "_tag": "ClientConnected",
       "through": "SignIn"
     },
