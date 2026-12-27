@@ -129,6 +129,8 @@ Session search matches an exact phrase, so a word or two that someone probably u
 
 Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.
 
+Check the sample time when comparing disk and memory use on offline machines. Disk usage treats purgeable space as free.
+
 ## Items in a chat
 
 In a client that supports [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps), such as T3 Code, an agent can show a Library item in the conversation. You can page through its files, turn a 3D model or fill the screen. An item's own code never runs.
