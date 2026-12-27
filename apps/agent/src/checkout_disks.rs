@@ -43,32 +43,14 @@ fn volume_uuid(point: &str) -> Option<String> {
 
 #[cfg(target_os = "macos")]
 fn read_mounts() -> Option<Mounts> {
-    let mut capacity = 32;
-    loop {
-        let mut records = Vec::<libc::statfs>::with_capacity(capacity);
-        let bytes = (capacity * size_of::<libc::statfs>()).try_into().ok()?;
-        let count = unsafe { libc::getfsstat(records.as_mut_ptr(), bytes, libc::MNT_NOWAIT) };
-        let count = usize::try_from(count).ok()?;
-        if count >= capacity {
-            capacity *= 2;
-            continue;
-        }
-        unsafe { records.set_len(count) };
-        let mut mounts = BTreeMap::new();
-        for record in records {
-            let point = unsafe { std::ffi::CStr::from_ptr(record.f_mntonname.as_ptr()) };
-            mounts.insert(
-                point.to_string_lossy().into_owned(),
-                unsafe { std::ffi::CStr::from_ptr(record.f_mntfromname.as_ptr()) }
-                    .to_string_lossy()
-                    .into_owned(),
-            );
-        }
-        return Some(Mounts {
-            entries: mounts,
-            ..Mounts::default()
-        });
-    }
+    let entries = crate::disks::mac::mounted_volumes()?
+        .into_iter()
+        .map(|volume| (volume.point, volume.source))
+        .collect();
+    Some(Mounts {
+        entries,
+        ..Mounts::default()
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
