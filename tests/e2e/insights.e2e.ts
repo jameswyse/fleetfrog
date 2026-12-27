@@ -42,10 +42,18 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
     await tab("Turns & models").click();
     await screen.getByRole("button", { name: "Week", exact: true }).press("Enter");
     await expect(screen.getByRole("heading", { name: "Week starting" })).toBeVisible();
+    const closed = await figuresTop();
     await screen.getByRole("button", { name: "Filters", exact: true }).click();
+    await expect.poll(figuresTop).toBeGreaterThan(closed);
+    const opened = await figuresTop();
+    const scroll = await browser.evaluate<number>("scrollY");
     await screen.getByRole("button", { name: "Provider", exact: true }).click();
-    await screen.getByRole("button", { name: "Claude Code", exact: true }).click();
+    const provider = screen.getByRole("button", { name: "Claude Code", exact: true });
+    await provider.click();
     await expect(browser).toHaveURL(/agent=claude-code/);
+    await expect(provider).toBeFocused();
+    await expect.poll(figuresTop).toBe(opened);
+    expect(await browser.evaluate<number>("scrollY")).toBe(scroll);
     await screen.getByRole("button", { name: "Filters, 1 active", expanded: true }).click();
     await expect(
       screen.getByRole("button", { name: "Filters, 1 active", expanded: false }),
@@ -71,18 +79,31 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
     await expect(browser).toHaveURL(/from=2026-11-02/);
     await expect(browser).toHaveURL(/agent=claude-code/);
     await expect(browser).not.toHaveURL(/range=/);
+    await screen.getByRole("button", { name: /^Remove filter: Claude Code/ }).click();
+    await expect(browser).not.toHaveURL(/agent=/);
     await browser.setViewport({ width: 320, height: 844 });
     await browser.evaluate('document.documentElement.style.fontSize="200%"');
-    await expect
-      .poll(() => browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth"))
-      .toBe(0);
 
+    const sidewaysScroll = () =>
+      browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
+
+    const clearOfContent = () =>
+      browser.evaluate<boolean>(`(() => {
+          const editor = document.querySelector('main [aria-label="Filter by"], main form[aria-label="Custom dates"]');
+          const tabs = document.querySelector('main nav[aria-label="Insights"]').getBoundingClientRect();
+          const figures = document.querySelector("main h2").getBoundingClientRect();
+          return editor.getBoundingClientRect().bottom <= tabs.top && tabs.bottom <= figures.top;
+        })()`);
+
+    await expect.poll(sidewaysScroll).toBe(0);
     const figures = await figuresTop();
 
     for (const name of [/^Filters/, /custom dates$/]) {
       await screen.getByRole("button", { name }).click();
       await expect(screen.getByRole("button", { name, expanded: true })).toBeVisible();
-      await expect.poll(figuresTop).toBe(figures);
+      await expect.poll(clearOfContent).toBe(true);
+      await expect.poll(figuresTop).toBeGreaterThan(figures);
+      await expect.poll(sidewaysScroll).toBe(0);
       await browser.keyboard.press("Escape");
       await expect(screen.getByRole("button", { name, expanded: false })).toBeVisible();
       await expect.poll(figuresTop).toBe(figures);

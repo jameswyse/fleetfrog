@@ -558,16 +558,12 @@ const Bar = Html.component({
           ),
       );
 
-    const floats = !oneLine && active.length === 0;
-
     const row = h.div
       .key("line")
       .attr("data-filter-part", "")
       .class(
-        floats ? "absolute inset-x-0 top-full z-4" : "relative",
-        floats && open && "rounded-lg border border-line bg-surface shadow-lg",
-        (!floats || open) &&
-          "flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:h-auto max-xs:min-h-15 max-xs:basis-full",
+        "relative flex min-w-0 flex-1 items-center gap-2 max-md:gap-1 max-xs:basis-full",
+        draft === null ? "h-9 max-md:h-11 max-xs:h-auto max-xs:min-h-15" : "flex-wrap",
         listed && "max-xs:flex-wrap",
         h.props.navigation && "@max-[22rem]/filters:col-span-full min-[80rem]:col-span-full",
         h.props.navigation && (open || active.length > 0) && "max-sm:col-span-full",
@@ -583,7 +579,7 @@ const Bar = Html.component({
           }),
       );
 
-    const root = h.div.attr("data-filter-bar", "").class("relative");
+    const root = h.div.attr("data-filter-bar", "");
 
     const bar = oneLine
       ? root.class("flex items-center gap-2 max-xs:flex-wrap").children(tools, row)

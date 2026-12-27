@@ -12,6 +12,7 @@ export const keepRowFocus = Mount.make("KeepRowFocus", {}, (list: HTMLElement) =
       let focused: {
         readonly link: HTMLElement;
         readonly key: string | undefined;
+        readonly toggle: boolean;
         at: number;
       } | null = null;
 
@@ -22,7 +23,10 @@ export const keepRowFocus = Mount.make("KeepRowFocus", {}, (list: HTMLElement) =
         ({ target }) => {
           const row = target instanceof Element ? target.closest("li") : null;
           const link = row?.querySelector<HTMLElement>("a[href]");
-          focused = link ? { link, key: row?.dataset.rowKey, at: links().indexOf(link) } : null;
+          const toggle = target instanceof Element && target.matches("button[aria-expanded]");
+          focused = link
+            ? { link, key: row?.dataset.rowKey, toggle, at: links().indexOf(link) }
+            : null;
         },
         { signal },
       );
@@ -51,14 +55,18 @@ export const keepRowFocus = Mount.make("KeepRowFocus", {}, (list: HTMLElement) =
         if (focused.link.isConnected) {
           focused.at = rows.indexOf(focused.link);
         } else {
-          const { key, at } = focused;
+          const { key, at, toggle } = focused;
 
           const moved =
             key === undefined
               ? undefined
               : rows.find((link) => link.closest("li")?.dataset.rowKey === key);
 
-          const next = moved ?? rows[Math.min(at, rows.length - 1)];
+          const button = toggle
+            ? moved?.parentElement?.querySelector<HTMLButtonElement>("button[aria-expanded]")
+            : null;
+
+          const next = button ?? moved ?? rows[Math.min(at, rows.length - 1)];
           focused = null;
 
           if (document.activeElement === document.body) {
