@@ -220,7 +220,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             column("STATUS").shrinks_to(12),
             column("CPU").right(),
             column("MEMORY").optional(),
-            column("DISK").shrinks_to(22),
+            column("DISK").gives_way_to(24),
             column("SYSTEM").shrinks_to(12).optional(),
             column("HOSTNAME").shrinks_to(10).optional(),
             column("SSH NAME").shrinks_to(10).optional(),
