@@ -468,7 +468,14 @@ test(
           {
             key: "remote:example.test/cellar",
             copies: [
-              { state: { ...cleanTree, stashes: 0, unpushedBranches: 1 } },
+              {
+                state: {
+                  ...cleanTree,
+                  stashes: 0,
+                  unpushedBranches: 1,
+                  unpushedBranchNames: ["racking"],
+                },
+              },
               { path: "/work/cellar-tree", state: { ...cleanTree, ahead: 1 } },
             ],
           },
