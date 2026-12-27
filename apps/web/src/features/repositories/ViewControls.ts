@@ -244,7 +244,7 @@ export const ViewControls = Html.component({
         if (!result.next) {
           return $.evolve({
             tab: "groups",
-            groups: { ...groups, selected: result.id, editing: true },
+            groups: { ...groups, selected: $.props.opening?.id ?? result.id, editing: true },
             error: result.error,
             nameError: true,
           }).run(focusName);
@@ -276,7 +276,7 @@ export const ViewControls = Html.component({
         if (!result.next) {
           return $.evolve({
             tab: "groups",
-            groups: { ...groups, selected: result.id, editing: true },
+            groups: { ...groups, selected: $.props.opening?.id ?? result.id, editing: true },
             error: result.error,
             nameError: true,
           }).run(focusName);
@@ -300,7 +300,10 @@ export const ViewControls = Html.component({
                 onFailure: (error) =>
                   Message.Failed({
                     error: layoutFailure(error),
-                    nameError: error._tag === "WriteRejected" && error.reason === "DuplicateName",
+                    nameError:
+                      $.props.opening !== undefined &&
+                      error._tag === "WriteRejected" &&
+                      error.reason === "DuplicateName",
                   }),
               }),
             ),

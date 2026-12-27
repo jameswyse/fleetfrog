@@ -6,7 +6,10 @@ import { assert, isMatch, test } from "ubqtest";
 import { HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
 import { playWithToasts } from "#/ui/testToasts.ts";
 import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
-import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
+import {
+  defaultRepositoryLayout,
+  RepositoryGroupId,
+} from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, repository } from "../actions/testActionTargets.ts";
@@ -296,6 +299,40 @@ test(
       });
     }).pipe(Effect.provide(testLayer(changes)));
   }),
+);
+
+test(
+  "a duplicate name from another tab is visible after deleting the selected group",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const group = {
+        id: RepositoryGroupId.make("51580867-1388-4421-ba2b-c5a98abc0000"),
+        name: "Work",
+        repositories: [],
+      };
+
+      const play = yield* HtmlPlay.make(ViewControls, {
+        ...props,
+        layout: { ...layout, groups: [group] },
+      });
+
+      yield* play.click(trigger);
+      yield* play.click(groups);
+      yield* play.click(newGroup);
+      yield* play.type(HtmlLocator.role("textbox", { name: "Name" }), "Client");
+      yield* play.click(HtmlLocator.role("button", { name: "Edit Work" }));
+      yield* play.click(HtmlLocator.role("button", { name: "Delete group" }));
+      yield* play.click(apply);
+      assert(play.root.query(Locator.text("already have a group")));
+      assert.deepEqual(play.root.emitted, []);
+    }).pipe(
+      Effect.provide(
+        Layer.mock(RepositoryLayoutService, {
+          change: () => Effect.fail(new WriteRejected("DuplicateName")),
+        }).pipe(Layer.provideMerge(TestHost.layer())),
+      ),
+    ),
+  ),
 );
 
 test(

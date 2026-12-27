@@ -137,12 +137,11 @@ export function applyGroups(
 
   const order = next.map((group) => group.id);
 
-  if (
-    Equal.equals(
-      order,
-      expected.map((group) => group.id).filter((id) => order.includes(id)),
-    )
-  ) {
+  const original = expected.map((group) => group.id);
+  const unchanged = original.filter((id) => order.includes(id));
+  const added = order.filter((id) => !original.includes(id));
+
+  if (Equal.equals(order, [...unchanged, ...added])) {
     return updated;
   }
 

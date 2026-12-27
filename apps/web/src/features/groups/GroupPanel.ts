@@ -110,12 +110,18 @@ export function GroupPanel<M>(
                 key: member.id,
                 checked: current === selected,
                 disabled: busy,
-                onCheck: (checked) =>
-                  patch({
-                    members: checked
-                      ? { ...draft.members, [member.id]: group.id }
-                      : Record.remove(draft.members, member.id),
-                  }),
+                onCheck: (checked) => {
+                  const original = draft.expected.members[member.id];
+                  const restore = single && original !== group.id ? original : undefined;
+                  const target = checked ? group.id : restore;
+
+                  return patch({
+                    members:
+                      target === undefined
+                        ? Record.remove(draft.members, member.id)
+                        : { ...draft.members, [member.id]: target },
+                  });
+                },
                 content: [
                   memberArt(h, member),
                   h.span

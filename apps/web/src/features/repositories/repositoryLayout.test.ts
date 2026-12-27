@@ -425,6 +425,20 @@ describe("layout changes", () => {
     ]);
   });
 
+  test("adding a group keeps the order another tab saved", () => {
+    const added = {
+      id: RepositoryGroupId.make("9c8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10"),
+      name: "Client",
+      repositories: [],
+    };
+
+    const current = { ...defaultRepositoryLayout, groups: groups.toReversed() };
+    assert.deepEqual(applyGroups(current, { expected: groups, next: [...groups, added] }), {
+      ...current,
+      groups: [...current.groups, added],
+    });
+  });
+
   test("applying group changes keeps concurrent edits, pins and unrelated collapsed sections", () => {
     const expected = [
       { id: work, name: "Work", repositories: [shop.key] },

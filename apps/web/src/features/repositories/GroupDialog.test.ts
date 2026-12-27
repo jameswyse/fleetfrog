@@ -64,6 +64,44 @@ test("the group editor rejects blank or duplicate names and focuses the invalid 
   }
 });
 
+test("the edit shortcut keeps the original group selected when its new name is taken", () => {
+  const work = { id: props.id, name: "Work", repositories: [] };
+
+  const scene = HtmlScene.start(ViewControls, {
+    opening: { ...props, name: work.name },
+    layout: { ...layout, groups: [work, other] },
+    repositories: [repository],
+    machines: [],
+    archived: 0,
+    columns: defaultGridColumns,
+  });
+
+  scene.type(name, "Tools").click(HtmlLocator.role("button", { name: "Save" }));
+  scene.resolve(HtmlCommand.Focus, { found: true });
+  scene.type(name, "Client").click(HtmlLocator.role("button", { name: "Save" }));
+  assert.match(scene.pending[0]?.command.args, {
+    edit: { groups: { next: [{ id: work.id, name: "Client" }, other] } },
+  });
+});
+
+test("unchecking a preselected repo in the shortcut leaves it in its original group", () => {
+  const scene = HtmlScene.start(ViewControls, {
+    opening: { ...props, initialMembers: [repository.key] },
+    layout,
+    repositories: [repository],
+    machines: [],
+    archived: 0,
+    columns: defaultGridColumns,
+  });
+
+  scene.type(name, "Client").click(HtmlLocator.role("checkbox", { name: /shop/ }));
+  assert(scene.query(Locator.text("In Tools")));
+  scene.click(create);
+  assert.match(scene.pending[0]?.command.args, {
+    edit: { groups: { next: [other, { id: props.id, name: "Client", repositories: [] }] } },
+  });
+});
+
 test("filtering the group list preserves pinned choices and identifies a move from another group", () => {
   const others = ["api", "docs", "lamp", "legacy", "pond", "pump", "seed", "vine"].map((label) => ({
     ...repository,
