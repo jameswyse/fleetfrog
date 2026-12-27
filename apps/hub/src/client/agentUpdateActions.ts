@@ -46,6 +46,9 @@ function updateState(machine: Machine, hubVersion: string) {
   return update ? ({ state: "Updating" } as const) : ({ state: "OutOfDate" } as const);
 }
 
+const busy =
+  "Repo actions are queued or running, and restarting the agent would stop them. Wait for them to finish or cancel them.";
+
 function updateProblem(machine: Machine, hubVersion: string, runs: number) {
   if (!agentBehindHub(machine, hubVersion)) {
     return "The agent is up to date.";
@@ -60,7 +63,7 @@ function updateProblem(machine: Machine, hubVersion: string, runs: number) {
   }
 
   if (runs > 0) {
-    return "Repo actions are queued or running, and restarting the agent would stop them. Wait for them to finish or cancel them.";
+    return busy;
   }
 
   return (
@@ -187,6 +190,10 @@ export const agentUpdateActions = Effect.gen(function* () {
 
       if (problem) {
         return problem;
+      }
+
+      if ((yield* activity.unfinished({ _tag: "Machine", machineId })).length > 0) {
+        return busy;
       }
 
       yield* record(yield* updates.start({ machineId, automatic: false })).pipe(
