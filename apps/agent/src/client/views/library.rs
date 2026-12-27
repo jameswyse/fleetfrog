@@ -286,7 +286,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         } else {
             page.gap();
         }
-        page.prose(0, Tone::Plain, text.trim_end(), None);
+        page.verbatim(text);
         if let Some(next) = content.next {
             let which = file
                 .map(|path| format!(" --path {}", shell_word(path)))

@@ -21,7 +21,11 @@ pub fn not_found(kind: &str) -> String {
         "item" => "Run fleetfrog library search <words> to find it.",
         _ => "Run fleetfrog projects show <project> to see what it has.",
     };
-    let kind = if kind == "item" { "Library item" } else { kind };
+    let kind = match kind {
+        "item" => "Library item",
+        "problem" => "open problem",
+        _ => kind,
+    };
     json!({"reason":"NotFound","message":format!("No {kind} matches that name or ID. {find}")})
         .to_string()
 }

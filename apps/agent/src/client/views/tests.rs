@@ -668,6 +668,8 @@ fn archiving_shows_what_moves_where_and_how_to_put_it_back() {
   (feat/quince)
 
 The whole folder moves, ignored files too. A program using it can break.
+FleetFrog adds a number if something is already there. The last scan doesn't count ignored files, or
+changes in linked worktrees.
 Archive it with
   fleetfrog actions run archive --target orchard 'copies=[{"machineId":"m-1","path":"/home/kit/src/orchard"}]'
 Put it back later with fleetfrog actions unarchive --target orchard
@@ -696,7 +698,12 @@ fn archiving_several_repos_groups_the_ones_that_cannot_move() {
 fn trashed(tag: &str, name: &str) -> Value {
     json!({
         "machineId": "m-1", "machine": "potting-shed", "repositoryKey": "remote:github.com/kit/orchard",
-        "item": {"_tag": tag, "id": name}, "name": name, "trashedAt": "2026-06-07T02:00:00Z",
+        "item": if tag == "Checkout" {
+            json!({"_tag": tag, "id": name})
+        } else {
+            json!({"_tag": tag, "path": "/home/kit/src/orchard", "ref": format!("refs/{name}")})
+        },
+        "commit": "33d6257e1795cc31", "name": name, "trashedAt": "2026-06-07T02:00:00Z",
         "keptUntil": "2026-06-12T02:00:00Z", "blocked": null,
     })
 }
@@ -713,6 +720,7 @@ GOES BACK TO           MACHINE       TRASHED  DELETED
 
 Put it back with
   fleetfrog actions run restore --target all 'items=[{"item":{"_tag":"Checkout","id":"/home/kit/src/orchard"},"machineId":"m-1"}]'
+FleetFrog picks another name if the old one is taken.
 "#
     );
 }
@@ -740,12 +748,12 @@ fn trashing_names_everything_only_that_copy_holds() {
     for part in [
         "feat/quince  3 commits",
         ".env  120 B",
-        "Stashes\n  On main: grafts",
+        "Stashes, as of the last scan\n  On main: grafts",
         "Linked worktrees that go with it\n  /home/kit/src/pears  feat/pears",
         "It has a linked worktree, which this didn't check.",
         "FleetFrog deletes it for good after 30\ndays.",
         "fleetfrog actions run trash --target i-1",
-        "fleetfrog actions restore --target potting-shed",
+        "fleetfrog actions restore --target m-1",
     ] {
         assert!(shown.contains(part), "{part}\n{shown}");
     }
@@ -784,8 +792,8 @@ fn moving_or_forgetting_a_copy_asks_about_that_copy_by_name() {
         (
             "restore",
             items,
-            json!({"items": [{"machineId": "m-1", "item": {"_tag": "Branch", "id": "feat/quince"}}]}),
-            "Put the branch feat/quince in kit/orchard back on potting-shed?",
+            json!({"items": [{"machineId": "m-1", "item": trashed("Branch", "feat/quince")["item"]}]}),
+            "Put the branch feat/quince (33d6257) from /home/kit/src/orchard back on potting-shed?",
         ),
         (
             "forget",
@@ -805,4 +813,18 @@ fn moving_or_forgetting_a_copy_asks_about_that_copy_by_name() {
         assert!(shown.contains(question), "{area}\n{shown}");
         assert!(!shown.contains("barn"), "{area}\n{shown}");
     }
+}
+
+#[test]
+fn a_saved_text_file_is_shown_exactly_as_it_was_saved() {
+    let long = "pear ".repeat(40);
+    let answer = json!({"item": "i", "version": 1, "latestVersion": 1,
+        "link": "https://hub.example/i", "file": {"path": "press.sh", "size": 9},
+        "content": {"text": format!("two  spaces\n\ttab\u{1b}[31m\n{long}\n  end")}});
+    let input = json!({"item": "Press", "path": "press.sh"});
+    let shown = at(40, "library-show", &answer, input);
+    assert!(
+        shown.contains(&format!("\ntwo  spaces\n\ttab\n{long}\n  end\n")),
+        "{shown}"
+    );
 }

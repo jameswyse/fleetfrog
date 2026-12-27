@@ -1,7 +1,7 @@
 use super::super::page::{Cell, Page, cell, column, one_line, shell_word};
 use super::super::terminal::Tone;
 use super::super::values::{bytes, counted};
-use super::{inspections, place_name, read, repo_name, typed, when};
+use super::{inspections, place_name, read, typed, when};
 use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -54,6 +54,10 @@ struct Stashes {
 struct Branch {
     name: String,
 }
+
+const SCANNED: &str = "The last scan doesn't count ignored files, or changes in linked worktrees.";
+const RENAMED: &str = "FleetFrog adds a number if something is already there.";
+const OTHERS: &str = "Add --json to see what to give for the others.";
 
 fn list_of(names: &[&str], total: u64) -> String {
     let shown = names.len().min(NAMED);
@@ -239,6 +243,9 @@ pub fn places(page: &mut Page, current: &Value, area: &str, input: &Value) -> Op
             );
         }
         why(page, area, &blocked);
+        if !ready.is_empty() {
+            page.note(SCANNED);
+        }
         if let Some(place) = ready.first() {
             page.hint(
                 "See where one moves with",
@@ -261,6 +268,7 @@ pub fn places(page: &mut Page, current: &Value, area: &str, input: &Value) -> Op
     } else {
         "The whole folder moves back, with the worktrees archived with it."
     });
+    page.note(format!("{RENAMED} {SCANNED}"));
     let copies = json!([{"machineId": place.machine_id, "path": place.path}]);
     let one = match places.len() {
         1 => "it".into(),
@@ -278,6 +286,9 @@ pub fn places(page: &mut Page, current: &Value, area: &str, input: &Value) -> Op
             shell_word(&format!("copies={copies}"))
         ),
     );
+    if ready.len() > 1 {
+        page.note(OTHERS);
+    }
     if area == "archive" {
         page.hint(
             "Put it back later with",
@@ -295,6 +306,7 @@ pub fn place_question(page: &mut Page, current: &Value, area: &str) -> Option<St
     for place in &places {
         place.show(page);
     }
+    page.note(format!("{RENAMED} {SCANNED}"));
     page.gap();
     let what = match &places[..] {
         [] => return None,
@@ -337,7 +349,7 @@ fn trash_contents(page: &mut Page, current: &Value) -> Option<()> {
     inspections::place(page, current)?;
     inspections::contents(page, read(&counts)?);
     if !trash.stashes.messages.is_empty() {
-        page.heading("Stashes");
+        page.heading("Stashes, as of the last scan");
         for message in &trash.stashes.messages {
             page.line(2, &[cell(message)]);
         }
@@ -400,7 +412,7 @@ pub fn trash(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
             "Put it back later with",
             format!(
                 "fleetfrog actions restore --target {}",
-                shell_word(current["name"].as_str()?)
+                current["machineId"].as_str()?
             ),
         );
     }
@@ -422,9 +434,9 @@ pub fn trash_question(page: &mut Page, current: &Value) -> Option<String> {
 struct Trashed {
     machine_id: String,
     machine: String,
-    repository_key: Option<String>,
     item: Value,
     name: String,
+    commit: Option<String>,
     size_bytes: Option<f64>,
     #[serde(default)]
     worktrees: Vec<String>,
@@ -438,10 +450,13 @@ impl Trashed {
         self.item["_tag"] == "Checkout"
     }
 
-    fn repo(&self) -> &str {
-        self.repository_key
-            .as_deref()
-            .map_or("", |key| place_name(key, &self.name))
+    fn folder(&self) -> &str {
+        self.item["path"].as_str().unwrap_or(&self.name)
+    }
+
+    fn short_commit(&self) -> &str {
+        let commit = self.commit.as_deref().unwrap_or_default();
+        commit.get(..7).unwrap_or(commit)
     }
 }
 
@@ -505,7 +520,8 @@ fn trashed_tables(page: &mut Page, items: &[Trashed]) {
                     } else {
                         "stash"
                     }),
-                    cell(item.repository_key.as_deref().map_or("", repo_name)),
+                    cell(item.short_commit()).quiet(),
+                    cell(item.folder()),
                     cell(&item.machine),
                     cell(when(page, item.trashed_at)),
                 ]
@@ -516,7 +532,8 @@ fn trashed_tables(page: &mut Page, items: &[Trashed]) {
             &[
                 column("NAME").shrinks_to(14),
                 column(""),
-                column("REPO").shrinks_to(12),
+                column("COMMIT").optional(),
+                column("GOES BACK TO").shrinks_to(14).keeps_end(),
                 column("MACHINE").shrinks_to(10),
                 column("TRASHED").optional(),
             ],
@@ -557,8 +574,9 @@ pub fn trashed(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
         ),
     );
     if items.len() > 1 {
-        page.note("Add --json to see what to give for the others.");
+        page.note(OTHERS);
     }
+    page.note("FleetFrog picks another name if the old one is taken.");
     Some(())
 }
 
@@ -579,10 +597,11 @@ pub fn restore_question(page: &mut Page, current: &Value, change: &Value) -> Opt
             match item.item["_tag"].as_str()? {
                 "Checkout" => one_line(&item.name),
                 kind => format!(
-                    "the {} {} in {}",
+                    "the {} {} ({}) from {}",
                     kind.to_lowercase(),
                     one_line(&item.name),
-                    one_line(item.repo())
+                    one_line(item.short_commit()),
+                    one_line(item.folder())
                 ),
             },
             one_line(&item.machine)
@@ -593,7 +612,9 @@ pub fn restore_question(page: &mut Page, current: &Value, change: &Value) -> Opt
 
 pub fn forgettable(page: &mut Page, current: &Value) -> Option<()> {
     #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct Machine {
+        machine_id: String,
         name: String,
         copies: Vec<Copy>,
     }
@@ -638,7 +659,7 @@ pub fn forgettable(page: &mut Page, current: &Value) -> Option<()> {
         "Take one off the list with",
         format!(
             "fleetfrog actions run forget --target {} {}",
-            shell_word(&machine.name),
+            machine.machine_id,
             shell_word(&format!("path={}", first.path))
         ),
     );

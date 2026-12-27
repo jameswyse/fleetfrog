@@ -631,7 +631,11 @@ pub fn review(
             None,
         );
     }
-    if change.get("archiveFolder").is_some() && current["archiveFolder"].is_string() {
+    if change
+        .get("archiveFolder")
+        .is_some_and(|folder| *folder != current["archiveFolder"])
+        && current["archiveFolder"].is_string()
+    {
         page.prose(0, Tone::Plain, "Nothing moves. FleetFrog stops listing copies in the old folder unless a repo folder holds them.", None);
     }
     page.title(

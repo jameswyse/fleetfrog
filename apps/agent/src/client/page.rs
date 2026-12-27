@@ -19,6 +19,10 @@ fn sequence_end(kind: char, rest: &str) -> Option<usize> {
 }
 
 pub fn clean(text: &str) -> String {
+    without_controls(text, "  ")
+}
+
+fn without_controls(text: &str, tab: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(ch) = rest.chars().next() {
@@ -35,7 +39,7 @@ pub fn clean(text: &str) -> String {
                 rest = &rest[sequence_end(kind, rest).unwrap_or(0)..];
             }
             '\n' => out.push('\n'),
-            '\t' => out.push_str("  "),
+            '\t' => out.push_str(tab),
             '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {}
             ch if ch.is_control() => {}
             ch => out.push(ch),
@@ -105,8 +109,14 @@ pub fn wrap(text: &str, room: usize) -> Vec<String> {
         let indent = " ".repeat(indent.min(room / 2));
         let mut line = indent.clone();
         let mut empty = true;
-        for mut word in paragraph.split_whitespace() {
-            if !empty && width(&line) + 1 + width(word) > room {
+        let mut rest = paragraph.trim();
+        while !rest.is_empty() {
+            let word_at = rest.find(|ch: char| !ch.is_whitespace()).unwrap_or(0);
+            let (gap, after) = rest.split_at(word_at);
+            let end = after.find(char::is_whitespace).unwrap_or(after.len());
+            let mut word = &after[..end];
+            rest = &after[end..];
+            if !empty && width(&line) + width(gap) + width(word) > room {
                 lines.push(std::mem::replace(&mut line, indent.clone()));
                 empty = true;
             }
@@ -120,7 +130,7 @@ pub fn wrap(text: &str, room: usize) -> Vec<String> {
                 line = indent.clone();
             }
             if !empty {
-                line.push(' ');
+                line.push_str(gap);
             }
             line.push_str(word);
             empty = false;
@@ -337,6 +347,13 @@ impl<'a> Page<'a> {
             self.out.push('\n');
         }
         left_out
+    }
+
+    pub fn verbatim(&mut self, text: &str) {
+        self.out.push_str(&without_controls(text, "\t"));
+        if !self.out.ends_with('\n') {
+            self.out.push('\n');
+        }
     }
 
     pub fn link(&mut self, indent: usize, link: &str) {
@@ -581,6 +598,16 @@ mod tests {
         assert!(table(34).contains("orchard  feature/pears  /home/kit…"));
         assert!(table(24).contains("orchard  feature/pears\n"));
         assert!(table(16).contains("orchard  featur…\n"));
+    }
+
+    #[test]
+    fn wrapping_keeps_the_spaces_inside_a_line() {
+        assert_eq!(wrap("a  = 1   ; b", 20), ["a  = 1   ; b"]);
+        assert_eq!(
+            wrap("  pear   quince  fig", 12),
+            ["  pear", "  quince", "  fig"]
+        );
+        assert_eq!(wrap("  pear   fig  plum", 12), ["  pear   fig", "  plum"]);
     }
 
     #[test]
