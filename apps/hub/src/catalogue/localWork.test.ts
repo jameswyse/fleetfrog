@@ -224,6 +224,44 @@ test("the latest edit and newest stash sort ahead of older commits across copies
   );
 });
 
+test("the latest linked scan can add and remove stashes before the next main scan", () => {
+  const stash = { index: 0, message: "keep", sha: "abc", createdAt: at };
+  const stashes = { items: [stash], total: 1 };
+
+  for (const present of [true, false]) {
+    const main = copy({ stashes: present ? none : stashes });
+
+    const linked: Checkout = {
+      ...copy({ stashes: present ? stashes : none }),
+      scannedAt: DateTime.add(at, { seconds: 1 }),
+      path: "/work",
+      worktree: { _tag: "Linked", mainPath: main.path },
+    };
+
+    const page = localWork(buildFleet(testFleet([machine, [main, linked]])), input, at, "admin");
+    assert.equal(page.counts.stashes, present ? 1 : 0);
+  }
+});
+
+test("an older edit doesn't hide a newer commit to push", () => {
+  const work = (name: string, days: number) => ({
+    ...copy({
+      head: { _tag: "Branch", name, upstream: { ...upstream, ahead: 1 } },
+      lastCommit: { sha: name, subject: name, committedAt: DateTime.subtract(at, { days }) },
+      lastEditedAt: DateTime.subtract(at, { days: 4 - days }),
+      untracked: { items: ["notes"], total: 1 },
+    }),
+    path: "/" + name,
+  });
+
+  const fleet = buildFleet(testFleet([machine, [work("a", 1), work("b", 2)]]));
+
+  for (const filter of [null, "push", "changes"] as const) {
+    const page = localWork(fleet, { ...input, filter }, at, "admin");
+    assert.equal(page.rows[0]?.branch, filter === "changes" ? "b" : "a");
+  }
+});
+
 test("rescanning older edits and undated stashes leaves the newest commit first", () => {
   const lastCommit = {
     sha: "abc",

@@ -137,7 +137,9 @@ export function localWork(
       return;
     }
 
-    matches.push({ row, time: row.workedAt?.epochMilliseconds ?? time });
+    const edited = row.workedAt?.epochMilliseconds ?? time;
+    const latest = row.ahead && filter !== "changes" ? Math.max(time, edited) : edited;
+    matches.push({ row, time: filter === "push" ? time : latest });
   }
 
   for (const { key, label, checkouts } of fleet.repositories) {
@@ -204,6 +206,7 @@ export function localWork(
         }
 
         const trees = workingTreesOf(clone);
+        let stashSource = clone.anchor;
 
         for (const tree of trees) {
           const { git, branch, entry, path } = tree;
@@ -217,6 +220,16 @@ export function localWork(
           }
 
           const { checkout } = entry;
+
+          if (
+            !checkout.unavailable &&
+            (!stashSource ||
+              checkout.scannedAt.epochMilliseconds >
+                stashSource.checkout.scannedAt.epochMilliseconds)
+          ) {
+            stashSource = { checkout, git };
+          }
+
           const { head, branches, lastCommit } = git;
           const time = lastCommit?.committedAt.epochMilliseconds ?? 0;
 
@@ -269,10 +282,11 @@ export function localWork(
         const { checkout, git } = clone.anchor;
         const path = checkout.path;
 
-        if (git.stashes.total) {
+        if (stashSource?.git.stashes.total) {
+          const stashes = stashSource.git.stashes;
           let newest: DateTime.Utc | undefined;
 
-          for (const { createdAt } of git.stashes.items) {
+          for (const { createdAt } of stashes.items) {
             if (createdAt && (!newest || createdAt.epochMilliseconds > newest.epochMilliseconds)) {
               newest = createdAt;
             }
@@ -283,8 +297,8 @@ export function localWork(
               ...base,
               kind: "stashes",
               branch: null,
-              path,
-              stashes: git.stashes.total,
+              path: stashSource.checkout.path,
+              stashes: stashes.total,
               ...(newest && { workedAt: newest }),
             },
             0,

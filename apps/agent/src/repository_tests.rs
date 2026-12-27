@@ -15,6 +15,15 @@ use crate::time::Utc;
 async fn file_edit_times_come_from_the_listed_paths_in_each_worktree() {
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
+    fs::create_dir(home.path("linked/new")).unwrap();
+    fs::write(home.path("linked/new/note"), "ignored by the time probe").unwrap();
+    let scan = async |tree| {
+        read_worktree_status(tree, &OnceCell::new())
+            .await
+            .unwrap()
+            .last_edited_at
+    };
+    assert_eq!(scan(&linked).await, None);
     let edit = |name: &str, seconds: u64| {
         let path = format!("{}/{name}", linked.path);
         let file = fs::File::create(path).unwrap();
@@ -24,12 +33,12 @@ async fn file_edit_times_come_from_the_listed_paths_in_each_worktree() {
     edit("staged", 100);
     git(&linked.path, &["add", "staged"]).await;
     edit("notes", 200);
-    let edited = read_git_status(&linked).await.unwrap();
-    assert_eq!(edited.last_edited_at, Some(Utc::from_millis(200_000)));
+    let edited = scan(&linked).await;
+    assert_eq!(edited, Some(Utc::from_millis(200_000)));
     edit("staged", 300);
-    let updated = read_git_status(&linked).await.unwrap();
-    assert_eq!(updated.last_edited_at, Some(Utc::from_millis(300_000)));
-    assert_eq!(read_git_status(&main).await.unwrap().last_edited_at, None);
+    let updated = scan(&linked).await;
+    assert_eq!(updated, Some(Utc::from_millis(300_000)));
+    assert_eq!(scan(&main).await, None);
 }
 
 #[tokio::test]
@@ -137,12 +146,11 @@ async fn check_shared_refs(worktrees: &[&CheckoutLocation]) {
     let repository = OnceCell::new();
 
     for location in worktrees {
-        assert_eq!(
-            read_worktree_status(location, &repository).await.unwrap(),
-            read_git_status(location).await.unwrap(),
-            "{}",
-            location.path
-        );
+        let mut scanned = read_worktree_status(location, &repository).await.unwrap();
+        let preflight = read_git_status(location).await.unwrap();
+        assert_eq!(preflight.last_edited_at, None);
+        scanned.last_edited_at = None;
+        assert_eq!(scanned, preflight, "{}", location.path);
     }
 }
 

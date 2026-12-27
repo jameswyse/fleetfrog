@@ -921,7 +921,40 @@ pub async fn read_worktree_status(
     location: &CheckoutLocation,
     repository: &OnceCell<RepositoryRefs>,
 ) -> Result<GitStatus, CommandFailed> {
-    read_status(location, repository, LinkCheck::Reachable).await
+    let mut status = read_status(location, repository, LinkCheck::Reachable).await?;
+    let root = Path::new(&location.path);
+    let paths: Vec<_> = status
+        .changed
+        .items
+        .iter()
+        .map(|file| &file.path)
+        .chain(&status.untracked.items)
+        .filter(|path| !path.ends_with('/'))
+        .map(|path| root.join(path))
+        .collect();
+
+    if !paths.is_empty() {
+        status.last_edited_at = silent_drives::ask(&location.path, move || {
+            paths
+                .iter()
+                .filter_map(|path| {
+                    let file = std::fs::symlink_metadata(path).ok()?;
+                    if file.is_dir() {
+                        return None;
+                    }
+                    file.modified()
+                        .ok()?
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                })
+                .max()
+                .map(|elapsed| Utc::from_millis(elapsed.as_millis() as i64))
+        })
+        .await
+        .ok()
+        .flatten();
+    }
+    Ok(status)
 }
 
 async fn read_status(
@@ -936,35 +969,7 @@ async fn read_status(
     }
 }
 
-async fn working_files(path: &str) -> Result<(parse::ParsedStatus, Option<Utc>), CommandFailed> {
-    let status = file_status(path).await?;
-    if status.changed.items.is_empty() && status.untracked.items.is_empty() {
-        return Ok((status, None));
-    }
-
-    let root = PathBuf::from(path);
-    Ok(silent_drives::ask(path, move || {
-        let latest = status
-            .changed
-            .items
-            .iter()
-            .map(|file| &file.path)
-            .chain(&status.untracked.items)
-            .filter_map(|name| {
-                let file = std::fs::symlink_metadata(root.join(name.trim_end_matches('/'))).ok()?;
-                file.modified()
-                    .ok()?
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .ok()
-            })
-            .max()
-            .map(|elapsed| Utc::from_millis(elapsed.as_millis() as i64));
-        (status, latest)
-    })
-    .await?)
-}
-
-async fn file_status(path: &str) -> Result<parse::ParsedStatus, CommandFailed> {
+async fn working_files(path: &str) -> Result<parse::ParsedStatus, CommandFailed> {
     let mut args = vec![
         "--literal-pathspecs",
         "status",
@@ -1021,7 +1026,7 @@ async fn read_status_from_git(
         })
         .await?
     };
-    let ((status, last_edited_at), shared) = tokio::try_join!(
+    let (status, shared) = tokio::try_join!(
         working_files(&location.path),
         repository.get_or_try_init(|| read_repository_refs(location)),
     )?;
@@ -1104,6 +1109,6 @@ async fn read_status_from_git(
         dropped_stashes: capped(refs.dropped_stashes.clone()),
         worktrees,
         last_fetched_at: files.last_fetched_at,
-        last_edited_at,
+        last_edited_at: None,
     })
 }
