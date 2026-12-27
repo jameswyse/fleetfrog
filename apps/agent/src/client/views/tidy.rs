@@ -1,7 +1,7 @@
 use super::super::page::{Cell, Page, cell, column, one_line, shell_word};
 use super::super::terminal::Tone;
 use super::super::values::counted;
-use super::{inspections, place_name, read, typed, when};
+use super::{inspections, read, typed, when};
 use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -15,7 +15,6 @@ struct Item {
     machine_id: String,
     machine: String,
     path: String,
-    repository_key: String,
     #[serde(alias = "message")]
     name: String,
     sha: Option<String>,
@@ -39,21 +38,33 @@ impl Item {
     }
 
     fn place(&self) -> String {
-        format!(
-            "{} on {}",
-            place_name(&self.repository_key, &self.path),
-            self.machine
-        )
+        format!("{} on {}", self.path, self.machine)
     }
 
     fn in_full(&self) -> String {
         one_line(&format!(
-            "{} ({}) in {} on {}",
+            "{} ({}) in {}",
             self.name,
             self.commit(),
-            self.path,
-            self.machine
+            self.place()
         ))
+    }
+
+    fn label(&self) -> String {
+        if self.commits_only_here > 0 {
+            format!("{} ({})", self.name, self.only_here())
+        } else if self.standing.is_empty() && self.sha.is_some() {
+            format!("{} ({})", self.name, self.commit())
+        } else {
+            self.name.clone()
+        }
+    }
+
+    fn only_here(&self) -> String {
+        format!(
+            "only here: {}",
+            counted(self.commits_only_here, "commit", "commits")
+        )
     }
 
     fn work(&self) -> Cell {
@@ -61,10 +72,10 @@ impl Item {
             "Merged" => "merged".into(),
             "MergedPullRequest" => "pull request merged".into(),
             "Pushed" => "on the remote".into(),
-            _ => counted(self.commits_only_here, "commit", "commits") + " only here",
+            _ => self.only_here(),
         };
         let work = if self.is_default {
-            format!("default branch, {work}")
+            format!("{work}, default branch")
         } else {
             work
         };
@@ -89,7 +100,7 @@ fn kept(page: &mut Page, title: &str, items: &[&Item]) {
         return;
     }
     page.heading(title);
-    let mut reasons: Vec<(String, &str, Vec<&str>)> = Vec::new();
+    let mut reasons: Vec<(String, &str, Vec<String>)> = Vec::new();
     for item in items {
         let place = item.place();
         let reason = item.blocked.as_deref().unwrap_or_default();
@@ -97,8 +108,8 @@ fn kept(page: &mut Page, title: &str, items: &[&Item]) {
             .iter_mut()
             .find(|(at, why, _)| *at == place && *why == reason)
         {
-            Some((.., names)) => names.push(&item.name),
-            None => reasons.push((place, reason, vec![&item.name])),
+            Some((.., names)) => names.push(item.label()),
+            None => reasons.push((place, reason, vec![item.label()])),
         }
     }
     for (place, reason, names) in reasons {
@@ -169,7 +180,7 @@ pub fn list(page: &mut Page, current: &Value, area: &str, input: &Value) -> Opti
         ("Drop", "stashes")
     };
     page.hint(
-        &format!("{verb} {} with", one_line(&item.name)),
+        &format!("{verb} {} with", one_line(&item.label())),
         format!(
             "fleetfrog actions run {area} --target {} {}",
             shell_word(typed(input, "target")),
@@ -244,6 +255,10 @@ fn worktree_contents(page: &mut Page, current: &Value) -> Option<()> {
     page.gap();
     if let Some(reason) = &tree.blocked {
         page.prose(0, Tone::Warning, &one_line(reason), None);
+        if let Some(branch) = &tree.branch {
+            let branch = format!("It's on the branch {branch} of {}.", tree.repository_path);
+            page.prose(0, Tone::Plain, &one_line(&branch), None);
+        }
         return Some(());
     }
     let goes = if current["missing"].is_null() {
@@ -251,19 +266,25 @@ fn worktree_contents(page: &mut Page, current: &Value) -> Option<()> {
     } else {
         "This only removes Git's record of it."
     };
+    let commit = short(tree.sha.as_deref().unwrap_or_default());
     let kept = match (&tree.branch, tree.unreachable_commits) {
         (Some(branch), _) => format!("The branch {branch} stays in {}.", tree.repository_path),
         (None, 0) => format!(
-            "It isn't on a branch. Its commit {} stays in {}.",
-            short(tree.sha.as_deref().unwrap_or_default()),
+            "It isn't on a branch. Its commit {commit} stays in {}.",
             tree.repository_path
         ),
         (None, commits) => format!(
-            "It isn't on a branch. {} to the Trash as a branch.",
+            "It isn't on a branch. {} to the Trash as a branch, up to {commit}.",
             counted(commits, "commit goes", "commits go")
         ),
     };
     page.prose(0, Tone::Plain, &one_line(&format!("{goes} {kept}")), None);
+    page.prose(
+        0,
+        Tone::Quiet,
+        "Commits it left behind earlier, such as on another detached HEAD, aren't saved.",
+        None,
+    );
     Some(())
 }
 
@@ -305,7 +326,7 @@ pub fn started(page: &mut Page, applied: &str, answer: &Value, input: &Value) ->
         ),
     );
     if applied == "RemoveWorktree" {
-        page.note("To get it back, run git worktree add with its path and branch.");
+        page.note("To get it back, run git worktree add with its path and branch, or with --detach, its path and its commit if it had no branch.");
     } else {
         page.hint(
             "Put them back with",

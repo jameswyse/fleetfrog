@@ -910,13 +910,13 @@ fn branches_with_work_only_here_stand_out_from_the_ones_that_are_safe_to_delete(
     assert_eq!(
         at(100, "actions-list", &answer, input.clone()),
         concat!(
-            "BRANCH       ITS WORK             LAST COMMIT  MACHINE       FOLDER\n",
-            "feat/quince  3 commits only here  3d ago       potting-shed  /home/kit/src/orchard\n",
-            "old-gate     merged               3d ago       potting-shed  /home/kit/src/orchard\n",
+            "BRANCH       ITS WORK              LAST COMMIT  MACHINE       FOLDER\n",
+            "feat/quince  only here: 3 commits  3d ago       potting-shed  /home/kit/src/orchard\n",
+            "old-gate     merged                3d ago       potting-shed  /home/kit/src/orchard\n",
             "\n",
             "Branches that stay\n",
             "develop, release\n",
-            "  kit/orchard on potting-shed: The Cleanup settings ignore this branch.\n",
+            "  /home/kit/src/orchard on potting-shed: The Cleanup settings ignore this branch.\n",
             "\n",
             "This is from the last scan, which leaves some out if there are many.\n",
             "Delete old-gate with\n",
@@ -930,7 +930,7 @@ fn branches_with_work_only_here_stand_out_from_the_ones_that_are_safe_to_delete(
     assert!(
         shown.contains(&screen.paint(
             crate::client::terminal::Tone::Warning,
-            "3 commits only here"
+            "only here: 3 commits"
         )),
         "{shown}"
     );
@@ -950,7 +950,7 @@ fn stashes_are_told_apart_by_commit_and_say_how_to_drop_one() {
             "On main: grafts  bf8c116  potting-shed  /home/kit/src/orchard\n",
             "\n",
             "This is from the last scan, which leaves some out if there are many.\n",
-            "Drop On main: grafts with\n",
+            "Drop On main: grafts (33d6257) with\n",
             "  fleetfrog actions run drop-stashes --target orchard 'stashes=[{\"machineId\":\"m-1\",\"path\":\"/home/kit/src/orchard\",\"sha\":\"33d6257e1795cc31\"}]'\n",
             "Add --json to see what to give for the others.\n",
         )
@@ -976,6 +976,7 @@ fn removing_a_worktree_names_its_caches_and_the_branch_that_stays() {
             "\n",
             "Its folder is deleted, with anything that tools rebuild. The branch feat/pears\n",
             "stays in /home/kit/src/orchard.\n",
+            "Commits it left behind earlier, such as on another detached HEAD, aren't saved.\n",
             "\n",
             "Remove it with fleetfrog actions run remove-worktree --target i-1\n",
         )
@@ -984,6 +985,10 @@ fn removing_a_worktree_names_its_caches_and_the_branch_that_stays() {
     refused["blocked"] =
         json!("A rebase is in progress. Finish or abort it, then inspect it again.");
     let refused = shown(refused);
+    assert!(
+        refused.contains("It's on the branch feat/pears of /home/kit/src/orchard."),
+        "{refused}"
+    );
     assert!(refused.contains("A rebase is in progress."), "{refused}");
     assert!(!refused.contains("actions run"), "{refused}");
     let mut detached = inspected_worktree();
@@ -991,7 +996,7 @@ fn removing_a_worktree_names_its_caches_and_the_branch_that_stays() {
     detached["unreachableCommits"] = json!(2);
     let detached = shown(detached);
     assert!(
-        detached.contains("commits go to the Trash as a branch."),
+        detached.contains("to the Trash as a branch, up to 33d6257."),
         "{detached}"
     );
 }
@@ -1096,4 +1101,57 @@ fn a_branch_that_moved_since_it_was_listed_is_never_left_out_of_the_question() {
         &Value::Null,
     );
     assert!(shown.contains("feat/quince"), "{shown}");
+}
+
+#[test]
+fn what_stays_names_its_folder_and_any_work_only_on_that_machine() {
+    let offline = "The machine is offline.";
+    let mut elsewhere = kept_branch("develop");
+    elsewhere["path"] = json!("/home/kit/src/orchard-two");
+    let answer = json!({"current": [
+        kept_branch("develop"), elsewhere, branch("feat/quince", "LocalOnly", 3, json!(offline)),
+    ]});
+    let shown = at(
+        80,
+        "actions-list",
+        &answer,
+        json!({"area": "delete-branches", "target": "orchard"}),
+    );
+    for words in [
+        "/home/kit/src/orchard on potting-shed:",
+        "/home/kit/src/orchard-two on potting-shed:",
+        "feat/quince (only here: 3 commits)",
+    ] {
+        assert!(shown.contains(words), "{shown}");
+    }
+
+    let mut kept = stash("On main: grafts", "33d6257e1795cc31");
+    kept["blocked"] = json!(offline);
+    let shown = at(
+        80,
+        "actions-list",
+        &json!({"current": [kept]}),
+        json!({"area": "drop-stashes", "target": "orchard"}),
+    );
+    assert!(shown.contains("On main: grafts (33d6257)"), "{shown}");
+}
+
+#[test]
+fn a_narrow_terminal_without_colour_still_says_which_branches_are_only_here() {
+    let mut long = branch(
+        "feat/graft-every-pear-in-the-orchard-by-june",
+        "LocalOnly",
+        3,
+        Value::Null,
+    );
+    long["machine"] = json!("potting-shed-by-gate");
+    long["path"] = json!("/home/kit/src/growers/shared/orchard-with-a-very-long-name");
+    let shown = at(
+        80,
+        "actions-list",
+        &json!({"current": [long]}),
+        json!({"area": "delete-branches", "target": "orchard"}),
+    );
+    let row = shown.lines().nth(1).unwrap();
+    assert!(row.contains("only here"), "{shown}");
 }
