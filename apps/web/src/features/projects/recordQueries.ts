@@ -7,6 +7,7 @@ import { stayRefused } from "#/rpc/stayRefused.ts";
 import {
   OpenProblems,
   ProjectProblem,
+  RankedProblems,
   ProjectRecord,
   RecordTarget,
 } from "@fleetfrog/protocol/projects";
@@ -57,6 +58,23 @@ export class CountOpenProblems extends Query.Service<CountOpenProblems>()("Proje
   static readonly layer = this.toLayer(
     stayRefused(({ owner }) =>
       OwnerClient.use((api) => api.request(owner, (client) => client("OpenProblems", {}))),
+    ),
+  );
+}
+
+export class ReadRankedProblems extends Query.Service<ReadRankedProblems>()(
+  "Projects/rankedProblems",
+  {
+    ...options,
+    args: { owner: Schema.String },
+    success: RankedProblems,
+  },
+) {
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner }) =>
+      OwnerClient.use((api) =>
+        api.request(owner, (client) => client("RankedProblems", { limit: 5 })),
+      ),
     ),
   );
 }

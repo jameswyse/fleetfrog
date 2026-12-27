@@ -14,6 +14,7 @@ import { changedMenu, ContextMenu, ContextMenuChange, OpenContextMenu } from "#/
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
+import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 import {
   defaultProjectsView,
   ProjectsView,
@@ -40,7 +41,7 @@ import { addButtonClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices, type OverviewSection } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
-import { viewButton } from "../overview/ViewDialog.ts";
+import { viewButton, viewTrigger } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -70,14 +71,14 @@ import {
   type OverviewProject,
 } from "./projectsView.ts";
 import { describeLoadFailure } from "./recordFields.ts";
-import { CountOpenProblems } from "./recordQueries.ts";
+import { CountOpenProblems, ReadRankedProblems } from "./recordQueries.ts";
 import { repositoriesWithoutProject } from "./repositoriesWithoutProject.ts";
 
 const Message = UiSchema.TaggedEnum({
   Searched: { search: Schema.String },
   RequestedSearch: {},
   ClearedSearch: {},
-  Filtered: { patch: ProjectsPatch },
+  Filtered: { patch: ProjectsPatch, focusView: Schema.Boolean },
   ShowedAll: {},
   Previewed: { preview: groupPreview(ProjectsView) },
   ChangedView: { view: ProjectsView },
@@ -142,6 +143,13 @@ export const ProjectsOverview = Html.component({
           ? recentUsage(owner, "project")
           : undefined,
     },
+    rankedProblems: {
+      query: ReadRankedProblems,
+      args: ({ props: { owner, shown }, queries }) =>
+        shown && loadedValue(queries.openProblems)?.some(({ problems }) => problems > 0)
+          ? { owner }
+          : undefined,
+    },
     openProblems: {
       query: CountOpenProblems,
       args: ({ props: { owner, shown } }) => (shown ? { owner } : undefined),
@@ -169,7 +177,11 @@ export const ProjectsOverview = Html.component({
           narrow($.props.route, { q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
-      Filtered: ($, { patch }) => $.run(narrow($.props.route, patch)),
+      Filtered: ($, { patch, focusView }) =>
+        $.run(
+          narrow($.props.route, patch),
+          ...(focusView ? [HtmlCommand.focus(viewTrigger, () => Component.noop)] : []),
+        ),
       ShowedAll: ($) =>
         $.run(
           narrow($.props.route, { ...noFilters, q: undefined }),
@@ -308,6 +320,13 @@ export const ProjectsOverview = Html.component({
           : choices.find(({ selection }) => selection !== null && selection === route.search.group);
 
       const selection = chosenGroup?.selection ?? null;
+
+      const changeFilters = (patch: ProjectsPatch) =>
+        Message.Filtered({
+          patch,
+          focusView: !several && !view.grouped && patch.group === undefined,
+        });
+
       const groupId = groups.find(({ id }) => id === selection)?.id ?? null;
 
       const sections = projectSections(snapshot, projects, {
@@ -353,6 +372,8 @@ export const ProjectsOverview = Html.component({
           ? memberWords.project.others
           : (chosenGroup?.label ?? "Projects"));
 
+      const ranked = loadedValue(h.queries.rankedProblems);
+
       const changeView = (next: ProjectsView) => Message.ChangedView({ view: next });
 
       return h.div
@@ -372,15 +393,16 @@ export const ProjectsOverview = Html.component({
               note: null,
               searching: false,
             },
+            temporaryShortcuts: !view.grouped,
             filters: projectFilters({
               several,
               groups: view.grouped || selection !== null ? choices : [],
               selection,
               active: filters,
               count,
-              onChange: (patch) => Message.Filtered({ patch }),
+              onChange: changeFilters,
             }),
-            onClear: Message.Filtered({ patch: noFilters }),
+            onClear: changeFilters(noFilters),
             search: several
               ? overviewSearch(h, {
                   inputRef: searchRef,
@@ -402,6 +424,37 @@ export const ProjectsOverview = Html.component({
                 .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Create project")),
             ],
           }),
+          ranked &&
+            ranked.problems.length > 0 &&
+            h.section.children(
+              h.div
+                .class(titleHeading)
+                .children(h.h2.class("text-base font-semibold").children("Most reported problems")),
+              h.ul.class(`${sectionBody} divide-y divide-line`).children(
+                ranked.problems.map(({ projectId, projectName, problemId, title, reports }) =>
+                  h.li
+                    .key(problemId)
+                    .class("flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5")
+                    .children(
+                      h.a
+                        .attr(
+                          "href",
+                          AppRoute.Project.href({
+                            params: { projectId },
+                            search: { tab: "problems", problem: problemId },
+                          }),
+                        )
+                        .class(
+                          "min-w-0 grow wrap-anywhere font-medium text-accent-text underline-offset-2 hover:underline",
+                        )
+                        .children(title),
+                      h.span
+                        .class("text-sm text-ink-muted")
+                        .children(projectName, " · ", plural(reports, "report")),
+                    ),
+                ),
+              ),
+            ),
           uncountedProblems !== null &&
             h.p.attr("role", "status").class("text-sm text-ink-muted").children(uncountedProblems),
           h.div
@@ -462,4 +515,11 @@ export const ProjectsOverview = Html.component({
         );
     },
   })
-  .pipe(Component.provide([SavePreference.layer, ReadUsage.layer, CountOpenProblems.layer]));
+  .pipe(
+    Component.provide([
+      SavePreference.layer,
+      ReadUsage.layer,
+      CountOpenProblems.layer,
+      ReadRankedProblems.layer,
+    ]),
+  );

@@ -1,5 +1,6 @@
 import { CircleX } from "lucide";
 
+import { formatShortDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 
 import { compactNumber } from "../usage/usageLabels.ts";
@@ -28,8 +29,15 @@ function failureMark<M>(h: Html.H<M>, label: string) {
     .children(Icon(h, CircleX, "size-3.5"), label);
 }
 
-export function toolFailureMark<M>(h: Html.H<M>, { outcome }: ToolFailure) {
-  return failureMark(h, failureNames[outcome]);
+export function toolFailureMark<M>(h: Html.H<M>, { outcome, durationMs }: ToolFailure) {
+  const label = failureNames[outcome];
+
+  return failureMark(
+    h,
+    durationMs === undefined
+      ? label
+      : `${label} after ${formatShortDuration(durationMs, "narrow")}`,
+  );
 }
 
 export function failedCallsMark<M>(h: Html.H<M>, count: number) {

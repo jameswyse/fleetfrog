@@ -119,6 +119,42 @@ test(
 );
 
 test(
+  "a clean pull reviews untracked files and dispatches an empty change guard",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, grant, copy, target, machineId, selected, run, next } = yield* setup;
+
+      const untracked = {
+        ...copy,
+        path: "/work/untracked",
+        status: {
+          _tag: "Read" as const,
+          git: { ...git, untracked: { total: 1, items: ["draft"] } },
+        },
+      };
+
+      yield* hub.checkouts.apply({ machineId, changed: [untracked], removedPaths: [] });
+      yield* hub.feed.invalidate;
+
+      const { revision, current } = yield* grant.client("Actions", {
+        area: "pull",
+        target,
+        cleanOnly: true,
+      });
+
+      assert(revision);
+      assert.match(current, [
+        { path: selected.path, blocked: null },
+        { path: untracked.path, blocked: { _tag: "UncommittedChanges", files: 1 } },
+      ]);
+
+      yield* run("Pull", revision, { target, targets: [selected], cleanOnly: true });
+      assert.deepEqual((yield* next).guard?.changes, { changed: [], untracked: [] });
+    }),
+  ),
+);
+
+test(
   "a pull batch uses the reviewed subset and rejects duplicate or unrelated targets",
   liveEffect(() =>
     Effect.gen(function* () {

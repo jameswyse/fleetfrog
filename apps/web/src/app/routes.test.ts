@@ -12,6 +12,18 @@ function parse(url: string) {
   return Option.getOrThrow(AppRoute.parse(url));
 }
 
+test("only admins and open dashboards can see folder sizes", () => {
+  const route = parse("/repos/clean-up?age=30&show=worktrees&sort=oldest");
+  assert.equal(route._tag, "CleanUp");
+  assert.deepEqual(route.search, { age: "30", show: "worktrees", sort: "oldest" });
+  assert.equal(redirectFor(route, "Open"), null);
+  assert.equal(redirectFor(route, "admin"), null);
+  assert.deepEqual(redirectFor(route, "user"), {
+    _tag: "Denied",
+    fallback: AppRoute.Repositories(),
+  });
+});
+
 test("a signed-out audit log link returns to its filters after sign-in", () => {
   const route = parse("/settings/audit-log/running?outcomes=%5B%22Failed%22%2C%22Skipped%22%5D");
   assert.equal(route._tag, "Running");

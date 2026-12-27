@@ -157,6 +157,24 @@ export function UsageTable<M>(
 
   const hiddenOnPhone = (column: UsageMeasure) => (column === measure ? "" : "max-sm:hidden ");
 
+  const sortCaption = () => {
+    if (sort === "name" || sort === "sessions" || sort === measure) {
+      return null;
+    }
+
+    const amount = sort === "cost" || sort === "tokens";
+
+    if (!amount && columns.includes(sort)) {
+      return null;
+    }
+
+    const name = amount ? measureLabels[sort] : columnLabels[sort];
+
+    return h.caption
+      .class("px-3 py-2 text-start text-xs text-ink-muted sm:px-4", amount && "sm:hidden")
+      .children(`Sorted by ${name}, ${ascending ? "ascending" : "descending"}`);
+  };
+
   const breakdown = isBreakdown(by);
   const costs = breakdownCosts(period);
 
@@ -210,49 +228,53 @@ export function UsageTable<M>(
     .class("relative overflow-x-auto rounded-xl border border-line bg-surface")
     .children(
       h.table.class("w-full text-sm").children(
-        h.thead.class("section-heading").children(
-          h.tr.key("amounts").children(
-            heading("name", label),
-            UsageMeasure.literals.map((column) =>
-              heading(column, measureLabels[column], hiddenOnPhone(column)),
-            ),
-            h.th
-              .key("share")
-              .attr("scope", "col")
-              .class(
-                "px-1.5 ps-3 text-end text-[0.8125rem] font-medium text-ink-muted sm:px-3 sm:ps-4 2xl:ps-8",
-              )
-              .children(
-                "Share",
-                h.span
-                  .class("max-sm:sr-only")
-                  .children(` of ${measureLabels[measure].toLowerCase()}`),
+        sortCaption(),
+        h.thead
+          .key("head")
+          .class("section-heading")
+          .children(
+            h.tr.key("amounts").children(
+              heading("name", label),
+              UsageMeasure.literals.map((column) =>
+                heading(column, measureLabels[column], hiddenOnPhone(column)),
               ),
-            heading("sessions", "Sessions", lastWhenNarrow),
-            columns.map((column) => heading(column, columnLabels[column], wideOnly)),
-          ),
-          columns.length > 0 &&
-            h.tr
-              .key("details")
-              .class("xl:hidden")
-              .children(
-                h.td
-                  .attr("colspan", "5")
-                  .class("px-3 pb-1 sm:px-4")
-                  .children(
-                    h.div
-                      .class("flex flex-wrap gap-x-4")
-                      .children(
-                        columns.map((column) =>
-                          sortButton(column, columnLabels[column]).attr(
-                            "aria-label",
-                            `Sort by ${columnLabels[column]}${sort === column ? `, currently ${ascending ? "ascending" : "descending"}` : ""}`,
+              h.th
+                .key("share")
+                .attr("scope", "col")
+                .class(
+                  "px-1.5 ps-3 text-end text-[0.8125rem] font-medium text-ink-muted sm:px-3 sm:ps-4 2xl:ps-8",
+                )
+                .children(
+                  "Share",
+                  h.span
+                    .class("max-sm:sr-only")
+                    .children(` of ${measureLabels[measure].toLowerCase()}`),
+                ),
+              heading("sessions", "Sessions", lastWhenNarrow),
+              columns.map((column) => heading(column, columnLabels[column], wideOnly)),
+            ),
+            columns.length > 0 &&
+              h.tr
+                .key("details")
+                .class("xl:hidden")
+                .children(
+                  h.td
+                    .attr("colspan", "5")
+                    .class("px-3 pb-1 sm:px-4")
+                    .children(
+                      h.div
+                        .class("flex flex-wrap gap-x-4")
+                        .children(
+                          columns.map((column) =>
+                            sortButton(column, columnLabels[column]).attr(
+                              "aria-label",
+                              `Sort by ${columnLabels[column]}${sort === column ? `, currently ${ascending ? "ascending" : "descending"}` : ""}`,
+                            ),
                           ),
                         ),
-                      ),
-                  ),
-              ),
-        ),
+                    ),
+                ),
+          ),
         ordered.slice(0, rows).map((group) => {
           const { id, pullRequest } = group;
           const name = groupName(by, id, names);
@@ -264,7 +286,7 @@ export function UsageTable<M>(
           );
 
           const row = h.tbody
-            .key(groupKey(id))
+            .key("group-" + groupKey(id))
             .class(
               "relative border-t border-line " +
                 (onDrill === null ? "" : "group cursor-pointer hover:bg-surface-raised"),
