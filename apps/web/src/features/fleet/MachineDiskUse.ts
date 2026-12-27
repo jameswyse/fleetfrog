@@ -282,6 +282,7 @@ function measureButton(
     tone: measured || measuring ? "secondary" : "primary",
     size: measured ? "compact" : "regular",
     disabled: !online && !measuring,
+    focusableWhenDisabled: true,
     onPress: measuring ? Message.RequestedStop() : Message.RequestedMeasurement(),
   }).children(measuring ? "Stop" : measured ? "Measure again" : "Measure disk");
 }

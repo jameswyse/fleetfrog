@@ -227,6 +227,14 @@ test(
           [stop.tag, stop.payload],
           ["StopMeasuringDiskUse", { machineId: offline.id }],
         );
+        yield* write({
+          _tag: "Chunk",
+          clientId: 0,
+          requestId: watching.id,
+          values: [{ latest: null, measurement: { _tag: "Idle" } }],
+        });
+        yield* TestHost.settle;
+        yield* play.expect(button("Measure disk")).toHaveAttribute("aria-disabled", "true");
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
