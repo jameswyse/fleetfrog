@@ -151,15 +151,26 @@ const callback = HttpRouter.add(
 
     const { token, redirect } = finished.success;
 
+    const destination =
+      redirect === null
+        ? HttpServerResponse.text(
+            `<!doctype html><html lang="en"><title>Signed in to FleetFrog</title>
+            <p>You're signed in. The link was too long to save. Open the original link again to continue.</p>
+            <a href="/">Go to the dashboard</a></html>`,
+            {
+              contentType: "text/html; charset=utf-8",
+              headers: { "cache-control": "no-store", "referrer-policy": "no-referrer" },
+            },
+          )
+        : HttpServerResponse.redirect(redirect);
+
     const response =
       token === null
-        ? HttpServerResponse.redirect(redirect)
-        : yield* HttpServerResponse.setCookie(
-            HttpServerResponse.redirect(redirect),
-            sessions.cookie,
-            token,
-            { ...cookieOptions(request), maxAge: sessionCookieLifetime },
-          );
+        ? destination
+        : yield* HttpServerResponse.setCookie(destination, sessions.cookie, token, {
+            ...cookieOptions(request),
+            maxAge: sessionCookieLifetime,
+          });
 
     return yield* HttpServerResponse.expireCookie(response, oidcStateCookie, {
       ...cookieOptions(request),
