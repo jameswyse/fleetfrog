@@ -3,8 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
 
-import { modelResponses } from "../../usage/modelResponses.ts";
-import { copiedResponseIds, heldResponses, responseKeys } from "../../usage/usageCounter.ts";
+import { recordedResponses, heldResponses, responseKeys } from "../../usage/usageCounter.ts";
 import { readEarlierCopies } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
 import { promptEvents } from "../usageFormats.ts";
@@ -130,15 +129,18 @@ const readResponses = Effect.fnUntraced(function* (
       and e.kind='usage' and e.ordinal<s.events ${needed}
     order by e.session,e.ordinal`.pipe(Effect.flatMap(decodeReports));
 
-  const identify = yield* copiedResponseIds(owner, reports);
+  const counted = yield* recordedResponses(owner, reports);
   const responses: RecordedResponse[] = [];
   const unusable: RecordedAt[] = [];
 
   for (const [session, recorded] of Map.groupBy(reports, (report) => report.session)) {
-    const reported = heldResponses(
-      session,
-      modelResponses(recorded.map(({ details }) => identify(details))),
-    );
+    const local = counted.get(session);
+
+    if (!local) {
+      continue;
+    }
+
+    const reported = heldResponses(session, local);
 
     const at = (indexes: readonly number[]) => indexes.flatMap((index) => recorded[index] ?? []);
 

@@ -259,3 +259,44 @@ test("identified Codex reports can explain the whole rise across two models", ()
     { model: "swift", input: 30, output: 3 },
   ]);
 });
+
+test("an ID on a repeated total names the original Codex charge", () => {
+  const original = { ...common, model: null, last: counts(10, 1), total: counts(10, 1) };
+  const repeat = { ...original, at: "2026-06-04T10:00:00Z", responseId: "resp-a", model: "heron" };
+  const { responses } = modelResponses([original, repeat]);
+  assert.equal(responses.length, 1);
+  assert.match(responses, [{ model: "heron", at: original.at, input: 10, output: 1 }]);
+  assert(responses[0]?.copyKey);
+});
+test("a late replay does not undo an already explained Codex rise", () => {
+  const named = (responseId: string, n: number, total: number | null) => ({
+    ...common,
+    responseId,
+    last: counts(n, n / 10),
+    total: total === null ? null : counts(total, total / 10),
+  });
+
+  const events = [
+    named("a", 10, 10),
+    named("b", 20, null),
+    named("c", 30, 60),
+    named("b", 20, 30),
+    named("d", 40, 100),
+  ];
+
+  assert.match(sessionTokens(events), { input: 100, output: 10, unresolved: 0 });
+});
+
+test("a running total can confirm an identified report after the agent has consumed its ID", () => {
+  const first = { ...common, last: counts(10, 1), total: counts(10, 1) };
+  const pending = { ...common, responseId: "resp-b", last: counts(20, 2) };
+  const repeat = { ...common, model: null, last: pending.last, total: counts(30, 3) };
+  const result = modelResponses([first, pending, repeat]);
+  assert.match(result.responses, [{ input: 10 }, { input: 20, model: "heron" }]);
+  assert(result.responses[1]?.copyKey);
+  assert.match(sessionTokens([pending, { ...repeat, total: pending.last }]), {
+    input: 20,
+    output: 2,
+    unresolved: 0,
+  });
+});

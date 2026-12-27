@@ -5,7 +5,7 @@ import type { Counts, Speed, TokenCounts, Usage } from "@fleetfrog/protocol/doma
 export interface ModelResponse {
   readonly key: string | null;
   readonly copyKey?: string;
-  readonly coveredBy?: string;
+  readonly gapEnd?: string;
   readonly at: string | null;
   readonly model: string | null;
   readonly speed: Speed | null;
@@ -151,12 +151,14 @@ function explainsRise(charge: Counts, last: Counts, pending: readonly { last: Co
   );
 }
 
-function codexResponses(reports: readonly Usage[]) {
+type Breakdown = (id: string, total: Counts, charge: Counts) => boolean;
+
+function codexResponses(reports: readonly Usage[], explained?: Breakdown) {
   const responses: ModelResponse[] = [];
   const unusable: number[] = [];
   const seen = new Set<string>();
   const models = new Map<string, string>();
-  const withTotals = new Set<string>();
+  const byTurn = new Map<string, string | null>();
   const pending = new Map<string, { index: number; report: Usage; last: Counts }>();
 
   for (const report of reports) {
@@ -166,8 +168,11 @@ function codexResponses(reports: readonly Usage[]) {
       models.set(id, report.model);
     }
 
-    if (id && report.total) {
-      withTotals.add(id);
+    const key = codexTurnKey(report);
+
+    if (id && key && report.last) {
+      const same = JSON.stringify([key, report.last.input, report.last.output]);
+      byTurn.set(same, byTurn.has(same) && byTurn.get(same) !== id ? null : id);
     }
   }
 
@@ -177,7 +182,7 @@ function codexResponses(reports: readonly Usage[]) {
     charge: Counts,
     key: string | null,
     id: string | null,
-    coveredBy?: string,
+    gapEnd?: string,
   ) {
     if ((charge.input === 0 && charge.output === 0) || (id && seen.has(id))) {
       return;
@@ -191,8 +196,8 @@ function codexResponses(reports: readonly Usage[]) {
     const cacheWrite = charge.cacheWrite ?? 0;
     responses.push({
       key: key ?? id,
-      ...(key && id && { copyKey: id }),
-      ...(coveredBy && { coveredBy }),
+      ...(id && { copyKey: id }),
+      ...(gapEnd && { gapEnd }),
       at,
       model: alone ? (model ?? models.get(id ?? "") ?? null) : null,
       speed: alone ? speed : null,
@@ -207,9 +212,9 @@ function codexResponses(reports: readonly Usage[]) {
     });
   }
 
-  function flush(coveredBy?: string) {
+  function flush() {
     for (const [id, { index, report, last }] of pending) {
-      record(index, report, last, null, id, coveredBy);
+      record(index, report, last, null, id);
     }
 
     pending.clear();
@@ -219,19 +224,25 @@ function codexResponses(reports: readonly Usage[]) {
 
   for (const [index, report] of reports.entries()) {
     const { last, total } = report;
-    const id = codexId(report);
+    const key = codexTurnKey(report);
+
+    let id =
+      codexId(report) ??
+      (key && last ? (byTurn.get(JSON.stringify([key, last.input, last.output])) ?? null) : null);
 
     if (!total) {
       if (!id || !last) {
         unusable.push(index);
-      } else if (!withTotals.has(id) && !pending.has(id)) {
+      } else if (!seen.has(id) && !pending.has(id)) {
         pending.set(id, { index, report, last });
       }
 
       continue;
     }
 
-    const key = codexTurnKey(report);
+    if (id) {
+      pending.delete(id);
+    }
 
     if (key && seen.has(key)) {
       continue;
@@ -247,6 +258,28 @@ function codexResponses(reports: readonly Usage[]) {
       continue;
     }
 
+    if (
+      !id &&
+      (prior
+        ? total.input >= prior.input && total.output >= prior.output
+        : last && sameUsage(total, last)) &&
+      last &&
+      pending.size &&
+      explainsRise(charge, last, [])
+    ) {
+      const matches = [...pending].filter(
+        ([, item]) => item.report.turn === report.turn && explainsRise(last, item.last, []),
+      );
+
+      if (matches.length === 1) {
+        id = matches[0]?.[0] ?? null;
+
+        if (id) {
+          pending.delete(id);
+        }
+      }
+    }
+
     prior = total;
 
     if (last && sameUsage(last, charge)) {
@@ -256,7 +289,7 @@ function codexResponses(reports: readonly Usage[]) {
     }
 
     if (pending.size && last && id && explainsRise(charge, last, [...pending.values()])) {
-      flush(key ?? undefined);
+      flush();
       record(index, report, last, key, id);
       continue;
     }
@@ -267,7 +300,12 @@ function codexResponses(reports: readonly Usage[]) {
       }
 
       pending.clear();
-      record(index, report, charge, key, null);
+
+      if (id && last && explained?.(id, total, charge)) {
+        record(index, report, last, key, id);
+      } else {
+        record(index, report, charge, key, null, id ?? undefined);
+      }
     }
   }
 
@@ -276,10 +314,65 @@ function codexResponses(reports: readonly Usage[]) {
   return { responses, unusable };
 }
 
-export function modelResponses(reports: readonly Usage[]) {
+export function peerBreakdown(copies: readonly Usage[][]): Breakdown {
+  const ends = new Map<string, { responses: ModelResponse[]; index: number }[]>();
+  const endpoint = (id: string, total: Counts) => JSON.stringify([id, total.input, total.output]);
+
+  for (const reports of copies) {
+    const { responses } = codexResponses(reports);
+
+    for (const [index, { reports: indexes, copyKey }] of responses.entries()) {
+      const total = reports[indexes[0] ?? -1]?.total;
+
+      if (!total || !copyKey) {
+        continue;
+      }
+
+      const key = endpoint(copyKey, total);
+      const matches = ends.get(key) ?? [];
+      matches.push({ responses, index });
+      ends.set(key, matches);
+    }
+  }
+
+  return (id, total, charge) =>
+    ends.get(endpoint(id, total))?.some(({ responses, index }) => {
+      let input = charge.input;
+      let output = charge.output;
+      let cached = charge.cached ?? 0;
+      let written = charge.cacheWrite ?? 0;
+      let reasoning = charge.reasoning ?? 0;
+
+      for (let i = index; i >= 0; i--) {
+        const part = responses[i];
+
+        if (!part?.key || part.gapEnd) {
+          break;
+        }
+
+        input -= part.input + (part.cacheRead ?? 0) + part.cacheWrite;
+        output -= part.output;
+        cached -= part.cacheRead ?? 0;
+        written -= part.cacheWrite;
+        reasoning -= part.reasoning ?? 0;
+
+        if (input < 0 || output < 0) {
+          break;
+        }
+
+        if (input === 0 && output === 0) {
+          return cached === 0 && written === 0 && reasoning === 0;
+        }
+      }
+
+      return false;
+    }) ?? false;
+}
+
+export function modelResponses(reports: readonly Usage[], explained?: Breakdown) {
   return reports[0]?.claude || reports[0]?.response
     ? messageResponses(reports)
-    : codexResponses(reports);
+    : codexResponses(reports, explained);
 }
 
 type Tokens = Omit<TokenCounts, "cacheRead"> & { readonly cacheRead: number | null };

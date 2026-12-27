@@ -4,11 +4,11 @@ How the hub works out tokens, costs and plan limits. The dashboard's [Usage](../
 
 ## Counting tokens
 
-The hub calculates usage from the usage events in collected sessions, and the agent keeps no separate count. A repeated delivery and a repeated charge are different problems. Codex reports a running total with each response. Claude repeats usage across content blocks. Both copy earlier responses into a session that you fork or resume. [`modelResponses`](../../apps/hub/src/usage/modelResponses.ts) turns one session's events into responses, and the [usage counter](../../apps/hub/src/usage/usageCounter.ts) counts each response once across all of the owner's sessions.
+The hub calculates usage from the usage events in collected sessions, and the agent keeps no separate count. A repeated delivery and a repeated charge are different problems. Codex usually reports a running total alongside the latest response. Claude repeats usage across content blocks. Both copy earlier responses into a session that you fork or resume. [`modelResponses`](../../apps/hub/src/usage/modelResponses.ts) turns one session's events into responses, and the [usage counter](../../apps/hub/src/usage/usageCounter.ts) counts each response once across all of the owner's sessions.
 
 For Codex, the hub counts the rise in the running total. At the first total and after a reset, it counts the latest response's own tokens. An ID lets it count a response without a running total, even when that response appears several times. If several identified responses together explain the whole rise, each keeps its own model. An unexplained rise stays unpriced.
 
-The hub recognises copies by turn and running total, including copies from older agents. When the turn changes, it can match the response ID and token counts instead. It can also recover a missing model from another report of the same response in the session.
+The hub recognises copies by turn and running total, including copies from older agents. When the turn changes, it can match the response ID and token counts instead. It can also recover a missing model from another report of the same response in the session. When a running total repeats, the first report keeps its time and can use the ID from a later report with the same turn and token counts.
 
 For Claude Code, the [agent](../../apps/agent/src/history/claude.rs) records each usage report as it arrives and keeps each count separate, so a later block can add output without repeating the input. The hub matches reports by message ID, request ID and advisor position, then takes the highest count for each part. It leaves out reports with neither ID, or with no input or output count.
 

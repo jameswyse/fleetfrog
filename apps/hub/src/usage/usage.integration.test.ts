@@ -36,6 +36,7 @@ import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { PriceStore } from "../settings/priceStore.ts";
 import { readUsage } from "./readUsage.ts";
 import { sessionTotals } from "./sessionTotals.ts";
+import { markCodexCopies } from "./usageCounter.ts";
 
 import type { HistoryOrigin } from "@fleetfrog/protocol/agent/history";
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
@@ -1833,6 +1834,180 @@ for (const split of [false, true]) {
         assert.equal(purge.outcome, "Success");
         assert.deepEqual(yield* readTokens(hub, reader.client), expected);
         assert.equal(yield* promptCost(fork), cost);
+      }),
+    ),
+  );
+}
+
+test(
+  "a previously counted Codex session owns a response copied to a new turn after upgrade",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, key, position, reader } = hub;
+
+      const upload = Effect.fnUntraced(function* (turn: string, day: number) {
+        const session = NativeSessionId.make(randomUUID());
+        const last = { input: 100, output: 10, cached: 20, reasoning: 1 };
+        const at = `2026-06-0${day}T10:00:00Z`;
+
+        const pieces = [
+          header,
+          line({ ...common, kind: "user", at, body: "Check a pump" }),
+          line({
+            at,
+            turn,
+            model: "gpt-5",
+            kind: "usage",
+            responseId: "resp-before",
+            request: null,
+            last,
+            total: last,
+          }),
+        ];
+
+        const result = yield* history.append(machineId, {
+          ...key,
+          session,
+          position,
+          target: pieces.length,
+          pieces,
+        });
+
+        assert.equal(result._tag, "Position");
+
+        return session;
+      });
+
+      const original = yield* upload("original", 1);
+      const expected = yield* readTokens(hub, reader.client);
+      assert.match(expected, [{ input: 80, cacheRead: 20, output: 10 }]);
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(hub.database));
+      const turnKey = JSON.stringify(["original", 100, 10]);
+      yield* sql`delete from history_responses where session=${original} and key<>${turnKey}`;
+      assert.deepEqual(
+        yield* sql`select r.key,s.counted_chain=s.chain as counted from history_responses r join history_sessions s using(owner,session) where r.session=${original}`,
+        [{ key: turnKey, counted: true }],
+      );
+      yield* sql`insert into pending_codex_counts select owner,session from history_sessions where session=${original}`;
+      yield* markCodexCopies().pipe(Effect.provide(hub.database));
+      yield* upload("new", 2);
+      assert.deepEqual(yield* readTokens(hub, reader.client), expected);
+    }),
+  ),
+);
+
+for (const scenario of [
+  "repeat",
+  "partial",
+  "gap",
+  "missing row",
+  "changed turn",
+  "unnamed request",
+] as const) {
+  test(
+    `a Codex copy charges each request once (${scenario})`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const hub = yield* setup;
+        const { history, reader, machineId, key, position } = hub;
+
+        const upload = Effect.fnUntraced(function* (day: number) {
+          const at = `2026-06-0${day}T10:00:00Z`;
+
+          const counts = (input: number) => ({
+            input,
+            output: input / 10,
+            cached: 0,
+            reasoning: 0,
+          });
+
+          const report = (name: string, last: number, total: number | null, identified = true) =>
+            line({
+              ...common,
+              at,
+              kind: "usage",
+              turn:
+                (scenario === "repeat" || scenario === "changed turn") && day === 2
+                  ? "new"
+                  : "turn",
+              model: "gpt-5",
+              request: null,
+              ...(identified && { responseId: name }),
+              last: counts(last),
+              total: total === null ? null : counts(total),
+            });
+
+          const a = report("a", 10, 10);
+
+          const b = report(
+            "b",
+            20,
+            scenario === "gap" || scenario === "partial" ? null : 30,
+            scenario !== "unnamed request",
+          );
+
+          const c = report("c", 30, 60);
+
+          const earlierReports = {
+            repeat: [report("a", 10, 10, false), a],
+            partial: [c],
+            gap: [a, c],
+            "missing row": [a, c],
+            "changed turn": [a, c],
+            "unnamed request": [a, c],
+          };
+
+          const copiedReports = scenario === "repeat" ? [a] : [a, b, c];
+          const events = day === 1 ? earlierReports[scenario] : copiedReports;
+
+          const session = NativeSessionId.make(randomUUID());
+
+          const pieces = [
+            header,
+            line({ ...common, kind: "user", at, body: "Drain the pool" }),
+            ...events,
+          ];
+
+          const saved = yield* history.append(machineId, {
+            ...key,
+            session,
+            position,
+            pieces,
+            target: pieces.length,
+          });
+
+          assert.equal(saved._tag, "Position");
+
+          return SessionId.make(session);
+        });
+
+        const earlier = yield* upload(1);
+        yield* readTokens(hub, reader.client);
+        const copy = yield* upload(2);
+        assert.match(yield* readTokens(hub, reader.client), [
+          { input: scenario === "repeat" ? 10 : 60 },
+        ]);
+
+        const promptCost = (session: typeof SessionId.Type) =>
+          reader
+            .client("PromptTotals", { session })
+            .pipe(Effect.map((rows) => rows.at(-1)?.cost?.known));
+
+        if (scenario === "repeat") {
+          assert(yield* promptCost(earlier));
+          assert.equal(yield* promptCost(copy), undefined);
+        }
+
+        if (scenario === "changed turn") {
+          const purge = yield* hub.rpc(hub.owner, { _tag: "Purge", session: copy, otherCopies: 0 });
+          assert.equal(purge.outcome, "Success");
+          const restored = yield* readTokens(hub, reader.client);
+          assert.equal(
+            restored.reduce((sum, row) => sum + row.input, 0),
+            60,
+          );
+        }
       }),
     ),
   );

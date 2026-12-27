@@ -9,7 +9,12 @@ import { lockHistory } from "../history/lockHistory.ts";
 import { readTime } from "../history/sessionSummary.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
-import { codexTurnKey, modelResponses, type ModelResponse } from "./modelResponses.ts";
+import {
+  codexTurnKey,
+  modelResponses,
+  peerBreakdown,
+  type ModelResponse,
+} from "./modelResponses.ts";
 import { readBranches } from "./recordedBranch.ts";
 import { totalsBy, usageRows } from "./usageTotals.ts";
 
@@ -30,12 +35,8 @@ export interface HeldResponse extends ModelResponse {
   readonly at: string;
 }
 
-function heldKeys({ key, copyKey }: HeldResponse) {
-  return copyKey ? [key, copyKey] : [key];
-}
-
-export function responseKeys(response: HeldResponse) {
-  return response.coveredBy ? [response.key, response.coveredBy] : heldKeys(response);
+export function responseKeys({ key, copyKey }: HeldResponse) {
+  return copyKey && copyKey !== key ? [key, copyKey] : [key];
 }
 
 const decodePeerReports = Schema.decodeUnknownResult(
@@ -70,18 +71,36 @@ function legacyReports(reports: readonly RecordedUsage[]) {
   return keys;
 }
 
-export const copiedResponseIds = Effect.fnUntraced(function* (
+export const recordedResponses = Effect.fnUntraced(function* (
   owner: UserId,
   reports: readonly RecordedUsage[],
 ) {
-  const missing = reports.flatMap(({ session, details }) => {
-    const key = codexTurnKey(details);
+  const sessions = Map.groupBy(reports, ({ session }) => session);
+  const counted = new Map<typeof SessionId.Type, ReturnType<typeof modelResponses>>();
+  const missing: { session: string; key: string }[] = [];
 
-    return key && details.last && !details.responseId ? [{ session, key }] : [];
-  });
+  for (const [session, rows] of sessions) {
+    const local = modelResponses(rows.map(({ details }) => details));
+    counted.set(session, local);
+
+    for (const {
+      copyKey,
+      gapEnd,
+      key,
+      reports: [index],
+    } of local.responses) {
+      const report = rows[index ?? -1]?.details;
+
+      if (gapEnd) {
+        missing.push({ session, key: gapEnd });
+      } else if (key && !copyKey && report?.last && key === codexTurnKey(report)) {
+        missing.push({ session, key });
+      }
+    }
+  }
 
   if (!missing.length) {
-    return (report: Usage) => report;
+    return counted;
   }
 
   const sql = yield* SqlClient.SqlClient;
@@ -98,7 +117,7 @@ export const copiedResponseIds = Effect.fnUntraced(function* (
   const parsed = decodePeerReports(copies);
 
   if (parsed._tag === "Failure" || !parsed.success.length) {
-    return (report: Usage) => report;
+    return counted;
   }
 
   const ids = new Map<string, string | null>();
@@ -111,12 +130,24 @@ export const copiedResponseIds = Effect.fnUntraced(function* (
 
   const keys = legacyReports(reports);
 
-  return (report: Usage) => {
-    const key = keys.get(report);
-    const responseId = key && ids.get(key);
+  const explained = peerBreakdown(
+    [...Map.groupBy(parsed.success, ({ session }) => session).values()].map((rows) =>
+      rows.map(({ details }) => details),
+    ),
+  );
 
-    return responseId && !report.responseId ? { ...report, responseId } : report;
-  };
+  for (const [session, rows] of sessions) {
+    const identified = rows.map(({ details }) => {
+      const key = keys.get(details);
+      const responseId = key && ids.get(key);
+
+      return responseId && !details.responseId ? { ...details, responseId } : details;
+    });
+
+    counted.set(session, modelResponses(identified, explained));
+  }
+
+  return counted;
 });
 
 export const bucketMillis = 15 * 60 * 1000;
@@ -180,30 +211,42 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
   const reports = decodeUsage(rows);
   const events = reports._tag === "Failure" ? [] : reports.success.map(({ details }) => details);
 
-  const identify = yield* copiedResponseIds(
+  const counted = yield* recordedResponses(
     owner,
     events.map((details) => ({ session, details })),
   );
 
-  const { held, unusable } = heldResponses(session, modelResponses(events.map(identify)));
+  const { held, unusable } = heldResponses(session, counted.get(session) ?? modelResponses([]));
 
   const holdings = JSON.stringify(
     held.flatMap((response) =>
-      heldKeys(response).map((key) => ({ key, at: response.at, output: response.output })),
+      [...responseKeys(response), ...(response.gapEnd ? [`gap/${response.gapEnd}`] : [])].map(
+        (key) => ({
+          key,
+          at: response.at,
+          output: response.output,
+          alias: key === response.copyKey ? response.key : null,
+        }),
+      ),
     ),
   );
 
-  yield* sql`with current as (
-      select key,at,output
-      from jsonb_to_recordset(${holdings}::jsonb) as r(key text,at timestamptz,output bigint)
+  yield* sql`with holdings as (
+      select * from jsonb_to_recordset(${holdings}::jsonb) as r(key text,at timestamptz,output bigint,alias text)
+    ), current as (
+      select key,at,output from holdings
     ), saved as (
       select key,at,output from history_responses where owner=${owner} and session=${session}
     ), changed as (
       (table current except table saved) union (table saved except table current)
+    ), affected as (
+      select key from changed
+      union select alias from holdings join changed using(key) where alias is not null
+      union select 'gap/' || key from changed where key like '["codex",%'
     ), recounted as (
       update history_sessions s set counted_chain=null
       where s.owner=${owner} and s.session<>${session} and s.session=any(array(
-        select holder.session from changed c cross join lateral (
+        select holder.session from affected c cross join lateral (
           select r.session from history_responses r where r.owner=${owner} and r.key=c.key offset 0
         ) holder
       ))
@@ -251,6 +294,32 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
   return null;
 });
 
+const sessionsPerBatch = 200;
+
+export const markCodexCopies = Effect.fnUntraced(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const next = yield* sql`with cursor as (
+    delete from pending_codex_counts returning owner,session
+  ), batch as materialized (
+    select h.owner,h.session,h.source_tool,h.events from cursor p cross join lateral (
+      select * from history_sessions where (owner,session)>=(p.owner,p.session)
+      order by owner,session limit ${sessionsPerBatch + 1}
+    ) h
+  ), marked as (
+    update history_sessions s set counted_chain=null,calls_prepared_from=null
+    from (select * from batch order by owner,session limit ${sessionsPerBatch}) b
+    where s.owner=b.owner and s.session=b.session and (s.counted_chain is not null or s.calls_prepared_from is not null)
+      and not s.purged and coalesce(b.source_tool,'codex')='codex'
+      and exists(select 1 from history_events e where e.owner=b.owner and e.session=b.session
+        and e.ordinal<b.events and e.kind='usage' and e.details::json->>'responseId' is not null)
+  )
+  insert into pending_codex_counts select owner,session from batch order by owner,session offset ${sessionsPerBatch}
+  returning session`;
+
+  return next.length > 0;
+});
+
 export class UsageCounter extends Context.Service<
   UsageCounter,
   { readonly countStale: Effect.Effect<void, StorageError> }
@@ -273,7 +342,17 @@ export class UsageCounter extends Context.Service<
         Effect.withSpan("UsageCounter.countStale", diagnostic("history")),
       );
 
-      yield* repeatInBackground(countStale, "Usage counting");
+      let pending = true;
+
+      const count = Effect.gen(function* () {
+        if (pending) {
+          pending = yield* markCodexCopies();
+        }
+
+        yield* countStale;
+      });
+
+      yield* repeatInBackground(count, "Usage counting");
 
       return UsageCounter.of({ countStale });
     }),
