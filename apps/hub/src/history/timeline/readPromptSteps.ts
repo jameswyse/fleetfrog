@@ -93,7 +93,7 @@ const readEvents = Effect.fnUntraced(function* (owner: UserId, runs: readonly Ru
     where e.kind in ('user','developer','system','assistant','call','result','usage','compaction','gap')
     order by r.run,e.ordinal`.pipe(Effect.flatMap(decodeEvents));
 
-  const { failureOf } = yield* recordedFailures(
+  const { failureOf, endOf } = yield* recordedFailures(
     owner,
     events.flatMap((recorded) => {
       const session = runs[recorded.run]?.session;
@@ -111,7 +111,7 @@ const readEvents = Effect.fnUntraced(function* (owner: UserId, runs: readonly Ru
     ({ run }) => runs[run],
   );
 
-  return { eventsByRun, failureOf, compactions };
+  return { eventsByRun, failureOf, endOf, compactions };
 });
 
 const priceResponses = Effect.fnUntraced(function* (
@@ -170,7 +170,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
   const prompt = family.prompts.findLast(({ from }) => from <= at) ?? family.prompts[0];
   const during = family.runs.filter((run) => promptOf(run) === prompt);
   const placed = new Set(during);
-  const { eventsByRun: events, failureOf, compactions } = yield* readEvents(owner, during);
+  const { eventsByRun: events, failureOf, endOf, compactions } = yield* readEvents(owner, during);
 
   const responses = Map.groupBy(
     yield* priceResponses(
@@ -186,6 +186,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
       buildSteps(events.get(run) ?? [], responsesByEvent(responses.get(run) ?? []), {
         startedAt: run.at,
         origin: prompt.at,
+        endOf: (call, ordinal) => endOf(run.session, call, ordinal),
         failureOf: (call, result, guess) =>
           failureOf({ session: run.session, call, result }, guess),
         compactionAt: (ordinal) => compactions.get(run.session)?.get(ordinal),

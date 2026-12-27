@@ -21,6 +21,8 @@ const decodeRecords = Schema.decodeUnknownEffect(
       call: Schema.String,
       covered: Schema.Int,
       hasRow: Schema.Boolean,
+      event: Schema.NullOr(Schema.Int),
+      end: Schema.NullOr(Schema.Int),
       outcome: Schema.NullOr(ToolOutcome),
       exitCode: Schema.NullOr(Schema.Int),
     }),
@@ -52,7 +54,8 @@ export const recordedFailures = Effect.fnUntraced(function* (
 
   const records = Array.isReadonlyArrayNonEmpty(calls)
     ? yield* sql`select c.session,c.call,greatest(s.activity_events,s.previous_activity_events) as covered,
-          a.key is not null as "hasRow",
+          a.key is not null as "hasRow",a.event,
+          case when s.source_tool='pi' then (extract(epoch from a.until)*1000)::float8 end as "end",
           case when a.event is not null then a.details->>'outcome' end as outcome,
           a.details->'exitCode' as "exitCode"
         from jsonb_to_recordset(${JSON.stringify(calls.map(({ session, call }) => ({ session, call })))}::jsonb)
@@ -65,6 +68,11 @@ export const recordedFailures = Effect.fnUntraced(function* (
   const recorded = new Map(records.map((record) => [nameOf(record), record]));
 
   return {
+    endOf: (session: string, call: string, ordinal: number) => {
+      const record = recorded.get(nameOf({ session, call }));
+
+      return record?.event === ordinal ? record.end : null;
+    },
     isKnown: (call: Call) => recordedOutcome(recorded.get(nameOf(call)), call.result) !== null,
     failureOf: (call: Call, guess: ToolFailure | null): ToolFailure | null => {
       const record = recorded.get(nameOf(call));
