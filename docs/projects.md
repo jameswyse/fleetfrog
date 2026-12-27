@@ -28,7 +28,7 @@ When you link a repo, sessions that ran in any copy of it join the project. Sess
 
 ## Work in a project
 
-In **Repos**, search by name or purpose. Fetch and Pull apply to the repos that match your search and filters.
+In **Repos**, search by name or purpose. Choose **View** to show, hide or reorder machine columns. The [Repos grid](repos.md) and all projects share those settings. Fetch and Pull apply to the repos that match your search and filters, including copies on hidden machines.
 
 **Usage** starts with the last 30 days by model. Changing the period, grouping or sort order here leaves your main [Usage](usage.md) view unchanged. Both views share your columns and choice of cost or tokens.
 
