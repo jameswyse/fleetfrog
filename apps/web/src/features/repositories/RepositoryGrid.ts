@@ -348,7 +348,7 @@ export const RepositoryGrid = Html.component({
               .attr(keepsPlace, "")
               .attr("data-preview-grid", "")
               .class(
-                `relative min-h-0 w-full max-w-repositories max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
+                `relative min-h-[min(12rem,100dvh)] w-full max-w-repositories max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
               )
               .children(
                 h.div

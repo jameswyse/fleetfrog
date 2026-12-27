@@ -129,8 +129,12 @@ test("[deterministic] every page and menu grows and fits the screen with text at
     await expect(screen.getByRole("region", { name: "Step contents" })).toBeAttached();
     await expect.poll(endOfStepCanBeRead).toBe(true);
 
-    for (const height of [844, 568]) {
-      await browser.setViewport({ width: 320, height });
+    for (const [width, height] of [
+      [320, 844],
+      [320, 568],
+      [844, 390],
+    ] as const) {
+      await browser.setViewport({ width, height });
       await browser.goto(`${hub.url}/repos/grid`);
       await enlargeText();
       await expect(screen.getByRole("rowheader").last()).toBeAttached();
