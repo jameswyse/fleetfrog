@@ -7,7 +7,7 @@ pub(super) async fn disks(filesystems: &mut Vec<Filesystem>, home: Option<&str>)
     }
     let output = ask("lvs", || list_storage("lvs", &[
         "--noheadings", "--units", "b", "--nosuffix", "--separator", "|",
-        "-o", "vg_name,lv_name,lv_attr,lv_size,data_percent,pool_lv,lv_kernel_major,lv_kernel_minor"
+        "-o", "vg_name,lv_name,lv_attr,lv_size,data_percent,pool_lv,lv_kernel_major,lv_kernel_minor,lv_dm_path"
     ])).await;
     match output {
         Ok(Some(output)) => read(&output, filesystems, home),
@@ -33,7 +33,18 @@ fn read(output: &str, filesystems: &mut Vec<Filesystem>, home: Option<&str>) -> 
     let mut volumes = BTreeMap::new();
     for line in output.lines() {
         let fields: Vec<_> = line.split('|').map(str::trim).collect();
-        let [group, name, attrs, size, percent, pool, major, minor] = fields[..] else {
+        let [
+            group,
+            name,
+            attrs,
+            size,
+            percent,
+            pool,
+            major,
+            minor,
+            device,
+        ] = fields[..]
+        else {
             continue;
         };
         if attrs.starts_with('t')
@@ -42,7 +53,13 @@ fn read(output: &str, filesystems: &mut Vec<Filesystem>, home: Option<&str>) -> 
             let name = format!("{group}/{name}");
             pools.insert(name.clone(), disk(name, space, false));
         } else if attrs.starts_with('V') && !pool.is_empty() {
-            volumes.insert(format!("{major}:{minor}"), format!("{group}/{pool}"));
+            let pool = format!("{group}/{pool}");
+            volumes.insert(format!("{major}:{minor}"), pool.clone());
+            volumes.insert(format!("/dev/{group}/{name}"), pool.clone());
+            if let Ok(minor) = minor.parse::<u32>() {
+                volumes.insert(format!("/dev/dm-{minor}"), pool.clone());
+            }
+            volumes.insert(device.to_string(), pool);
         }
     }
     filesystems.retain(|filesystem| {
@@ -66,16 +83,16 @@ mod tests {
     #[test]
     fn reports_thin_pools_instead_of_their_virtual_disks() {
         let mounts = parse_mounts(
-            "20 1 253:1 / / rw - ext4 /dev/mapper/os-root rw\n21 1 253:4 / /home rw - ext4 /dev/mapper/vg-home rw\n22 1 253:5 / /data rw - xfs /dev/mapper/vg-data rw",
+            "20 1 253:1 / / rw - ext4 /dev/mapper/os-root rw\n21 1 0:46 /@home /home rw - btrfs /dev/mapper/vg-home rw\n22 1 253:5 / /data rw - xfs /dev/mapper/vg-data rw\n23 1 0:47 / /projects rw - btrfs /dev/dm-4 rw\n24 1 0:48 / /code rw - btrfs /dev/vg/home rw",
         );
         let mut disks = local_filesystems(&mounts);
-        let output = "  os|root|-wi-a-----|12000|||253|1
-  vg|home|Vwi-a-tz--|9000|10.00|store|253|4
-  vg|data|Vwi-a-tz--|10000|40.00|store|253|5
-  vg|store|twi-aotz--|8000|62.50||253|2
-  other|store|twi-aotz--|1000|0.00||253|6
-  other|offline|twi---tz--|1000||||";
-        let pools = read(output, &mut disks, Some("253:4"));
+        let output = "  os|root|-wi-a-----|12000|||253|1|/dev/mapper/os-root
+  vg|home|Vwi-a-tz--|9000|10.00|store|253|4|/dev/mapper/vg-home
+  vg|data|Vwi-a-tz--|10000|40.00|store|253|5|/dev/mapper/vg-data
+  vg|store|twi-aotz--|8000|62.50||253|2|/dev/mapper/vg-store
+  other|store|twi-aotz--|1000|0.00||253|6|/dev/mapper/other-store
+  other|offline|twi---tz--|1000|||||";
+        let pools = read(output, &mut disks, Some("/dev/mapper/vg-home"));
         assert_eq!(disks.len(), 1);
         assert_eq!(disks[0].name, "/");
         assert_eq!(pools.len(), 2);
@@ -98,7 +115,7 @@ mod tests {
                 point: "/home".into(),
             }];
             let output = format!(
-                "vg|home|Vwi-a-tz--|9000|10.00|store|253|4\nvg|store|twi-aotz--|8000|{reading}||253|2"
+                "vg|home|Vwi-a-tz--|9000|10.00|store|253|4|/dev/mapper/vg-home\nvg|store|twi-aotz--|8000|{reading}||253|2|/dev/mapper/vg-store"
             );
             assert!(read(&output, &mut disks, Some("253:4")).is_empty());
             assert_eq!(disks.len(), 1);

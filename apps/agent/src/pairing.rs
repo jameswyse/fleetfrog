@@ -14,6 +14,13 @@ use crate::hub::{hub_endpoint, post_json, tls};
 use crate::machine::{read_machine_info, suggest_discovery_roots};
 use crate::protocol::{AgentRequest, PairingFailure};
 
+pub const LOCAL_NETWORK_HELP: &str = "On this Mac, open System Settings › Privacy & Security › Local Network and allow fleetfrog. If you're using SSH, check the Mac's screen for a permission request.";
+
+pub fn suggest_local_network_access(message: &str) -> bool {
+    cfg!(target_os = "macos")
+        && message == std::io::Error::from_raw_os_error(libc::EHOSTUNREACH).to_string()
+}
+
 pub enum PairError {
     StorageUnavailable,
     Refused(String),
@@ -199,6 +206,16 @@ pub async fn pair_with_hub(invite: PairingInvite, insecure: bool) -> Result<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mac_with_no_route_offers_local_network_help_during_pairing() {
+        let message = |code| std::io::Error::from_raw_os_error(code).to_string();
+        assert_eq!(
+            suggest_local_network_access(&message(libc::EHOSTUNREACH)),
+            cfg!(target_os = "macos")
+        );
+        assert!(!suggest_local_network_access(&message(libc::ECONNREFUSED)));
+    }
 
     #[test]
     fn decodes_pairing_strings() {

@@ -86,7 +86,7 @@ pub fn text(screen: &Screen, status: &Status) -> String {
     if cfg!(target_os = "macos") {
         page.note(format!(
             "If the log says \"No route to host\", check local network access. {}",
-            crate::http::LOCAL_NETWORK_HELP
+            crate::pairing::LOCAL_NETWORK_HELP
         ));
     }
     page.finish()

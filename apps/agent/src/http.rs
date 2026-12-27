@@ -26,17 +26,6 @@ const MAXIMUM_BODY: usize = 64 * 1024 * 1024;
 /// GitHub sends a release download through one redirect, to its storage host.
 const MAXIMUM_REDIRECTS: usize = 5;
 
-pub const LOCAL_NETWORK_HELP: &str = "On this Mac, open System Settings › Privacy & Security › Local Network and allow fleetfrog. If you're using SSH, check the Mac's screen for a permission request.";
-
-fn connection_error(error: std::io::Error) -> String {
-    if cfg!(target_os = "macos") && error.kind() == std::io::ErrorKind::HostUnreachable {
-        return format!(
-            "{error}. macOS may have blocked local network access. {LOCAL_NETWORK_HELP}"
-        );
-    }
-    error.to_string()
-}
-
 /// Opens a connection to the URL's host, with TLS when `tls` is given.
 pub async fn open_stream(url: &Url, tls: Option<rustls::ClientConfig>) -> Result<Stream, String> {
     let host = url
@@ -54,7 +43,7 @@ pub async fn open_stream(url: &Url, tls: Option<rustls::ClientConfig>) -> Result
     let tcp = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((bare.as_str(), port)))
         .await
         .map_err(|_| timed_out())?
-        .map_err(connection_error)?;
+        .map_err(|error| error.to_string())?;
 
     let _ = tcp.set_nodelay(true);
 
@@ -439,15 +428,6 @@ pub async fn get(url: &Url) -> Result<Vec<u8>, GetError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_mac_with_no_route_explains_how_to_allow_local_network_access() {
-        let error = std::io::Error::from_raw_os_error(libc::EHOSTUNREACH);
-        let message = connection_error(error);
-        assert_eq!(message.contains("Local Network"), cfg!(target_os = "macos"));
-        let other = std::io::Error::from_raw_os_error(libc::ECONNREFUSED);
-        assert_eq!(other.to_string(), connection_error(other));
-    }
 
     async fn read(response: &[u8]) -> Result<(u16, String), String> {
         let mut reader = BufReader::new(response);

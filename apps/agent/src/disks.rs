@@ -395,7 +395,7 @@ async fn read_linux_disks(HomeDisk { home, mounts }: &HomeDisk) -> Vec<Disk> {
     disks
 }
 
-async fn read_mac_disks() -> Vec<Disk> {
+async fn read_mac_home() -> Vec<Disk> {
     let home = paths::home();
     let volume_folder = home.clone();
     let (space, volume) = tokio::join!(
@@ -418,22 +418,24 @@ async fn read_mac_disks() -> Vec<Disk> {
                 .map_or(0, |available| available.saturating_sub(space.free_bytes)),
         });
     }
-    #[cfg(target_os = "macos")]
-    disks.extend(mac::read_attached(home).await);
     disks
 }
 
 pub async fn read_disks() -> Vec<Disk> {
-    if cfg!(target_os = "macos") {
-        read_mac_disks().await
-    } else {
-        read_linux_disks(&HomeDisk::read(&paths::home())).await
+    #[cfg(target_os = "macos")]
+    {
+        let (mut disks, attached) =
+            tokio::join!(read_mac_home(), mac::read_attached(paths::home()));
+        disks.extend(attached);
+        disks
     }
+    #[cfg(not(target_os = "macos"))]
+    read_linux_disks(&HomeDisk::read(&paths::home())).await
 }
 
 pub async fn read_disks_with(home: &HomeDisk) -> Vec<Disk> {
     if cfg!(target_os = "macos") {
-        read_mac_disks().await
+        read_mac_home().await
     } else {
         read_linux_disks(home).await
     }

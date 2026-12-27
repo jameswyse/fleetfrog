@@ -38,11 +38,19 @@ pub(crate) fn mounted_volumes() -> Option<Vec<Volume>> {
     }
 }
 
-fn attached(mut volumes: Vec<Volume>, home: &str) -> Vec<Filesystem> {
+fn attached(mut volumes: Vec<Volume>, home: &str, images: &str) -> Vec<Filesystem> {
+    let image_devices: HashSet<_> = images
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|name| name.starts_with("/dev/disk"))
+        .collect();
     let mut excluded = HashSet::new();
     let mut filesystems = BTreeMap::new();
     volumes.sort_by(|a, b| a.point.cmp(&b.point));
     for volume in volumes {
+        if image_devices.contains(volume.source.as_str()) {
+            continue;
+        }
         let Some(device) = volume.source.strip_prefix("/dev/disk") else {
             continue;
         };
@@ -73,8 +81,27 @@ fn attached(mut volumes: Vec<Volume>, home: &str) -> Vec<Filesystem> {
 
 #[cfg(target_os = "macos")]
 pub(super) async fn read_attached(home: String) -> Vec<crate::protocol::Disk> {
-    let drives = super::ask("mount table", move || {
-        attached(mounted_volumes().unwrap_or_default(), &home)
+    let volumes = super::ask("mount table", mounted_volumes)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    if !volumes
+        .iter()
+        .any(|v| v.writable && v.point.starts_with("/Volumes/"))
+    {
+        return Vec::new();
+    }
+    let images = crate::process::run_tool("/usr/bin/hdiutil", "/", &["info"])
+        .await
+        .unwrap_or_default();
+    let drives = super::ask("home volume", move || {
+        let resolved = std::fs::canonicalize(&home).ok();
+        let home = resolved
+            .as_deref()
+            .and_then(|path| path.to_str())
+            .unwrap_or(&home);
+        attached(volumes, home, &images)
     })
     .await
     .unwrap_or_default();
@@ -102,14 +129,19 @@ mod tests {
             volume("/Volumes/Photos", "/dev/disk5s1", false, true),
             volume("/Volumes/Music", "/dev/disk5s2", false, true),
             volume("/Volumes/Home", "/dev/disk6s2", true, true),
+            volume("/Volumes/Scratch", "/dev/disk9s1", true, true),
             volume("/Volumes/Installer", "/dev/disk7s1", false, false),
             volume("/Volumes/Remote", "//server/share", false, true),
             volume("/Volumes/Projects/nested", "/dev/disk8s1", false, true),
         ];
-        let mut disks: Vec<_> = attached(volumes, "/Volumes/Home/person")
-            .into_iter()
-            .map(|disk| disk.point)
-            .collect();
+        let mut disks: Vec<_> = attached(
+            volumes,
+            "/Volumes/Home/person",
+            "/dev/disk9\tGUID_partition_scheme\n/dev/disk9s1\tApple_APFS\t/Volumes/Scratch",
+        )
+        .into_iter()
+        .map(|disk| disk.point)
+        .collect();
         disks.sort();
         assert_eq!(
             disks,
