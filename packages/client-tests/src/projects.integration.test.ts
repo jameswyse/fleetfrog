@@ -202,6 +202,7 @@ test(
         { ...disks[1], usedPercent: 100 },
       ];
 
+      yield* machines.rename({ machineId, customName: info.hostname });
       yield* machines.recordUsage({
         machineId,
         usage: {
