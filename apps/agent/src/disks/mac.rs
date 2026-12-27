@@ -1,11 +1,20 @@
 use super::Filesystem;
 use std::collections::{BTreeMap, HashSet};
 
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Volume {
     pub point: String,
     pub source: String,
     apfs: bool,
     writable: bool,
+}
+
+impl Volume {
+    fn candidate(&self) -> bool {
+        self.writable
+            && self.source.starts_with("/dev/disk")
+            && std::path::Path::new(&self.point).parent() == Some(std::path::Path::new("/Volumes"))
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -38,13 +47,25 @@ pub(crate) fn mounted_volumes() -> Option<Vec<Volume>> {
     }
 }
 
-fn attached(mut volumes: Vec<Volume>, home: &str, images: &str) -> Vec<Filesystem> {
+fn attached(mut volumes: Vec<Volume>, home: &str, images: &str, roles: &str) -> Vec<Filesystem> {
     let image_devices: HashSet<_> = images
         .lines()
         .filter_map(|line| line.split_whitespace().next())
         .filter(|name| name.starts_with("/dev/disk"))
         .collect();
-    let mut excluded = HashSet::new();
+    let container =
+        |device: &str| format!("/dev/disk{}", device.split('s').next().unwrap_or(device));
+    let mut excluded: HashSet<_> = roles
+        .lines()
+        .filter_map(|line| {
+            let (_, role) = line.split_once("APFS Volume Disk (Role):")?;
+            let device = role
+                .trim()
+                .strip_suffix(" (Backup)")?
+                .strip_prefix("disk")?;
+            Some(container(device))
+        })
+        .collect();
     let mut filesystems = BTreeMap::new();
     volumes.sort_by(|a, b| a.point.cmp(&b.point));
     for volume in volumes {
@@ -54,17 +75,16 @@ fn attached(mut volumes: Vec<Volume>, home: &str, images: &str) -> Vec<Filesyste
         let Some(device) = volume.source.strip_prefix("/dev/disk") else {
             continue;
         };
+        let candidate = volume.candidate();
         let id = if volume.apfs {
-            format!("/dev/disk{}", device.split('s').next().unwrap_or(device))
+            container(device)
         } else {
             volume.source
         };
         let point = volume.point;
         if point == "/" || point == "/System/Volumes/Data" || super::is_within(home, &point) {
             excluded.insert(id);
-        } else if volume.writable
-            && std::path::Path::new(&point).parent() == Some(std::path::Path::new("/Volumes"))
-        {
+        } else if candidate {
             filesystems.entry(id).or_insert(point);
         }
     }
@@ -79,38 +99,132 @@ fn attached(mut volumes: Vec<Volume>, home: &str, images: &str) -> Vec<Filesyste
         .collect()
 }
 
-#[cfg(target_os = "macos")]
-pub(super) async fn read_attached(home: String) -> Vec<crate::protocol::Disk> {
-    let volumes = super::ask("mount table", mounted_volumes)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    if !volumes
-        .iter()
-        .any(|v| v.writable && v.point.starts_with("/Volumes/"))
-    {
-        return Vec::new();
+#[derive(Default)]
+struct DriveList {
+    mounts: Vec<Volume>,
+    drives: Vec<Filesystem>,
+}
+
+impl DriveList {
+    async fn refresh(
+        &mut self,
+        mounts: Vec<Volume>,
+        identify: impl AsyncFnOnce(Vec<Volume>) -> Option<Vec<Filesystem>>,
+    ) -> Vec<Filesystem> {
+        if self.mounts == mounts {
+            return self.drives.clone();
+        }
+        let mut drives = Vec::new();
+        if mounts.iter().any(Volume::candidate) {
+            let Some(found) = identify(mounts.clone()).await else {
+                return Vec::new();
+            };
+            drives = found;
+        }
+        self.mounts = mounts;
+        self.drives = drives.clone();
+        drives
     }
-    let images = crate::process::run_tool("/usr/bin/hdiutil", "/", &["info"])
-        .await
-        .unwrap_or_default();
-    let drives = super::ask("home volume", move || {
+}
+
+#[cfg(target_os = "macos")]
+async fn identify(volumes: Vec<Volume>, home: String) -> Option<Vec<Filesystem>> {
+    use crate::process::run_tool;
+    let (images, roles) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::try_join!(run_tool("/usr/bin/hdiutil", "/", &["info"]), async {
+            if volumes.iter().any(|v| v.apfs && v.candidate()) {
+                run_tool("/usr/sbin/diskutil", "/", &["apfs", "list"]).await
+            } else {
+                Ok(String::new())
+            }
+        })
+    })
+    .await
+    .ok()?
+    .ok()?;
+    super::ask("home volume", move || {
         let resolved = std::fs::canonicalize(&home).ok();
         let home = resolved
             .as_deref()
             .and_then(|path| path.to_str())
             .unwrap_or(&home);
-        attached(volumes, home, &images)
+        attached(volumes, home, &images, &roles)
     })
     .await
-    .unwrap_or_default();
+    .ok()
+}
+
+#[cfg(target_os = "macos")]
+pub(super) async fn read_attached(home: String) -> Vec<crate::protocol::Disk> {
+    static LIST: tokio::sync::Mutex<DriveList> = tokio::sync::Mutex::const_new(DriveList {
+        mounts: Vec::new(),
+        drives: Vec::new(),
+    });
+    let volumes = super::ask("mount table", mounted_volumes)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let drives = LIST
+        .lock()
+        .await
+        .refresh(volumes, async |volumes| identify(volumes, home).await)
+        .await;
     super::read_filesystems(drives, None).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skips_time_machine_even_if_another_volume_shares_its_space() {
+        let volume = |name: &str, device: &str| Volume {
+            point: format!("/Volumes/{name}"),
+            source: format!("/dev/{device}"),
+            apfs: true,
+            writable: true,
+        };
+        let volumes = vec![
+            volume("Archive", "disk5s1"),
+            volume("Backups", "disk5s2"),
+            volume("Projects", "disk6s1"),
+        ];
+        let roles = "    |   APFS Volume Disk (Role):   disk5s1 (No specific role)
+        APFS Volume Disk (Role):   disk5s2 (Backup)";
+        let disks = attached(volumes, "/Users/test", "", roles);
+        assert_eq!(disks.len(), 1);
+        assert_eq!(disks[0].point, "/Volumes/Projects");
+    }
+
+    #[tokio::test]
+    async fn checks_drive_types_again_only_after_a_mount_change() {
+        let mut list = DriveList::default();
+        let mounts = vec![Volume {
+            point: "/Volumes/Drive".into(),
+            source: "/dev/disk5s1".into(),
+            apfs: true,
+            writable: true,
+        }];
+        let probe = async |mounts| Some(attached(mounts, "/Users/test", "", ""));
+        assert!(
+            list.refresh(mounts.clone(), async |_| None)
+                .await
+                .is_empty()
+        );
+        assert_eq!(list.refresh(mounts.clone(), probe).await.len(), 1);
+        let unexpected = async |_| panic!("mounts did not change or no drives are attached");
+        assert_eq!(list.refresh(mounts.clone(), unexpected).await.len(), 1);
+        let mut nested = mounts.clone();
+        nested[0].point.push_str("/nested");
+        assert!(list.refresh(nested, unexpected).await.is_empty());
+        assert!(list.refresh(Vec::new(), unexpected).await.is_empty());
+        assert!(
+            list.refresh(mounts, async |_| Some(Vec::new()))
+                .await
+                .is_empty()
+        );
+    }
 
     #[test]
     fn counts_writable_local_drives_once_per_container() {
@@ -138,6 +252,7 @@ mod tests {
             volumes,
             "/Volumes/Home/person",
             "/dev/disk9\tGUID_partition_scheme\n/dev/disk9s1\tApple_APFS\t/Volumes/Scratch",
+            "",
         )
         .into_iter()
         .map(|disk| disk.point)

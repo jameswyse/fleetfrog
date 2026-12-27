@@ -48,7 +48,9 @@ If a computer will never hold repos or run coding agents, such as a DNS server, 
 
 Fleet adds a machine's disks together. To show the fullest disk or a particular one instead, change **Disk use** in the machine's settings.
 
-On a Mac, Fleet includes writable local drives mounted under `/Volumes`. Volumes that share an APFS container count once. On Linux, Fleet shows active LVM thin pools when the agent can read them with `lvs`. A pool replaces its mounted thin volumes in the total. If the agent can't read the pool, it still reports the mounted filesystems.
+On a Mac, Fleet includes writable local drives mounted under `/Volumes`. It skips disk images and APFS containers used for Time Machine. Other volumes that share an APFS container count once.
+
+On Linux, the agent runs as your user. If `lvs` needs root access, Fleet shows mounted filesystems. If your user can read active LVM thin pools, Overview counts each pool in place of its mounted thin volumes. The Disk tab still measures the filesystem that holds your home folder.
 
 ### Choose where it looks for repos
 

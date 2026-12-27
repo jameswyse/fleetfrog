@@ -147,7 +147,7 @@ impl Mount {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Filesystem {
     id: String,
     name: String,
@@ -339,7 +339,10 @@ async fn read_filesystems(filesystems: Vec<Filesystem>, home: Option<&str>) -> V
     .collect()
 }
 
-async fn read_linux_disks(HomeDisk { home, mounts }: &HomeDisk) -> Vec<Disk> {
+async fn read_linux_disks(
+    HomeDisk { home, mounts }: &HomeDisk,
+    aggregate_thin_pools: bool,
+) -> Vec<Disk> {
     let home = home.to_string_lossy().into_owned();
     let home_mount = mount_holding(mounts, &home);
     let home_on_zfs = home_mount.is_some_and(Mount::is_zfs);
@@ -349,7 +352,11 @@ async fn read_linux_disks(HomeDisk { home, mounts }: &HomeDisk) -> Vec<Disk> {
     let (mut disks, pools) = tokio::join!(
         async {
             let home = home_mount.map(Mount::filesystem);
-            let mut disks = thin::disks(&mut filesystems, home).await;
+            let mut disks = if aggregate_thin_pools {
+                thin::disks(&mut filesystems, home).await
+            } else {
+                Vec::new()
+            };
             disks.extend(read_filesystems(filesystems, home).await);
             disks
         },
@@ -430,14 +437,14 @@ pub async fn read_disks() -> Vec<Disk> {
         disks
     }
     #[cfg(not(target_os = "macos"))]
-    read_linux_disks(&HomeDisk::read(&paths::home())).await
+    read_linux_disks(&HomeDisk::read(&paths::home()), true).await
 }
 
 pub async fn read_disks_with(home: &HomeDisk) -> Vec<Disk> {
     if cfg!(target_os = "macos") {
         read_mac_home().await
     } else {
-        read_linux_disks(home).await
+        read_linux_disks(home, false).await
     }
 }
 
