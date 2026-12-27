@@ -45,6 +45,7 @@ Machines, repos and settings change through two tools. Use them only for what th
 2. Check that what it lists is what the person meant. If it covers more than they asked for, choose only their part or ask.
 3. Call \`actions-run\` with the action, the \`revision\` and the input. If something changed since you looked, list it again and check it before you retry.
 4. If it returns a batch, list the \`batch\` area with that ID until it finishes, then report what failed or was skipped as well as what worked.
+5. If it returns a link, nothing has changed yet. Give the person the link and a short line saying what approving it will do. Later, list the \`requests\` area with that ID to see what they decided.
 
 If \`actions-run\` is missing or refused, the person can allow it for this client in **Settings › Clients**. Tell them which access it needs.
 
