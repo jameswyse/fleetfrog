@@ -178,7 +178,18 @@ test(
         assert.deepEqual(sent.payload, {
           request: {
             _tag: "Targeted",
-            runs: [{ machineId: machine.id, request: { _tag: "Discard", path: checkout.path } }],
+            runs: [
+              {
+                machineId: machine.id,
+                request: { _tag: "Discard", path: checkout.path },
+                guard: {
+                  repositoryKey: repository.key,
+                  branch: "current",
+                  commit: null,
+                  changes: { changed: [], untracked: ["notes", "scratch"] },
+                },
+              },
+            ],
           },
         });
         yield* write({ _tag: "Exit", clientId: 0, requestId: sent.id, exit: Exit.fail(error) });
@@ -201,6 +212,41 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test("discard stops on an empty list and still checks the repo and HEAD for a capped list", () => {
+  const scene = HtmlScene.start(DiscardDialog, discard);
+  scene.props({ ...target, checkout, git: mainGit });
+  assert(scene.query(Locator.text("There are no changes left to discard.")));
+  assert.equal(scene.query(button("Discard 0 files")), undefined);
+  const incomplete = { ...mainGit, untracked: { items: ["one"], total: 201 } };
+  scene.props({ ...target, checkout: checkoutWith(incomplete), git: incomplete });
+  assert(scene.query(Locator.text("The agent reported only some files")));
+  scene.click(button("Discard changes")).expectExact(
+    startBatch({
+      _tag: "Targeted",
+      runs: [
+        {
+          machineId: machine.id,
+          request: { _tag: "Discard", path: checkout.path },
+          guard: { repositoryKey: repository.key, branch: "current", commit: null },
+        },
+      ],
+    }),
+  );
+});
+
+test("discard explains that an untracked folder includes later additions", () => {
+  const folder = { ...mainGit, untracked: { items: ["scratch/"], total: 1 } };
+
+  const scene = HtmlScene.start(DiscardDialog, {
+    ...target,
+    checkout: checkoutWith(folder),
+    git: folder,
+  });
+
+  assert(scene.query(Locator.text("includes new files added inside it since the scan")));
+  assert(scene.query(button("Discard changes")));
+});
 
 test("discard counts changed and untracked files even when the preview is capped", () => {
   const mixed = {

@@ -547,14 +547,14 @@ export function planAction(options: {
         return skip(SkipReason.cases.OperationInProgress.make({ operation: tree.operation }));
       }
 
-      const files = changeCount(tree);
+      const files = tree.changed.length;
 
-      if (tree.changed.length > 0 && !stashChanges && !discardChanges) {
-        return skip(SkipReason.cases.UncommittedChanges.make({ files: tree.changed.length }));
+      if (files > 0 && !stashChanges && !discardChanges) {
+        return skip(SkipReason.cases.UncommittedChanges.make({ files }));
       }
 
-      const stashedFiles = stashChanges ? files : 0;
-      const discardedFiles = discardChanges && !stashChanges ? files : 0;
+      const stashedFiles = stashChanges && !discardChanges ? files : 0;
+      const discardedFiles = discardChanges ? files : 0;
       const from = tree.head;
 
       return succeed(
@@ -579,7 +579,6 @@ export function planAction(options: {
 
             if (stashedFiles > 0 || discardedFiles > 0) {
               tree.changed = [];
-              tree.untracked = [];
             }
 
             tree.head = branch;

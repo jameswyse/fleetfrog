@@ -22,7 +22,7 @@ import type { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
 import type { NewRun } from "../activity/activityStore.ts";
 
-type PlannedRun = Omit<NewRun, "id">;
+type PlannedRun = Omit<NewRun, "id"> & Pick<TargetedRun, "guard">;
 
 function labels(machine: Machine, repository: Repository) {
   return {
@@ -316,7 +316,7 @@ export const planBatch = Effect.fn("planBatch")(function* (
     ) satisfies BatchScope;
   };
 
-  const plan = yield* BatchRequest.match(request, {
+  const plan: BatchPlan = yield* BatchRequest.match(request, {
     Fetch: ({ scope }) =>
       Effect.gen(function* () {
         const resolved = yield* resolveScope(scope, "Fetch");
@@ -428,18 +428,40 @@ export const planBatch = Effect.fn("planBatch")(function* (
     Targeted: ({ runs }) => {
       const kind = runs[0].request._tag;
 
-      const planned = runs.map(({ machineId, request: targeted }: TargetedRun): PlannedRun => {
+      const planned = runs.map((run: TargetedRun): PlannedRun => {
+        const { machineId, request: targeted, guard } = run;
         const machine = machines.get(machineId);
 
         const found =
           machine === undefined ? undefined : Option.getOrUndefined(locate(machine, targeted));
 
         if (machine !== undefined && found !== undefined) {
+          const discard =
+            source === "dashboard" &&
+            (targeted._tag === "Discard" ||
+              (targeted._tag === "Switch" && targeted.discardChanges));
+
+          let outcome = actionBlocker(machine, kind, requestTier(targeted));
+
+          if (discard && !outcome && machine.connection._tag === "Online") {
+            const { checksGitState, checksDiscard } = machine.connection.capabilities;
+
+            if (!guard) {
+              outcome = { _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } };
+            } else if (!checksGitState || !checksDiscard) {
+              outcome = {
+                _tag: "Failed",
+                message: "Update the FleetFrog agent on this machine before discarding changes.",
+              };
+            }
+          }
+
           return {
             ...labels(machine, found.repository),
             path: targeted._tag === "RemoveWorktree" ? targeted.worktree : found.path,
             request: targeted,
-            outcome: actionBlocker(machine, kind, requestTier(targeted)),
+            ...(discard && guard && { guard }),
+            outcome,
           };
         }
 

@@ -62,6 +62,8 @@ In **Local work**, choose **Clean up** to find merged worktrees. Open a checkout
 
 Admins can also discard changes, delete branches, stashes and worktrees, and remove whole copies.
 
+When you confirm a discard, the agent checks the branch, commit and list of changes again. If they differ, review the files again. If the agent reports only part of the list, the dashboard still checks the repo, branch and commit. An approval request needs the complete list. The file check compares names and Git status, so it can miss further edits to a file already marked as changed. Discarding an untracked folder includes new files added inside it since the scan. If Git leaves changes in a submodule or nested repo, check that folder separately. You can still restore what Git saved from the Trash.
+
 Finish or abort a paused Git operation before removing a worktree. If only that worktree holds a commit, you can restore it from Trash as a branch named `detached-` followed by the short commit ID.
 
 Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. FleetFrog then permanently deletes each checkout 7, 30 or 90 days after it went to the trash, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.

@@ -345,7 +345,8 @@ pub async fn run_tool_bytes(
     let stderr = stderr.trim();
     let unavailable = tool == "git"
         && (!output.status.success()
-            || args.first() == Some(&"status") && !args.contains(&"--ignored"))
+            || matches!(args, ["status", ..] | ["--literal-pathspecs", "status", ..])
+                && !args.contains(&"--ignored"))
         && stderr
             .lines()
             .any(crate::silent_drives::drive_error_message);
