@@ -23,13 +23,13 @@ function checkAnswer(tool: McpSchema.Tool, result: McpSchema.CallToolResult) {
 }
 
 export const connect = Effect.fnUntraced(function* (
-  env: { readonly FLEETFROG_HUB_URL: string; readonly FLEETFROG_PROJECTS_TOKEN: string },
+  env: { readonly FLEETFROG_HUB_URL: string; readonly FLEETFROG_TOKEN: string },
   protocol: Parameters<typeof McpClient.http>[0]["protocol"] = McpProtocol.v2026_07_28,
 ) {
   const transport = yield* McpClient.http({
     url: env.FLEETFROG_HUB_URL + mcpPath,
     protocol,
-    headers: bearer(env.FLEETFROG_PROJECTS_TOKEN),
+    headers: bearer(env.FLEETFROG_TOKEN),
   });
 
   const client = yield* McpClient.make({ name: "test", version: "1" }).pipe(

@@ -31,7 +31,7 @@ test(
 
       const client = yield* makeClient({
         url: env.FLEETFROG_HUB_URL,
-        headers: { authorization: "Bearer " + env.FLEETFROG_PROJECTS_TOKEN },
+        headers: { authorization: "Bearer " + env.FLEETFROG_TOKEN },
       });
 
       const read = client("ReadProjects", {});
@@ -69,7 +69,7 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const output = yield* spawner.string(
-        ChildProcess.make(process.execPath, [cliPath, "create", "--name", "Orchard"], { env }),
+        ChildProcess.make(cliPath, ["projects", "create", "Orchard"], { env }),
       );
 
       const receipt = yield* Schema.decodeEffect(Schema.fromJsonString(ProjectReceipt))(output);
@@ -103,7 +103,7 @@ test(
 
       const created = yield* mcp.callTool({
         tool: create,
-        arguments: { name: "Orchard", projectId, commandId: crypto.randomUUID() },
+        arguments: { name: "Orchard", project: projectId, commandId: crypto.randomUUID() },
       });
 
       assert.match(created.structuredContent, { revision: 1 });
@@ -119,7 +119,7 @@ test(
       assert(missing.isError);
       const tool = tools.find((item) => item.name === "projects-show");
       assert(tool);
-      const read = mcp.callTool({ tool, arguments: { projectId } });
+      const read = mcp.callTool({ tool, arguments: { project: projectId } });
       assert.match((yield* read).structuredContent, {
         links: [{ copies: [{ path: "/private-path/backend", online: false }] }],
       });
@@ -176,7 +176,7 @@ test(
 
       const invalid = yield* mcp.callTool({
         tool,
-        arguments: { projectId: "private malformed input" },
+        arguments: { project: "private malformed input" },
       });
 
       assert(invalid.isError);
@@ -213,13 +213,13 @@ test(
       const tool = (yield* mcp.listTools()).find((item) => item.name === "machines-list");
       assert(tool);
 
-      const read = (input: { readonly machineId?: string }) =>
+      const read = (input: { readonly machine?: string }) =>
         mcp
           .callTool({ tool, arguments: input })
           .pipe(Effect.map(({ structuredContent }) => structuredContent));
 
-      assert.deepEqual(yield* read({ machineId: crypto.randomUUID() }), { machines: [] });
-      assert.match(yield* read({ machineId }), {
+      assert.deepEqual(yield* read({ machine: crypto.randomUUID() }), { machines: [] });
+      assert.match(yield* read({ machine: machineId }), {
         machines: [{ machineId, hostname: /./, usage: { disks, loadAverage: [1, 1, 1] } }],
       });
 
@@ -238,7 +238,7 @@ test(
       const { info } = yield* machines.find(machineId);
       yield* machines.recordConnection({ machineId, info: { ...info, agentCommit: "0a1b2c3d4" } });
       yield* feed.invalidate;
-      assert.match(yield* read({ machineId }), {
+      assert.match(yield* read({ machine: machineId }), {
         machines: [{ agentVersion: "1.0.0", agentCommit: "0a1b2c3d4" }],
       });
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -413,7 +413,7 @@ test(
         const tool = (yield* mcp.listTools()).find((item) => item.name === "repos-local");
         assert(tool);
 
-        return (input: { readonly machineId?: string }) =>
+        return (input: { readonly machine?: string }) =>
           mcp
             .callTool({ tool, arguments: input })
             .pipe(Effect.map(({ structuredContent }) => structuredContent));
@@ -472,8 +472,8 @@ test(
         ],
         clean: 5,
       });
-      assert.match(yield* ask({ machineId }), { clean: 5 });
-      assert.deepEqual(yield* ask({ machineId: crypto.randomUUID() }), {
+      assert.match(yield* ask({ machine: machineId }), { clean: 5 });
+      assert.deepEqual(yield* ask({ machine: crypto.randomUUID() }), {
         repositories: [],
         clean: 0,
       });
@@ -554,14 +554,12 @@ test(
       assert.match(yield* ask({}), stale);
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const result = yield* spawner.string(
-        ChildProcess.make(process.execPath, [cliPath, "repos"], { env }),
-      );
+      const result = yield* spawner.string(ChildProcess.make(cliPath, ["repos", "local"], { env }));
 
       assert.match(JSON.parse(result), stale);
 
       const pulls = yield* spawner.string(
-        ChildProcess.make(process.execPath, [cliPath, "repos", "--pull-requests", "--page", "0"], {
+        ChildProcess.make(cliPath, ["repos", "pulls", "--page", "0"], {
           env,
         }),
       );
@@ -589,7 +587,7 @@ test(
       assert(tool);
       const linkId = crypto.randomUUID();
       const commandId = crypto.randomUUID();
-      const input = { projectId, key: "remote:example.test/backend", linkId, commandId };
+      const input = { project: projectId, key: "remote:example.test/backend", linkId, commandId };
 
       for (const id of ["linkId", "commandId"] as const) {
         assert((yield* mcp.callTool({ tool, arguments: Struct.omit(input, [id]) })).isError);
@@ -633,7 +631,7 @@ test(
 
       const result = yield* mcp.callTool({
         tool,
-        arguments: { name: "Orchard", projectId, commandId },
+        arguments: { name: "Orchard", project: projectId, commandId },
       });
 
       assert(result.isError);
@@ -679,7 +677,7 @@ test(
         .join("");
 
       const output = yield* spawner.string(
-        ChildProcess.make(process.execPath, [cliPath, "mcp"], {
+        ChildProcess.make(cliPath, ["mcp"], {
           env,
           stdin: Stream.make(new TextEncoder().encode(input)),
         }),
@@ -697,10 +695,9 @@ test(
         { id: 2, result: { isError: true, content: [{ text: /InternalError/ }] } },
       ]);
 
-      const cli = yield* spawner.string(
-        ChildProcess.make(process.execPath, [cliPath, "list"], { env }),
-        { includeStderr: true },
-      );
+      const cli = yield* spawner.string(ChildProcess.make(cliPath, ["projects", "list"], { env }), {
+        includeStderr: true,
+      });
 
       assert.notContains(cli, message);
       assert.match(JSON.parse(cli), { reason: "InternalError" });
@@ -718,17 +715,8 @@ test(
 
       const child = yield* spawner.spawn(
         ChildProcess.make(
-          process.execPath,
-          [
-            cliPath,
-            "rename",
-            "--project",
-            crypto.randomUUID(),
-            "--name",
-            "Orchard",
-            "--revision",
-            "1",
-          ],
+          cliPath,
+          ["projects", "rename", crypto.randomUUID(), "Orchard", "--revision", "1"],
           { env },
         ),
       );
@@ -742,8 +730,8 @@ test(
         { concurrency: "unbounded" },
       );
 
-      assert(!stdout.includes(env.FLEETFROG_PROJECTS_TOKEN));
-      assert(!stderr.includes(env.FLEETFROG_PROJECTS_TOKEN));
+      assert(!stdout.includes(env.FLEETFROG_TOKEN));
+      assert(!stderr.includes(env.FLEETFROG_TOKEN));
       assert(code === 1);
       assert.equal(stdout, "");
       const [ids, error] = stderr.trim().split("\n");
@@ -773,17 +761,15 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const created = yield* spawner.string(
-        ChildProcess.make(
-          process.execPath,
-          [cliPath, "create", "--project", projectId, "--name", "Orchard"],
-          { env },
-        ),
+        ChildProcess.make(cliPath, ["projects", "create", "Orchard", "--project", projectId], {
+          env,
+        }),
       );
 
       assert.match(JSON.parse(created), { revision: 1 });
 
       const project = yield* spawner.string(
-        ChildProcess.make(process.execPath, [cliPath, "read", "--project", projectId], { env }),
+        ChildProcess.make(cliPath, ["projects", "show", projectId], { env }),
       );
 
       assert.match(JSON.parse(project), { projectId, name: "Orchard", references: [] });
@@ -799,11 +785,10 @@ test(
 
       const receipt = yield* spawner.string(
         ChildProcess.make(
-          process.execPath,
+          cliPath,
           [
-            cliPath,
+            "projects",
             "add-reference",
-            "--project",
             projectId,
             "--link-id",
             linkId,
@@ -844,7 +829,7 @@ test(
         return mcp.callTool({ tool, arguments: args });
       };
 
-      assert.match((yield* call("projects-show", { projectId })).structuredContent, {
+      assert.match((yield* call("projects-show", { project: projectId })).structuredContent, {
         references: [{ ...reference, revision: 2 }],
       });
 
@@ -860,12 +845,14 @@ test(
         (yield* Effect.flip(execute(reader.client, { _tag: "EditReference", ...edit })))._tag,
         "Denied",
       );
-      const update = call("projects-edit-reference", edit);
+      const { projectId: editProjectId, ...editFields } = edit;
+      const editInput = { ...editFields, project: editProjectId };
+      const update = call("projects-edit-reference", editInput);
       const saved = (yield* update).structuredContent;
       assert.match(saved, { status: "Saved", revision: 3 });
-      const stale = { ...edit, commandId: crypto.randomUUID() };
+      const stale = { ...editInput, commandId: crypto.randomUUID() };
       assert.contains(JSON.stringify(yield* call("projects-edit-reference", stale)), "Conflict");
-      const remove = { projectId, linkId, revision: 2, commandId: crypto.randomUUID() };
+      const remove = { project: projectId, linkId, revision: 2, commandId: crypto.randomUUID() };
       assert.contains(JSON.stringify(yield* call("projects-remove-reference", remove)), "Conflict");
       assert.match((yield* reader.client("ReadProjects", {})).projects[0]?.references, [
         { label: "Test API" },
@@ -882,7 +869,7 @@ test(
       assert.match(
         (yield* call("projects-add-reference", {
           ...reference,
-          projectId,
+          project: projectId,
           commandId: crypto.randomUUID(),
         })).structuredContent,
         { status: "Unchanged" },
@@ -926,9 +913,7 @@ test(
 
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const list = yield* spawner.string(
-        ChildProcess.make(process.execPath, [cliPath, "list"], { env }),
-      );
+      const list = yield* spawner.string(ChildProcess.make(cliPath, ["projects", "list"], { env }));
 
       assert.match(JSON.parse(list), {
         projects: [{ projectId: orchard }],
@@ -938,7 +923,7 @@ test(
       const mcp = yield* connect(env);
       const tool = (yield* mcp.listTools()).find((item) => item.name === "projects-find");
       assert(tool);
-      const locate = mcp.callTool({ tool, arguments: { machineId, path: "/work/src" } });
+      const locate = mcp.callTool({ tool, arguments: { machine: machineId, path: "/work/src" } });
       assert.match((yield* locate).structuredContent, {
         matches: [{ projectId: orchard, references: [{ label: "Orchard" }] }],
       });

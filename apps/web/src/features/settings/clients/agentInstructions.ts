@@ -7,7 +7,7 @@ import type { Html } from "effect/ui/html";
 
 const instructions = `## FleetFrog
 
-FleetFrog keeps my projects, my agents' earlier sessions and the files they finished, from all my machines. Use its MCP tools or \`fleetfrog-cli\`, and read its \`guide\` the first time you do any of these:
+FleetFrog keeps my projects, my agents' earlier sessions and the files they finished, from all my machines. Use its MCP tools or \`fleetfrog\`, and read its \`guide\` the first time you do any of these:
 
 - Before you start work on a project, read its decisions, results and open problems.
 - When I mention earlier work, or a choice has no visible reason, search earlier sessions.

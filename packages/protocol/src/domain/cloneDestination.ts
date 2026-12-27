@@ -199,7 +199,7 @@ export function validateCloneDestination(options: {
   readonly destination: string;
   readonly machine: Machine;
   readonly repositories: ReadonlyArray<Repository>;
-}): { readonly problem: string } | { readonly path: string } {
+}): { readonly problem: string; readonly unavailable?: boolean } | { readonly path: string } {
   const { machine } = options;
 
   const check = checkCloneDestination({
@@ -210,13 +210,17 @@ export function validateCloneDestination(options: {
   });
 
   if (check._tag !== "Valid") {
-    return { problem: destinationHints[check._tag] };
+    return {
+      problem: destinationHints[check._tag],
+      unavailable: check._tag === "OutsideRoots" && machine.discoveryRoots.length === 0,
+    };
   }
 
   const root = machine.discoveryRoots.find(({ path }) => path === check.root);
 
   if (root?.status === "Unavailable") {
     return {
+      unavailable: true,
       problem:
         "This folder is unavailable. Choose another folder or check that the agent can read this one.",
     };
@@ -224,6 +228,7 @@ export function validateCloneDestination(options: {
 
   if (root?.status === "Missing" || root?.status === "NotFolder") {
     return {
+      unavailable: true,
       problem: `${check.root} doesn't exist on ${machineLabel(machine)}. Check the repository folders in Fleet.`,
     };
   }

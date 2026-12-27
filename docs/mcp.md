@@ -138,16 +138,16 @@ Create a separate token for each client, so you can revoke them one at a time. T
 Authorization: Bearer <token>
 ```
 
-For Claude Code and Codex, set `FLEETFROG_PROJECTS_TOKEN` in the environment that starts them, then add the server. This keeps the token itself out of their settings.
+For Claude Code and Codex, set `FLEETFROG_TOKEN` in the environment that starts them, then add the server. This keeps the token itself out of their settings.
 
 ```sh
 claude mcp add --scope user --transport http fleetfrog https://hub.example.com/mcp \
-  --header 'Authorization: Bearer ${FLEETFROG_PROJECTS_TOKEN}'
+  --header 'Authorization: Bearer ${FLEETFROG_TOKEN}'
 ```
 
 ```sh
 codex mcp add fleetfrog --url https://hub.example.com/mcp \
-  --bearer-token-env-var FLEETFROG_PROJECTS_TOKEN
+  --bearer-token-env-var FLEETFROG_TOKEN
 ```
 
 If a client can only start a local program, use [the command line's MCP server](cli.md#start-a-local-mcp-server).

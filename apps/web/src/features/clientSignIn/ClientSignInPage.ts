@@ -20,6 +20,8 @@ import { User } from "@fleetfrog/protocol/domain/user";
 import { choice, control } from "../settings/clients/accessStyles.ts";
 import { fleetChoice, settingsChoice } from "../settings/clients/settingsChoice.ts";
 
+export const terminalCallback = "http://127.0.0.1/fleetfrog/enter-code";
+
 const href = Schema.Redacted(Schema.String);
 
 export const ClientSignInMessage = UiSchema.TaggedEnum({
@@ -86,6 +88,7 @@ const notice = "space-y-3";
 const statuses = {
   Choosing: "",
   Approving: "Allowing access…",
+  Cancelled: "",
   Leaving: "Returning to the client. If nothing happens, reopen it.",
 };
 
@@ -122,7 +125,8 @@ export const ClientSignInPage = Html.component({
     settingsWrite: Schema.Boolean,
     fleetActions: Schema.Boolean,
     editing: Schema.Boolean,
-    stage: Schema.Literals(["Choosing", "Approving", "Leaving"]),
+    stage: Schema.Literals(["Choosing", "Approving", "Leaving", "Cancelled"]),
+    code: Schema.NullOr(href),
     failure: Schema.NullOr(ClientFailure),
   }),
   message: ClientSignInMessage,
@@ -140,6 +144,7 @@ export const ClientSignInPage = Html.component({
     init: ($) =>
       $.set({
         attempt: 0,
+        code: null,
         historyRead: false,
         editing: false,
         settingsWrite: false,
@@ -172,20 +177,35 @@ export const ClientSignInPage = Html.component({
               }),
             );
       },
-      Approved: ($, { redirect }) =>
-        $.evolve({ stage: "Leaving" }).run(
+      Approved: ($, { redirect }) => {
+        if ($.props.route.search.redirect_uri === terminalCallback) {
+          const code = new URL(Redacted.value(redirect)).searchParams.get("code");
+
+          return $.evolve({ stage: "Leaving", code: Redacted.make(code ?? "") }).run(focusHeading);
+        }
+
+        return $.evolve({ stage: "Leaving" }).run(
           ReturnToClient.make({ href: redirect }).pipe(Command.asNoop),
-        ),
+        );
+      },
       Failed: ($, { reason }) => $.evolve({ stage: "Choosing", failure: reason }),
-      Cancelled: ($, { refusal }) =>
-        $.model.stage === "Choosing"
-          ? $.evolve({ stage: "Leaving" }).run(
-              ReturnToClient.make({ href: Redacted.make(refusal) }).pipe(Command.asNoop),
-            )
-          : $.model,
+      Cancelled: ($, { refusal }) => {
+        if ($.model.stage !== "Choosing") {
+          return $.model;
+        }
+
+        if ($.props.route.search.redirect_uri === terminalCallback) {
+          return $.evolve({ stage: "Cancelled" }).run(focusHeading);
+        }
+
+        return $.evolve({ stage: "Leaving" }).run(
+          ReturnToClient.make({ href: Redacted.make(refusal) }).pipe(Command.asNoop),
+        );
+      },
     },
     view: (h, model) => {
       const { user } = h.props;
+      const manual = h.props.route.search.redirect_uri === terminalCallback;
       const { review } = h.queries;
       const checking = user !== null && AsyncResult.isInitial(review);
 
@@ -198,14 +218,20 @@ export const ClientSignInPage = Html.component({
             .class(notice)
             .children(
               title(h, "A client wants to connect to FleetFrog"),
-              requester(h, name, destination),
-              h.p
-                .class("text-ink-muted")
-                .children(
-                  destination._tag === "ThisDevice"
-                    ? "Clients choose their own names. Check that you're using this app on this device now."
-                    : "Clients choose their own names. Check that you recognise the address.",
-                ),
+              manual
+                ? h.p.children("Client name: ", h.strong.attr("dir", "auto").children(name))
+                : requester(h, name, destination),
+              manual
+                ? h.p.children(
+                    "Clients choose their own names. Continue only if you ran fleetfrog login --no-browser. You’ll get a code to paste into that terminal.",
+                  )
+                : h.p
+                    .class("text-ink-muted")
+                    .children(
+                      destination._tag === "ThisDevice"
+                        ? "Clients choose their own names. Check that you're using this app on this device now."
+                        : "Clients choose their own names. Check that you recognise the address.",
+                    ),
             ),
           h.p
             .class("rounded-lg bg-changes-soft p-3 text-changes")
@@ -285,7 +311,11 @@ export const ClientSignInPage = Html.component({
               disabled: model.stage !== "Choosing",
               focusableWhenDisabled: true,
               onPress: ClientSignInMessage.Cancelled({ refusal }),
-            }).children(h.span.class("whitespace-normal").children("Cancel and return to client")),
+            }).children(
+              h.span
+                .class("whitespace-normal")
+                .children(manual ? "Cancel" : "Cancel and return to client"),
+            ),
           ),
           h.p
             .attr("role", "alert")
@@ -313,6 +343,39 @@ export const ClientSignInPage = Html.component({
                 "Sign-in is off, so anyone who can open this dashboard could approve a client. Remove FLEETFROG_AUTH_MODE from the hub's environment and deploy it again, then connect again from the client.",
               ),
             );
+        }
+
+        if (model.stage === "Cancelled") {
+          return h.div
+            .class(notice)
+            .children(
+              title(h, "Connection cancelled"),
+              h.p.children(
+                "No access was granted. Close this page and press Ctrl+C in the terminal.",
+              ),
+            );
+        }
+
+        if (model.code !== null) {
+          return h.div.class(notice).children(
+            title(h, "Finish signing in"),
+            h.p.children(
+              "Paste this one-use code into the terminal where you started FleetFrog, then press Enter.",
+            ),
+            h.textarea
+              .attrs({
+                "aria-label": "One-use code",
+                autocomplete: "off",
+                dir: "ltr",
+                readonly: "",
+                rows: "2",
+                spellcheck: "false",
+                translate: "no",
+              })
+              .class("block w-full resize-none rounded-lg bg-changes-soft p-3 font-mono select-all")
+              .value(Redacted.value(model.code)),
+            h.p.children("Keep the code private. Close this page when you finish."),
+          );
         }
 
         if (AsyncResult.isFailure(review)) {

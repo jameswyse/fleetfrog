@@ -99,6 +99,8 @@ export function matchesReview(reviewed: Identities, current: Identities, key: st
 
 const invalid = (reason: string) => new InvalidAction({ reason });
 
+export const blockedAction = (reason: string) => new InvalidAction({ reason, unavailable: true });
+
 function machineProblem(machine: Machine, action: GitAction["_tag"]) {
   const label = machineLabel(machine);
   const blocker = actionBlocker(machine, action);
@@ -413,12 +415,6 @@ const planClone = Effect.fnUntraced(function* (
       return yield* new ActionChanged();
     }
 
-    const problem = source.blocked ?? machineProblem(machine, "Clone");
-
-    if (problem) {
-      return yield* invalid(problem);
-    }
-
     if (destination.includes("\0") || !destination.isWellFormed()) {
       return yield* invalid("Choose a valid folder name for the clone.");
     }
@@ -429,12 +425,22 @@ const planClone = Effect.fnUntraced(function* (
       repositories: fleet.repositories,
     });
 
+    const blocker = machineProblem(machine, "Clone");
+
     if ("problem" in folder) {
-      return yield* invalid(folder.problem);
+      return yield* folder.unavailable
+        ? blockedAction(blocker ?? folder.problem)
+        : invalid(folder.problem);
     }
 
     if (destinations.has(location(machineId, folder.path))) {
       return yield* invalid("Choose a different destination for each clone.");
+    }
+
+    const problem = source.blocked ?? blocker;
+
+    if (problem) {
+      return yield* blockedAction(problem);
     }
 
     destinations.add(location(machineId, folder.path));
@@ -511,14 +517,16 @@ export const planGit = Effect.fnUntraced(function* (
   const guards = new Map<string, GitGuard | null>();
   const targets = action._tag === "Pull" ? action.input.targets : [action.input];
 
-  for (const item of targets) {
-    const key = location(item.machineId, item.path);
+  const selected = new Map(targets.map((item) => [location(item.machineId, item.path), item]));
+
+  if (selected.size !== targets.length) {
+    return yield* invalid("Choose each checkout once from the reviewed target.");
+  }
+
+  for (const [key, item] of selected) {
     const copy = page.copies.get(key);
 
-    if (
-      guards.has(key) ||
-      ("repositoryKey" in item && !reviewed.has(choiceKey(key, item.repositoryKey)))
-    ) {
+    if ("repositoryKey" in item && !reviewed.has(choiceKey(key, item.repositoryKey))) {
       return yield* invalid("Choose each checkout once from the reviewed target.");
     }
 
@@ -531,22 +539,32 @@ export const planGit = Effect.fnUntraced(function* (
       return yield* invalid("Choose a checkout from the reviewed target.");
     }
 
+    if (branch !== undefined) {
+      const choice = choiceKey(key, branch);
+
+      if (!reviewed.has(choice) && !page.identities.has(choice)) {
+        return yield* invalid(
+          `Choose an available local branch from the ${action._tag.toLowerCase()} area.`,
+        );
+      }
+    }
+
     if (!copy.guard) {
-      return yield* invalid(
+      return yield* blockedAction(
         Predicate.isString(copy.current.blocked)
           ? copy.current.blocked
           : "Choose an unblocked checkout. Check its Git status first.",
       );
     }
 
+    if (!matches(page.identities, key)) {
+      return yield* new ActionChanged();
+    }
+
     const problem = branchProblem(action._tag, copy.current, branch);
 
     if (problem) {
-      return yield* invalid(problem);
-    }
-
-    if (!matches(page.identities, key)) {
-      return yield* new ActionChanged();
+      return yield* blockedAction(problem);
     }
 
     guards.set(key, copy.guard);

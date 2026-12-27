@@ -179,7 +179,7 @@ function instructions(
             guideLink(h, "Keep sessions on the machine", "sessions.md#keep-sessions-on-a-machine"),
           )
         : h.p.children(
-            "The agent sends this hub the machine's Claude Code, Codex and other coding sessions, unless you run fleetfrog deny sessions first.",
+            "The agent sends this hub the machine's Claude Code, Codex and other coding sessions, unless you run fleetfrog agent deny sessions first.",
           )),
     h.p.class("text-ink-muted").children("Codes work once and expire in 10 minutes."),
   ];

@@ -240,7 +240,7 @@ function* serveInstallation(
 
     return {
       id,
-      env: { FLEETFROG_HUB_URL: url, FLEETFROG_PROJECTS_TOKEN: Redacted.value(token) },
+      env: { FLEETFROG_HUB_URL: url, FLEETFROG_TOKEN: Redacted.value(token) },
       client: yield* makeClient({
         url,
         headers: { authorization: "Bearer " + Redacted.value(token) },

@@ -226,12 +226,7 @@ test(
       assert.equal((yield* rpc(other, issue)).outcome, "InvalidSelection");
       assert.equal((yield* rpc(owner, issue, randomUUID())).outcome, "Denied");
 
-      const mixed = yield* rpc(
-        owner,
-        issue,
-        undefined,
-        "Bearer " + editor.env.FLEETFROG_PROJECTS_TOKEN,
-      );
+      const mixed = yield* rpc(owner, issue, undefined, "Bearer " + editor.env.FLEETFROG_TOKEN);
 
       assert.equal(mixed.outcome, "Denied");
       const issued = yield* send({ ...issue, projects: "all" });

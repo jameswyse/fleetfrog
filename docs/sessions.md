@@ -61,13 +61,13 @@ Admins can turn each tool on or off for each machine in **Settings › Sessions*
 To stop a computer from sending any sessions, run this on it:
 
 ```sh
-fleetfrog deny sessions
+fleetfrog agent deny sessions
 ```
 
 To do that before you add the computer, install the agent first:
 
 ```sh
-sh -c 'installer=$(curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh) && sh -c "$installer" && ~/.local/bin/fleetfrog deny sessions'
+sh -c 'installer=$(curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh) && sh -c "$installer" && ~/.local/bin/fleetfrog agent deny sessions'
 ```
 
 ### Keep a folder's sessions on a machine
@@ -75,10 +75,10 @@ sh -c 'installer=$(curl -fsSL https://github.com/jameswyse/fleetfrog/releases/la
 To leave out the sessions from one folder, such as a client's, run this on the computer:
 
 ```sh
-fleetfrog deny sessions ~/clients/acme
+fleetfrog agent deny sessions ~/clients/acme
 ```
 
-Run `fleetfrog allow sessions ~/clients/acme` to collect them again, and `fleetfrog status` to see the folders you've chosen. The list never leaves the computer, so it isn't in the dashboard.
+Run `fleetfrog agent allow sessions ~/clients/acme` to collect them again, and `fleetfrog status` to see the folders you've chosen. The list never leaves the computer, so it isn't in the dashboard.
 
 FleetFrog leaves out a session that ever worked in the folder, in a link to it or in one of its Git worktrees, along with the session's subagents and forks. Once you've chosen a folder, it also leaves out any session when it can't tell where the session ran.
 

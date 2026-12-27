@@ -6,7 +6,7 @@ import { showFilesTool, shownFilesKey } from "@fleetfrog/protocol/library/shownI
 import { clientFailure, internalError, type ClientFailure } from "./clientFailure.ts";
 import { frogIcon } from "./frog.ts";
 import { fileOperations } from "./libraryOperations.ts";
-import { cliNames, operations, repoPulls } from "./operations.ts";
+import { previousToolNames, operations, repoPulls } from "./operations.ts";
 import { repositoryOperations } from "./repositoryOperations.ts";
 import { itemPage, showOperations } from "./showLibraryItem.ts";
 import { inputJsonSchema, outputJsonSchema } from "./toolJsonSchemas.ts";
@@ -82,10 +82,21 @@ export function clientTools<E extends ClientFailure, R>(
       const operation = everyOperation.find((tool) => tool.name === name);
 
       if (!operation) {
+        if (
+          name === "repos" &&
+          Predicate.isObject(args) &&
+          "pullRequests" in args &&
+          args.pullRequests === true
+        ) {
+          return yield* new McpSchema.InvalidParams({
+            message: "Use repos-pulls without pullRequests.",
+          });
+        }
+
         const replacement =
           name === "library-show-files"
             ? showFilesTool
-            : Object.entries(cliNames).find(([, previous]) => previous === name)?.[0];
+            : Object.entries(previousToolNames).find(([, previous]) => previous === name)?.[0];
 
         return yield* new McpSchema.InvalidParams({
           message: replacement
@@ -94,10 +105,7 @@ export function clientTools<E extends ClientFailure, R>(
         });
       }
 
-      const input =
-        name === "sessions-show" && Predicate.isObject(args) ? { offset: 0, ...args } : args;
-
-      return yield* operation.run(input, connection).pipe(
+      return yield* operation.run(args, connection).pipe(
         Effect.match({
           onSuccess: ({ value, image, shownFiles }) =>
             new McpSchema.CallToolResult({

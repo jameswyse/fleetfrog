@@ -32,6 +32,7 @@ fn agent_command() -> Result<Vec<String>, ServiceError> {
 
     Ok(vec![
         executable.to_string_lossy().into_owned(),
+        "agent".into(),
         "run".into(),
     ])
 }

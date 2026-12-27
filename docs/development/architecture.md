@@ -6,7 +6,7 @@
 flowchart LR
     Agent["Agent on each machine (Rust)"] -->|"WebSocket, port 7421"| Hub["Hub (Node, Effect)"]
     Dashboard["Dashboard (Effect UI)"] -->|"HTTP and WebSocket, port 7420"| Hub
-    Clients["Coding agents (MCP) and fleetfrog-cli"] -->|"HTTP, port 7420"| Hub
+    Clients["Coding agents (MCP) and fleetfrog"] -->|"HTTP, port 7420"| Hub
     Hub --> Postgres[(PostgreSQL)]
     Hub --> Files[(Library files)]
 ```
@@ -16,11 +16,10 @@ flowchart LR
 | `apps/agent`            | The agent. It reports a machine's repos, health and sessions, and runs Git actions |
 | `apps/hub`              | The hub. It stores everything, checks access and serves the dashboard and MCP      |
 | `apps/web`              | The dashboard                                                                      |
-| `apps/cli`              | `fleetfrog-cli` and its local MCP server                                           |
 | `apps/site`             | The fleetfrog.dev website                                                          |
 | `packages/protocol`     | The messages and types that the hub, dashboard, clients and agent share            |
 | `packages/domain`       | The rules for projects                                                             |
-| `packages/client-tools` | The tools that MCP and `fleetfrog-cli` offer                                       |
+| `packages/client-tools` | The tools that MCP and `fleetfrog` offer                                           |
 
 The hub, dashboard and agents ship together and share one version.
 

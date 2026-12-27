@@ -12,6 +12,7 @@ import {
   ClientSignInPage,
   focusHeading,
   ReturnToClient,
+  terminalCallback,
 } from "./ClientSignInPage.ts";
 
 const search = {
@@ -144,4 +145,35 @@ test("a request that can't be approved offers no way to allow it", () => {
 
   assert(open.query(Locator.text("Turn on sign-in to connect a client")));
   assert.equal(open.query(button("Allow access")), undefined);
+});
+
+test("a terminal sign-in shows the one-use code here and never redirects to this machine", () => {
+  const terminal = AppRoute.ClientSignIn({ search: { ...search, redirect_uri: terminalCallback } });
+
+  const start = () =>
+    HtmlScene.start(ClientSignInPage, { route: terminal, user: admin })
+      .resolve(focusHeading, { found: true })
+      .given((model) => model, {
+        review: {
+          _tag: "Ready",
+          name: "Terminal",
+          destination: { _tag: "ThisDevice", host: "127.0.0.1" },
+          refusal,
+        },
+      });
+
+  const scene = start();
+  assert(scene.query(Locator.text("fleetfrog login --no-browser")));
+  assert(!scene.query(Locator.text("an app on this device")));
+  const redirect = Redacted.make(terminalCallback + "?code=example-answer");
+
+  const approved = scene
+    .click(button("Allow access"))
+    .resolve(ApproveSignIn, ClientSignInMessage.Approved({ redirect }))
+    .expectExact(focusHeading);
+
+  const code = approved.get(HtmlLocator.role("textbox", { name: "One-use code" }));
+  assert.equal(HtmlLocator.value(code), "example-answer");
+  const cancelled = start().click(button("Cancel")).expectExact(focusHeading);
+  assert(cancelled.query(Locator.text("No access was granted")));
 });

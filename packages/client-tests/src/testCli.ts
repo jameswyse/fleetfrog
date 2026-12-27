@@ -1,6 +1,6 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import { Context, Effect, Layer, Schema, Scope } from "effect";
-import { McpClient, McpProtocol } from "effect/ai";
+import { McpClient, McpProtocol, McpServer } from "effect/ai";
 import {
   FetchHttpClient,
   HttpRouter,
@@ -11,11 +11,16 @@ import {
 } from "effect/http";
 import { ChildProcess } from "effect/process";
 
-import { clientPath, mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
+import { clientTools, mcpServer } from "@fleetfrog/client-tools/mcpTools";
+import {
+  clientPath,
+  makeClient as makeRpcClient,
+  mcpPath,
+} from "@fleetfrog/protocol/dashboard/clientApi";
 
 import type { setup } from "@fleetfrog/hub/testHistory";
 
-export const cliPath = "../../apps/cli/dist/fleetfrog-cli.mjs";
+export const cliPath = "../../apps/agent/dist/fleetfrog";
 
 const makeClient = (transport: typeof McpClient.Transport.Service) =>
   McpClient.make({ name: "test", version: "1" }).pipe(
@@ -26,7 +31,7 @@ export const connect = Effect.fnUntraced(function* (env: Record<string, string>)
   const transportScope = yield* Scope.fork(yield* Scope.Scope, "parallel");
 
   const transport = yield* McpClient.stdio({
-    command: ChildProcess.make(process.execPath, [cliPath, "mcp"], { env }),
+    command: ChildProcess.make(cliPath, ["mcp"], { env }),
     protocol: McpProtocol.v2025_11_25,
   }).pipe(Scope.provide(transportScope));
 
@@ -39,7 +44,7 @@ export const connectToHub = Effect.fnUntraced(function* (env: Reader["env"]) {
   const transport = yield* McpClient.http({
     url: env.FLEETFROG_HUB_URL + mcpPath,
     protocol: McpProtocol.v2025_11_25,
-    headers: { authorization: `Bearer ${env.FLEETFROG_PROJECTS_TOKEN}` },
+    headers: { authorization: `Bearer ${env.FLEETFROG_TOKEN}` },
   });
 
   return yield* makeClient(transport);
@@ -68,6 +73,24 @@ export const serve = Effect.fnUntraced(function* (
 ) {
   const token = crypto.randomUUID();
 
+  const mcp = McpServer.layerHttp({
+    ...mcpServer,
+    version: "1",
+    path: mcpPath,
+    protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25],
+    allowSubscriptions: false,
+    registrations: clientTools(
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const origin = "http://" + (request.headers.host ?? "127.0.0.1");
+        const headers = { authorization: request.headers.authorization ?? "" };
+        const client = yield* makeRpcClient({ url: origin, response: "complete", headers });
+
+        return { client, origin };
+      }),
+    ),
+  });
+
   const route = HttpRouter.add(
     "POST",
     clientPath,
@@ -85,7 +108,7 @@ export const serve = Effect.fnUntraced(function* (
   );
 
   const context = yield* Layer.build(
-    HttpRouter.serve(Layer.merge(route, extraRoutes), { disableLogger: true }).pipe(
+    HttpRouter.serve(Layer.mergeAll(route, extraRoutes, mcp), { disableLogger: true }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
     ),
   );
@@ -94,6 +117,57 @@ export const serve = Effect.fnUntraced(function* (
     FLEETFROG_HUB_URL: HttpServer.formatAddress(
       Context.get(context, HttpServer.HttpServer).address,
     ),
-    FLEETFROG_PROJECTS_TOKEN: token,
+    FLEETFROG_TOKEN: token,
+  };
+});
+
+const ToolRequest = Schema.Struct({
+  id: Schema.Int,
+  params: Schema.Struct({ name: Schema.String }),
+});
+
+export const laterHub = Effect.fnUntraced(function* (
+  answers: Readonly<Record<string, Schema.JsonObject>>,
+) {
+  const token = crypto.randomUUID();
+
+  const route = HttpRouter.add(
+    "POST",
+    mcpPath,
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+
+      if (request.headers.authorization !== "Bearer " + token) {
+        return HttpServerResponse.empty({ status: 401 });
+      }
+
+      const { id, params } = yield* HttpServerRequest.schemaBodyJson(ToolRequest).pipe(
+        Effect.orDie,
+      );
+
+      const value = answers[params.name];
+
+      return HttpServerResponse.jsonUnsafe({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          structuredContent: value,
+          content: [{ type: "text", text: JSON.stringify(value) }],
+        },
+      });
+    }),
+  );
+
+  const context = yield* Layer.build(
+    HttpRouter.serve(route, { disableLogger: true }).pipe(
+      Layer.provideMerge(NodeHttpServer.layerTest),
+    ),
+  );
+
+  return {
+    FLEETFROG_HUB_URL: HttpServer.formatAddress(
+      Context.get(context, HttpServer.HttpServer).address,
+    ),
+    FLEETFROG_TOKEN: token,
   };
 });

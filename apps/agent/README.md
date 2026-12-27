@@ -19,10 +19,10 @@ Run the agent as the account that owns the checkouts. Keep the same `FLEETFROG_I
 
 ```sh
 apps/agent/dist/fleetfrog status
-apps/agent/dist/fleetfrog service install
+apps/agent/dist/fleetfrog agent install
 ```
 
-Source builds can't update themselves. To update a running service, pull the new version, repeat the build steps and run `apps/agent/dist/fleetfrog service install` again to restart it.
+Source builds can't update themselves. To update a running service, pull the new version, repeat the build steps and run `apps/agent/dist/fleetfrog agent install` again to restart it.
 
 ## Develop
 
@@ -34,7 +34,7 @@ Run `pnpm test:unit` in this folder to test the agent. The tests create temporar
 
 - Release builds can update to the hub's version with `fleetfrog update` or when the hub requests it.
 - The agent tells the hub which Tailscale device its machine is, from `tailscale status --json`. It looks for `tailscale` on `PATH`, then in the macOS app.
-- The agent collects sessions while connected, starting with the most recent. The hub chooses which tools to collect. Run `fleetfrog deny sessions` to stop all collection from the machine. The agent omits thinking blocks and attachments, and hides a whole message that holds a private key. It replaces other credentials with `[redacted]`: known token formats, passwords in URLs, and cookies and named values, such as `password=` or `--api-key`, that contain a letter and a digit. A password needs no digit when it's in quotes and has six characters or more, or when it's written as `PASSWORD=value` or `--password value` and has ten or more. The agent can miss a credential written another way, such as `password: orchard` without quotes, a password with a comma or `$` in it, one on the line after its name, or `pass: hunter2`.
+- The agent collects sessions while connected, starting with the most recent. The hub chooses which tools to collect. Run `fleetfrog agent deny sessions` to stop all collection from the machine. The agent omits thinking blocks and attachments, and hides a whole message that holds a private key. It replaces other credentials with `[redacted]`: known token formats, passwords in URLs, and cookies and named values, such as `password=` or `--api-key`, that contain a letter and a digit. A password needs no digit when it's in quotes and has six characters or more, or when it's written as `PASSWORD=value` or `--password value` and has ten or more. The agent can miss a credential written another way, such as `password: orchard` without quotes, a password with a comma or `$` in it, one on the line after its name, or `pass: hunter2`.
   - For Codex and Claude Code it checks `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, the default `~/.codex` and `~/.claude` folders and other folders such as `~/.codex-t3` and `~/.claude-work`.
   - For [DeepSeek Harness v4 logs](../../docs/development/session-formats.md#deepseek-harness) it checks `DSH_HOME`, `~/.dsh` and folders such as `~/.dsh-work`.
   - For [Grok Build](../../docs/development/session-formats.md#grok-build) it reads the session transcripts and selected columns of the run index under `~/.cursor/projects`, including sessions started through T3 Code. It keeps prompts, tool inputs and final answers confirmed by the index. It omits text between steps because the transcript can mix it with private reasoning. It skips the encryption key and the separate message store, and doesn't read standalone terminal sessions under `~/.grok/sessions`.
@@ -43,7 +43,7 @@ Run `pnpm test:unit` in this folder to test the agent. The tests create temporar
   - For [Kimi Code](../../docs/development/session-formats.md#kimi-code) it checks `KIMI_CODE_HOME` and `~/.kimi-code`. It never opens the sign-ins in the `credentials` folder there.
   - For [Antigravity](../../docs/development/session-formats.md#antigravity) it reads the command line's logs and selected fields of its databases under `~/.gemini/antigravity-cli`. It never opens the sign-ins in `~/.gemini`.
   - For [ZCode](../../docs/development/session-formats.md#zcode) it reads selected fields of `~/.zcode/cli/db/db.sqlite` and databases named by `ZCODE_SESSION_DB_PATH` or `ZCODE_SESSION_DB`.
-- `fleetfrog deny sessions <folder>` [keeps a folder's sessions on the machine](../../docs/sessions.md#keep-a-folders-sessions-on-a-machine). The list is in `private-folders.json`, beside the policy, and never goes to the hub. While it can't be read, the agent sends no sessions.
+- `fleetfrog agent deny sessions <folder>` [keeps a folder's sessions on the machine](../../docs/sessions.md#keep-a-folders-sessions-on-a-machine). The list is in `private-folders.json`, beside the policy, and never goes to the hub. While it can't be read, the agent sends no sessions.
   - The agent checks each session before it asks the hub about it, so the hub doesn't get even its ID or a count. It checks every folder that a Codex, Claude Code, Kimi Code or Antigravity session recorded, and the one folder that other tools record.
   - It leaves out a session that names no folder, such as a Grok Build transcript without an index entry, and one whose folder was a T3 Code or Codex worktree that was deleted before the agent saw it.
   - It remembers where each folder was in `session-folders.json`, beside `collected-sessions.json`. While it can't read that file, it sends no sessions. If you delete the file, it can no longer recognise a deleted worktree in any other place.

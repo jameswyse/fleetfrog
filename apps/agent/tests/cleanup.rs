@@ -50,7 +50,7 @@ async fn cancelling_a_purge_after_git_removes_the_ref_still_refreshes_before_fin
     )
     .unwrap();
     let mut agent = tokio::process::Command::new(env!("CARGO_BIN_EXE_fleetfrog"))
-        .arg("run")
+        .args(["agent", "run"])
         .env("HOME", &home)
         .env("XDG_STATE_HOME", &home)
         .env("FLEETFROG_CONFIG_DIR", &home)

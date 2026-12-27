@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { NodeServices } from "@effect/platform-node";
-import { DateTime, Effect, Schema, Struct } from "effect";
+import { DateTime, Effect, Predicate, Schema, Stream, Struct } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -24,7 +24,7 @@ import { SessionList, SessionPage } from "@fleetfrog/protocol/domain/history";
 import { HomeLimits } from "@fleetfrog/protocol/domain/limits";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, connect, connectToHub, serve, success } from "./testCli.ts";
+import { cliPath, connect, connectToHub, laterHub } from "./testCli.ts";
 
 const decodeEvents = Schema.decodeEffect(
   Schema.fromJsonString(SessionPage.mapFields(Struct.pick(["events", "usage"]))),
@@ -52,11 +52,9 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const output = yield* spawner.string(
-        ChildProcess.make(
-          process.execPath,
-          [cliPath, "history-session", "--session", key.session, "--from", "1"],
-          { env: reader.env },
-        ),
+        ChildProcess.make(cliPath, ["sessions", "show", key.session, "--from", "1"], {
+          env: reader.env,
+        }),
       );
 
       const page = yield* decodeEvents(output);
@@ -406,11 +404,7 @@ const cliHistory = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   const cli = (...args: string[]) =>
-    spawner.string(
-      ChildProcess.make(process.execPath, [cliPath, ...args], {
-        env: reader.env,
-      }),
-    );
+    spawner.string(ChildProcess.make(cliPath, args, { env: reader.env }));
 
   return { ...hub, cli };
 });
@@ -424,7 +418,7 @@ test(
       assert(machine);
 
       const report = (by: string) =>
-        cli("history-usage", "--by", by, "--from", "2026-06-01", "--to", "2026-07-02");
+        cli("usage", "show", "--by", by, "--from", "2026-06-01", "--to", "2026-07-02");
 
       const byProject = yield* report("project");
 
@@ -443,13 +437,40 @@ test(
       });
 
       const inRepository = (remote: string) =>
-        cli("history-usage", "--by", "repository", "--repository", remote, "--from", "2026-06-01");
+        cli("usage", "show", "--by", "repository", "--repository", remote, "--from", "2026-06-01");
 
       assert.match(JSON.parse(yield* report("repository")), { groups: [{ id: orchard }] });
       assert.match(JSON.parse(yield* inRepository("git@example.test:orchard.git")), {
         groups: [{ id: orchard }],
       });
       assert.match(JSON.parse(yield* inRepository("https://example.test/meadow")), { groups: [] });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the hub validates the local zone only when a command uses calendar days",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader } = yield* cliHistory;
+
+      const run = (TZ: string, ...args: string[]) =>
+        ChildProcess.make(cliPath, args, { env: { ...reader.env, TZ } });
+
+      const named = yield* run("GMT+0", "usage");
+      assert.equal<number>(yield* named.exitCode, 0);
+      const unfiltered = yield* run("AEST-10", "sessions", "list");
+      assert.equal<number>(yield* unfiltered.exitCode, 0);
+
+      for (const zone of ["EST5", "AEST-10"]) {
+        const offset = yield* run(zone, "usage");
+        const message = yield* offset.stderr.pipe(Stream.decodeText(), Stream.mkString);
+        assert.equal<number>(yield* offset.exitCode, 2);
+        assert.contains(message, "--time-zone");
+      }
+
+      const explicit = yield* run("EST5", "usage", "--time-zone", "Australia/Brisbane");
+      assert.equal<number>(yield* explicit.exitCode, 0);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -463,7 +484,8 @@ test(
       const { cli, project, expected } = hub;
 
       const output = yield* cli(
-        "history-usage",
+        "usage",
+        "show",
         "--project",
         project,
         "--to",
@@ -489,15 +511,7 @@ test(
     Effect.gen(function* () {
       const { cli, key, text, firstPart } = yield* cliHistory;
 
-      const start = yield* cli(
-        "history-session",
-        "--session",
-        key.session,
-        "--from",
-        "2",
-        "--offset",
-        "0",
-      );
+      const start = yield* cli("sessions", "show", key.session, "--from", "2", "--offset", "0");
 
       assert.match(JSON.parse(start), {
         events: [
@@ -514,21 +528,14 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { cli, key, text, firstPart } = yield* cliHistory;
-      const full = yield* cli("history-session", "--session", key.session, "--from", "2");
+      const full = yield* cli("sessions", "show", key.session, "--from", "2");
       const page = yield* decodeEvents(full);
       assert.match(page, {
         events: [{ ordinal: 2, event: { body: firstPart + text } }, { ordinal: 3 }],
       });
       assert.equal(page.usage, undefined);
 
-      const one = yield* cli(
-        "history-session",
-        "--session",
-        key.session,
-        "--from",
-        "2",
-        "--limit=1",
-      );
+      const one = yield* cli("sessions", "show", key.session, "--from", "2", "--limit=1");
 
       assert.match(JSON.parse(one), {
         events: [{ ordinal: 2, event: { body: firstPart + text } }],
@@ -580,7 +587,7 @@ test(
                 usedPercent: 80,
                 resetsAt: DateTime.formatIso(resetsLater),
                 runsOutAt: (at: unknown) =>
-                  typeof at === "string" && Math.abs(Date.parse(at) - runsOutAt) < 60_000,
+                  Predicate.isString(at) && Math.abs(Date.parse(at) - runsOutAt) < 60_000,
               },
             ],
           },
@@ -606,20 +613,20 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const refusal = (...args: string[]) =>
-        spawner.string(ChildProcess.make(process.execPath, [cliPath, ...args]), {
+        spawner.string(ChildProcess.make(cliPath, args), {
           includeStderr: true,
         });
 
       const [hyphens, id, starter] = yield* Effect.all(
         [
-          refusal("history-search", "--text", "--private phrase"),
-          refusal("read", "--project", "private"),
-          refusal("history-sessions", "--started-by", "private"),
+          refusal("sessions", "search", "--private phrase"),
+          refusal("projects", "create", "Orchard", "--project", "private"),
+          refusal("sessions", "list", "--started-by", "private"),
         ],
         { concurrency: 3 },
       );
 
-      assert.contains(hyphens, "--text=--draft");
+      assert.contains(hyphens, "--help");
       assert.contains(id, "project: Expected a UUID.");
       assert.contains(starter, "started-by: Expected a UUID.");
       assert.notContains(hyphens + id + starter, "private");
@@ -668,51 +675,41 @@ test(
       assert(Schema.is(SessionList)({ sessions: [session], before }));
       assert(!Schema.is(SessionList)(page));
 
-      const env = yield* serve(({ id, tag }) => {
-        if (tag === "ReadProjects") {
-          return success(id, { projects: [], machines: [], repositories: [] });
-        }
-
-        if (tag === "Search") {
-          const hit = { ...session, tool, ordinal: 1, kind: "user", offset: 0, snippet: "pear" };
-
-          return success(id, { hits: [hit], before: null });
-        }
-
-        return success(
-          id,
-          tag === "Sessions"
-            ? page
-            : [
-                {
-                  tool,
-                  plan: "Orchard",
-                  windows: [],
-                  ageSeconds: 1,
-                  accountNumber: 1,
-                  readAt: "2026-06-03T10:00:00.000Z",
-                },
-              ],
-        );
+      const env = yield* laterHub({
+        "sessions-list": page,
+        "limits-show": {
+          accounts: [
+            {
+              tool,
+              plan: "Orchard",
+              windows: [],
+              ageSeconds: 1,
+              accountNumber: 1,
+              readAt: "2026-06-03T10:00:00.000Z",
+            },
+          ],
+        },
+        "sessions-search": {
+          hits: [{ ...session, tool, ordinal: 1, kind: "user", offset: 0, snippet: "pear" }],
+          before: null,
+        },
       });
 
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const run = (name: string) =>
-        spawner.string(ChildProcess.make(process.execPath, [cliPath, name], { env }));
+      const run = (...args: string[]) => spawner.string(ChildProcess.make(cliPath, args, { env }));
 
-      assert.match(JSON.parse(yield* run("history-sessions")), {
+      assert.match(JSON.parse(yield* run("sessions", "list")), {
         sessions: [{ tool: "codex" }, { tool }],
         before,
       });
-      assert.match(JSON.parse(yield* run("plan-limits")), {
+      assert.match(JSON.parse(yield* run("limits", "show")), {
         accounts: [{ tool, plan: "Orchard" }],
       });
-      const query = yield* readOnlyTools(env);
-      assert.match((yield* query("sessions-search", { text: "pear" })).structuredContent, {
+      assert.match(JSON.parse(yield* run("sessions", "search", "pear")), {
         hits: [{ tool, snippet: "pear" }],
       });
-      assert((yield* query("sessions-list", { agent: tool })).isError);
+      assert.equal(yield* run("sessions", "list", "--agent", tool), "");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

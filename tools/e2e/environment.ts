@@ -446,7 +446,7 @@ export async function startEnvironment(
             });
 
             yield* Effect.promise(() =>
-              runCommand(agentBinary, ["pair", invitation], targetEnvironment, signal),
+              runCommand(agentBinary, ["agent", "pair", invitation], targetEnvironment, signal),
             );
 
             const configText = yield* Effect.sync(() =>
@@ -465,9 +465,9 @@ export async function startEnvironment(
             yield* client.SetArchiveFolder({ machineId: config.machineId, folder: target.archive });
             yield* client.RenameMachine({ machineId: config.machineId, customName: target.name });
             yield* Effect.promise(() =>
-              runCommand(agentBinary, ["deny", "update"], targetEnvironment, signal),
+              runCommand(agentBinary, ["agent", "deny", "update"], targetEnvironment, signal),
             );
-            start(target.prefix, agentBinary, ["run"], targetEnvironment);
+            start(target.prefix, agentBinary, ["agent", "run"], targetEnvironment);
           }
 
           yield* client.UpdatePolling({

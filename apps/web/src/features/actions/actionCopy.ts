@@ -130,7 +130,7 @@ export function describeSkip(reason: SkipReason): string {
     UniqueWork: () =>
       "It has work that exists only on this machine now. Check it again to see what would be lost",
     NotAllowed: ({ tier }) =>
-      `${capitalised(tierNames[tier])} actions are turned off on this machine. Run fleetfrog allow ${tier} on it to turn them on`,
+      `${capitalised(tierNames[tier])} actions are turned off on this machine. Update FleetFrog, then run fleetfrog agent allow ${tier} on it to turn them on`,
     AgentOutdated: () => "The agent didn’t support this action",
     RepositoriesOff: () => "Repositories are turned off in this machine's settings",
   });

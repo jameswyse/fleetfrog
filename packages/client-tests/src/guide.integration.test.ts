@@ -9,18 +9,16 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { cliPath } from "./testCli.ts";
 
 test(
-  "the CLI prints the hub's guide as text an agent can read, not as JSON",
+  "the CLI prints the hub's guide as a JSON string when piped",
   liveEffect(() =>
     Effect.gen(function* () {
       const { signIn, grant } = yield* installation;
       const { env } = yield* grant(yield* signIn("owner"), "read");
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const guide = yield* spawner.string(
-        ChildProcess.make(process.execPath, [cliPath, "guide"], { env }),
-      );
+      const guide = yield* spawner.string(ChildProcess.make(cliPath, ["guide"], { env }));
 
-      assert.match(guide, /^# FleetFrog\n\n/);
+      assert.match(JSON.parse(guide), /^# FleetFrog\n\n/);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -32,12 +30,12 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const [alone, help] = yield* Effect.forEach([[], ["--help"]], (args) =>
-        spawner.string(ChildProcess.make(process.execPath, [cliPath, ...args]), {
+        spawner.string(ChildProcess.make(cliPath, args), {
           includeStderr: true,
         }),
       );
 
-      assert.contains(help, "library-save");
+      assert.contains(help, "library");
       assert.equal(alone, help);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),

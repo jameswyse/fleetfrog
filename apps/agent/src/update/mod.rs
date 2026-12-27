@@ -80,7 +80,13 @@ pub async fn check(mode: Check) -> Result<(), &'static str> {
     let unreadable = "The new agent couldn't read the saved pairing.";
     let Some(config) = config::load_agent_config().map_err(|_| unreadable)? else {
         return match mode {
-            Check::Update => Err(unreadable),
+            Check::Update => {
+                let account = crate::client::connection::account().map_err(|_| unreadable)?;
+                match account.version().await {
+                    Ok(version) if version == AGENT_VERSION => Ok(()),
+                    _ => Err("The new client could not confirm the hub version."),
+                }
+            }
             _ => Ok(()),
         };
     };

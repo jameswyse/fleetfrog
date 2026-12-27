@@ -25,7 +25,7 @@ Press `Ctrl K`, or `⌘K` on a Mac, to find a machine, project, repo, session, L
 ## Connecting agents
 
 - [Connect your agents](mcp.md): give Claude Code, Codex and other tools access over MCP
-- [Use the command line](cli.md): `fleetfrog-cli` for scripts and terminals
+- [Use the command line](cli.md): `fleetfrog` for scripts and terminals
 
 ## Working on FleetFrog
 

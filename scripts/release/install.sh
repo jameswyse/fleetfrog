@@ -108,16 +108,16 @@ main() {
     fail "the downloaded agent doesn't match the requested release"
   fi
   if [ -n "$pairing_string" ]; then
-    "$download" pair "$pairing_string" >/dev/null
+    "$download" agent pair "$pairing_string" >/dev/null
     "$download" --version >/dev/null ||
       fail "the pairing was saved but the new agent wasn't installed. Restart the previous agent to use the new pairing, or get a new code and try again."
   fi
   mv -f "$download" "$install_dir/fleetfrog"
-  echo "Installed the FleetFrog agent $installed at $install_dir/fleetfrog."
+  echo "Installed FleetFrog $installed at $install_dir/fleetfrog."
 
   if [ -n "$pairing_string" ]; then
     echo "Paired this machine with the hub."
-    "$install_dir/fleetfrog" service install
+    "$install_dir/fleetfrog" agent install
   else
     echo "To pair this machine, open Fleet › Add machine. To update an existing agent, restart its service."
   fi

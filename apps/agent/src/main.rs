@@ -4,6 +4,7 @@ mod agent;
 mod apple_sensors;
 mod audit;
 mod checkout_disks;
+mod client;
 mod coding_agents;
 mod config;
 mod cpu_temperature;
@@ -60,6 +61,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use protocol::Tier;
+use serde_json::json;
 
 fn random_suffix() -> String {
     use aws_lc_rs::rand::SecureRandom;
@@ -80,42 +82,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-const USAGE: &str = "Report this machine's repositories to a FleetFrog hub
-
-Usage: fleetfrog <command>
-
-Commands:
-  pair <pairing-string>   Pair this machine with a FleetFrog hub
-      --insecure          Allow an unencrypted connection to a hub on another machine
-      --allow <tier>      Allow a tier of actions from the start, as `fleetfrog allow` does. Repeatable.
-  run                     Connect to the hub and report this machine's repositories
-  status                  Show how this agent is paired and whether its service is running
-  service install         Run the agent in the background whenever you are logged in
-  service uninstall       Stop the background agent and remove its service
-  allow <tier>            Let the hub run a tier of actions here
-  deny <tier>             Stop the hub from running a tier of actions here
-  deny sessions <folder>  Keep the sessions from a folder on this machine
-  allow sessions <folder> Send the sessions from that folder again
-  update                  Update this agent to the version its hub runs
-      -y, --yes           Update without asking first
-
-Environment:
-  FLEETFROG_INSTANCE  Run a second agent beside the default one, such as dev, with its own pairing,
-                      policy, action log and service. Use lowercase letters, digits and hyphens.
-
-Tiers:
-  git       Git actions: fetch, pull (fast-forward only), clone into a repository folder, switch branches and stash changes
-  cleanup   Cleanup actions: delete branches, archive checkouts, move them to the trash or delete them, and restore or empty the trash
-  update    Agent updates: let the hub update this agent to the hub's version
-  sessions  Session collection: send this machine's sessions and available plan limits to the hub while connected
-
-Every tier is allowed until you deny it. A tier added in an update starts at its default, which the
-agent records in its policy the first time it runs.
-
-Options:
-  -h, --help     Show this help
-  -v, --version  Show the agent's version";
-
 /// Explains an expected failure on standard error and marks the process as failed.
 fn report_failure(message: &str) -> ExitCode {
     eprintln!("{message}");
@@ -123,9 +89,8 @@ fn report_failure(message: &str) -> ExitCode {
 }
 
 fn usage_error(message: &str) -> ExitCode {
-    report_failure(&format!(
-        "{message}\nRun `fleetfrog --help` to see every command."
-    ))
+    eprintln!("{message}\nRun `fleetfrog --help` to see every command.");
+    ExitCode::from(2)
 }
 
 fn runtime() -> tokio::runtime::Runtime {
@@ -140,17 +105,14 @@ fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
         None => Err(usage_error(
             "Missing the tier: git, cleanup, update or sessions.",
         )),
-        Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error(&format!(
-                "Unknown tier \"{value}\". Expected git, cleanup, update or sessions."
-            ))
-        }),
+        Some(value) => Tier::parse(value)
+            .ok_or_else(|| usage_error("Unknown tier. Expected git, cleanup, update or sessions.")),
     }
 }
 
 const WRONG_ADDRESS: &str = "If agents should use another address, set FLEETFROG_AGENT_URL on the hub, then create a new pairing code.";
 
-fn pair(arguments: &[String]) -> ExitCode {
+fn pair(arguments: &[String], json: bool) -> ExitCode {
     let mut pairing_string = None;
     let mut insecure = false;
     let mut allow = Vec::new();
@@ -158,7 +120,7 @@ fn pair(arguments: &[String]) -> ExitCode {
 
     while let Some(argument) = rest.next() {
         match argument.as_str() {
-            "--insecure" => insecure = true,
+            "--insecure" if !insecure => insecure = true,
             "--allow" => match parse_tier(rest.next()) {
                 Ok(tier) => allow.push(tier),
                 Err(code) => return code,
@@ -170,10 +132,10 @@ fn pair(arguments: &[String]) -> ExitCode {
                 }
             }
             flag if flag.starts_with('-') => {
-                return usage_error(&format!("Unknown option {flag}."));
+                return usage_error("Unknown option.");
             }
             value if pairing_string.is_none() => pairing_string = Some(value.to_string()),
-            value => return usage_error(&format!("Unexpected argument {value}.")),
+            _ => return usage_error("Unexpected argument."),
         }
     }
 
@@ -199,8 +161,12 @@ fn pair(arguments: &[String]) -> ExitCode {
                 ));
             }
 
+            if json {
+                println!("{}", json!({"machineId":machine_id,"paired":true}));
+                return ExitCode::SUCCESS;
+            }
             println!(
-                "Paired as machine {machine_id}. Credentials saved to {}.\nRun `fleetfrog service install` to keep the agent running, or `fleetfrog run` to try it in this terminal.",
+                "Paired as machine {machine_id}. Credentials saved to {}.\nRun `fleetfrog agent install` to keep the agent running, or `fleetfrog agent run` to try it in this terminal.",
                 config::config_path()
             );
             ExitCode::SUCCESS
@@ -278,7 +244,7 @@ fn run() -> ExitCode {
     match stopped {
         agent::AgentStopped::NotPaired => {
             eprintln!(
-                "This machine is not paired yet. Run `fleetfrog pair <pairing-string>` first."
+                "This machine is not paired yet. Run `fleetfrog agent pair <pairing-string>` first."
             );
             ExitCode::SUCCESS
         }
@@ -305,7 +271,9 @@ fn restart(executable: &Path) -> ExitCode {
 
     log::info("Restarting on the updated agent");
 
-    let error = std::process::Command::new(executable).arg("run").exec();
+    let error = std::process::Command::new(executable)
+        .args(["agent", "run"])
+        .exec();
 
     log::error("Could not restart on the updated agent", error);
     ExitCode::FAILURE
@@ -338,7 +306,7 @@ fn status() -> ExitCode {
         Some(config) => {
             let service = match runtime().block_on(service::is_running()) {
                 Ok(true) => "running".into(),
-                Ok(false) => "not running. Start it with `fleetfrog service install`.".into(),
+                Ok(false) => "not running. Start it with `fleetfrog agent install`.".into(),
                 Err(error) => format!("couldn't be checked. {error}"),
             };
             let tiers: Vec<&str> = policy
@@ -375,11 +343,15 @@ fn status() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn service_command(arguments: &[String]) -> ExitCode {
+fn service_command(arguments: &[String], json: bool) -> ExitCode {
     let runtime = runtime();
 
     match arguments.first().map(String::as_str) {
         Some("install") => match runtime.block_on(service::install()) {
+            Ok(definition) if json => {
+                println!("{}", json!({"installed":true,"definition":definition}));
+                ExitCode::SUCCESS
+            }
             Ok(definition) if cfg!(target_os = "linux") => {
                 println!(
                     "Installed and started {definition}.\nTo keep it running while you are logged out, run `loginctl enable-linger`."
@@ -399,7 +371,11 @@ fn service_command(arguments: &[String]) -> ExitCode {
         },
         Some("uninstall") => match runtime.block_on(service::uninstall()) {
             Ok(definition) => {
-                println!("Stopped the agent and removed {definition}.");
+                if json {
+                    println!("{}", json!({"installed":false,"definition":definition}));
+                } else {
+                    println!("Stopped the agent and removed {definition}.");
+                }
                 ExitCode::SUCCESS
             }
             Err(service::ServiceError::CommandFailed(message)) => {
@@ -409,7 +385,7 @@ fn service_command(arguments: &[String]) -> ExitCode {
                 report_failure(&format!("Could not remove {path}: {message}"))
             }
         },
-        _ => usage_error("Expected `service install` or `service uninstall`."),
+        _ => usage_error("Expected `agent install` or `agent uninstall`."),
     }
 }
 
@@ -441,13 +417,20 @@ fn full_path(folder: &str) -> Result<String, ExitCode> {
     ))
 }
 
-fn keep_sessions(folder: &str) -> ExitCode {
+fn keep_sessions(folder: &str, json: bool) -> ExitCode {
     if !private_folders::is_folder_or_missing(folder) {
         return report_failure(&format!("{folder} is a file. Choose a folder."));
     }
 
     match private_folders::keep(folder) {
         Err(error) => return list_not_updated(error),
+        Ok(changed) if json => {
+            println!(
+                "{}",
+                json!({"folder":folder,"allowed":false,"changed":changed,"missing":private_folders::is_missing(folder)})
+            );
+            return ExitCode::SUCCESS;
+        }
         Ok(false) => println!("Sessions from {folder} already stay on this machine."),
         Ok(true) => println!(
             "Sessions from {folder} now stay on this machine. Any already on the hub stay there until you delete them."
@@ -461,7 +444,7 @@ fn keep_sessions(folder: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn share_sessions(folder: &str) -> ExitCode {
+fn share_sessions(folder: &str, json: bool) -> ExitCode {
     match private_folders::share(folder) {
         Err(error) => list_not_updated(error),
         Ok(Err(private_folders::NotShared::NotListed)) => report_failure(&format!(
@@ -471,14 +454,18 @@ fn share_sessions(folder: &str) -> ExitCode {
             "Sessions from {folder} still stay on this machine, because it's inside {outer}."
         )),
         Ok(Ok(())) => {
-            println!("Sessions from {folder} can be sent to the hub again.");
+            if json {
+                println!("{}", json!({"folder":folder,"allowed":true,"changed":true}));
+            } else {
+                println!("Sessions from {folder} can be sent to the hub again.");
+            }
             ExitCode::SUCCESS
         }
     }
 }
 
 /// Allows or denies one tier. A running agent picks the change up at its next heartbeat.
-fn set_tier(arguments: &[String], allow: bool) -> ExitCode {
+fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
     let tier = match parse_tier(arguments.first()) {
         Ok(tier) => tier,
         Err(code) => return code,
@@ -486,11 +473,11 @@ fn set_tier(arguments: &[String], allow: bool) -> ExitCode {
 
     match (tier, arguments.get(1..).unwrap_or_default()) {
         (_, []) => {}
-        (Tier::Sessions, [folder]) => {
+        (Tier::Sessions, [folder]) if !folder.starts_with('-') => {
             return match full_path(folder) {
                 Err(code) => code,
-                Ok(folder) if allow => share_sessions(&folder),
-                Ok(folder) => keep_sessions(&folder),
+                Ok(folder) if allow => share_sessions(&folder, json),
+                Ok(folder) => keep_sessions(&folder, json),
             };
         }
         (Tier::Sessions, _) => return usage_error("Choose one folder at a time."),
@@ -509,6 +496,13 @@ fn set_tier(arguments: &[String], allow: bool) -> ExitCode {
             error.path, error.message
         )),
         Ok(change) => {
+            if json {
+                println!(
+                    "{}",
+                    json!({"tier":tier.as_str(),"allowed":allow,"changed":change.changed,"replacedDamagedPolicy":change.replaced_damaged})
+                );
+                return ExitCode::SUCCESS;
+            }
             if change.replaced_damaged {
                 println!(
                     "The saved policy at {} couldn't be read, so it was replaced.",
@@ -592,16 +586,16 @@ fn print_changes(runtime: &tokio::runtime::Runtime, installed: &str, target: &st
 
 /// Updates the agent to the version its hub runs, after showing what changed and asking. A
 /// service moves to the new binary and restarts on it, as the install script does.
-fn update_command(arguments: &[String]) -> ExitCode {
+fn update_command(arguments: &[String], json: bool) -> ExitCode {
     let mut yes = false;
 
     for argument in arguments {
         match argument.as_str() {
-            "-y" | "--yes" => yes = true,
+            "-y" | "--yes" if !yes => yes = true,
             flag if flag.starts_with('-') => {
-                return usage_error(&format!("Unknown option {flag}."));
+                return usage_error("Unknown option.");
             }
-            value => return usage_error(&format!("Unexpected argument {value}.")),
+            _ => return usage_error("Unexpected argument."),
         }
     }
 
@@ -616,16 +610,17 @@ fn update_command(arguments: &[String]) -> ExitCode {
                 error.path, error.message
             ));
         }
-        Ok(None) => {
-            return report_failure(
-                "This machine is not paired yet, so there's no hub to take a version from. Run `fleetfrog pair <pairing-string>` first.",
-            );
-        }
-        Ok(Some(config)) => config,
+        Ok(config) => config,
     };
     let runtime = runtime();
     let current = machine::AGENT_VERSION;
-    let target = match runtime.block_on(update::target_version(&config)) {
+    let target = match config.as_ref() {
+        Some(config) => runtime.block_on(update::target_version(config)),
+        None => client::connection::account()
+            .and_then(|a| runtime.block_on(a.version()))
+            .map_err(update::TargetError::Failed),
+    };
+    let target = match target {
         Ok(version) => version,
         Err(update::TargetError::Unreachable(message)) => {
             return report_failure(&format!("Could not reach the hub: {message}"));
@@ -642,57 +637,89 @@ fn update_command(arguments: &[String]) -> ExitCode {
         }
     };
 
-    match update::compare_versions(current, &target) {
-        std::cmp::Ordering::Equal => {
-            println!("The agent is up to date with the hub on {current}.");
-            return ExitCode::SUCCESS;
-        }
-        std::cmp::Ordering::Greater => {
+    if json {
+        if update::compare_versions(current, &target) != std::cmp::Ordering::Less {
             println!(
-                "The agent runs {current}, which is newer than the hub's {target}. Update the hub to match."
+                "{}",
+                json!({"version":current,"hubVersion":target,"updated":false})
             );
             return ExitCode::SUCCESS;
         }
-        std::cmp::Ordering::Less => {}
-    }
-
-    println!("The hub runs {target}, and this agent runs {current}.\n");
-    print_changes(&runtime, current, &target);
-
-    if !yes {
-        match confirm(&target) {
-            Err(code) => return code,
-            Ok(false) => {
-                println!("The agent wasn't updated.");
+        if !yes {
+            return usage_error("Use --yes to update when requesting JSON.");
+        }
+    } else {
+        match update::compare_versions(current, &target) {
+            std::cmp::Ordering::Equal => {
+                println!("The agent is up to date with the hub on {current}.");
                 return ExitCode::SUCCESS;
             }
-            Ok(true) => {}
+            std::cmp::Ordering::Greater => {
+                println!(
+                    "The agent runs {current}, which is newer than the hub's {target}. Update the hub to match."
+                );
+                return ExitCode::SUCCESS;
+            }
+            std::cmp::Ordering::Less => {}
+        }
+
+        println!("The hub runs {target}, and this agent runs {current}.\n");
+        print_changes(&runtime, current, &target);
+
+        if !yes {
+            match confirm(&target) {
+                Err(code) => return code,
+                Ok(false) => {
+                    println!("The agent wasn't updated.");
+                    return ExitCode::SUCCESS;
+                }
+                Ok(true) => {}
+            }
         }
     }
-
     let executable = match runtime.block_on(update::install(&target)) {
         Ok(executable) => executable,
         Err(message) => return report_failure(&message),
     };
 
-    println!("Updated the agent to {target} at {}.", executable.display());
+    if !json {
+        println!("Updated the agent to {target} at {}.", executable.display());
+    }
 
-    if !service::is_installed() {
-        println!("Restart any agent started with `fleetfrog run` to use the new version.");
+    if config.is_none() || !service::is_installed() {
+        if json {
+            println!(
+                "{}",
+                json!({"version":target,"updated":true,"restarted":false})
+            );
+        } else {
+            println!(
+                "Restart any agent started with `fleetfrog agent run` to use the new version."
+            );
+        }
         return ExitCode::SUCCESS;
     }
 
     // Installing the service from the new binary moves it here and restarts it on the new version.
     match std::process::Command::new(&executable)
-        .args(["service", "install"])
+        .args(["agent", "install"])
+        .stdout(std::process::Stdio::null())
         .status()
     {
-        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(status) if status.success() => {
+            if json {
+                println!(
+                    "{}",
+                    json!({"version":target,"updated":true,"restarted":true})
+                );
+            }
+            ExitCode::SUCCESS
+        }
         Ok(_) => report_failure(
-            "The agent's service didn't restart. Run `fleetfrog service install` to try again.",
+            "The agent's service didn't restart. Run `fleetfrog agent install` to try again.",
         ),
         Err(error) => report_failure(&format!(
-            "The agent's service didn't restart: {error}. Run `fleetfrog service install` to try again."
+            "The agent's service didn't restart: {error}. Run `fleetfrog agent install` to try again."
         )),
     }
 }
@@ -708,9 +735,20 @@ fn checked_version(mode: update::Check) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let rest = arguments.get(1..).unwrap_or_default();
-
+    let mut arguments: Vec<String> = std::env::args().skip(1).collect();
+    let option = arguments
+        .iter()
+        .take_while(|s| s.as_str() != "--")
+        .position(|arg| arg == "--json");
+    let json = option.is_some();
+    if arguments.is_empty()
+        || arguments
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
+    {
+        client::help::show(&arguments, json);
+        return ExitCode::SUCCESS;
+    }
     if let Some(name) = instance::current().filter(|name| !instance::is_valid(name)) {
         return report_failure(&format!(
             "{} is \"{name}\", but an instance name can only use lowercase letters, digits and single hyphens, such as dev.",
@@ -718,29 +756,49 @@ fn main() -> ExitCode {
         ));
     }
 
-    match arguments.first().map(String::as_str) {
-        Some("pair") => pair(rest),
-        Some("run") => run(),
-        Some("status") => status(),
-        Some("service") => service_command(rest),
-        Some("allow") => set_tier(rest, true),
-        Some("deny") => set_tier(rest, false),
-        Some("update") => update_command(rest),
-        Some("check-update") => checked_version(update::Check::Update),
-        Some("-v" | "--version") => {
+    if let Some(index) = option {
+        arguments.remove(index);
+        if arguments.is_empty() {
+            return usage_error("Choose a command.");
+        }
+    }
+    let structured = json || !std::io::stdout().is_terminal();
+    let rest = &arguments[1..];
+    match arguments[0].as_str() {
+        "run" if !json && rest.is_empty() => run(),
+        "service" if !json && rest == ["install"] && service::is_installed() => {
+            service_command(rest, structured)
+        }
+        "check-update" if !json && rest.is_empty() => checked_version(update::Check::Update),
+        "-v" | "--version"
+            if !json
+                && (rest.is_empty()
+                    || (rest == ["--pair"] && update::staged_check().is_some())) =>
+        {
             if let Some(mode) = update::staged_check() {
-                return checked_version(match rest.first().map(String::as_str) {
-                    Some("--pair") => update::Check::Pair,
-                    _ => mode,
+                return checked_version(if rest.is_empty() {
+                    mode
+                } else {
+                    update::Check::Pair
                 });
             }
             println!("{}", machine::agent_build());
             ExitCode::SUCCESS
         }
-        Some("-h" | "--help") | None => {
-            println!("{USAGE}");
-            ExitCode::SUCCESS
+        "update" => update_command(rest, structured),
+        "agent" => {
+            let args = rest.get(1..).unwrap_or_default();
+            match rest.first().map(String::as_str) {
+                Some("run") if !json && args.is_empty() => run(),
+                Some("pair") => pair(args, structured),
+                Some("allow" | "deny") => set_tier(args, rest[0] == "allow", structured),
+                Some("install" | "uninstall") if args.is_empty() => {
+                    service_command(rest, structured)
+                }
+                None | Some("status") if args.is_empty() => client::status(false, json),
+                _ => usage_error("Check the command with fleetfrog agent --help."),
+            }
         }
-        Some(other) => usage_error(&format!("Unknown command \"{other}\".")),
+        _ => client::dispatch(arguments, json),
     }
 }

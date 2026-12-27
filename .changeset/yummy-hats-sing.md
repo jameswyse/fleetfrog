@@ -1,6 +1,6 @@
 ---
 "@fleetfrog/hub": patch
-"@fleetfrog/cli": patch
+"@fleetfrog/agent": patch
 ---
 
-Give every tool the same argument names, `project` and `machine`. The old names, `projectId` and `machineId`, still work.
+Before upgrading, change the top-level MCP arguments `projectId` and `machineId` to `project` and `machine`.

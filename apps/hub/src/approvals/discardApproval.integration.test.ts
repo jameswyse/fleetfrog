@@ -104,7 +104,7 @@ test(
       const editor = yield* hub.grant(owner, "edit");
 
       for (const { env } of [grant, editor]) {
-        const authorization = `Bearer ${env.FLEETFROG_PROJECTS_TOKEN}`;
+        const authorization = `Bearer ${env.FLEETFROG_TOKEN}`;
         const options = { headers: { authorization } };
 
         const refusals = [

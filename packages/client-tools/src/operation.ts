@@ -1,4 +1,4 @@
-import { DateTime, Effect, Predicate, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 import { RpcSerialization } from "effect/rpc";
 
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -60,26 +60,6 @@ export const inProject = <Id, Fields extends { readonly projectId: Id }>({
   projectId: project,
   ...fields
 }: Fields & { readonly projectId: Id }) => ({ project, ...fields });
-
-export const earlierNames = { project: "projectId", machine: "machineId" } as const;
-
-const currentNames = new Map<string, string>(
-  Object.entries(earlierNames).map(([name, earlier]) => [earlier, name]),
-);
-
-function withCurrentNames(args: unknown, fields: Schema.Struct.Fields) {
-  if (!Predicate.isObject(args)) {
-    return args;
-  }
-
-  return Object.fromEntries(
-    Object.entries(args).map(([key, value]) => {
-      const name = currentNames.get(key);
-
-      return [name !== undefined && name in fields && !(name in args) ? name : key, value];
-    }),
-  );
-}
 
 export interface Connection {
   readonly client: Client;
@@ -210,7 +190,7 @@ export function answeringOperation<const Name extends string, A>(
     const input = yield* Schema.decodeUnknownEffect(schema, {
       errors: "all",
       onExcessProperty: "error",
-    })(withCurrentNames(args, schema.fields)).pipe(Effect.mapError(invalidArguments));
+    })(args).pipe(Effect.mapError(invalidArguments));
 
     const { client, origin } = yield* connection;
 
