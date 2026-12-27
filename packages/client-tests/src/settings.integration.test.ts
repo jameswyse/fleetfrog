@@ -233,6 +233,35 @@ test(
           assert.contains(errors, machineId);
         }
       }
+
+      const { revision } = yield* actions("list", "pull", "--target", key).pipe(
+        Effect.flatMap(
+          Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ revision: Schema.String }))),
+        ),
+      );
+
+      yield* hub.agents.disconnect(machineId);
+      yield* hub.feed.invalidate;
+
+      const disconnected = yield* ChildProcess.make(
+        cliPath,
+        [
+          "actions",
+          "run",
+          "pull",
+          "--target",
+          key,
+          `targets=${JSON.stringify(targets)}`,
+          "--revision",
+          revision,
+        ],
+        { env },
+      );
+
+      const errors = yield* disconnected.stderr.pipe(Stream.decodeText(), Stream.mkString);
+      assert.contains(errors, "offline");
+      assert.equal<number>(yield* disconnected.exitCode, 1);
+      assert.match(JSON.parse(errors), { reason: "Unavailable" });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
