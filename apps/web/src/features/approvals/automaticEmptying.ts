@@ -91,7 +91,7 @@ export function emptyingLoss<M>(
           soon.map((item) =>
             trashedRow(h, item, {
               severalMachines: true,
-              ending: `goes ${goesOn.format(DateTime.toEpochMillis(item.goesAt))}`,
+              ending: `old enough on ${goesOn.format(DateTime.toEpochMillis(item.goesAt))}`,
             }),
           ),
         ),
@@ -100,7 +100,7 @@ export function emptyingLoss<M>(
       h,
       sentences([
         soon.length > 0 &&
-          `${plural(soon.length, "more copy goes", "more copies go")} within 7 days.`,
+          `${plural(soon.length, "more copy", "more copies")} will be old enough within 7 days.`,
         later > 0 &&
           `${plural(later, "more copy", "more copies")} in the Trash ${later === 1 ? "goes" : "go"} later, ${days} days after being trashed.`,
         phase === "Waiting" && listed.length > 0 && trashedContentsNote,

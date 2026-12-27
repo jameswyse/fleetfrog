@@ -652,8 +652,8 @@ test("emptying the Trash automatically lists what goes first and says it keeps g
   for (const text of [
     "1 copy (8 MB) will be deleted for good straight away",
     "From then on, FleetFrog deletes every copy 30 days after it goes to the Trash, without asking again.",
-    "goes 7 May 2026",
-    "1 more copy goes within 7 days.",
+    "old enough on 7 May 2026",
+    "1 more copy will be old enough within 7 days.",
     "2 more copies in the Trash go later, 30 days after being trashed.",
     "8 MB, workshop, trashed",
     "Waiting for their machine",

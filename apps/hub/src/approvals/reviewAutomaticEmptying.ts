@@ -67,8 +67,6 @@ export function findAutomaticEmptying(
   const isReady = ({ machine }: (typeof copies)[number]) =>
     machine.connection._tag === "Online" && machine.features.repositories;
 
-  const held = oldEnough.filter((copy) => !isReady(copy));
-
   const soon = copies.filter(
     ({ goesAt }) =>
       DateTime.isGreaterThan(goesAt, now) && DateTime.isLessThanOrEqualTo(goesAt, soonEnds),
@@ -89,10 +87,12 @@ export function findAutomaticEmptying(
     days,
     was: saved.emptyTrashDays,
     now: largestFirst(oldEnough.filter(isReady)),
-    held: largestFirst(held),
+    held: largestFirst(oldEnough.filter((copy) => !isReady(copy))),
     soon: soon.map(({ shown, goesAt }) => ({ ...shown, goesAt })),
     later,
-    offline: machinesOf(held.filter(({ machine }) => machine.connection._tag === "Offline")),
+    offline: machinesOf(
+      [...oldEnough, ...soon].filter(({ machine }) => machine.connection._tag === "Offline"),
+    ),
     repositoriesOff: machinesOf(copies.filter(({ machine }) => !machine.features.repositories)),
   } satisfies Omit<EmptyingFindings, "changedSinceAsked">;
 

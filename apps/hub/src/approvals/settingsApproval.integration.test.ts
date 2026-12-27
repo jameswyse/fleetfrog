@@ -164,11 +164,11 @@ test(
 );
 
 test(
-  "copies on a machine with Repositories off are listed as waiting, with the machine named",
+  "copies on a machine that is offline or has Repositories off are listed, with the machine named",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, trashed, report, emptyAfter, page } = yield* setup;
-      yield* report(trashed("shed", 40), trashed("barn", 2));
+      const { hub, machineId, trashed, report, emptyAfter, page } = yield* setup;
+      yield* report(trashed("shed", 40), trashed("barn", 25));
       const { requestId } = yield* emptyAfter(30).pipe(Effect.flatMap(receiptOf));
       const ready = waiting(yield* page.show(requestId));
 
@@ -179,7 +179,8 @@ test(
         findings: {
           now: [],
           held: [{ name: "/private-path/shed", machine: "workshop" }],
-          later: 1,
+          soon: [{ name: "/private-path/barn" }],
+          later: 0,
           offline: [],
           repositoriesOff: ["workshop"],
         },
@@ -188,6 +189,17 @@ test(
       yield* hub.sql`update machines set has_repositories=true, custom_name=null`;
       yield* hub.feed.invalidate;
       assert.equal(waiting(yield* page.show(requestId)).revision, ready.revision);
+
+      yield* report(trashed("coop", 25));
+      yield* hub.agents.disconnect(machineId);
+      assert.match(waiting(yield* page.show(requestId)), {
+        findings: {
+          now: [],
+          held: [],
+          soon: [{ machine: "MacBook Pro" }],
+          offline: ["MacBook Pro"],
+        },
+      });
     }),
   ),
 );
