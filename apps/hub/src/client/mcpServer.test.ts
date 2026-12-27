@@ -697,6 +697,7 @@ test(
         "pull",
         "scanning",
         "batch",
+        "inspection",
         "requests",
       ]);
 

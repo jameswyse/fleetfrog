@@ -61,6 +61,18 @@ export function changeRoots(roots: readonly string[], { action, path }: Discover
   return action === "MakeDefault" && roots.includes(path) ? [path, ...others] : others;
 }
 
+export function newRootProblem(path: string, roots: readonly string[]): string | null {
+  if (path === "") {
+    return "Enter a folder to add.";
+  }
+
+  if (!path.startsWith("/") && !path.startsWith("~")) {
+    return "Enter a full path, or one starting with ~.";
+  }
+
+  return roots.includes(path) ? `${path} is already in the list.` : null;
+}
+
 export const SessionCollection = Schema.Struct({
   tool: HistoryTool,
   enabled: Schema.Boolean,

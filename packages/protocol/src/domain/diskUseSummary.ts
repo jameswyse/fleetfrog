@@ -1,22 +1,12 @@
 import { DateTime } from "effect";
 
-import { diskUsedBytes } from "@fleetfrog/protocol/domain/disk";
+import { diskUsedBytes } from "./disk.ts";
 
-import type { CheckoutDiskUse, DiskUse, DiskUseKind } from "@fleetfrog/protocol/domain/diskUse";
-import type { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
-import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { CheckoutDiskUse, DiskUse } from "./diskUse.ts";
+import type { Fleet, Repository } from "./fleet.ts";
+import type { MachineId } from "./machine.ts";
 
 const unchangedDays = 30;
-
-export const diskUseLabels = {
-  repositories: "Repositories",
-  rebuildable: "Dependencies and build output",
-  sessions: "Agent sessions",
-  containers: "Containers",
-  "package-caches": "Package caches",
-  trash: "Trash",
-  archive: "Archive",
-} satisfies Record<DiskUseKind, string>;
 
 const totalBytes = (sizes: ReadonlyArray<{ readonly bytes: number }>) =>
   sizes.reduce((total, { bytes }) => total + bytes, 0);
@@ -41,7 +31,7 @@ export interface MeasuredCopy {
 
 export function measuredCopies(
   { checkouts }: DiskUse,
-  { repositories }: Fleet,
+  { repositories }: Pick<Fleet, "repositories">,
   machineId: MachineId,
 ): ReadonlyArray<MeasuredCopy> {
   const owners = new Map(

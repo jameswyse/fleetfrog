@@ -4,9 +4,13 @@ import { assert } from "ubqtest";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { installationWithMachine } from "./testInstallation.ts";
 
+import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
 import type { Role } from "@fleetfrog/protocol/domain/user";
 
-export const fleetClientFor = Effect.fnUntraced(function* (role: Role) {
+export const fleetClientFor = Effect.fnUntraced(function* (
+  role: Role,
+  capabilities: Partial<AgentCapabilities> = {},
+) {
   const hub = yield* installationWithMachine;
   const owner = yield* hub.signIn("member", role);
   const grant = yield* hub.grant(owner, "read");
@@ -32,6 +36,7 @@ export const fleetClientFor = Effect.fnUntraced(function* (role: Role) {
       policyReadable: true,
       updatesItself: false,
       reportsLiveUsage: true,
+      ...capabilities,
     },
   });
 

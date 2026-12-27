@@ -1,11 +1,14 @@
 import { Effect, Equal } from "effect";
 
 import { InvalidImage, type machineInputs } from "@fleetfrog/protocol/dashboard/rpcs";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { changeRoots, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+
+import type { DiscoveryRootChange } from "@fleetfrog/protocol/domain/fleet";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { RecordChange } from "./changeSettings.ts";
 
@@ -56,6 +59,23 @@ export const changeMachineSettings = Effect.gen(function* () {
           _tag: "MachineLinksChanged",
           machineName: machineLabel(machine),
           ...update,
+        });
+      }
+    }),
+    SetDiscoveryRoots: Effect.fnUntraced(function* ({
+      machineId,
+      ...change
+    }: DiscoveryRootChange & { readonly machineId: MachineId }) {
+      const machine = yield* machines.findForChange(machineId);
+      const roots = changeRoots(machine.discoveryRoots, change);
+
+      if (!Equal.equals(roots, machine.discoveryRoots)) {
+        yield* machines.setDiscoveryRoots({ machineId, roots });
+        yield* recordChange({
+          _tag: "DiscoveryRootsChanged",
+          machineId,
+          machineName: machineLabel(machine),
+          roots,
         });
       }
     }),
