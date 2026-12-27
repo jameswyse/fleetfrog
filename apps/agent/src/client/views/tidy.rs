@@ -180,7 +180,7 @@ pub fn list(page: &mut Page, current: &Value, area: &str, input: &Value) -> Opti
         ("Drop", "stashes")
     };
     page.hint(
-        &format!("{verb} {} with", one_line(&item.label())),
+        &format!("{verb} {} with", item.in_full()),
         format!(
             "fleetfrog actions run {area} --target {} {}",
             shell_word(typed(input, "target")),
@@ -212,9 +212,13 @@ pub fn question(page: &mut Page, current: &Value, area: &str, change: &Value) ->
         if several {
             page.prose(0, Tone::Plain, &item.in_full(), None);
         }
+        let indent = if several { 2 } else { 0 };
+        if item.is_default {
+            page.prose(indent, Tone::Warning, "This is the default branch.", None);
+        }
         if item.commits_only_here > 0 {
             page.prose(
-                if several { 2 } else { 0 },
+                indent,
                 Tone::Warning,
                 &format!(
                     "{} only on {}.",

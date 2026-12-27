@@ -919,7 +919,7 @@ fn branches_with_work_only_here_stand_out_from_the_ones_that_are_safe_to_delete(
             "  /home/kit/src/orchard on potting-shed: The Cleanup settings ignore this branch.\n",
             "\n",
             "This is from the last scan, which leaves some out if there are many.\n",
-            "Delete old-gate with\n",
+            "Delete old-gate (33d6257) in /home/kit/src/orchard on potting-shed with\n",
             "  fleetfrog actions run delete-branches --target orchard 'branches=[{\"machineId\":\"m-1\",\"name\":\"old-gate\",\"path\":\"/home/kit/src/orchard\",\"sha\":\"33d6257e1795cc31\"}]'\n",
             "Add --json to see what to give for the others.\n",
         )
@@ -950,7 +950,7 @@ fn stashes_are_told_apart_by_commit_and_say_how_to_drop_one() {
             "On main: grafts  bf8c116  potting-shed  /home/kit/src/orchard\n",
             "\n",
             "This is from the last scan, which leaves some out if there are many.\n",
-            "Drop On main: grafts (33d6257) with\n",
+            "Drop On main: grafts (33d6257) in /home/kit/src/orchard on potting-shed with\n",
             "  fleetfrog actions run drop-stashes --target orchard 'stashes=[{\"machineId\":\"m-1\",\"path\":\"/home/kit/src/orchard\",\"sha\":\"33d6257e1795cc31\"}]'\n",
             "Add --json to see what to give for the others.\n",
         )
@@ -1028,6 +1028,14 @@ fn tidying_asks_about_the_chosen_items_by_name_and_says_it_started() {
             branches,
             json!({"branches": [pick("feat/quince"), pick("old-gate")]}),
             "feat/quince (33d6257) in /home/kit/src/orchard on potting-shed\n  3 commits are only on potting-shed.\nold-gate (33d6257) in /home/kit/src/orchard on potting-shed\n\nDelete these 2 branches? They go to the Trash on their machine.\n",
+            "Started moving branches to the Trash.",
+        ),
+        (
+            "delete-branches",
+            "DeleteBranches",
+            json!([branch("main", "Pushed", 0, Value::Null)]),
+            json!({"branches": [pick("main")]}),
+            "This is the default branch.\n\nDelete the branch main (33d6257) in /home/kit/src/orchard on potting-shed? It goes to the Trash\nthere.\n",
             "Started moving branches to the Trash.",
         ),
         (
