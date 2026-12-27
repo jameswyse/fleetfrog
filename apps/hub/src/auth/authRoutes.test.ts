@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, request } from "node:http";
 import path from "node:path";
 import { text } from "node:stream/consumers";
@@ -33,6 +33,7 @@ import { installation } from "../client/testInstallation.ts";
 import { AuthenticationHandlers } from "../dashboard/authenticationHandlers.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { listenOnServeSocket } from "../http/serveSocket.ts";
+import { VisitorAddress } from "../http/visitorAddress.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
@@ -60,6 +61,7 @@ const decodeSession = Schema.decodeUnknownSync(Schema.toCodecJson(Session));
 const services = Layer.mergeAll(
   DashboardSessions.layer,
   LoginThrottle.layer,
+  VisitorAddress.layer,
   OidcSignIn.layer,
   ProviderIconStore.layer,
   PreferencesStore.layer,
@@ -190,7 +192,7 @@ const providerSignIn = Effect.fnUntraced(function* (
     return viewer._tag === "SignedIn" ? viewer.userId : null;
   });
 
-  return { provider, signIn };
+  return { provider, handler, signIn };
 });
 
 const serveTailnet = Effect.gen(function* () {
@@ -904,7 +906,7 @@ test(
       );
 
       const elsewhere = yield* handler.pipe(returned("fleetfrog_oidc_state=another"));
-      assert.equal(elsewhere.headers.location, "/login?failure=OtherBrowser");
+      assert.equal(elsewhere.headers.location, "/login?failure=Expired");
 
       yield* auth.update((current) => ({ ...current, passwords: true, provider: false }));
       const off = yield* handler.pipe(startProviderSignInTo(page));
@@ -1244,6 +1246,22 @@ test(
 );
 
 test(
+  "a provider sign-in still finishes after thousands of others were started",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { handler, signIn } = yield* providerSignIn({ email_verified: true });
+      assert(yield* signIn);
+
+      const returned = yield* handler.pipe(startProviderSignIn, Effect.flatMap(returnFromProvider));
+      yield* Effect.replicateEffect(handler.pipe(startProviderSignIn), 1001, { discard: true });
+
+      const { headers } = HttpServerResponse.toWeb(yield* handler.pipe(returned()));
+      assert.equal(headers.get("location"), "/");
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
   "linking the provider applies its admin group, and refuses an email another account has",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -1538,3 +1556,52 @@ test(
     }).pipe(Effect.provide(Layer.merge(services, NodeFileSystem.layer))),
   ),
 );
+
+test(
+  "a provider sign-in can't finish in a browser that started a different one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { handler, signIn } = yield* providerSignIn({ email_verified: true });
+      assert(yield* signIn);
+
+      const returned = yield* handler.pipe(startProviderSignIn, Effect.flatMap(returnFromProvider));
+      const { headers } = HttpServerResponse.toWeb(yield* handler.pipe(startProviderSignIn));
+      const started = headers.get("set-cookie")?.split(";")[0];
+      const refused = HttpServerResponse.toWeb(yield* handler.pipe(returned(started)));
+
+      assert.match(refused.headers.get("location"), /failure=OtherBrowser/);
+      assert(!refused.headers.getSetCookie().some((cookie) => cookie.includes("session=")));
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+for (const { fits, bytes } of [
+  { fits: true, bytes: 900 },
+  { fits: false, bytes: 2048 },
+]) {
+  test(
+    fits
+      ? "provider sign-in returns to a long MCP approval link"
+      : "provider sign-in returns to the approval page without a request too long for a cookie, even after a failed attempt",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { handler } = yield* providerSignIn({ email_verified: true });
+        const page = "/oauth/authorize?state=" + randomBytes(bytes).toString("hex");
+        const expected = fits ? page : "/oauth/authorize";
+        const started = yield* handler.pipe(startProviderSignInTo(page));
+        const cookies = HttpServerResponse.toWeb(started).headers.getSetCookie();
+        assert.equal(cookies.length, 1);
+        assert(cookies.join("").length < 4096);
+
+        const returned = yield* returnFromProvider(started);
+        const response = yield* handler.pipe(returned());
+        assert.equal(response.headers.location, expected);
+
+        const refused = yield* handler.pipe(returned());
+        const login = new URL(refused.headers.location ?? "", "http://hub");
+        assert.equal(login.pathname, "/login");
+        assert.equal(login.searchParams.get("redirect"), expected);
+      }).pipe(Effect.provide(services)),
+    ),
+  );
+}

@@ -6,13 +6,13 @@ import { Html } from "effect/ui/html";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
-import { pageLoadingMark, settingsLoadingMark } from "#/ui/Loading.ts";
+import { type LoadingReason, pageLoadingMark, settingsLoadingMark } from "#/ui/Loading.ts";
 
 import { Reload, ReloadUnlessEditing } from "./reload.ts";
 import { AppRoute, besideSettingsMenu } from "./routes.ts";
 
-export function firstLoading<M>(h: Html.H<M>, route: AppRoute) {
-  return besideSettingsMenu(route) ? settingsLoadingMark(h) : pageLoadingMark(h);
+export function firstLoading<M>(h: Html.H<M>, route: AppRoute, reason: LoadingReason) {
+  return besideSettingsMenu(route) ? settingsLoadingMark(h, reason) : pageLoadingMark(h, reason);
 }
 
 const Message = UiSchema.TaggedEnum({
@@ -42,7 +42,10 @@ const CheckDashboardVersion = Command.make("web/CheckDashboardVersion", {}, () =
 
 export const PageFallback = Html.component({
   name: "PageFallback",
-  props: Schema.Struct({ route: AppRoute, status: Schema.Literals(["Initial", "Failure"]) }),
+  props: Schema.Struct({
+    route: AppRoute,
+    status: Schema.Literals(["Initial", "Remembering", "Failure"]),
+  }),
   model: Schema.Null,
   message: Message,
   queries: {
@@ -66,12 +69,12 @@ export const PageFallback = Html.component({
     HubReturned: ($) => $.run(ReloadUnlessEditing.make({}).pipe(Command.asNoop)),
   },
   subscriptions: ({ props }) => [
-    props.status === "Initial" && Router.unsettled,
+    props.status !== "Failure" && Router.unsettled,
     props.status === "Failure" && hubReturned,
   ],
   view: (h) =>
-    h.props.status === "Initial"
-      ? firstLoading(h, h.props.route)
+    h.props.status !== "Failure"
+      ? firstLoading(h, h.props.route, h.props.status === "Initial" ? "Page" : "Hub")
       : h.div
           .class("flex flex-1 flex-col items-center justify-center gap-4 px-4 py-10 text-center")
           .children(

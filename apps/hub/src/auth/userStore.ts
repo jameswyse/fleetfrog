@@ -185,7 +185,9 @@ export class UserStore extends Context.Service<
     readonly describe: (record: UserRecord) => Effect.Effect<User, StorageError>;
     readonly find: (id: UserId) => Effect.Effect<UserRecord, StorageError | UserNotFound>;
     readonly passwordIsCurrent: (verified: UserRecord) => Effect.Effect<boolean, StorageError>;
-    readonly ownerIsStillConfirmed: (confirmed: UserRecord) => Effect.Effect<boolean, StorageError>;
+    readonly ownerIsStillConfirmed: (
+      confirmed: Pick<UserRecord, "id" | "passwordHash" | "tailscaleLogin">,
+    ) => Effect.Effect<boolean, StorageError>;
     readonly findByEmail: (email: Email) => Effect.Effect<Option.Option<UserRecord>, StorageError>;
     readonly create: (user: {
       readonly email: Email;

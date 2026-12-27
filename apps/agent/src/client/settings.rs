@@ -189,6 +189,7 @@ impl Account {
             area,
             "fetch"
                 | "pull"
+                | "fast-forward"
                 | "clone"
                 | "switch"
                 | "stash"

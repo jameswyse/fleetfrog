@@ -2,6 +2,7 @@ import { GitBranch, Trash2 } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { recentFirst, tidyCandidates } from "@fleetfrog/protocol/domain/branchTidying";
+import { parkedFastForwards } from "@fleetfrog/protocol/domain/pullEligibility";
 import { branchesInOtherWorktrees } from "@fleetfrog/protocol/domain/switchEligibility";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
@@ -49,6 +50,7 @@ export function ParkedBranches<M>(
   h: Html.H<M>,
   {
     onTidy,
+    onFastForward,
     repository,
     machine,
     clone,
@@ -58,6 +60,9 @@ export function ParkedBranches<M>(
     readonly repository: Repository;
     readonly machine: Machine;
     readonly clone: CloneOutline;
+    readonly onFastForward:
+      | ((path: string, branch: { name: string; commit: string; upstream: string }) => M)
+      | null;
     readonly onTidy:
       | ((
           anchor: NonNullable<CloneOutline["anchor"]>,
@@ -68,6 +73,25 @@ export function ParkedBranches<M>(
 ) {
   const tidying =
     onTidy === null ? null : branchTidying({ repository, machine, clone, ignoredBranches });
+
+  const main = clone.anchor;
+
+  const fastForwards =
+    onFastForward &&
+    main?.checkout.worktree._tag === "Main" &&
+    !main.checkout.unavailable &&
+    machineBlocker(machine, "FastForward") === null
+      ? new Map(
+          parkedFastForwards(
+            main.git,
+            branchesInOtherWorktrees({
+              repository,
+              machineId: machine.id,
+              checkout: main.checkout,
+            }),
+          ).map((branch) => [branch.name, onFastForward(main.checkout.path, branch)]),
+        )
+      : new Map<string, M>();
 
   const merged = clone.anchor?.checkout.github?.mergedPullRequests ?? [];
   const deletable = new Set(tidying?.candidates.map(({ name }) => name));
@@ -103,8 +127,10 @@ export function ParkedBranches<M>(
         noun: "branch",
         pluralNoun: "branches",
         ...shortListInCard,
-        render: (branch) =>
-          h.li
+        render: (branch) => {
+          const fastForward = fastForwards.get(branch.name);
+
+          return h.li
             .key(branch.name)
             .class(
               "flex min-h-8 items-center gap-2.5 rounded-lg py-0.5 ps-2 pe-0.5 text-sm max-xs:flex-wrap hover:bg-fill",
@@ -115,6 +141,14 @@ export function ParkedBranches<M>(
                 .class("min-w-0 flex-1 wrap-anywhere font-mono text-[0.8125rem] max-xs:basis-2/3")
                 .children(branch.name),
               BranchState(h, { branch, merged }),
+              fastForward !== undefined &&
+                h.button
+                  .attr("type", "button")
+                  .on("click", fastForward)
+                  .class(
+                    "rounded px-2 py-1 text-xs font-medium text-accent-text pointer-coarse:min-h-9 hover:bg-surface",
+                  )
+                  .children("Fast-forward…"),
               onTidy !== null && tidying !== null && deletable.has(branch.name)
                 ? h.button
                     .attr("type", "button")
@@ -126,7 +160,8 @@ export function ParkedBranches<M>(
                     )
                     .children(Icon(h, Trash2, "size-3.5"))
                 : h.span.attr("aria-hidden", "true").class("size-7 shrink-0 pointer-coarse:size-9"),
-            ),
+            );
+        },
         key: "branches:" + clone.path,
       }),
     ],

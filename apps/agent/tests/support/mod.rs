@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
@@ -497,8 +497,7 @@ impl World {
 
     pub async fn stop_as_a_service_does(&mut self) {
         let mut agent = self.agent.take().unwrap();
-        // SAFETY: signals a child this world started and hasn't waited for yet.
-        unsafe { libc::kill(agent.id().unwrap() as i32, libc::SIGTERM) };
+        request_shutdown(&agent);
         agent.wait().await.unwrap();
     }
 
@@ -582,12 +581,27 @@ PATH="${PATH#*:}" exec git "$@"
     }
 }
 
+fn request_shutdown(agent: &Child) {
+    // SAFETY: signals a child this world started and hasn't waited for yet.
+    unsafe { libc::kill(agent.id().unwrap() as i32, libc::SIGTERM) };
+}
+
 impl Drop for World {
     fn drop(&mut self) {
         if let Some(mut agent) = self.agent.take() {
-            let _ = agent.start_kill();
-            while matches!(agent.try_wait(), Ok(None)) {
-                std::thread::sleep(Duration::from_millis(1));
+            request_shutdown(&agent);
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                match agent.try_wait() {
+                    Ok(Some(_)) => break,
+                    Ok(None) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    _ => {
+                        let _ = agent.start_kill();
+                        return;
+                    }
+                }
             }
         }
         if !std::thread::panicking() {

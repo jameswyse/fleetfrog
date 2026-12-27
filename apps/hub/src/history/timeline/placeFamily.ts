@@ -27,6 +27,7 @@ const decodeFamily = Schema.decodeUnknownEffect(
       title: Schema.NullOr(Schema.String),
       events: Schema.Int,
       counted: Schema.Boolean,
+      codexFork: Schema.Boolean,
       startedAt: Schema.NullOr(Schema.Finite),
       activeAt: Schema.NullOr(Schema.Finite),
     }),
@@ -84,6 +85,9 @@ const readFamily = Effect.fnUntraced(function* (
       where ${readableBy(sql, reader, "s")}
     )
     select s.session,s.parent,s.title,s.events,s.counted,
+      (s.tool='codex' and exists(
+        select 1 from history_sessions h where h.owner=s.owner and h.session=s.session and h.fork_of is not null
+      )) as "codexFork",
       ${milliseconds("started_at")} as "startedAt",${milliseconds("active_at")} as "activeAt"
     from family f join retained_history_sessions s on s.owner=${reader.owner} and s.session=f.session
     order by s.session<>${session},s.started_at nulls last,s.session`.pipe(
@@ -206,7 +210,7 @@ export const placeFamily = Effect.fnUntraced(function* (
   session: typeof SessionId.Type,
   during?: number,
 ) {
-  const { numbering } = yield* openSession(reader, session);
+  const { numbering, machine } = yield* openSession(reader, session);
   const earlierCopies = yield* readEarlierCopies(reader, session);
   const [root, ...others] = yield* readFamily(reader, session, earlierCopies);
   const isCopy = (id: string | null) => earlierCopies.some((copy) => copy === id);
@@ -246,7 +250,12 @@ export const placeFamily = Effect.fnUntraced(function* (
   const runsOfCopy = new Map(
     copies.map((copy) => [
       copy.session,
-      copiedRuns(copy, promptsOf.get(copy.session) ?? [], promptRuns),
+      copiedRuns(
+        copy,
+        promptsOf.get(copy.session) ?? [],
+        promptRuns,
+        root.codexFork || copy.codexFork ? "position" : "time",
+      ),
     ]),
   );
 
@@ -288,6 +297,7 @@ export const placeFamily = Effect.fnUntraced(function* (
 
   return {
     numbering,
+    machine,
     prompts: promptRuns,
     runs,
     responses: placedResponses,

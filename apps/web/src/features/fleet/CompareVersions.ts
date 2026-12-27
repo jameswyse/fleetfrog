@@ -10,18 +10,13 @@ import { Dialog } from "#/ui/Dialog.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import {
-  comparedToolNames,
-  compareAgents,
-  compareVersionsTitle,
-  listAgents,
-} from "./agentVersions.ts";
+import { comparedToolNames, compareTools, listAgents } from "./toolVersions.ts";
 
 import type { View } from "effect/ui";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
-import type { ComparedAgent } from "./agentVersions.ts";
+import type { ToolComparison } from "./toolVersions.ts";
 
 const mostNamed = 8;
 
@@ -82,10 +77,10 @@ function versionRow(
     );
 }
 
-function differingAgent(h: Html.H<Message>, { tool, groups, behind }: ComparedAgent) {
+function differingTool(h: Html.H<Message>, { tool, groups, behind }: ToolComparison) {
   return h.section.key(tool).children(
     h.h3
-      .class("flex items-center gap-2 text-base font-semibold")
+      .class("flex flex-wrap items-center gap-2 text-base font-semibold")
       .children(
         comparedToolNames[tool],
         behind > 0 && Chip(h, "changes").children(`${behind} behind`),
@@ -107,11 +102,11 @@ function differingAgent(h: Html.H<Message>, { tool, groups, behind }: ComparedAg
   );
 }
 
-function matchingAgents(h: Html.H<Message>, agents: ReadonlyArray<ComparedAgent>) {
+function matchingTools(h: Html.H<Message>, tools: ReadonlyArray<ToolComparison>) {
   return h.section.key("matching").children(
-    h.h3.class("text-base font-semibold").children("No differences found"),
+    h.h3.class("text-base font-semibold").children("No differences reported"),
     h.dl.class("mt-1 divide-y divide-line").children(
-      agents.flatMap(({ tool, groups }) =>
+      tools.flatMap(({ tool, groups }) =>
         groups.map(({ version, machines }) =>
           versionRow(h, {
             key: tool,
@@ -146,21 +141,21 @@ export const CompareVersions = Html.component({
 
       const content = () => {
         if (fleet === null) {
-          return [waitingForHub(h, h.queries.fleet, "pane")];
+          return [waitingForHub(h, h.queries.fleet, "pane", "Hub")];
         }
 
-        const { differing, matching, missing, unreported } = compareAgents(fleet.machines);
+        const { differing, matching, missing, unreported } = compareTools(fleet.machines);
 
         return [
           h.p
             .class("text-ink-muted")
             .children(
               differing.length + matching.length === 0
-                ? "No coding agents found on your machines yet."
-                : "FleetFrog doesn't check for new releases.",
+                ? "No coding agents or developer tools found yet."
+                : "The counts show how many machines are behind the newest version reported for each tool. FleetFrog doesn't check for new releases.",
             ),
-          ...differing.map((agent) => differingAgent(h, agent)),
-          matching.length > 0 && matchingAgents(h, matching),
+          ...differing.map((tool) => differingTool(h, tool)),
+          matching.length > 0 && matchingTools(h, matching),
           missing.length > 0 &&
             h.section
               .key("missing")
@@ -178,7 +173,7 @@ export const CompareVersions = Html.component({
             h.section
               .key("unreported")
               .children(
-                h.h3.class("text-base font-semibold").children("Not known yet"),
+                h.h3.class("text-base font-semibold").children("Coding agents not known yet"),
                 h.p
                   .class("mt-1 mb-1 text-ink-muted")
                   .children(
@@ -191,7 +186,7 @@ export const CompareVersions = Html.component({
 
       return Dialog(h, {
         key: "versions",
-        title: compareVersionsTitle,
+        title: "Tool versions",
         open: true,
         onClose: Message.Closed(),
         content: [h.div.class("space-y-6 text-sm").children(...content())],

@@ -55,11 +55,11 @@ export const toProvider = Effect.fnUntraced(function* (request: OidcStart) {
   }
 
   return yield* provider.start(request, origin.value).pipe(
-    Effect.flatMap(({ url, state }) =>
+    Effect.flatMap(({ url, pending }) =>
       HttpServerResponse.setCookie(
         HttpServerResponse.redirect(url, { status: 303 }),
         oidcStateCookie,
-        state,
+        pending,
         { ...cookieOptions(incoming), path: "/auth/oidc", maxAge: Duration.minutes(10) },
       ),
     ),
@@ -116,7 +116,9 @@ const callback = HttpRouter.add(
     const provider = yield* OidcSignIn;
     const state = new URL(request.url, "http://hub").searchParams.get("state");
 
-    if (state === null || request.cookies[oidcStateCookie] !== state) {
+    const pending = request.cookies[oidcStateCookie];
+
+    if (state === null || pending === undefined) {
       return yield* failed({
         intent: "SignIn",
         kind: "OtherBrowser",
@@ -126,7 +128,12 @@ const callback = HttpRouter.add(
     const sessions = yield* DashboardSessions;
 
     const finished = yield* provider
-      .finish({ url: request.url, state, viewer: sessions.optionalViewer(request.headers) })
+      .finish({
+        url: request.url,
+        state,
+        pending,
+        viewer: sessions.optionalViewer(request.headers),
+      })
       .pipe(Effect.result);
 
     if (Result.isFailure(finished)) {

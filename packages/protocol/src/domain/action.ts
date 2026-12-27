@@ -28,6 +28,12 @@ export type TrashTarget = typeof TrashTarget.Type;
 export const ActionRequest = Schema.TaggedUnion({
   Fetch: { path: Schema.String },
   Pull: { path: Schema.String, repositoryKey: RepositoryKey },
+  FastForward: {
+    path: Schema.String,
+    repositoryKey: RepositoryKey,
+    branch: BranchAtCommit,
+    upstream: RefName,
+  },
   Clone: { url: Schema.String, destination: Schema.String },
   Switch: {
     path: Schema.String,
@@ -70,6 +76,7 @@ export type ActionRequest = typeof ActionRequest.Type;
 export const ActionKind = Schema.Literals([
   "Fetch",
   "Pull",
+  "FastForward",
   "Clone",
   "Switch",
   "Stash",
@@ -89,6 +96,7 @@ export type ActionKind = typeof ActionKind.Type;
 export const actionTiers = {
   Fetch: "git",
   Pull: "git",
+  FastForward: "git",
   Clone: "git",
   Switch: "git",
   Stash: "git",
@@ -111,6 +119,7 @@ export function requestTier(request: ActionRequest): Tier {
 }
 
 export const TargetedRequest = Schema.Union([
+  ActionRequest.cases.FastForward,
   ActionRequest.cases.Switch,
   ActionRequest.cases.Stash,
   ActionRequest.cases.Discard,
@@ -137,6 +146,7 @@ export const AgentCapabilities = Schema.Struct({
   measuresDiskUse: Schema.optionalKey(Schema.Boolean),
   checksGitState: Schema.optionalKey(Schema.Boolean),
   checksDiscard: Schema.optionalKey(Schema.Boolean),
+  fastForwardsBranches: Schema.optionalKey(Schema.Boolean),
   checksCleanup: Schema.optionalKey(Schema.Boolean),
 });
 export type AgentCapabilities = typeof AgentCapabilities.Type;

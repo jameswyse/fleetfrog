@@ -51,6 +51,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_secs(1);
 enum Work {
     Fetch(CheckoutLocation),
     Pull(CheckoutLocation, String),
+    FastForward(CheckoutLocation, String, BranchAtCommit, String),
     Switch {
         location: CheckoutLocation,
         branch: String,
@@ -347,6 +348,19 @@ impl ActionRunner {
             } => with_location(path, true, &|location| {
                 Work::Pull(location, repository_key.clone())
             }),
+            ActionRequest::FastForward {
+                path,
+                repository_key,
+                branch,
+                upstream,
+            } => with_location(path, false, &|location| {
+                Work::FastForward(
+                    location,
+                    repository_key.clone(),
+                    branch.clone(),
+                    upstream.clone(),
+                )
+            }),
             ActionRequest::Switch {
                 path,
                 branch,
@@ -536,9 +550,18 @@ impl ActionRunner {
         {
             return Ok(skipped(SkipReason::ChangedSinceInspection));
         }
+        if let Work::FastForward(location, ..) = work
+            && folders().is_archived(&location.path).await
+        {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        }
         let result: Result<ActionOutcome, GitError> = match work {
             Work::Fetch(location) => fetch_repository(location, context).await,
             Work::Pull(location, key) => pull_checkout(location, key, context).await,
+            Work::FastForward(location, key, branch, upstream) => {
+                super::git_actions::fast_forward_branch(location, key, branch, upstream, context)
+                    .await
+            }
             Work::Switch {
                 location,
                 branch,
@@ -674,6 +697,7 @@ impl ActionRunner {
             },
             Work::Fetch(location)
             | Work::Pull(location, _)
+            | Work::FastForward(location, ..)
             | Work::Switch { location, .. }
             | Work::Stash(location)
             | Work::Discard(location)
@@ -794,6 +818,7 @@ impl ActionRunner {
             Work::Clone { .. } => true,
             Work::Fetch(location)
             | Work::Pull(location, _)
+            | Work::FastForward(location, ..)
             | Work::Stash(location)
             | Work::Switch { location, .. }
             | Work::RestoreBranch(location, _)

@@ -3,6 +3,7 @@ import { Schema } from "effect";
 export const fleetCommands = [
   "fetch",
   "pull",
+  "fast-forward",
   "clone",
   "switch",
   "stash",

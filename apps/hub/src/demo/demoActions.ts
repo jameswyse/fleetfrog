@@ -496,6 +496,43 @@ export function planAction(options: {
         },
       );
     },
+    FastForward: ({ path, branch: expected, upstream: reviewedUpstream }) => {
+      const found = locate(machine, path);
+
+      if (found === null) {
+        return missing(path);
+      }
+
+      const { repository } = found;
+      const branch = repository.branches.find(({ name }) => name === expected.name);
+      const upstream = upstreamOf(repository, expected.name);
+
+      if (treesOf(repository).some(({ head }) => head === expected.name)) {
+        return skip(SkipReason.cases.BranchCheckedOut.make({ branch: expected.name }));
+      }
+
+      if (
+        !branch ||
+        branchTip(repository, expected.name)?.sha !== expected.sha ||
+        upstream?.name !== reviewedUpstream ||
+        upstream.gone ||
+        upstream.ahead > 0
+      ) {
+        return skip(SkipReason.cases.ChangedSinceInspection.make({}));
+      }
+
+      return succeed(
+        upstream.behind === 0
+          ? ActionResult.cases.UpToDate.make({})
+          : ActionResult.cases.FastForwarded.make({ commits: upstream.behind }),
+        {
+          millis: 500,
+          apply: () => {
+            branch.behind = 0;
+          },
+        },
+      );
+    },
     Clone: ({ url, destination }) => {
       const remote = remoteForUrl(world, url);
 
@@ -572,6 +609,7 @@ export function planAction(options: {
           apply: () => {
             if (stashedFiles > 0) {
               repository.stashes.unshift({
+                createdAt: now,
                 message: `On ${from}: before switching to ${branch}`,
                 sha: digest(tree.path, "stash", String(DateTime.toEpochMillis(now))),
               });
@@ -608,6 +646,7 @@ export function planAction(options: {
         progress: [`Saved working directory and index state ${message}`],
         apply: () => {
           repository.stashes.unshift({
+            createdAt: now,
             message,
             sha: digest(tree.path, "stash", String(DateTime.toEpochMillis(now))),
           });
@@ -730,6 +769,7 @@ export function planAction(options: {
 
             if (files > 0 && !discardChanges) {
               repository.stashes.unshift({
+                createdAt: now,
                 message: `On ${tree.head}: Removed worktree`,
                 sha: digest(tree.path, "stash", String(DateTime.toEpochMillis(now))),
               });

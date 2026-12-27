@@ -7,6 +7,7 @@ import { HttpRouter } from "effect/http";
 
 import { AuthRoutes } from "../auth/authRoutes.ts";
 import { ClientServer } from "../client/clientServer.ts";
+import { AllowedHosts } from "../http/allowedHosts.ts";
 import { bodyLimit } from "../http/bodyLimit.ts";
 import { CompressedResponses } from "../http/compressedResponses.ts";
 import { HealthRoute } from "../http/healthRoute.ts";
@@ -42,6 +43,7 @@ export const DashboardServer = Layer.unwrap(
       ServiceWorkerRoute,
       ClientServer,
       CompressedResponses,
+      AllowedHosts,
       securityHeaders({ scriptHashes }),
       bodyLimit(maximumBodyBytes),
     );

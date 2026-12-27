@@ -1,13 +1,16 @@
+import { createHash } from "node:crypto";
+
 import { Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import * as oidc from "openid-client";
 
 import { SignInFailure } from "@fleetfrog/protocol/dashboard/auth";
 import { isSignedInAdmin } from "@fleetfrog/protocol/dashboard/rpcs";
-import { Email, isHttpUrl, OidcSettings } from "@fleetfrog/protocol/domain/user";
+import { Email, isHttpUrl, OidcSettings, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
+import { sealedText } from "./sealedText.ts";
 import { UserStore } from "./userStore.ts";
 
 import type { Viewer } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -17,6 +20,9 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 import type { UserRecord } from "./userStore.ts";
 
 const sameProvider = Schema.toEquivalence(OidcSettings);
+
+const fingerprintOf = (settings: OidcSettings) =>
+  createHash("sha256").update(JSON.stringify(settings)).digest("base64url");
 
 const OidcIntent = Schema.Literals(["SignIn", "Activate", "Link", "LinkTailscale"]);
 type OidcIntent = typeof OidcIntent.Type;
@@ -32,13 +38,17 @@ export class OidcFailure extends Schema.TaggedError<
 }) {}
 
 const pendingLifetime = Duration.minutes(10);
-const maximumPending = 1000;
+const longestPendingCookie = 3200;
 const clockTolerance = Duration.minutes(1);
 
 export type OidcStart = { readonly redirect: string } & (
   | { readonly intent: "SignIn" }
   | { readonly intent: "Activate"; readonly sessionHash: string }
-  | { readonly intent: "Link"; readonly sessionHash: string; readonly confirmed: UserRecord }
+  | {
+      readonly intent: "Link";
+      readonly sessionHash: string;
+      readonly confirmed: Pick<UserRecord, "id" | "passwordHash" | "tailscaleLogin">;
+    }
   | {
       readonly intent: "LinkTailscale";
       readonly sessionHash: string;
@@ -46,13 +56,45 @@ export type OidcStart = { readonly redirect: string } & (
     }
 );
 
-type Pending = OidcStart & {
-  readonly origin: string;
-  readonly settings: OidcSettings;
-  readonly verifier: string;
-  readonly nonce: string;
-  readonly startedAt: number;
+const pendingFields = {
+  redirect: Schema.String,
+  state: Schema.String,
+  origin: Schema.String,
+  provider: Schema.String,
+  verifier: Schema.String,
+  nonce: Schema.String,
+  startedAt: Schema.Finite,
 };
+
+const Pending = Schema.fromJsonString(
+  Schema.Union([
+    Schema.Struct({ ...pendingFields, intent: Schema.Literal("SignIn") }),
+    Schema.Struct({
+      ...pendingFields,
+      intent: Schema.Literal("Activate"),
+      sessionHash: Schema.String,
+    }),
+    Schema.Struct({
+      ...pendingFields,
+      intent: Schema.Literal("Link"),
+      sessionHash: Schema.String,
+      confirmed: Schema.Struct({
+        id: UserId,
+        passwordHash: Schema.NullOr(Schema.String),
+        tailscaleLogin: Schema.NullOr(Schema.String),
+      }),
+    }),
+    Schema.Struct({
+      ...pendingFields,
+      intent: Schema.Literal("LinkTailscale"),
+      sessionHash: Schema.String,
+      tailscaleLogin: Schema.String,
+    }),
+  ]),
+);
+
+const encodePending = Schema.encodeSync(Pending);
+const decodePending = Schema.decodeOption(Pending);
 
 const Claims = Schema.Struct({
   sub: Schema.String,
@@ -102,10 +144,11 @@ export class OidcSignIn extends Context.Service<
     readonly start: (
       request: OidcStart,
       origin: string,
-    ) => Effect.Effect<{ readonly url: URL; readonly state: string }, OidcFailure | StorageError>;
+    ) => Effect.Effect<{ readonly url: URL; readonly pending: string }, OidcFailure | StorageError>;
     readonly finish: (callback: {
       readonly url: string;
       readonly state: string;
+      readonly pending: string;
       readonly viewer: Effect.Effect<Option.Option<Viewer>, StorageError>;
     }) => Effect.Effect<
       {
@@ -122,7 +165,8 @@ export class OidcSignIn extends Context.Service<
       const auth = yield* AuthSettingsStore;
       const users = yield* UserStore;
       const audit = yield* AuditLog;
-      const pending = new Map<string, Pending>();
+      const { seal, open } = sealedText();
+
       let discovered: { readonly key: string; readonly config: oidc.Configuration } | null = null;
 
       const discover = (settings: OidcSettings) =>
@@ -182,17 +226,21 @@ export class OidcSignIn extends Context.Service<
               oidc.calculatePKCECodeChallenge(verifier),
             );
 
-            for (const [key, entry] of pending) {
-              if (now - entry.startedAt > Duration.toMillis(pendingLifetime)) {
-                pending.delete(key);
-              }
-            }
+            const sealReturningTo = (redirect: string) =>
+              seal(
+                encodePending({
+                  ...request,
+                  redirect,
+                  state,
+                  origin,
+                  provider: fingerprintOf(settings),
+                  verifier,
+                  nonce,
+                  startedAt: now,
+                }),
+              );
 
-            pending.set(state, { ...request, origin, settings, verifier, nonce, startedAt: now });
-
-            while (pending.size > maximumPending) {
-              pending.delete(pending.keys().next().value ?? state);
-            }
+            const pending = sealReturningTo(request.redirect);
 
             return {
               url: oidc.buildAuthorizationUrl(config, {
@@ -206,17 +254,23 @@ export class OidcSignIn extends Context.Service<
                   max_age: "0",
                 }),
               }),
-              state,
+              pending:
+                pending.length <= longestPendingCookie
+                  ? pending
+                  : sealReturningTo(new URL(request.redirect, origin).pathname),
             };
           },
           (effect, request) => effect.pipe(during(request)),
         ),
-        finish: Effect.fn("OidcSignIn.finish")(function* ({ url, state, viewer }) {
-          const started = pending.get(state);
-          pending.delete(state);
+        finish: Effect.fn("OidcSignIn.finish")(function* ({ url, state, pending, viewer }) {
+          const started = open(pending).pipe(Option.flatMap(decodePending), Option.getOrNull);
 
-          if (started === undefined) {
-            return yield* failure("Expired", "That sign-in took too long or was already used.");
+          if (started === null) {
+            return yield* failure("Expired", "That sign-in was started before the hub restarted.");
+          }
+
+          if (started.state !== state) {
+            return yield* failure("OtherBrowser", "This browser started a different sign-in.");
           }
 
           return yield* Effect.gen(function* () {
@@ -224,7 +278,7 @@ export class OidcSignIn extends Context.Service<
             const now = yield* Clock.currentTimeMillis;
 
             if (
-              !sameProvider(settings, started.settings) ||
+              fingerprintOf(settings) !== started.provider ||
               now - started.startedAt > Duration.toMillis(pendingLifetime)
             ) {
               return yield* failure("Expired", "Sign-in expired or settings changed. Try again.");

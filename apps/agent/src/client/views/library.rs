@@ -407,6 +407,12 @@ pub fn downloaded(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
 }
 
 pub fn edited(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    if let Some(previous) = answer["previousFolder"].as_str() {
+        let folder = answer["folder"].as_str()?;
+        page.title(format!("Renamed folder {previous} to {folder}."));
+        return Some(());
+    }
+
     let title = answer["title"].as_str()?;
     let mut done = Vec::new();
     if input["title"].is_string() {

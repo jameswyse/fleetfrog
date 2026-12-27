@@ -137,7 +137,9 @@ export function localWork(
       return;
     }
 
-    matches.push({ row, time });
+    const edited = row.workedAt?.epochMilliseconds ?? time;
+    const latest = row.ahead && filter !== "changes" ? Math.max(time, edited) : edited;
+    matches.push({ row, time: filter === "push" ? time : latest });
   }
 
   for (const { key, label, checkouts } of fleet.repositories) {
@@ -217,6 +219,7 @@ export function localWork(
           }
 
           const { checkout } = entry;
+
           const { head, branches, lastCommit } = git;
           const time = lastCommit?.committedAt.epochMilliseconds ?? 0;
 
@@ -247,7 +250,18 @@ export function localWork(
           }
 
           if (changes || sync.ahead || sync.upstream) {
-            add({ ...base, ...sync, kind: "checkout", branch, path, changes }, time);
+            add(
+              {
+                ...base,
+                ...sync,
+                kind: "checkout",
+                branch,
+                path,
+                changes,
+                ...(changes && git.lastEditedAt && { workedAt: git.lastEditedAt }),
+              },
+              time,
+            );
           }
         }
 
@@ -258,8 +272,27 @@ export function localWork(
         const { checkout, git } = clone.anchor;
         const path = checkout.path;
 
-        if (git.stashes.total) {
-          add({ ...base, kind: "stashes", branch: null, path, stashes: git.stashes.total }, 0);
+        if (clone.stashes.total) {
+          const { stashes } = clone;
+          let newest: DateTime.Utc | undefined;
+
+          for (const { createdAt } of stashes.items) {
+            if (createdAt && (!newest || createdAt.epochMilliseconds > newest.epochMilliseconds)) {
+              newest = createdAt;
+            }
+          }
+
+          add(
+            {
+              ...base,
+              kind: "stashes",
+              branch: null,
+              path,
+              stashes: stashes.total,
+              ...(newest && { workedAt: newest }),
+            },
+            0,
+          );
         }
 
         const remaining = trees.filter((tree) => tree.presence !== "Missing" || tree.git);

@@ -22,7 +22,9 @@ Filter by type, project, folder, machine or date, or search by title, file name 
 
 Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else. When an item has several files, **Download all** puts them in one zip.
 
-A Markdown document shows pictures saved with it. Pictures from other sites appear as links, because loading one would tell that site you opened the document.
+A Markdown document shows pictures saved with it. If it starts with YAML front matter, you can read the properties in a table and edit them in the source. Pictures from other sites appear as links, because loading one would tell that site you opened the document.
+
+For maths, put TeX between single dollar signs for an inline expression such as `$x^2$`, or double dollar signs for a separate line. Write `\$` for a dollar sign inside an expression. Use a fenced code block labelled `math` for formulas with vertical bars, backticks or several lines. If a formula can't be drawn, you can still read the source.
 
 A web page can use styles, images and other files saved with it, but nothing from other sites. Its scripts don't run until you choose **Enable scripts** under a page that has them, which turns them on for every page you open. A page that runs scripts can't reach FleetFrog, but it can send its own files to other sites. You can turn scripts off again in **Settings › Profile**.
 
@@ -32,7 +34,7 @@ When a project has a lot of items, put them in folders, such as Drawings and Rep
 
 Pin the items you open most. They come first in their project.
 
-Agents see a project's folders and pins, and can move and pin items too.
+Agents with edit access to all projects can move and pin items and rename folders. If a folder contains an item in the trash, only its owner can rename it. To rename a folder from the command line, use `fleetfrog library edit --project <project> --folder Reports --rename-folder Results`.
 
 ## Versions
 
@@ -62,7 +64,7 @@ Archived items are kept until you restore or delete them, and their links still 
 
 ## Delete an item
 
-Deleted items and versions go to the trash for 30 days, then they're deleted for good. To restore one, open **Trash** at the bottom of the Library.
+Deleted items and versions go to the trash for 30 days, then they're deleted for good. The audit log shows what FleetFrog deleted automatically. To restore one, open **Trash** at the bottom of the Library.
 
 An agent can ask to delete an item or one version for good, which skips the trash. Nothing goes until [you approve it](mcp.md#approve-a-request).
 

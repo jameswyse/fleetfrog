@@ -19,6 +19,7 @@ import type { EmojiCodes, Footnote, RichDocument } from "./readMarkdown.ts";
 export interface MarkdownSource {
   readonly text: string;
   readonly emoji?: EmojiCodes;
+  readonly properties?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
   readonly pictureAt?: (url: string) => string | undefined;
 }
 
@@ -515,6 +516,36 @@ function linkedAsDrawn(blocks: ReadonlyArray<Block>, footnotes: ReadonlyArray<Fo
   }));
 }
 
+function propertyTable({ properties }: MarkdownSource): ReadonlyArray<Block> {
+  if (!properties?.length) {
+    return [];
+  }
+
+  const lines = (text: string) =>
+    text
+      .split("\n")
+      .flatMap<Inline>((value, index) =>
+        index === 0 ? [{ _tag: "Text", value }] : [{ _tag: "HardBreak" }, { _tag: "Text", value }],
+      );
+
+  const row = (name: string, value: string): Markdown.TableRow => ({
+    _tag: "TableRow",
+    cells: [name, value].map((text) => ({
+      _tag: "TableCell",
+      content: lines(text),
+    })),
+  });
+
+  return [
+    {
+      _tag: "Table",
+      alignments: ["None", "None"],
+      headerRow: row("Property", "Value"),
+      bodyRows: properties.map(({ name, value }) => row(name, value)),
+    },
+  ];
+}
+
 export function compareMarkdown(before: MarkdownSource, after: MarkdownSource): ComparedMarkdown {
   const later = readMarkdown(after.text, after.emoji);
   const earlier = readMarkdown(before.text, before.emoji, later.footnotes.length);
@@ -522,13 +553,16 @@ export function compareMarkdown(before: MarkdownSource, after: MarkdownSource): 
   const earlierPictures = picturesIn(earlier.document, before);
   const pictures = new Map([...earlierPictures, ...picturesIn(later.document, after)]);
 
-  const parts = comparing(describing(footnotes, pictures))(
-    earlier.document.blocks,
-    later.document.blocks,
-  );
+  const compare = comparing(describing(footnotes, pictures));
+  const properties = propertyTable(after);
+
+  const parts = [
+    ...compare(propertyTable(before), properties),
+    ...compare(earlier.document.blocks, later.document.blocks),
+  ];
 
   const isSame = parts.every((part) => part.isSame);
-  const blocks = isSame ? later.document.blocks : foldUnchanged(parts);
+  const blocks = isSame ? [...properties, ...later.document.blocks] : foldUnchanged(parts);
 
   return {
     document: { blocks },

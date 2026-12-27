@@ -42,9 +42,10 @@ export function localPath(redirect: string | null | undefined): string {
   }
 
   const url = new URL(redirect, base);
-  const path = `${url.pathname}${url.search}${url.hash}`;
 
-  return url.origin === base && new URL(path, base).origin === base ? path : "/";
+  return url.origin === base && !url.pathname.startsWith("//")
+    ? `${url.pathname}${url.search}${url.hash}`
+    : "/";
 }
 
 export const SignInFailure = Schema.Literals([

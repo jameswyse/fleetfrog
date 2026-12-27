@@ -177,3 +177,21 @@ export const recordingsOfConversation = Effect.fnUntraced(function* (
 
   return recordings.map((recording) => recording.session);
 });
+
+export const separateCodexCopies = Effect.fnUntraced(function* (
+  owner: HistoryReader["owner"],
+  sessions: readonly (typeof SessionId.Type)[],
+) {
+  if (sessions.length === 0) {
+    return;
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`update history_sessions set copy_of=null,unshared='{}',compared_events=0
+    where owner=${owner} and source_tool is null
+      and (copy_of=any(${sessions}::uuid[]) or session=any(${sessions}::uuid[]))
+      and (fork_of is not null or exists(
+        select 1 from history_sessions front where front.owner=${owner}
+          and front.session=history_sessions.copy_of and front.fork_of is not null
+      ))`;
+});

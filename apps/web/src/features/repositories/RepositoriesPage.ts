@@ -1,4 +1,4 @@
-import { Equal, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -15,13 +15,13 @@ import { escapeRegion, pageEscape } from "#/ui/pageEscape.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { watchShown } from "#/ui/watchShown.ts";
-import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 
 import { archivedCheckouts } from "../archive/archiveAvailability.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { findGridCell, findSummaryRow } from "./gridMessages.ts";
+import { savedColumns, saveColumns } from "./machineColumns.ts";
 import { CellTab } from "./panel/CellPanel.ts";
 import { headingId } from "./panel/PanelHeader.ts";
 import { RepositoryPanel, repositoryPanelId } from "./panel/RepositoryPanel.ts";
@@ -181,18 +181,8 @@ export const RepositoriesPage = Html.component({
       Applied: ($, { sessions, columns }) => {
         const { preferences } = $.queries;
 
-        const previous = AsyncResult.isSuccess(preferences)
-          ? preferences.value.gridColumns
-          : defaultGridColumns;
-
         return $.evolve({ preview: null }).run(
-          ...(Equal.equals(columns, previous)
-            ? []
-            : [
-                Command.map(SavePreference.make({ patch: { gridColumns: columns } }), (state) =>
-                  Message.Saved({ state }),
-                ),
-              ]),
+          ...saveColumns(preferences, columns, (state) => Message.Saved({ state })),
           ...(sessions === Boolean($.props.route.search.sessions)
             ? []
             : [
@@ -281,7 +271,7 @@ export const RepositoriesPage = Html.component({
         .children("Repos");
 
       if (!state?.snapshot) {
-        return h.div(h.div(heading, waitingForHub(h, hub, "page")));
+        return h.div(h.div(heading, waitingForHub(h, hub, "page", "Repositories")));
       }
 
       const { receivedAt } = state.snapshot;
@@ -338,7 +328,7 @@ export const RepositoriesPage = Html.component({
       }
 
       if (!AsyncResult.isSuccess(layout)) {
-        return h.div(h.div(heading, pageLoadingMark(h)));
+        return h.div(h.div(heading, pageLoadingMark(h, "Hub")));
       }
 
       const owner =
@@ -346,9 +336,7 @@ export const RepositoriesPage = Html.component({
           ? session.value.user.id
           : null;
 
-      const columns = AsyncResult.isSuccess(h.queries.preferences)
-        ? h.queries.preferences.value.gridColumns
-        : defaultGridColumns;
+      const columns = savedColumns(h.queries.preferences);
 
       const props = {
         fleet,
