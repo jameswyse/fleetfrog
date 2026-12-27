@@ -140,7 +140,17 @@ async fn keep_and_drop(
         context.cancel,
     )
     .await?;
+    if ref_commit(cwd, entry).await.as_deref() != Some(sha) {
+        return Err(stash_list_changed());
+    }
+
     drop_stash(cwd, sha, entry, context).await
+}
+
+fn stash_list_changed() -> GitError {
+    GitError::Failed(
+        "The stash list changed. Refresh it and select the stash again. A copy is in Trash.".into(),
+    )
 }
 
 async fn drop_stash(
@@ -161,9 +171,7 @@ async fn drop_stash(
     }
 
     store_stash(cwd, dropped, context).await?;
-    Err(GitError::Failed(
-        "The stash list changed. Refresh it and select the stash again. A copy is in Trash.".into(),
-    ))
+    Err(stash_list_changed())
 }
 
 async fn store_stash(cwd: &str, sha: &str, context: &Context<'_>) -> Result<(), GitError> {
@@ -329,6 +337,30 @@ mod tests {
         .await;
         assert_eq!(git(&root, &["stash", "list", "--format=%H %gs"]), before);
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_stash_dropped_in_place_of_the_selected_one_goes_back_on_the_list() {
+        let home = crate::test_support::Sandbox::new();
+        let root = PathBuf::from(home.path(""));
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["commit", "--allow-empty", "-m", "initial"]);
+        std::fs::write(root.join("file"), "first").unwrap();
+        git(&root, &["stash", "push", "-u"]);
+        let selected = git(&root, &["rev-parse", "refs/stash"]);
+        std::fs::write(root.join("file"), "second").unwrap();
+        git(&root, &["stash", "push", "-u", "-m", "pushed meanwhile"]);
+        let before = git(&root, &["stash", "list", "--format=%H %gs"]);
+        let context = Context {
+            guard: None,
+            cancel: &Cancel::new(),
+            output: &ActionOutput::new(),
+        };
+
+        let result = drop_stash(&home.path(""), &selected, "stash@{0}", &context).await;
+
+        assert!(matches!(result, Err(GitError::Failed(_))), "{result:?}");
+        assert_eq!(git(&root, &["stash", "list", "--format=%H %gs"]), before);
     }
 
     #[tokio::test]

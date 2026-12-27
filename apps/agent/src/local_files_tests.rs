@@ -215,6 +215,41 @@ async fn a_worktree_with_a_paused_rebase_is_kept_with_its_autostashed_edits() {
 }
 
 #[tokio::test]
+async fn a_worktree_with_a_paused_squash_merge_is_kept_with_its_autostashed_edits() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    commit_file(&linked.path, "edited", "committed").await;
+    git(&linked.path, &["branch", "other"]).await;
+    commit_file(&linked.path, "shared", "ours").await;
+    let ours = git(&linked.path, &["rev-parse", "--abbrev-ref", "HEAD"]).await;
+    git(&linked.path, &["switch", "-q", "other"]).await;
+    commit_file(&linked.path, "shared", "theirs").await;
+    git(&linked.path, &["switch", "-q", &ours]).await;
+    fs::write(home.path("linked/edited"), "not committed").unwrap();
+    crate::process::run_git(&linked.path, &["merge", "--autostash", "--squash", "other"])
+        .await
+        .unwrap_err();
+    git(&linked.path, &["checkout", "HEAD", "--", "shared"]).await;
+
+    let inspection = inspect(&main, &linked).await;
+    assert_eq!(inspection.changed_files + inspection.untracked_files, 0);
+    let outcome = remove(&home, &main, &linked, &inspection).await.unwrap();
+
+    assert!(
+        matches!(
+            outcome,
+            ActionOutcome::Skipped {
+                reason: SkipReason::OperationInProgress {
+                    operation: Operation::Merge
+                }
+            }
+        ),
+        "{outcome:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_checkout_with_unique_work_needs_consent_to_delete() {
     let home = Sandbox::new();
     let (source, _) = worktree_pair(&home).await;

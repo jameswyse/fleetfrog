@@ -314,6 +314,20 @@ test(
 );
 
 test(
+  "remove-worktree needs an agent as new as the hub, which checks for a paused Git operation",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { list, inspect, setAgentVersion } = yield* cleanupClient;
+      const inspectionId = yield* inspect(ofWorktree(), worktreePath);
+      yield* setAgentVersion("1.0.0");
+      assert.match((yield* list("remove-worktree", inspectionId)).current, {
+        blocked: /Update FleetFrog on it first/,
+      });
+    }),
+  ),
+);
+
+test(
   "each inspection only allows the action for what it checked",
   liveEffect(() =>
     Effect.gen(function* () {

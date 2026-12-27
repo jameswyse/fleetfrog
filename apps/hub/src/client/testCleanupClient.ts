@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { assert } from "ubqtest";
 
+import { hubVersion } from "../hubBuild.ts";
 import { adminClient, startInspection } from "./testFleetClient.ts";
 
 import type { ActionOutcome } from "@fleetfrog/protocol/domain/action";
@@ -85,6 +86,13 @@ export const cleanupClient = Effect.gen(function* () {
     lastFetchedAt: null,
   };
 
+  const setAgentVersion = Effect.fnUntraced(function* (agentVersion: string) {
+    const { info } = yield* hub.machines.find(machineId);
+    yield* hub.machines.recordConnection({ machineId, info: { ...info, agentVersion } });
+    yield* hub.feed.invalidate;
+  });
+
+  yield* setAgentVersion(hubVersion);
   yield* setRoots(["/private-path"]);
   yield* hub.machines.setArchiveFolder({ machineId, folder: "/archive" });
   const [base] = (yield* hub.checkouts.onMachine(machineId)).values();
@@ -118,7 +126,7 @@ export const cleanupClient = Effect.gen(function* () {
     return id;
   });
 
-  return { ...client, git, copy, sibling, report, finish, inspect };
+  return { ...client, git, copy, sibling, report, finish, inspect, setAgentVersion };
 });
 
 export const batchOf = Effect.fnUntraced(function* (

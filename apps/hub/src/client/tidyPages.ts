@@ -215,7 +215,7 @@ export function worktreePage(
     return undefined;
   }
 
-  const { current, operation } = inspected;
+  const { current, operation, agentOutdated } = inspected;
   const result: InspectionResult = { _tag: "WorktreeInspected", inspection };
 
   return pageOf(
@@ -228,7 +228,11 @@ export function worktreePage(
         current: {
           ...copy,
           repositoryPath: clonePath,
-          blocked: current.blocked ?? worktreeProblem(inspection, operation),
+          blocked:
+            current.blocked ??
+            (agentOutdated
+              ? "The machine's agent is older than this hub. Update FleetFrog on it first."
+              : worktreeProblem(inspection, operation)),
           ...summariseInspection(result),
           ...namesInspected(result),
         },

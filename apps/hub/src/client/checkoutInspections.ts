@@ -4,6 +4,7 @@ import { Clock, Deferred, Duration, Effect, Option, Schema, Struct } from "effec
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
+import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { InspectionResult, nothingUnique } from "@fleetfrog/protocol/domain/trash";
@@ -58,7 +59,10 @@ function inspectionProblem(machine: Machine) {
     : `${machineLabel(machine)} doesn't allow cleanup actions, which an inspection needs.`;
 }
 
-export function inspectableCopies({ repositories, archive, machines }: Fleet, target: string) {
+export function inspectableCopies(
+  { repositories, archive, machines, hubVersion }: Fleet,
+  target: string,
+) {
   return [...repositories, ...archive]
     .filter(({ key }) => key === target)
     .flatMap(({ checkouts }) =>
@@ -83,6 +87,7 @@ export function inspectableCopies({ repositories, archive, machines }: Fleet, ta
               },
               pairedAt: machine.pairedAt,
               operation: git?.operation ?? null,
+              agentOutdated: agentBehindHub(machine, hubVersion),
               selection: {
                 machineId: machine.id,
                 path: clone.path,
