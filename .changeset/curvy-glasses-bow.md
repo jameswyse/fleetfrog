@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Keep the current tab in view when you resize the window.
+Keep the selected tab in view when resizing the window. On short screens you can scroll the Repos grid and View options even with larger text.

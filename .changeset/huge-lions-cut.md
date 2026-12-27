@@ -6,4 +6,4 @@
 "@fleetfrog/web": patch
 ---
 
-Show the hostname and configured SSH name of each machine.
+Run `fleetfrog ssh <machine>` to connect using your OpenSSH settings. FleetFrog uses the machine's configured SSH name or falls back to its hostname. See both with `fleetfrog machines show <name>`.

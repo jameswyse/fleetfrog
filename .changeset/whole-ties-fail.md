@@ -2,4 +2,4 @@
 "@fleetfrog/hub": patch
 ---
 
-Ask agents to review repo folders again when a scan changes which copies would stop being tracked. Check for queued or running repo actions before each agent update in a batch.
+When a scan changes which copies would stop being tracked, agents must review the folder list again. A fleet update skips machines with queued or running repo actions.

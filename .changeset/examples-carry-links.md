@@ -3,4 +3,4 @@
 "@fleetfrog/agent": minor
 ---
 
-`insights-show` links each example to its place in the session, and `limits-show` names every window as the Usage page does, such as "5 hours" or "Week".
+Follow examples from `insights-show` to the relevant step in a session. The time windows in `limits-show` match the labels on the Limits page.

@@ -3,4 +3,4 @@
 "@fleetfrog/hub": patch
 ---
 
-Compare folder sizes, rebuildable files and Git status across machines in Repos → Clean up.
+Use **Repos › Clean up** to compare folder sizes, files you can rebuild and Git status across machines.

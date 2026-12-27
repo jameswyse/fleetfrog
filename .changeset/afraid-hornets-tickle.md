@@ -3,4 +3,4 @@
 "@fleetfrog/agent": patch
 ---
 
-Show open pull requests reported by the GitHub CLI without a local branch when the hub has no GitHub connection.
+Find open pull requests beyond GitHub's first page. If the hub isn't connected to GitHub, FleetFrog also shows pull requests the GitHub CLI found on your machines, even when there's no local branch.

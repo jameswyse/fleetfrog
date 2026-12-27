@@ -1,5 +1,6 @@
 ---
 "@fleetfrog/hub": patch
+"@fleetfrog/web": patch
 ---
 
-Keep current pull request metadata when filtering by machine.
+Filtering pull requests by machine keeps the latest details FleetFrog has, even when an older agent reports the same branch. Repos explains when GitHub review details are unavailable.

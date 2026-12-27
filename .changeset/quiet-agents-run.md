@@ -6,4 +6,4 @@
 "@fleetfrog/client-tools": patch
 ---
 
-Show how many coding agent processes are running under each machine's FleetFrog account. The count doesn't trigger alerts.
+See how many coding agent processes are running under the same user account as FleetFrog on each machine, including Grok Build on Linux. The count includes idle processes and doesn't trigger alerts.

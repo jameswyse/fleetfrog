@@ -2,4 +2,4 @@
 "@fleetfrog/site": patch
 ---
 
-Add an audit log example to the website and README showing changes by people and coding agents.
+See an example of the audit log in the README and on the website, with changes by people and coding agents.

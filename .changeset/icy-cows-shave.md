@@ -3,4 +3,4 @@
 "@fleetfrog/hub": patch
 ---
 
-Edit groups alongside display options in Fleet and Projects. Preview changes before applying them together, and undo group deletions before saving.
+Create, edit and preview groups in **View › Groups** in Fleet, Projects and Repos. Review your changes together before saving them.

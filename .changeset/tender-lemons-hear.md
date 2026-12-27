@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Skip machines that already failed on this version when updating the fleet. You can still retry from each machine's settings.
+When updating the fleet, FleetFrog skips machines that already failed to install that version. Retry from the machine's settings.

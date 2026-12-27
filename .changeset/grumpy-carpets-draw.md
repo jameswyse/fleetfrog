@@ -4,4 +4,4 @@
 "@fleetfrog/web": patch
 ---
 
-Find sessions from one checkout by machine, folder and repository in the dashboard, CLI and MCP.
+Find sessions from one checkout by machine, folder and repo in the dashboard, CLI and MCP.

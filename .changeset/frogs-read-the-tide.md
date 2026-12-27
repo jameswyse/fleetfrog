@@ -4,4 +4,4 @@
 "@fleetfrog/web": minor
 ---
 
-See your Antigravity plan limits on the Limits page and with `limits-show`, from machines that have both T3 Code and `agy`. Update FleetFrog on each machine that reports usage.
+See Antigravity plan limits on **Limits** and with `limits-show`. Update FleetFrog on machines that have both T3 Code and `agy`.

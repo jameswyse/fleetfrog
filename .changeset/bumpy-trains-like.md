@@ -1,6 +1,8 @@
 ---
 "@fleetfrog/agent": patch
 "@fleetfrog/client-tools": patch
+"@fleetfrog/web": patch
+"@fleetfrog/protocol": patch
 ---
 
-Show attached writable drives on Macs and readable LVM thin pools on Linux without counting shared capacity twice. Skip disk images and APFS containers used for Time Machine.
+Fleet shows attached writable Mac drives and Linux LVM thin pools the agent can read. It counts shared space once and warns if the filesystem containing your home folder is nearly full, even when the pool has space.

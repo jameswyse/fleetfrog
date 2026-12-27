@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Custom dates apply once you choose Apply. If the end is before the start, the page says so.
+Choose **Apply** to use a custom date range. FleetFrog checks that the end date comes after or on the start date.

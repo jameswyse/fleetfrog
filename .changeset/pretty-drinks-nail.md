@@ -3,4 +3,4 @@
 "@fleetfrog/client-tools": patch
 ---
 
-Show the most reported open problems across the projects you can read.
+See which open problems people and agents report most often across the projects you can read.

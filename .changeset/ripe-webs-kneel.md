@@ -3,4 +3,4 @@
 "@fleetfrog/agent": patch
 ---
 
-Say that a `before` value is wrong, instead of that the hub did not answer.
+If a `before` filter is invalid, the error identifies the filter.

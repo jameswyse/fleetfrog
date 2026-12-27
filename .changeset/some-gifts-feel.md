@@ -4,4 +4,4 @@
 "@fleetfrog/agent": patch
 ---
 
-Show the tool refusal rate and recorded timeout durations in Insights.
+See the tool refusal rate in Insights. For calls that timed out, Sessions and `fleetfrog insights failures` show how long the call ran when the log includes a duration.

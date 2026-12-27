@@ -2,4 +2,4 @@
 "@fleetfrog/agent": patch
 ---
 
-`fleetfrog actions inspection-files` names changed and untracked files, stashes and unpushed tags too.
+Use `fleetfrog actions list inspection-files` to list changed and untracked files, stashes and unpushed tags from an inspection.

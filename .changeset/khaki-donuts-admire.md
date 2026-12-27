@@ -3,4 +3,4 @@
 "@fleetfrog/client-tools": patch
 ---
 
-Show machine disk and memory usage percentages and open the matched file and version from Library checksum searches.
+The CLI shows how much of each machine's disk and memory is in use as a percentage. When you search the Library by checksum, the suggested command opens the matching file at the version you found.

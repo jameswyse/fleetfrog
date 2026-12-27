@@ -3,4 +3,4 @@
 "@fleetfrog/agent": minor
 ---
 
-Tell agents when a plan limit may run out, as Usage does.
+Ask an agent whether a plan is likely to run out before it resets.
