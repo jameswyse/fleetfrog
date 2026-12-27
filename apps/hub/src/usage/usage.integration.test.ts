@@ -1750,3 +1750,90 @@ test(
     }),
   ),
 );
+
+for (const split of [false, true]) {
+  test(
+    `Codex copies from mixed agent versions count once across changed turns with ${split ? "a split rise" : "a single response"}`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const hub = yield* setup;
+        const { history, machineId, key, position, reader } = hub;
+
+        const upload = Effect.fnUntraced(function* (
+          day: number,
+          finalTurn: string,
+          identified: boolean = false,
+        ) {
+          const session = NativeSessionId.make(randomUUID());
+          const at = `2026-06-0${day}T10:00:00Z`;
+          const counts = (n: number) => ({ input: 10 * n, output: n, cached: 2 * n, reasoning: 0 });
+
+          const report = (name: string, input: number, total: number | null, turn: string) =>
+            line({
+              at,
+              turn,
+              model: "gpt-5",
+              kind: "usage",
+              request: null,
+              last: counts(input),
+              total: total === null ? null : counts(total),
+              ...(identified && { responseId: name }),
+            });
+
+          const pieces = [
+            header,
+            line({ ...common, kind: "user", at, body: "Price a pump" }),
+            ...(split
+              ? [report("resp-a", 1, 1, "start"), report("resp-b", 2, null, "middle")]
+              : []),
+            report("resp-c", 3, split ? 6 : 3, finalTurn),
+          ];
+
+          const result = yield* history.append(machineId, {
+            ...key,
+            session,
+            position,
+            target: pieces.length,
+            pieces,
+          });
+
+          assert(result._tag === "Position");
+
+          return SessionId.make(session);
+        });
+
+        const original = yield* upload(1, "first");
+
+        const expectedTokens = split
+          ? { input: 48, cacheRead: 12, output: 6 }
+          : { input: 24, cacheRead: 6, output: 3 };
+
+        assert.match(yield* readTokens(hub, reader.client), [expectedTokens]);
+        const fork = yield* upload(2, "retimed", true);
+        yield* readTokens(hub, reader.client);
+        yield* upload(3, "first", true);
+        const expected = yield* readTokens(hub, reader.client);
+        assert.match(expected, [expectedTokens]);
+
+        const promptCost = (session: typeof SessionId.Type) =>
+          reader
+            .client("PromptTotals", { session })
+            .pipe(Effect.map((rows) => rows.at(-1)?.cost?.known));
+
+        const cost = yield* promptCost(original);
+        assert(cost !== undefined && cost > 0);
+        assert.equal(yield* promptCost(fork), undefined);
+
+        const purge = yield* hub.rpc(hub.owner, {
+          _tag: "Purge",
+          session: original,
+          otherCopies: 0,
+        });
+
+        assert.equal(purge.outcome, "Success");
+        assert.deepEqual(yield* readTokens(hub, reader.client), expected);
+        assert.equal(yield* promptCost(fork), cost);
+      }),
+    ),
+  );
+}

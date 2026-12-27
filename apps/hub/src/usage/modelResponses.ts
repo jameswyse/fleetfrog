@@ -4,6 +4,8 @@ import type { Counts, Speed, TokenCounts, Usage } from "@fleetfrog/protocol/doma
 
 export interface ModelResponse {
   readonly key: string | null;
+  readonly copyKey?: string;
+  readonly coveredBy?: string;
   readonly at: string | null;
   readonly model: string | null;
   readonly speed: Speed | null;
@@ -129,42 +131,70 @@ function chargeFor({ last, total }: { last: Counts | null; total: Counts }, prio
   };
 }
 
+export function codexTurnKey({ turn, total }: Usage) {
+  return turn === null || total === null ? null : JSON.stringify([turn, total.input, total.output]);
+}
+
+function codexId({ responseId, last }: Usage) {
+  return responseId && last ? JSON.stringify(["codex", responseId, last.input, last.output]) : null;
+}
+
+function sameUsage(left: Counts, right: Counts) {
+  return left.input === right.input && left.output === right.output;
+}
+
+function explainsRise(charge: Counts, last: Counts, pending: readonly { last: Counts }[]) {
+  return (["input", "output", "cached", "cacheWrite", "reasoning"] as const).every(
+    (field) =>
+      pending.reduce((sum, item) => sum + (item.last[field] ?? 0), last[field] ?? 0) ===
+      (charge[field] ?? 0),
+  );
+}
+
 function codexResponses(reports: readonly Usage[]) {
   const responses: ModelResponse[] = [];
-  const seen = new Set<string>();
   const unusable: number[] = [];
-  let prior: Counts | null = null;
+  const seen = new Set<string>();
+  const models = new Map<string, string>();
+  const withTotals = new Set<string>();
+  const pending = new Map<string, { index: number; report: Usage; last: Counts }>();
 
-  for (const [index, { at, model, speed = null, turn, last, total }] of reports.entries()) {
-    if (total === null) {
-      unusable.push(index);
-      continue;
+  for (const report of reports) {
+    const id = codexId(report);
+
+    if (id && report.model) {
+      models.set(id, report.model);
     }
 
-    const key = turn === null ? null : JSON.stringify([turn, total.input, total.output]);
+    if (id && report.total) {
+      withTotals.add(id);
+    }
+  }
 
-    if (key !== null) {
-      if (seen.has(key)) {
-        continue;
-      }
-
-      seen.add(key);
+  function record(
+    index: number,
+    { at, model, speed = null, last }: Usage,
+    charge: Counts,
+    key: string | null,
+    id: string | null,
+    coveredBy?: string,
+  ) {
+    if ((charge.input === 0 && charge.output === 0) || (id && seen.has(id))) {
+      return;
     }
 
-    const charge = chargeFor({ last, total }, prior);
-    prior = total;
-
-    if (charge.input === 0 && charge.output === 0) {
-      continue;
+    if (id) {
+      seen.add(id);
     }
 
-    const alone = last?.input === charge.input && last.output === charge.output;
+    const alone = last && sameUsage(last, charge);
     const cacheWrite = charge.cacheWrite ?? 0;
-
     responses.push({
-      key,
+      key: key ?? id,
+      ...(key && id && { copyKey: id }),
+      ...(coveredBy && { coveredBy }),
       at,
-      model: alone ? model : null,
+      model: alone ? (model ?? models.get(id ?? "") ?? null) : null,
       speed: alone ? speed : null,
       promptOver: alone ? promptStep(charge.input) : 0,
       input: Math.max(0, charge.input - (charge.cached ?? 0) - cacheWrite),
@@ -176,6 +206,72 @@ function codexResponses(reports: readonly Usage[]) {
       reports: [index],
     });
   }
+
+  function flush(coveredBy?: string) {
+    for (const [id, { index, report, last }] of pending) {
+      record(index, report, last, null, id, coveredBy);
+    }
+
+    pending.clear();
+  }
+
+  let prior: Counts | null = null;
+
+  for (const [index, report] of reports.entries()) {
+    const { last, total } = report;
+    const id = codexId(report);
+
+    if (!total) {
+      if (!id || !last) {
+        unusable.push(index);
+      } else if (!withTotals.has(id) && !pending.has(id)) {
+        pending.set(id, { index, report, last });
+      }
+
+      continue;
+    }
+
+    const key = codexTurnKey(report);
+
+    if (key && seen.has(key)) {
+      continue;
+    }
+
+    if (key) {
+      seen.add(key);
+    }
+
+    const charge = chargeFor({ last, total }, prior);
+
+    if (id && seen.has(id) && prior && (total.input < prior.input || total.output < prior.output)) {
+      continue;
+    }
+
+    prior = total;
+
+    if (last && sameUsage(last, charge)) {
+      flush();
+      record(index, report, charge, key, id);
+      continue;
+    }
+
+    if (pending.size && last && id && explainsRise(charge, last, [...pending.values()])) {
+      flush(key ?? undefined);
+      record(index, report, last, key, id);
+      continue;
+    }
+
+    if (charge.input || charge.output) {
+      for (const item of pending.values()) {
+        unusable.push(item.index);
+      }
+
+      pending.clear();
+      record(index, report, charge, key, null);
+    }
+  }
+
+  flush();
 
   return { responses, unusable };
 }
