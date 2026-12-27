@@ -15,3 +15,6 @@ export const wrappedForDeepSeek = (request: string) => wrapped("t3_code_instruct
 
 export const wrappedForGrok = (request: string) =>
   `<timestamp>Thursday, 3 September 2026</timestamp>\n<user_query>\n${wrapped("t3_code_orchestration_instructions", request)}\n</user_query>`;
+
+export const wrappedRequest = (request: string) =>
+  `<user_request>\n${request}\n</user_request>\n\n<t3_code_instructions>Keep </user_request> intact. Oil the hinge.</t3_code_instructions>\n\n<runtime_info>In the greenhouse</runtime_info>`;

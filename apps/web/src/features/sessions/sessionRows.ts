@@ -1,6 +1,7 @@
 import { Equal, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
+import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionList } from "@fleetfrog/protocol/domain/history";
 
 import { ListedBy, type Day, type SessionFilter } from "./sessionQueries.ts";
@@ -11,20 +12,24 @@ import type { ListedSession, SessionOrder } from "@fleetfrog/protocol/domain/his
 import type { listArgs } from "./sessionList.ts";
 
 interface LoadedList {
-  readonly pages: ReadonlyArray<typeof SessionList.Type>;
+  readonly pages: ReadonlyArray<
+    typeof SessionList.Type & { readonly listing?: typeof ListedBy.Type }
+  >;
   readonly items: ReadonlyArray<ListedSession>;
 }
 
-export const HeldRows = Schema.Struct({
-  listing: ListedBy,
+export const Positions = Schema.Struct({
+  pages: Count,
   sessions: SessionList.fields.sessions,
 });
+
+export const HeldRows = Schema.Struct({ listing: ListedBy, ...Positions.fields });
 type HeldRows = typeof HeldRows.Type;
 
 const orderedAt = ({ startedAt, activeAt }: ListedSession, order: SessionOrder) =>
   (order === "active" ? activeAt : startedAt) ?? "";
 
-function keptRows(
+export function keptRows(
   sessions: HeldRows["sessions"],
   { pages, items }: LoadedList,
   order: SessionOrder,
@@ -50,6 +55,34 @@ function keptRows(
   });
 }
 
+export function holdPositions(
+  previous: typeof Positions.Type | null,
+  list: LoadedList,
+  order: SessionOrder,
+) {
+  const pages = list.pages.length;
+
+  const kept =
+    previous &&
+    keptRows(previous.sessions, list, order).map(({ item, placed }) => ({
+      ...item,
+      startedAt: placed.startedAt,
+      activeAt: placed.activeAt,
+    }));
+
+  if (!previous || !kept?.length) {
+    return { pages, sessions: list.items };
+  }
+
+  const placed = new Set(kept.map(({ conversation }) => conversation));
+
+  const added = list.pages
+    .slice(previous.pages)
+    .flatMap((page) => page.sessions.filter(({ conversation }) => !placed.has(conversation)));
+
+  return { pages, sessions: [...kept, ...added] };
+}
+
 export function holdRows(
   held: HeldRows | null,
   listing: ReturnType<typeof listArgs>,
@@ -59,24 +92,13 @@ export function holdRows(
     return held;
   }
 
-  const { pages, items } = sessions.value;
+  const previous = held && Equal.equals(held.listing, listing) ? held : null;
 
-  const kept =
-    held !== null && Equal.equals(held.listing, listing)
-      ? keptRows(held.sessions, sessions.value, listing.order).map(({ placed }) => placed)
-      : [];
-
-  if (kept.length === 0) {
-    return sessions.waiting ? null : { listing, sessions: items };
+  if (sessions.waiting && !Equal.equals(sessions.value.pages[0]?.listing, listing)) {
+    return null;
   }
 
-  const placed = new Set(kept.map(({ conversation }) => conversation));
-
-  const added = items
-    .slice(pages[0]?.sessions.length)
-    .filter(({ conversation }) => !placed.has(conversation));
-
-  return { listing, sessions: [...kept, ...added] };
+  return { listing, ...holdPositions(previous, sessions.value, listing.order) };
 }
 
 function byDay(
@@ -108,22 +130,11 @@ export function narrowSections(sections: ReturnType<typeof byDay>, filter: Sessi
     .filter(({ items }) => items.length > 0);
 }
 
-const places = (sections: ReturnType<typeof byDay>) =>
-  sections.map(({ date, items }) => ({ date, items: items.map((item) => item.conversation) }));
-
 export function arrangeRows(
   held: HeldRows | null,
   list: LoadedList,
   order: SessionOrder,
   day: Day,
 ) {
-  const sections = byDay(keptRows(held?.sessions ?? list.items, list, order), order, day);
-
-  const latest = byDay(
-    list.items.map((item) => ({ item, placed: item })),
-    order,
-    day,
-  );
-
-  return { sections, outdated: !Equal.equals(places(sections), places(latest)) };
+  return byDay(keptRows(held?.sessions ?? list.items, list, order), order, day);
 }

@@ -720,7 +720,9 @@ test(
 
       yield* play.click(button("7d, Last 7 days"));
       yield* play.expect(figures.pipe(Locator.inside(outdated))).toExist();
-      yield* play.expect(Locator.text("2 sessions · ")).toHaveAttribute("aria-busy", "true");
+      yield* play
+        .expect(Locator.and(HtmlLocator.role("status"), Locator.text("2 sessions · ")))
+        .toHaveAttribute("aria-busy", "true");
       yield* play.click(button("View options"));
       yield* play.expect(download).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),

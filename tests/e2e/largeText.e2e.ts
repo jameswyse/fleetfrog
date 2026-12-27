@@ -246,3 +246,47 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     await hub.close();
   }
 });
+
+test("[deterministic] grouped searches show their matches and filtered toolbars settle", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  try {
+    await browser.setViewport({ width: 1280, height: 844 });
+
+    for (const [page, count] of [
+      ["projects?q=Lilypad", "2 projects"],
+      ["fleet?q=Mac", "2 machines"],
+    ] as const) {
+      await browser.goto(`${hub.url}/${page}`);
+      const result = screen.getByRole("status").filter({ hasText: count });
+      await expect(result).toBeVisible();
+      expect((await result.boundingBox())?.width ?? 0).toBeGreaterThan(1);
+    }
+
+    for (const [page, width] of [
+      ['fleet?filters=["online"]', 1280],
+      ['sessions?agents=["codex"]', 660],
+    ] as const) {
+      await browser.setViewport({ width, height: 844 });
+      await browser.goto(`${hub.url}/${page}`);
+      await expect(screen.getByRole("button", { name: "Filters, 1 active" })).toBeVisible();
+      await expect
+        .poll(() =>
+          browser.evaluate<number>(`async () => {
+        const widths = new Set();
+        for (let frame = 0; frame < 8; frame++) {
+          await new Promise(requestAnimationFrame);
+          widths.add(document.querySelector("[data-filter-bar] input").offsetWidth);
+        }
+        return widths.size;
+      }`),
+        )
+        .toBe(1);
+    }
+  } finally {
+    await hub.close();
+  }
+});

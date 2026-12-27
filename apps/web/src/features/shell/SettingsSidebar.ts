@@ -109,6 +109,7 @@ export const SettingsSidebar = Html.component({
   view: (h, { listed, query, closedGroups }) => {
     const { route, access, backupFailed } = h.props;
     const groups = visibleSettings(access);
+    const current = groups.flatMap(({ pages }) => pages).find((page) => isPageOpen(page, route));
     const searching = query.trim() !== "";
     const found = findSettings(groups, query);
     const firstBackupsResult = found.findIndex(({ route: { _tag } }) => _tag === backupsTag);
@@ -200,12 +201,26 @@ export const SettingsSidebar = Html.component({
           })
           .on("click", Message.ToggledList())
           .class(
-            "flex min-h-12 w-full items-center gap-3 px-4 text-sm font-medium focus-visible:-outline-offset-2 sm:px-8 md:hidden",
+            "flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-1 text-sm font-medium focus-visible:-outline-offset-2 sm:px-8 md:hidden",
           )
           .children(
-            "All settings",
-            h.span.class("ms-auto").children(backupFailed && backupFailedMark(h)),
-            Icon(h, ChevronDown, "size-4.5 text-ink-muted " + (listed ? "rotate-180" : "")),
+            current &&
+              route._tag !== "Users" &&
+              h.span
+                .attr("aria-hidden", "true")
+                .class("me-auto min-w-0 text-base font-semibold wrap-anywhere")
+                .children(current.name),
+            backupFailed && backupFailedMark(h),
+            h.span
+              .class("flex min-w-0 items-center gap-2")
+              .children(
+                "All settings",
+                Icon(
+                  h,
+                  ChevronDown,
+                  "size-4.5 shrink-0 text-ink-muted " + (listed ? "rotate-180" : ""),
+                ),
+              ),
           ),
         h.div
           .attr("id", listId)

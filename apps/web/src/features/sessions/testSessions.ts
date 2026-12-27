@@ -74,8 +74,14 @@ export const studioPicture = Locator.attr("src", "/icons/devices/mac-studio.svg"
 
 const owner = UserId.make("0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c11");
 
+export const emptyGroup = "cd88d17c-68bf-4a98-80e6-77adf73adbe1";
+
 export const snapshot = {
-  directory: { revision: 0, groups: [], appearances: [] },
+  directory: {
+    revision: 0,
+    groups: [{ id: emptyGroup, name: "Empty", color: null, icon: null }],
+    appearances: [],
+  },
   projects: [
     { projectId: orchard, name: "Orchard", revision: 1, links: [], references: [] },
     { projectId: workshop, name: "Workshop", revision: 1, links: [], references: [] },

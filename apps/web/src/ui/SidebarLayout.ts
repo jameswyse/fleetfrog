@@ -9,7 +9,9 @@ export function SidebarLayout<M, R, Body extends View.Content<M, unknown> | null
   content: Body,
 ) {
   return h.div
-    .class("flex flex-col md:flex-row")
+    .class(
+      "flex flex-col md:flex-row max-md:[&_[data-settings-title]]:sr-only md:has-[aside_a[aria-current=page]]:[&_[data-settings-title]]:sr-only",
+    )
     .children(
       h.aside
         .class(
@@ -41,34 +43,45 @@ export function SidebarPage<M, R, Tabs = never>(
   const heading = options.heading ? title.ref(options.heading) : title;
 
   return h.div(
-    h.div.class("border-b border-line px-4 sm:px-8").children(
-      h.div.class("flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 py-2").children(
-        options.parents?.length
-          ? h.nav
-              .attr("aria-label", "Breadcrumb")
-              .class("min-w-0")
-              .children(
-                h.ol.class("flex flex-wrap items-center gap-x-2 text-base").children(
-                  options.parents.map((parent) =>
-                    h.li
-                      .class("flex items-center gap-x-2")
-                      .children(
-                        h.a
-                          .attr("href", parent.href)
-                          .onMount(backToList())
-                          .class("text-ink-muted hover:text-ink hover:underline")
-                          .children(parent.label),
-                        h.span.attr("aria-hidden", "true").class("text-ink-muted").children("/"),
+    h.div
+      .class(
+        "border-line px-4 sm:px-8",
+        (options.tabs || options.action || options.parents) && "border-b",
+      )
+      .children(
+        h.div
+          .attr("data-settings-title", options.action || options.parents ? undefined : "")
+          .class("flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 py-2")
+          .children(
+            options.parents?.length
+              ? h.nav
+                  .attr("aria-label", "Breadcrumb")
+                  .class("min-w-0")
+                  .children(
+                    h.ol.class("flex flex-wrap items-center gap-x-2 text-base").children(
+                      options.parents.map((parent) =>
+                        h.li
+                          .class("flex items-center gap-x-2")
+                          .children(
+                            h.a
+                              .attr("href", parent.href)
+                              .onMount(backToList())
+                              .class("text-ink-muted hover:text-ink hover:underline")
+                              .children(parent.label),
+                            h.span
+                              .attr("aria-hidden", "true")
+                              .class("text-ink-muted")
+                              .children("/"),
+                          ),
                       ),
-                  ),
-                  h.li.attr("aria-current", "page").children(heading),
-                ),
-              )
-          : heading,
-        options.action && h.div.class("ms-auto").children(options.action),
+                      h.li.attr("aria-current", "page").children(heading),
+                    ),
+                  )
+              : heading,
+            options.action && h.div.class("ms-auto").children(options.action),
+          ),
+        options.tabs,
       ),
-      options.tabs,
-    ),
     h.div
       .class("flex flex-col gap-8 px-4 py-8 sm:px-8 xl:flex-row xl:items-start")
       .children(

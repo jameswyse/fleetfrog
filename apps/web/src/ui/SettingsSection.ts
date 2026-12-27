@@ -7,10 +7,12 @@ export function SettingsSection<M, R = never>(
   h: Html.H<M>,
   {
     title,
+    hideTitle = false,
     status,
     children,
   }: {
     title: string;
+    hideTitle?: boolean;
     status?: View.Content<M, R>;
     children: View.Children<M, R>;
   },
@@ -18,13 +20,17 @@ export function SettingsSection<M, R = never>(
   return h.section(
     h.div
       .class(
-        `flex justify-between gap-4 px-5 max-xs:px-3 max-xs:flex-wrap max-xs:gap-y-1 ${sectionHeading}`,
+        hideTitle
+          ? "sr-only"
+          : `flex justify-between gap-4 px-5 max-xs:px-3 max-xs:flex-wrap max-xs:gap-y-1 ${sectionHeading}`,
       )
       .children(
         h.h2.class("flex min-h-9 items-center text-base font-semibold").children(title),
         status,
       ),
-    h.div.class(`divide-y divide-line ${sectionBody}`).children(children),
+    h.div
+      .class(`divide-y divide-line ${sectionBody}`, hideTitle && "rounded-t-xl")
+      .children(children),
   );
 }
 

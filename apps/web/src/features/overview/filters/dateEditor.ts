@@ -2,8 +2,7 @@ import { Button } from "#/ui/Button.ts";
 
 import { customLabel, fieldNames, periodNames } from "./filterFields.ts";
 import { customButton, fieldInput, firstChoice, lastDayInput, Message } from "./filterMessages.ts";
-import { leavesPanel } from "./leavesPanel.ts";
-import { lineButton, lineInput, panelClass } from "./lineControls.ts";
+import { lineButton, lineInput } from "./lineControls.ts";
 import { shelf } from "./shelf.ts";
 
 import type { Html } from "effect/ui/html";
@@ -134,8 +133,7 @@ export function dateRangeForm(
   return h.form
     .key("range")
     .attr("aria-label", "Custom dates")
-    .class(panelClass + " flex flex-wrap items-end gap-3 p-3 max-xs:p-1.5 md:end-auto md:w-fit")
-    .onMount(leavesPanel)
+    .class("flex min-w-0 basis-full flex-wrap items-end gap-3")
     .on("submit", Message.AppliedDates())
     .children(
       day("From", from, "from"),

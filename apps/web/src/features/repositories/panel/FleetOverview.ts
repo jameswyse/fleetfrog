@@ -201,7 +201,6 @@ export function FleetOverview<M>(
   return [
     PanelHeader(h, {
       title: "Summary",
-      subtitle: `${plural(repositories.length, "repository", "repositories")} on ${plural(machines.length, "machine")}`,
       ...(onClose !== null && { focusKey: "summary", onClose }),
     }),
     h.div.class("space-y-3 px-4 pb-6").children(

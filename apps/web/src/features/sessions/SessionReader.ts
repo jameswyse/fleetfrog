@@ -770,9 +770,7 @@ export const SessionReader = Html.component({
 
       const listedSessions =
         AsyncResult.isSuccess(sessions) && AsyncResult.isSuccess(day)
-          ? arrangeRows(held, sessions.value, order, day.value).sections.flatMap(
-              ({ items }) => items,
-            )
+          ? arrangeRows(held, sessions.value, order, day.value).flatMap(({ items }) => items)
           : [];
 
       const latest = session.latest ?? id;

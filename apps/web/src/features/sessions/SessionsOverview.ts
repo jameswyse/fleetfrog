@@ -1,6 +1,6 @@
 import { Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
@@ -70,6 +70,7 @@ import { sessionHref, sessionTableColumns } from "./sessionRow.ts";
 import { arrangeRows, HeldRows, holdRows, narrowSections } from "./sessionRows.ts";
 import { describeCounts, describeSearched, sessionFilter, sessionTitle } from "./sessionsView.ts";
 import { OpenedSessions, toggleOpened } from "./SessionTree.ts";
+import { watchSessionReading } from "./watchSessionReading.ts";
 
 export const SessionsRoute = AppRoute.subset(["Sessions"]);
 export type SessionsRoute = typeof SessionsRoute.Type;
@@ -86,7 +87,6 @@ const Message = UiSchema.TaggedEnum({
   ClearedSearch: {},
   Filtered: { patch: SessionsPatch },
   ShowedAll: {},
-  ToggledView: { open: Schema.Boolean },
   ChangedView: { view: SessionsView },
   FinishedSave: { state: SaveState },
   ToggledSession: { session: SessionId },
@@ -98,8 +98,10 @@ const Message = UiSchema.TaggedEnum({
   RequestedMore: {},
   Read: { refused: Schema.Boolean },
   Refined: {},
-  RequestedLatest: {},
-  Returned: {},
+  Interaction: {
+    reading: Schema.optionalKey(Schema.Boolean),
+    viewing: Schema.optionalKey(Schema.Boolean),
+  },
   Purged: {},
   Retried: {},
 });
@@ -107,7 +109,6 @@ type Message = typeof Message.Type;
 
 const searchRef = Html.ref("Session search", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop);
-const firstDay = Html.ref("First day of sessions", "h2");
 
 const nestLabel = "Nest sessions agents started";
 
@@ -130,6 +131,12 @@ function listing({
   return listArgs(settled(props, queries.typed), queries);
 }
 
+const menuOpen = (model: {
+  readonly actions: OpenContextMenu | null;
+  readonly viewing: boolean;
+  readonly request: SessionRequest | null;
+}) => model.actions !== null || model.viewing || model.request !== null;
+
 const holding = (
   held: typeof HeldRows.Type | null,
   overview: Parameters<typeof listing>[0] & {
@@ -149,6 +156,7 @@ export const SessionsOverview = Html.component({
   }),
   model: Schema.Struct({
     viewing: Schema.Boolean,
+    reading: Schema.Boolean,
     opened: OpenedSessions,
     refused: Schema.Boolean,
     refined: Schema.Boolean,
@@ -182,6 +190,7 @@ export const SessionsOverview = Html.component({
   .make({
     init: () => ({
       viewing: false,
+      reading: false,
       opened: [],
       refused: false,
       refined: false,
@@ -210,7 +219,6 @@ export const SessionsOverview = Html.component({
         $.emit(Events.Searched({ text: noText }))
           .emit(narrowTo(noFilters))
           .run(focusSearch),
-      ToggledView: ($, { open }) => $.evolve({ viewing: open }),
       ChangedView: ($, { view }) =>
         $.run(
           Command.map(SavePreference.make({ patch: { sessions: view } }), (state) =>
@@ -221,33 +229,37 @@ export const SessionsOverview = Html.component({
       ToggledSession: ($, { session }) =>
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
       ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
-      Requested: ($, { request }) => $.evolve({ request }),
+      Requested: ($, { request }) => $.evolve({ request, actions: null }),
       ClosedRequest: ($) => $.evolve({ request: null }),
       MovedSession: ($) =>
         $.evolve({ request: null }).send(ToastProvider, sessionMoved).run(refreshSessions.make({})),
       DeletedSession: ($) => $.evolve({ request: null }).run(refreshSessions.make({})),
       RequestedMore: ($) => $.loadMore("sessions"),
       Read: ($, { refused }) => {
-        const held = holding($.model.held, $);
+        const paused = $.model.reading || !$.props.shown || menuOpen($.model);
 
-        return $.evolve({ refused, held }).emit(Events.Held({ held }));
+        const held = holding(paused ? $.model.held : null, $);
+
+        const target = $.model.actions?.target;
+        const changed = $.evolve({ refused, held }).emit(Events.Held({ held }));
+
+        if (target && held && !held.sessions.some(({ session }) => session === target)) {
+          const closed = changed.evolve({ actions: null });
+
+          return $.props.shown ? closed.run(focusSearch) : closed;
+        }
+
+        return changed;
       },
       Refined: ($) => $.evolve({ refined: true }),
-      RequestedLatest: ($) => {
-        const held = holding(null, $);
-
-        return $.evolve({ held })
-          .emit(Events.Held({ held }))
-          .run(HtmlCommand.focus(firstDay, () => Component.noop));
-      },
-      Returned: ($) => {
-        if (!$.props.shown) {
-          return $.model;
+      Interaction: ($, { reading = $.model.reading, viewing = $.model.viewing }) => {
+        if (reading || !$.props.shown || menuOpen({ ...$.model, viewing })) {
+          return $.evolve({ reading, viewing });
         }
 
         const held = holding(null, $);
 
-        return $.evolve({ held }).emit(Events.Held({ held }));
+        return $.evolve({ reading, viewing, held }).emit(Events.Held({ held }));
       },
       Purged: ($) => {
         const held = holding(null, $);
@@ -260,9 +272,8 @@ export const SessionsOverview = Html.component({
       props.shown &&
         props.project === null &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
-      HtmlSubscription.onVisibility((visible) => (visible ? Message.Returned() : undefined)),
     ],
-    view: (h, { viewing, opened, refused, refined, held, actions, request }) => {
+    view: (h, { viewing, reading, opened, refused, refined, held, actions, request }) => {
       const { owner, purges, route, text, project } = h.props;
       const { projects, preferences } = h.queries;
       const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
@@ -281,12 +292,16 @@ export const SessionsOverview = Html.component({
       const searchable = isSearchable(text);
       const tooShort = typed !== "" && !searchable;
 
-      const page = h.div.class(
-        project === null
-          ? "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8"
-          : "space-y-4",
-        clearsAppHeader,
-      );
+      const page = h.div
+        .onMount(
+          watchSessionReading().pipe(Mount.map((busy) => Message.Interaction({ reading: busy }))),
+        )
+        .class(
+          project === null
+            ? "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8"
+            : "space-y-4",
+          clearsAppHeader,
+        );
 
       const failure = refused ? new Denied() : failureOf(projects, sessions);
 
@@ -328,13 +343,14 @@ export const SessionsOverview = Html.component({
       const nothing = day !== null && places !== null && filter === null;
 
       const list = AsyncResult.isSuccess(sessions) && !nothing ? sessions.value : null;
-      const searching = searchable && (h.queries.typed.waiting || sessions.waiting);
-
       const requested = listing(h);
 
       const answersEarlierRequest =
         (searchable && h.queries.typed.waiting) ||
         (requested !== undefined && !Equal.equals(list?.pages[0]?.listing, requested));
+
+      const searching =
+        searchable && !nothing && failure === undefined && (answersEarlierRequest || list === null);
 
       const searchedTo = list?.pages.at(-1)?.searchedTo;
 
@@ -348,9 +364,9 @@ export const SessionsOverview = Html.component({
       const unmatched =
         paused === null ? `No sessions match "${typed}".` : `No matches for "${typed}" yet.`;
 
-      const { sections: loaded, outdated } =
+      const loaded =
         list === null || day === null
-          ? { sections: [], outdated: false }
+          ? []
           : arrangeRows(held, list, held?.listing.order ?? view.order, day);
 
       const sections =
@@ -413,7 +429,7 @@ export const SessionsOverview = Html.component({
                   ),
               ],
               open: viewing,
-              onOpenChange: (open) => Message.ToggledView({ open }),
+              onOpenChange: (open) => Message.Interaction({ viewing: open }),
               onChange: (next) => Message.ChangedView({ view: next }),
             }),
           ],
@@ -454,6 +470,7 @@ export const SessionsOverview = Html.component({
               h.div
                 .attr("aria-busy", answersEarlierRequest ? "true" : undefined)
                 .class("@container/list space-y-5 transition-opacity aria-busy:opacity-50")
+                .attr("data-session-rows", "")
                 .onMount(keepRowFocus())
                 .children(
                   sections.map((section, index) =>
@@ -461,10 +478,10 @@ export const SessionsOverview = Html.component({
                       day,
                       heading: project === null ? "h2" : "h3",
                       complete: index < sections.length - 1 || more._tag === "End",
-                      ...(index === 0 && { headingRef: firstDay }),
-                      ...(index === 0 && outdated && { onShowLatest: Message.RequestedLatest() }),
                       branch: {
                         owner,
+                        purges,
+                        reading: reading || menuOpen({ actions, viewing, request }),
                         filter,
                         places: places ?? noPlaces,
                         icons: loadedValue(h.queries.icons) ?? [],
