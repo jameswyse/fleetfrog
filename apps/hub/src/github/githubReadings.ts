@@ -16,6 +16,9 @@ export interface RepositoryReading {
   readonly path: string;
   readonly token: string;
   readonly readable: boolean;
+  readonly retained?: boolean;
+  readonly renamedTo?: string;
+  readonly transferred?: true;
   readonly details?: PullRequestDetails;
   readonly pullRequests: PullRequestReading | null;
 }

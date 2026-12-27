@@ -126,7 +126,7 @@ export const GithubPage = Html.component({
           status !== null &&
             GithubOwners(h, {
               status,
-              repositories: currentFleet(h.queries.fleet)?.repositories ?? null,
+              fleet: currentFleet(h.queries.fleet),
               saving,
               onChangeIgnored: (ignored) => Message.PressedIgnore(ignored),
               onToken: (owner) => Message.RequestedToken({ owner }),

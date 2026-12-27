@@ -1,5 +1,6 @@
 import {
   openPullRequests,
+  pullRequestGroups,
   newerThanHub,
   mergedPullNumbers,
 } from "@fleetfrog/protocol/domain/github";
@@ -12,6 +13,23 @@ export function githubSummary({ github, checkouts }: Repository) {
   const summary = openPullRequests(github, checkouts);
 
   return { ...summary, pullRequests: summary.pullRequests.map(({ pull }) => pull) };
+}
+
+export function fleetPullRequests(repositories: ReadonlyArray<Repository>) {
+  const groups = pullRequestGroups(repositories);
+
+  return [...groups].flatMap(([path, { repos, hub, checkouts, matches }]) => {
+    const repository = repos.find((repo) => repo.key === hub?.key) ?? repos[0];
+
+    if (!repository) {
+      return [];
+    }
+
+    return openPullRequests(hub, checkouts, matches).pullRequests.map(({ pull }) => ({
+      repository,
+      pull: { ...pull, url: `https://github.com/${path}/pull/${pull.number}` },
+    }));
+  });
 }
 
 export function pullRequestFor(

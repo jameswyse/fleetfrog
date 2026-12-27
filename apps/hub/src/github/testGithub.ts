@@ -47,7 +47,9 @@ const answerFor = (
       .map(({ number, branch, fork, mine = false, review, sha = "tip", checks = "SUCCESS" }) => ({
         author: mine ? { login: "gardener", id: "gardener-id" } : { login: "bee", id: "bee-id" },
         headRefOid: sha,
-        headRepository: { nameWithOwner: fork ? path.replace(/^[^/]+/u, fork) : path },
+        headRepository: {
+          nameWithOwner: fork ? (canonical ?? path).replace(/^[^/]+/u, fork) : (canonical ?? path),
+        },
         reviewRequests: fieldError
           ? null
           : {
@@ -66,7 +68,7 @@ const answerFor = (
         },
         number,
         title: `Pull request ${number}`,
-        url: `https://github.com/${path}/pull/${number}`,
+        url: `https://github.com/${canonical ?? path}/pull/${number}`,
         headRefName: branch,
         isDraft: false,
         isCrossRepository: fork !== undefined,
