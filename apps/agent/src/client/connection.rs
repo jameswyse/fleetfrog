@@ -87,6 +87,14 @@ pub fn account() -> Result<Account, String> {
     Ok(account)
 }
 
+pub fn sign_in_status() -> Result<Option<(String, &'static str)>, String> {
+    if env::var_os("FLEETFROG_TOKEN").is_some() {
+        Ok(Some((account()?.hub, "environment")))
+    } else {
+        Ok(saved()?.map(|login| (login.hub, "saved")))
+    }
+}
+
 pub async fn send(
     url: &Url,
     method: &str,

@@ -6,7 +6,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { ChildProcess } from "effect/process";
 import { assert, test } from "ubqtest";
 
-import { installation } from "@fleetfrog/hub/testInstallation";
+import { execute, installation, installationWithMachine } from "@fleetfrog/hub/testInstallation";
 import { eventsPerWindow, historyPageSize } from "@fleetfrog/protocol/domain/history";
 import { maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
 import { itemsPerPage } from "@fleetfrog/protocol/library/libraryItem";
@@ -39,6 +39,58 @@ const run = Effect.fnUntraced(function* (
 
   return { output, exitCode, errors };
 }, Effect.scoped);
+
+test(
+  "repo and project lookups find the checkout from a nested folder",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, scan, signIn } = yield* installationWithMachine;
+      const { client, env } = yield* grant(yield* signIn("owner"), "edit");
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const cwd = path.join(root, "src", "nested");
+      yield* fs.makeDirectory(cwd, { recursive: true });
+      yield* fs.makeDirectory(path.join(root, "src", ".git"));
+
+      for (const args of [
+        ["init", "--quiet"],
+        ["remote", "add", "origin", "https://example.test/backend.git"],
+      ]) {
+        const git = yield* ChildProcess.make("git", args, {
+          cwd: root,
+          env: { HOME: root, PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1" },
+        });
+
+        assert.equal<number>(yield* git.exitCode, 0);
+      }
+
+      yield* scan("backend");
+      const projectId = crypto.randomUUID();
+      const key = "remote:example.test/backend";
+      yield* execute(client, {
+        _tag: "Create",
+        projectId,
+        name: "Orchard",
+        commandId: crypto.randomUUID(),
+      });
+      yield* execute(client, {
+        _tag: "Link",
+        projectId,
+        key,
+        linkId: crypto.randomUUID(),
+        purpose: "API",
+        commandId: crypto.randomUUID(),
+      });
+
+      const repo = yield* run(["repos", "show"], env, cwd);
+      assert.equal<number>(repo.exitCode, 0);
+      assert.match(JSON.parse(repo.output), { repositories: [{ key }] });
+      const projects = yield* run(["projects", "find"], env, cwd);
+      assert.equal<number>(projects.exitCode, 0);
+      assert.match(JSON.parse(projects.output), { matches: [{ projectId }] });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
 
 test(
   "a mistyped command and a missing flag print nothing to standard output, and say how to get help",

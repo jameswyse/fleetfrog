@@ -52,21 +52,11 @@ pub fn status(include_client: bool, json: bool) -> ExitCode {
     let json = json || !io::stdout().is_terminal();
     let mut result = json!({});
     if include_client {
-        let login = if std::env::var_os("FLEETFROG_TOKEN").is_some() {
-            connection::account().map(Some)
-        } else {
-            connection::saved()
-        };
-        match login {
-            Ok(Some(account)) => {
-                let source = if std::env::var_os("FLEETFROG_TOKEN").is_some() {
-                    "environment"
-                } else {
-                    "saved"
-                };
-                result["client"] = json!({"hub":account.hub,"source":source});
+        match connection::sign_in_status() {
+            Ok(Some((hub, source))) => {
+                result["client"] = json!({"hub":hub,"source":source});
                 if !json {
-                    println!("Client sign-in: {} ({source})", account.hub);
+                    println!("Client sign-in: {hub} ({source})");
                 }
             }
             Ok(None) => {

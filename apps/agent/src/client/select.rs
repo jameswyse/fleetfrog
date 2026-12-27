@@ -56,6 +56,13 @@ fn folder() -> Result<String, String> {
         .ok_or_else(|| "Could not read the current folder.".into())
 }
 
+async fn enclosing_checkout(directory: &str) -> Option<git::CheckoutLocation> {
+    let root = crate::process::run_git("/", &["-C", directory, "rev-parse", "--show-toplevel"])
+        .await
+        .ok()?;
+    git::locate_checkout(root.strip_suffix('\n')?).await
+}
+
 impl Account {
     pub async fn fetch_target(&self, name: &str) -> Result<String, String> {
         if name == "all"
@@ -161,7 +168,7 @@ impl Account {
             )?);
         }
         if command == "repos-show" && input.get("repo").is_none() {
-            let checkout = git::locate_checkout(&folder()?)
+            let checkout = enclosing_checkout(&folder()?)
                 .await
                 .ok_or("No repo in this folder. Give a repo name or key.")?;
             input["repo"] = json!(checkout.identity.key());
@@ -275,7 +282,7 @@ impl Account {
         if !rows(&found, "matches")?.is_empty() {
             return Ok(found);
         }
-        if let Some(checkout) = git::locate_checkout(&directory).await
+        if let Some(checkout) = enclosing_checkout(&directory).await
             && let crate::protocol::RepositoryIdentity::Remote { host, path } = checkout.identity
         {
             query.as_object_mut().unwrap().remove("path");

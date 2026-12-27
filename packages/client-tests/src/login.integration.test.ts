@@ -25,12 +25,16 @@ const start = Effect.fnUntraced(function* (env: NodeJS.ProcessEnv, args: string[
       }),
   );
 
-  const done = Promise.all([once(child, "exit"), text(child.stdout)]);
+  const done = Promise.all([
+    once(child, "exit"),
+    text(child.stdout),
+    args[0] === "status" ? text(child.stderr) : "",
+  ]);
 
   const finish = Effect.promise(async () => {
-    const [, output] = await done;
+    const [, output, errors] = await done;
 
-    return { success: child.exitCode === 0, output };
+    return { success: child.exitCode === 0, output, errors };
   });
 
   return { child, finish };
@@ -129,11 +133,39 @@ for (const manual of [true, false]) {
         )(contents);
 
         const status = yield* run("status");
+        assert.equal(status.errors, "");
         assert(!status.output.includes(account.token) && !result.output.includes(account.token));
         assert.match(JSON.parse(status.output), {
           agent: null,
           client: { hub: url, source: "saved" },
         });
+
+        const script = yield* start(
+          { ...env, FLEETFROG_HUB_URL: url, FLEETFROG_TOKEN: account.token },
+          ["status"],
+        );
+
+        const fromEnvironment = yield* script.finish;
+        assert.equal(fromEnvironment.errors, "");
+        assert(!fromEnvironment.output.includes(account.token));
+        assert.deepEqual(JSON.parse(fromEnvironment.output), {
+          agent: null,
+          client: { hub: url, source: "environment" },
+        });
+
+        const invalid = yield* start(
+          {
+            ...env,
+            FLEETFROG_HUB_URL: "https://user:private@hub.test",
+            FLEETFROG_TOKEN: account.token,
+          },
+          ["status"],
+        );
+
+        const failure = yield* invalid.finish;
+        assert(!failure.success);
+        assert.equal(failure.output, "");
+        assert(!failure.errors.includes(account.token) && !failure.errors.includes("private"));
         assert((yield* run("projects")).success);
         assert((yield* run("check-update")).success);
         assert(!(yield* fs.exists(path.join(folder, "agent.json"))));
