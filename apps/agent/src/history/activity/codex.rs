@@ -77,6 +77,8 @@ struct Call {
     at: Option<Utc>,
     text: String,
     ended: Option<Ended>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    files: Option<Vec<Value>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,7 +136,8 @@ fn command_text(command: &Value) -> Option<String> {
 fn changed_files(changes: &Value) -> Option<Vec<Value>> {
     let mut files = Files::default();
 
-    for (path, change) in changes.as_object().into_iter().flatten() {
+    let changes = changes.as_object()?;
+    for (path, change) in changes {
         let content = || change["content"].as_str().map_or(0, line_count);
         let (added, removed) = match change["type"].as_str() {
             Some("add") => (content(), 0),
@@ -149,6 +152,15 @@ fn changed_files(changes: &Value) -> Option<Vec<Value>> {
         };
 
         files.add(path, added, removed);
+    }
+    for change in changes.values() {
+        if change["type"] == "update"
+            && let Some(path) = change["move_path"].as_str()
+            && !path.trim().is_empty()
+            && !changes.contains_key(path)
+        {
+            files.add(path, 0, 0);
+        }
     }
     files.into_option()
 }
@@ -376,6 +388,7 @@ impl Reader {
                     at,
                     text: text.clone(),
                     ended: None,
+                    files: None,
                 },
             );
         }
@@ -414,6 +427,7 @@ impl Reader {
                         .time("until", at)
                         .with("outcome", ended.map(|ended| ended.outcome.name()))
                         .exit_code(ended.and_then(|ended| ended.code))
+                        .with("files", call.and_then(|call| call.files))
                         .into_value(),
                 );
             }
@@ -494,9 +508,12 @@ impl Reader {
 
         if let Some(call) = parent.as_ref().and_then(|id| self.calls.get_mut(id)) {
             call.finish(work);
-        }
-        if parent.as_deref() == Some(id) {
-            return;
+            if parent.as_deref() == Some(id) {
+                if item["type"] == "FileChange" && work.outcome == Outcome::Ok {
+                    call.files = changed_files(&item["changes"]);
+                }
+                return;
+            }
         }
 
         let shown = |target: &String| {
