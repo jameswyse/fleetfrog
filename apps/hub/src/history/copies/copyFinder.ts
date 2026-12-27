@@ -23,7 +23,8 @@ const Recording = Schema.Struct({
   events: Count,
   compared: Count,
   replaced: Count,
-  codex: Schema.Boolean,
+  codexFork: Schema.Boolean,
+  project: Schema.NullOr(Schema.String),
   copyOf: Schema.NullOr(SessionId),
 });
 type Recording = typeof Recording.Type;
@@ -101,7 +102,8 @@ const readRecording = Effect.fnUntraced(function* (owner: UserId, session: typeo
   const sql = yield* SqlClient.SqlClient;
 
   const [recording] = yield* sql`select h.session,h.events,h.compared_events as compared,h.replaced,
-      h.source_tool is null as codex,h.copy_of as "copyOf"
+      coalesce(h.assigned_project,h.project) as project,
+      (h.source_tool is null and h.fork_of is not null) as "codexFork",h.copy_of as "copyOf"
     from history_sessions h
     where h.owner=${owner} and h.session=${session} and h.compared_events<h.events
       and ${isSettled(sql, "h")}`.pipe(Effect.flatMap(decodeRecordings));
@@ -109,7 +111,7 @@ const readRecording = Effect.fnUntraced(function* (owner: UserId, session: typeo
   return recording;
 });
 
-const readCandidates = Effect.fnUntraced(function* (owner: UserId, { session, codex }: Recording) {
+const readCandidates = Effect.fnUntraced(function* (owner: UserId, { session }: Recording) {
   const sql = yield* SqlClient.SqlClient;
 
   const opening = (recording: string) =>
@@ -120,22 +122,23 @@ const readCandidates = Effect.fnUntraced(function* (owner: UserId, { session, co
         and e.details::json->>'at' is not null
       order by e.ordinal limit 1)`;
 
-  const related = codex
-    ? sql`or (o.owner=h.owner and o.machine=h.machine and o.session<>h.session
-      and ${opening("h")} is not null
-      and o.source_tool is null and ${isSettled(sql, "o")}
-      and (o.fork_of=h.session or h.fork_of=o.session or (
-        h.fork_of=o.fork_of and exists(select 1 from history_sessions original
-          where original.owner=h.owner and original.session=h.fork_of and original.machine=h.machine
-            and original.source_tool is null and not original.purged))))`
-    : sql``;
-
-  return yield* sql`select o.session,o.events,o.compared_events as compared,o.replaced,
-      o.source_tool is null as codex,o.copy_of as "copyOf",
+  return yield* sql`with recursive relatives(session,fork_of,machine) as (
+      select session,fork_of,machine from history_sessions
+      where owner=${owner} and session=${session} and source_tool is null
+      union
+      select o.session,o.fork_of,o.machine from relatives r join history_sessions o
+        on (o.fork_of=r.session or o.session=r.fork_of) and o.machine=r.machine
+        and o.owner=${owner} and o.source_tool is null and ${isSettled(sql, "o")}
+    )
+    select o.session,o.events,o.compared_events as compared,o.replaced,
+      coalesce(o.assigned_project,o.project) as project,
+      (o.source_tool is null and o.fork_of is not null) as "codexFork",o.copy_of as "copyOf",
       (o.active_at,o.events,o.session)>(h.active_at,h.events,h.session) as later
     from history_sessions h join history_sessions o on (${startedTogether(sql)}
         and ${opening("o")}=${opening("h")}
-        and (h.source_tool is not null or (h.fork_of is null and o.fork_of is null))) ${related}
+        and (h.source_tool is not null or (h.fork_of is null and o.fork_of is null)))
+      or (o.owner=h.owner and o.session<>h.session and o.session in (select session from relatives)
+        and ${opening("h")} is not null)
     where h.owner=${owner} and h.session=${session}
     order by o.active_at desc,o.events desc,o.session desc`.pipe(Effect.flatMap(decodeCandidate));
 });
@@ -165,7 +168,11 @@ const codexMessages = (sql: SqlClient.SqlClient, owner: UserId, { session, event
 const holdsWork = Effect.fnUntraced(function* (owner: UserId, { copy, of }: Copy) {
   const sql = yield* SqlClient.SqlClient;
 
-  if (copy.codex) {
+  if (copy.codexFork || of.codexFork) {
+    if (copy.project !== of.project) {
+      return false;
+    }
+
     const differences = yield* sql`select 1 from (${codexMessages(sql, owner, copy)}) a
       full join (${codexMessages(sql, owner, of)}) b using(position)
       where (a.kind,a.body,a.details) is distinct from (b.kind,b.body,b.details) limit 1`;
@@ -238,7 +245,7 @@ const readJoining = Effect.fnUntraced(function* (
     if (yield* holdsWork(owner, { copy, of })) {
       joining.push({
         ...copy,
-        unshared: copy.codex ? [] : yield* readUnshared(owner, { copy, of }),
+        unshared: copy.codexFork || of.codexFork ? [] : yield* readUnshared(owner, { copy, of }),
       });
       unchecked.push(...related.filter(({ copyOf }) => copyOf === copy.session));
     }
@@ -251,10 +258,10 @@ const hasChanged = Effect.fnUntraced(function* (owner: UserId, compared: Readonl
   const sql = yield* SqlClient.SqlClient;
 
   const changed = yield* sql`select 1 from jsonb_to_recordset(${JSON.stringify(compared)}::jsonb)
-      as c(session uuid,events integer,compared integer,replaced integer)
+      as c(session uuid,events integer,compared integer,replaced integer,project text)
     where not exists(select 1 from history_sessions h
       where h.owner=${owner} and h.session=c.session and not h.purged
-        and (h.source_tool is not null or h.target=c.events)
+        and (h.source_tool is not null or (h.target=c.events and coalesce(h.assigned_project,h.project) is not distinct from c.project))
         and h.events>=c.events and h.compared_events>=c.compared and h.replaced=c.replaced for update) limit 1`;
 
   return changed.length > 0;

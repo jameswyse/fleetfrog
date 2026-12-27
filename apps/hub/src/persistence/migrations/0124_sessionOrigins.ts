@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 export const sessionOrigins = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`alter table history_sessions add column fork_of uuid`;
+  yield* sql`alter table history_sessions add column fork_of uuid,add column scratch_project text`;
   yield* sql`alter table history_replacements add column fork_of uuid`;
   yield* sql`create index history_forks on history_sessions(owner,fork_of) where fork_of is not null`;
   yield* sql`create or replace function discard_replacement() returns trigger language plpgsql as $$
@@ -12,6 +12,7 @@ export const sessionOrigins = Effect.gen(function* () {
     new.moves := '[]';
     new.previous_activity_events := 0;
     new.fork_of := null;
+    new.scratch_project := null;
     delete from history_replacements where owner=new.owner and session=new.session;
     return new;
   end

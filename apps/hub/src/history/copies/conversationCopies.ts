@@ -185,5 +185,9 @@ export const separateCodexCopies = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   yield* sql`update history_sessions set copy_of=null,unshared='{}',compared_events=0
     where owner=${owner} and source_tool is null and copy_of is not null
-      and (copy_of=${session} or session=${session})`;
+      and (copy_of=${session} or session=${session})
+      and (fork_of is not null or exists(
+        select 1 from history_sessions front where front.owner=${owner}
+          and front.session=history_sessions.copy_of and front.fork_of is not null
+      ))`;
 });

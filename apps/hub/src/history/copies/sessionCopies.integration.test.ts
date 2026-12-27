@@ -1102,13 +1102,15 @@ test(
   "a Codex fork of a moved session goes to the project its folder matches",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, rpc, owner, upload, project, otherProject } = yield* recordings;
+      const { reader, rpc, owner, upload, project, otherProject, copyFinder } = yield* recordings;
       const tool = "codex";
       const main = yield* upload(turns(1), { tool });
       const move = { _tag: "Move", session: main.id, from: project, project: otherProject };
       assert.equal((yield* rpc(owner, move)).outcome, "Success");
       const fork = yield* upload(turns(1), { tool, from: main });
+      yield* copyFinder.findCopies;
       assert.match(yield* reader.client("Session", { session: fork.id }), { session: { project } });
+      assert.deepEqual(yield* listed(reader.client), bySession([alone(main.id), alone(fork.id)]));
     }),
   ),
 );
@@ -1348,6 +1350,60 @@ test(
       assert.deepEqual(yield* listed(reader.client), separate);
       yield* copyFinder.findCopies;
       assert.deepEqual(yield* listed(reader.client), separate);
+    }),
+  ),
+);
+
+test(
+  "Codex copies of copies keep the original prompt's cost when only the original has token counts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, usageCounter } = yield* recordings;
+      const tool = "codex";
+
+      const messages = [
+        start,
+        line({ ...common, at: time(1), kind: "user", body: "Water the trees" }),
+        reply(2, "Done"),
+      ];
+
+      const last = { input: 400, output: 100, cached: 0, reasoning: 0 };
+
+      const charge = line({
+        ...common,
+        at: time(2),
+        kind: "usage",
+        model: "gpt-5",
+        turn: "turn",
+        request: null,
+        last,
+        total: last,
+      });
+
+      const original = yield* record([...messages, charge], { tool });
+      yield* usageCounter.countStale;
+
+      const costOf = (session: typeof SessionId.Type) =>
+        reader
+          .client("PromptTotals", { session })
+          .pipe(Effect.map((totals) => totals.at(-1)?.cost?.known));
+
+      const cost = yield* costOf(original.id);
+      assert(cost !== undefined && cost > 0);
+
+      const second = yield* record(
+        messages.map((row) => row.replace("T10:", "T11:")),
+        { tool, from: original },
+      );
+
+      const third = yield* record(
+        messages.map((row) => row.replace("T10:", "T12:")),
+        { tool, from: second },
+      );
+
+      yield* usageCounter.countStale;
+      assert.match(yield* listed(reader.client), [{ session: third.id }]);
+      assert.equal(yield* costOf(third.id), cost);
     }),
   ),
 );

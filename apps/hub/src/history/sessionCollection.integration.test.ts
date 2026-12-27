@@ -1212,12 +1212,36 @@ test(
         assert.equal(yield* projectOf(hub, id), null);
       }
 
+      const nestedId = randomUUID();
+      const nestedFolder = `${scratch}/nested`;
+      const encoded = nestedFolder.replaceAll(/[^a-zA-Z0-9]/g, "-");
+
+      const leaf = yield* upload(
+        `/tmp/claude/${encoded}/${nestedId}/scratchpad`,
+        "2026-09-01T10:02:00.000Z",
+      );
+
+      const nestedPieces = [header, claudeResponse("nested", later, 2)];
+      yield* history.append(machineId, {
+        ...claude,
+        session: nestedId,
+        position,
+        pieces: nestedPieces,
+        target: nestedPieces.length,
+        origin: { ...origin, folder: nestedFolder, repository: null },
+      });
+      const sibling = yield* upload(`${scratch}/second`, later);
+      yield* describer.describeUnread;
+      assert.equal(yield* projectOf(hub, sibling), project);
+
       const separate = randomUUID();
       yield* hub.create(separate, hub.editor.client, "remote:example.test/garden");
-      yield* addFolder(hub, separate, scratch);
+      yield* addFolder(hub, separate, `${scratch}/work`);
       assert.equal(yield* projectOf(hub, child), separate);
+      assert.equal(yield* projectOf(hub, leaf), project);
       yield* rpc(owner, { _tag: "Purge", session: starter, otherCopies: 0 });
       assert.equal(yield* projectOf(hub, child), separate);
+      assert.equal(yield* projectOf(hub, sibling), project);
       assert.equal(
         (yield* reader.client("Outline", { session: SessionId.make(child) })).session.startedBy,
         null,

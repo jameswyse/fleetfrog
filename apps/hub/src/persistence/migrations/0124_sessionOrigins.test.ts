@@ -4,8 +4,10 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { placeScratchSessions } from "../../history/matchSessions.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = randomUUID();
@@ -36,6 +38,7 @@ test(
           { events: 5, read: 5, source: null },
         ],
       );
+      assert.deepEqual(yield* placeScratchSessions(UserId.make(owner)), []);
       yield* sql`update history_sessions set fork_of=${first} where session=${scratch}`;
       yield* sql`select purge_codex_session(${owner},${scratch})`;
       assert.deepEqual(
