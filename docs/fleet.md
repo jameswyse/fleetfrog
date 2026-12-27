@@ -27,11 +27,11 @@ The command installs the agent in `~/.local/bin`, pairs it with your hub and sta
 
 Run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
 
-On a Mac, `No route to host` in the log means macOS is blocking the agent from your network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. macOS only asks on the Mac's own screen, so you won't see the question if you added it over SSH.
+If pairing fails on a Mac or the agent log says `No route to host`, macOS may have blocked access to your local network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. If you're using SSH, check the Mac's screen for the permission request. If access is already on, check the hub address and network connection.
 
 ## A machine's page
 
-- **Overview** has charts of CPU and memory use, network speed and CPU temperature, how full each disk is, and the machine's projects and usage. Many virtual machines have no temperature sensor, so theirs isn't shown. FleetFrog remembers the chart and period you choose, and uses them for every machine.
+- **Overview** has charts of CPU and memory use, network speed and CPU temperature, how full each disk is, and the machine's projects and usage. On a Linux PC with no device tree, the model comes from the computer's firmware. Many virtual machines have no temperature sensor, so theirs isn't shown. FleetFrog remembers the chart and period you choose, and uses them for every machine.
 - **Repos** lists the repos on the machine.
 - **Disk** shows what fills the machine's main disk, and its largest working copies. The agent measures once a day at low priority when the machine is plugged in and other work uses less than 20% of the CPU for two readings a minute apart. If the machine gets busy or switches to battery power, the agent stops and waits to try again. Choose **Measure disk** to start a measurement at any time. If the machine disconnects during a measurement, the hub retries on reconnect up to twice. Choose **Stop** to cancel it even while the machine is offline. Files shared with a package cache count there, not in each copy.
 - **Settings** has its name, group, icon, purpose, links, features, folders and which disk to show. Links you add there, such as the machine's page in your monitoring or a runbook, show at the top of its page. Set **SSH name** when you connect using a different hostname, an SSH alias, an IP address or `user@host`.
@@ -47,6 +47,10 @@ If a computer will never hold repos or run coding agents, such as a DNS server, 
 ### Choose which disk Fleet shows
 
 Fleet adds a machine's disks together. To show the fullest disk or a particular one instead, change **Disk use** in the machine's settings.
+
+On a Mac, Fleet includes writable local drives mounted under `/Volumes`. It skips disk images and APFS containers used for Time Machine. Other volumes that share an APFS container count once.
+
+On Linux, the agent runs as your user. If `lvs` needs root access, Fleet shows mounted filesystems. If your user can read active LVM thin pools, Overview counts each pool in place of its mounted thin volumes. The Disk tab still measures the filesystem that holds your home folder.
 
 ### Choose where it looks for repos
 

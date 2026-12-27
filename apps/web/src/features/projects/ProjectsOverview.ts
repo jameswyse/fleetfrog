@@ -41,7 +41,7 @@ import { addButtonClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices, type OverviewSection } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
-import { viewButton } from "../overview/ViewDialog.ts";
+import { viewButton, viewTrigger } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -78,7 +78,7 @@ const Message = UiSchema.TaggedEnum({
   Searched: { search: Schema.String },
   RequestedSearch: {},
   ClearedSearch: {},
-  Filtered: { patch: ProjectsPatch },
+  Filtered: { patch: ProjectsPatch, focusView: Schema.Boolean },
   ShowedAll: {},
   Previewed: { preview: groupPreview(ProjectsView) },
   ChangedView: { view: ProjectsView },
@@ -177,7 +177,11 @@ export const ProjectsOverview = Html.component({
           narrow($.props.route, { q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
-      Filtered: ($, { patch }) => $.run(narrow($.props.route, patch)),
+      Filtered: ($, { patch, focusView }) =>
+        $.run(
+          narrow($.props.route, patch),
+          ...(focusView ? [HtmlCommand.focus(viewTrigger, () => Component.noop)] : []),
+        ),
       ShowedAll: ($) =>
         $.run(
           narrow($.props.route, { ...noFilters, q: undefined }),
@@ -316,6 +320,13 @@ export const ProjectsOverview = Html.component({
           : choices.find(({ selection }) => selection !== null && selection === route.search.group);
 
       const selection = chosenGroup?.selection ?? null;
+
+      const changeFilters = (patch: ProjectsPatch) =>
+        Message.Filtered({
+          patch,
+          focusView: !several && !view.grouped && patch.group === undefined,
+        });
+
       const groupId = groups.find(({ id }) => id === selection)?.id ?? null;
 
       const sections = projectSections(snapshot, projects, {
@@ -382,15 +393,16 @@ export const ProjectsOverview = Html.component({
               note: null,
               searching: false,
             },
+            temporaryShortcuts: !view.grouped,
             filters: projectFilters({
               several,
               groups: view.grouped || selection !== null ? choices : [],
               selection,
               active: filters,
               count,
-              onChange: (patch) => Message.Filtered({ patch }),
+              onChange: changeFilters,
             }),
-            onClear: Message.Filtered({ patch: noFilters }),
+            onClear: changeFilters(noFilters),
             search: several
               ? overviewSearch(h, {
                   inputRef: searchRef,

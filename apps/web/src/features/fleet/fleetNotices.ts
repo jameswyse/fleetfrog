@@ -11,7 +11,7 @@ import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/doma
 import { describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
 import { expiresSoon } from "./expiresSoon.ts";
 import { currentReadings, type MachineFilter } from "./fleetView.ts";
-import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
+import { describeNearlyFullDisk, homeDiskHref } from "./nearlyFullDisk.ts";
 import { endingKey } from "./tailscaleKey.ts";
 
 import type { IconNode } from "lucide";
@@ -117,16 +117,22 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
       return [];
     }
 
+    const machinePage = AppRoute.Machine.href({
+      params: { machineId: machine.id },
+      search: tab === undefined ? {} : { tab },
+    });
+
     return others.length === 0
       ? [
           {
             ...shown,
             title: machineLabel(machine),
             detail: one(machine),
-            href: AppRoute.Machine.href({
-              params: { machineId: machine.id },
-              search: tab === undefined ? {} : { tab },
-            }),
+            href:
+              notice.kind === "disks" &&
+              currentReadings(machine).nearlyFullDisks.some((disk) => disk.holdsHome)
+                ? homeDiskHref(machine)
+                : machinePage,
           },
         ]
       : [

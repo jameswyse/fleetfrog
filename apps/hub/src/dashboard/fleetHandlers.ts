@@ -209,6 +209,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
       WatchLiveReadings: () => liveUsage.watch,
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),
       ReadDiskReadings: ({ machineId }) => machines.diskReadings(machineId).pipe(rpcStorage),
+      WatchCopySizes: () => diskUse.watchCopies.pipe(streamStorage),
       WatchDiskUse: ({ machineId }) => diskUse.watch(machineId).pipe(streamStorage),
       MeasureDiskUse: ({ machineId }) => diskUse.measure(machineId),
       StopMeasuringDiskUse: ({ machineId }) => diskUse.stop(machineId),
