@@ -88,10 +88,7 @@ test(
           "DeleteBranches",
           { target: "all", branches: [{ machineId, path: checkoutPath, name: "main", sha: "a1" }] },
         ],
-        [
-          "DropStashes",
-          { target: "all", stashes: [{ machineId, path: checkoutPath, index: 0, sha: "b2" }] },
-        ],
+        ["DropStashes", { target: "all", stashes: [{ machineId, path: checkoutPath, sha: "b2" }] }],
         [
           "Restore",
           {

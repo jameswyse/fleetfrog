@@ -2,4 +2,4 @@
 "@fleetfrog/agent": patch
 ---
 
-Keep a new stash on the list if another program saves it while FleetFrog is dropping an older one.
+Put a stash back if another program saves it while FleetFrog is dropping an older one and Git drops the new one instead.
