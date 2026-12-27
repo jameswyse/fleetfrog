@@ -642,7 +642,7 @@ export const LibraryItemPage = Html.component({
                   key: AppRoute.printPath(route),
                   props: {
                     owner,
-                    progress: reading.progress,
+                    progress: route._tag === "LibraryItem" ? reading.progress : 0,
                     editable: current && available && route._tag === "LibraryItem",
                     item: item.item,
                     title: item.title,

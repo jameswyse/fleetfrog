@@ -121,7 +121,7 @@ export const TextEditor = Html.component({
   model: Schema.Struct({
     base: Schema.NullOr(Base),
     phrase: Schema.NullOr(Schema.String),
-    match: Schema.Int,
+    step: Schema.NullOr(Schema.Int),
     files: EditorFiles,
     text: Schema.String,
     problem: Schema.NullOr(Schema.String),
@@ -147,7 +147,7 @@ export const TextEditor = Html.component({
       $.set({
         base: null,
         phrase: null,
-        match: -1,
+        step: null,
         files: $.props.files,
         text: "",
         problem: null,
@@ -161,7 +161,7 @@ export const TextEditor = Html.component({
       Answered: ($, { opening }) =>
         Opening.match(opening, {
           Opened: ({ base, text, kept }) =>
-            $.evolve({ base, text, keeps: kept, problem: null, opening: false }).run(
+            $.evolve({ base, text, step: null, keeps: kept, problem: null, opening: false }).run(
               HtmlCommand.focus(writing, () => Component.noop),
             ),
           Closed: () => $.emit(Events.Closed()),
@@ -175,28 +175,20 @@ export const TextEditor = Html.component({
         $.evolve({ phrase: $.model.phrase ?? "", pane: "write" }).run(
           HtmlCommand.focus(search, () => Component.noop),
         ),
-      Searched: ($, { phrase }) => $.evolve({ phrase, match: -1 }),
+      Searched: ($, { phrase }) => $.evolve({ phrase, step: null }),
       Stepped: ($, { backwards }) => {
-        const { text, phrase, match } = $.model;
-        const matches = matchesOf(text, phrase ?? "");
+        const { step } = $.model;
+        const next = backwards ? (step ?? 0) - 1 : (step ?? -1) + 1;
 
-        if (!matches.length) {
-          return $.model;
-        }
-
-        const next = backwards
-          ? match <= 0
-            ? matches.length - 1
-            : match - 1
-          : (match + 1) % matches.length;
-
-        return $.evolve({ match: next, pane: "write" }).run(
+        return $.evolve({ step: next, pane: "write" }).run(
           HtmlCommand.focus(search, () => Component.noop),
         );
       },
       ClosedFind: ($) =>
-        $.evolve({ phrase: null, match: -1 }).run(HtmlCommand.focus(writing, () => Component.noop)),
-      Typed: ($, { text }) => $.evolve({ text, match: -1, problem: null }),
+        $.evolve({ phrase: null, step: null }).run(
+          HtmlCommand.focus(writing, () => Component.noop),
+        ),
+      Typed: ($, { text }) => $.evolve({ text, step: null, problem: null }),
       Kept: ($, { kept }) => $.evolve({ keeps: kept }),
       Chose: ($, { pane }) => $.evolve({ pane }),
       RequestedSave: ($) => {
@@ -252,11 +244,12 @@ export const TextEditor = Html.component({
     subscriptions: ({ model: { keeps } }) => [
       !keeps && Router.blocked("editor", (attempt) => Message.AskedToDiscard({ before: attempt })),
     ],
-    view: (h, { base, files, text, problem, pane, opening, saving, asking, phrase, match }) => {
+    view: (h, { base, files, text, problem, pane, opening, saving, asking, phrase, step }) => {
       const { place, latest, drawn, locked } = h.props;
       const busy = opening || saving;
       const matches = phrase ? matchesOf(text, phrase) : [];
       const count = matches.length;
+      const match = step === null || count === 0 ? -1 : ((step % count) + count) % count;
 
       const amount = count === 0 ? "No matches" : `${count} ${count === 1 ? "match" : "matches"}`;
 
@@ -459,7 +452,7 @@ export const TextEditor = Html.component({
               ),
           h.div
             .key("text")
-            .onMount(showMatch({ match: pane === "write" ? (matches[match] ?? null) : null }))
+            .onMount(showMatch({ step, match: pane === "write" ? (matches[match] ?? null) : null }))
             .class("flex min-h-0 flex-1")
             .children(
               base === null

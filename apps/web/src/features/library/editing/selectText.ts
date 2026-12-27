@@ -42,7 +42,12 @@ export function resumeReading(
 
 export const showMatch = Mount.make(
   "Library/showMatch",
-  { args: { match: Schema.NullOr(Schema.Struct({ from: Schema.Int, to: Schema.Int })) } },
+  {
+    args: {
+      step: Schema.NullOr(Schema.Int),
+      match: Schema.NullOr(Schema.Struct({ from: Schema.Int, to: Schema.Int })),
+    },
+  },
   (panes: HTMLElement, _args, changes) =>
     Stream.runForEach(changes, ({ match }) =>
       Effect.sync(() => {

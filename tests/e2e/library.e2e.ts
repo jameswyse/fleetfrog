@@ -703,6 +703,14 @@ testOwner(
     await browser.keyboard.press("Enter");
     await expect(find).toBeFocused();
     await expect(screen.getByText("2 of 2", { exact: true })).toBeVisible();
+    await find.fill("Chores");
+    await browser.keyboard.press("Enter");
+    await editor.press("ArrowRight");
+    await button(screen, "Next match").click();
+    assert.equal(
+      await browser.evaluate<number>(`document.querySelector("textarea").selectionStart`),
+      2,
+    );
     await browser.keyboard.press("Escape");
     await expect(editor).toBeFocused();
     await editor.fill("# Chores\n\nAll done on Friday.\n");

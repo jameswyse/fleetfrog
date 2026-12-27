@@ -23,7 +23,9 @@ export const readPosition = Command.make("Library/readingPosition", { args: {} }
       ? firstVisibleLine(text, pane.getBoundingClientRect().top, pane.clientHeight)
       : (visiblePlaces(pane, pane).find(
           ({ element, top }) =>
-            top >= pane.scrollTop - pane.clientHeight / 2 && element.textContent.trim().length > 0,
+            top >= pane.scrollTop - pane.clientHeight / 2 &&
+            top < pane.scrollTop + pane.clientHeight &&
+            element.textContent.trim().length > 0,
         )?.element.textContent ?? "");
 
     return {
