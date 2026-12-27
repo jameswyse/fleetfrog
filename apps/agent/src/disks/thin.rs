@@ -69,10 +69,22 @@ fn read(output: &str, filesystems: &mut Vec<Filesystem>, home: Option<&str>) -> 
         else {
             return true;
         };
-        pool.holds_home |= home == Some(&filesystem.id);
-        false
+        let holds_home = home == Some(&filesystem.id);
+        pool.holds_home |= holds_home;
+        holds_home
     });
     pools.into_values().collect()
+}
+
+pub(super) fn combine(mut pools: Vec<Disk>, mut filesystems: Vec<Disk>) -> Vec<Disk> {
+    if let Some(pool) = pools.iter_mut().find(|disk| disk.holds_home)
+        && let Some(home) = filesystems.iter_mut().find(|disk| disk.holds_home)
+    {
+        home.thin_pool = Some(pool.name.clone());
+        pool.holds_home = false;
+    }
+    filesystems.extend(pools);
+    filesystems
 }
 
 #[cfg(test)]
@@ -81,7 +93,7 @@ mod tests {
     use crate::disks::{local_filesystems, parse_mounts};
 
     #[test]
-    fn reports_thin_pools_instead_of_their_virtual_disks() {
+    fn reports_thin_pools_and_keeps_the_home_filesystem_for_alerts() {
         let mounts = parse_mounts(
             "20 1 253:1 / / rw - ext4 /dev/mapper/os-root rw\n21 1 0:46 /@home /home rw - btrfs /dev/mapper/vg-home rw\n22 1 253:5 / /data rw - xfs /dev/mapper/vg-data rw\n23 1 0:47 / /projects rw - btrfs /dev/dm-4 rw\n24 1 0:48 / /code rw - btrfs /dev/vg/home rw",
         );
@@ -93,8 +105,9 @@ mod tests {
   other|store|twi-aotz--|1000|0.00||253|6|/dev/mapper/other-store
   other|offline|twi---tz--|1000|||||";
         let pools = read(output, &mut disks, Some("/dev/mapper/vg-home"));
-        assert_eq!(disks.len(), 1);
-        assert_eq!(disks[0].name, "/");
+        assert_eq!(disks.len(), 2);
+        assert!(disks.iter().any(|disk| disk.point == "/home"));
+        assert!(disks.iter().any(|disk| disk.point == "/"));
         assert_eq!(pools.len(), 2);
         let home = pools.iter().find(|disk| disk.holds_home).unwrap();
         assert_eq!(home.name, "vg/store");
@@ -104,6 +117,18 @@ mod tests {
             (other.name.as_str(), other.free_bytes),
             ("other/store", 1000)
         );
+        let filesystem = disk(
+            "/home".into(),
+            Space {
+                total_bytes: 100,
+                free_bytes: 5,
+            },
+            true,
+        );
+        let combined = combine(pools, vec![filesystem]);
+        assert_eq!(combined[0].thin_pool.as_deref(), Some("vg/store"));
+        assert_eq!(combined[0].free_bytes, 5);
+        assert_eq!(combined.iter().filter(|disk| disk.holds_home).count(), 1);
     }
 
     #[test]

@@ -239,6 +239,20 @@ fn without_version(file: &str) -> &str {
         .map_or(file, |(dash, _)| &file[..dash])
 }
 
+pub(super) fn is_agent_executable(path: &Path) -> bool {
+    let Some(file) = path.file_name().and_then(OsStr::to_str) else {
+        return false;
+    };
+    let name = without_version(file);
+    HistoryTool::ALL.iter().any(|&tool| {
+        let program = distribution(tool);
+        name == program.launcher || (name != "agent-host" && program.answers_as.contains(&name))
+    }) || (path
+        .parent()
+        .is_some_and(|dir| dir.ends_with("claude/versions"))
+        && is_version(file))
+}
+
 fn answering_program(entry: &Path, names: &[&str]) -> Option<Program> {
     let file = entry.file_name()?.to_str()?;
 
