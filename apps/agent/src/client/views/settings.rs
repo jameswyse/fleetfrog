@@ -2,7 +2,9 @@ use super::super::page::{Cell, Page, cell, clean, column, one_line, shell_word};
 use super::super::settings::spelling;
 use super::super::terminal::{Screen, Tone};
 use super::super::values::{bytes, counted, duration};
-use super::{actions, agent_updates, disk_use, folders, inspections, read, repo_name, typed};
+use super::{
+    actions, agent_updates, cleanup, disk_use, folders, inspections, read, repo_name, typed,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -16,7 +18,7 @@ fn about(area: &str) -> &'static str {
         "repos" => "Repo groups, pins and order",
         "github" => "Owners to leave out",
         "tailscale" => "Devices to leave out",
-        "machines" => "A machine's name, purpose, group and links",
+        "machines" => "A machine's name, purpose, Archive folder and repos",
         "machine-groups" => "How machines are grouped",
         _ => "",
     }
@@ -573,6 +575,12 @@ pub fn review(
         "disk-use" => disk_use::question(current, change),
         "update-agent" => agent_updates::review(&mut page, current, change),
         "folders" => folders::question(current, change),
+        "archive" | "unarchive" => {
+            cleanup::place_question(&mut page, &chosen_copies(current, change), area)
+        }
+        "trash" => cleanup::trash_question(&mut page, current),
+        "restore" => cleanup::restore_question(&mut page, current, change),
+        "forget" => cleanup::forget_question(current, change),
         _ => None,
     };
     if let Some(question) = question {
@@ -615,7 +623,23 @@ pub fn review(
         page.prose(2, Tone::Plain, &change, None);
     }
     page.gap();
-    page.title("Save this?");
+    if change["repos"] == false {
+        page.prose(
+            0,
+            Tone::Plain,
+            "FleetFrog hides this machine's repos and stops acting on them. No files are deleted.",
+            None,
+        );
+    }
+    if change.get("archiveFolder").is_some() && current["archiveFolder"].is_string() {
+        page.prose(0, Tone::Plain, "Nothing moves. FleetFrog stops listing copies in the old folder unless a repo folder holds them.", None);
+    }
+    page.title(
+        match current["name"].as_str().filter(|_| area == "machines") {
+            Some(name) => format!("Save this for {}?", one_line(name)),
+            None => "Save this?".into(),
+        },
+    );
     page.finish()
 }
 
@@ -646,10 +670,12 @@ fn chosen_copies(current: &Value, change: &Value) -> Value {
     };
     copies
         .iter()
-        .filter(|copy| match change["targets"].as_array() {
-            Some(targets) => targets.iter().any(|target| same(copy, target)),
-            None => !change["path"].is_string() || same(copy, change),
-        })
+        .filter(
+            |copy| match change["targets"].as_array().or(change["copies"].as_array()) {
+                Some(targets) => targets.iter().any(|target| same(copy, target)),
+                None => !change["path"].is_string() || same(copy, change),
+            },
+        )
         .cloned()
         .collect()
 }

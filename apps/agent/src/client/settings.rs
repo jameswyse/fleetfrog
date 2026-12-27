@@ -158,6 +158,11 @@ impl Account {
                         "Choose one with --target <batch-id>. Run fleetfrog actions activity to find it.",
                     ));
                 }
+                "trash" => {
+                    return Err(invalid(
+                        "Check what the copy holds first, with fleetfrog actions inspect. Then give its inspection ID with --target.",
+                    ));
+                }
                 "library-item" => {
                     return Err(invalid("Choose a Library item with --target <item>."));
                 }

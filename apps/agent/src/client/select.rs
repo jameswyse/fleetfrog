@@ -131,6 +131,20 @@ impl Account {
         names
     }
 
+    pub async fn closed_problem(&self, input: &Value) -> Option<&'static str> {
+        let query = json!({"project":input["project"],"limit":2147483647});
+        let list = self.call("problems-list", query).await.ok()?;
+        let problems = list["problems"].as_array()?;
+        let problem = problems
+            .iter()
+            .find(|row| row["problemId"] == input["problem"])?;
+        match problem["status"].as_str()? {
+            "fixed" => Some("That problem is already marked as fixed."),
+            "dismissed" => Some("That problem was dismissed, so it can't be marked as fixed."),
+            _ => None,
+        }
+    }
+
     async fn search_title(&self, kind: &str, name: &str, archived: bool) -> Result<String, String> {
         let (tool, key) = if kind == "item" {
             ("library-search", "items")

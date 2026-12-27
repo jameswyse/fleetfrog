@@ -372,7 +372,17 @@ async fn execute(
         }
         retry::keep(&ids, options, replaced);
     }
-    let result = account.call(&command.tool, request.input.clone()).await?;
+    let result = match account.call(&command.tool, request.input.clone()).await {
+        Err(error) if name == "problems-fix" && error.contains("ProblemConflict") => {
+            return Err(account
+                .closed_problem(&request.input)
+                .await
+                .map_or(error, |message| {
+                    json!({"reason":"ProblemConflict","message":message}).to_string()
+                }));
+        }
+        answer => answer?,
+    };
     if name == "repos-show" && result["repositories"] == json!([]) {
         return Err(select::not_found("repo"));
     }

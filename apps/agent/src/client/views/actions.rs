@@ -2,7 +2,10 @@ use super::super::page::{Cell, Page, cell, column, one_line, shell_word};
 use super::super::terminal::Tone;
 use super::super::values::{bytes, counted, duration, memory, percent};
 use super::machines::{NetworkSpeed, speed};
-use super::{agent_updates, disk_use, folders, inspections, read, repo_name, typed, when};
+use super::{
+    agent_updates, cleanup, disk_use, folders, inspections, place_name, read, repo_name, typed,
+    when,
+};
 use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::Value;
@@ -25,6 +28,11 @@ fn about(area: &str) -> &'static str {
         "disk-use-copies" => "Every measured copy, largest first",
         "update-agent" => "Update FleetFrog on your machines",
         "folders" => "Where FleetFrog looks for repos on a machine",
+        "archive" => "Move a copy to its machine's Archive folder",
+        "unarchive" => "Move an archived copy back",
+        "trash" => "Move a copy you inspected to the Trash",
+        "restore" => "Put something back from the Trash",
+        "forget" => "Take a copy that can't be read off the list",
         "live" => "A machine's CPU, memory and network now",
         "hour" => "Its readings from the last hour",
         "day" => "Its readings from the last day",
@@ -74,6 +82,10 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             "disk-use-copies" => disk_use::copies(page, current, input),
             "update-agent" => agent_updates::list(page, current, input),
             "folders" => folders::list(page, current),
+            "archive" | "unarchive" => cleanup::places(page, current, area, input),
+            "trash" => cleanup::trash(page, current, input),
+            "restore" => cleanup::trashed(page, current, input),
+            "forget" => cleanup::forgettable(page, current),
             "live" => live(page, answer),
             "hour" | "day" | "week" => readings(page, current),
             "disks" => disks(page, current),
@@ -84,15 +96,25 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     match area {
         "activity" => activity(page, current),
         "requests" => requests(page, current),
-        "fetch" | "pull" | "clone" | "switch" | "stash" | "discard" | "inspect" => {
+        "fetch" | "pull" | "clone" | "switch" | "stash" | "discard" | "inspect" | "archive"
+        | "unarchive" | "restore" => {
             #[derive(Deserialize)]
             struct Repo {
                 label: String,
             }
             let repos: Vec<Repo> = read(current)?;
-            let first = repos.first()?;
+            let Some(first) = repos.first() else {
+                page.title(match area {
+                    "unarchive" => "Nothing is archived.",
+                    "restore" => "The Trash is empty.",
+                    _ => "No repos found.",
+                });
+                return Some(());
+            };
             page.title(match area {
-                "fetch" | "pull" => "Choose a repo, a machine or all.",
+                "fetch" | "pull" | "archive" | "unarchive" | "restore" => {
+                    "Choose a repo, a machine or all."
+                }
                 "clone" => "Choose a repo or all.",
                 _ => "Choose a repo.",
             });
@@ -100,7 +122,11 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 page.line(2, &[cell(&repo.label)]);
             }
             page.hint(
-                "Look at its copies with",
+                if area == "restore" {
+                    "See what's in the Trash from one with"
+                } else {
+                    "Look at its copies with"
+                },
                 format!(
                     "fleetfrog actions {area} --target {}",
                     shell_word(&first.label)
@@ -170,11 +196,7 @@ struct Upstream {
 
 impl Copy {
     fn repo(&self) -> &str {
-        if self.repository_key.starts_with("root:") {
-            self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path)
-        } else {
-            repo_name(&self.repository_key)
-        }
+        place_name(&self.repository_key, &self.path)
     }
 
     fn branch(&self) -> &str {
@@ -988,7 +1010,12 @@ fn batch(page: &mut Page, current: &Value) -> Option<()> {
                 cell(&run.machine_name).strong(),
                 cell(run.repository_key.as_deref().map_or("", repo_name)),
                 outcome(&run.state),
-                cell(&run.path).quiet(),
+                cell(
+                    run.state["outcome"]["result"]["path"]
+                        .as_str()
+                        .unwrap_or(&run.path),
+                )
+                .quiet(),
             ]
         })
         .collect();
@@ -1020,6 +1047,9 @@ pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         "MeasureDiskUse" => return disk_use::started(page, answer, input),
         "UpdateAgent" => return agent_updates::started(page, answer, input),
         "ChangeFolder" => return folders::changed(page, answer, input),
+        "Archive" | "Unarchive" | "Trash" | "Restore" | "ForgetCopy" => {
+            return cleanup::started(page, applied, answer, input);
+        }
         _ => {}
     }
     if applied == "ApprovalRequested" {

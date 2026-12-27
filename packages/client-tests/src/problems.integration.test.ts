@@ -230,6 +230,13 @@ test(
         problems: [{ title: "The pump test is flaky" }, { problemId: guide, status: "fixed" }],
         more: 0,
       });
+
+      const again = yield* spawner.string(
+        cliProcess(["problems", "fix", guide, "--project", "Pond", "--note", "Done"], { env }),
+        { includeStderr: true },
+      );
+
+      assert.contains(again, "That problem is already marked as fixed.");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

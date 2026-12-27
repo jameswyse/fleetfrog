@@ -405,6 +405,7 @@ Also here
   1 folder that tools rebuild, 555 MB
 
 See the names and sizes with fleetfrog actions inspection-files --target i
+Move this copy to the Trash with fleetfrog actions trash --target i
 "
     );
 }
@@ -506,7 +507,7 @@ fn an_inspection_only_vouches_for_what_it_checked() {
     };
     assert_eq!(
         shown(json!({})),
-        "/orchard on barn\n1.0 KB\n\nEverything here is also on the remote.\n\nInspection i\n"
+        "/orchard on barn\n1.0 KB\n\nEverything here is also on the remote.\n\nMove this copy to the Trash with fleetfrog actions trash --target i\n"
     );
     let linked = shown(json!({"linkedWorktrees": 2}));
     assert!(!linked.contains("Everything"), "{linked}");
@@ -635,4 +636,173 @@ fn a_folder_the_agent_cannot_create_says_what_to_do() {
         shown.starts_with("Saved.\n\nIf it doesn't exist, create it on the machine.\n"),
         "{shown}"
     );
+}
+
+fn stored(repo: &str, blocked: Value) -> Value {
+    json!({
+        "machineId": "m-1", "machine": "potting-shed", "path": format!("/home/kit/src/{repo}"),
+        "repositoryKey": format!("remote:github.com/kit/{repo}"),
+        "movesTo": blocked.is_null().then(|| format!("/home/kit/archive/{repo}")),
+        "worktrees": [{"from": "/home/kit/src/pears", "to": "/home/kit/archive/pears"}],
+        "blocked": blocked,
+        "localWork": {
+            "head": {"_tag": "Branch", "name": "main", "upstream": null},
+            "changedFiles": 2, "untrackedFiles": 0,
+            "stashes": {"total": 2, "messages": ["On main: grafts\nand cuttings"]},
+            "unpushedBranches": [{"name": "feat/quince", "commits": 3}],
+        },
+    })
+}
+
+#[test]
+fn archiving_shows_what_moves_where_and_how_to_put_it_back() {
+    let answer = json!({"current": [stored("orchard", Value::Null)]});
+    let input = json!({"area": "archive", "target": "orchard"});
+    assert_eq!(
+        at(100, "actions-list", &answer, input),
+        r#"kit/orchard on potting-shed
+  FROM                   TO
+  /home/kit/src/orchard  /home/kit/archive/orchard
+  /home/kit/src/pears    /home/kit/archive/pears
+  Only here: 2 changed files, 2 stashes (On main: grafts and cuttings; 1 more), 1 unpushed branch
+  (feat/quince)
+
+The whole folder moves, ignored files too. A program using it can break.
+Archive it with
+  fleetfrog actions run archive --target orchard 'copies=[{"machineId":"m-1","path":"/home/kit/src/orchard"}]'
+Put it back later with fleetfrog actions unarchive --target orchard
+"#
+    );
+}
+
+#[test]
+fn archiving_several_repos_groups_the_ones_that_cannot_move() {
+    let offline = json!("potting-shed is offline. Reconnect it first.");
+    let mut unread = stored("greenhouse", Value::Null);
+    unread["localWork"] = Value::Null;
+    let answer = json!({"current": [
+        stored("orchard", offline.clone()), unread, stored("pond", offline),
+    ]});
+    let input = json!({"area": "archive", "target": "all"});
+    let shown = at(100, "actions-list", &answer, input);
+    assert!(shown.contains("unknown, the last scan failed"), "{shown}");
+    assert!(shown.contains("  kit/orchard, kit/pond\n"), "{shown}");
+    assert!(
+        shown.ends_with("fleetfrog actions archive --target remote:github.com/kit/greenhouse\n"),
+        "{shown}"
+    );
+}
+
+fn trashed(tag: &str, name: &str) -> Value {
+    json!({
+        "machineId": "m-1", "machine": "potting-shed", "repositoryKey": "remote:github.com/kit/orchard",
+        "item": {"_tag": tag, "id": name}, "name": name, "trashedAt": "2026-06-07T02:00:00Z",
+        "keptUntil": "2026-06-12T02:00:00Z", "blocked": null,
+    })
+}
+
+#[test]
+fn the_trash_says_where_things_go_back_to_and_when_they_are_deleted() {
+    let answer = json!({"current": [trashed("Checkout", "/home/kit/src/orchard")]});
+    let input = json!({"area": "restore", "target": "all"});
+    assert_eq!(
+        at(80, "actions-list", &answer, input),
+        r#"Folders
+GOES BACK TO           MACHINE       TRASHED  DELETED
+/home/kit/src/orchard  potting-shed  3d ago   in 2d
+
+Put it back with
+  fleetfrog actions run restore --target all 'items=[{"item":{"_tag":"Checkout","id":"/home/kit/src/orchard"},"machineId":"m-1"}]'
+"#
+    );
+}
+
+fn inspected() -> Value {
+    json!({
+        "machineId": "m-1", "name": "potting-shed", "path": "/home/kit/src/orchard",
+        "blocked": null, "state": "Checked", "nothingUnique": false, "sizeBytes": 2_000_000,
+        "remote": {"_tag": "Fetched"}, "unpushedCommits": 0, "unpushedTags": 0,
+        "unpushedBranches": [{"name": "feat/quince", "commits": 3}], "operation": null,
+        "submodules": 0, "changedFiles": 0, "untrackedFiles": 0, "brokenWorktrees": 0,
+        "ignored": {"items": [{"path": ".env", "sizeBytes": 120}], "total": 1},
+        "caches": [{"path": "node_modules", "sizeBytes": 1_000_000}], "deletionProblem": null,
+        "stashes": {"total": 1, "messages": ["On main: grafts"]},
+        "linkedWorktrees": [{"path": "/home/kit/src/pears", "branch": "feat/pears"}],
+        "deletedForGoodAfterDays": 30,
+    })
+}
+
+#[test]
+fn trashing_names_everything_only_that_copy_holds() {
+    let answer = json!({"current": inspected()});
+    let input = json!({"area": "trash", "target": "i-1"});
+    let shown = at(80, "actions-list", &answer, input);
+    for part in [
+        "feat/quince  3 commits",
+        ".env  120 B",
+        "Stashes\n  On main: grafts",
+        "Linked worktrees that go with it\n  /home/kit/src/pears  feat/pears",
+        "It has a linked worktree, which this didn't check.",
+        "FleetFrog deletes it for good after 30\ndays.",
+        "fleetfrog actions run trash --target i-1",
+        "fleetfrog actions restore --target potting-shed",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+}
+
+#[test]
+fn moving_or_forgetting_a_copy_asks_about_that_copy_by_name() {
+    let place = json!({"machineId": "m-1", "path": "/home/kit/src/orchard"});
+    let mut other = stored("orchard", Value::Null);
+    other["machineId"] = json!("m-2");
+    other["machine"] = json!("barn");
+    let copies = json!([other, stored("orchard", Value::Null)]);
+    let items = json!([
+        trashed("Checkout", "/home/kit/src/pond"),
+        trashed("Branch", "feat/quince")
+    ]);
+    for (area, current, change, question) in [
+        (
+            "archive",
+            copies.clone(),
+            json!({"copies": [place]}),
+            "Archive /home/kit/src/orchard on potting-shed?",
+        ),
+        (
+            "unarchive",
+            copies,
+            json!({"copies": [place]}),
+            "Take /home/kit/src/orchard on potting-shed out of the Archive?",
+        ),
+        (
+            "trash",
+            inspected(),
+            json!({"inspectionId": "i-1"}),
+            "Move /home/kit/src/orchard on potting-shed to the Trash?",
+        ),
+        (
+            "restore",
+            items,
+            json!({"items": [{"machineId": "m-1", "item": {"_tag": "Branch", "id": "feat/quince"}}]}),
+            "Put the branch feat/quince in kit/orchard back on potting-shed?",
+        ),
+        (
+            "forget",
+            json!({"name": "potting-shed", "copies": []}),
+            json!({"machineId": "m-1", "path": "/mnt/pond"}),
+            "Take /mnt/pond on potting-shed off the list?",
+        ),
+        (
+            "machines",
+            json!({"name": "potting-shed", "repos": true}),
+            json!({"machineId": "m-1", "repos": false}),
+            "Save this for potting-shed?",
+        ),
+    ] {
+        let answer = json!({"current": current});
+        let shown = settings::review(&plain(100), area, &answer, &change, &Value::Null);
+        assert!(shown.contains(question), "{area}\n{shown}");
+        assert!(!shown.contains("barn"), "{area}\n{shown}");
+    }
 }

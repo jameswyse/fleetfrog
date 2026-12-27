@@ -82,7 +82,7 @@ pub fn copies(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Found {
+pub struct Found {
     #[serde(default)]
     nothing_unique: bool,
     #[serde(default)]
@@ -120,12 +120,17 @@ struct Caches {
     bytes: f64,
 }
 
-fn unfinished(page: &mut Page, current: &Value, area: &str, id: &str) -> Option<bool> {
+pub fn place(page: &mut Page, current: &Value) -> Option<()> {
     page.title(format!(
         "{} on {}",
         one_line(current["path"].as_str()?),
         one_line(current["name"].as_str()?)
     ));
+    Some(())
+}
+
+fn unfinished(page: &mut Page, current: &Value, area: &str, id: &str) -> Option<bool> {
+    place(page, current)?;
     match current["state"].as_str()? {
         "Checking" => {
             page.hint(
@@ -151,6 +156,28 @@ pub fn counts(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         return Some(());
     }
     let found: Found = read(current)?;
+    let has_names = found.unpushed_branches + found.ignored + found.caches.total > 0;
+    contents(page, found);
+    if has_names {
+        page.hint(
+            "See the names and sizes with",
+            format!("fleetfrog actions inspection-files --target {id}"),
+        );
+    }
+    let main_copy = current["nothingUnique"].is_boolean();
+    if !has_names && !main_copy {
+        page.note(format!("Inspection {id}"));
+    }
+    if main_copy {
+        page.hint(
+            "Move this copy to the Trash with",
+            format!("fleetfrog actions trash --target {id}"),
+        );
+    }
+    Some(())
+}
+
+pub fn contents(page: &mut Page, found: Found) {
     let size = found.size_bytes.map(bytes).unwrap_or_default();
     page.facts(0, &[&size], None);
     let amount = |value: u64, one: &str, many: &str| {
@@ -277,18 +304,19 @@ pub fn counts(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             page.line(2, &[cell(part)]);
         }
     }
-    if found.unpushed_branches + found.ignored + found.caches.total > 0 {
-        page.hint(
-            "See the names and sizes with",
-            format!("fleetfrog actions inspection-files --target {id}"),
-        );
-    } else {
-        page.note(format!("Inspection {id}"));
+}
+
+pub fn names(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
+    if unfinished(page, current, "inspection-files", typed(input, "target"))? {
+        return Some(());
+    }
+    if !name_all(page, current)? {
+        page.prose(0, Tone::Plain, "There's nothing to name.", None);
     }
     Some(())
 }
 
-pub fn names(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
+pub fn name_all(page: &mut Page, current: &Value) -> Option<bool> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Names {
@@ -312,9 +340,6 @@ pub fn names(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     struct Sized {
         path: String,
         size_bytes: f64,
-    }
-    if unfinished(page, current, "inspection-files", typed(input, "target"))? {
-        return Some(());
     }
     let names: Names = read(current)?;
     let sized = |files: &[Sized]| {
@@ -373,10 +398,7 @@ pub fn names(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
             page.line(2, &[cell(more).quiet()]);
         }
     }
-    if empty {
-        page.prose(0, Tone::Plain, "There's nothing to name.", None);
-    }
-    Some(())
+    Some(!empty)
 }
 
 pub fn question(current: &Value, change: &Value) -> Option<String> {

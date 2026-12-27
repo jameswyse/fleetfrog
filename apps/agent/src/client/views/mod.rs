@@ -1,5 +1,6 @@
 mod actions;
 mod agent_updates;
+mod cleanup;
 mod disk_use;
 mod folders;
 mod insights;
@@ -32,6 +33,14 @@ fn read<'a, T: Deserialize<'a>>(answer: &'a Value) -> Option<T> {
 fn repo_name(key: &str) -> &str {
     let name = key.strip_prefix("remote:").unwrap_or(key);
     name.strip_prefix("github.com/").unwrap_or(name)
+}
+
+fn place_name<'a>(key: &'a str, path: &'a str) -> &'a str {
+    if key.starts_with("root:") {
+        path.rsplit(['/', '\\']).next().unwrap_or(path)
+    } else {
+        repo_name(key)
+    }
 }
 
 fn agent_name(tool: &str) -> &str {
