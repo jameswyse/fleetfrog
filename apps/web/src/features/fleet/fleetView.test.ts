@@ -238,3 +238,27 @@ test("commits waiting in a worktree count as something to push", () => {
   assert.equal(described?.repositories.toPush, 1);
   assert.equal(described?.repositories.toPull, 0);
 });
+
+test("Git state and enough purgeable space leave the machine out of Needs attention", () => {
+  const disk = { name: "/", holdsHome: true, totalBytes: 100, freeBytes: 1, purgeableBytes: 10 };
+  const item = { ...machine, usage: { ...usage, disks: [disk] } };
+
+  const [described] = describeFleet({
+    receivedAt: at,
+    fleet: {
+      ...fleet,
+      machines: [item],
+      repositories: [
+        {
+          ...repository,
+          checkouts: [
+            { machineId: machine.id, checkout: checkoutWith({ ...mainGit, operation: "rebase" }) },
+          ],
+        },
+      ],
+    },
+  });
+
+  assert.equal(described?.repositories.problems, 1);
+  assert.equal(described?.needsAttention, false);
+});

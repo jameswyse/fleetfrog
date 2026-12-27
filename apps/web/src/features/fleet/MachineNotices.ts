@@ -4,7 +4,6 @@ import { AppRoute } from "#/app/routes.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { externalLink } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
 import type { View } from "effect/ui";
@@ -15,12 +14,9 @@ import type { FleetMachine } from "./fleetView.ts";
 
 export function MachineNotices<M>(
   h: Html.H<M>,
-  { machine, repositories, agentUpdate: update, endingKey }: FleetMachine,
+  { machine, agentUpdate: update, endingKey }: FleetMachine,
 ) {
   const { connection } = machine;
-
-  const tab = (name: "repos" | "settings") =>
-    AppRoute.Machine.href({ params: { machineId: machine.id }, search: { tab: name } });
 
   const notice = (
     key: string,
@@ -45,56 +41,51 @@ export function MachineNotices<M>(
         link,
       );
 
-  return h.ul
-    .class("space-y-2 empty:hidden")
-    .children(
-      connection._tag === "Offline" &&
-        notice(
-          "offline",
-          CloudOff,
-          "quiet",
-          h.span.children(
-            connection.lastSeenAt === null
-              ? "This machine hasn't connected yet."
-              : [
-                  "Last seen ",
-                  RelativeTime(h, { key: "seen", props: { at: connection.lastSeenAt } }),
-                  ". Everything here is from before then.",
-                ],
-          ),
+  return h.ul.class("space-y-2 empty:hidden").children(
+    connection._tag === "Offline" &&
+      notice(
+        "offline",
+        CloudOff,
+        "quiet",
+        h.span.children(
+          connection.lastSeenAt === null
+            ? "This machine hasn't connected yet."
+            : [
+                "Last seen ",
+                RelativeTime(h, { key: "seen", props: { at: connection.lastSeenAt } }),
+                ". Everything here is from before then.",
+              ],
         ),
-      endingKey !== null &&
-        notice(
-          "tailscale",
-          TriangleAlert,
-          endingKey.expired ? "danger" : "changes",
-          h.span.children(
-            endingKey.expired ? "The Tailscale key expired " : "The Tailscale key expires ",
-            RelativeTime(h, { key: "key", props: { at: endingKey.expiresAt } }),
-            endingKey.expired
-              ? ". Sign in to Tailscale on this machine to bring it back."
-              : ", and this machine then drops off your network.",
-          ),
-          externalLink(h, "Open Tailscale", "https://console.tailscale.com/admin/machines"),
+      ),
+    endingKey !== null &&
+      notice(
+        "tailscale",
+        TriangleAlert,
+        endingKey.expired ? "danger" : "changes",
+        h.span.children(
+          endingKey.expired ? "The Tailscale key expired " : "The Tailscale key expires ",
+          RelativeTime(h, { key: "key", props: { at: endingKey.expiresAt } }),
+          endingKey.expired
+            ? ". Sign in to Tailscale on this machine to bring it back."
+            : ", and this machine then drops off your network.",
         ),
-      repositories.problems > 0 &&
-        notice(
-          "repositories",
-          TriangleAlert,
-          "danger",
-          repositories.problems === 1
-            ? "1 repository has a problem."
-            : `${plural(repositories.problems, "repository", "repositories")} have problems.`,
-          forwardLink(h, tab("repos"), "Review repositories"),
+        externalLink(h, "Open Tailscale", "https://console.tailscale.com/admin/machines"),
+      ),
+    update !== null &&
+      !["waiting", "updating", "retrying"].includes(update.state) &&
+      notice(
+        "update",
+        update.tone === "danger" ? TriangleAlert : Download,
+        update.tone === "danger" ? "danger" : "changes",
+        `${update.label}.`,
+        forwardLink(
+          h,
+          AppRoute.Machine.href({
+            params: { machineId: machine.id },
+            search: { tab: "settings" },
+          }),
+          "Review update",
         ),
-      update !== null &&
-        !["waiting", "updating", "retrying"].includes(update.state) &&
-        notice(
-          "update",
-          update.tone === "danger" ? TriangleAlert : Download,
-          update.tone === "danger" ? "danger" : "changes",
-          `${update.label}.`,
-          forwardLink(h, tab("settings"), "Review update"),
-        ),
-    );
+      ),
+  );
 }
