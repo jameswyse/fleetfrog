@@ -29,6 +29,8 @@ import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { askForApproval, lockRequests } from "../approvals/approvalRequests.ts";
+import { findDiscard } from "../approvals/reviewDiscard.ts";
 import { FleetFeed, type GitFleet } from "../catalogue/fleetFeed.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -59,6 +61,7 @@ export const fleetAreas = [
   "clone",
   "switch",
   "stash",
+  "discard",
   "rescan",
   "live",
   "hour",
@@ -89,6 +92,8 @@ const descriptions = {
   Clone: "Clone one or more known repos into new folders on selected machines.",
   Switch: "Switch a checkout to a local branch without discarding changes.",
   Stash: "Stash tracked and untracked changes in a checkout.",
+  Discard:
+    "Ask your person to approve discarding the changes in a checkout. They go to the Trash. Nothing changes until your person approves.",
   Fetch: "Fetch once per clone without changing working files.",
   Rescan: "Ask a connected machine to look for repos and changes.",
   Cancel: "Ask to cancel one run or the rest of a batch.",
@@ -350,7 +355,13 @@ export const fleetActions = Effect.gen(function* () {
         return yield* batch(caller, target);
       }
 
-      if (area === "pull" || area === "switch" || area === "clone" || area === "stash") {
+      if (
+        area === "pull" ||
+        area === "switch" ||
+        area === "clone" ||
+        area === "stash" ||
+        area === "discard"
+      ) {
         const fleet = yield* feed.git(caller.role);
 
         if (target === undefined) {
@@ -670,6 +681,10 @@ export const fleetActions = Effect.gen(function* () {
 
     return yield* sql.withTransaction(
       Effect.gen(function* () {
+        if (action._tag === "Discard") {
+          yield* lockRequests(caller.owner);
+        }
+
         yield* caller.fleetActions;
         const by = yield* requester;
         const fleet = yield* lockedFleet(caller);
@@ -685,6 +700,20 @@ export const fleetActions = Effect.gen(function* () {
 
         if (!mayRun(caller.role, batchTier(request))) {
           return yield* new Denied();
+        }
+
+        if (action._tag === "Discard") {
+          const { machineId, path } = action.input;
+          const { label = path, machine, names } = findDiscard(fleet, action.input);
+
+          return yield* askForApproval(caller, {
+            action: action._tag,
+            target: location(machineId, path),
+            name: label,
+            ...(machine !== undefined && { machine }),
+            input: action.input,
+            seen: names,
+          });
         }
 
         const label = yield* audit.clientLabel(caller.owner, caller.id);

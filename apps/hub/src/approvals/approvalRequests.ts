@@ -1,0 +1,254 @@
+import { randomUUID } from "node:crypto";
+
+import { DateTime, Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { approvalPath } from "@fleetfrog/protocol/dashboard/approvals";
+import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
+import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
+import { Role } from "@fleetfrog/protocol/domain/user";
+
+import { AuditLog, requesterOf } from "../activity/auditLog.ts";
+import { currentOrigin } from "../client/currentOrigin.ts";
+import { JsonColumn } from "../persistence/database.ts";
+
+import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
+
+const answerWithin = "24 hours";
+const keptAfterwards = "7 days";
+const waitingPerClient = 5;
+const waitingPerPerson = 20;
+
+const Names = JsonColumn(Schema.Array(Schema.String));
+const encodeNames = Schema.encodeSync(Names);
+
+const RequestRow = Schema.Struct({
+  id: Schema.String,
+  client: Schema.String,
+  action: ApprovalAction,
+  name: Schema.String,
+  machine: Schema.NullOr(Schema.String),
+  input_json: Schema.fromJsonString(Schema.Unknown),
+  reason: Schema.NullOr(Schema.String),
+  seen_json: Schema.NullOr(Names),
+  requested_at: Schema.DateTimeUtcFromDate,
+  expires_at: Schema.DateTimeUtcFromDate,
+  expired: Schema.Boolean,
+  decision: Schema.NullOr(Schema.Literals(["Approved", "Declined"])),
+  decided_at: Schema.NullOr(Schema.DateTimeUtcFromDate),
+  batch_id: Schema.NullOr(BatchId),
+  label: Schema.NullOr(Schema.String),
+  role: Role,
+  permitted: Schema.Boolean,
+});
+export type RequestRow = typeof RequestRow.Type;
+
+const decodeRequests = Schema.decodeUnknownEffect(Schema.Array(RequestRow));
+
+const decodeWaiting = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      expires_at: Schema.DateTimeUtcFromDate,
+      same: Schema.Boolean,
+    }),
+  ),
+);
+
+const decodeCounts = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ mine: Schema.Int, everyone: Schema.Int })]),
+);
+
+const decodeStates = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      action: ApprovalAction,
+      name: Schema.String,
+      machine: Schema.NullOr(Schema.String),
+      state: Schema.Literals(["Waiting", "Running", "Done", "Failed", "Declined", "Expired"]),
+      requested_at: Schema.DateTimeUtcFromDate,
+      expires_at: Schema.DateTimeUtcFromDate,
+      batch_id: Schema.NullOr(BatchId),
+    }),
+  ),
+);
+
+export const lockRequests = Effect.fnUntraced(function* (owner: UserId) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`select pg_advisory_xact_lock(hashtextextended(${`approvals ${owner}`},0))`;
+});
+
+export const subjectOf = ({ name, machine }: Pick<RequestRow, "name" | "machine">) =>
+  machine === null ? name : `${name} on ${machine}`;
+
+export const askForApproval = Effect.fn("Approvals.ask")(function* (
+  caller: Grant,
+  request: {
+    readonly action: ApprovalAction;
+    readonly target: string;
+    readonly name: string;
+    readonly machine?: string;
+    readonly input: { readonly reason?: string };
+    readonly seen: ReadonlyArray<string>;
+  },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { action, target, name, seen } = request;
+  const machine = request.machine ?? null;
+  const { reason, ...input } = request.input;
+  const { owner, id: client } = caller;
+  const origin = yield* currentOrigin;
+  yield* lockRequests(owner);
+
+  yield* sql`delete from approval_requests
+    where coalesce(decided_at,expires_at) < now() - ${keptAfterwards}::interval`;
+
+  const inputJson = JSON.stringify(input);
+  const seenJson = encodeNames(seen.toSorted());
+
+  const [waiting] = yield* sql`select id,expires_at,
+      (input_json,seen_json,coalesce(reason,''))=(${inputJson},${seenJson},${reason ?? ""}) as same
+    from approval_requests where owner=${owner} and client=${client} and action=${action}
+      and target=${target} and decision is null and expires_at>now()`.pipe(
+    Effect.flatMap(decodeWaiting),
+  );
+
+  const receipt = (id: string, expiresAt: DateTime.Utc) => ({
+    applied: "ApprovalRequested",
+    result: {
+      requestId: id,
+      state: "Waiting",
+      link: origin + approvalPath(id),
+      expiresAt: DateTime.formatIso(expiresAt),
+    },
+    help: "Nothing has changed yet. Give your person the link, so they can review this and decide. Then give the request ID as target in the requests area to check what they decided.",
+  });
+
+  if (waiting?.same) {
+    return receipt(waiting.id, waiting.expires_at);
+  }
+
+  if (!waiting) {
+    const [{ mine, everyone }] =
+      yield* sql`select count(*) filter (where client=${client})::integer as mine,
+        count(*)::integer as everyone
+      from approval_requests where owner=${owner} and decision is null and expires_at>now()`.pipe(
+        Effect.flatMap(decodeCounts),
+      );
+
+    if (mine >= waitingPerClient || everyone >= waitingPerPerson) {
+      return yield* new InvalidAction({
+        reason:
+          "Too many requests are waiting for your person. Ask them to decide on those first. The requests area lists yours.",
+      });
+    }
+  }
+
+  const id = waiting?.id ?? randomUUID();
+
+  const [saved] = yield* sql`insert into approval_requests
+      (id,owner,client,action,target,name,machine,input_json,reason,seen_json,expires_at)
+    values (${id},${owner},${client},${action},${target},${name},${machine},${inputJson},${reason ?? null},
+      ${seenJson},now()+${answerWithin}::interval)
+    on conflict (id) do update set name=excluded.name,machine=excluded.machine,
+      input_json=excluded.input_json,reason=excluded.reason,seen_json=excluded.seen_json,
+      requested_at=excluded.requested_at,expires_at=excluded.expires_at
+    returning id,expires_at,false as same`.pipe(Effect.flatMap(decodeWaiting));
+
+  if (!saved) {
+    return yield* Effect.die("The approval request wasn't saved.");
+  }
+
+  yield* AuditLog.use((audit) =>
+    audit.recordForOwner({
+      owner,
+      by: requesterOf(caller),
+      event: { _tag: "ActionRequested", action },
+      detail: { name: subjectOf({ name, machine }) },
+    }),
+  );
+
+  return receipt(id, saved.expires_at);
+});
+
+export const listRequests = Effect.fn("Approvals.list")(function* (
+  { owner, id: client }: Grant,
+  target?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const found =
+    yield* sql`select r.id,r.action,r.name,r.machine,r.requested_at,r.expires_at,r.batch_id,
+      case when r.decision='Declined' then 'Declined'
+        when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
+        when run.status in ('Queued','Running') then 'Running'
+        when run.status='Succeeded' or r.batch_id is null then 'Done'
+        else 'Failed' end as state
+    from approval_requests r left join action_runs run on run.batch_id=r.batch_id
+    where r.owner=${owner} and r.client=${client} ${target === undefined ? sql`` : sql`and r.id=${target}`}
+    order by r.requested_at desc,r.id`.pipe(Effect.flatMap(decodeStates));
+
+  if (target !== undefined && !found.length) {
+    return yield* new InvalidAction({ reason: "Choose a request ID from the requests area." });
+  }
+
+  return {
+    current: found.map((request) => ({
+      requestId: request.id,
+      action: request.action,
+      name: request.name,
+      ...(request.machine !== null && { machine: request.machine }),
+      state: request.state,
+      requestedAt: DateTime.formatIso(request.requested_at),
+      expiresAt: DateTime.formatIso(request.expires_at),
+      ...(request.batch_id !== null && { batchId: request.batch_id }),
+    })),
+    help: "Your requests for approval from the last 7 days. If one has a batchId, give it as target in the batch area for details. Ask again only if your person still wants it.",
+  };
+});
+
+export const findRequest = Effect.fnUntraced(function* (
+  owner: UserId,
+  id: string,
+  lock?: "forDecision",
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [found] = yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.reason,
+      r.seen_json,r.requested_at,r.expires_at,r.expires_at<=now() as expired,r.decision,
+      r.decided_at,r.batch_id,g.label,u.role,g.project_ids is null and case r.action
+        when 'DeleteLibraryItem' then g.access='edit' else g.fleet_actions end as permitted
+    from approval_requests r join project_grants g on g.owner=r.owner and g.id=r.client
+    join users u on u.id=r.owner
+    where r.id=${id} and r.owner=${owner} ${lock ? sql`for update of r for share of g,u` : sql``}`.pipe(
+    Effect.flatMap(decodeRequests),
+  );
+
+  return found;
+});
+
+export const saveDecision = Effect.fnUntraced(function* (
+  owner: UserId,
+  { id, action, label, ...subject }: RequestRow,
+  decision: "Approved" | "Declined",
+  batchId: BatchId | null = null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`update approval_requests set decision=${decision},decided_at=now(),batch_id=${batchId},
+    reason=null,seen_json=null where id=${id}`;
+
+  yield* AuditLog.use((audit) =>
+    audit.recordForOwner({
+      owner,
+      by: { grant: null },
+      event: { _tag: decision === "Approved" ? "ActionApproved" : "ActionDeclined", action },
+      detail: { name: subjectOf(subject), ...(label !== null && { askedBy: label }) },
+    }),
+  );
+});

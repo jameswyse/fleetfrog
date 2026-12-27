@@ -34,6 +34,7 @@ export class ActivityFeed extends Context.Service<
   ActivityFeed,
   {
     readonly invalidate: Effect.Effect<void>;
+    readonly changes: Stream.Stream<void>;
     readonly watchRuns: (reader: RunReader) => Stream.Stream<RunsSnapshot, StorageError>;
     readonly watchActivity: (query: {
       readonly reader: ActivityReader;
@@ -76,6 +77,7 @@ export class ActivityFeed extends Context.Service<
 
       return {
         invalidate,
+        changes: activityChanged,
         watchRuns: (reader) =>
           onChange(
             runsChanged,

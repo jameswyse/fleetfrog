@@ -1,5 +1,6 @@
 import { Array as Arr, Effect, Predicate, Schema } from "effect";
 
+import { AskingReason } from "@fleetfrog/protocol/dashboard/approvals";
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { ActionRequest, SkipReason, type ActionOutcome } from "@fleetfrog/protocol/domain/action";
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
@@ -9,7 +10,7 @@ import { validateCloneDestination, cloneSource } from "@fleetfrog/protocol/domai
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { pullBlocker } from "@fleetfrog/protocol/domain/pullEligibility";
-import { stashBlocker } from "@fleetfrog/protocol/domain/stashEligibility";
+import { discardBlocker, stashBlocker } from "@fleetfrog/protocol/domain/stashEligibility";
 import {
   branchesInOtherWorktrees,
   switchBlocker,
@@ -44,12 +45,27 @@ export const gitInputs = {
     input: Schema.Struct({ ...checkoutInputs, branch: ActionRequest.cases.Switch.fields.branch }),
   },
   Stash: { input: Schema.Struct(checkoutInputs) },
+  Discard: {
+    input: Schema.Struct({
+      ...checkoutInputs,
+      branch: Schema.optionalKey(ActionRequest.cases.Switch.fields.branch),
+      reason: Schema.optionalKey(AskingReason),
+    }),
+  },
 };
 
 const GitAction = Schema.TaggedUnion(gitInputs);
 type GitAction = typeof GitAction.Type;
+type CheckoutAction = Exclude<GitAction["_tag"], "Clone">;
+export type DiscardInput = Extract<GitAction, { _tag: "Discard" }>["input"];
 
-export const gitAreas = { pull: "Pull", clone: "Clone", switch: "Switch", stash: "Stash" } as const;
+export const gitAreas = {
+  pull: "Pull",
+  clone: "Clone",
+  switch: "Switch",
+  stash: "Stash",
+  discard: "Discard",
+} as const;
 
 export const changed: ActionOutcome = {
   _tag: "Skipped",
@@ -97,21 +113,44 @@ function machineProblem(machine: Machine, action: GitAction["_tag"]) {
     return machine.discoveryRoots.length ? null : `Set a repository folder on ${label} first.`;
   }
 
-  return machine.connection._tag === "Online" && machine.connection.capabilities.checksGitState
-    ? null
-    : `Update the FleetFrog agent on ${label} before changing working files.`;
+  const checked =
+    machine.connection._tag === "Online" &&
+    machine.connection.capabilities.checksGitState &&
+    (action !== "Discard" || machine.connection.capabilities.checksDiscard);
+
+  return checked ? null : `Update the FleetFrog agent on ${label} before changing working files.`;
 }
 
-function gitProblem(action: "Pull" | "Switch" | "Stash", git: GitStatus) {
+function discardProblem(git: GitStatus) {
+  const blocker = discardBlocker(git);
+
+  if (blocker === null) {
+    return null;
+  }
+
+  if (blocker._tag === "OperationInProgress") {
+    return `Finish or abort the ${blocker.operation} in this repo first.`;
+  }
+
+  return blocker._tag === "NoChanges"
+    ? "There are no changes to discard."
+    : "This repo has no commits to go back to.";
+}
+
+function gitProblem(action: CheckoutAction, git: GitStatus) {
   if (action === "Pull") {
     return pullBlocker(git);
   }
 
-  if (action === "Stash") {
-    return git.changed.total !== git.changed.items.length ||
+  if (action === "Stash" || action === "Discard") {
+    if (
+      git.changed.total !== git.changed.items.length ||
       git.untracked.total !== git.untracked.items.length
-      ? "The agent reported only some of the files. Review and stash them on the machine."
-      : stashBlocker(git);
+    ) {
+      return `The agent reported only some of the files. Review and ${action.toLowerCase()} them on the machine.`;
+    }
+
+    return action === "Stash" ? stashBlocker(git) : discardProblem(git);
   }
 
   if (git.operation !== null) {
@@ -121,7 +160,7 @@ function gitProblem(action: "Pull" | "Switch" | "Stash", git: GitStatus) {
   return git.changed.total ? "Stash the tracked changes before switching branches." : null;
 }
 
-function checkoutPage(fleet: GitFleet, action: "Pull" | "Switch" | "Stash", target: string) {
+export function checkoutPage(fleet: GitFleet, action: CheckoutAction, target: string) {
   const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
 
   const identities = new Map<string, string>();
@@ -153,7 +192,9 @@ function checkoutPage(fleet: GitFleet, action: "Pull" | "Switch" | "Stash", targ
           : (machineProblem(machine, action) ?? statusProblem);
 
       const taken =
-        action === "Switch" ? branchesInOtherWorktrees({ repository, machineId, checkout }) : null;
+        action === "Switch" || action === "Discard"
+          ? branchesInOtherWorktrees({ repository, machineId, checkout })
+          : null;
 
       const branches =
         git && taken
@@ -165,7 +206,7 @@ function checkoutPage(fleet: GitFleet, action: "Pull" | "Switch" | "Stash", targ
           : undefined;
 
       const changes =
-        action === "Stash" && git
+        (action === "Stash" || action === "Discard") && git
           ? { changed: git.changed.items, untracked: git.untracked.items }
           : undefined;
 
@@ -214,7 +255,7 @@ function checkoutPage(fleet: GitFleet, action: "Pull" | "Switch" | "Stash", targ
         identities.set(choiceKey(key, name), identity);
       }
 
-      return [{ current, guard }];
+      return [{ current, guard, machine, checkout, label: repository.label }];
     }),
   );
 
@@ -226,6 +267,27 @@ function checkoutPage(fleet: GitFleet, action: "Pull" | "Switch" | "Stash", targ
       copies.map((copy) => [location(copy.current.machineId, copy.current.path), copy]),
     ),
   };
+}
+
+type Copy =
+  ReturnType<typeof checkoutPage>["copies"] extends Map<string, infer Found> ? Found : never;
+
+export function branchProblem(
+  action: CheckoutAction,
+  { branches, changes }: Copy["current"],
+  branch: string | undefined,
+) {
+  if (branch === undefined) {
+    return null;
+  }
+
+  if (!branches?.some(({ name }) => name === branch)) {
+    return `Choose an available local branch from the ${action.toLowerCase()} area.`;
+  }
+
+  return action === "Discard" && !changes?.changed.length
+    ? "There are no tracked changes to discard. Switch without discarding instead."
+    : null;
 }
 
 export function cloneSources(fleet: GitFleet) {
@@ -319,6 +381,8 @@ export function readGit(fleet: GitFleet, action: GitAction["_tag"], target: stri
       "Give the machineId, path and a listed local branch. Stash tracked changes separately first.",
     Stash:
       "Give the machineId and path. Stash includes untracked files and leaves ignored files in place.",
+    Discard:
+      "Give the machineId and path to discard tracked and untracked changes. Give a listed local branch too to switch to it, which leaves untracked files in place. Your person approves it on a page before anything changes. Give a short reason for them to read, without secrets.",
   };
 
   return current.length ? { current, revision, identities, help: help[action] } : undefined;
@@ -439,12 +503,10 @@ export const planGit = Effect.fnUntraced(function* (
   const page = checkoutPage(fleet, action._tag, target);
   const reviewed = yield* review(page);
 
+  const branch = "branch" in action.input ? action.input.branch : undefined;
+
   const matches = (current: Identities, key: string) =>
-    matchesReview(
-      reviewed,
-      current,
-      action._tag === "Switch" ? choiceKey(key, action.input.branch) : key,
-    );
+    matchesReview(reviewed, current, branch === undefined ? key : choiceKey(key, branch));
 
   const guards = new Map<string, GitGuard | null>();
   const targets = action._tag === "Pull" ? action.input.targets : [action.input];
@@ -477,11 +539,10 @@ export const planGit = Effect.fnUntraced(function* (
       );
     }
 
-    if (
-      action._tag === "Switch" &&
-      !copy.current.branches?.some(({ name }) => name === action.input.branch)
-    ) {
-      return yield* invalid("Choose an available local branch from the switch area.");
+    const problem = branchProblem(action._tag, copy.current, branch);
+
+    if (problem) {
+      return yield* invalid(problem);
     }
 
     if (!matches(page.identities, key)) {
@@ -518,15 +579,15 @@ export const planGit = Effect.fnUntraced(function* (
   const { path, machineId } = action.input;
 
   const request =
-    action._tag === "Switch"
-      ? ({
+    branch === undefined
+      ? ({ _tag: action._tag === "Discard" ? "Discard" : "Stash", path } as const)
+      : ({
           _tag: "Switch",
           path,
-          branch: action.input.branch,
+          branch,
           stashChanges: false,
-          discardChanges: false,
-        } as const)
-      : ({ _tag: "Stash", path } as const);
+          discardChanges: action._tag === "Discard",
+        } as const);
 
   return {
     request: { _tag: "Targeted", runs: [{ machineId, request }] } satisfies BatchRequest,

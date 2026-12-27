@@ -60,6 +60,7 @@ import {
   UserId,
 } from "../domain/user.ts";
 import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
+import { ApprovalRpcs } from "./approvals.ts";
 import { ChangeTopic } from "./changeTopic.ts";
 import { ClientAuthentication, ProjectsUnavailable, WatchProjects } from "./clientRpcs.ts";
 import { GridSession, LocalWorkPage, LocalWorkQuery } from "./localWork.ts";
@@ -634,6 +635,7 @@ export const ProjectWatchRpcs = RpcGroup.make(WatchProjects.annotate(Access, "us
 
 export class DashboardRpcs extends FleetRpcs.merge(
   ProjectWatchRpcs,
+  ApprovalRpcs,
   ActivityRpcs,
   AccountRpcs,
   UserRpcs,

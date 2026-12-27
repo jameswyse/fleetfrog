@@ -1,0 +1,147 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect } from "effect";
+import { assert, test } from "ubqtest";
+
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { recordedEvents } from "../activity/testAuditLog.ts";
+import { librarySetup } from "../library/testLibrary.ts";
+import { approvalPage, receiptOf, waiting } from "./testApprovals.ts";
+
+const deletionSetup = Effect.gen(function* () {
+  const library = yield* librarySetup;
+  const { editor, save, dashboard } = library;
+  const { item } = yield* save({ "lid.md": "one" });
+  yield* save({ "lid.md": "two" }, { to: { _tag: "Version", item, expectedVersion: 1 } });
+  yield* save({ "lid.md": "three" }, { to: { _tag: "Version", item, expectedVersion: 2 } });
+  yield* dashboard("TrashFromLibrary", { item, version: 1 });
+
+  const review = editor.client("Actions", { area: "library-item", target: item });
+
+  const ask = Effect.gen(function* () {
+    const { revision } = yield* review;
+    assert(revision);
+
+    return yield* editor
+      .client("Act", { action: "DeleteLibraryItem", revision, input: { item } })
+      .pipe(Effect.flatMap(receiptOf));
+  });
+
+  const page = approvalPage({ dashboard: library.socket }, library.owner);
+
+  return { ...library, item, review, ask, page };
+});
+
+test(
+  "approving erases every version once, including those the client can't see",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, editor, project, item, review, ask, page, sql } = yield* deletionSetup;
+      yield* editor.client("Record", {
+        projectId: project,
+        commandId: randomUUID(),
+        title: "The lid fits",
+        kind: "result",
+        library: { item, version: 2 },
+      });
+      assert.match((yield* review).current, { versions: [{ version: 3 }, { version: 2 }] });
+      assert(!JSON.stringify(yield* review).includes("rash"));
+      const { requestId } = yield* ask;
+      const shown = waiting(yield* page.show(requestId));
+      assert.match(shown, {
+        name: "Lid drawing",
+        machine: null,
+        problem: null,
+        findings: {
+          _tag: "DeleteLibraryItem",
+          versions: [
+            { version: 3, file: "lid.md", trashed: false, isNew: false },
+            { version: 2, trashed: false, isNew: false },
+            { version: 1, trashed: true, isNew: false },
+          ],
+          records: [{ kind: "result", title: "The lid fits" }],
+        },
+      });
+
+      const answers = yield* Effect.all(
+        [page.approve(requestId, shown.revision), page.approve(requestId, shown.revision)],
+        { concurrency: "unbounded" },
+      );
+
+      assert.match(answers, [
+        { _tag: "Finished", outcome: null },
+        { _tag: "Finished", outcome: null },
+      ]);
+      assert.equal(
+        (yield* Effect.flip(dashboard("LibraryItem", { item })))._tag,
+        "LibraryItemMissing",
+      );
+      assert.deepEqual(yield* dashboard("LibraryTrash", {}), []);
+      assert.deepEqual((yield* recordedEvents(sql, ["Library", "Clients"])).slice(-4), [
+        "ActionRequested",
+        "LibraryTrashed",
+        "LibraryErased",
+        "ActionApproved",
+      ]);
+      assert.match((yield* editor.client("Actions", { area: "requests" })).current, [
+        { requestId, state: "Done", name: "Lid drawing" },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a version saved after the page was opened survives, and is marked as new",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save, item, ask, page } = yield* deletionSetup;
+      const { requestId } = yield* ask;
+      const { revision } = waiting(yield* page.show(requestId));
+      yield* save({ "lid.md": "four" }, { to: { _tag: "Version", item, expectedVersion: 3 } });
+      const refused = waiting(yield* page.approve(requestId, revision));
+      assert.match(refused.findings, {
+        versions: [
+          { version: 4, isNew: true },
+          { version: 3, isNew: false },
+          { version: 2 },
+          { version: 1 },
+        ],
+      });
+      assert.match(yield* dashboard("LibraryItem", { item }), {
+        versions: [{ version: 4 }, { version: 3 }, { version: 2 }],
+      });
+      yield* dashboard("TrashFromLibrary", { item, version: null });
+      assert.equal(
+        waiting(yield* page.show(requestId)).problem,
+        "This item isn't in the Library any more.",
+      );
+    }),
+  ),
+);
+
+test(
+  "only a client that can edit the whole Library can ask, and only about its own person's items",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, grant, owner, project, signIn, item, review } = yield* deletionSetup;
+      const { revision } = yield* review;
+      assert(revision);
+      const some = yield* grant(owner, "read", [project]);
+      const request = { action: "DeleteLibraryItem", revision, input: { item } };
+
+      for (const { client } of [reader, some]) {
+        assert.equal((yield* Effect.flip(client("Act", request)))._tag, "Denied");
+        assert.equal(
+          (yield* Effect.flip(client("Actions", { area: "library-item", target: item })))._tag,
+          "Denied",
+        );
+      }
+
+      const stranger = yield* grant(yield* signIn("stranger"), "edit");
+      const refused = yield* Effect.flip(stranger.client("Act", request));
+      assert(refused._tag === "InvalidAction" && refused.reason.includes("library-search"));
+      assert.deepEqual((yield* stranger.client("Actions", {})).areas, ["library-item", "requests"]);
+    }),
+  ),
+);

@@ -3,6 +3,7 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 import {
   HubEvent,
   type AccountField,
+  type ApprovalAction,
   type OidcField,
   type OwnerDetail,
   type ProjectChange,
@@ -83,6 +84,11 @@ const projectChanges = {
   ProblemReopened: (project) => `Reopened a problem in the project ${project}`,
   ProblemDeleted: (project) => `Deleted a problem from the project ${project}`,
 } satisfies Record<ProjectChange, (project: string) => string>;
+
+const askedToDo = {
+  Discard: (name) => `discard changes in ${name}`,
+  DeleteLibraryItem: (name) => `permanently delete “${name}”`,
+} satisfies Record<ApprovalAction, (name: string) => string>;
 
 const revocations = {
   Owner: (client) => `Revoked access for ${client}`,
@@ -225,7 +231,8 @@ function describeClientChange({
 }
 
 export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "detail">): string {
-  const { name, previousName, change, version } = detail ?? {};
+  const { name, previousName, change, version, askedBy = "a client" } = detail ?? {};
+  const asked = (action: ApprovalAction) => askedToDo[action](name ?? "something");
   const item = libraryTarget(detail ?? {});
   const client = name ?? "a client";
 
@@ -359,6 +366,9 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         repos: "Changed the Repos layout",
         tailscale: "Changed which Tailscale devices to ignore",
       })[setting],
+    ActionRequested: ({ action }) => `Asked for approval to ${asked(action)}`,
+    ActionApproved: ({ action }) => `Approved ${askedBy}’s request to ${asked(action)}`,
+    ActionDeclined: ({ action }) => `Declined ${askedBy}’s request to ${asked(action)}`,
     ClientChanged: () => describeClientChange(detail ?? {}),
     ClientRevoked: ({ reason }) => revocations[reason](client),
     SessionMoved: () =>

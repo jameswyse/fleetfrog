@@ -39,7 +39,7 @@ export function isWithin(path: string, folder: string): boolean {
   return path === normalised || isBelow(path, normalised);
 }
 
-function homeRelative(path: string, home: string) {
+export function homeRelative(path: string, home: string): string | null {
   const normalisedHome = stripTrailingSlashesExceptRoot(home);
 
   return isBelow(path, normalisedHome) ? `~${path.slice(normalisedHome.length)}` : null;

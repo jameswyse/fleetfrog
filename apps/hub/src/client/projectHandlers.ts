@@ -1,10 +1,8 @@
 import { DateTime, SubscriptionRef, Effect, Option, PubSub, Schema, Stream } from "effect";
-import { HttpServerRequest } from "effect/http";
 
 import {
   ProjectRpcs,
   CurrentCaller,
-  Denied,
   EditRejection,
   LiveProjects,
   ProjectsUnavailable,
@@ -15,7 +13,6 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { GithubReadings } from "../github/githubReadings.ts";
 import { GithubStore } from "../github/githubStore.ts";
 import { pullRequestPage } from "../github/pullRequestPage.ts";
-import { requestOrigin } from "../http/requestOrigin.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
@@ -33,6 +30,7 @@ import { visibleRepositories } from "../projects/visibleRepositories.ts";
 import { agentGuide } from "./agentGuide.ts";
 import { requireOwner } from "./clientAuthenticationLive.ts";
 import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
+import { currentOrigin } from "./currentOrigin.ts";
 import { approveSignIn } from "./oauth/clientSignIns.ts";
 import { reviewSignIn } from "./oauth/reviewSignIn.ts";
 
@@ -67,16 +65,6 @@ function rejection(error: EditFailure) {
     }
   }
 }
-
-const currentOrigin = Effect.serviceOption(HttpServerRequest.HttpServerRequest).pipe(
-  Effect.map(Option.flatMap(requestOrigin)),
-  Effect.flatMap(
-    Option.match({
-      onNone: () => Effect.fail(new Denied()),
-      onSome: (origin) => Effect.succeed(origin),
-    }),
-  ),
-);
 
 const equivalent = Schema.toEquivalence(LiveProjects);
 
