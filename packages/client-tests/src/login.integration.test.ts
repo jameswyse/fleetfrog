@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { hostname } from "node:os";
 import path from "node:path";
 import { text } from "node:stream/consumers";
 
@@ -91,6 +92,12 @@ for (const manual of [true, false]) {
         assert.equal(link.pathname, "/oauth/authorize");
         assert(!(yield* run("login", url, "--no-browser")).success);
         const request = Object.fromEntries(link.searchParams);
+        const review = yield* rpc(owner, { _tag: "ReviewSignIn", ...request });
+        const host = hostname().replace(/\.local$/u, "");
+        assert.match(review.value, {
+          _tag: "Ready",
+          name: host ? `FleetFrog CLI on ${host}`.slice(0, 100) : "FleetFrog CLI",
+        });
 
         const { value } = yield* rpc(owner, {
           _tag: "ApproveSignIn",

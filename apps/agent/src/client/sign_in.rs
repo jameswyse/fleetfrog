@@ -1,5 +1,5 @@
 use super::connection::{Account, origin, path, saved, send};
-use crate::{config, files};
+use crate::{config, files, machine};
 use aws_lc_rs::{
     digest,
     rand::{SecureRandom, SystemRandom},
@@ -23,6 +23,28 @@ use url::{Url, form_urlencoded};
 const MANUAL: &str = "http://127.0.0.1/fleetfrog/enter-code";
 const FAILED: &str = "Sign-in failed. Start again with `fleetfrog login`.";
 const CANCELLED: &str = "Sign-in cancelled.";
+
+fn client_name(hostname: &str) -> String {
+    let hostname = hostname.trim();
+    let hostname = hostname
+        .strip_suffix(".local")
+        .unwrap_or(hostname)
+        .trim_end();
+    if hostname.is_empty() {
+        return "FleetFrog CLI".into();
+    }
+
+    let mut name = String::from("FleetFrog CLI on ");
+    let mut units = name.len();
+    for ch in hostname.chars() {
+        units += ch.len_utf16();
+        if units > 100 {
+            break;
+        }
+        name.push(ch);
+    }
+    name
+}
 
 fn nonce() -> String {
     let mut bytes = [0; 32];
@@ -198,7 +220,8 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
         &hub,
         "register",
         "application/json",
-        &json!({"client_name":"FleetFrog CLI","redirect_uris":[redirect]}).to_string(),
+        &json!({"client_name":client_name(&machine::hostname()),"redirect_uris":[redirect]})
+            .to_string(),
     )
     .await?;
     let id = client["client_id"].as_str().ok_or(FAILED)?;
@@ -272,4 +295,25 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
         return Err("Could not save your sign-in. The grant was revoked.".into());
     }
     Ok(json!({"signedIn":true,"hub":account.hub}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::client_name;
+
+    #[test]
+    fn sign_in_names_identify_the_host_within_the_hub_limit() {
+        assert_eq!(client_name("mini.local"), "FleetFrog CLI on mini");
+        assert_eq!(
+            client_name("dev.local.net"),
+            "FleetFrog CLI on dev.local.net"
+        );
+        assert_eq!(client_name(""), "FleetFrog CLI");
+        assert_eq!(client_name(".local"), "FleetFrog CLI");
+        assert_eq!(client_name(&"a".repeat(90)).len(), 100);
+        assert_eq!(
+            client_name(&"🐸".repeat(42)),
+            format!("FleetFrog CLI on {}", "🐸".repeat(41))
+        );
+    }
 }
