@@ -357,6 +357,16 @@ test("a price before a link keeps the dollar in the destination", () => {
   assert.equal(scene.all(Locator.attr("title", "x")).length, 1);
 });
 
+test("a price and a dollar in a link label leave the next equation intact", () => {
+  const scene = open(
+    "Costs $25. See [the \\$30 plan](https://example.org/plans) and **$\\frac{5}{25}$**.",
+  );
+
+  assert.equal(scene.get(links).attrs?.href, "https://example.org/plans");
+  assert.equal(Locator.textOf(scene.get(links)), "the $30 plan");
+  assert.equal(scene.all(Locator.attr("title", "\\frac{5}{25}")).length, 1);
+});
+
 test("inline and display equations keep escaped dollars", () => {
   const price = "\\text{Price: \\$5}";
 

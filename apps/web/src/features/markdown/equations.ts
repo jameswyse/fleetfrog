@@ -1,6 +1,8 @@
 export const longestExpression = 4096;
 export const mostExpressions = 200;
 
+const webDestination = /(\]\(\s*<?https?:\/\/[^\s)]*)/iu;
+
 const formulas =
   /(?<![\\$])\$\$((?:[^$\\`|]|\\[^`|])+)\$\$(?!\$)|(?<![\w$\\])\$(?!\s)((?:[^$\\`|\n]|\\[^`|\n])+)(?<!\s)\$(?![\w$])/gu;
 
@@ -13,7 +15,7 @@ export function separateEquations(source: string) {
     return { source, equations };
   }
 
-  const masked = source.replace(formulas, (found, block: string | undefined, inline: string) => {
+  function mask(found: string, block: string | undefined, inline: string) {
     const expression = block ?? inline;
 
     if (
@@ -29,7 +31,12 @@ export function separateEquations(source: string) {
     equations.set(marker, found);
 
     return marker;
-  });
+  }
+
+  const masked = source
+    .split(webDestination)
+    .map((part, index) => (index % 2 === 0 ? part.replace(formulas, mask) : part))
+    .join("");
 
   return { source: masked, equations };
 }
