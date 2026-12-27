@@ -793,7 +793,7 @@ fn moving_or_forgetting_a_copy_asks_about_that_copy_by_name() {
             "restore",
             items,
             json!({"items": [{"machineId": "m-1", "item": trashed("Branch", "feat/quince")["item"]}]}),
-            "Put the branch feat/quince (33d6257) from /home/kit/src/orchard back on potting-shed?",
+            "Put the branch feat/quince (33d6257) in /home/kit/src/orchard on potting-shed back?",
         ),
         (
             "forget",
@@ -839,4 +839,25 @@ fn two_stashes_with_one_name_can_be_told_apart() {
     for part in ["33d6257", "bf8c116", "/home/kit/src/orchard"] {
         assert!(shown.contains(part), "{shown}");
     }
+}
+
+#[test]
+fn restoring_several_items_names_each_one_in_full() {
+    let copy = |folder: &str| {
+        let mut item = trashed("Branch", "feat/quince");
+        item["item"]["path"] = json!(format!("/home/kit/{folder}/a/long/way/down/orchard"));
+        item
+    };
+    let current = json!([copy("spring"), copy("autumn")]);
+    let change = json!({"items": current});
+    let answer = json!({"current": current});
+    let shown = settings::review(&plain(40), "restore", &answer, &change, &Value::Null);
+    let joined = shown.replace('\n', "");
+    for part in [
+        "/spring/a/long/way/down/orchard",
+        "/autumn/a/long/way/down/orchard",
+    ] {
+        assert!(joined.contains(part), "{shown}");
+    }
+    assert!(shown.ends_with("Put these 2 back?\n"), "{shown}");
 }

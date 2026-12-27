@@ -461,6 +461,25 @@ impl Trashed {
         let commit = self.commit.as_deref().unwrap_or_default();
         commit.get(..7).unwrap_or(commit)
     }
+
+    fn in_full(&self) -> String {
+        let what = match self.item["_tag"].as_str() {
+            Some(kind @ ("Branch" | "Stash")) => format!(
+                "the {} {} ({}) in {}",
+                kind.to_lowercase(),
+                self.name,
+                self.short_commit(),
+                self.folder()
+            ),
+            _ if self.worktrees.is_empty() => self.name.clone(),
+            _ => format!(
+                "{} and its worktrees {}",
+                self.name,
+                self.worktrees.join(", ")
+            ),
+        };
+        one_line(&format!("{what} on {}", self.machine))
+    }
 }
 
 fn trashed_tables(page: &mut Page, items: &[Trashed]) {
@@ -591,26 +610,14 @@ pub fn restore_question(page: &mut Page, current: &Value, change: &Value) -> Opt
             .iter()
             .any(|one| one["machineId"] == item.machine_id && one["item"] == item.item)
     });
-    trashed_tables(page, &items);
-    page.gap();
-    match &items[..] {
-        [] => None,
-        [item] => Some(format!(
-            "Put {} back on {}?",
-            match item.item["_tag"].as_str()? {
-                "Checkout" => one_line(&item.name),
-                kind => format!(
-                    "the {} {} ({}) from {}",
-                    kind.to_lowercase(),
-                    one_line(&item.name),
-                    one_line(item.short_commit()),
-                    one_line(item.folder())
-                ),
-            },
-            one_line(&item.machine)
-        )),
-        many => Some(format!("Put these {} back?", many.len())),
+    if let [item] = &items[..] {
+        return Some(format!("Put {} back?", item.in_full()));
     }
+    for item in &items {
+        page.prose(0, Tone::Plain, &item.in_full(), None);
+    }
+    page.gap();
+    (!items.is_empty()).then(|| format!("Put these {} back?", items.len()))
 }
 
 pub fn forgettable(page: &mut Page, current: &Value) -> Option<()> {
