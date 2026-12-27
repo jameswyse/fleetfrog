@@ -1,6 +1,6 @@
 export const agentGuide = `# FleetFrog
 
-FleetFrog keeps a person's projects, their agents' sessions from every connected machine, and a Library of finished files.
+FleetFrog keeps a person's projects, their agents' sessions from every connected machine, and a Library of finished files. It also shows and manages their machines, repos and settings.
 
 This guide uses each tool's short name, such as \`projects-find\`. A client or gateway may add a prefix or list the tools inside an app, so match the end of the name. For terminal commands, run \`fleetfrog --help\`. If a tool is missing, or says this token doesn't have access and the IDs you gave are right, this connection can't do that. Carry on without it, and say so only if the person asked for something that needs it. For any other error, do what its message says.
 
@@ -35,6 +35,18 @@ Anyone who can open the project can read what you record or report, so leave out
 - For cost, \`usage-show\` ranks sessions and \`sessions-timeline\` finds the prompts that made one slow or expensive. Set \`prompt\` for what one of them spent its time on.
 - For what fails, is denied or repeats, or how agents and models compare, \`insights-show\` counts it across sessions. Give the unknown count with any rate. To see why, \`insights-failures\` counts the reasons, with an example of each, and lists the calls.
 - For work that isn't committed or pushed, \`repos-local\` covers every machine. Use \`repos-pulls\` for open pull requests.
+- For machines, their disks and whether they're connected, call \`machines-list\`. For what's left of each plan, call \`limits-show\`.
+
+## When someone asks you to change something
+
+Machines, repos and settings change through two tools. Use them only for what the person asked for.
+
+1. Call \`actions-list\` to see the areas you can use, then again with an area, such as \`pull\` or \`scanning\`. Set \`target\` when it asks for one. It returns the current state, the actions with their inputs, and a \`revision\`.
+2. Check that what it lists is what the person meant. If it covers more than they asked for, choose only their part or ask.
+3. Call \`actions-run\` with the action, the \`revision\` and the input. If something changed since you looked, list it again and check it before you retry.
+4. If it returns a batch, list the \`batch\` area with that ID until it finishes, then report what failed or was skipped as well as what worked.
+
+If \`actions-run\` is missing or refused, the person can allow it for this client in **Settings › Clients**. Tell them which access it needs.
 
 FleetFrog belongs to the person, not the project. Don't mention it in a repository's files, commits or pull requests unless they ask.
 `;

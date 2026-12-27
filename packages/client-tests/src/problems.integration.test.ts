@@ -1,6 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Schema } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { installation } from "@fleetfrog/hub/testInstallation";
@@ -8,7 +8,7 @@ import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { RecordReceipt } from "@fleetfrog/protocol/projects";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, connectToHub } from "./testCli.ts";
+import { cliProcess, connectToHub } from "./testCli.ts";
 
 test(
   "an agent that looks up a project gets the workarounds it still needs, and can report, count and fix problems",
@@ -33,8 +33,7 @@ test(
       const report = (title: string) =>
         spawner
           .string(
-            ChildProcess.make(
-              cliPath,
+            cliProcess(
               ["problems", "report", title, "--project", projectId, "--workaround", "Run it twice"],
               { env },
             ),

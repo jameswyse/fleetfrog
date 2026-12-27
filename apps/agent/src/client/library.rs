@@ -293,12 +293,13 @@ impl Account {
             retry["expectedVersion"] = version.clone();
             retry["item"] = input["item"].clone();
         }
-        eprintln!("{retry}");
+        let _ = writeln!(io::stderr(), "{retry}");
         let mut answer = self.call("library-save", input.clone()).await?;
         let uploads = answer["uploads"].as_array().ok_or(INVALID)?;
         if !uploads.is_empty() {
             let receipt = &answer["receipt"];
-            eprintln!(
+            let _ = writeln!(
+                io::stderr(),
                 "{}",
                 json!({"save":receipt["save"],"item":receipt["item"],"status":"SavingToLibrary"})
             );

@@ -10,7 +10,7 @@ import { installation } from "@fleetfrog/hub/testInstallation";
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, connect, connectToHub, laterHub } from "./testCli.ts";
+import { cliPath, cliProcess, connect, connectToHub, laterHub } from "./testCli.ts";
 
 const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
 
@@ -109,11 +109,11 @@ const clients = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const folder = yield* fs.makeTempDirectoryScoped();
 
-  const cli = (...args: string[]) => spawner.string(ChildProcess.make(cliPath, args, { env }));
+  const cli = (...args: string[]) => spawner.string(cliProcess(args, { env }));
 
   const refusal = (...args: string[]) =>
     spawner.string(
-      ChildProcess.make(cliPath, args, {
+      cliProcess(args, {
         env,
         stderr: "pipe",
         stdout: "ignore",
@@ -138,6 +138,24 @@ const lidFolder = Effect.gen(function* () {
 
   return { ...opened, lid, elsewhere, save, saved: cli(...save).pipe(Effect.flatMap(decodeSaved)) };
 });
+
+test(
+  "a Library save finishes when the reader closes after the first progress line",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { env, cli, save } = yield* lidFolder;
+
+      const saving = yield* ChildProcess.make(
+        "bash",
+        ["-o", "pipefail", "-c", '"$@" 2>&1 | head -n 1', "bash", cliPath, ...save],
+        { env },
+      );
+
+      assert.equal<number>(yield* saving.exitCode, 0);
+      assert.contains(yield* cli("library", "show", "Heron lid"), "Print the heron lid slowly.");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
 
 test(
   "the CLI saves a folder without its hidden files or links, and finds it by its text",
@@ -703,7 +721,7 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const output = yield* spawner.string(
-        ChildProcess.make(cliPath, ["library", "search", "Orchard"], {
+        cliProcess(["library", "search", "Orchard"], {
           env,
         }),
       );

@@ -691,6 +691,12 @@ test(
         "from",
         "to",
         "version",
+        "actions-run",
+        "target",
+        "revision",
+        "pull",
+        "scanning",
+        "batch",
       ]);
 
       const named = [...guide.text.matchAll(/`([a-z]+(?:-[a-z]+)*)`/g)].map(([, name]) => name);

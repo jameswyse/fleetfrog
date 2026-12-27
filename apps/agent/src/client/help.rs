@@ -1,6 +1,6 @@
 use super::arguments::{Command, commands, default_verb};
 use std::env;
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 
 const AGENT: &[(&str, &str, &str)] = &[
     ("status", "", "Check pairing and the background service"),
@@ -35,7 +35,7 @@ fn wide_terminal() -> bool {
     result == 0 && size.ws_col >= 80
 }
 
-fn top(json: bool) {
+fn top(out: &mut impl Write, json: bool) -> io::Result<()> {
     let mut lines = include_str!("help.txt").lines();
     let title = format!(
         "{} {}",
@@ -49,11 +49,11 @@ fn top(json: bool) {
         || env::var("TERM").is_ok_and(|term| term == "dumb")
         || !wide_terminal()
     {
-        println!("{title}\n{description}");
+        writeln!(out, "{title}\n{description}")?;
         for line in lines {
-            println!("{line}");
+            writeln!(out, "{line}")?;
         }
-        return;
+        return Ok(());
     }
     let rgb = env::var("COLORTERM").is_ok_and(|s| matches!(s.as_str(), "truecolor" | "24bit"));
     let light = env::var("COLORFGBG")
@@ -76,34 +76,35 @@ fn top(json: bool) {
     for (index, rows) in pixels.as_chunks::<2>().0.iter().enumerate() {
         for (a, b) in rows[0].bytes().zip(rows[1].bytes()) {
             match (a, b) {
-                (b'.', b'.') => print!(" "),
-                (b'.', b) => print!("\x1b[38;{}m▄\x1b[0m", colour(b)),
-                (a, b'.') => print!("\x1b[38;{}m▀\x1b[0m", colour(a)),
-                _ => print!("\x1b[38;{};48;{}m▀\x1b[0m", colour(a), colour(b)),
+                (b'.', b'.') => write!(out, " ")?,
+                (b'.', b) => write!(out, "\x1b[38;{}m▄\x1b[0m", colour(b))?,
+                (a, b'.') => write!(out, "\x1b[38;{}m▀\x1b[0m", colour(a))?,
+                _ => write!(out, "\x1b[38;{};48;{}m▀\x1b[0m", colour(a), colour(b))?,
             }
         }
         match index {
-            3 => println!("   \x1b[38;{accent}m{title}\x1b[0m"),
-            4 => println!("   {description}"),
-            _ => println!(),
+            3 => writeln!(out, "   \x1b[38;{accent}m{title}\x1b[0m")?,
+            4 => writeln!(out, "   {description}")?,
+            _ => writeln!(out)?,
         }
     }
     for line in lines {
         if matches!(line, "Usage" | "Explore" | "On this machine" | "Options") {
-            println!("\x1b[38;{accent}m{line}\x1b[0m");
+            writeln!(out, "\x1b[38;{accent}m{line}\x1b[0m")?;
         } else if let Some((word, rest)) = line
             .strip_prefix("  ")
             .and_then(|s| s.split_once(' '))
             .filter(|(word, _)| word.starts_with(char::is_lowercase))
         {
-            println!("  \x1b[38;{accent}m{word}\x1b[0m {rest}");
+            writeln!(out, "  \x1b[38;{accent}m{word}\x1b[0m {rest}")?;
         } else {
-            println!("{line}");
+            writeln!(out, "{line}")?;
         }
     }
+    Ok(())
 }
 
-fn detail(command: &Command) {
+fn detail(out: &mut impl Write, command: &Command) -> io::Result<()> {
     let mut usage = command.name.replacen('-', " ", 1);
     for key in &command.positions {
         let field = command.fields.iter().find(|f| &f.key == key).unwrap();
@@ -124,20 +125,25 @@ fn detail(command: &Command) {
         "settings-set" => usage.push_str(" <field=value>..."),
         _ => {}
     }
-    println!(
+    writeln!(
+        out,
         "{}\n\nUsage\n  fleetfrog {usage} [options]\n",
         command.summary
-    );
+    )?;
     match command.name.as_str() {
-        "projects-find" => println!("Choose one clue or use the current folder."),
+        "projects-find" => writeln!(out, "Choose one clue or use the current folder.")?,
         "projects-show" | "problems-list" | "repos-show" => {
-            println!("Leave out the name or ID to use the current folder.")
+            writeln!(out, "Leave out the name or ID to use the current folder.")?
         }
-        "machines-show" => println!("  <machine>               Machine name or ID"),
-        "library-download" => println!(
+        "machines-show" => writeln!(out, "  <machine>               Machine name or ID")?,
+        "library-download" => writeln!(
+            out,
             "  <item>                  Item title or ID\n  [folder]                Destination (default a new folder named after the ID)"
-        ),
-        "library-save" => println!("Give --title for a new item or --item for a new version."),
+        )?,
+        "library-save" => writeln!(
+            out,
+            "Give --title for a new item or --item for a new version."
+        )?,
         "actions-run" | "actions-list" => {
             if let Some(choices) = command
                 .fields
@@ -145,15 +151,16 @@ fn detail(command: &Command) {
                 .find(|f| f.key == "area")
                 .and_then(|f| f.options.as_ref())
             {
-                println!("Choose {}.", choices.join(", "));
+                writeln!(out, "Choose {}.", choices.join(", "))?;
             }
             if command.name == "actions-run" {
-                println!("  -y, --yes               Run without asking");
+                writeln!(out, "  -y, --yes               Run without asking")?;
             }
         }
-        "settings-set" => println!(
+        "settings-set" => writeln!(
+            out,
             "Use settings list <area> to see field names.\n  -y, --yes               Apply without asking"
-        ),
+        )?,
         _ => {}
     }
     for field in &command.fields {
@@ -224,53 +231,66 @@ fn detail(command: &Command) {
                 },
             );
         }
-        println!("  {flag:24}{}", hints.join(" "));
+        writeln!(out, "  {flag:24}{}", hints.join(" "))?;
     }
-    println!(
+    writeln!(
+        out,
         "  --json                  Print JSON (automatic when piped)\n  -h, --help              Show help"
-    );
+    )
 }
 
-pub fn show(args: &[String], json: bool) {
+pub fn show(args: &[String], json: bool) -> io::Result<()> {
+    let out = &mut io::stdout().lock();
     let mut words = args
         .iter()
         .map(String::as_str)
         .filter(|arg| !arg.starts_with('-'));
     let Some(group) = words.next() else {
-        return top(json);
+        return top(out, json);
     };
     let verb = words.next();
     match group {
-        "login" => println!(
+        "login" => writeln!(
+            out,
             "Sign in through your browser\n\nUsage\n  fleetfrog login [hub-url] [--no-browser] [--insecure]\n\n  --no-browser  Print a link to open on another machine\n  --insecure    Allow HTTP over an encrypted network such as Tailscale\n\nSet FLEETFROG_HUB_URL to omit the address. Signing in leaves pairing alone."
-        ),
-        "status" => {
-            println!("Check your sign-in and this machine's pairing\n\n  fleetfrog status [--json]")
-        }
-        "logout" => println!("Revoke this sign-in on the hub\n\n  fleetfrog logout"),
-        "mcp" => println!("Start the MCP server on standard input and output\n\n  fleetfrog mcp"),
-        "update" => {
-            println!("Update FleetFrog to the hub's version\n\n  fleetfrog update [-y | --yes]")
-        }
-        "guide" => println!("Read the guide for coding agents\n\n  fleetfrog guide [--json]"),
+        )?,
+        "status" => writeln!(
+            out,
+            "Check your sign-in and this machine's pairing\n\n  fleetfrog status [--json]"
+        )?,
+        "logout" => writeln!(out, "Revoke this sign-in on the hub\n\n  fleetfrog logout")?,
+        "mcp" => writeln!(
+            out,
+            "Start the MCP server on standard input and output\n\n  fleetfrog mcp"
+        )?,
+        "update" => writeln!(
+            out,
+            "Update FleetFrog to the hub's version\n\n  fleetfrog update [-y | --yes]"
+        )?,
+        "guide" => writeln!(
+            out,
+            "Read the guide for coding agents\n\n  fleetfrog guide [--json]"
+        )?,
         _ => {
             let definitions = commands();
             let mut rows = Vec::new();
             if group == "agent" {
                 for &(name, usage, about) in AGENT {
                     if verb == Some(name) {
-                        println!("{about}\n\nUsage\n  fleetfrog agent {name} {usage}");
+                        writeln!(out, "{about}\n\nUsage\n  fleetfrog agent {name} {usage}")?;
                         if matches!(name, "allow" | "deny" | "pair") {
-                            println!(
+                            writeln!(
+                                out,
                                 "\nTiers\n  git, cleanup, update, sessions\n\nOnly sessions accepts a folder. Use an absolute path."
-                            );
+                            )?;
                         }
                         if name == "pair" {
-                            println!(
+                            writeln!(
+                                out,
                                 "Use --insecure only to pair over plain HTTP on a trusted network."
-                            );
+                            )?;
                         }
-                        return;
+                        return Ok(());
                     }
                     rows.push((name, about));
                 }
@@ -280,7 +300,7 @@ pub fn show(args: &[String], json: bool) {
                         && prefix == group
                     {
                         if verb == Some(name) {
-                            return detail(command);
+                            return detail(out, command);
                         }
                         rows.push((name, command.summary.as_str()));
                     }
@@ -288,17 +308,19 @@ pub fn show(args: &[String], json: bool) {
             }
             let default = default_verb(group);
             let Some((_, description)) = rows.iter().find(|(name, _)| *name == default) else {
-                return top(json);
+                return top(out, json);
             };
-            println!(
+            writeln!(
+                out,
                 "{description}.\n\nUsage\n  fleetfrog {group} [command] [options]\n\nCommands"
-            );
+            )?;
             rows.sort_by_key(|(name, _)| *name != default);
             for (name, summary) in rows {
                 let suffix = if name == default { " (default)" } else { "" };
-                println!("  {name:18}{summary}{suffix}");
+                writeln!(out, "  {name:18}{summary}{suffix}")?;
             }
-            println!("\nRun fleetfrog {group} <command> --help for options.");
+            writeln!(out, "\nRun fleetfrog {group} <command> --help for options.")?;
         }
     }
+    Ok(())
 }
