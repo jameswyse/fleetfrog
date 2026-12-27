@@ -19,7 +19,7 @@ export class ClosePanel extends Command.Service<ClosePanel>()("web/ClosePanel", 
       const fromRepositoryList =
         closed._tag === "RepositoryGrid" &&
         before?.url &&
-        [AppRoute.LocalWork.href(), AppRoute.PullRequests.href()].includes(
+        [AppRoute.LocalWork.href(), AppRoute.PullRequests.href(), AppRoute.CleanUp.href()].includes(
           new URL(before.url).pathname,
         );
 

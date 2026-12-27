@@ -64,7 +64,7 @@ const Message = UiSchema.TaggedEnum({
 export const EscapeSelection = pageEscape(
   "EscapeSelection",
   Message.Closed(),
-  (page) => page.dataset.repositoryOpen === "fullscreen",
+  (page) => page.dataset.repositoryOpen !== "sidebar",
 );
 
 export class ScrollToCell extends Command.Service<ScrollToCell>()("web/ScrollToCell", {
@@ -354,11 +354,19 @@ export const RepositoriesPage = Html.component({
         query: search.q ?? "",
       };
 
+      const machinePage =
+        selection !== null &&
+        selection.machine !== null &&
+        fleet.machines.some(({ id }) => id === selection.machine) &&
+        fleet.repositories.some(({ key }) => key === selection.repository);
+
+      const panelMode = narrow ? "fullscreen" : "sidebar";
+
       const page =
         selection === null && !summary
           ? h.div
           : h.div
-              .attr("data-repository-open", narrow ? "fullscreen" : "sidebar")
+              .attr("data-repository-open", machinePage ? "page" : panelMode)
               .attr(escapeRegion, "")
               .onMount(EscapeSelection({}));
 
@@ -374,45 +382,48 @@ export const RepositoriesPage = Html.component({
                 Mount.map((shown) => Message.ChangedViewport({ narrow: shown })),
               ),
             ),
-          h.div.class("flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
-            heading,
-            RepositoryToolbar(h, {
-              key: "toolbar",
-              props: {
-                ...props,
-                columns,
-                ...(owner && { sessions: Boolean(search.sessions) }),
-                admin: isAdmin(session),
-                archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
-                covered: narrow && (selection !== null || summary),
-              },
-              onEmit: {
-                Previewed: Message.Previewed,
-                Applied: Message.Applied,
-                Searched: Message.Searched,
-                Filtered: Message.Filtered,
-                OpenedSummary: () => Message.OpenedSummary(),
-              },
-            }),
-            RepositoryGrid(h, {
-              key: "grid",
-              props: {
-                ...props,
-                columns: preview?.columns ?? columns,
-                layout: preview
-                  ? { ...layout.value, sort: preview.sort, groupByOwner: preview.groupByOwner }
-                  : layout.value,
-                selection,
-                admin: isAdmin(session),
-                ...(owner && (preview?.sessions ?? search.sessions) && { sessionOwner: owner }),
-              },
-              onEmit: {
-                Selected: (event) =>
-                  Message.Opened({ selection: event.selection, summarySection: null }),
-                ShowedAll: () => Message.ShowedAll(),
-              },
-            }),
-          ),
+          !machinePage &&
+            h.div
+              .class("flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6")
+              .children(
+                heading,
+                RepositoryToolbar(h, {
+                  key: "toolbar",
+                  props: {
+                    ...props,
+                    columns,
+                    ...(owner && { sessions: Boolean(search.sessions) }),
+                    admin: isAdmin(session),
+                    archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
+                    covered: narrow && (selection !== null || summary),
+                  },
+                  onEmit: {
+                    Previewed: Message.Previewed,
+                    Applied: Message.Applied,
+                    Searched: Message.Searched,
+                    Filtered: Message.Filtered,
+                    OpenedSummary: () => Message.OpenedSummary(),
+                  },
+                }),
+                RepositoryGrid(h, {
+                  key: "grid",
+                  props: {
+                    ...props,
+                    columns: preview?.columns ?? columns,
+                    layout: preview
+                      ? { ...layout.value, sort: preview.sort, groupByOwner: preview.groupByOwner }
+                      : layout.value,
+                    selection,
+                    admin: isAdmin(session),
+                    ...(owner && (preview?.sessions ?? search.sessions) && { sessionOwner: owner }),
+                  },
+                  onEmit: {
+                    Selected: (event) =>
+                      Message.Opened({ selection: event.selection, summarySection: null }),
+                    ShowedAll: () => Message.ShowedAll(),
+                  },
+                }),
+              ),
           RepositoryPanel(h, {
             key: "panel",
             props: {
