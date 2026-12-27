@@ -47,6 +47,10 @@ export function recordedOutcome(
   return result !== null && result < record.covered ? "ok" : null;
 }
 
+export function callPreparationSource(sql: SqlClient.SqlClient) {
+  return sql`(chain || '/' || activity_events::text || '/' || activity_chain)`;
+}
+
 export const recordedFailures = Effect.fnUntraced(function* (
   owner: UserId,
   calls: readonly Pick<Call, "session" | "call">[],
@@ -58,14 +62,21 @@ export const recordedFailures = Effect.fnUntraced(function* (
           a.key is not null as "hasRow",a.event,
           case when s.source_tool='pi' then (extract(epoch from a.until)*1000)::float8 end as "end",
           case when a.event is not null then a.details->>'outcome' end as outcome,
-          case when a.until>=a.at and a.details->>'outcome'='timed-out'
-            then floor(extract(epoch from a.until-a.at)*1000)::float8 end as "durationMs",
+          case when a.details->>'outcome'='timed-out' then
+            coalesce(measured.duration_ms::float8,
+              case when a.until>=a.at then floor(extract(epoch from a.until-a.at)*1000)::float8 end)
+          end as "durationMs",
           a.details->'exitCode' as "exitCode"
         from jsonb_to_recordset(${JSON.stringify(calls.map(({ session, call }) => ({ session, call })))}::jsonb)
           as c(session uuid,call text)
         join history_sessions s on s.owner=${owner} and s.session=c.session
         left join history_activity a on a.owner=${owner} and a.session=c.session and a.source='log'
-          and a.kind='tool' and a.key=c.call and a.reader>0`.pipe(Effect.flatMap(decodeRecords))
+          and a.kind='tool' and a.key=c.call and a.reader>0
+        left join history_tool_calls measured on measured.owner=a.owner and measured.session=a.session
+          and measured.ordinal=a.event and measured.outcome='timed-out'
+          and a.details->>'outcome'='timed-out' and s.calls_prepared_from=${callPreparationSource(sql)}`.pipe(
+        Effect.flatMap(decodeRecords),
+      )
     : [];
 
   const recorded = new Map(records.map((record) => [nameOf(record), record]));
