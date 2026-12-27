@@ -58,7 +58,10 @@ const copy = (pullRequests: ReadonlyArray<PullRequest>, minutes: number): Checko
   },
 });
 
-function pageFromAgents(fleet: ReturnType<typeof buildFleet>) {
+function pageFromAgents(
+  fleet: ReturnType<typeof buildFleet>,
+  allowed = new Set(["remote:github.com/orchard/pump"]),
+) {
   return pullRequestPage(
     fleet,
     { filter: "personal", page: 0, machine: null, query: "", repositories: null },
@@ -73,7 +76,7 @@ function pageFromAgents(fleet: ReturnType<typeof buildFleet>) {
       nearLimit: false,
     },
     now,
-    { demo: false, allowed: new Set(["remote:github.com/orchard/pump"]) },
+    { demo: false, allowed },
   );
 }
 
@@ -514,4 +517,38 @@ test("a confirmed rename still matches a machine pull when the hub cannot read t
     [[pull(7, renamedTo).url, [laptop]]],
   );
   assert.equal(page.unavailable, 1);
+});
+
+test("a machine alone can follow a rename within the project's original grant", () => {
+  const next = "orchard/valve";
+  const key = RepositoryKey.make("remote:github.com/orchard/pump");
+  const original = copy([pull(7, next)], 1);
+
+  const updated = {
+    ...copy([pull(7, next), pull(8, next)], 2),
+    identity: { _tag: "Remote" as const, host: "github.com", path: next },
+  };
+
+  const fleet = buildFleet(
+    testFleet([testMachine(laptop), [original]], [testMachine(desktop), [updated]]),
+  );
+
+  const scoped = pageFromAgents(fleet);
+  assert.equal(scoped.total, 1);
+  const row = scoped.rows[0];
+  assert.equal(row?.url, pull(7, next).url);
+  assert.equal(row?.repository, key);
+  assert.deepEqual(
+    row?.copies.map(({ machine, repository, path: folder }) => [machine, repository, folder]),
+    [[laptop, key, "/pump"]],
+  );
+  const all = pageFromAgents(fleet, new Set([key, `remote:github.com/${next}`]));
+  assert.deepEqual(
+    all.rows.map(({ number }) => number),
+    [8, 7],
+  );
+  assert.deepEqual(
+    new Set(all.rows.find(({ number }) => number === 7)?.copies.map(({ machine }) => machine)),
+    new Set([laptop, desktop]),
+  );
 });

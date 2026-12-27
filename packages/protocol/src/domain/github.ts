@@ -84,6 +84,26 @@ export function githubPullPath({ url, number }: Pick<PullRequest, "url" | "numbe
   return isGithubPath(path) ? path : undefined;
 }
 
+function machinePullPath({ checkouts }: Repository, path: string) {
+  const owner = path.split("/")[0];
+
+  const readings = checkouts
+    .flatMap(({ checkout }) => checkout.github ?? [])
+    .toSorted((a, b) => DateTime.Order(b.checkedAt, a.checkedAt));
+
+  for (const { pullRequests, mergedPullRequests } of readings) {
+    for (const pull of [...pullRequests, ...mergedPullRequests]) {
+      const address = githubPullPath(pull);
+
+      if (address && address.split("/")[0] === owner) {
+        return address;
+      }
+    }
+  }
+
+  return path;
+}
+
 export function pullRequestGroups(
   repositories: ReadonlyArray<Repository>,
   readings?: ReadonlyMap<
@@ -100,9 +120,10 @@ export function pullRequestGroups(
     const hub = readings ? (reading?.pullRequests ?? undefined) : repo.github;
     const path = repo.identity.path.toLowerCase();
 
-    return [
-      { repo, path, hub, canonical: (reading?.renamedTo ?? hub?.renamedTo)?.toLowerCase() ?? path },
-    ];
+    const confirmed = reading?.renamedTo ?? hub?.renamedTo;
+    const canonical = confirmed?.toLowerCase() ?? (hub ? path : machinePullPath(repo, path));
+
+    return [{ repo, path, hub, canonical }];
   });
 
   const groups = Map.groupBy(sources, (source) => source.canonical);
