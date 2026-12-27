@@ -34,7 +34,7 @@ const longSession = Effect.gen(function* () {
               select case when n<=${calls}::integer then 'call' else 'result' end as kind
             ) event`;
           yield* sql`update history_sessions
-            set calls_prepared_from=null,events=2+${calls + results}::integer,target=2+${calls + results}::integer`;
+            set chain=repeat('b',64),events=2+${calls + results}::integer,target=2+${calls + results}::integer`;
         }),
       ),
   };
