@@ -44,6 +44,7 @@ export class ActionDispatcher extends Context.Service<
           (
             machineId: MachineId,
             path: string,
+            repositoryKey: string | null,
           ) => ActionOutcome | { readonly guard: GitGuard } | null,
           StorageError
         >;
@@ -141,7 +142,12 @@ export class ActionDispatcher extends Context.Service<
 
       return {
         start: Effect.fn("ActionDispatcher.start")(function* (request, requestedBy, client) {
-          const plan = yield* planBatch(request, client?.fleet ?? (yield* fleet.current("admin")));
+          const plan = yield* planBatch(
+            request,
+            client?.fleet ?? (yield* fleet.current("admin")),
+            client ? "client" : "dashboard",
+          );
+
           const batchId = BatchId.make(randomUUID());
           const runs = Arr.map(plan.runs, (run) => ({ ...run, id: RunId.make(randomUUID()) }));
 
@@ -167,12 +173,12 @@ export class ActionDispatcher extends Context.Service<
               const queued = new Set(pending.map(({ runId }) => runId));
               const blocker = client ? yield* client.checkRuns : undefined;
 
-              for (const { id: runId, machineId, path, request: action } of runs) {
+              for (const { id: runId, machineId, path, repositoryKey, request: action } of runs) {
                 if (!queued.has(runId)) {
                   continue;
                 }
 
-                const check = blocker?.(machineId, path);
+                const check = blocker?.(machineId, path, repositoryKey);
 
                 if (check && "_tag" in check) {
                   yield* settle({ runId, machineId }, check);

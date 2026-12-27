@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Context, Effect, Fiber, Option, Predicate, Stream } from "effect";
+import { Effect, Fiber, Option, Predicate, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -274,8 +274,7 @@ for (const change of ["replacement", "removed selection", "linked origin change"
     "a report waiting for fetch to commit stops dispatch after a " + change,
     liveEffect(() =>
       Effect.gen(function* () {
-        const { hub, grant, machineId, review, fetch } = yield* setup;
-        const { sql } = hub;
+        const { hub, grant, machineId, review, fetch, reportDuringDispatch } = yield* setup;
         const [checkout] = (yield* hub.checkouts.onMachine(machineId)).values();
         assert(checkout);
 
@@ -307,8 +306,8 @@ for (const change of ["replacement", "removed selection", "linked origin change"
           removedPaths: change === "removed selection" ? [linked.path] : [],
         });
 
-        const [, result] = yield* overlapWrites(
-          sql`lock table action_batches in access exclusive mode`,
+        const result = yield* reportDuringDispatch(
+          report,
           change === "removed selection"
             ? grant.client("Act", {
                 action: "Fetch",
@@ -316,25 +315,7 @@ for (const change of ["replacement", "removed selection", "linked origin change"
                 revision,
               })
             : fetch(revision),
-          Effect.gen(function* () {
-            const writer = yield* report.pipe(
-              Effect.updateContext((context: Context.Context<never>) =>
-                Context.omit(sql.transactionService)(context),
-              ),
-              Effect.forkScoped,
-            );
-
-            yield* sql`select 1 from pg_locks l where not l.granted and exists (
-            select 1 from pg_locks blocked where not blocked.granted
-            and pg_backend_pid() = any(pg_blocking_pids(blocked.pid))
-            and blocked.pid = any(pg_blocking_pids(l.pid))
-          )`.pipe(
-              Effect.repeat({
-                until: (locks) => locks.length > 0 || writer.pollUnsafe() !== undefined,
-              }),
-            );
-          }),
-        ).pipe(Effect.provide(hub.database));
+        );
 
         assert(result.batchId);
         const detail = yield* grant.client("Actions", { area: "batch", target: result.batchId });
@@ -566,6 +547,19 @@ test(
       );
 
       assert(failure._tag === "InvalidAction" && /rescan/i.test(failure.reason));
+
+      yield* hub.checkouts.apply({ machineId, changed: [], removedPaths: ["/work/linked"] });
+      yield* hub.feed.invalidate;
+
+      const stale = yield* Effect.flip(
+        grant.client("Act", {
+          action: "Fetch",
+          input: { target, machineId, path: copy.path },
+          revision: page.revision,
+        }),
+      );
+
+      assert.equal(stale._tag, "ActionChanged");
     }),
   ),
 );

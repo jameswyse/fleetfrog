@@ -144,6 +144,27 @@ test(
         );
       }
 
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [
+          {
+            ...copy,
+            path: "/work/unselected",
+            status: {
+              _tag: "Read",
+              git: {
+                ...git,
+                lastCommit: {
+                  sha: "c".repeat(40),
+                  subject: "unrelated",
+                  committedAt: copy.scannedAt,
+                },
+              },
+            },
+          },
+        ],
+        removedPaths: [],
+      });
       const targets = [selected, { ...selected, path: other.path }];
       const result = yield* run("Pull", revision, { target, targets });
       assert(result.batchId);
@@ -305,7 +326,13 @@ test(
         roots: [{ path: "/work", status: "Folder" }],
       });
       yield* hub.feed.invalidate;
-      yield* run("Clone", yield* review("clone", target), input);
+      const ready = yield* review("clone", target);
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [{ ...copy, path: "/work/unrelated" }],
+        removedPaths: [],
+      });
+      yield* run("Clone", ready, input);
       const command = yield* next;
       assert.deepEqual(command.request, {
         _tag: "Clone",
@@ -313,6 +340,36 @@ test(
         destination: "/work/repo",
       });
       assert.equal(command.guard, undefined);
+    }),
+  ),
+);
+
+test(
+  "clone ranks only available sources and dispatches the reviewed URL",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, copy, machineId, target, run, review, next } = yield* setup;
+      const paths = ["/work/away", "/work/offline"];
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: paths.map((path) => ({
+          ...copy,
+          path,
+          originUrl: "git@example.test:orchard.git",
+        })),
+        removedPaths: [],
+      });
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [],
+        removedPaths: [],
+        unavailablePaths: paths,
+      });
+      yield* hub.feed.invalidate;
+      const destination = "/work/new-orchard";
+      const clones = [{ machineId, repositoryKey: target, destination }];
+      yield* run("Clone", yield* review("clone", target), { target, clones });
+      assert.deepEqual((yield* next).request, { _tag: "Clone", url: copy.originUrl, destination });
     }),
   ),
 );
@@ -402,6 +459,195 @@ test(
       assert.match(page.current, [
         { blocked: { _tag: "OperationInProgress", operation: "bisect" } },
       ]);
+    }),
+  ),
+);
+
+for (const timing of [
+  "changed before planning",
+  "changed before dispatch",
+  "replaced",
+  "unavailable",
+  "removed",
+]) {
+  test(
+    "pull continues when one reviewed checkout is " + timing,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { hub, machineId, copy, grant, review, selected, next, run, reportDuringDispatch } =
+          yield* setup;
+
+        const other = { ...copy, path: "/work/other" };
+        yield* hub.checkouts.apply({ machineId, changed: [other], removedPaths: [] });
+        yield* hub.feed.invalidate;
+        const revision = yield* review("pull", "all");
+
+        const updated = {
+          ...copy,
+          status: {
+            _tag: "Read" as const,
+            git: {
+              ...git,
+              lastCommit: { sha: "d".repeat(40), subject: "new", committedAt: copy.scannedAt },
+            },
+          },
+        };
+
+        const replacement = {
+          ...copy,
+          identity: { _tag: "Remote" as const, host: "example.test", path: "replacement" },
+          originUrl: "https://example.test/replacement.git",
+        };
+
+        const report = hub.checkouts.apply({
+          machineId,
+          changed:
+            timing === "replaced" ? [replacement] : timing.startsWith("changed") ? [updated] : [],
+          removedPaths: timing === "removed" ? [copy.path] : [],
+          unavailablePaths: timing === "unavailable" ? [copy.path] : [],
+        });
+
+        const targets = [selected, { ...selected, path: other.path }];
+        const pull = run("Pull", revision, { target: "all", targets });
+
+        const result = yield* timing !== "changed before dispatch"
+          ? report.pipe(Effect.andThen(pull))
+          : reportDuringDispatch(report, pull);
+
+        assert(result.batchId);
+        const detail = yield* grant.client("Actions", { area: "batch", target: result.batchId });
+        assert.match(detail.current, {
+          runs: [
+            {
+              path: copy.path,
+              state: {
+                outcome: {
+                  _tag: "Skipped",
+                  reason: {
+                    _tag:
+                      timing === "unavailable" ? "CheckoutUnavailable" : "ChangedSinceInspection",
+                  },
+                },
+              },
+            },
+            { path: other.path, state: { _tag: "Queued" } },
+          ],
+        });
+        assert.deepEqual((yield* next).request, {
+          _tag: "Pull",
+          repositoryKey: selected.repositoryKey,
+          path: other.path,
+        });
+      }),
+    ),
+  );
+}
+
+test(
+  "stash ignores edits in a different worktree of the same repo",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, copy, review, target, next, run } = yield* setup;
+
+      const dirty = (file: string): GitStatus => ({
+        ...git,
+        untracked: { items: [file], total: 1 },
+      });
+
+      const linked = {
+        ...copy,
+        path: "/work/linked",
+        worktree: { _tag: "Linked", mainPath: copy.path } as const,
+      };
+
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [{ ...copy, status: { _tag: "Read", git: dirty("mine") } }, linked],
+        removedPaths: [],
+      });
+      yield* hub.feed.invalidate;
+      const revision = yield* review("stash", target);
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [{ ...linked, status: { _tag: "Read", git: dirty("elsewhere") } }],
+        removedPaths: [],
+      });
+      yield* run("Stash", revision, { target, machineId, path: copy.path });
+      assert.deepEqual((yield* next).guard?.changes, { changed: [], untracked: ["mine"] });
+    }),
+  ),
+);
+
+test(
+  "switch follows a reviewed branch when tips move but refuses a newly offered branch",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, copy, review, target, next, run } = yield* setup;
+      const revision = yield* review("switch", target);
+
+      const tip = {
+        sha: "f".repeat(40),
+        subject: "updated",
+        committedAt: copy.scannedAt,
+        merged: false,
+        pushed: true,
+        localCommits: 0,
+      };
+
+      const items = ["feature", "new"].map((name) => ({ name, tip, upstream: null }));
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [
+          {
+            ...copy,
+            status: { _tag: "Read", git: { ...git, branches: { items, total: items.length } } },
+          },
+        ],
+        removedPaths: [],
+      });
+      const input = { target, machineId, path: copy.path };
+      assert.equal(
+        (yield* Effect.flip(run("Switch", revision, { ...input, branch: "new" })))._tag,
+        "ActionChanged",
+      );
+      yield* run("Switch", revision, { ...input, branch: "feature" });
+      assert.match((yield* next).request, { _tag: "Switch", branch: "feature" });
+    }),
+  ),
+);
+
+test(
+  "clone skips a destination occupied after the batch was planned",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, copy, grant, review, target, run, reportDuringDispatch } =
+        yield* setup;
+
+      const destination = "/work/new-copy";
+
+      const report = hub.checkouts.apply({
+        machineId,
+        changed: [{ ...copy, path: destination }],
+        removedPaths: [],
+      });
+
+      const clones = [{ machineId, repositoryKey: target, destination }];
+
+      const result = yield* reportDuringDispatch(
+        report,
+        run("Clone", yield* review("clone", target), { target, clones }),
+      );
+
+      assert(result.batchId);
+      const detail = yield* grant.client("Actions", { area: "batch", target: result.batchId });
+      assert.match(detail.current, {
+        runs: [
+          {
+            path: destination,
+            state: { outcome: { _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } } },
+          },
+        ],
+      });
     }),
   ),
 );

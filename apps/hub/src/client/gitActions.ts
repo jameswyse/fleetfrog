@@ -51,6 +51,11 @@ type GitAction = typeof GitAction.Type;
 
 export const gitAreas = { pull: "Pull", clone: "Clone", switch: "Switch", stash: "Stash" } as const;
 
+export const changed: ActionOutcome = {
+  _tag: "Skipped",
+  reason: { _tag: "ChangedSinceInspection" },
+};
+
 export const unavailable =
   "The checkout is unavailable. Reconnect the drive or check the agent can read the folder, then rescan.";
 
@@ -59,6 +64,21 @@ export const originConflict =
 
 export function location(machineId: MachineId, path: string) {
   return JSON.stringify([machineId, path]);
+}
+
+function choiceKey(key: string, name: string) {
+  return JSON.stringify([key, name]);
+}
+
+export type Identities = ReadonlyMap<string, string>;
+
+export type Reviewed = (page: {
+  readonly revision: string;
+  readonly identities: Identities;
+}) => Effect.Effect<Identities, ActionChanged>;
+
+export function matchesReview(reviewed: Identities, current: Identities, key: string) {
+  return reviewed.has(key) && reviewed.get(key) === current.get(key);
 }
 
 const invalid = (reason: string) => new InvalidAction({ reason });
@@ -103,6 +123,8 @@ function gitProblem(action: "Pull" | "Switch" | "Stash", git: GitStatus) {
 
 function checkoutPage(fleet: GitFleet, action: "Pull" | "Switch" | "Stash", target: string) {
   const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
+
+  const identities = new Map<string, string>();
 
   const copies = fleet.repositories.flatMap((repository) =>
     repository.checkouts.flatMap(({ machineId, checkout }) => {
@@ -172,60 +194,94 @@ function checkoutPage(fleet: GitFleet, action: "Pull" | "Switch" | "Stash", targ
             }
           : undefined;
 
-      return [
-        { current, guard, identity: [machine.pairedAt, clonePath(checkout), checkout.originUrl] },
-      ];
+      const key = location(machineId, path);
+
+      const identity = revisionOf(action, [
+        { ...current, branches: undefined },
+        guard,
+        machine.pairedAt,
+        clonePath(checkout),
+        checkout.originUrl,
+      ]);
+
+      identities.set(key, identity);
+
+      if (action === "Pull") {
+        identities.set(choiceKey(key, repositoryKey), identity);
+      }
+
+      for (const { name } of branches ?? []) {
+        identities.set(choiceKey(key, name), identity);
+      }
+
+      return [{ current, guard }];
     }),
   );
 
   return {
     current: copies.map(({ current }) => current),
-    revision: revisionOf(action, [target, copies]),
+    identities,
+    revision: revisionOf(action, [target, ...identities]),
     copies: new Map(
       copies.map((copy) => [location(copy.current.machineId, copy.current.path), copy]),
     ),
   };
 }
 
+export function cloneSources(fleet: GitFleet) {
+  return fleet.repositories.map((repository) => ({
+    ...repository,
+    checkouts: repository.checkouts.filter(
+      ({ machineId, checkout }) =>
+        !checkout.unavailable && !fleet.hasOriginConflict(machineId, checkout),
+    ),
+  }));
+}
+
 function clonePage(fleet: GitFleet, target: string) {
-  const sources = fleet.repositories
+  const sources = cloneSources(fleet)
     .filter(({ key }) => target === "all" || target === key)
     .map((repository) => {
       const url = cloneSource(repository);
-
-      const available = repository.checkouts.some(
-        ({ machineId, checkout }) =>
-          checkout.originUrl === url &&
-          !checkout.unavailable &&
-          !fleet.hasOriginConflict(machineId, checkout),
-      );
 
       return {
         repositoryKey: repository.key,
         name: repository.label,
         url,
-        blocked: !url
-          ? "No clone URL is available for this repo."
-          : !available
-            ? "The source is unavailable or has conflicting origins. Rescan first."
+        blocked: !repository.checkouts.length
+          ? "The source is unavailable or has conflicting origins. Rescan first."
+          : !url
+            ? "No clone URL is available for this repo."
             : null,
       };
     });
 
-  const machines = fleet.machines.map((machine) => ({
-    machineId: machine.id,
-    name: machineLabel(machine),
-    roots: machine.discoveryRoots,
-    blocked: machineProblem(machine, "Clone"),
-  }));
+  const identities = new Map<string, string>();
 
-  const occupied = fleet.repositories.flatMap((repo) =>
-    repo.checkouts.map(({ machineId, checkout }) => [
-      machineId,
-      checkout.path,
-      checkout.unavailable,
-    ]),
-  );
+  for (const source of sources) {
+    identities.set(source.repositoryKey, revisionOf("source", [source.url, source.blocked]));
+  }
+
+  const machines = fleet.machines.map((machine) => {
+    const blocked = machineProblem(machine, "Clone");
+    identities.set(
+      machine.id,
+      revisionOf("destination", [
+        machine.pairedAt,
+        machine.discoveryRoots,
+        machine.info.homeDirectory,
+        machine.archiveFolder,
+        blocked,
+      ]),
+    );
+
+    return {
+      machineId: machine.id,
+      name: machineLabel(machine),
+      roots: machine.discoveryRoots,
+      blocked,
+    };
+  });
 
   return {
     current: {
@@ -236,34 +292,26 @@ function clonePage(fleet: GitFleet, target: string) {
       })),
       machines,
     },
-    revision: revisionOf("Clone", [
-      target,
-      sources,
-      machines,
-      occupied,
-      fleet.machines.map((machine) => [
-        machine.pairedAt,
-        machine.info.homeDirectory,
-        machine.archiveFolder,
-      ]),
-    ]),
+    identities,
+    revision: revisionOf("Clone", [target, ...identities]),
   };
 }
 
 export function readGit(fleet: GitFleet, action: GitAction["_tag"], target: string) {
   if (action === "Clone") {
-    const { current, revision } = clonePage(fleet, target);
+    const { current, revision, identities } = clonePage(fleet, target);
 
     return current.repositories.length
       ? {
           current,
           revision,
+          identities,
           help: "Give clones with repositoryKey, machineId and a new destination under a listed repo folder. Use the same target.",
         }
       : undefined;
   }
 
-  const { current, revision } = checkoutPage(fleet, action, target);
+  const { current, revision, identities } = checkoutPage(fleet, action, target);
 
   const help = {
     Pull: "Choose one or more unblocked copies. Give each machineId, repositoryKey and path in targets.",
@@ -273,19 +321,19 @@ export function readGit(fleet: GitFleet, action: GitAction["_tag"], target: stri
       "Give the machineId and path. Stash includes untracked files and leaves ignored files in place.",
   };
 
-  return current.length ? { current, revision, help: help[action] } : undefined;
+  return current.length ? { current, revision, identities, help: help[action] } : undefined;
 }
 
 const planClone = Effect.fnUntraced(function* (
   fleet: GitFleet,
   { target, clones }: Extract<GitAction, { _tag: "Clone" }>["input"],
-  revision: string,
+  review: Reviewed,
 ) {
   const page = clonePage(fleet, target);
+  const reviewed = yield* review(page);
 
-  if (page.revision !== revision) {
-    return yield* new ActionChanged();
-  }
+  const matches = (current: Identities, machineId: MachineId, repositoryKey: string) =>
+    matchesReview(reviewed, current, machineId) && matchesReview(reviewed, current, repositoryKey);
 
   const destinations = new Set<string>();
 
@@ -295,6 +343,10 @@ const planClone = Effect.fnUntraced(function* (
 
     if (!source || !machine) {
       return yield* invalid("Choose a repo and machine listed in the clone area.");
+    }
+
+    if (!matches(page.identities, machineId, repositoryKey)) {
+      return yield* new ActionChanged();
     }
 
     const problem = source.blocked ?? machineProblem(machine, "Clone");
@@ -334,7 +386,27 @@ const planClone = Effect.fnUntraced(function* (
       }
     : { _tag: "CloneRepositories", groupName: "Selected repos", clones };
 
-  return { request, guards: null };
+  const check = (latest: GitFleet) => {
+    const { identities } = clonePage(latest, target);
+
+    return (id: MachineId, path: string, repositoryKey: string | null) => {
+      const machine = latest.machines.find((item) => item.id === id);
+
+      if (!machine || !repositoryKey || !matches(identities, id, repositoryKey)) {
+        return changed;
+      }
+
+      const destination = validateCloneDestination({
+        destination: path,
+        machine,
+        repositories: latest.repositories,
+      });
+
+      return "problem" in destination ? changed : null;
+    };
+  };
+
+  return { request, check };
 });
 
 function pullScope({
@@ -354,18 +426,27 @@ function pullScope({
     : { _tag: "Repository", repositoryKey: first.repositoryKey };
 }
 
-const prepareGit = Effect.fnUntraced(function* (
+export const planGit = Effect.fnUntraced(function* (
   fleet: GitFleet,
   action: GitAction,
-  revision: string,
+  review: Reviewed,
 ) {
   if (action._tag === "Clone") {
-    return yield* planClone(fleet, action.input, revision);
+    return yield* planClone(fleet, action.input, review);
   }
 
   const { target } = action.input;
   const page = checkoutPage(fleet, action._tag, target);
-  const guards = new Map<string, GitGuard>();
+  const reviewed = yield* review(page);
+
+  const matches = (current: Identities, key: string) =>
+    matchesReview(
+      reviewed,
+      current,
+      action._tag === "Switch" ? choiceKey(key, action.input.branch) : key,
+    );
+
+  const guards = new Map<string, GitGuard | null>();
   const targets = action._tag === "Pull" ? action.input.targets : [action.input];
 
   for (const item of targets) {
@@ -373,11 +454,19 @@ const prepareGit = Effect.fnUntraced(function* (
     const copy = page.copies.get(key);
 
     if (
-      !copy ||
-      ("repositoryKey" in item && item.repositoryKey !== copy.current.repositoryKey) ||
-      guards.has(key)
+      guards.has(key) ||
+      ("repositoryKey" in item && !reviewed.has(choiceKey(key, item.repositoryKey)))
     ) {
       return yield* invalid("Choose each checkout once from the reviewed target.");
+    }
+
+    if (targets.length > 1 && !matches(page.identities, key)) {
+      guards.set(key, null);
+      continue;
+    }
+
+    if (!copy) {
+      return yield* invalid("Choose a checkout from the reviewed target.");
     }
 
     if (!copy.guard) {
@@ -395,19 +484,34 @@ const prepareGit = Effect.fnUntraced(function* (
       return yield* invalid("Choose an available local branch from the switch area.");
     }
 
+    if (!matches(page.identities, key)) {
+      return yield* new ActionChanged();
+    }
+
     guards.set(key, copy.guard);
   }
 
-  if (page.revision !== revision) {
+  if (![...guards.values()].some(Boolean)) {
     return yield* new ActionChanged();
   }
+
+  const check = (latest: GitFleet) => {
+    const { identities } = checkoutPage(latest, action._tag, target);
+
+    return (id: MachineId, path: string) => {
+      const key = location(id, path);
+      const guard = guards.get(key);
+
+      return guard && matches(identities, key) ? { guard } : changed;
+    };
+  };
 
   if (action._tag === "Pull") {
     const scope = pullScope(action.input);
 
     return {
       request: { _tag: "Pull", scope, targets: action.input.targets } satisfies BatchRequest,
-      guards,
+      check,
     };
   }
 
@@ -426,37 +530,6 @@ const prepareGit = Effect.fnUntraced(function* (
 
   return {
     request: { _tag: "Targeted", runs: [{ machineId, request }] } satisfies BatchRequest,
-    guards,
+    check,
   };
-});
-
-export const changed: ActionOutcome = {
-  _tag: "Skipped",
-  reason: { _tag: "ChangedSinceInspection" },
-};
-
-export const planGit = Effect.fnUntraced(function* (
-  fleet: GitFleet,
-  action: GitAction,
-  revision: string,
-) {
-  const { request, guards } = yield* prepareGit(fleet, action, revision);
-
-  const check = (latest: GitFleet) => {
-    if (readGit(latest, action._tag, action.input.target)?.revision !== revision) {
-      return () => changed;
-    }
-
-    return (id: MachineId, path: string) => {
-      if (!guards) {
-        return null;
-      }
-
-      const guard = guards.get(location(id, path));
-
-      return guard ? { guard } : changed;
-    };
-  };
-
-  return { request, check };
 });

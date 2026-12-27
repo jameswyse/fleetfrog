@@ -34,9 +34,13 @@ import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import {
   changed,
+  cloneSources,
   gitAreas,
   gitInputs,
   location,
+  matchesReview,
+  type Reviewed,
+  type Identities,
   originConflict,
   planGit,
   readGit,
@@ -170,6 +174,7 @@ function fetchTargets(fleet: GitFleet, target: string) {
               clonePath(checkout),
               originUrl,
               Boolean(checkout.unavailable),
+              blocked === originConflict,
             ]),
           },
         ];
@@ -283,14 +288,29 @@ export const fleetActions = Effect.gen(function* () {
   const sessions = yield* AgentSessions;
   const audit = yield* AuditLog;
 
-  const reviews = yield* Cache.make<string, ReadonlyMap<string, string>, ActionChanged>({
+  const reviews = yield* Cache.make<string, Identities, ActionChanged>({
     capacity: 32,
     timeToLive: "15 minutes",
     lookup: () => Effect.fail(new ActionChanged()),
   });
 
-  const reviewKey = (caller: Grant, target: string, revision: string) =>
-    revisionOf("review", [caller.owner, caller.id, target, revision]);
+  const reviewKey = (caller: Grant, action: string, target: string, revision: string) =>
+    revisionOf("review", [caller.owner, caller.id, action, target, revision]);
+
+  const reviewFor = (caller: Grant, action: string, target: string, revision: string): Reviewed =>
+    Effect.fnUntraced(function* (page) {
+      if (page.revision === revision) {
+        return page.identities;
+      }
+
+      const prior = yield* Cache.getOption(reviews, reviewKey(caller, action, target, revision));
+
+      if (Option.isNone(prior)) {
+        return yield* new ActionChanged();
+      }
+
+      return prior.value;
+    });
 
   const batch = Effect.fnUntraced(function* (caller: Grant, target?: string) {
     const id = yield* Schema.decodeUnknownEffect(BatchId)(target).pipe(
@@ -352,7 +372,10 @@ export const fleetActions = Effect.gen(function* () {
           return yield* invalid("Choose a listed target with active checkouts.");
         }
 
-        return { ...page, inputs: inputsFor(action) };
+        const { identities, ...result } = page;
+        yield* Cache.set(reviews, reviewKey(caller, action, target, page.revision), identities);
+
+        return { ...result, inputs: inputsFor(action) };
       }
 
       if (area === "fetch") {
@@ -371,7 +394,11 @@ export const fleetActions = Effect.gen(function* () {
           return yield* invalid("Choose a repo or machine with active checkouts.");
         }
 
-        yield* Cache.set(reviews, reviewKey(caller, target, page.revision), page.identities);
+        yield* Cache.set(
+          reviews,
+          reviewKey(caller, "Fetch", target, page.revision),
+          page.identities,
+        );
 
         return {
           current: page.current,
@@ -459,10 +486,9 @@ export const fleetActions = Effect.gen(function* () {
   });
 
   const planFetch = Effect.fnUntraced(function* (
-    caller: Grant,
     fleet: GitFleet,
     action: Extract<FleetAction, { _tag: "Fetch" }>,
-    revision: string,
+    review: Reviewed,
   ) {
     const page = fetchTargets(fleet, action.input.target);
     const { machineId, path } = action.input;
@@ -480,22 +506,10 @@ export const fleetActions = Effect.gen(function* () {
       return yield* invalid(blocked.length === selected.length ? unavailable : originConflict);
     }
 
-    const reviewed =
-      page.revision === revision
-        ? page.identities
-        : yield* Cache.getOption(reviews, reviewKey(caller, action.input.target, revision)).pipe(
-            Effect.map(Option.getOrUndefined),
-          );
+    const reviewed = yield* review(page);
 
-    if (!reviewed) {
-      return yield* new ActionChanged();
-    }
-
-    const matches = (id: MachineId, folder: string) => {
-      const key = location(id, folder);
-
-      return reviewed.has(key) && reviewed.get(key) === page.identities.get(key);
-    };
+    const matches = (id: MachineId, folder: string) =>
+      matchesReview(reviewed, page.identities, location(id, folder));
 
     if (!selected.some((copy) => matches(copy.machineId, copy.path))) {
       return yield* new ActionChanged();
@@ -660,10 +674,12 @@ export const fleetActions = Effect.gen(function* () {
         const by = yield* requester;
         const fleet = yield* lockedFleet(caller);
 
+        const review = reviewFor(caller, action._tag, action.input.target, revision);
+
         const plan =
           action._tag === "Fetch"
-            ? yield* planFetch(caller, fleet, action, revision)
-            : yield* planGit(fleet, action, revision);
+            ? yield* planFetch(fleet, action, review)
+            : yield* planGit(fleet, action, review);
 
         const { request } = plan;
 
@@ -677,7 +693,8 @@ export const fleetActions = Effect.gen(function* () {
           request,
           { ...by, viaClient: true },
           {
-            fleet,
+            fleet:
+              action._tag === "Clone" ? { ...fleet, repositories: cloneSources(fleet) } : fleet,
             label,
             checkRuns: Effect.gen(function* () {
               if (!(yield* Effect.isSuccess(caller.fleetActions))) {
