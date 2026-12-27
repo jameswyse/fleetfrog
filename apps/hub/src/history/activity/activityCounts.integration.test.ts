@@ -632,6 +632,53 @@ for (const tool of [
 }
 
 test(
+  "a Codex copy across local midnight leaves program counts, failure examples and tool comparisons unchanged",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader } = yield* countedHub;
+      const day = { from: "2026-06-11", to: "2026-06-11", timeZone: "Australia/Brisbane" };
+
+      const record = (at: string) =>
+        upload({
+          tool: "codex",
+          events: ran("shared", "pnpm test", at),
+          rows: [failed("shared", 1)],
+        });
+
+      const reports = Effect.gen(function* () {
+        yield* prepare;
+
+        const { current, previous } = yield* reader.client("Insights", {
+          ...day,
+          section: "tools",
+        });
+
+        return {
+          programs: yield* countCalls(reader.client, { ...day, split: "day" }),
+          month: yield* countCalls(reader.client),
+          failures: yield* listFailures(reader.client, day),
+          examples: yield* listFailures(reader.client),
+          tools: previous.tools,
+          current: current.tools,
+        };
+      });
+
+      const original = yield* record("2026-06-10T13:59:00.000Z");
+      const before = yield* reports;
+      assert.match(before, {
+        month: { groups: [{ id: "pnpm test", calls: 1 }] },
+        examples: { calls: [{ session: original.session }] },
+        tools: [{ count: 1, failed: 1 }],
+        current: [],
+      });
+
+      yield* record("2026-06-10T14:01:00.000Z");
+      assert.deepEqual(yield* reports, before);
+    }),
+  ),
+);
+
+test(
   "a readable Codex original outside the period hides its copies only for outcomes it matches",
   liveEffect(() =>
     Effect.gen(function* () {
