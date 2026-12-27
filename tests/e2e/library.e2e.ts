@@ -694,7 +694,6 @@ testOwner(
     await expect(task("Prime the pump")).toBeChecked();
     await expect(task("Order a hose")).toBeChecked();
 
-    await browser.setViewport({ width: 1280, height: 800 });
     await button(screen, "Edit").click();
     await button(screen, "Find").click();
     const find = screen.getByRole("textbox", { name: "Find in file" });
@@ -713,6 +712,7 @@ testOwner(
     );
     await browser.keyboard.press("Escape");
     await expect(editor).toBeFocused();
+    await browser.setViewport({ width: 1280, height: 800 });
     await editor.fill("# Chores\n\nAll done on Friday.\n");
     await expect(screen.getByRole("region", { name: "Preview" })).toContainText(
       "All done on Friday.",

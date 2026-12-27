@@ -87,6 +87,7 @@ function companionsChanged(
   return after.some((file) => file.path !== path && hashes.get(file.path) !== file.sha256);
 }
 
+const maximumPhraseLength = 4096;
 const search = Html.ref("Find text", "input");
 const writing = Html.ref("Library text", "textarea");
 
@@ -247,11 +248,37 @@ export const TextEditor = Html.component({
     view: (h, { base, files, text, problem, pane, opening, saving, asking, phrase, step }) => {
       const { place, latest, drawn, locked } = h.props;
       const busy = opening || saving;
-      const matches = phrase ? matchesOf(text, phrase) : [];
+      const matches = phrase && phrase.length <= maximumPhraseLength ? matchesOf(text, phrase) : [];
       const count = matches.length;
       const match = step === null || count === 0 ? -1 : ((step % count) + count) % count;
 
       const amount = count === 0 ? "No matches" : `${count} ${count === 1 ? "match" : "matches"}`;
+
+      const shortcut = ({ key, ctrl, meta, shift, composing }: Html.KeyPayload) => {
+        if (composing || asking !== null) {
+          return undefined;
+        }
+
+        if (phrase !== null && key === "Escape") {
+          return Message.ClosedFind();
+        }
+
+        if (ctrl || meta) {
+          if (key.toLowerCase() === "s") {
+            return Message.RequestedSave();
+          }
+
+          if (key.toLowerCase() === "f") {
+            return Message.Find();
+          }
+
+          if (phrase !== null && key.toLowerCase() === "g") {
+            return Message.Stepped({ backwards: shift });
+          }
+        }
+
+        return undefined;
+      };
 
       const control = (
         label: string,
@@ -296,35 +323,7 @@ export const TextEditor = Html.component({
         .class(
           "flex h-[75dvh] min-h-80 min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface text-[0.8125rem] text-ink lg:col-span-2 lg:h-[calc(100dvh-var(--app-header-height)-8.75rem)]",
         )
-        .on(
-          "keydown",
-          ({ key, ctrl, meta, shift, composing }) => {
-            if (composing || asking !== null) {
-              return undefined;
-            }
-
-            if (phrase !== null && key === "Escape") {
-              return Message.ClosedFind();
-            }
-
-            if (ctrl || meta) {
-              if (key.toLowerCase() === "s") {
-                return Message.RequestedSave();
-              }
-
-              if (key.toLowerCase() === "f") {
-                return Message.Find();
-              }
-
-              if (phrase !== null && key.toLowerCase() === "g") {
-                return Message.Stepped({ backwards: shift });
-              }
-            }
-
-            return undefined;
-          },
-          { preventDefault: true },
-        )
+        .on("keydown", shortcut, { preventDefault: true })
         .children(
           h.div
             .key("bar")
@@ -372,10 +371,10 @@ export const TextEditor = Html.component({
                   .on("input", ({ value }) => Message.Searched({ phrase: value }))
                   .on(
                     "keydown",
-                    ({ key, shift, composing }) =>
-                      key === "Enter" && !composing
-                        ? Message.Stepped({ backwards: shift })
-                        : undefined,
+                    (event) =>
+                      event.key === "Enter" && !event.composing
+                        ? Message.Stepped({ backwards: event.shift })
+                        : shortcut(event),
                     { preventDefault: true },
                   ),
                 h.span
