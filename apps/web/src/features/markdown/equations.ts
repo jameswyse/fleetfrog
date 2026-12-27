@@ -2,7 +2,7 @@ export const longestExpression = 4096;
 export const mostExpressions = 200;
 
 const formulas =
-  /(?<![\\$])\$\$([^$`|]+)\$\$(?!\$)|(?<![\w$\\])\$(?!\s)([^$`|\n]+?)(?<![\s\\])\$(?![\w$])/gu;
+  /(?<![\\$])\$\$((?:[^$\\`|]|\\[^`|])+)\$\$(?!\$)|(?<![\w$\\])\$(?!\s)((?:[^$\\`|\n]|\\[^`|\n])+)(?<!\s)\$(?![\w$])/gu;
 
 export const equationMarker = /\uE000\d+\uE001/gu;
 
@@ -19,6 +19,7 @@ export function separateEquations(source: string) {
     if (
       expression.length > longestExpression ||
       !expression.trim() ||
+      /\]\([^\s)]*$/u.test(expression) ||
       /\n[ \t]*(?:\n|>)/u.test(expression)
     ) {
       return found;
