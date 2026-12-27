@@ -236,6 +236,16 @@ impl Account {
                 _ => {}
             }
         }
+        if area == "pull"
+            && (request
+                .paths
+                .iter()
+                .any(|field| field.starts_with("machine-id="))
+                || args["input"].get("machineId").is_some()
+                || args["input"].get("machine-id").is_some())
+        {
+            query["cleanOnly"] = json!(true);
+        }
         let mut page = match self.call("actions-list", query.clone()).await {
             Err(error) if !fleet && query["area"].is_string() => {
                 let all = self.call("actions-list", json!({})).await?;
@@ -327,6 +337,7 @@ impl Account {
                     "Use machine-id with a repository target and without explicit targets.",
                 ));
             }
+            given.insert("clean-only".into(), json!(true));
             for copy in page["current"].as_array().into_iter().flatten() {
                 if copy["machineId"] == *machine && !copy["blocked"].is_null() {
                     let reason = copy["blocked"]

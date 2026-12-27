@@ -22,11 +22,7 @@ export const PullDialog = confirmation(
     checkedOnly: Schema.optionalKey(Schema.Literal(true)),
   }),
   (h, { fleet, scope, checkedOnly }) => {
-    const targets = pullTargets(fleet, scope).map((target) =>
-      checkedOnly && target.skip === null && target.checkout.status._tag === "Failed"
-        ? { ...target, skip: "Git status unavailable" }
-        : target,
-    );
+    const targets = pullTargets(fleet, scope, { cleanOnly: checkedOnly });
 
     const runnable = targets.filter(({ skip }) => skip === null);
 
@@ -79,7 +75,12 @@ export const PullDialog = confirmation(
           ? null
           : {
               label: `Pull ${plural(runnable.length, "checkout")}`,
-              request: { _tag: "Pull", scope, targets: [first, ...rest] },
+              request: {
+                _tag: "Pull",
+                scope,
+                targets: [first, ...rest],
+                ...(checkedOnly && { cleanOnly: checkedOnly }),
+              },
             },
     };
   },
