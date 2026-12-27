@@ -75,7 +75,9 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
         account = { id: outcome.success.viewer.id, readAt };
       }
 
-      if (nearLimit) {
+      failure = outcome.success.failure ?? failure;
+
+      if (nearLimit || (failure && failure.reason !== "Unavailable")) {
         break;
       }
 
@@ -268,11 +270,15 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
       const renamed =
         nameWithOwner.toLowerCase() !== path.toLowerCase() ? { renamedTo: nameWithOwner } : {};
 
+      const cached = previous?.pullRequests;
+
       if (
         !answer ||
-        (answer.details.incomplete && previous?.details && !previous.details.incomplete)
+        (answer.details.incomplete &&
+          previous?.details &&
+          !previous.details.incomplete &&
+          (!sameSecret(previous.token, token) || cached?.onlyOwn === answer.onlyOwn))
       ) {
-        const cached = previous?.pullRequests;
         repositories.set(key, {
           owner,
           path,
