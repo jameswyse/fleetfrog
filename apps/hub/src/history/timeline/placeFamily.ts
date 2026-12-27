@@ -3,8 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
 
-import { modelResponses } from "../../usage/modelResponses.ts";
-import { heldResponses } from "../../usage/usageCounter.ts";
+import { recordedResponses, heldResponses, responseKeys } from "../../usage/usageCounter.ts";
 import { readEarlierCopies } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
 import { promptEvents } from "../usageFormats.ts";
@@ -134,11 +133,18 @@ const readResponses = Effect.fnUntraced(function* (
       and e.kind='usage' and e.ordinal<s.events ${needed}
     order by e.session,e.ordinal`.pipe(Effect.flatMap(decodeReports));
 
+  const counted = yield* recordedResponses(owner, reports);
   const responses: RecordedResponse[] = [];
   const unusable: RecordedAt[] = [];
 
   for (const [session, recorded] of Map.groupBy(reports, (report) => report.session)) {
-    const reported = heldResponses(session, modelResponses(recorded.map(({ details }) => details)));
+    const local = counted.get(session);
+
+    if (!local) {
+      continue;
+    }
+
+    const reported = heldResponses(session, local);
 
     const at = (indexes: readonly number[]) => indexes.flatMap((index) => recorded[index] ?? []);
 
@@ -180,9 +186,18 @@ const readCopiedParts = Effect.fnUntraced(function* (
   const copied = new Set(shared.map(({ session, key }) => session + key));
 
   return new Map(
-    responses.flatMap(({ session, key, ordinals, at }) =>
-      copied.has(session + key)
-        ? [[session, { session, ordinal: Math.max(...ordinals), at: eventTime(at) }] as const]
+    responses.flatMap((response) =>
+      responseKeys(response).some((key) => copied.has(response.session + key))
+        ? [
+            [
+              response.session,
+              {
+                session: response.session,
+                ordinal: Math.max(...response.ordinals),
+                at: eventTime(response.at),
+              },
+            ] as const,
+          ]
         : [],
     ),
   );
