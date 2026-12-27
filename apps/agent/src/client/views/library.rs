@@ -33,6 +33,8 @@ struct Item {
 
 #[derive(Deserialize)]
 struct Match {
+    version: u64,
+    path: String,
     line: Option<String>,
 }
 
@@ -103,12 +105,23 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         archived_note(page, listing.archived_matches);
         return Some(());
     };
+    let by_file = input["sha256"].is_string();
     let matched = listing.items.iter().any(|item| item.found.is_some());
     if matched {
         for item in &listing.items {
             page.line(0, &[cell(&item.title).strong()]);
-            if let Some(line) = item.found.as_ref().and_then(|found| found.line.as_deref()) {
-                page.line(2, &[cell(line)]);
+            if let Some(found) = &item.found {
+                if by_file {
+                    page.prose(
+                        2,
+                        Tone::Plain,
+                        &format!("version {} · {}", found.version, one_line(&found.path)),
+                        None,
+                    );
+                }
+                if let Some(line) = &found.line {
+                    page.line(2, &[cell(line)]);
+                }
             }
             page.facts(
                 2,
@@ -149,15 +162,22 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             &rows,
         );
     }
-    let name = if input["archived"] == true {
+    let found = first.found.as_ref().filter(|_| by_file);
+    let name = if input["archived"] == true || found.is_some() {
         &first.item
     } else {
         &first.title
     };
-    page.hint(
-        "Open one with",
-        format!("fleetfrog library show {}", shell_word(name)),
-    );
+    let mut open = format!("fleetfrog library show {}", shell_word(name));
+    if let Some(found) = found {
+        let path = shell_word(&found.path);
+        open.push_str(&format!(
+            " --version {} --path={}",
+            found.version,
+            path.strip_prefix("-- ").unwrap_or(&path),
+        ));
+    }
+    page.hint("Open one with", open);
     more(page, listing.before.as_deref());
     archived_note(page, listing.archived_matches);
     Some(())

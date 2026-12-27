@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Array, Cause, Context, Effect, Layer, Schema } from "effect";
+import { Array, Cause, Context, Effect, Layer, Logger, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -700,6 +700,41 @@ const secondMachine = Effect.fnUntraced(function* ({ machines, now }: Hub) {
 
   return second;
 });
+
+test(
+  "the hub reports sessions blocked by another paired machine without naming them or counting deleted ones",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* collected;
+      const { history, machineId, key, owner, rpc, start } = hub;
+      const second = yield* secondMachine(hub);
+      const logs: string[] = [];
+      const logger = Logger.layer([Logger.map(Logger.formatJson, (entry) => logs.push(entry))]);
+
+      const check = (machine: MachineId) =>
+        history.position(machine, key).pipe(Effect.provide(logger));
+
+      const reports = () => logs.filter((entry) => entry.includes("still paired"));
+
+      assert.equal((yield* check(machineId))._tag, "Position");
+      assert.equal(reports().length, 0);
+      assert.equal((yield* check(second))._tag, "Held");
+      assert.equal(reports().length, 1);
+      assert.match(JSON.parse(reports()[0] ?? ""), {
+        annotations: { machine: second, tool: key.tool, blocked: 1 },
+      });
+      assert(!reports().join("").includes(key.session));
+
+      const raced = yield* history.append(second, start).pipe(Effect.provide(logger));
+      assert.equal(raced._tag, "Held");
+      assert.equal(reports().length, 2);
+
+      yield* rpc(owner, { _tag: "Purge", session: key.session, otherCopies: 0 });
+      assert.equal((yield* check(second))._tag, "Held");
+      assert.equal(reports().length, 2);
+    }),
+  ),
+);
 
 test(
   "another machine continues a session once the first machine is removed",

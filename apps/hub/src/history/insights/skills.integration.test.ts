@@ -453,6 +453,52 @@ const launch = (call: string, minute: number) => {
 
 const callKey = (id: string) => createHash("sha256").update(id).digest("hex");
 
+test(
+  "a skill keeps its measured size until its part of a reread arrives",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, key, machineId, position, prepare, read } = yield* orchard;
+      const recording = { ...key, tool: "claude-code" } as const;
+      const pieces = [header, ...launch("load", 1)];
+
+      const saved = yield* history.append(machineId, {
+        ...recording,
+        position,
+        pieces,
+        target: pieces.length,
+      });
+
+      assert(saved._tag === "Position");
+      const log = { ...recording, transcript: saved.position };
+      const skill = { kind: "skill", key: callKey("load"), characters: 1400 } as const;
+      yield* history.activity(machineId, { ...log, rows: [skill] });
+      yield* prepare;
+      assert.match(yield* read, [{ loads: 1, characters: 1400 }]);
+
+      const first = yield* history.activity(machineId, {
+        ...log,
+        events: 1,
+        rows: [{ kind: "settings", key: "start", version: "2" }],
+        chain: "b".repeat(32),
+      });
+
+      assert(first._tag === "Position");
+      assert.match(yield* read, [{ loads: 1, characters: 1400 }]);
+      yield* prepare;
+      assert.match(yield* read, [{ loads: 1, characters: 1400 }]);
+
+      yield* history.activity(machineId, {
+        ...log,
+        from: first.position,
+        rows: [{ ...skill, characters: 800 }],
+        chain: "c".repeat(32),
+      });
+      yield* prepare;
+      assert.match(yield* read, [{ loads: 1, characters: 800 }]);
+    }),
+  ),
+);
+
 for (const split of [false, true]) {
   test(
     `a reminder followed by full instructions counts once across ${split ? "two uploads" : "one upload"}`,

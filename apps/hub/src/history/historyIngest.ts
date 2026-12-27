@@ -119,6 +119,11 @@ const claimAbandoned = Effect.fnUntraced(function* (
   }
 });
 
+const reportBlocked = (machine: MachineId, tool: HistoryKeys["tool"], blocked: number) =>
+  Effect.logInfo(
+    "Some sessions only sync from the first machine to collect them. Changes on this machine won't sync while the first is still paired.",
+  ).pipe(Effect.annotateLogs({ machine, tool, blocked }));
+
 const readPositions = Effect.fnUntraced(function* (
   machine: MachineId,
   { tool, sessions }: HistoryKeys,
@@ -143,6 +148,12 @@ const readPositions = Effect.fnUntraced(function* (
         then json_build_object('pieces',r.pieces,'chain',r.chain) end as replacement
     from history_sessions h left join history_replacements r using(owner,session)
     where h.owner=${owner} and ${sql.in("h.session", ids)}`.pipe(Effect.flatMap(decodeStored));
+
+  const blocked = stored.filter((row) => row.elsewhere && !row.purged).length;
+
+  if (blocked > 0) {
+    yield* reportBlocked(machine, tool, blocked);
+  }
 
   const bySession = new Map(stored.map((row) => [row.session, row]));
 
@@ -201,7 +212,8 @@ const restart = Effect.fnUntraced(function* (
     return undefined;
   }
 
-  const [refused] = yield* sql`select 1 from history_sessions h
+  const [refused] = yield* sql`select not h.purged and h.machine<>${machine} as elsewhere
+    from history_sessions h
     where h.owner=${owner} and h.session=${session} and (
       h.purged or h.machine<>${machine}
       or h.source_tool is distinct from ${sourceTool}
@@ -211,6 +223,10 @@ const restart = Effect.fnUntraced(function* (
     )`;
 
   if (refused) {
+    if (refused.elsewhere === true) {
+      yield* reportBlocked(machine, tool, 1);
+    }
+
     return yield* hold;
   }
 

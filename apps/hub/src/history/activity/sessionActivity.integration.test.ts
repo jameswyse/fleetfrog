@@ -14,7 +14,7 @@ import { overlapWrites } from "../../persistence/testDatabase.ts";
 import { sentFromThread } from "../apps/testT3Prompts.ts";
 import { lockHistory } from "../lockHistory.ts";
 import { hubSessionId } from "../recordingId.ts";
-import { common, header, line, origin, setup } from "../testHistory.ts";
+import { claudeResponse, common, header, line, origin, setup, usageRead } from "../testHistory.ts";
 
 import type { ToolFailure } from "@fleetfrog/protocol/domain/history";
 
@@ -397,6 +397,59 @@ test(
 
       assert.deepEqual(yield* history.activity(machineId, { ...recording, rows: work }), current);
       assert.equal((yield* stored).length, rows.length);
+    }),
+  ),
+);
+
+test(
+  "a partial reread updates matching outcomes but keeps earlier successes and failures until it finishes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, claude, recording, failures, reader, usageCounter } =
+        yield* uploaded;
+
+      const extra = claudeResponse("reply", at, 5);
+
+      const appended = yield* history.append(machineId, {
+        ...claude,
+        position: recording.transcript,
+        target: pieces.length + 1,
+        pieces: [extra],
+      });
+
+      assert(appended._tag === "Position");
+      const log = { ...recording, transcript: appended.position };
+
+      const totals = Effect.gen(function* () {
+        yield* usageCounter.countStale;
+
+        return (yield* reader.client("Usage", {
+          ...usageRead,
+          from: "2026-09-01",
+          to: "2026-09-02",
+        })).total;
+      });
+
+      yield* history.activity(machineId, { ...log, rows: work });
+      const before = yield* totals;
+      assert.match(before, { output: 5 });
+      const cancelled = { kind: "tool", key: "pump", event: pump, outcome: "cancelled" } as const;
+      const partial = { ...log, rows: [cancelled], events: 3, chain: half };
+      const saved = yield* history.activity(machineId, partial);
+      assert(saved._tag === "Position");
+      assert.deepEqual(yield* history.activity(machineId, partial), saved);
+      assert.match((yield* failures)[0], { outcome: "cancelled", recorded: true });
+      assert.deepEqual((yield* failures).slice(1), known.slice(1));
+      assert.deepEqual(yield* totals, before);
+
+      yield* history.activity(machineId, {
+        ...log,
+        from: saved.position,
+        rows: [work[0]],
+        chain: whole,
+      });
+      assert.deepEqual((yield* failures).slice(1), [null, null, null]);
+      assert.deepEqual(yield* totals, before);
     }),
   ),
 );

@@ -4,6 +4,7 @@ import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { PullRequestPage } from "@fleetfrog/protocol/dashboard/pullRequests";
 import { wholeDays } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
+import { Disk, diskShare } from "@fleetfrog/protocol/domain/disk";
 import {
   BodyWindow,
   HistoryRead,
@@ -15,6 +16,7 @@ import {
 import { LimitTool } from "@fleetfrog/protocol/domain/limits";
 import { RepositoryKeyFromRemote } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { UsageFilters, UsageRead } from "@fleetfrog/protocol/domain/usage";
+import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 import {
   hasLocalWork,
   locateProjects,
@@ -87,20 +89,46 @@ const tokenCounts =
 const purpose = Link.fields.purpose.pipe(Schema.withDecodingDefaultKey(Effect.succeed("")));
 const worktrees = Schema.optionalKey(Schema.Boolean);
 
-const ComparedMachine = VisibleMachine.mapFields((fields) => ({
+const UsedPercent = Schema.NullOr(Count.check(Schema.isLessThanOrEqualTo(100)));
+
+const MachineForClient = VisibleMachine.mapFields((fields) => ({
+  ...fields,
+  usage: Schema.NullOr(
+    fields.usage.members[0].mapFields((usage) => ({
+      ...usage,
+      memoryUsedPercent: UsedPercent,
+      disks: Schema.Array(Disk.mapFields((disk) => ({ ...disk, usedPercent: UsedPercent }))),
+    })),
+  ),
+}));
+
+const ComparedMachine = MachineForClient.mapFields((fields) => ({
   ...Struct.pick(fields, ["machineId", "label", "purpose", "connection"]),
   system: Schema.NullOr(
     fields.system.members[0].mapFields(Struct.pick(["os", "cpu", "memoryBytes"])),
   ),
   usage: Schema.NullOr(
     fields.usage.members[0].mapFields(
-      Struct.pick(["cpuUsedShare", "memoryUsedBytes", "disks", "sampledAt"]),
+      Struct.pick(["cpuUsedShare", "memoryUsedBytes", "memoryUsedPercent", "disks", "sampledAt"]),
     ),
   ),
 }));
 
-const encodeMachines = Schema.encodeSync(Schema.toCodecJson(Schema.Array(VisibleMachine)));
+const encodeMachines = Schema.encodeSync(Schema.toCodecJson(Schema.Array(MachineForClient)));
 const encodeComparison = Schema.encodeSync(Schema.toCodecJson(Schema.Array(ComparedMachine)));
+const usedPercent = (share: number | null) => (share === null ? null : Math.round(100 * share));
+
+function withUsedPercent({ usage, ...machine }: VisibleMachine) {
+  return {
+    ...machine,
+    usage: usage && {
+      ...usage,
+      memoryUsedPercent: usedPercent(usageShares(usage, machine.system).memory),
+      disks: usage.disks.map((disk) => ({ ...disk, usedPercent: usedPercent(diskShare(disk)) })),
+    },
+  };
+}
+
 const encodePulls = Schema.encodeSync(Schema.toCodecJson(PullRequestPage));
 const read = (client: Client) => client("ReadProjects", {}).pipe(requestResult);
 
@@ -214,7 +242,7 @@ export const operations = [
     "machines-list",
     "read",
     [],
-    "Compare machines and their latest readings. Give a machine ID for full details, including features, agent versions, hardware and links. Check usage.sampledAt on offline machines. usage.disks covers local disks and ZFS pools on Linux, the startup disk on Mac, and sometimes fewer with older agents. holdsHome marks the home disk. codingAgents is null until reported. Disabling repositories hides them. Disabling sessions stops collection but leaves earlier sessions readable.",
+    "Compare machines and their latest readings. Give a machine ID for full details, including features, agent versions, hardware and links. Check usage.sampledAt on offline machines. memoryUsedPercent and each disk's usedPercent are whole percentages, or null if unknown. Disk usage treats purgeable space as free. usage.disks covers local disks and ZFS pools on Linux, the startup disk on Mac, and sometimes fewer with older agents. holdsHome marks the home disk. codingAgents is null until reported. Disabling repositories hides them. Disabling sessions stops collection but leaves earlier sessions readable.",
     Schema.Struct({ machine: machineFilter }),
     (client, { machine: chosen }) =>
       client("ReadMachines", chosen === undefined ? {} : { machine: chosen }).pipe(
@@ -222,8 +250,10 @@ export const operations = [
         Effect.map((machines) => ({
           machines:
             chosen === undefined
-              ? encodeComparison(machines)
-              : encodeMachines(machines.filter(({ machineId }) => machineId === chosen)),
+              ? encodeComparison(machines.map(withUsedPercent))
+              : encodeMachines(
+                  machines.filter(({ machineId }) => machineId === chosen).map(withUsedPercent),
+                ),
         })),
       ),
   ),
