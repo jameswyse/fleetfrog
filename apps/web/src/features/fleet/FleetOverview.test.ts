@@ -1174,8 +1174,14 @@ test(
     withFleet(
       ({ play }) =>
         Effect.gen(function* () {
-          assert(play.root.query(link("Tailscale key expired")));
-          yield* play.expect(link("Agent update failed")).toHaveAttribute(
+          assert(play.root.query(link("Tailscale key expired on Cedar")));
+          yield* play
+            .expect(link("Tailscale key expired on Oak"))
+            .toHaveAttribute(
+              "href",
+              AppRoute.Machine.href({ params: { machineId: laptopId }, search: {} }),
+            );
+          yield* play.expect(link("Agent update failed on Cedar")).toHaveAttribute(
             "href",
             AppRoute.Machine.href({
               params: { machineId: offline.id },
@@ -1189,6 +1195,13 @@ test(
           machines: [
             {
               ...offline,
+              id: laptopId,
+              customName: "Oak",
+              tailscale: { ...tailscaleDevice, keyExpiresAt: at },
+            },
+            {
+              ...offline,
+              customName: "Cedar",
               tailscale: { ...tailscaleDevice, keyExpiresAt: at },
               update: { _tag: "Failed", version: "1.1.0", failures: 1, message: "Disk full", at },
             },

@@ -1,12 +1,22 @@
 import { randomUUID } from "node:crypto";
 
-import { Context, Data, DateTime, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect";
+import {
+  Context,
+  Data,
+  DateTime,
+  Effect,
+  Layer,
+  Schema,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { DiskMeasurement, DiskUse, DiskUseResult } from "@fleetfrog/protocol/domain/diskUse";
 
-import { AgentSessions } from "../agents/agentSessions.ts";
+import { AgentSessions, type OnlineAgent } from "../agents/agentSessions.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
 import type { DiskUseState } from "@fleetfrog/protocol/domain/diskUse";
@@ -25,8 +35,6 @@ type Attempt = Data.TaggedEnum<{
 const Attempt = Data.taggedEnum<Attempt>();
 
 type Attempts = ReadonlyMap<MachineId, Attempt>;
-
-const disconnected = "Measurement stopped. Try again when the machine reconnects.";
 
 const encodeDiskUse = Schema.encodeSync(JsonColumn(DiskUse));
 
@@ -66,6 +74,8 @@ export class DiskUseMeasurements extends Context.Service<
       const sessions = yield* AgentSessions;
       const attempts = yield* SubscriptionRef.make<Attempts>(new Map());
 
+      const commands = yield* Semaphore.make(1);
+
       const record = (machineId: MachineId, attempt: Attempt) =>
         SubscriptionRef.update(attempts, (current) => new Map(current).set(machineId, attempt));
 
@@ -92,31 +102,46 @@ export class DiskUseMeasurements extends Context.Service<
         return row?.measurement ?? null;
       });
 
-      yield* sessions.changes.pipe(
-        Stream.runForEach((online) =>
-          SubscriptionRef.update(attempts, (current) => {
-            const lost = [...current].filter(
-              ([machineId, attempt]) =>
-                attempt._tag === "Running" &&
-                online.get(machineId)?.sessionId !== attempt.sessionId,
-            );
+      const start = Effect.fnUntraced(function* (machineId: MachineId, session: OnlineAgent) {
+        if (!session.capabilities.measuresDiskUse) {
+          yield* record(
+            machineId,
+            Attempt.Failed({ message: "Update the agent before measuring this disk." }),
+          );
 
-            return lost.length === 0
-              ? current
-              : new Map([
-                  ...current,
-                  ...lost.map(
-                    ([machineId]) =>
-                      [
-                        machineId,
-                        Attempt.Failed({
-                          message: disconnected,
-                        }),
-                      ] as const,
-                  ),
-                ]);
+          return;
+        }
+
+        const requestId = randomUUID();
+        yield* record(
+          machineId,
+          Attempt.Running({
+            requestId,
+            sessionId: session.sessionId,
+            startedAt: yield* DateTime.now,
           }),
-        ),
+        );
+        yield* sessions.send(
+          machineId,
+          HubCommand.cases.MeasureDiskUse.make({ requestId }),
+          session.since,
+        );
+      });
+
+      const restartInterrupted = Effect.gen(function* () {
+        const online = yield* sessions.online;
+
+        for (const [machineId, attempt] of yield* SubscriptionRef.get(attempts)) {
+          const session = online.get(machineId);
+
+          if (attempt._tag === "Running" && session && session.sessionId !== attempt.sessionId) {
+            yield* start(machineId, session);
+          }
+        }
+      }).pipe(Semaphore.withPermits(commands, 1));
+
+      yield* sessions.changes.pipe(
+        Stream.runForEach(() => restartInterrupted),
         Effect.forkScoped,
       );
 
@@ -133,47 +158,48 @@ export class DiskUseMeasurements extends Context.Service<
             ),
             Stream.withSpan("DiskUseMeasurements.watch"),
           ),
-        measure: Effect.fn("DiskUseMeasurements.measure")(function* (machineId) {
-          const session = (yield* sessions.online).get(machineId);
-          const running = (yield* SubscriptionRef.get(attempts)).get(machineId);
+        measure: Effect.fn("DiskUseMeasurements.measure")(
+          function* (machineId) {
+            if ((yield* SubscriptionRef.get(attempts)).get(machineId)?._tag === "Running") {
+              return;
+            }
 
-          if (running?._tag === "Running") {
-            return;
-          }
+            const session = (yield* sessions.online).get(machineId);
 
-          if (session?.capabilities.measuresDiskUse !== true) {
-            yield* record(
-              machineId,
-              Attempt.Failed({ message: "The machine is offline. Try again when it reconnects." }),
+            if (!session) {
+              yield* record(
+                machineId,
+                Attempt.Failed({
+                  message: "The machine is offline. Try again when it reconnects.",
+                }),
+              );
+
+              return;
+            }
+
+            yield* start(machineId, session);
+          },
+          Semaphore.withPermits(commands, 1),
+        ),
+        stop: Effect.fn("DiskUseMeasurements.stop")(
+          function* (machineId) {
+            const previous = yield* SubscriptionRef.getAndUpdate(attempts, (current) =>
+              without(current, machineId),
             );
 
-            return;
-          }
+            const attempt = previous.get(machineId);
+            const session = (yield* sessions.online).get(machineId);
 
-          const requestId = randomUUID();
-
-          yield* record(
-            machineId,
-            Attempt.Running({
-              requestId,
-              sessionId: session.sessionId,
-              startedAt: yield* DateTime.now,
-            }),
-          );
-
-          const reached = yield* sessions.send(
-            machineId,
-            HubCommand.cases.MeasureDiskUse.make({ requestId }),
-          );
-
-          if (reached !== session.sessionId) {
-            yield* finish({ machineId, requestId }, disconnected);
-          }
-        }),
-        stop: Effect.fn("DiskUseMeasurements.stop")(function* (machineId) {
-          yield* SubscriptionRef.update(attempts, (current) => without(current, machineId));
-          yield* sessions.send(machineId, HubCommand.cases.StopMeasuringDiskUse.make({}));
-        }),
+            if (attempt?._tag === "Running" && session?.sessionId === attempt.sessionId) {
+              yield* sessions.send(
+                machineId,
+                HubCommand.cases.StopMeasuringDiskUse.make({}),
+                session.since,
+              );
+            }
+          },
+          Semaphore.withPermits(commands, 1),
+        ),
         receive: Effect.fn("DiskUseMeasurements.receive")(function* ({
           machineId,
           requestId,
@@ -181,7 +207,11 @@ export class DiskUseMeasurements extends Context.Service<
         }) {
           const attempt = (yield* SubscriptionRef.get(attempts)).get(machineId);
 
-          if (attempt?._tag !== "Running" || attempt.requestId !== requestId) {
+          if (
+            attempt?._tag !== "Running" ||
+            attempt.requestId !== requestId ||
+            (yield* sessions.online).get(machineId)?.sessionId !== attempt.sessionId
+          ) {
             return;
           }
 

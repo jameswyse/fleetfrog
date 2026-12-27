@@ -25,9 +25,28 @@ const diskUse = (bytes: number): DiskUse => ({
   ],
 });
 
-const connectPump = Effect.gen(function* () {
+const connect = Effect.fnUntraced(function* (
+  { measuresDiskUse }: { measuresDiskUse: boolean } = { measuresDiskUse: true },
+) {
   const sessions = yield* AgentSessions;
 
+  const commands = yield* sessions.connect({
+    machineId,
+    capabilities: {
+      allowedTiers: [],
+      policyReadable: true,
+      updatesItself: false,
+      measuresDiskUse,
+    },
+  });
+
+  return yield* commands.pipe(
+    Stream.filter((command) => command._tag !== "Configure"),
+    Stream.toQueue({ capacity: "unbounded" }),
+  );
+});
+
+const connectPump = Effect.gen(function* () {
   yield* MachineStore.use((machines) =>
     machines.create({
       owner: null,
@@ -50,20 +69,7 @@ const connectPump = Effect.gen(function* () {
     }),
   );
 
-  const commands = yield* sessions.connect({
-    machineId,
-    capabilities: {
-      allowedTiers: [],
-      policyReadable: true,
-      updatesItself: false,
-      measuresDiskUse: true,
-    },
-  });
-
-  return yield* commands.pipe(
-    Stream.filter((command) => command._tag !== "Configure"),
-    Stream.toQueue({ capacity: "unbounded" }),
-  );
+  return yield* connect();
 });
 
 const nextMeasuring = Effect.fnUntraced(function* (commands: Effect.Success<typeof connectPump>) {
@@ -175,22 +181,76 @@ test(
 );
 
 test(
-  "stops waiting for a machine that disconnects while it measures",
+  "an interrupted measurement restarts on reconnect and ignores the previous agent's report",
   testEffect(() =>
     Effect.gen(function* () {
       const measurements = yield* DiskUseMeasurements;
       const sessions = yield* AgentSessions;
-      yield* connectPump;
+      const commands = yield* connectPump;
       const states = yield* watchedStates;
 
       assert.deepEqual(yield* Queue.take(states), ["Idle", null]);
       yield* measurements.measure(machineId);
+      const first = yield* nextMeasuring(commands);
       assert.deepEqual(yield* Queue.take(states), ["Measuring", null]);
       yield* sessions.disconnect(machineId);
-      assert.deepEqual(yield* Queue.take(states), ["Failed", null]);
 
+      const resumed = yield* connect();
+      assert.deepEqual(yield* Queue.take(states), ["Measuring", null]);
+      const retry = yield* nextMeasuring(resumed);
+      assert.notEqual(first, retry);
+      yield* measurements.receive({
+        machineId,
+        requestId: first,
+        result: { _tag: "Failed", message: "Stopped" },
+      });
+      yield* measurements.receive({
+        machineId,
+        requestId: retry,
+        result: { _tag: "Measured", use: diskUse(70) },
+      });
+      assert.deepEqual(yield* Queue.take(states), ["Idle", 70]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "replacing an agent retries once and stopping while offline cancels the next retry",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const sessions = yield* AgentSessions;
+      const commands = yield* connectPump;
       yield* measurements.measure(machineId);
+      const first = yield* nextMeasuring(commands);
+      const replacement = yield* connect();
+      assert.notEqual(yield* nextMeasuring(replacement), first);
+      yield* sessions.disconnect(machineId);
+      yield* measurements.stop(machineId);
+      const resumed = yield* connect();
+      yield* sessions.refresh([machineId]);
+      assert.equal((yield* Queue.take(resumed))._tag, "Refresh");
+      const [state] = yield* measurements.watch(machineId).pipe(Stream.take(1), Stream.runCollect);
+      assert.equal(state?.measurement._tag, "Idle");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "an older agent cannot restart a measurement and never receives the command",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const commands = yield* connectPump;
+      const states = yield* watchedStates;
+      assert.deepEqual(yield* Queue.take(states), ["Idle", null]);
+      yield* measurements.measure(machineId);
+      yield* nextMeasuring(commands);
+      assert.deepEqual(yield* Queue.take(states), ["Measuring", null]);
+      const older = yield* connect({ measuresDiskUse: false });
       assert.deepEqual(yield* Queue.take(states), ["Failed", null]);
+      yield* AgentSessions.use((sessions) => sessions.refresh([machineId]));
+      assert.equal((yield* Queue.take(older))._tag, "Refresh");
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );

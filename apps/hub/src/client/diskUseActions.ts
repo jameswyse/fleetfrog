@@ -91,13 +91,18 @@ export const diskUseActions = Effect.gen(function* () {
 
   const read = Effect.fnUntraced(function* (fleet: Fleet, machine: Machine) {
     const { latest, measurement } = yield* stateOf(machine.id);
+    const waiting = measurement._tag === "Measuring" && machine.connection._tag === "Offline";
 
     return {
       current: {
         machineId: machine.id,
         name: machineLabel(machine),
-        blocked: measuringProblem(machine),
-        measurement: measurementState(measurement),
+        blocked: waiting
+          ? "Measurement will restart when the machine reconnects. Use change=Stop to cancel."
+          : measuringProblem(machine),
+        measurement: waiting
+          ? { state: "WaitingForReconnect", startedAt: measurement.startedAt.toJSON() }
+          : measurementState(measurement),
         latest: latest && diskUseSummary(latest, measuredCopies(latest, fleet, machine.id)),
       },
       revision: revisionFor(machine, measurement),
