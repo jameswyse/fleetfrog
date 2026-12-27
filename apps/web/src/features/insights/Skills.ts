@@ -59,7 +59,7 @@ export function Skills<M>(
     label: string,
     value: ReturnType<typeof example<M>>,
     detail?: string | null,
-    display = "",
+    display = "@min-[17rem]:@max-[52rem]:grid @min-[17rem]:@max-[52rem]:row-span-3 grid-rows-subgrid",
   ) =>
     h.div
       .class("flex flex-col min-w-0 wrap-anywhere @min-[52rem]:items-end " + display)
@@ -125,11 +125,13 @@ export function Skills<M>(
     return h.li
       .key("skill-" + skill)
       .class(
-        "grid grid-cols-3 @max-[17rem]:grid-cols-1 gap-x-3 gap-y-2 border-t border-line px-4 py-3 @min-[52rem]:grid-cols-subgrid @min-[52rem]:col-span-full @min-[52rem]:items-center @min-[52rem]:gap-x-5",
+        "grid grid-cols-3 @max-[17rem]:grid-cols-1 gap-x-3 @max-[17rem]:gap-y-2 border-t border-line px-4 py-3 @min-[52rem]:grid-cols-subgrid @min-[52rem]:col-span-full @min-[52rem]:items-center @min-[52rem]:gap-x-5",
       )
       .children(
         h.div
-          .class("col-span-full min-w-0 wrap-anywhere @min-[52rem]:col-span-1")
+          .class(
+            "col-span-full min-w-0 wrap-anywhere @min-[17rem]:@max-[52rem]:mb-2 @min-[52rem]:col-span-1",
+          )
           .children(
             h.h3.class("font-medium").children(skill),
             skillSources(item),
@@ -162,7 +164,7 @@ export function Skills<M>(
         characters === null
           ? h.span
               .class(
-                "self-center text-sm text-ink-muted @min-[23rem]:col-span-full @min-[52rem]:col-span-3 @min-[52rem]:text-right",
+                "self-center text-sm text-ink-muted @min-[17rem]:col-span-2 @min-[17rem]:@max-[52rem]:row-span-3 @min-[52rem]:col-span-3 @min-[52rem]:text-right",
               )
               .children("Text size unknown")
           : [
@@ -183,7 +185,7 @@ export function Skills<M>(
         repeats > 0 &&
           h.div
             .class(
-              "col-span-full flex flex-wrap items-center gap-x-2 text-[0.8125rem] text-ink-muted @min-[52rem]:hidden",
+              "col-span-full flex flex-wrap items-center gap-x-2 @min-[17rem]:mt-2 text-[0.8125rem] text-ink-muted @min-[52rem]:hidden",
             )
             .children(
               example(h, plural(repeats, "repeat"), item.example, `Open a repeat load of ${skill}`),
