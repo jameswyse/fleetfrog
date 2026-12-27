@@ -3,10 +3,12 @@ import { Rpc, RpcGroup } from "effect/rpc";
 
 import { ActionOutcome } from "../domain/action.ts";
 import { BatchId } from "../domain/activity.ts";
+import { Operation } from "../domain/checkout.ts";
 import { Count } from "../domain/count.ts";
 import { ApprovalAction } from "../domain/hubEvent.ts";
 import { MachineId } from "../domain/machine.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
+import { RemoteCheck } from "../domain/trash.ts";
 import { LibraryKindName } from "../library/libraryItem.ts";
 import { Id } from "../projects/projectFields.ts";
 import { Changes } from "./changeTopic.ts";
@@ -24,12 +26,83 @@ export const AskingReason = Schema.Trim.check(
   }),
 );
 
+export const FoundKind = Schema.Literals([
+  "UnpushedBranch",
+  "ChangedFile",
+  "NewFile",
+  "IgnoredFile",
+  "Stash",
+  "UnpushedTag",
+  "TrashedBranch",
+  "TrashedStash",
+  "Cache",
+]);
+export type FoundKind = typeof FoundKind.Type;
+
+export const FoundItems = Schema.Struct({
+  kind: FoundKind,
+  items: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      commits: Schema.optionalKey(Count),
+      sizeBytes: Schema.optionalKey(Count),
+      isNew: Schema.Boolean,
+    }),
+  ),
+  total: Count,
+});
+export type FoundItems = typeof FoundItems.Type;
+
+const folder = {
+  machineId: MachineId,
+  machine: Schema.String,
+  repositoryKey: RepositoryKey,
+  path: Schema.String,
+};
+
+const inspectedFolder = {
+  ...folder,
+  lost: Schema.Array(FoundItems),
+  caches: Schema.NullOr(FoundItems),
+  changedSinceAsked: Schema.Boolean,
+};
+
 export const ApprovalFindings = Schema.TaggedUnion({
+  DeleteCopy: {
+    ...inspectedFolder,
+    sizeBytes: Count,
+    remote: RemoteCheck,
+    unpushedCommits: Count,
+    submodules: Count,
+    brokenWorktrees: Count,
+    operation: Schema.NullOr(Operation),
+  },
+  RemoveWorktree: {
+    ...inspectedFolder,
+    branch: Schema.NullOr(Schema.String),
+    changes: Schema.Array(FoundItems),
+    changesGoTo: Schema.Literals(["Stash", "Trash"]),
+    detachedCommits: Count,
+    locked: Schema.NullOr(Schema.String),
+    missing: Schema.NullOr(Schema.Struct({ parentMissing: Schema.Boolean })),
+  },
+  EmptyTrash: {
+    items: Schema.Array(
+      Schema.Struct({
+        kind: Schema.Literals(["Checkout", "Branch", "Stash"]),
+        name: Schema.String,
+        machine: Schema.String,
+        repository: Schema.String,
+        branch: Schema.NullOr(Schema.String),
+        sizeBytes: Schema.NullOr(Count),
+        trashedAt: Schema.DateTimeUtc,
+        worktrees: Schema.Array(Schema.String),
+      }),
+    ),
+    alreadyGone: Count,
+  },
   Discard: {
-    machineId: MachineId,
-    machine: Schema.String,
-    repositoryKey: RepositoryKey,
-    path: Schema.String,
+    ...folder,
     branch: Schema.NullOr(Schema.String),
     switchTo: Schema.NullOr(Schema.String),
     files: Schema.Array(
@@ -91,6 +164,7 @@ export const Approval = Schema.TaggedUnion({
     expiresAt: Schema.DateTimeUtc,
     revision: Schema.String,
     findings: Schema.NullOr(ApprovalFindings),
+    checking: Schema.Boolean,
     problem: Schema.NullOr(Schema.String),
   },
   Running: { ...approved, batchId: BatchId },
@@ -98,6 +172,8 @@ export const Approval = Schema.TaggedUnion({
     ...approved,
     batchId: Schema.NullOr(BatchId),
     outcome: Schema.NullOr(ActionOutcome),
+    done: Count,
+    kept: Count,
   },
   Declined: { ...asked, decidedAt: Schema.DateTimeUtc },
   Expired: { ...asked, expiresAt: Schema.DateTimeUtc },

@@ -4,10 +4,12 @@ import { branchesInOtherWorktrees } from "@fleetfrog/protocol/domain/switchEligi
 import { outlineCell } from "@fleetfrog/protocol/domain/workingTrees";
 
 import {
-  inspectableCopies,
+  findInspected,
   namesInspected,
+  outdatedAgent,
   summariseInspection,
   type HeldInspection,
+  type InspectableCopy,
 } from "./checkoutInspections.ts";
 import { machineProblem, pageOf } from "./cleanupPage.ts";
 import { location, unavailable } from "./gitActions.ts";
@@ -170,13 +172,10 @@ export function stashesPage(fleet: Fleet, target: string) {
 }
 
 function worktreeProblem(
-  { changedFiles, untrackedFiles, ignored, locked, missing, nestedRepository }: WorktreeInspection,
+  { nestedRepository, names }: WorktreeInspection,
   operation: Operation | null,
+  asks: boolean,
 ) {
-  if (changedFiles + untrackedFiles > 0) {
-    return "It has changed or untracked files. Commit or stash them, then inspect it again.";
-  }
-
   if (operation !== null) {
     return `A ${operation} is in progress. Finish or abort it, then inspect it again.`;
   }
@@ -185,54 +184,61 @@ function worktreeProblem(
     return `It holds another repo at ${nestedRepository}. Move that somewhere else, then inspect it again.`;
   }
 
-  if (ignored.total > 0) {
-    return "Removing it would delete the files under ignored for good. Your person can remove it in the dashboard, or move them somewhere else and inspect it again.";
-  }
-
-  if (locked !== null) {
-    return "It's locked against removal. Your person can remove it in the dashboard.";
-  }
-
-  return missing?.parentMissing
-    ? "Its folder and the folder above it are gone, perhaps on a disk that isn't connected. Your person can remove it in the dashboard."
-    : null;
+  return asks && names === undefined ? outdatedAgent : null;
 }
 
-export function worktreePage(
-  fleet: Fleet,
-  { id, copy, clonePath, repositoryKey, pairedAt }: HeldInspection,
+export const removalNeedsApproval = ({
+  changedFiles,
+  untrackedFiles,
+  ignored,
+  locked,
+  missing,
+}: WorktreeInspection) =>
+  changedFiles + untrackedFiles + ignored.total > 0 ||
+  locked !== null ||
+  missing?.parentMissing === true;
+
+export function removalProblem(
+  { current, git, agentOutdated }: InspectableCopy,
   inspection: WorktreeInspection,
 ) {
-  const inspected = inspectableCopies(fleet, repositoryKey).find(
-    ({ current, selection, pairedAt: pairedNow }) =>
-      selection.worktree === copy.path &&
-      selection.path === clonePath &&
-      current.machineId === copy.machineId &&
-      pairedNow.epochMilliseconds === pairedAt.epochMilliseconds,
+  return (
+    current.blocked ??
+    (agentOutdated
+      ? outdatedAgent
+      : worktreeProblem(inspection, git?.operation ?? null, removalNeedsApproval(inspection)))
   );
+}
+
+export function worktreePage(fleet: Fleet, held: HeldInspection, inspection: WorktreeInspection) {
+  const inspected = findInspected(fleet, held);
 
   if (!inspected) {
     return undefined;
   }
 
-  const { current, operation, agentOutdated } = inspected;
+  const { id, copy, clonePath } = held;
   const result: InspectionResult = { _tag: "WorktreeInspected", inspection };
+  const asks = removalNeedsApproval(inspection);
 
   return pageOf(
     "RemoveWorktree",
     id,
-    "Give inspectionId to remove this linked worktree. Its folder is deleted, with the listed caches, which tools rebuild. Its branch stays in the repo. Commits on a detached HEAD that no branch holds go to the Trash as a branch. Commits it left behind earlier aren't saved.",
+    [
+      "Give inspectionId to remove this linked worktree. Its folder is deleted, with the listed caches, which tools rebuild. Its branch stays in the repo. Commits on a detached HEAD that no branch holds go to the Trash as a branch. Commits it left behind earlier aren't saved.",
+      asks &&
+        "It has changes, ignored files or a lock, or the folder above it is missing, so your person approves this on a page first. Files under ignored are deleted for good. Changed and untracked files go to a new stash, or to the Trash if you give changes as Discard. Give a short reason for your person to read, without secrets.",
+    ]
+      .filter(Boolean)
+      .join(" "),
     [
       {
         key: location(copy.machineId, copy.path),
         current: {
           ...copy,
           repositoryPath: clonePath,
-          blocked:
-            current.blocked ??
-            (agentOutdated
-              ? "The machine's agent is older than this hub. Update FleetFrog on it first."
-              : worktreeProblem(inspection, operation)),
+          blocked: removalProblem(inspected, inspection),
+          needsApproval: asks,
           ...summariseInspection(result),
           ...namesInspected(result),
         },

@@ -1,0 +1,147 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect, Schema, Stream } from "effect";
+import { assert, test } from "ubqtest";
+
+import { TrashId } from "@fleetfrog/protocol/domain/trash";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { cleanupClient } from "../client/testCleanupClient.ts";
+import { orchard } from "../client/testFleetClient.ts";
+import { approvalPage, receiptOf, waiting } from "./testApprovals.ts";
+
+const Listed = Schema.Array(Schema.Struct({ name: Schema.String, item: Schema.JsonObject }));
+
+const setup = Effect.gen(function* () {
+  const client = yield* cleanupClient;
+  const { hub, owner, copy, machineId, list, act } = client;
+
+  const trashed = (name: string) => ({
+    id: TrashId.make(randomUUID()),
+    originalPath: `/private-path/${name}`,
+    identity: copy.identity,
+    directoryName: name,
+    branch: "main",
+    lastCommit: null,
+    trashedAt: hub.now,
+    sizeBytes: 5000,
+    worktrees: [{ originalPath: "/private-path/pruning", trashedPath: "/trash/pruning" }],
+  });
+
+  const report = (...items: ReadonlyArray<ReturnType<typeof trashed>>) =>
+    hub.agent
+      .Report({ report: { _tag: "Trash", items } }, hub.asMachine)
+      .pipe(Effect.andThen(hub.feed.invalidate));
+
+  const ask = Effect.gen(function* () {
+    const page = yield* list("empty-trash", orchard);
+    const listed = yield* Schema.decodeUnknownEffect(Listed)(page.current);
+    assert(page.revision);
+
+    return yield* receiptOf(
+      yield* act(
+        "EmptyTrash",
+        { target: orchard, items: listed.map(({ item }) => ({ machineId, item })) },
+        page.revision,
+      ),
+    );
+  });
+
+  return { ...client, trashed, report, ask, page: approvalPage(hub, owner) };
+});
+
+test(
+  "only the items on the page go for good, and something trashed later stays",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, trashed, report, ask, page, commands, list } = yield* setup;
+      const shed = trashed("shed");
+      yield* report(shed);
+      const { requestId } = yield* ask;
+      yield* report(shed, trashed("later"));
+
+      const shown = waiting(yield* page.show(requestId));
+      assert.match(shown, {
+        name: "2 items in the Trash",
+        machine: /.+/,
+        problem: null,
+        findings: {
+          _tag: "EmptyTrash",
+          alreadyGone: 0,
+          items: [
+            { kind: "Checkout", name: "/private-path/shed", worktrees: ["/private-path/pruning"] },
+            { kind: "Stash", name: "Old fence" },
+          ],
+        },
+      });
+
+      assert.equal((yield* page.approve(requestId, shown.revision))._tag, "Running");
+
+      const sent = yield* commands.pipe(
+        Stream.filter((command) => command._tag === "RunAction"),
+        Stream.take(2),
+        Stream.runCollect,
+      );
+
+      assert.deepEqual(
+        new Set(sent.map(({ request }) => JSON.stringify(request))),
+        new Set(
+          [
+            { _tag: "Checkout", id: shed.id },
+            { _tag: "Stash", path: "/private-path/backend", ref: "refs/fleetfrog/stashes/c3" },
+          ].map((target) => JSON.stringify({ _tag: "Purge", target })),
+        ),
+      );
+
+      const [first, second] = sent;
+      assert(first && second);
+
+      const finish = (runId: typeof first.runId, message?: string) =>
+        hub.agent.ReportAction(
+          {
+            runId,
+            update: {
+              _tag: "Finished",
+              outcome:
+                message === undefined
+                  ? { _tag: "Succeeded", result: { _tag: "Purged" } }
+                  : { _tag: "Failed", message },
+              output: [],
+            },
+          },
+          hub.asMachine,
+        );
+
+      yield* finish(first.runId);
+      assert.equal((yield* page.show(requestId))._tag, "Running");
+      assert.match((yield* list("requests")).current, [{ requestId, state: "Running" }]);
+      yield* finish(second.runId, "It holds another repo.");
+      assert.match(yield* page.show(requestId), {
+        _tag: "Finished",
+        outcome: { _tag: "Failed" },
+        done: 1,
+        kept: 1,
+      });
+      assert.match((yield* list("requests")).current, [{ requestId, state: "Failed" }]);
+    }),
+  ),
+);
+
+test(
+  "an item restored before the decision drops off the page, which asks for another look",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { trashed, report, ask, page } = yield* setup;
+      yield* report(trashed("shed"));
+      const { requestId } = yield* ask;
+      const { revision } = waiting(yield* page.show(requestId));
+      yield* report();
+
+      const refused = waiting(yield* page.approve(requestId, revision));
+      assert.match(refused, {
+        name: "stash Old fence",
+        findings: { alreadyGone: 1, items: [{ kind: "Stash" }] },
+      });
+    }),
+  ),
+);

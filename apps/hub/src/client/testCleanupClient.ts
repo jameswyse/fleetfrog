@@ -15,6 +15,15 @@ export const done: ActionOutcome = {
 
 export const none = { items: [], total: 0 };
 
+export const foundNames = {
+  changed: none,
+  untracked: none,
+  stashes: { items: ["Half a trellis"], total: 1 },
+  unpushedTags: none,
+  deletedBranches: none,
+  droppedStashes: { items: ["Old fence"], total: 1 },
+};
+
 export const inspected: InspectionResult = {
   _tag: "Inspected",
   inspection: {
@@ -34,6 +43,7 @@ export const inspected: InspectionResult = {
     linkedWorktrees: 1,
     brokenWorktrees: 0,
     deletionProblem: null,
+    names: foundNames,
   },
 };
 

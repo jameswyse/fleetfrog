@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { InspectionResult } from "@fleetfrog/protocol/domain/trash";
 
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
+import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -29,4 +30,27 @@ export const inspectCheckout = Effect.gen(function* () {
 
     return yield* inspections.inspect({ machineId, path, worktree });
   });
+});
+
+export const inspectInBackground = Effect.gen(function* () {
+  const scope = yield* Effect.scope;
+  const inspect = yield* inspectCheckout;
+
+  return (
+    checkout: InspectedCheckout,
+    finish: (result: InspectionResult) => Effect.Effect<unknown>,
+  ) =>
+    inspect(checkout).pipe(
+      Effect.catch((error) =>
+        logStorageFailure(error).pipe(
+          Effect.as(
+            InspectionResult.cases.Failed.make({
+              message: "The hub couldn't access its data. Try again.",
+            }),
+          ),
+        ),
+      ),
+      Effect.flatMap(finish),
+      Effect.forkIn(scope),
+    );
 });

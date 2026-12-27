@@ -288,17 +288,14 @@ test(
 );
 
 test(
-  "remove-worktree refuses anything that couldn't be put back",
+  "remove-worktree refuses a nested repo, and work an older agent can't name",
   liveEffect(() =>
     Effect.gen(function* () {
       const { list, act, inspect } = yield* cleanupClient;
 
       const refusals: ReadonlyArray<readonly [Partial<WorktreeInspection>, string]> = [
-        [{ untrackedFiles: 1 }, "changed or untracked files"],
-        [{ ignored: { items: [{ path: ".env", sizeBytes: 10 }], total: 1 } }, "for good"],
         [{ nestedRepository: "vendor/pump" }, "another repo at vendor/pump"],
-        [{ locked: "" }, "locked against removal"],
-        [{ missing: { parentMissing: true } }, "a disk that isn't connected"],
+        [{ untrackedFiles: 1 }, "Update FleetFrog on it first"],
       ];
 
       for (const [changes, reason] of refusals) {

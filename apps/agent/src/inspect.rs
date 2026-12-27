@@ -860,12 +860,14 @@ pub async fn inspect_checkout(
     } = checkout_contents(location, &status.worktrees).await?;
     let unsaved = unsaved_files_digest(&location.path).await?;
     let names = checkout_names(&status, &unpushed_tags);
+    let submodules = count_submodules(location).await?;
     let on_no_remote = digest(&[
         &(remote == RemoteCheck::Fetched).to_string(),
         &unpushed_commits.to_string(),
         &list_unpushed(&tips).await?,
         &unpushed_tags.join("\n"),
-        &serde_json::to_string(&(&names, &unpushed_branches)).expect("names encode as JSON"),
+        &serde_json::to_string(&(&names, &unpushed_branches, &status.operation, submodules))
+            .expect("findings encode as JSON"),
     ]);
     let parent = paths::dirname(&location.path);
     let name = [paths::basename(&location.path)];
@@ -884,7 +886,7 @@ pub async fn inspect_checkout(
         unpushed_commits,
         unpushed_tags: unpushed_tags.len() as Count,
         operation: status.operation,
-        submodules: count_submodules(location).await?,
+        submodules,
         stashes: status.stashes.total,
         changed_files: status.changed.total,
         untracked_files: status.untracked.total,

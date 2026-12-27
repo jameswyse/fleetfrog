@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Clock, Deferred, Duration, Effect, Option, Schema, Struct } from "effect";
+import { Clock, Deferred, Duration, Effect, Equal, Option, Schema, Struct } from "effect";
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
@@ -10,15 +10,15 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { InspectionResult, nothingUnique } from "@fleetfrog/protocol/domain/trash";
 import { outlineCell, workingTreesOf } from "@fleetfrog/protocol/domain/workingTrees";
 
-import { inspectCheckout } from "../agents/inspectCheckout.ts";
+import { inspectInBackground } from "../agents/inspectCheckout.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { blockedAction, unavailable } from "./gitActions.ts";
 import { revisionOf } from "./settingActions.ts";
 
 import type { DateTime } from "effect";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import type { Inspection, WorktreeInspection } from "@fleetfrog/protocol/domain/trash";
 
 import type { InspectedCheckout } from "../agents/inspectCheckout.ts";
@@ -39,7 +39,7 @@ export interface HeldInspection {
   readonly id: string;
   readonly copy: { readonly machineId: MachineId; readonly name: string; readonly path: string };
   readonly clonePath: string;
-  readonly repositoryKey: string;
+  readonly repositoryKey: RepositoryKey;
   readonly pairedAt: DateTime.Utc;
   readonly startedAt: number;
   readonly answer: Deferred.Deferred<InspectionResult>;
@@ -65,7 +65,7 @@ export function inspectableCopies(
 ) {
   return [...repositories, ...archive]
     .filter(({ key }) => key === target)
-    .flatMap(({ checkouts }) =>
+    .flatMap(({ key, checkouts }) =>
       machines.flatMap((machine) => {
         const entries = checkouts.filter(({ machineId }) => machineId === machine.id);
         const problem = inspectionProblem(machine);
@@ -85,8 +85,9 @@ export function inspectableCopies(
                 archived: (entry ?? clone.main?.entry)?.checkout.placement._tag === "Archive",
                 blocked: problem ?? (away ? unavailable : null),
               },
+              repositoryKey: key,
               pairedAt: machine.pairedAt,
-              operation: git?.operation ?? null,
+              git,
               agentOutdated: agentBehindHub(machine, hubVersion),
               selection: {
                 machineId: machine.id,
@@ -99,6 +100,27 @@ export function inspectableCopies(
       }),
     );
 }
+
+export type InspectableCopy = ReturnType<typeof inspectableCopies>[number];
+
+export const outdatedAgent =
+  "The machine's agent is older than this hub. Update FleetFrog on it first.";
+
+export type InspectedFolder = Pick<HeldInspection, "clonePath" | "repositoryKey" | "pairedAt"> & {
+  readonly copy: Pick<HeldInspection["copy"], "machineId" | "path">;
+};
+
+export const findInspected = (
+  fleet: Fleet,
+  { copy, clonePath, repositoryKey, pairedAt }: InspectedFolder,
+) =>
+  inspectableCopies(fleet, repositoryKey).find(
+    ({ current, selection, pairedAt: pairedNow }) =>
+      current.machineId === copy.machineId &&
+      current.path === copy.path &&
+      selection.path === clonePath &&
+      Equal.equals(pairedNow, pairedAt),
+  );
 
 const inspectRevision = (target: string, copies: ReturnType<typeof inspectableCopies>) =>
   revisionOf("inspect", [
@@ -124,13 +146,13 @@ export function summariseInspection(result: InspectionResult) {
     Inspected: ({ inspection }) => ({
       state: "Checked" as const,
       nothingUnique: nothingUnique(inspection),
-      ...Struct.omit(inspection, ["fingerprint", "unpushedBranches"]),
+      ...Struct.omit(inspection, ["fingerprint", "unpushedBranches", "names"]),
       unpushedBranches: inspection.unpushedBranches.length,
       ...countNames(inspection),
     }),
     WorktreeInspected: ({ inspection }) => ({
       state: "Checked" as const,
-      ...Struct.omit(inspection, ["fingerprint", "path"]),
+      ...Struct.omit(inspection, ["fingerprint", "path", "names"]),
       ...countNames(inspection),
     }),
   });
@@ -141,22 +163,22 @@ export function namesInspected(result: InspectionResult) {
     return { state: "Failed" as const, message: result.message };
   }
 
-  const { ignored, caches } = result.inspection;
+  const { ignored, caches, names } = result.inspection;
 
   return {
     state: "Checked" as const,
     ...(result._tag === "Inspected" && {
       unpushedBranches: result.inspection.unpushedBranches,
     }),
+    ...(names && { names }),
     ignored,
     caches: caches.toSorted((left, right) => right.sizeBytes - left.sizeBytes),
   };
 }
 
 export const checkoutInspections = Effect.gen(function* () {
-  const scope = yield* Effect.scope;
   const feed = yield* FleetFeed;
-  const inspect = yield* inspectCheckout;
+  const inspect = yield* inspectInBackground;
   const held = new Map<string, ReadonlyArray<HeldInspection>>();
 
   const heldBy = ({ owner, id }: Grant) => JSON.stringify([owner, id]);
@@ -285,7 +307,7 @@ export const checkoutInspections = Effect.gen(function* () {
       id: randomUUID(),
       copy: { machineId, name: copy.current.machine, path },
       clonePath: copy.selection.path,
-      repositoryKey: target,
+      repositoryKey: copy.repositoryKey,
       pairedAt: copy.pairedAt,
       startedAt,
       answer: Deferred.makeUnsafe(),
@@ -293,19 +315,7 @@ export const checkoutInspections = Effect.gen(function* () {
 
     held.set(client, [...finished.slice(-mostFinished), ...running, inspection]);
 
-    yield* inspect(copy.selection).pipe(
-      Effect.catch((error) =>
-        logStorageFailure(error).pipe(
-          Effect.as(
-            InspectionResult.cases.Failed.make({
-              message: "The hub couldn't access its data. Try again.",
-            }),
-          ),
-        ),
-      ),
-      Effect.flatMap((result) => Deferred.succeed(inspection.answer, result)),
-      Effect.forkIn(scope),
-    );
+    yield* inspect(copy.selection, (result) => Deferred.succeed(inspection.answer, result));
 
     return {
       result: { inspectionId: inspection.id },
