@@ -49,6 +49,19 @@ for (const [held, reason] of [
       await expect(message).toBeVisible();
       await expect(reload).toBeVisible();
       await expect(connected).toBeVisible();
+
+      await browser.evaluate(`() => {
+        const draft = document.createElement("textarea");
+        draft.value = "Unsaved";
+        document.body.append(draft);
+      }`);
+      await reload.click();
+      await expect(
+        screen.getByText("Reloading may lose changes on this page.", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        screen.getByRole("button", { name: "Reload anyway", exact: true }),
+      ).toBeVisible();
     } finally {
       page.resolve();
 
@@ -59,6 +72,6 @@ for (const [held, reason] of [
 
     await expect(screen.getByRole("searchbox", { name: "Search repositories" })).toBeVisible();
     await expect(message).toHaveCount(0);
-    await expect(reload).toHaveCount(0);
+    await expect(screen.getByRole("button", { name: /^Reload/ })).toHaveCount(0);
   });
 }

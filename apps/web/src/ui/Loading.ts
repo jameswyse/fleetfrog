@@ -2,7 +2,7 @@ import { Effect, Schema, Stream } from "effect";
 import { Command, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { ReloadUnlessEditing } from "#/app/reload.ts";
+import { Reload, ReloadUnlessEditing } from "#/app/reload.ts";
 
 import { Button, Spinner } from "./Button.ts";
 
@@ -17,7 +17,11 @@ const explanations = {
   Repositories: "Still waiting for your repos.",
 };
 
-const Message = UiSchema.TaggedEnum({ Waited: {}, RequestedReload: {} });
+const Message = UiSchema.TaggedEnum({
+  Waited: {},
+  RequestedReload: {},
+  CheckedForChanges: { reloaded: Schema.Boolean },
+});
 
 const explainWait = Subscription.make(
   "explainWait",
@@ -27,23 +31,39 @@ const explainWait = Subscription.make(
 const LoadingDetail = Html.component({
   name: "LoadingDetail",
   props: Schema.Struct({ reason: LoadingReason }),
-  model: Schema.Boolean,
+  model: Schema.Literals(["Waiting", "Slow", "MayLoseChanges"]),
   restore: false,
   message: Message,
 }).make({
-  init: () => false,
-  subscriptions: ({ model }) => [!model && explainWait],
+  init: () => "Waiting" as const,
+  subscriptions: ({ model }) => [model === "Waiting" && explainWait],
   update: {
-    Waited: () => true,
-    RequestedReload: ($) => $.run(ReloadUnlessEditing.make({}).pipe(Command.asNoop)),
+    Waited: () => "Slow" as const,
+    RequestedReload: ($) =>
+      $.run(
+        $.model === "MayLoseChanges"
+          ? Reload.make({}).pipe(Command.asNoop)
+          : Command.map(ReloadUnlessEditing.make({}), (reloaded) =>
+              Message.CheckedForChanges({ reloaded }),
+            ),
+      ),
+    CheckedForChanges: ($, { reloaded }) => (reloaded ? $.model : ("MayLoseChanges" as const)),
   },
-  view: (h, slow) =>
+  view: (h, wait) =>
     h.div
-      .class(slow ? "loading-detail" : "visible sr-only")
+      .class(wait !== "Waiting" ? "loading-detail" : "visible sr-only")
       .children(
-        h.span.attr("role", "status").children(slow && explanations[h.props.reason]),
-        slow &&
-          Button(h, { size: "compact", onPress: Message.RequestedReload() }).children("Reload"),
+        h.span
+          .attr("role", "status")
+          .children(
+            wait === "MayLoseChanges"
+              ? "Reloading may lose changes on this page."
+              : wait === "Slow" && explanations[h.props.reason],
+          ),
+        wait !== "Waiting" &&
+          Button(h, { size: "compact", onPress: Message.RequestedReload() }).children(
+            wait === "Slow" ? "Reload" : "Reload anyway",
+          ),
       ),
 });
 
