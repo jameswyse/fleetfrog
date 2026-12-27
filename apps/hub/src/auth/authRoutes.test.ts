@@ -190,7 +190,7 @@ const providerSignIn = Effect.fnUntraced(function* (
     return viewer._tag === "SignedIn" ? viewer.userId : null;
   });
 
-  return { provider, signIn };
+  return { provider, handler, signIn };
 });
 
 const serveTailnet = Effect.gen(function* () {
@@ -904,7 +904,7 @@ test(
       );
 
       const elsewhere = yield* handler.pipe(returned("fleetfrog_oidc_state=another"));
-      assert.equal(elsewhere.headers.location, "/login?failure=OtherBrowser");
+      assert.equal(elsewhere.headers.location, "/login?failure=Expired");
 
       yield* auth.update((current) => ({ ...current, passwords: true, provider: false }));
       const off = yield* handler.pipe(startProviderSignInTo(page));
@@ -1244,6 +1244,22 @@ test(
 );
 
 test(
+  "a provider sign-in still finishes after thousands of others were started",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { handler, signIn } = yield* providerSignIn({ email_verified: true });
+      assert(yield* signIn);
+
+      const returned = yield* handler.pipe(startProviderSignIn, Effect.flatMap(returnFromProvider));
+      yield* Effect.replicateEffect(handler.pipe(startProviderSignIn), 1001, { discard: true });
+
+      const { headers } = HttpServerResponse.toWeb(yield* handler.pipe(returned()));
+      assert.equal(headers.get("location"), "/");
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
   "linking the provider applies its admin group, and refuses an email another account has",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -1536,5 +1552,41 @@ test(
       assert.equal(yield* linkAs(owner), "/account");
       assert.match(yield* visit("ada@example.com"), { status: 200, userId: owner });
     }).pipe(Effect.provide(Layer.merge(services, NodeFileSystem.layer))),
+  ),
+);
+
+test(
+  "a provider sign-in can't finish in a browser that started a different one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { handler, signIn } = yield* providerSignIn({ email_verified: true });
+      assert(yield* signIn);
+
+      const returned = yield* handler.pipe(startProviderSignIn, Effect.flatMap(returnFromProvider));
+      const { headers } = HttpServerResponse.toWeb(yield* handler.pipe(startProviderSignIn));
+      const started = headers.get("set-cookie")?.split(";")[0];
+      const refused = HttpServerResponse.toWeb(yield* handler.pipe(returned(started)));
+
+      assert.match(refused.headers.get("location"), /failure=OtherBrowser/);
+      assert(!refused.headers.getSetCookie().some((cookie) => cookie.includes("session=")));
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "provider sign-in returns to a long MCP approval link",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { handler } = yield* providerSignIn({ email_verified: true });
+      const page = "/oauth/authorize?client_id=" + "a".repeat(4096) + "&state=orchard";
+      const started = yield* handler.pipe(startProviderSignInTo(page));
+      const cookies = HttpServerResponse.toWeb(started).headers.getSetCookie();
+      assert.equal(cookies.length, 1);
+      assert(cookies.join("").length < 4096);
+
+      const returned = yield* returnFromProvider(started);
+      const response = yield* handler.pipe(returned());
+      assert.equal(response.headers.location, page);
+    }).pipe(Effect.provide(services)),
   ),
 );
