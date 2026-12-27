@@ -1311,3 +1311,43 @@ test(
     }),
   ),
 );
+
+test(
+  "a retimed full Codex copy needs a recorded source and separates when either branch changes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, upload, copyFinder } = yield* recordings;
+      const tool = "codex";
+      const main = yield* record(turns(2), { tool });
+      const retimed = turns(2).map((row) => row.replace("T10:", "T11:"));
+      const copy = yield* record(retimed, { tool, from: main });
+      assert.match(yield* listed(reader.client), [{ session: copy.id }]);
+
+      const unrelated = yield* record(
+        retimed.map((row) => row.replace("T11:", "T12:")),
+        { tool },
+      );
+
+      const fork = yield* record(
+        retimed.map((row) => row.replace("Question 2", "A different prompt")),
+        { tool, from: main },
+      );
+
+      assert.deepEqual(
+        (yield* listed(reader.client)).map(({ session }) => session),
+        bySession([copy, fork, unrelated].map(({ id }) => alone(id))).map(({ session }) => session),
+      );
+
+      yield* upload([prompt("Another question")], {
+        native: copy.native,
+        tool,
+        after: copy.position,
+        target: retimed.length + 1,
+      });
+      const separate = bySession([main, copy, unrelated, fork].map(({ id }) => alone(id)));
+      assert.deepEqual(yield* listed(reader.client), separate);
+      yield* copyFinder.findCopies;
+      assert.deepEqual(yield* listed(reader.client), separate);
+    }),
+  ),
+);

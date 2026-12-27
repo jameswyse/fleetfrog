@@ -28,6 +28,8 @@ When a message settles something, choose **Record a decision** beside its **Copy
 
 The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.
 
+A full copy of a Codex conversation can share one row with its original. Once the messages differ, the sessions appear separately.
+
 A session takes the title its tool saved for it, including one you gave it there. Without one, its title is the start of your first message.
 
 If you use [T3 Code](https://t3.codes), sessions from its threads take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. When a thread moves to another provider, it stays one row in the list, with its earlier sessions beneath the latest one. Titles and links can take a while to appear as FleetFrog reads older sessions.

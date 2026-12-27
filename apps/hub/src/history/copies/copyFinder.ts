@@ -23,16 +23,17 @@ const Recording = Schema.Struct({
   events: Count,
   compared: Count,
   replaced: Count,
+  codex: Schema.Boolean,
   copyOf: Schema.NullOr(SessionId),
 });
 type Recording = typeof Recording.Type;
 
 const decodeRecordings = Schema.decodeUnknownEffect(Schema.Array(Recording));
 
-const SameStart = Schema.Struct({ ...Recording.fields, later: Schema.Boolean });
-type SameStart = typeof SameStart.Type;
+const Candidate = Schema.Struct({ ...Recording.fields, later: Schema.Boolean });
+type Candidate = typeof Candidate.Type;
 
-const decodeSameStart = Schema.decodeUnknownEffect(Schema.Array(SameStart));
+const decodeCandidate = Schema.decodeUnknownEffect(Schema.Array(Candidate));
 
 const decodeWaiting = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: SessionId })),
@@ -79,6 +80,8 @@ const skipUnique = Effect.fnUntraced(function* (owner: UserId) {
       h.parent is not null
       or h.events=h.target and h.copy_of is null
         and not exists(select 1 from history_sessions o where ${startedTogether(sql)})
+        and (h.source_tool is not null or (h.fork_of is null and not exists(
+          select 1 from history_sessions f where f.owner=h.owner and f.fork_of=h.session)))
         and not exists(select 1 from history_sessions c where c.owner=h.owner and c.copy_of=h.session)
     )`;
   yield* settleForks(owner);
@@ -98,7 +101,7 @@ const readRecording = Effect.fnUntraced(function* (owner: UserId, session: typeo
   const sql = yield* SqlClient.SqlClient;
 
   const [recording] = yield* sql`select h.session,h.events,h.compared_events as compared,h.replaced,
-      h.copy_of as "copyOf"
+      h.source_tool is null as codex,h.copy_of as "copyOf"
     from history_sessions h
     where h.owner=${owner} and h.session=${session} and h.compared_events<h.events
       and ${isSettled(sql, "h")}`.pipe(Effect.flatMap(decodeRecordings));
@@ -106,7 +109,7 @@ const readRecording = Effect.fnUntraced(function* (owner: UserId, session: typeo
   return recording;
 });
 
-const readSameStart = Effect.fnUntraced(function* (owner: UserId, { session }: Recording) {
+const readCandidates = Effect.fnUntraced(function* (owner: UserId, { session, codex }: Recording) {
   const sql = yield* SqlClient.SqlClient;
 
   const opening = (recording: string) =>
@@ -117,12 +120,24 @@ const readSameStart = Effect.fnUntraced(function* (owner: UserId, { session }: R
         and e.details::json->>'at' is not null
       order by e.ordinal limit 1)`;
 
+  const related = codex
+    ? sql`or (o.owner=h.owner and o.machine=h.machine and o.session<>h.session
+      and ${opening("h")} is not null
+      and o.source_tool is null and ${isSettled(sql, "o")}
+      and (o.fork_of=h.session or h.fork_of=o.session or (
+        h.fork_of=o.fork_of and exists(select 1 from history_sessions original
+          where original.owner=h.owner and original.session=h.fork_of and original.machine=h.machine
+            and original.source_tool is null and not original.purged))))`
+    : sql``;
+
   return yield* sql`select o.session,o.events,o.compared_events as compared,o.replaced,
-      o.copy_of as "copyOf",
+      o.source_tool is null as codex,o.copy_of as "copyOf",
       (o.active_at,o.events,o.session)>(h.active_at,h.events,h.session) as later
-    from history_sessions h join history_sessions o on ${startedTogether(sql)}
-    where h.owner=${owner} and h.session=${session} and ${opening("o")}=${opening("h")}
-    order by o.active_at desc,o.events desc,o.session desc`.pipe(Effect.flatMap(decodeSameStart));
+    from history_sessions h join history_sessions o on (${startedTogether(sql)}
+        and ${opening("o")}=${opening("h")}
+        and (h.source_tool is not null or (h.fork_of is null and o.fork_of is null))) ${related}
+    where h.owner=${owner} and h.session=${session}
+    order by o.active_at desc,o.events desc,o.session desc`.pipe(Effect.flatMap(decodeCandidate));
 });
 
 const eventsOf = (
@@ -141,8 +156,23 @@ const withoutNestedLoops = Effect.fnUntraced(function* <A, E, R>(compare: Effect
   return yield* sql.withTransaction(Effect.andThen(sql`set local enable_nestloop to off`, compare));
 });
 
+const codexMessages = (sql: SqlClient.SqlClient, owner: UserId, { session, events }: Recording) =>
+  sql`select row_number() over(order by ordinal) as position,kind,body,
+      details::jsonb - 'at' - 'turn' as details
+    from history_events where owner=${owner} and session=${session} and ordinal<${events}
+      and kind in ('user','developer','system','assistant','call','result','compaction')`;
+
 const holdsWork = Effect.fnUntraced(function* (owner: UserId, { copy, of }: Copy) {
   const sql = yield* SqlClient.SqlClient;
+
+  if (copy.codex) {
+    const differences = yield* sql`select 1 from (${codexMessages(sql, owner, copy)}) a
+      full join (${codexMessages(sql, owner, of)}) b using(position)
+      where (a.kind,a.body,a.details) is distinct from (b.kind,b.body,b.details) limit 1`;
+
+    return differences.length === 0;
+  }
+
   const calls = sql`kind='call'`;
   const replies = sql`kind='assistant'`;
 
@@ -181,9 +211,9 @@ const readUnshared = Effect.fnUntraced(function* (owner: UserId, { copy, of }: C
 const findFront = Effect.fnUntraced(function* (
   owner: UserId,
   recording: Recording,
-  sameStart: ReadonlyArray<SameStart>,
+  related: ReadonlyArray<Candidate>,
 ) {
-  for (const of of sameStart.filter(({ copyOf }) => copyOf === null)) {
+  for (const of of related.filter(({ copyOf }) => copyOf === null)) {
     if (
       (yield* holdsWork(owner, { copy: recording, of })) &&
       (of.later || !(yield* holdsWork(owner, { copy: of, of: recording })))
@@ -199,15 +229,18 @@ const readJoining = Effect.fnUntraced(function* (
   owner: UserId,
   of: Recording,
   candidates: ReadonlyArray<Recording>,
-  sameStart: ReadonlyArray<Recording>,
+  related: ReadonlyArray<Recording>,
 ) {
   const joining: Joining[] = [];
   const unchecked = [...candidates];
 
   for (const copy of unchecked) {
     if (yield* holdsWork(owner, { copy, of })) {
-      joining.push({ ...copy, unshared: yield* readUnshared(owner, { copy, of }) });
-      unchecked.push(...sameStart.filter(({ copyOf }) => copyOf === copy.session));
+      joining.push({
+        ...copy,
+        unshared: copy.codex ? [] : yield* readUnshared(owner, { copy, of }),
+      });
+      unchecked.push(...related.filter(({ copyOf }) => copyOf === copy.session));
     }
   }
 
@@ -221,7 +254,8 @@ const hasChanged = Effect.fnUntraced(function* (owner: UserId, compared: Readonl
       as c(session uuid,events integer,compared integer,replaced integer)
     where not exists(select 1 from history_sessions h
       where h.owner=${owner} and h.session=c.session and not h.purged
-        and h.events>=c.events and h.compared_events>=c.compared and h.replaced=c.replaced) limit 1`;
+        and (h.source_tool is not null or h.target=c.events)
+        and h.events>=c.events and h.compared_events>=c.compared and h.replaced=c.replaced for update) limit 1`;
 
   return changed.length > 0;
 });
@@ -275,16 +309,14 @@ const putInFront = Effect.fnUntraced(function* (
 const placeSession = Effect.fnUntraced(function* (owner: UserId, recording: Recording) {
   const sql = yield* SqlClient.SqlClient;
   const isResent = recording.compared === 0;
-  const sameStart = yield* readSameStart(owner, recording);
-  const front = yield* findFront(owner, recording, sameStart);
+  const related = yield* readCandidates(owner, recording);
+  const front = yield* findFront(owner, recording, related);
 
   const candidates = front
     ? [recording]
-    : sameStart.filter(
-        ({ copyOf }) => copyOf === null || (isResent && copyOf === recording.session),
-      );
+    : related.filter(({ copyOf }) => copyOf === null || (isResent && copyOf === recording.session));
 
-  const joining = yield* readJoining(owner, front ?? recording, candidates, sameStart);
+  const joining = yield* readJoining(owner, front ?? recording, candidates, related);
 
   yield* Effect.gen(function* () {
     yield* lockHistory(owner);

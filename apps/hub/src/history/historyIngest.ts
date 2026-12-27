@@ -23,6 +23,7 @@ import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { saveActivity } from "./activity/saveActivity.ts";
 import { joinConversation } from "./conversationProject.ts";
+import { separateCodexCopies } from "./copies/conversationCopies.ts";
 import { lockCollectionOwner } from "./lockCollectionOwner.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { matchSession, matchSessions } from "./matchSessions.ts";
@@ -444,6 +445,16 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
     yield* sql`insert into ${sql(tables.parts)} ${sql.insert(
       Array.map(parts, (data, index) => ({ owner, session, piece: first + index, data })),
     )}`;
+  }
+
+  if (
+    tables === transcripts &&
+    tool === "codex" &&
+    row.events > 0 &&
+    row.events === row.target &&
+    target > row.target
+  ) {
+    yield* separateCodexCopies(owner, session);
   }
 
   const summary = summarise(row, events);
