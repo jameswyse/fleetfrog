@@ -3,11 +3,19 @@ import { expect } from "e2e";
 
 import { startDemoHub } from "../../tools/demo/demoHub.ts";
 
-test("[deterministic] a session link reveals its exact time and still opens with Enter", async ({
+test("[deterministic] focus shows a session time and tapping it opens the session", async ({
   browser,
   screen,
 }) => {
   const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  const tap = (selector: string) =>
+    browser.evaluate(`(() => {
+      const time = document.querySelector("${selector}");
+      time.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+      time.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch" }));
+      time.click();
+    })()`);
 
   try {
     await browser.goto(`${hub.url}/sessions`);
@@ -28,16 +36,16 @@ test("[deterministic] a session link reveals its exact time and still opens with
     await expect(tip).toBeHidden();
     await expect(link).toBeFocused();
 
-    await browser.evaluate(`(() => {
-      const time = document.querySelector("main a time[title]");
-      time.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
-      time.dispatchEvent(new PointerEvent("click", { bubbles: true, cancelable: true, pointerType: "mouse" }));
-    })()`);
-    await expect(tip).toHaveText(exact);
-    await expect(browser).toHaveURL(/\/sessions$/);
-    await link.press("Enter");
+    await tap("main a time[title]");
     await expect(browser).toHaveURL(/\/sessions\//);
     await expect(tip).toBeHidden();
+
+    await browser.goto(`${hub.url}/settings/audit-log`);
+    const auditTime = browser.locator("main table time[title]").first();
+    await expect(auditTime).toBeVisible();
+    expect(await auditTime.getAttribute("tabindex")).toBe(null);
+    await tap("main table time[title]");
+    await expect(tip).toHaveText((await auditTime.getAttribute("title")) ?? "");
   } finally {
     await hub.close();
   }

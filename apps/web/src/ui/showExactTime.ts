@@ -25,6 +25,22 @@ function showTime(time: HTMLTimeElement, owner: HTMLElement) {
   tip.style.left = `${Math.max(gap, Math.min(left, innerWidth - tip.offsetWidth - gap))}px`;
   tip.style.top = `${above >= gap ? above : rect.bottom + gap}px`;
 
+  function onScroll() {
+    const now = time.getBoundingClientRect();
+
+    if (now.top !== rect.top || now.left !== rect.left) {
+      hide();
+    }
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      hide();
+    }
+  }
+
   signal.addEventListener("abort", () => {
     tip.remove();
     owner.ariaDescribedByElements = descriptions;
@@ -32,28 +48,8 @@ function showTime(time: HTMLTimeElement, owner: HTMLElement) {
   owner.addEventListener("blur", hide, { signal });
   window.addEventListener("pointerdown", hide, options);
   window.addEventListener("resize", hide, options);
-  window.addEventListener(
-    "scroll",
-    () => {
-      const now = time.getBoundingClientRect();
-
-      if (now.top !== rect.top || now.left !== rect.left) {
-        hide();
-      }
-    },
-    options,
-  );
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        hide();
-      }
-    },
-    options,
-  );
+  window.addEventListener("scroll", onScroll, options);
+  window.addEventListener("keydown", onKeyDown, options);
 
   return hide;
 }
@@ -63,47 +59,45 @@ export const showExactTime = Mount.make("ShowExactTime", {}, (time: HTMLTimeElem
     Effect.sync(() => {
       const owner = time.closest<HTMLElement>("a[href],button,[role=button]") ?? time;
 
-      if (owner === time) {
-        time.tabIndex = 0;
-      }
-
       let hide: (() => void) | undefined;
 
-      const show = () => {
+      const show = (event: FocusEvent | PointerEvent) => {
+        const reveal =
+          event instanceof PointerEvent
+            ? event.pointerType === "touch" || event.pointerType === "pen"
+            : owner.matches(":focus-visible");
+
+        if (!reveal || !time.getClientRects().length) {
+          return;
+        }
+
+        if (
+          owner !== time &&
+          (owner.title || owner.ariaDescribedByElements?.some((el) => el.role === "tooltip"))
+        ) {
+          return;
+        }
+
         hide?.();
         hide = showTime(time, owner);
       };
 
-      const focus = () => {
-        if (owner.matches(":focus-visible") && time.getClientRects().length > 0) {
-          show();
+      if (owner === time) {
+        time.className =
+          "relative z-1 pointer-coarse:underline decoration-dotted decoration-ink-muted/60 underline-offset-3";
+        time.addEventListener("pointerup", show);
+
+        if (!time.closest("table,ul,ol,[role=table],[role=grid],[role=list]")) {
+          time.tabIndex = 0;
         }
-      };
+      }
 
-      let touched = false;
-
-      const rememberPointer = (event: PointerEvent) => {
-        touched = event.pointerType === "touch" || event.pointerType === "pen";
-      };
-
-      const tap = (event: PointerEvent) => {
-        if (touched) {
-          touched = false;
-          event.preventDefault();
-          event.stopPropagation();
-          show();
-        }
-      };
-
-      owner.addEventListener("focus", focus);
-      time.addEventListener("pointerdown", rememberPointer);
-      time.addEventListener("click", tap);
+      owner.addEventListener("focus", show);
 
       return () => {
         hide?.();
-        owner.removeEventListener("focus", focus);
-        time.removeEventListener("pointerdown", rememberPointer);
-        time.removeEventListener("click", tap);
+        owner.removeEventListener("focus", show);
+        time.removeEventListener("pointerup", show);
       };
     }),
     (cleanup) => Effect.sync(cleanup),
