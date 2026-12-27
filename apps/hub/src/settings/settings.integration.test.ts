@@ -104,6 +104,10 @@ test(
 
       yield* automation.update({ emptyTrashDays: 30 }).pipe(sql.withTransaction);
       assert.match(yield* SubscriptionRef.get(automation.settings), { emptyTrashDays: 30 });
+
+      yield* sql`update settings set automation_json=null`;
+      yield* automation.update({ emptyTrashDays: null });
+      assert.match(yield* SubscriptionRef.get(automation.settings), { emptyTrashDays: null });
     }).pipe(Effect.provide(dashboard)),
   ),
 );

@@ -166,7 +166,10 @@ function follow(model: Model, approval: Approval): Model {
   }
 
   const adopts =
-    approval._tag === "Waiting" && (model.reviewed === null || model.reviewed.findings === null);
+    approval._tag === "Waiting" &&
+    (model.reviewed === null ||
+      model.reviewed.findings === null ||
+      model.reviewed.revision === approval.revision);
 
   return { ...model, latest: approval, ...(adopts && { reviewed: approval }) };
 }

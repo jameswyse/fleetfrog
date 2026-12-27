@@ -63,6 +63,7 @@ export const storedSettings = Effect.fnUntraced(function* <A, Change>(
       }
 
       const result = apply(current, change);
+      yield* sql.afterCommit(showSaved);
 
       if (result === null) {
         return;
@@ -71,7 +72,6 @@ export const storedSettings = Effect.fnUntraced(function* <A, Change>(
       const encoded = yield* encode(result.next);
       yield* sql`update settings set ${sql(column)} = ${encoded} where id = 1`;
       yield* recordChange(result.applied);
-      yield* sql.afterCommit(showSaved);
     },
     sql.withTransaction,
     Effect.uninterruptible,

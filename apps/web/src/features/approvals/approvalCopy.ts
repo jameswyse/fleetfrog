@@ -113,7 +113,7 @@ function lostForGood(losses: ReadonlyArray<string>, phase: Phase) {
 
 export function whatGoes(findings: ApprovalFindings, phase: Phase) {
   if (findings._tag === "EmptyTrashAutomatically") {
-    return copiesGoing(findings, phase);
+    return copiesGoing(findings);
   }
 
   if (findings._tag === "RemoveMachine") {
@@ -222,7 +222,11 @@ export function whatIsNew(findings: ApprovalFindings, asked: Asked) {
   const client = clientName(asked);
 
   if (findings._tag === "EmptyTrashAutomatically" || findings._tag === "RemoveMachine") {
-    return null;
+    const subject = findings._tag === "RemoveMachine" ? "This machine" : "This setting";
+
+    return findings.changedSinceAsked
+      ? `${subject} has changed since ${client} asked, so what it told you may be out of date.`
+      : null;
   }
 
   if (findings._tag === "EmptyTrash") {

@@ -17,19 +17,19 @@ export type AutomaticEmptying = Extract<ApprovalFindings, { _tag: "EmptyTrashAut
 
 const goesOn = new Intl.DateTimeFormat("en-AU", { dateStyle: "medium" });
 
-export function copiesGoing({ now }: AutomaticEmptying, phase: Phase) {
-  if (now.length === 0) {
+export function copiesGoing({ now, held }: AutomaticEmptying) {
+  const due = now.length > 0 ? now : held;
+
+  if (due.length === 0) {
     return "Nothing is old enough to delete yet";
   }
 
-  const size = now.reduce((total, { sizeBytes }) => total + (sizeBytes ?? 0), 0);
-  const copies = `${plural(now.length, "copy", "copies")} (${formatBytes(size)})`;
+  const size = due.reduce((total, { sizeBytes }) => total + (sizeBytes ?? 0), 0);
+  const copies = `${plural(due.length, "copy", "copies")} (${formatBytes(size)})`;
 
-  if (phase !== "Waiting") {
-    return `${copies} ${now.length === 1 ? "is" : "are"} being deleted for good`;
-  }
-
-  return `${copies} will be deleted for good straight away`;
+  return now.length > 0
+    ? `${copies} will be deleted for good straight away`
+    : `${copies} ${held.length === 1 ? "is" : "are"} old enough to delete for good`;
 }
 
 export const emptyingNote = ({ days }: AutomaticEmptying) =>
@@ -48,14 +48,23 @@ function offlineNote([machine, ...others]: AutomaticEmptying["offline"]) {
     : `${joined([machine, ...others])} are offline. Their copies go once they reconnect.`;
 }
 
+function repositoriesOffNote([machine, ...others]: AutomaticEmptying["repositoriesOff"]) {
+  if (machine === undefined) {
+    return false;
+  }
+
+  return others.length === 0
+    ? `${machine} has Repositories off. Its copies go only once that's turned on.`
+    : `${joined([machine, ...others])} have Repositories off. Their copies go only once that's turned on.`;
+}
+
 export function emptyingLoss<M>(
   h: Html.H<M>,
-  { now, soon, later, offline, days }: AutomaticEmptying,
+  { now, held, soon, later, offline, repositoriesOff, days }: AutomaticEmptying,
   revision: string,
   phase: Phase,
 ) {
-  const listed = [...now, ...soon];
-  const severalMachines = new Set(listed.map(({ machine }) => machine)).size > 1;
+  const listed = [...now, ...held, ...soon];
 
   const section = (heading: string, rows: ReadonlyArray<ReturnType<typeof trashedRow<M>>>) =>
     rows.length > 0 &&
@@ -71,13 +80,17 @@ export function emptyingLoss<M>(
       scrollingList(h, "Copies to delete", revision, [
         section(
           "Straight away",
-          now.map((item) => trashedRow(h, item, { severalMachines })),
+          now.map((item) => trashedRow(h, item, { severalMachines: true })),
+        ),
+        section(
+          "Waiting for their machine",
+          held.map((item) => trashedRow(h, item, { severalMachines: true })),
         ),
         section(
           "Within 7 days",
           soon.map((item) =>
             trashedRow(h, item, {
-              severalMachines,
+              severalMachines: true,
               ending: `goes ${goesOn.format(DateTime.toEpochMillis(item.goesAt))}`,
             }),
           ),
@@ -92,7 +105,9 @@ export function emptyingLoss<M>(
           `${plural(later, "more copy", "more copies")} in the Trash ${later === 1 ? "goes" : "go"} later, ${days} days after being trashed.`,
         phase === "Waiting" && listed.length > 0 && trashedContentsNote,
         offlineNote(offline),
-        "Branches and stashes in the Trash stay. You can turn this off in Settings > Automation.",
+        repositoriesOffNote(repositoriesOff),
+        "Each copy goes with the branches and stashes inside it. Ones listed separately in the Trash stay.",
+        "You can turn this off in Settings > Automation.",
       ]),
     ),
   ];

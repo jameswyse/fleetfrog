@@ -634,7 +634,10 @@ test("emptying the Trash automatically lists what goes first and says it keeps g
     now: [{ ...item, name: "~/code/orchard-old" }],
     soon: [{ ...item, name: "~/code/pond", goesAt: DateTime.add(at, { days: 3 }) }],
     later: 2,
-    offline: ["workshop"],
+    held: [{ ...item, machine: "shed", name: "~/code/reeds" }],
+    offline: ["shed"],
+    repositoriesOff: ["barn"],
+    changedSinceAsked: true,
   } satisfies ApprovalFindings;
 
   const about = {
@@ -652,8 +655,12 @@ test("emptying the Trash automatically lists what goes first and says it keeps g
     "goes 7 May 2026",
     "1 more copy goes within 7 days.",
     "2 more copies in the Trash go later, 30 days after being trashed.",
-    "workshop is offline. Its copies go once it reconnects.",
-    "Branches and stashes in the Trash stay.",
+    "8 MB, workshop, trashed",
+    "Waiting for their machine",
+    "shed is offline. Its copies go once it reconnects.",
+    "barn has Repositories off. Its copies go only once that's turned on.",
+    "Each copy goes with the branches and stashes inside it.",
+    "This setting has changed since",
     "Copies stay until someone empties the Trash",
     "decline this and restore it first",
   ]) {
@@ -675,15 +682,31 @@ test("emptying the Trash automatically lists what goes first and says it keeps g
     .resolve(focusOutcome, { found: true });
 
   assert(seen(scene, "The setting is saved"));
-  assert(seen(scene, "1 copy (8 MB) is being deleted for good"));
+  assert(seen(scene, "1 copy (8 MB) will be deleted for good straight away"));
   assert(open(saved).query(title("The Trash now empties automatically after 30 days")));
 
-  const quiet = { ...findings, was: 90, now: [], soon: [], later: 0, offline: [] } as const;
+  const quiet = {
+    ...findings,
+    was: 90,
+    now: [],
+    held: [],
+    soon: [],
+    later: 0,
+    offline: [],
+    repositoriesOff: [],
+    changedSinceAsked: false,
+  } as const;
+
   const nothing = open(waiting({ ...about, findings: quiet }));
   assert(seen(nothing, "Nothing is old enough to delete yet"));
   assert(seen(nothing, "Copies go after 90 days"));
   assert(!seen(nothing, "restore it first"));
   assert(!seen(nothing, "offline"));
+  assert(!seen(nothing, "Repositories off"));
+  assert(!seen(nothing, "has changed since"));
+
+  const unreachable = open(waiting({ ...about, findings: { ...findings, now: [] } }));
+  assert(seen(unreachable, "1 copy (8 MB) is old enough to delete for good"));
 
   const both = { ...findings, offline: ["workshop", "shed"] } as const;
   const waitingForTwo = open(waiting({ ...about, findings: both }));
@@ -704,6 +727,7 @@ test("removing a machine says what FleetFrog forgets, what stays and how to get 
     links: ["Weather (https://weather.example)"],
     repoFolders: ["~/code"],
     archiveFolder: null,
+    changedSinceAsked: true,
     copies: 3,
     repositories: 1,
   };
@@ -713,6 +737,7 @@ test("removing a machine says what FleetFrog forgets, what stays and how to get 
 
   for (const text of [
     "Its settings and performance history will be deleted for good",
+    "This machine has changed since",
     "To use workshop with FleetFrog again, you have to pair it again.",
     "Shed",
     "Weather (https://weather.example)",

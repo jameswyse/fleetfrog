@@ -16,7 +16,7 @@ import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { askForApproval, listRequests, lockRequests } from "../approvals/approvalRequests.ts";
-import { emptiesSooner } from "../approvals/reviewAutomaticEmptying.ts";
+import { emptiesSooner, settingSeen } from "../approvals/reviewAutomaticEmptying.ts";
 import {
   askToDelete,
   LibraryDeletion,
@@ -398,7 +398,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 name: `after ${emptyTrashDays} days`,
                 input: action.input,
                 revision,
-                seen: [],
+                seen: [settingSeen(current)],
               });
             }),
           );
@@ -633,7 +633,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
             ...(canChangeSettings ? (caller.role === "admin" ? areas : ["repos"]) : []),
             ...(fleet ? fleetAreasFor(caller.role) : []),
             ...(editing ? [libraryItemArea] : []),
-            ...(fleet || editing ? [requestsArea] : []),
+            ...(fleet || editing || caller.role === "admin" ? [requestsArea] : []),
           ];
 
           if (requested === requestsArea) {

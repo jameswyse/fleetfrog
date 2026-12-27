@@ -3,12 +3,17 @@ import { Schema, Struct } from "effect";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import { revisionOf } from "../client/settingActions.ts";
 import { showUnseen } from "./untrustedText.ts";
 
 import type { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 export const MachineRemoval = Schema.Struct({ machineId: MachineId });
+
+type RemovalFindings = Extract<ApprovalFindings, { _tag: "RemoveMachine" }>;
+
+export const removalRevision = (facts: unknown) => revisionOf("RemoveMachine", facts);
 
 export function findMachineRemoval(fleet: Fleet, { machineId }: typeof MachineRemoval.Type) {
   const machine = fleet.machines.find(({ id }) => id === machineId);
@@ -18,6 +23,7 @@ export function findMachineRemoval(fleet: Fleet, { machineId }: typeof MachineRe
       title: undefined,
       machine: undefined,
       facts: null,
+      removal: null,
       problem: "This machine isn't in FleetFrog any more.",
       describe: () => null,
     };
@@ -43,13 +49,19 @@ export function findMachineRemoval(fleet: Fleet, { machineId }: typeof MachineRe
     archiveFolder: archiveFolder && showUnseen(archiveFolder),
     copies: copies.length,
     repositories: new Set(copies).size,
-  } satisfies ApprovalFindings;
+  } satisfies Omit<RemovalFindings, "changedSinceAsked">;
+
+  const facts = [machineId, pairedAt, Struct.omit(findings, ["online", "lastSeenAt"])];
 
   return {
     title: machineLabel(machine),
     machine: undefined,
-    facts: [machineId, pairedAt, Struct.omit(findings, ["online", "lastSeenAt"])],
+    facts,
+    removal: findings,
     problem: null,
-    describe: () => findings,
+    describe: (seen: ReadonlySet<string>): RemovalFindings => ({
+      ...findings,
+      changedSinceAsked: !seen.has(removalRevision(facts)),
+    }),
   };
 }

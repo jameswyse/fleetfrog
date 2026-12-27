@@ -130,11 +130,11 @@ test(
       const { trashed, report, ask, page, commands, finish } = yield* setup;
       yield* report(trashed("shed"));
       const skipped = { _tag: "Skipped", reason: { _tag: "NotInTrash" } } as const;
-      const failed = { _tag: "Failed", message: "The disk stopped answering." } as const;
+      const interrupted = { _tag: "Interrupted" } as const;
 
       for (const outcomes of [
-        [skipped, failed],
-        [failed, skipped],
+        [skipped, interrupted],
+        [interrupted, skipped],
       ] as const) {
         const { requestId } = yield* ask;
         const { revision } = waiting(yield* page.show(requestId));
@@ -146,7 +146,11 @@ test(
           Stream.runForEach(([{ runId }, outcome]) => finish(runId, outcome)),
         );
 
-        assert.match(yield* page.show(requestId), { _tag: "Finished", outcome: failed, done: 0 });
+        assert.match(yield* page.show(requestId), {
+          _tag: "Finished",
+          outcome: interrupted,
+          done: 0,
+        });
       }
     }),
   ),

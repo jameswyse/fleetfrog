@@ -98,8 +98,11 @@ test(
           soon: [
             { name: "/private-path/barn", goesAt: DateTime.add(barn.trashedAt, { days: 30 }) },
           ],
+          held: [],
           later: 1,
           offline: [],
+          repositoriesOff: [],
+          changedSinceAsked: false,
         },
       });
 
@@ -143,6 +146,10 @@ test(
       const shown = waiting(yield* page.show(requestId));
       assert.match(shown, { problem: null, findings: { days: 7, was: 90 } });
 
+      yield* hub.dashboard.UpdateAutomation({ patch: { emptyTrashDays: 30 } }, headers);
+      const shortened = waiting(yield* page.show(requestId));
+      assert.match(shortened, { findings: { was: 30, changedSinceAsked: true } });
+
       yield* allow(3, false);
       const refused = waiting(yield* page.approve(requestId, shown.revision));
       assert.match(refused, { problem: "Workshop no longer has access to do this." });
@@ -152,6 +159,35 @@ test(
       assert.match(waiting(yield* page.show(requestId)), {
         problem: "FleetFrog already empties the Trash after 7 days.",
       });
+    }),
+  ),
+);
+
+test(
+  "copies on a machine with Repositories off are listed as waiting, with the machine named",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, trashed, report, emptyAfter, page } = yield* setup;
+      yield* report(trashed("shed", 40), trashed("barn", 2));
+      const { requestId } = yield* emptyAfter(30).pipe(Effect.flatMap(receiptOf));
+      const ready = waiting(yield* page.show(requestId));
+
+      yield* hub.sql`update machines set has_repositories=false, custom_name='workshop'`;
+      yield* hub.feed.invalidate;
+      assert.match(waiting(yield* page.show(requestId)), {
+        problem: null,
+        findings: {
+          now: [],
+          held: [{ name: "/private-path/shed", machine: "workshop" }],
+          later: 1,
+          offline: [],
+          repositoriesOff: ["workshop"],
+        },
+      });
+
+      yield* hub.sql`update machines set has_repositories=true, custom_name=null`;
+      yield* hub.feed.invalidate;
+      assert.equal(waiting(yield* page.show(requestId)).revision, ready.revision);
     }),
   ),
 );
@@ -184,13 +220,14 @@ test(
           archiveFolder: "/archive",
           copies: 1,
           repositories: 1,
+          changedSinceAsked: false,
         },
       });
 
       yield* hub.machines.rename({ machineId, customName: "shed" });
       yield* hub.feed.invalidate;
       const renamed = waiting(yield* page.approve(requestId, shown.revision));
-      assert.match(renamed, { name: "shed" });
+      assert.match(renamed, { name: "shed", findings: { changedSinceAsked: true } });
       assert.equal((yield* hub.machines.all).length, 1);
 
       const disconnected = yield* commands.pipe(Stream.runDrain, Effect.forkScoped);

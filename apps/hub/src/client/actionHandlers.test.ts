@@ -62,6 +62,7 @@ test(
         "library-item",
         "requests",
       ]);
+      assert((yield* grant.client("Actions", {})).areas.includes("requests"));
       assert.equal(
         (yield* Effect.flip(editor.client("Actions", { area: "scanning" })))._tag,
         "Denied",

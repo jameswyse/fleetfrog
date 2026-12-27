@@ -5,9 +5,12 @@ import { AskingReason } from "@fleetfrog/protocol/dashboard/approvals";
 import { ActionChanged } from "@fleetfrog/protocol/dashboard/clientActions";
 
 import { askForApproval, lockRequests, type Grant } from "../approvals/approvalRequests.ts";
-import { findMachineRemoval, MachineRemoval } from "../approvals/reviewMachineRemoval.ts";
+import {
+  findMachineRemoval,
+  MachineRemoval,
+  removalRevision,
+} from "../approvals/reviewMachineRemoval.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { revisionOf } from "./settingActions.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -18,12 +21,12 @@ export const RemoveMachine = Schema.Struct({
 });
 
 function removalPage(fleet: Fleet, machineId: MachineId) {
-  const { title, facts, describe } = findMachineRemoval(fleet, { machineId });
+  const { title, facts, removal } = findMachineRemoval(fleet, { machineId });
 
   return {
     title,
-    current: { machineId, ...describe() },
-    revision: revisionOf("RemoveMachine", facts),
+    current: { machineId, ...removal },
+    revision: removalRevision(facts),
     help: "Give machineId to ask your person to remove this machine from FleetFrog. They see what FleetFrog would forget on a page and approve it there. It deletes the machine's settings and its last week of readings, stops listing its copies and disconnects its agent. Files on the machine and sessions already collected stay. To use it with FleetFrog again, your person has to pair it again. Give a short reason for them to read, without secrets.",
   };
 }
@@ -51,7 +54,7 @@ export const machineRemovalActions = Effect.gen(function* () {
       name: page.title,
       input,
       revision,
-      seen: [],
+      seen: [revision],
     });
   }, sql.withTransaction);
 

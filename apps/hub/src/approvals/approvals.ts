@@ -358,8 +358,8 @@ export const approvals = Effect.gen(function* () {
   ) =>
     Effect.gen(function* () {
       const { owner, write } = yield* requireOwner;
-      yield* write;
       yield* lockRequests(owner);
+      yield* write;
       const request = yield* findRequest(owner, id, "forDecision");
 
       if (!request || request.decided_at !== null || request.expired) {

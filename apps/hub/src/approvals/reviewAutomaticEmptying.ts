@@ -20,7 +20,11 @@ export const AutomaticEmptying = Schema.Struct({
 });
 export type AutomaticEmptying = typeof AutomaticEmptying.Type;
 
+type EmptyingFindings = Extract<ApprovalFindings, { _tag: "EmptyTrashAutomatically" }>;
+
 const soonDays = 7;
+
+export const settingSeen = ({ emptyTrashDays }: AutomationSettings) => `${emptyTrashDays}`;
 
 export const emptiesSooner = (
   { emptyTrashDays: was }: AutomationSettings,
@@ -44,7 +48,13 @@ export function findAutomaticEmptying(
         machine.connection._tag === "Offline" || machineProblem(machine, "Purge") === null;
 
       const goesAt =
-        item._tag === "Checkout" && canGo ? trashKeptUntil(item.checkout, machine, input) : null;
+        item._tag === "Checkout" && canGo
+          ? trashKeptUntil(
+              item.checkout,
+              { features: { ...machine.features, repositories: true } },
+              input,
+            )
+          : null;
 
       return goesAt === null
         ? []
@@ -52,30 +62,39 @@ export function findAutomaticEmptying(
     })
     .toSorted((left, right) => DateTime.Order(left.goesAt, right.goesAt));
 
-  const goingNow = copies.filter(({ goesAt }) => DateTime.isLessThanOrEqualTo(goesAt, now));
+  const oldEnough = copies.filter(({ goesAt }) => DateTime.isLessThanOrEqualTo(goesAt, now));
+
+  const isReady = ({ machine }: (typeof copies)[number]) =>
+    machine.connection._tag === "Online" && machine.features.repositories;
+
+  const held = oldEnough.filter((copy) => !isReady(copy));
 
   const soon = copies.filter(
     ({ goesAt }) =>
       DateTime.isGreaterThan(goesAt, now) && DateTime.isLessThanOrEqualTo(goesAt, soonEnds),
   );
 
-  const later = copies.length - goingNow.length - soon.length;
+  const later = copies.length - oldEnough.length - soon.length;
 
-  const findings: ApprovalFindings = {
+  const largestFirst = (due: typeof copies) =>
+    due
+      .map(({ shown }) => shown)
+      .toSorted((left, right) => (right.sizeBytes ?? 0) - (left.sizeBytes ?? 0));
+
+  const machinesOf = (some: typeof copies) =>
+    Arr.dedupe(some.map(({ machine }) => showUnseen(machineLabel(machine))));
+
+  const findings = {
     _tag: "EmptyTrashAutomatically",
     days,
     was: saved.emptyTrashDays,
-    now: goingNow
-      .map(({ shown }) => shown)
-      .toSorted((left, right) => (right.sizeBytes ?? 0) - (left.sizeBytes ?? 0)),
+    now: largestFirst(oldEnough.filter(isReady)),
+    held: largestFirst(held),
     soon: soon.map(({ shown, goesAt }) => ({ ...shown, goesAt })),
     later,
-    offline: Arr.dedupe(
-      goingNow
-        .filter(({ machine }) => machine.connection._tag === "Offline")
-        .map(({ machine }) => showUnseen(machineLabel(machine))),
-    ),
-  };
+    offline: machinesOf(held.filter(({ machine }) => machine.connection._tag === "Offline")),
+    repositoriesOff: machinesOf(copies.filter(({ machine }) => !machine.features.repositories)),
+  } satisfies Omit<EmptyingFindings, "changedSinceAsked">;
 
   const identity = ({ key, machine, shown }: (typeof copies)[number]) => [
     key,
@@ -86,10 +105,13 @@ export function findAutomaticEmptying(
   return {
     title: undefined,
     machine: undefined,
-    facts: [saved.emptyTrashDays, goingNow.map(identity), soon.map(identity), later],
+    facts: [saved.emptyTrashDays, oldEnough.map(identity), soon.map(identity), later],
     problem: emptiesSooner(saved, input)
       ? null
       : `FleetFrog already empties the Trash after ${saved.emptyTrashDays} days.`,
-    describe: () => findings,
+    describe: (seen: ReadonlySet<string>): EmptyingFindings => ({
+      ...findings,
+      changedSinceAsked: !seen.has(settingSeen(saved)),
+    }),
   };
 }
