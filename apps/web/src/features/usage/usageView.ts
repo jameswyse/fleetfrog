@@ -128,19 +128,34 @@ export function roundedCosts(amounts: ReadonlyArray<Amount>, total: Amount) {
 
   const parts = amounts.map((amount) => {
     const exact = cents(amount.value);
-    const whole = Math.floor(exact);
+    const allocated = Math.floor(exact);
 
-    return { amount, whole, fraction: exact - whole };
+    return { amount, allocated, fraction: exact - allocated };
   });
 
-  const remaining = target - parts.reduce((sum, part) => sum + part.whole, 0);
-  const order = parts.toSorted((a, b) => b.fraction - a.fraction);
+  let remaining = target - parts.reduce((sum, part) => sum + part.allocated, 0);
 
-  for (const part of order.slice(0, remaining)) {
-    part.whole++;
+  const order = parts
+    .filter((part) => part.fraction > 0)
+    .toSorted(
+      (a, b) =>
+        Number(a.amount.unpriced > 0) - Number(b.amount.unpriced > 0) || b.fraction - a.fraction,
+    );
+
+  for (const part of order) {
+    if (remaining <= 0) {
+      break;
+    }
+
+    const extra = part.amount.unpriced > 0 ? Math.min(part.fraction, remaining) : 1;
+    part.allocated += extra;
+    remaining -= extra;
   }
 
-  return parts.map(({ amount, whole }) => ({ ...amount, rounded: whole / 100 }));
+  return parts.map(({ amount, allocated }) => ({
+    ...amount,
+    rounded: Number((allocated / 100).toFixed(12)),
+  }));
 }
 
 export function breakdownCosts({ by, groups, total }: UsagePeriod) {

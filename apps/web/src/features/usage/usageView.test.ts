@@ -352,3 +352,17 @@ test("a breakdown below one cent never assigns a full cent to a row", () => {
   const input = { value: 0.006, unpriced: 0 };
   assert.equal(roundedCosts([input], input)[0]?.rounded, 0);
 });
+
+test("partial rows stay within their known costs while sharing the total", () => {
+  const partial = { value: 3.556, unpriced: 9 };
+
+  for (const unpriced of [0, 1]) {
+    const rows = [partial, { value: 1.004, unpriced }];
+    const costs = roundedCosts(rows, { value: 4.56, unpriced: 9 + unpriced });
+
+    assert.deepEqual(
+      costs.map((part) => part.rounded),
+      unpriced ? [3.556, 1.004] : [3.55, 1.01],
+    );
+  }
+});
