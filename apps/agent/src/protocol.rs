@@ -823,6 +823,12 @@ pub struct Cpu {
 #[derive(Serialize, Clone, Debug)]
 pub struct Versions {
     pub git: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pnpm: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub docker: Option<String>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]

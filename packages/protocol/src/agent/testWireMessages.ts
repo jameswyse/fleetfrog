@@ -43,7 +43,7 @@ const system = {
   cpu: { model: "fixture", cores: 4 },
   memoryBytes: 8192,
   bootedAt: at,
-  versions: { git: "2.0.0" },
+  versions: { git: "2.0.0", node: "24.11.0", pnpm: "10.7.1", docker: "29.0.2" },
 };
 
 const machines = [

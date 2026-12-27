@@ -664,7 +664,14 @@ export function machineInfo(
       cpu: spec.cpu,
       memoryBytes: spec.memoryGiB * gibibyte,
       bootedAt: DateTime.subtract(now, { days: spec.bootedDaysAgo }),
-      versions: { git: spec.gitVersion },
+      versions: {
+        git: spec.gitVersion,
+        ...(spec.purpose === "development" && {
+          node: spec.key === "macbook" ? "24.11.0" : "22.19.0",
+          pnpm: "10.18.0",
+          docker: "28.5.1",
+        }),
+      },
     },
   };
 }
