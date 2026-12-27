@@ -1348,3 +1348,141 @@ test(
     }),
   ),
 );
+
+test(
+  "a project search links to the latest successful command for a matching task",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, project } = yield* countedHub;
+
+      const { session } = yield* upload({
+        events: [
+          said("user", 0, "Check the pond filter"),
+          ...ran("one", "pnpm install", minute(1)),
+          ...ran("two", "pnpm test filter", minute(2)),
+          ...ran("three", "pnpm test all", minute(3)),
+          ...ran("four", "pnpm start", minute(4)),
+          said("user", 5, "Deploy the update"),
+          ...ran("five", "pnpm deploy", minute(6), "Updated pond filter"),
+        ],
+        rows: [
+          failed("three", 6),
+          { kind: "tool", key: "four", event: 8, background: true, outcome: "ok" },
+        ],
+      });
+
+      yield* upload({
+        events: [
+          said("user", 7, "Check the pond filter"),
+          ...ran("unknown", "pnpm lint", minute(8)),
+        ],
+      });
+      yield* upload({
+        events: [
+          said("user", 9, "Check the pond filter"),
+          ...ran("elsewhere", "pnpm build", minute(10)),
+        ],
+        rows: [],
+        place: { repository: null, folder: null },
+      });
+      yield* prepare;
+      const text = "pond filter";
+      const found = yield* reader.client("LastSuccessfulCommand", { projects: [project], text });
+      assert.match(found, { session, ordinal: 4, summary: "pnpm test filter" });
+      assert.equal(yield* reader.client("LastSuccessfulCommand", { text }), null);
+      assert.equal(
+        yield* reader.client("LastSuccessfulCommand", {
+          projects: [project],
+          text: "Updated pond",
+        }),
+        null,
+      );
+    }),
+  ),
+);
+
+test(
+  "a Codex fork with new timestamps cannot make an old command the latest",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, project } = yield* countedHub;
+
+      const shared = (at: number) => [
+        said("user", at - 1, "Check the pond filter"),
+        ...ran("one", "ls", minute(at), "Done", "exec_command"),
+      ];
+
+      const original = yield* upload({
+        tool: "codex",
+        events: [...shared(3), ...ran("two", "pnpm test", minute(6), "Done", "exec_command")],
+        rows: [],
+      });
+
+      yield* upload({
+        tool: "codex",
+        events: shared(9),
+        place: { forkedFrom: original.native },
+        rows: [],
+      });
+
+      const recent = yield* upload({
+        tool: "codex",
+        events: [
+          said("user", 4, "Check the pond filter"),
+          ...ran("three", "pwd", minute(5), "Done", "exec_command"),
+        ],
+        rows: [],
+      });
+
+      yield* prepare;
+
+      const found = yield* reader.client("LastSuccessfulCommand", {
+        projects: [project],
+        text: "pond filter",
+      });
+
+      assert.match(found, { session: original.session, ordinal: 4, summary: "pnpm test" });
+
+      const filtered = yield* reader.client("LastSuccessfulCommand", {
+        projects: [project],
+        text: "pond filter",
+        from: minute(4),
+      });
+
+      assert.match(filtered, { session: recent.session, summary: "pwd" });
+    }),
+  ),
+);
+
+test(
+  "a fork can supply the result missing from an earlier command",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, project } = yield* countedHub;
+      const prompt = said("user", 1, "Check the pond filter");
+      const command = ran("one", "pnpm test", minute(2), "Done", "exec_command");
+
+      const original = yield* upload({
+        tool: "codex",
+        events: [prompt, ...command.slice(0, 1)],
+        rows: [],
+      });
+
+      const fork = yield* upload({
+        tool: "codex",
+        events: [prompt, ...ran("one", "pnpm test", minute(3), "Done", "exec_command")],
+        place: { forkedFrom: original.native },
+        rows: [],
+      });
+
+      yield* prepare;
+
+      const found = yield* reader.client("LastSuccessfulCommand", {
+        projects: [project],
+        text: "pond filter",
+      });
+
+      assert.match(found, { session: fork.session, summary: "pnpm test" });
+    }),
+  ),
+);
