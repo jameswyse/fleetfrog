@@ -7,7 +7,7 @@ import { RepositoryIdentity, repositoryKey } from "@fleetfrog/protocol/domain/re
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachineDiskUse } from "./MachineDiskUse.ts";
-import { at, controlledHub, fleet, machine, takeRequest } from "./testFleet.ts";
+import { at, controlledHub, fleet, machine, offline, takeRequest } from "./testFleet.ts";
 
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { CheckoutDiskUse, DiskUse } from "@fleetfrog/protocol/domain/diskUse";
@@ -197,6 +197,44 @@ test(
         yield* show("Failed");
         yield* play.expect(Locator.text("The machine disconnected.")).toExist();
         yield* play.expect(button("Measure disk")).toExist();
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "someone can stop a pending retry while the machine is offline",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { sent, write, hub } = yield* controlledHub;
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachineDiskUse, { ...props, machine: offline });
+        const watching = yield* takeRequest(sent, "WatchDiskUse");
+        yield* write({
+          _tag: "Chunk",
+          clientId: 0,
+          requestId: watching.id,
+          values: [{ latest: null, measurement: { _tag: "Measuring", startedAt: at } }],
+        });
+        yield* TestHost.settle;
+        assert(
+          play.root.query(Locator.text("Measurement will restart when the machine reconnects.")),
+        );
+        yield* play.click(button("Stop"));
+        const stop = yield* Queue.take(sent);
+        assert.deepEqual(
+          [stop.tag, stop.payload],
+          ["StopMeasuringDiskUse", { machineId: offline.id }],
+        );
+        yield* write({
+          _tag: "Chunk",
+          clientId: 0,
+          requestId: watching.id,
+          values: [{ latest: null, measurement: { _tag: "Idle" } }],
+        });
+        yield* TestHost.settle;
+        yield* play.expect(button("Measure disk")).toHaveAttribute("aria-disabled", "true");
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
