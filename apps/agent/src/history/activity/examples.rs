@@ -140,6 +140,22 @@ fn readers_record_the_activity_the_hub_is_tested_with() {
 }
 
 #[test]
+fn pi_times_parallel_calls_individually_when_results_are_saved_together() {
+    let home = Sandbox::new();
+    let tool = HistoryTool::Pi;
+    let (facts, _) = facts_from(&file(tool, &home), &Checkpoint::start(tool, Some(3)), None);
+    let duration = |key: &str| {
+        let fact = facts.iter().find(|row| row["key"] == key)?;
+        let start = crate::time::Utc::parse(fact["at"].as_str()?)?;
+        let end = crate::time::Utc::parse(fact["until"].as_str()?)?;
+        Some(end.millis() - start.millis())
+    };
+
+    assert_eq!(duration("toolu_branch"), Some(418));
+    assert_eq!(duration("toolu_slow"), Some(1017));
+}
+
+#[test]
 fn a_credential_that_ends_far_past_the_preview_never_shows() {
     let secret = "s3cret ".repeat(300);
     let command = format!("water --password \"{secret}\"");

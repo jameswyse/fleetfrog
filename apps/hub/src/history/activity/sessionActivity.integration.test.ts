@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { HistoryTool, NativeSessionId } from "@fleetfrog/protocol/domain/history";
+import transcripts from "@fleetfrog/protocol/domain/history.recorded.json" with { type: "json" };
 import { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
 import recorded from "@fleetfrog/protocol/domain/sessionActivity.recorded.json" with { type: "json" };
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -576,6 +577,54 @@ test(
       }
 
       assert.equal((yield* stored).length, facts.size);
+    }),
+  ),
+);
+
+test(
+  "parallel Pi calls keep their own durations without changing the run time or usage",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader } = yield* setup;
+
+      const session = hubSessionId("pi", {
+        session: NativeSessionId.make(key.session),
+        subagent: null,
+      });
+
+      const recording = { ...key, tool: "pi" as const };
+      const events = transcripts.pi.map((event) => line(event));
+
+      const saved = yield* history.append(machineId, {
+        ...recording,
+        position,
+        target: events.length,
+        pieces: events,
+      });
+
+      assert(saved._tag === "Position");
+      const before = yield* reader.client("PromptTotals", { session });
+      const read = reader.client("PromptSteps", { session, at: 26 });
+      const opening = yield* read;
+      const rows = yield* Schema.decodeUnknownEffect(Schema.Array(SessionActivity))(recorded.pi);
+
+      const described = yield* history.activity(machineId, {
+        ...recording,
+        transcript: saved.position,
+        rows,
+      });
+
+      assert.equal(described._tag, "Position");
+      const measured = yield* read;
+      assert.deepEqual(yield* reader.client("PromptTotals", { session }), before);
+      assert.equal(measured.runs[0].end, opening.runs[0].end);
+      assert.match(
+        measured.runs[0].steps.filter((step) => step.kind === "tool"),
+        [
+          { start: 7, end: 425, failure: null },
+          { start: 7, end: 1024, failure: { outcome: "timed-out" } },
+        ],
+      );
     }),
   ),
 );

@@ -47,6 +47,7 @@ export interface ReportedResponse extends Pick<ReplyStep, "model"> {
 interface RecordedRun {
   readonly startedAt: number | null;
   readonly origin: number | null;
+  readonly endOf: (call: string, ordinal: number) => number | null;
   readonly failureOf: (
     call: string,
     result: number | null,
@@ -85,7 +86,7 @@ function replyCost(responses: readonly ReportedResponse[]): ReplyStep["cost"] {
 export function buildSteps(
   events: readonly StepEvent[],
   responses: ReadonlyMap<number, ReportedResponse>,
-  { startedAt, origin, failureOf, compactionAt }: RecordedRun,
+  { startedAt, origin, failureOf, endOf, compactionAt }: RecordedRun,
 ): TimelineRun["steps"] {
   const steps = new Set<ReplyDraft | Draft<ToolStep> | CompactionStep>();
   const replies = new Map<string, ReplyDraft>();
@@ -188,7 +189,16 @@ export function buildSteps(
         const end = runsBackwards({ start: tool?.start ?? null, end: event.at }) ? null : event.at;
 
         if (tool?.result === null) {
-          tool.end = end;
+          const finish = endOf(event.call, tool.ordinal);
+
+          tool.end =
+            finish !== null &&
+            tool.start !== null &&
+            end !== null &&
+            finish >= tool.start &&
+            finish <= end
+              ? finish
+              : end;
           tool.result = event.ordinal;
           tool.failure = failureOf(event.call, event.ordinal, toolFailure(event.text));
         }

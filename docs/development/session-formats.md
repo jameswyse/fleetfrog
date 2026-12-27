@@ -71,6 +71,8 @@ The first row has the version, ID, time and working folder. Every other row is a
 
 FleetFrog keeps prompts, replies, tool calls and results, compaction and branch summaries, and messages that an extension gave the model. Branch summaries, an extension's messages and commands someone ran with `!` appear as setup text, because they aren't prompts. A command run with `!!` is left out, because Pi keeps it from the model. Also left out are reasoning, signatures, images, system prompts, labels and an extension's own data. The last `session_info` in the file holds the session's name, and an empty name removes it.
 
+Pi can save several results at the same time. FleetFrog uses each tool's `durationMs` from its result when that duration fits between the call and the result. Otherwise it uses the result time.
+
 ### Branches and forks
 
 A file is a tree, because `/tree` can return to an earlier point. Pi still adds each entry to the end, starting with the new prompt, so in file order each reply follows its own prompt. An extension can start a reply on another branch without a prompt, and two Pi processes can write to one file. Those replies appear under the last prompt before them in the file.

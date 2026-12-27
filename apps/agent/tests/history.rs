@@ -2008,6 +2008,68 @@ fn reported_output(events: &[Value]) -> Vec<&Value> {
 }
 
 #[tokio::test]
+async fn pi_durations_refresh_only_pi_activity_on_upgrade() {
+    let mut world = World::new().await;
+    world.collect(&["pi", "codex"]);
+    let pi = key("pi", pi_key(FIXTURE_ID), None);
+    let other = key("codex", ONE, None);
+    world.write(&pi_file("orchard", FIXTURE_ID), PI, 30);
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE),
+        60,
+    );
+    world.state().takes_activity = true;
+    world.start();
+    world
+        .until("the hub has both logs", |state| {
+            [&pi, &other]
+                .iter()
+                .all(|id| state.stored.get(*id).is_some_and(covers_everything))
+        })
+        .await;
+    world.stop_as_a_service_does().await;
+
+    let previous = {
+        let mut state = world.state();
+        state.batches.clear();
+        state.activity.clear();
+        let activity = &mut state.stored.get_mut(&pi).unwrap().activity;
+        activity.rows.retain(|row| row["key"] != "toolu_branch");
+        activity.position["rows"] = json!(activity.rows.len());
+        activity.position["reader"] = json!(3);
+        activity.position.clone()
+    };
+    let record = saved_record(&world, ONE).await;
+    let mut saved: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    for file in saved["files"].as_object_mut().unwrap().values_mut() {
+        let position = &mut file["end"]["activity"]["position"];
+        if position["reader"] == 4 {
+            *position = previous.clone();
+        }
+    }
+    fs::write(&record, saved.to_string()).unwrap();
+    world.start();
+    world
+        .until("the shorter Pi call has its own finish time", |state| {
+            state.stored[&pi].activity.rows.iter().any(|row| {
+                row["key"] == "toolu_branch" && row["until"] == "2026-12-24T16:08:52.277Z"
+            })
+        })
+        .await;
+    world.stop_as_a_service_does().await;
+    assert_eq!(world.stored(&other).activity.position["reader"], 3);
+    assert!(world.state().batches.is_empty());
+    assert!(
+        world
+            .state()
+            .activity
+            .iter()
+            .all(|batch| batch["tool"] == "pi")
+    );
+}
+
+#[tokio::test]
 async fn pi_counts_a_copied_response_in_the_original_unless_the_original_is_not_collected() {
     let mut world = World::new().await;
     world.collect(&["pi"]);
