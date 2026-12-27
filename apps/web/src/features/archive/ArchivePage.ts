@@ -17,6 +17,7 @@ import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { ActionRun } from "@fleetfrog/protocol/domain/activity";
+import { linkedWorktrees } from "@fleetfrog/protocol/domain/archivePlan";
 import { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
@@ -25,7 +26,7 @@ import { describeActiveRunBriefly } from "../actions/actionCopy.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { TrashCheckoutDialog } from "../cleanup/TrashCheckoutDialog.ts";
 import { UnavailableCheckout } from "../repositories/UnavailableCheckout.ts";
-import { archivedCheckouts, linkedWorktrees, planUnarchive } from "./archiveAvailability.ts";
+import { archivedCheckouts, planUnarchive } from "./archiveAvailability.ts";
 
 const Entry = Schema.Struct({ machine: Machine, label: Schema.String, checkout: Checkout });
 

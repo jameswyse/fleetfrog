@@ -40,8 +40,10 @@ import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { UpdateAgent, agentUpdateActions } from "./agentUpdateActions.ts";
 import { Inspect, checkoutInspections } from "./checkoutInspections.ts";
+import { cleanupActions, cleanupAreas, cleanupInputs } from "./cleanupActions.ts";
 import { MeasureDiskUse, diskUseActions } from "./diskUseActions.ts";
 import { ChangeFolder, folderActions } from "./folderActions.ts";
+import { ForgetCopy, forgetCopyActions } from "./forgetCopyActions.ts";
 import {
   blockedAction,
   changed,
@@ -73,6 +75,11 @@ const adminAreas = [
   "disk-use-copies",
   "update-agent",
   "folders",
+  "archive",
+  "unarchive",
+  "trash",
+  "restore",
+  "forget",
 ] as const satisfies ReadonlyArray<FleetArea>;
 
 const isAdminArea = Schema.is(Schema.Literals(adminAreas));
@@ -82,6 +89,8 @@ const adminActions: ReadonlySet<string> = new Set([
   "MeasureDiskUse",
   "UpdateAgent",
   "ChangeFolder",
+  "ForgetCopy",
+  ...Object.keys(cleanupInputs),
 ]);
 
 export function fleetAreasFor(role: Role) {
@@ -92,6 +101,7 @@ export function fleetAreasFor(role: Role) {
 
 export const FleetAction = Schema.TaggedUnion({
   ...gitInputs,
+  ...cleanupInputs,
   Fetch: {
     input: Schema.Struct({
       target: Schema.NonEmptyString,
@@ -105,6 +115,7 @@ export const FleetAction = Schema.TaggedUnion({
   MeasureDiskUse: { input: MeasureDiskUse },
   UpdateAgent: { input: UpdateAgent },
   ChangeFolder: { input: ChangeFolder },
+  ForgetCopy: { input: ForgetCopy },
 });
 type FleetAction = typeof FleetAction.Type;
 
@@ -123,6 +134,11 @@ const descriptions = {
   UpdateAgent: "Update the FleetFrog agent on one or more machines. Each agent restarts.",
   ChangeFolder:
     "Add or remove a folder FleetFrog looks in for repos, or make one the default. No files are deleted.",
+  Archive: "Move one or more copies to the Archive folder on their machine.",
+  Unarchive: "Move one or more archived copies back.",
+  Trash: "Move an inspected copy to the Trash on its machine. It can be restored.",
+  Restore: "Put back copies, branches or stashes from the Trash.",
+  ForgetCopy: "Stop listing a copy FleetFrog can't reach. No files are deleted.",
 };
 
 function inputsFor(action: FleetAction["_tag"]) {
@@ -262,11 +278,30 @@ function fetchScope(
   return repo ? { _tag: "Repository", repositoryKey: repo.key } : undefined;
 }
 
+function settledHelp({ batch, runs }: BatchDetail) {
+  if (!batch.finishedAt) {
+    return "These runs must finish. Check the batch again.";
+  }
+
+  const staleInspection =
+    batch.kind === "Trash" &&
+    runs.some(
+      ({ run: { state } }) =>
+        state._tag === "Finished" &&
+        state.outcome._tag === "Skipped" &&
+        state.outcome.reason._tag === "ChangedSinceInspection",
+    );
+
+  return staleInspection
+    ? "Nothing moved, because the copy changed after the inspection. Inspect it again, check what it holds now, and use the new inspection ID."
+    : "The batch has finished. Check each outcome.";
+}
+
 function batchPage({ batch, runs }: BatchDetail) {
   const current = {
     batch: Schema.encodeSync(Schema.toCodecJson(ActionBatch))(batch),
     runs: runs.map(({ run }) => {
-      const { id, machineId, machineName, repositoryKey, path, state } = run;
+      const { id, machineId, machineName, repositoryKey, path, request, state } = run;
 
       const status =
         state._tag === "Finished"
@@ -287,6 +322,7 @@ function batchPage({ batch, runs }: BatchDetail) {
         machineName,
         repositoryKey,
         path,
+        ...(request._tag === "Restore" && { item: request.target }),
         state: status,
         canCancel: canCancel(run),
       };
@@ -302,9 +338,7 @@ function batchPage({ batch, runs }: BatchDetail) {
           help: "Give batchId to cancel the rest, or batchId and runId to cancel one run.",
         }
       : {
-          help: batch.finishedAt
-            ? "The batch has finished. Check each outcome."
-            : "These runs must finish. Check the batch again.",
+          help: settledHelp({ batch, runs }),
         }),
   };
 }
@@ -322,6 +356,8 @@ export const fleetActions = Effect.gen(function* () {
   const diskUse = yield* diskUseActions;
   const agentUpdate = yield* agentUpdateActions;
   const folders = yield* folderActions;
+  const forgetting = yield* forgetCopyActions;
+  const cleanup = cleanupActions(inspections);
 
   const reviews = yield* Cache.make<string, Identities, ActionChanged>({
     capacity: 32,
@@ -419,6 +455,20 @@ export const fleetActions = Effect.gen(function* () {
         return { ...result, inputs: inputsFor(action) };
       }
 
+      if (area === "archive" || area === "unarchive" || area === "trash" || area === "restore") {
+        const page = yield* cleanup.read(caller, yield* feed.current(caller.role), area, target);
+
+        if (target === undefined || !("revision" in page)) {
+          return page;
+        }
+
+        const { identities, blocked: _, ...result } = page;
+        const action = cleanupAreas[area];
+        yield* Cache.set(reviews, reviewKey(caller, action, target, page.revision), identities);
+
+        return { ...result, inputs: inputsFor(action) };
+      }
+
       if (area === "inspect") {
         const page = yield* inspections.readCopies(caller, target);
 
@@ -497,6 +547,10 @@ export const fleetActions = Effect.gen(function* () {
 
       if (area === "folders") {
         return { ...folders.read(fleet, machine), inputs: inputsFor("ChangeFolder") };
+      }
+
+      if (area === "forget") {
+        return { ...forgetting.read(fleet, machine), inputs: inputsFor("ForgetCopy") };
       }
 
       if (area === "disk-use") {
@@ -685,6 +739,10 @@ export const fleetActions = Effect.gen(function* () {
       };
     }
 
+    if (action._tag === "ForgetCopy") {
+      return { applied: action._tag, ...(yield* forgetting.run(caller, action.input, revision)) };
+    }
+
     if (action._tag === "Cancel") {
       const { batchId, runId } = action.input;
 
@@ -800,12 +858,19 @@ export const fleetActions = Effect.gen(function* () {
         const by = yield* requester;
         const fleet = yield* lockedFleet(caller);
 
-        const review = reviewFor(caller, action._tag, action.input.target, revision);
+        const target = action._tag === "Trash" ? action.input.inspectionId : action.input.target;
+
+        const review = reviewFor(caller, action._tag, target, revision);
 
         const plan =
           action._tag === "Fetch"
             ? yield* planFetch(fleet, action, review)
-            : yield* planGit(fleet, action, review);
+            : action._tag === "Archive" ||
+                action._tag === "Unarchive" ||
+                action._tag === "Trash" ||
+                action._tag === "Restore"
+              ? yield* cleanup.plan(caller, fleet, action, review)
+              : yield* planGit(fleet, action, review);
 
         const { request } = plan;
 
@@ -851,7 +916,7 @@ export const fleetActions = Effect.gen(function* () {
           applied: action._tag,
           batchId,
           ...("blocked" in plan && { result: { unavailable: plan.blocked } }),
-          help: checkBatch,
+          help: "help" in plan ? `${plan.help} ${checkBatch}` : checkBatch,
         };
       }),
     );

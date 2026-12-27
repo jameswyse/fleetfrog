@@ -1,16 +1,18 @@
-import { clonePath } from "@fleetfrog/protocol/domain/checkout";
-import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { clonePath } from "./checkout.ts";
+import { repositoryKey } from "./repositoryIdentity.ts";
 
 import type { DateTime } from "effect";
 
-import type { TrashTarget } from "@fleetfrog/protocol/domain/action";
-import type { DeletedBranch, DroppedStash } from "@fleetfrog/protocol/domain/checkout";
-import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
-import type { RecordedTrashedCheckout } from "@fleetfrog/protocol/domain/trash";
+import type { TrashTarget } from "./action.ts";
+import type { DeletedBranch, DroppedStash } from "./checkout.ts";
+import type { Fleet, Machine } from "./fleet.ts";
+import type { RepositoryKey } from "./repositoryIdentity.ts";
+import type { RecordedTrashedCheckout } from "./trash.ts";
 
 export interface TrashEntry {
   readonly key: string;
   readonly machine: Machine;
+  readonly repositoryKey: RepositoryKey;
   readonly repositoryLabel: string;
   readonly target: TrashTarget;
   readonly deletedAt: DateTime.Utc;
@@ -40,6 +42,7 @@ export function trashEntries(fleet: Fleet): ReadonlyArray<TrashEntry> {
           ({
             key: `${machineId}:${clonePath(checkout)}:${branch.ref}`,
             machine,
+            repositoryKey: repository.key,
             repositoryLabel: repository.label,
             target: { _tag: "Branch", path: checkout.path, ref: branch.ref },
             deletedAt: branch.deletedAt,
@@ -52,6 +55,7 @@ export function trashEntries(fleet: Fleet): ReadonlyArray<TrashEntry> {
           ({
             key: `${machineId}:${clonePath(checkout)}:${stash.ref}`,
             machine,
+            repositoryKey: repository.key,
             repositoryLabel: repository.label,
             target: { _tag: "Stash", path: checkout.path, ref: stash.ref },
             deletedAt: stash.droppedAt,
@@ -64,17 +68,19 @@ export function trashEntries(fleet: Fleet): ReadonlyArray<TrashEntry> {
   );
 
   const checkouts = fleet.machines.flatMap((machine) =>
-    machine.trash.map(
-      (checkout) =>
-        ({
-          key: `${machine.id}:${checkout.id}`,
-          machine,
-          repositoryLabel: labels.get(repositoryKey(checkout.identity)) ?? checkout.directoryName,
-          target: { _tag: "Checkout", id: checkout.id },
-          deletedAt: checkout.trashedAt,
-          item: { _tag: "Checkout", checkout },
-        }) satisfies TrashEntry,
-    ),
+    machine.trash.map((checkout) => {
+      const key = repositoryKey(checkout.identity);
+
+      return {
+        key: `${machine.id}:${checkout.id}`,
+        machine,
+        repositoryKey: key,
+        repositoryLabel: labels.get(key) ?? checkout.directoryName,
+        target: { _tag: "Checkout", id: checkout.id },
+        deletedAt: checkout.trashedAt,
+        item: { _tag: "Checkout", checkout },
+      } satisfies TrashEntry;
+    }),
   );
 
   const shared = new Map(refs.map((entry) => [entry.key, entry]));

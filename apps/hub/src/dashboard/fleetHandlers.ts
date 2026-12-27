@@ -4,12 +4,10 @@ import { SqlClient } from "effect/sql";
 import {
   CurrentViewer,
   FleetRpcs,
-  InvalidArchiveFolder,
   RefreshTarget,
   isSignedInAdmin,
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
-import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 
@@ -195,20 +193,9 @@ export const FleetHandlers = FleetRpcs.toLayer(
       SetMachineLinks: (input) =>
         machineSettings.SetMachineLinks(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineFeature: (update) =>
-        Effect.gen(function* () {
-          const machine = yield* machines.findForChange(update.machineId);
-
-          if (machine.features[update.feature] === update.enabled) {
-            return;
-          }
-
-          yield* machines.setFeature(update);
-          yield* recordChange({
-            _tag: "MachineFeatureChanged",
-            machineName: machineLabel(machine),
-            ...update,
-          });
-        }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
+        machineSettings
+          .SetMachineFeature(update)
+          .pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
       SetMachineDiskFigure: (input) =>
         machineSettings.SetMachineDiskFigure(input).pipe(commitMachineChange(), rpcStorage),
       WatchLiveReadings: () => liveUsage.watch,
@@ -270,31 +257,10 @@ export const FleetHandlers = FleetRpcs.toLayer(
       UpdateCleanup: ({ change }) => updatesToSettings.UpdateCleanup(change).pipe(rpcStorage),
       UpdateAutomation: ({ patch }) => updatesToSettings.UpdateAutomation(patch).pipe(rpcStorage),
       UpdatePrice: ({ change }) => updatesToSettings.UpdatePrice(change).pipe(rpcStorage),
-      SetArchiveFolder: ({ machineId, folder }) =>
-        Effect.gen(function* () {
-          const machine = yield* machines.findForChange(machineId);
-          const trimmed = folder?.trim() ?? null;
-
-          if (
-            trimmed !== null &&
-            checkArchiveFolder({
-              folder: trimmed,
-              home: machine.info.homeDirectory,
-              roots: machine.discoveryRoots,
-            })._tag !== "Valid"
-          ) {
-            return yield* new InvalidArchiveFolder();
-          }
-
-          yield* machines.setArchiveFolder({ machineId, folder: trimmed });
-
-          return yield* recordChange({
-            _tag: "ArchiveFolderChanged",
-            machineId,
-            machineName: machineLabel(machine),
-            folder: trimmed,
-          });
-        }).pipe(commitMachineChange(sessions.reconfigure(machineId)), rpcStorage),
+      SetArchiveFolder: (update) =>
+        machineSettings
+          .SetArchiveFolder(update)
+          .pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
       CreatePairingOffer: (settings) =>
         viewerId.pipe(
           Effect.flatMap((createdBy) => offers.create({ kind: "NewMachine", createdBy, settings })),

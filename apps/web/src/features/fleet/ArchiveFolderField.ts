@@ -5,7 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { Hub } from "#/rpc/Hub.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { machineAllows } from "@fleetfrog/protocol/domain/actionAvailability";
-import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
+import { archiveFolderProblem } from "@fleetfrog/protocol/domain/archiveFolder";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -18,25 +18,12 @@ import {
 } from "./CreateFolder.ts";
 import { afterReport, latest } from "./submittedValues.ts";
 
-function folderProblem(folder: string, machine: Machine) {
-  const check = checkArchiveFolder({
+const folderProblem = (folder: string, machine: Machine) =>
+  archiveFolderProblem({
     folder,
     home: machine.info.homeDirectory,
     roots: machine.discoveryRoots.map(({ path }) => path),
   });
-
-  if (check._tag === "NotAbsolute") {
-    return "Enter a full path, or one starting with ~.";
-  }
-
-  if (check._tag === "Hidden") {
-    return "Choose a folder that isn't hidden, so it stays easy to find.";
-  }
-
-  return check._tag === "ContainsRepositoryFolder"
-    ? `It holds ${check.root}, one of this machine's repository folders. Choose a folder inside it or elsewhere.`
-    : null;
-}
 
 const input = Html.ref("archive", "input");
 

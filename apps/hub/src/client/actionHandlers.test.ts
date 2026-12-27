@@ -564,3 +564,56 @@ test(
     }),
   ),
 );
+
+test(
+  "an admin's client sets the Archive folder and turns repos off, and the agent hears about both",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, read, change, revision } = yield* setup;
+      const { machineId, machines, agents } = hub;
+      yield* machines.setDiscoveryRoots({ machineId, roots: ["/work/repos"] });
+
+      const commands = yield* agents.connect({
+        machineId,
+        capabilities: { allowedTiers: ["cleanup"], policyReadable: true, updatesItself: false },
+      });
+
+      const original = yield* revision("machines", machineId);
+
+      const setFolder = (archiveFolder: string, reviewed: string) =>
+        change("SetArchiveFolder", reviewed, { machineId, archiveFolder });
+
+      for (const [folder, reason] of [
+        ["archive", "Enter a full path, or one starting with ~."],
+        ["/work", "It holds /work/repos"],
+        ["/work/\0", "Choose a valid folder name."],
+      ] as const) {
+        const failure = yield* Effect.flip(setFolder(folder, original));
+        assert(failure._tag === "InvalidAction");
+        assert.contains(failure.reason, reason);
+      }
+
+      yield* setFolder(" /work/archive ", original);
+      assert.equal(
+        (yield* Effect.flip(change("SetMachineRepos", original, { machineId, repos: false })))._tag,
+        "ActionChanged",
+      );
+      yield* change("SetMachineRepos", yield* revision("machines", machineId), {
+        machineId,
+        repos: false,
+      });
+      assert.match((yield* read("machines", machineId)).current, {
+        archiveFolder: "/work/archive",
+        repos: false,
+      });
+
+      const configured = yield* commands.pipe(
+        Stream.filter((command) => command._tag === "Configure"),
+        Stream.takeUntil(({ discoveryRoots }) => !discoveryRoots.length),
+        Stream.runCollect,
+      );
+
+      assert(configured.some(({ archiveFolder }) => archiveFolder === "/work/archive"));
+    }),
+  ),
+);

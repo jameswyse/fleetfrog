@@ -12,6 +12,11 @@ export const fleetCommands = [
   "disk-use",
   "update-agent",
   "folders",
+  "archive",
+  "unarchive",
+  "trash",
+  "restore",
+  "forget",
 ] as const;
 
 export const libraryItemArea = "library-item";

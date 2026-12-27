@@ -14,6 +14,7 @@ import { machineLinkRequirements } from "@fleetfrog/protocol/domain/machineLink"
 import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
+import { AgentSessions } from "../agents/agentSessions.ts";
 import { listRequests } from "../approvals/approvalRequests.ts";
 import {
   askToDelete,
@@ -130,6 +131,7 @@ const requireSettings = Effect.gen(function* () {
 
 function machineSettings(machine: MachineRecord) {
   const { id, customName, customIcon, purpose, links, diskFigure, groupId } = machine;
+  const { archiveFolder, features } = machine;
 
   return {
     machineId: id,
@@ -140,6 +142,8 @@ function machineSettings(machine: MachineRecord) {
     links,
     diskFigure,
     groupId,
+    archiveFolder,
+    repos: features.repositories,
   };
 }
 
@@ -156,6 +160,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
     const audit = yield* AuditLog;
     const notices = yield* ChangeNotices;
     const feed = yield* FleetFeed;
+    const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
     const groups = yield* MachineGroupStore;
     const layouts = yield* RepositoryLayoutStore;
@@ -475,6 +480,8 @@ export const ActionHandlers = ActionRpcs.toLayer(
         case "SetMachineDiskFigure":
         case "SaveMachineGroup":
         case "SetMachineGroup":
+        case "SetArchiveFolder":
+        case "SetMachineRepos":
         case "ArrangeMachineGroups":
         case "DeleteMachineGroup":
           return yield* Effect.gen(function* () {
@@ -535,6 +542,18 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 yield* edit.SetMachineDiskFigure(action.input);
 
                 return yield* note("disk");
+
+              case "SetArchiveFolder":
+                return yield* edit.SetArchiveFolder({
+                  machineId: action.input.machineId,
+                  folder: action.input.archiveFolder,
+                });
+              case "SetMachineRepos":
+                return yield* edit.SetMachineFeature({
+                  machineId: action.input.machineId,
+                  feature: "repositories",
+                  enabled: action.input.repos,
+                });
               case "SaveMachineGroup":
                 yield* edit.SaveMachineGroup(action.input);
                 break;
@@ -550,7 +569,16 @@ export const ActionHandlers = ActionRpcs.toLayer(
             }
 
             return yield* note("groups");
-          }).pipe(sql.withTransaction, Effect.andThen(feed.invalidate), Effect.uninterruptible);
+          }).pipe(
+            sql.withTransaction,
+            Effect.andThen(feed.invalidate),
+            Effect.andThen(
+              action._tag === "SetArchiveFolder" || action._tag === "SetMachineRepos"
+                ? sessions.reconfigure(action.input.machineId)
+                : Effect.void,
+            ),
+            Effect.uninterruptible,
+          );
 
         default: {
           const exhaustive: never = action;
@@ -662,6 +690,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
                   MachineNotFound: () =>
                     Effect.fail(invalid("Choose a machine ID from the machines area.")),
                   MachineGroupChanged: () => Effect.fail(changed()),
+                  InvalidArchiveFolder: ({ reason }) => Effect.fail(invalid(reason)),
                   MachineGroupNameTaken: () =>
                     Effect.fail(invalid("Choose a different name for this machine group.")),
                   InvalidImage: () =>

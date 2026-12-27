@@ -24,6 +24,7 @@ import type {
   RepositoryNotFound,
   CancelTarget,
 } from "@fleetfrog/protocol/dashboard/rpcs";
+import type { ActionRequest } from "@fleetfrog/protocol/domain/action";
 import type { Actor, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -45,6 +46,7 @@ export class ActionDispatcher extends Context.Service<
             machineId: MachineId,
             path: string,
             repositoryKey: string | null,
+            action: ActionRequest,
           ) => ActionOutcome | { readonly guard: GitGuard } | null,
           StorageError
         >;
@@ -178,7 +180,7 @@ export class ActionDispatcher extends Context.Service<
                   continue;
                 }
 
-                const check = blocker?.(machineId, path, repositoryKey);
+                const check = blocker?.(machineId, path, repositoryKey, action);
 
                 if (check && "_tag" in check) {
                   yield* settle({ runId, machineId }, check);
