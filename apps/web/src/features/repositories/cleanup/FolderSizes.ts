@@ -9,8 +9,8 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { MachineDiskUse } from "../../fleet/MachineDiskUse.ts";
 import { shownTab } from "../../fleet/machineTabs.ts";
-import { formatDiskSize } from "../../fleet/systemFormat.ts";
 import { revealCurrent } from "../../overview/OverviewSidebar.ts";
+import { fileSize, folderSize } from "../folderSize.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -23,12 +23,7 @@ const link =
 
 const muted = "text-[0.8125rem] text-ink-muted";
 
-const fileSize = (bytes: number) =>
-  bytes > 0 && bytes < 1_000_000 ? "<1 MB" : formatDiskSize(bytes);
-
-const size = ({ use }: Copy) =>
-  use ? (use.incomplete ? "At least " : "") + fileSize(use.bytes) : "Not measured";
-
+const size = ({ use }: Copy) => (use ? folderSize(use) : "Not measured");
 const when = (at: DateTime.Utc) => dateAndTime.format(DateTime.toDate(at));
 const kind = ({ checkout }: Copy) => (checkout.worktree._tag === "Main" ? "Main copy" : "Worktree");
 

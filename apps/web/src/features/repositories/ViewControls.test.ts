@@ -6,7 +6,10 @@ import { assert, isMatch, test } from "ubqtest";
 import { HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
 import { playWithToasts } from "#/ui/testToasts.ts";
 import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
-import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
+import {
+  defaultRepositoryLayout,
+  RepositoryGroupId,
+} from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, repository } from "../actions/testActionTargets.ts";
@@ -31,11 +34,16 @@ const nameRadio = HtmlLocator.role("radio", { name: /^Name/ });
 const updatedRadio = HtmlLocator.role("radio", { name: /^Recently updated/ });
 const attentionRadio = HtmlLocator.role("radio", { name: /^Needs attention/ });
 const groupByOwner = HtmlLocator.role("switch", { name: "Group by owner" });
-const newGroup = HtmlLocator.role("button", { name: "New group…" });
-const dialog = HtmlLocator.role("dialog", { name: "New group" });
+const groups = HtmlLocator.role("tab", { name: "Groups" });
+const newGroup = HtmlLocator.role("button", { name: "New group" });
+const dialog = HtmlLocator.role("dialog", { name: "View options" });
 
-function testLayer(changes: RepositoryLayout[], failure: () => string | null = () => null) {
-  let current = layout;
+function testLayer(
+  changes: RepositoryLayout[],
+  failure: () => string | null = () => null,
+  initial: RepositoryLayout = layout,
+) {
+  let current = initial;
 
   return Layer.mergeAll(
     CurrentLayout.toLayer(() => Stream.make(layout).pipe(Stream.concat(Stream.never))),
@@ -82,7 +90,7 @@ test(
 
       const { host } = yield* TestHost.TestHost;
 
-      yield* play.expect(newGroup).toExist();
+      yield* play.expect(groups).toExist();
       yield* play.expect(groupByOwner).toExist();
       const describedBy = play.root.get(groupByOwner).attrs?.["aria-describedby"];
       assert(describedBy);
@@ -241,12 +249,13 @@ test(
       const play = yield* HtmlPlay.make(ViewControls, props);
 
       yield* play.click(trigger);
+      yield* play.click(groups);
       yield* play.click(newGroup);
       yield* play.expect(dialog).toExist();
       yield* play.expect(groupByOwner).toBeAbsent();
       yield* play.type(HtmlLocator.role("textbox", { name: "Name" }), " Work ");
       yield* play.click(HtmlLocator.role("checkbox", { name: /shop/ }));
-      yield* play.click(HtmlLocator.role("button", { name: "Create group" }));
+      yield* play.click(apply);
       yield* play.expect(dialog).toBeAbsent();
 
       assert.equal(changes.length, 1);
@@ -263,12 +272,149 @@ test(
 );
 
 test(
+  "Preview keeps group edits local and Apply saves the edited group and display options together",
+  testEffect(() => {
+    const changes: RepositoryLayout[] = [];
+
+    return Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(ViewControls, props);
+      const button = (name: string) => HtmlLocator.role("button", { name });
+      const field = HtmlLocator.role("textbox", { name: "Name" });
+      yield* play.click(trigger);
+      yield* play.click(updatedRadio);
+      yield* play.click(groups);
+      yield* play.click(newGroup);
+      yield* play.type(field, "Work");
+      yield* play.click(HtmlLocator.role("checkbox", { name: /shop/ }));
+      yield* play.click(button("Preview"));
+      assert.match(play.root.emitted[0], {
+        _tag: "Previewed",
+        preview: { sort: "updated", groups: [{ name: "Work", repositories: [repository.key] }] },
+      });
+      assert.deepEqual(changes, []);
+      yield* play.click(button("Back to options"));
+      yield* play.click(button("Edit Work"));
+      yield* play.type(field, "Client work");
+      yield* play.click(apply);
+      assert.equal(changes.length, 1);
+      assert.match(changes[0], {
+        sort: "updated",
+        groups: [{ name: "Client work", repositories: [repository.key] }],
+      });
+    }).pipe(Effect.provide(testLayer(changes)));
+  }),
+);
+
+const work = {
+  id: RepositoryGroupId.make("51580867-1388-4421-ba2b-c5a98abc0000"),
+  name: "Work",
+  repositories: [repository.key],
+};
+
+const tools = {
+  id: RepositoryGroupId.make("51580867-1388-4421-ba2b-c5a98abc0001"),
+  name: "Tools",
+  repositories: [],
+};
+
+const grouped = { ...layout, groups: [work, tools] };
+
+test(
+  "undoing a move restores the previous group while unchecking the owner removes membership",
+  testEffect(() => {
+    const changes: RepositoryLayout[] = [];
+
+    return Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(ViewControls, { ...props, layout: grouped });
+      const shop = HtmlLocator.role("checkbox", { name: /shop/ });
+      yield* play.click(trigger);
+      yield* play.click(groups);
+      yield* play.click(HtmlLocator.role("button", { name: "Edit Tools" }));
+      yield* play.click(shop);
+      yield* play.click(shop);
+      yield* play.click(apply);
+      assert.deepEqual(changes, []);
+      yield* play.click(trigger);
+      yield* play.click(groups);
+      yield* play.click(HtmlLocator.role("button", { name: "Edit Work" }));
+      yield* play.click(shop);
+      yield* play.click(HtmlLocator.role("button", { name: "Edit Tools" }));
+      yield* play.click(shop);
+      yield* play.click(shop);
+      yield* play.click(apply);
+      assert.deepEqual(changes, [{ ...layout, groups: [{ ...work, repositories: [] }, tools] }]);
+    }).pipe(Effect.provide(testLayer(changes, undefined, grouped)));
+  }),
+);
+
+test(
+  "Preview and Apply keep a duplicate-name error on the renamed group",
+  testEffect(() => {
+    const changes: RepositoryLayout[] = [];
+
+    return Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(ViewControls, { ...props, layout: grouped });
+      const name = HtmlLocator.role("textbox", { name: "Name" });
+      yield* play.click(trigger);
+      yield* play.click(groups);
+      yield* play.click(HtmlLocator.role("button", { name: "Edit Work" }));
+      yield* play.type(name, " tools ");
+
+      for (const action of [HtmlLocator.role("button", { name: "Preview" }), apply]) {
+        yield* play.click(action);
+        yield* play.expect(name).toBeFocused();
+        assert.equal(HtmlLocator.value(play.root.get(name)), " tools ");
+      }
+
+      yield* play.type(name, "Client");
+      yield* play.click(apply);
+      assert.deepEqual(changes, [{ ...layout, groups: [{ ...work, name: "Client" }, tools] }]);
+    }).pipe(Effect.provide(testLayer(changes, undefined, grouped)));
+  }),
+);
+
+test(
+  "a duplicate name from another tab is visible after deleting the selected group",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const group = {
+        id: RepositoryGroupId.make("51580867-1388-4421-ba2b-c5a98abc0000"),
+        name: "Work",
+        repositories: [],
+      };
+
+      const play = yield* HtmlPlay.make(ViewControls, {
+        ...props,
+        layout: { ...layout, groups: [group] },
+      });
+
+      yield* play.click(trigger);
+      yield* play.click(groups);
+      yield* play.click(newGroup);
+      yield* play.type(HtmlLocator.role("textbox", { name: "Name" }), "Client");
+      yield* play.click(HtmlLocator.role("button", { name: "Edit Work" }));
+      yield* play.click(HtmlLocator.role("button", { name: "Delete group" }));
+      yield* play.click(apply);
+      assert(play.root.query(Locator.text("already have a group")));
+      assert.deepEqual(play.root.emitted, []);
+    }).pipe(
+      Effect.provide(
+        Layer.mock(RepositoryLayoutService, {
+          change: () => Effect.fail(new WriteRejected("DuplicateName")),
+        }).pipe(Layer.provideMerge(TestHost.layer())),
+      ),
+    ),
+  ),
+);
+
+test(
   "Escape closes the new group dialog and returns focus to the view button",
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(ViewControls, props);
 
       yield* play.click(trigger);
+      yield* play.click(groups);
       yield* play.click(newGroup);
       yield* play.expect(dialog).toExist();
 
@@ -288,19 +434,23 @@ test(
 );
 
 test(
-  "opening New group suspends pending display changes without stacking dialogs",
+  "switching between Display and Groups keeps both drafts in one dialog",
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(ViewControls, props);
 
       yield* play.click(trigger);
       yield* play.click(groupByOwner);
+      yield* play.click(groups);
       yield* play.click(newGroup);
       yield* play.expect(dialog).toExist();
       yield* play.expect(groupByOwner).toBeAbsent();
-      yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
-      yield* play.expect(dialog).toBeAbsent();
+      const field = HtmlLocator.role("textbox", { name: "Name" });
+      yield* play.type(field, "Work");
+      yield* play.click(HtmlLocator.role("tab", { name: "Display" }));
       assert.equal(HtmlLocator.checked(play.root.get(groupByOwner)), true);
+      yield* play.click(groups);
+      assert.equal(HtmlLocator.value(play.root.get(field)), "Work");
     }).pipe(Effect.provide(testLayer([]))),
   ),
 );

@@ -38,6 +38,7 @@ export function PanelHeader<M, R = never>(
     tabs,
     onClose,
     focusKey,
+    page,
   }: {
     title: View.Input<M, R>;
     subtitle?: View.Input<M, R>;
@@ -45,9 +46,10 @@ export function PanelHeader<M, R = never>(
     tabs?: View.Input<M, R>;
     onClose?: M;
     focusKey?: string;
+    page?: boolean;
   },
 ) {
-  const heading = h.h2
+  const heading = (page ? h.h1 : h.h2)
     .attrs({ id: headingId, tabindex: "-1" })
     .class(
       "flex min-w-0 items-center gap-1.5 text-base font-semibold outline-none max-xs:flex-wrap",
@@ -55,7 +57,9 @@ export function PanelHeader<M, R = never>(
 
   return h.div
     .class(
-      `sticky top-0 z-10 mb-4 max-xs:static border-b border-line bg-surface px-5 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
+      page
+        ? "mb-4 border-b border-line px-4 pt-4 sm:px-6"
+        : `sticky top-0 z-10 mb-4 max-xs:static border-b border-line bg-surface px-5 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
     )
     .children(
       h.div
@@ -77,7 +81,7 @@ export function PanelHeader<M, R = never>(
               .attrs({ type: "button", "aria-label": "Close" })
               .on("click", onClose)
               .class(
-                "-me-2 grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
+                "-me-2 grid size-10 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink pointer-coarse:size-11",
               )
               .children(Icon(h, X)),
         ),
