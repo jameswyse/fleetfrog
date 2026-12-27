@@ -366,7 +366,7 @@ export const PullRequestsPage = Html.component({
               .children(
                 !page.connected &&
                   h.p.children(
-                    "Only branches reported by machines are available. ",
+                    "Only pull requests reported by machines are available. ",
                     h.props.owner === null
                       ? "Enable sign-in before connecting GitHub."
                       : isAdmin(session)

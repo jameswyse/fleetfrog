@@ -136,6 +136,7 @@ export const GithubState = Schema.Struct({
   remoteSha: ReportedText,
   trackingSha: Schema.NullOr(ReportedText),
   pullRequests: ReportedList(PullRequest),
+  unmatchedPullRequests: Schema.optionalKey(ReportedList(PullRequest)),
   mergedPullRequests: ReportedList(MergedPullRequest),
   checkedAt: Schema.DateTimeUtc,
 });

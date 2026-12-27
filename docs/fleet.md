@@ -12,7 +12,7 @@ Right-click a machine or group for its actions, or hold it on a touchscreen. To 
 
 In **View › Groups**, you can change several groups together. **Cancel** discards all your edits. Removing a group leaves its machines in the fleet.
 
-Open a machine to see the others beside it, where the same menus and dragging work.
+Open a machine to see the others beside it, where the same menus and dragging work. Its **Overview** shows the latest actions and coding sessions there. Open **Audit log** or **All sessions** to see more for that machine.
 
 ## Add a machine
 
