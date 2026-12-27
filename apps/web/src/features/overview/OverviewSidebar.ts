@@ -120,8 +120,11 @@ export function OverviewSidebar<M, R>(
     );
 }
 
-export const withoutGroup = (groupId: string | null) => (folded: ReadonlyArray<string>) =>
-  folded.filter((id) => id !== (groupId ?? ungrouped));
+export const revealGroup =
+  (groupId: string | null) => (folded: Readonly<Record<string, boolean>>) => ({
+    ...folded,
+    [groupId ?? ungrouped]: false,
+  });
 
 export function SidebarGroup<M, R>(
   h: Html.H<M>,

@@ -44,11 +44,11 @@ function writeItem(key: string, value: string | null) {
     } else {
       localStorage.setItem(key, value);
     }
-    // oxlint-disable-next-line eslint/no-empty -- The hub keeps the preferences, so the next page load applies them once it answers.
+    // oxlint-disable-next-line eslint/no-empty -- Browsers can block site data. The current page still applies the change.
   } catch {}
 }
 
-function viewCopy<View>(key: string, view: Schema.Codec<View, unknown>, defaultView: View) {
+export function viewCopy<View>(key: string, view: Schema.Codec<View, unknown>, defaultView: View) {
   const json = Schema.fromJsonString(view);
   const decode = Schema.decodeUnknownOption(json);
   const encode = Schema.encodeSync(json);

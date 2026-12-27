@@ -52,6 +52,7 @@ test("[deterministic] a group let go outside the list in Manage groups moves to 
 
 test("[deterministic] groups reordered from the machine list stay in order, a machine dragged to another group stays there, and closing a dialog from its menu returns to it", async ({
   app,
+  browser,
   screen,
 }) => {
   const [cloud, homelab] = groups;
@@ -88,7 +89,19 @@ test("[deterministic] groups reordered from the machine list stay in order, a ma
     }
 
     const row = sidebar.getByRole("link", { name: "E2E clone machine", exact: true });
-    await expect(sidebar.getByRole("button", { name: /^Homelab/ })).toBeVisible();
+    const homelabHeading = sidebar.getByRole("button", { name: /^Homelab/ });
+    await homelabHeading.click();
+    await expect(row).toBeHidden();
+    await browser.reload();
+    await expect(sidebar).toBeVisible();
+
+    if (await list.isVisible()) {
+      await list.click();
+    }
+
+    await expect(homelabHeading).toHaveAttribute("aria-expanded", "false");
+    await homelabHeading.click();
+    await expect(row).toBeVisible();
 
     await sidebar.getByRole("button", { name: /^Cloud/ }).press("Shift+F10");
     await screen.getByRole("menuitem", { name: "Manage groups" }).click();
