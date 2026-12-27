@@ -410,7 +410,7 @@ const resultHelp = {
   DeleteBranches: `Each finished run says how many branches went to the Trash and which it kept. ${putBack}`,
   DropStashes: `Each finished run says how many stashes went to the Trash. ${putBack}`,
   RemoveWorktree:
-    "If the run works, the worktree's folder and caches are gone. To get it back, run git worktree add with its path and branch, or with --detach, its path and its sha if it had no branch. savedCommits counts commits from a detached HEAD, which are in the Trash as a branch.",
+    "If the run works, the worktree's folder and caches are gone. To get it back, run git worktree add with its path and branch, or with --detach, its path and its sha if it had no branch. savedCommits counts commits the worktree held on its own. Restore them from the Trash as one or more branches.",
   Restore: "A run that restored a copy or branch gives its path or name.",
 };
 
