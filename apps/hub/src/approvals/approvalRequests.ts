@@ -190,6 +190,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
   target?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const origin = yield* currentOrigin;
 
   const found =
     yield* sql`select r.id,r.action,r.name,r.machine,r.requested_at,r.expires_at,r.batch_id,
@@ -213,6 +214,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
       name: request.name,
       ...(request.machine !== null && { machine: request.machine }),
       state: request.state,
+      ...(request.state === "Waiting" && { link: origin + approvalPath(request.id) }),
       requestedAt: DateTime.formatIso(request.requested_at),
       expiresAt: DateTime.formatIso(request.expires_at),
       ...(request.batch_id !== null && { batchId: request.batch_id }),

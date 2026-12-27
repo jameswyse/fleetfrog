@@ -1,0 +1,399 @@
+use super::super::page::{Cell, Page, cell, column, shell_word};
+use super::super::terminal::Tone;
+use super::super::values::{count, counted};
+use super::{read, repo_name, when};
+use crate::time::Utc;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
+use std::collections::BTreeSet;
+
+#[derive(Deserialize)]
+struct Repositories {
+    repositories: Vec<Repository>,
+    clean: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct Repository {
+    key: String,
+    label: String,
+    copies: Vec<Copy>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Copy {
+    pub machine: String,
+    path: String,
+    branch: Option<String>,
+    online: bool,
+    #[serde(default)]
+    unavailable: bool,
+    #[serde(default)]
+    archived: bool,
+    worktree: Option<Value>,
+    observed_at: Option<Utc>,
+    state: Option<State>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct State {
+    ahead: Option<u64>,
+    behind: Option<u64>,
+    conflicts: u64,
+    operation: Option<String>,
+    #[serde(default)]
+    stashes: u64,
+    uncommitted: u64,
+    #[serde(default, deserialize_with = "sent")]
+    unpushed_branches: Option<Option<u64>>,
+}
+
+fn sent<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<u64>>, D::Error> {
+    Option::deserialize(value).map(Some)
+}
+
+pub fn work<'a>(copies: impl IntoIterator<Item = &'a Copy>) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut totals = [0; 5];
+    let mut unreadable = 0;
+    let mut uncounted = false;
+    for copy in copies {
+        let Some(state) = copy.state.as_ref().filter(|_| !copy.unavailable) else {
+            unreadable += 1;
+            continue;
+        };
+        if let Some(operation) = &state.operation {
+            parts.push(format!("{} in progress", operation.to_lowercase()));
+        }
+        let branches = match state.unpushed_branches.flatten() {
+            Some(branches) if state.ahead.unwrap_or(0) == 0 => branches,
+            _ => 0,
+        };
+        uncounted |= state.ahead.is_none() || state.unpushed_branches == Some(None);
+        for (total, value) in totals.iter_mut().zip([
+            state.conflicts,
+            state.uncommitted,
+            state.ahead.unwrap_or(0),
+            branches,
+            state.stashes,
+        ]) {
+            *total += value;
+        }
+    }
+    let [conflicts, uncommitted, ahead, branches, stashes] = totals;
+    for (value, one, many) in [
+        (conflicts, "conflict", "conflicts"),
+        (uncommitted, "uncommitted", "uncommitted"),
+        (ahead, "to push", "to push"),
+        (branches, "unpushed branch", "unpushed branches"),
+        (stashes, "stash", "stashes"),
+        (unreadable, "can't be read", "can't be read"),
+    ] {
+        if value > 0 {
+            parts.push(counted(value, one, many));
+        }
+    }
+    if uncounted {
+        parts.push("unpushed work unknown".into());
+    }
+    parts
+}
+
+pub fn work_cell(work: &[String]) -> Cell {
+    if work.is_empty() {
+        return cell("none").quiet();
+    }
+    let blocked = work
+        .iter()
+        .any(|part| part.contains("conflict") || part.ends_with("can't be read"));
+    cell(work.join(", ")).tone(if blocked { Tone::Bad } else { Tone::Plain })
+}
+
+pub fn machines(copies: &[Copy]) -> String {
+    let names: BTreeSet<_> = copies.iter().map(|copy| copy.machine.as_str()).collect();
+    if names.len() > 2 {
+        return counted(names.len() as u64, "machine", "machines");
+    }
+    names.into_iter().collect::<Vec<_>>().join(", ")
+}
+
+pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    let Repositories { repositories, .. } = read(answer)?;
+    let Some(first) = repositories.first() else {
+        page.title("No repos found.");
+        page.note("FleetFrog finds repos in each machine's repo folders.");
+        page.hint("Check your machines with", "fleetfrog machines");
+        return Some(());
+    };
+    let rows: Vec<Vec<Cell>> = repositories
+        .iter()
+        .map(|repo| {
+            vec![
+                cell(&repo.label).strong(),
+                cell(count(repo.copies.len() as u64)),
+                work_cell(&work(&repo.copies)),
+                cell(machines(&repo.copies)).quiet(),
+            ]
+        })
+        .collect();
+    page.table(
+        0,
+        &[
+            column("REPO").shrinks_to(16),
+            column("COPIES").right(),
+            column("LOCAL WORK").gives_way_to(24),
+            column("MACHINES").shrinks_to(12).optional(),
+        ],
+        &rows,
+    );
+    page.note(counted(repositories.len() as u64, "repo", "repos"));
+    page.hint(
+        "See each copy with",
+        format!("fleetfrog repos show {}", shell_word(&first.label)),
+    );
+    page.hint("See only unfinished work with", "fleetfrog repos local");
+    Some(())
+}
+
+fn branch(copy: &Copy) -> Cell {
+    match &copy.branch {
+        Some(branch) => cell(branch),
+        None => cell("no branch").quiet(),
+    }
+}
+
+fn seen(page: &Page, copy: &Copy) -> Cell {
+    if copy.online {
+        cell("")
+    } else {
+        cell(format!("offline, seen {}", when(page, copy.observed_at))).tone(Tone::Bad)
+    }
+}
+
+pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    let Repositories { repositories, .. } = read(answer)?;
+    for repo in &repositories {
+        page.gap();
+        page.title(repo_name(&repo.key));
+        page.facts(
+            0,
+            &[&counted(repo.copies.len() as u64, "copy", "copies")],
+            None,
+        );
+        page.gap();
+        let rows: Vec<Vec<Cell>> = repo
+            .copies
+            .iter()
+            .map(|copy| {
+                let behind = copy
+                    .state
+                    .as_ref()
+                    .and_then(|state| state.behind)
+                    .unwrap_or(0);
+                vec![
+                    cell(&copy.machine).strong(),
+                    branch(copy),
+                    work_cell(&work([copy])),
+                    cell(if behind > 0 {
+                        count(behind)
+                    } else {
+                        String::new()
+                    }),
+                    cell(match (copy.archived, copy.worktree.is_some()) {
+                        (true, _) => "archived",
+                        (_, true) => "worktree",
+                        _ => "",
+                    })
+                    .quiet(),
+                    seen(page, copy),
+                    cell(&copy.path).quiet(),
+                ]
+            })
+            .collect();
+        page.table(
+            0,
+            &[
+                column("MACHINE").shrinks_to(10),
+                column("BRANCH").shrinks_to(12),
+                column("LOCAL WORK").gives_way_to(24),
+                column("TO PULL").right(),
+                column("KIND"),
+                column("STATUS"),
+                column("FOLDER").shrinks_to(14).keeps_end().optional(),
+            ],
+            &rows,
+        );
+    }
+    Some(())
+}
+
+pub fn local(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    let Repositories {
+        repositories,
+        clean,
+    } = read(answer)?;
+    let clean = clean?;
+    let place = if input["machine"].is_string() {
+        " on that machine"
+    } else {
+        ""
+    };
+    if repositories.is_empty() {
+        page.title(format!("Everything{place} is committed and pushed."));
+        page.facts(0, &[&counted(clean, "clean copy", "clean copies")], None);
+        return Some(());
+    }
+    let rows: Vec<Vec<Cell>> = repositories
+        .iter()
+        .flat_map(|repo| repo.copies.iter().map(move |copy| (repo, copy)))
+        .map(|(repo, copy)| {
+            vec![
+                cell(&repo.label).strong(),
+                cell(&copy.machine),
+                branch(copy),
+                work_cell(&work([copy])),
+                seen(page, copy),
+                cell(&copy.path).quiet(),
+            ]
+        })
+        .collect();
+    page.table(
+        0,
+        &[
+            column("REPO").shrinks_to(12),
+            column("MACHINE").shrinks_to(10),
+            column("BRANCH").shrinks_to(12),
+            column("LOCAL WORK").gives_way_to(24),
+            column("STATUS"),
+            column("FOLDER").shrinks_to(14).keeps_end().optional(),
+        ],
+        &rows,
+    );
+    page.note(format!(
+        "{} with unfinished work, {} clean.",
+        counted(rows.len() as u64, "copy", "copies"),
+        count(clean)
+    ));
+    Some(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Pulls {
+    rows: Vec<Pull>,
+    total: u64,
+    connected: bool,
+    failed: bool,
+    latest_read_at: Option<Utc>,
+}
+
+#[derive(Deserialize)]
+struct Pull {
+    number: u64,
+    title: String,
+    label: String,
+    url: String,
+    author: Option<String>,
+    draft: bool,
+    section: String,
+    checks: Option<String>,
+    copies: Vec<PullCopy>,
+}
+
+#[derive(Deserialize)]
+struct PullCopy {
+    name: String,
+}
+
+fn checks(pull: &Pull) -> Cell {
+    match pull.checks.as_deref() {
+        Some("SUCCESS") => cell("checks passed").quiet(),
+        Some("FAILURE" | "ERROR") => cell("checks failed").tone(Tone::Bad),
+        Some("PENDING" | "EXPECTED") => cell("checks running").tone(Tone::Warning),
+        _ => cell(""),
+    }
+}
+
+pub fn pulls(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    let pulls: Pulls = read(answer)?;
+    let start = input["page"].as_u64().unwrap_or(0) * 50;
+    if pulls.rows.is_empty() {
+        page.title(if start > 0 {
+            "No more open pull requests."
+        } else {
+            "No open pull requests."
+        });
+        if !pulls.connected {
+            page.note(
+                "FleetFrog reads them from GitHub. Connect it in the dashboard, under Settings › GitHub, or sign in to the GitHub CLI on a machine.",
+            );
+        }
+        return Some(());
+    }
+    for (section, title) in [
+        ("review", "Waiting for your review"),
+        ("opened", "Opened by you"),
+        ("other", "Others"),
+    ] {
+        let mut rows = pulls
+            .rows
+            .iter()
+            .filter(|p| p.section == section)
+            .peekable();
+        if rows.peek().is_none() {
+            continue;
+        }
+        page.heading(title);
+        for pull in rows {
+            page.line(
+                2,
+                &[
+                    checks(pull),
+                    cell(format!("#{}", pull.number)).quiet(),
+                    cell(&pull.title).strong(),
+                ],
+            );
+            let author = pull.author.as_deref().map(|name| format!("by {name}"));
+            let machines: BTreeSet<_> = pull.copies.iter().map(|c| c.name.as_str()).collect();
+            let place = machines.into_iter().collect::<Vec<_>>().join(", ");
+            page.facts(
+                4,
+                &[
+                    author.as_deref().unwrap_or_default(),
+                    if pull.draft { "draft" } else { "" },
+                    &if place.is_empty() {
+                        String::new()
+                    } else {
+                        format!("on {place}")
+                    },
+                    &pull.label,
+                ],
+                Some(&pull.url),
+            );
+        }
+    }
+    if pulls.failed {
+        page.note("The last check of GitHub failed, so this can be out of date.");
+    }
+    let end = start + pulls.rows.len() as u64;
+    let read_at = when(page, pulls.latest_read_at);
+    if end < pulls.total {
+        page.hint(
+            &format!("{} to {end} of {}. See more with", start + 1, pulls.total),
+            format!("--page {}", start / 50 + 1),
+        );
+    } else {
+        page.gap();
+        page.facts(
+            0,
+            &[
+                &counted(pulls.total, "pull request", "pull requests"),
+                &format!("read {read_at}"),
+            ],
+            None,
+        );
+    }
+    Some(())
+}

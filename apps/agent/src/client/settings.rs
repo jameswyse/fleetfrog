@@ -1,4 +1,4 @@
-use super::{arguments::Request, connection::Account};
+use super::{arguments::Request, connection::Account, terminal::Screen};
 use serde_json::{Map, Value, json};
 use std::io::{self, IsTerminal, Write};
 
@@ -6,7 +6,7 @@ fn invalid(message: &str) -> String {
     json!({"reason":"Invalid","message":message}).to_string()
 }
 
-fn spelling(key: &str) -> String {
+pub fn spelling(key: &str) -> String {
     let mut name = String::new();
     for ch in key.chars() {
         if ch.is_ascii_uppercase() && !name.is_empty() {
@@ -47,6 +47,50 @@ fn changes(schema: &Value, given: &Map<String, Value>, typed: &Value) -> Option<
     Some(Value::Object(patch))
 }
 
+fn expected(inputs: &Map<String, Value>) -> String {
+    let choices: Vec<String> = inputs
+        .values()
+        .filter_map(|schema| {
+            let required = schema["required"].as_array();
+            let fields = schema["properties"].as_object()?.keys().map(|key| {
+                let needed = required.is_some_and(|keys| keys.iter().any(|name| name == key));
+                if needed {
+                    format!("{} (required)", spelling(key))
+                } else {
+                    spelling(key)
+                }
+            });
+            Some(fields.collect::<Vec<_>>().join(", "))
+        })
+        .collect();
+    format!(
+        "A field is missing or doesn't fit. This takes {}.",
+        choices.join(", or ")
+    )
+}
+
+fn ready_copies(current: &Value) -> Result<Value, String> {
+    let ready: Vec<Value> = current
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|copy| copy["blocked"].is_null())
+        .map(|copy| {
+            json!({
+                "machineId": copy["machineId"],
+                "repositoryKey": copy["repositoryKey"],
+                "path": copy["path"],
+            })
+        })
+        .collect();
+    if ready.is_empty() {
+        return Err(invalid(
+            "None of these copies can be pulled. Run fleetfrog actions pull --target <target> to see why.",
+        ));
+    }
+    Ok(Value::Array(ready))
+}
+
 impl Account {
     pub async fn settings(
         &self,
@@ -85,6 +129,11 @@ impl Account {
             self.resolve("machines-show", &mut filter).await?;
             query["target"] = filter["machine"].take();
         }
+        if query["area"] == "library-item" && query["target"].is_string() {
+            let mut filter = json!({"item":query["target"]});
+            self.resolve("library-show", &mut filter).await?;
+            query["target"] = filter["item"].take();
+        }
         let area = args["area"].as_str().unwrap_or_default();
         let repo_action = matches!(
             area,
@@ -102,7 +151,40 @@ impl Account {
         if repo_action && let Some(name) = query["target"].as_str() {
             query["target"] = json!(self.action_target(area, name).await?);
         }
-        let mut page = self.call("actions-list", query.clone()).await?;
+        if query.get("target").is_none() {
+            match area {
+                "batch" => {
+                    return Err(invalid(
+                        "Choose one with --target <batch-id>. Run fleetfrog actions activity to find it.",
+                    ));
+                }
+                "trash" => {
+                    return Err(invalid(
+                        "Check what the copy holds first, with fleetfrog actions inspect. Then give its inspection ID with --target.",
+                    ));
+                }
+                "library-item" => {
+                    return Err(invalid("Choose a Library item with --target <item>."));
+                }
+                _ => {}
+            }
+        }
+        let mut page = match self.call("actions-list", query.clone()).await {
+            Err(error) if !fleet && query["area"].is_string() => {
+                let all = self.call("actions-list", json!({})).await?;
+                let known = all["areas"]
+                    .as_array()
+                    .is_some_and(|areas| areas.contains(&query["area"]));
+                return Err(if known {
+                    error
+                } else {
+                    invalid(
+                        "There are no settings with that name. Run fleetfrog settings to see them all.",
+                    )
+                });
+            }
+            answer => answer?,
+        };
         if let Some(areas) = page["areas"].as_array_mut() {
             areas.retain(|a| command.fleet_areas.iter().any(|n| a == n) == fleet);
         }
@@ -129,8 +211,11 @@ impl Account {
             }
             return Ok(page);
         }
-        let inputs = inputs
-            .ok_or("No changes available. Check the area and target with the list command.")?;
+        let inputs = inputs.ok_or(if area == "batch" {
+            "Nothing is left to cancel."
+        } else {
+            "No changes available. Check the area and target with the list command."
+        })?;
         let mut given = Map::new();
         if let Some(input) = args["input"].as_object() {
             for (key, v) in input {
@@ -140,9 +225,13 @@ impl Account {
             }
         }
         for field in &request.paths {
-            let (key, text) = field
-                .split_once('=')
-                .ok_or_else(|| invalid("Use field=value, for example github-seconds=1800."))?;
+            let (key, text) = field.split_once('=').ok_or_else(|| {
+                invalid(if fleet {
+                    "Use field=value, for example branch=main."
+                } else {
+                    "Use field=value, for example github-seconds=1800."
+                })
+            })?;
             if given.insert(key.to_owned(), json!(text)).is_some() {
                 return Err(invalid("Give each setting once."));
             }
@@ -151,6 +240,9 @@ impl Account {
             let mut filter = json!({"machine":machine});
             self.resolve("machines-show", &mut filter).await?;
             given.insert("machine-id".to_owned(), filter["machine"].take());
+        }
+        if area == "pull" && !given.contains_key("targets") {
+            given.insert("targets".into(), ready_copies(&page["current"])?);
         }
         if !fleet && given.is_empty() {
             return Err(invalid("Give at least one setting to change."));
@@ -177,9 +269,7 @@ impl Account {
             changes(schema, &given, &args["input"]).map(|patch| (action, patch))
         });
         let Some((action, input)) = candidates.next() else {
-            return Err(invalid(
-                "Check the fields and required values with the list command.",
-            ));
+            return Err(invalid(&expected(inputs)));
         };
         if candidates.next().is_some() {
             return Err(invalid(
@@ -196,10 +286,21 @@ impl Account {
                     "Use --yes or --revision for a non-interactive change.",
                 ));
             }
-            eprint!(
-                "Current values\n{:#}\nProposed change ({action})\n{input:#}\nApply this change? [y/N] ",
-                page["current"]
-            );
+            if let Some(screen) = Screen::of(&io::stderr()) {
+                let names = if repo_action {
+                    self.machine_names().await
+                } else {
+                    Value::Null
+                };
+                let review = super::views::settings::review(
+                    &screen,
+                    area,
+                    &page,
+                    &input,
+                    &json!({"machineNames":names}),
+                );
+                eprint!("{} [y/N] ", review.trim_end());
+            }
             io::stderr()
                 .flush()
                 .map_err(|_| "Cannot show the change.")?;
@@ -229,6 +330,14 @@ impl Account {
                 .call("actions-list", json!({"area":"inspection","target":id}))
                 .await?;
             if page["current"]["state"] != "Checking" {
+                if page["current"]["state"] == "Failed" {
+                    return Err(json!({
+                        "reason": "Failed",
+                        "message": page["current"]["message"],
+                        "inspectionId": id,
+                    })
+                    .to_string());
+                }
                 page["inspectionId"] = json!(id);
                 page.as_object_mut().map(|page| page.remove("areas"));
                 return Ok(page);

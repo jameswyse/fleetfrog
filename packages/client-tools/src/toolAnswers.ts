@@ -10,20 +10,14 @@ import {
   ToolCall,
 } from "@fleetfrog/protocol/domain/history";
 import { LibraryFolder, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
-import {
-  Project,
-  ProjectLink,
-  ProjectProblem,
-  ProjectRecord,
-  ProjectSnapshot,
-} from "@fleetfrog/protocol/projects";
+import { Project, ProjectLink, ProjectProblem, ProjectRecord } from "@fleetfrog/protocol/projects";
 
 import { PromptAnswer } from "./promptSteps.ts";
 
 export const ProjectsAnswer = Schema.Struct({
-  projects: Schema.Array(Project.mapFields(Struct.omit(["links", "references"]))),
-  machines: Schema.optionalKey(ProjectSnapshot.fields.machines),
-  repositories: Schema.optionalKey(ProjectSnapshot.fields.repositories),
+  projects: Schema.Array(
+    Schema.Struct({ ...Struct.omit(Project.fields, ["links", "references"]), repos: Count }),
+  ),
 });
 
 export const locatedProblem = ["problemId", "title", "workaround", "reports", "status"] as const;

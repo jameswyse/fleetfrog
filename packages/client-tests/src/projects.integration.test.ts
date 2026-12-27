@@ -908,10 +908,8 @@ test(
 
       const list = yield* spawner.string(cliProcess(["projects", "list"], { env }));
 
-      assert.match(JSON.parse(list), {
-        projects: [{ projectId: orchard }],
-        machines: [{ machineId }],
-        repositories: [],
+      assert.deepEqual(yield* Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject))(list), {
+        projects: [{ projectId: orchard, name: "Orchard", revision: 2, repos: 0 }],
       });
       const mcp = yield* connect(env);
       const tool = (yield* mcp.listTools()).find((item) => item.name === "projects-find");

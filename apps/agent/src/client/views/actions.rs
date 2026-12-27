@@ -1,0 +1,1107 @@
+use super::super::page::{Cell, Page, cell, column, one_line, shell_word};
+use super::super::terminal::Tone;
+use super::super::values::{bytes, counted, duration, memory, percent};
+use super::machines::{NetworkSpeed, speed};
+use super::{
+    agent_updates, cleanup, disk_use, folders, inspections, place_name, read, repo_name, typed,
+    when,
+};
+use crate::time::Utc;
+use serde::Deserialize;
+use serde_json::Value;
+
+fn about(area: &str) -> &'static str {
+    match area {
+        "fetch" => "Update what each copy knows about its remote",
+        "pull" => "Bring copies up to date with their remote",
+        "clone" => "Copy a repo to another machine",
+        "switch" => "Change a copy's branch",
+        "stash" => "Put a copy's changes aside",
+        "discard" => "Ask to throw away a copy's changes",
+        "library-item" => "Ask to permanently delete a Library item",
+        "requests" => "What you were asked to approve, and what you decided",
+        "rescan" => "Look for repos and changes again",
+        "inspect" => "Check what only one copy of a repo holds",
+        "inspection" => "What an inspection found",
+        "inspection-files" => "The names and sizes an inspection found",
+        "disk-use" => "Measure what fills a machine's main disk",
+        "disk-use-copies" => "Every measured copy, largest first",
+        "update-agent" => "Update FleetFrog on your machines",
+        "folders" => "Where FleetFrog looks for repos on a machine",
+        "archive" => "Move a copy to its machine's Archive folder",
+        "unarchive" => "Move an archived copy back",
+        "trash" => "Move a copy you inspected to the Trash",
+        "restore" => "Put something back from the Trash",
+        "forget" => "Take a copy that can't be read off the list",
+        "live" => "A machine's CPU, memory and network now",
+        "hour" => "Its readings from the last hour",
+        "day" => "Its readings from the last day",
+        "week" => "Its readings from the last week",
+        "disks" => "How its disks filled up over the last week",
+        "activity" => "What ran recently",
+        "batch" => "How one action went on each machine",
+        _ => "",
+    }
+}
+
+pub fn machine<'a>(input: &'a Value, id: &'a str) -> &'a str {
+    input["machineNames"][id].as_str().unwrap_or(id)
+}
+
+pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    let area = typed(input, "area");
+    let current = &answer["current"];
+    if area.is_empty() {
+        let areas: Vec<String> = read(&answer["areas"])?;
+        let rows: Vec<Vec<Cell>> = areas
+            .iter()
+            .map(|area| vec![cell(area).strong(), cell(about(area))])
+            .collect();
+        page.table(0, &[column(""), column("").shrinks_to(20)], &rows);
+        page.hint(
+            "Look before you act, such as with",
+            "fleetfrog actions pull --target all",
+        );
+        page.hint(
+            "Then start it with",
+            "fleetfrog actions run pull --target all",
+        );
+        return Some(());
+    }
+    if input["target"].is_string() {
+        return match area {
+            "fetch" | "pull" | "switch" | "stash" | "discard" => copies(page, current, area, input),
+            "library-item" => library_item(page, current),
+            "requests" => requests(page, current),
+            "clone" => clone(page, current, input),
+            "rescan" => rescan(page, current),
+            "inspect" => inspections::copies(page, current, input),
+            "inspection" => inspections::counts(page, answer, input),
+            "inspection-files" => inspections::names(page, current, input),
+            "disk-use" => disk_use::show(page, current),
+            "disk-use-copies" => disk_use::copies(page, current, input),
+            "update-agent" => agent_updates::list(page, current, input),
+            "folders" => folders::list(page, current),
+            "archive" | "unarchive" => cleanup::places(page, current, area, input),
+            "trash" => cleanup::trash(page, current, input),
+            "restore" => cleanup::trashed(page, current, input),
+            "forget" => cleanup::forgettable(page, current),
+            "live" => live(page, answer),
+            "hour" | "day" | "week" => readings(page, current),
+            "disks" => disks(page, current),
+            "batch" => batch(page, current),
+            _ => None,
+        };
+    }
+    match area {
+        "activity" => activity(page, current),
+        "requests" => requests(page, current),
+        "fetch" | "pull" | "clone" | "switch" | "stash" | "discard" | "inspect" | "archive"
+        | "unarchive" | "restore" => {
+            #[derive(Deserialize)]
+            struct Repo {
+                label: String,
+            }
+            let repos: Vec<Repo> = read(current)?;
+            let Some(first) = repos.first() else {
+                page.title(match area {
+                    "unarchive" => "Nothing is archived.",
+                    "restore" => "The Trash is empty.",
+                    _ => "No repos found.",
+                });
+                return Some(());
+            };
+            page.title(match area {
+                "fetch" | "pull" | "archive" | "unarchive" | "restore" => {
+                    "Choose a repo, a machine or all."
+                }
+                "clone" => "Choose a repo or all.",
+                _ => "Choose a repo.",
+            });
+            for repo in &repos {
+                page.line(2, &[cell(&repo.label)]);
+            }
+            page.hint(
+                if area == "restore" {
+                    "See what's in the Trash from one with"
+                } else {
+                    "Look at its copies with"
+                },
+                format!(
+                    "fleetfrog actions {area} --target {}",
+                    shell_word(&first.label)
+                ),
+            );
+            Some(())
+        }
+        _ => {
+            #[derive(Deserialize)]
+            struct Machine {
+                name: String,
+                online: bool,
+            }
+            let machines: Vec<Machine> = read(current)?;
+            let first = machines.first()?;
+            page.title(if area == "update-agent" {
+                "Choose a machine or all."
+            } else {
+                "Choose a machine."
+            });
+            for machine in &machines {
+                page.line(
+                    2,
+                    &[
+                        cell(&machine.name),
+                        cell(if machine.online { "" } else { "offline" }).tone(Tone::Bad),
+                    ],
+                );
+            }
+            page.hint(
+                "Look at one with",
+                format!(
+                    "fleetfrog actions {area} --target {}",
+                    shell_word(&first.name)
+                ),
+            );
+            Some(())
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Copy {
+    machine_id: String,
+    path: String,
+    repository_key: String,
+    blocked: Option<Value>,
+    head: Option<Head>,
+    changes: Option<Changes>,
+    branches: Option<Vec<Branch>>,
+}
+
+#[derive(Deserialize)]
+struct Head {
+    name: Option<String>,
+    upstream: Option<Upstream>,
+}
+
+#[derive(Deserialize)]
+struct Upstream {
+    ahead: u64,
+    behind: u64,
+    #[serde(default)]
+    gone: bool,
+}
+
+impl Copy {
+    fn repo(&self) -> &str {
+        place_name(&self.repository_key, &self.path)
+    }
+
+    fn branch(&self) -> &str {
+        self.head
+            .as_ref()
+            .and_then(|head| head.name.as_deref())
+            .unwrap_or("no branch")
+    }
+
+    fn is_up_to_date(&self) -> bool {
+        self.head
+            .as_ref()
+            .and_then(|head| head.upstream.as_ref())
+            .is_some_and(|upstream| !upstream.gone && upstream.ahead + upstream.behind == 0)
+    }
+}
+
+#[derive(Deserialize)]
+struct Changes {
+    changed: Vec<Value>,
+    untracked: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+struct Branch {
+    name: String,
+}
+
+pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value) -> Option<u64> {
+    let mut copies: Vec<Copy> = read(current)?;
+    let ready = copies.iter().filter(|copy| copy.blocked.is_none()).count() as u64;
+    let one_repo = copies
+        .iter()
+        .all(|copy| copy.repository_key == copies[0].repository_key);
+    let everything = copies.len();
+    if !one_repo {
+        copies.retain(|copy| copy.blocked.is_some() || !copy.is_up_to_date());
+        copies.sort_by_key(|copy| copy.blocked.is_some());
+    }
+    let left_out = (everything - copies.len()) as u64;
+    let rows: Vec<Vec<Cell>> = copies
+        .iter()
+        .map(|copy| {
+            let upstream = copy.head.as_ref().and_then(|head| head.upstream.as_ref());
+            let state = match (area, &copy.changes, &copy.branches) {
+                ("stash" | "discard", Some(changes), _) => {
+                    let files = changes.changed.len() + changes.untracked.len();
+                    if files == 0 {
+                        "no changes".into()
+                    } else {
+                        counted(files as u64, "changed file", "changed files")
+                    }
+                }
+                ("switch", _, Some(branches)) => {
+                    let current = copy.head.as_ref().and_then(|head| head.name.as_deref());
+                    let others: Vec<_> = branches
+                        .iter()
+                        .map(|branch| branch.name.as_str())
+                        .filter(|name| Some(*name) != current)
+                        .collect();
+                    if others.is_empty() {
+                        "no other branches".into()
+                    } else {
+                        others.join(", ")
+                    }
+                }
+                _ => match upstream {
+                    None => "no remote branch".into(),
+                    Some(upstream) if upstream.gone => "remote branch deleted".into(),
+                    Some(Upstream { ahead, behind, .. }) => {
+                        let parts: Vec<_> = [(behind, "to pull"), (ahead, "to push")]
+                            .into_iter()
+                            .filter(|(value, _)| **value > 0)
+                            .map(|(value, name)| format!("{value} {name}"))
+                            .collect();
+                        if parts.is_empty() {
+                            "up to date".into()
+                        } else {
+                            parts.join(", ")
+                        }
+                    }
+                },
+            };
+            if !one_repo {
+                return vec![
+                    cell(copy.repo()).strong(),
+                    cell(machine(input, &copy.machine_id)),
+                    cell(copy.branch()),
+                    match &copy.blocked {
+                        Some(reason) => cell(detail(reason)).tone(Tone::Warning),
+                        None => cell(state),
+                    },
+                ];
+            }
+            vec![
+                cell(machine(input, &copy.machine_id)).strong(),
+                cell(copy.branch()),
+                cell(state),
+                cell(match &copy.blocked {
+                    Some(Value::String(_)) => "can't run".into(),
+                    Some(reason) => format!("can't run: {}", detail(reason)),
+                    None => String::new(),
+                })
+                .tone(Tone::Warning),
+                cell(&copy.path).quiet(),
+            ]
+        })
+        .collect();
+    let mut columns = vec![
+        column("MACHINE").shrinks_to(10),
+        column("BRANCH").shrinks_to(12),
+        column(match area {
+            "switch" => "OTHER BRANCHES",
+            "stash" | "discard" => "CHANGES",
+            _ => "STATE",
+        })
+        .shrinks_to(14),
+    ];
+    if one_repo {
+        columns.extend([
+            column("").shrinks_to(12),
+            column("FOLDER").shrinks_to(14).keeps_end().optional(),
+        ]);
+    } else {
+        columns.insert(0, column("REPO").shrinks_to(14));
+    }
+    let (can, cannot) = rows.split_at(if one_repo {
+        rows.len()
+    } else {
+        copies.partition_point(|copy| copy.blocked.is_none())
+    });
+    if !can.is_empty() {
+        page.table(0, &columns, can);
+    }
+    if !cannot.is_empty() {
+        page.heading(format!("Can't {area}"));
+        columns.pop();
+        columns.push(column("WHY").shrinks_to(14));
+        page.table(0, &columns, cannot);
+    }
+    let mut reasons: Vec<&str> = Vec::new();
+    for reason in copies
+        .iter()
+        .filter_map(|copy| copy.blocked.as_ref()?.as_str())
+    {
+        if !reasons.contains(&reason) {
+            reasons.push(reason);
+        }
+    }
+    if !reasons.is_empty() {
+        page.heading("Why some can't run");
+        for reason in reasons {
+            page.prose(2, Tone::Plain, reason, None);
+        }
+    }
+    if left_out > 0 {
+        page.note(format!(
+            "{} up to date when last checked.",
+            match copies.len() {
+                0 => counted(left_out, "copy was", "copies were"),
+                _ => counted(left_out, "other copy was", "other copies were"),
+            }
+        ));
+    }
+    Some(ready)
+}
+
+fn copies(page: &mut Page, current: &Value, area: &str, input: &Value) -> Option<()> {
+    let target = shell_word(typed(input, "target"));
+    let ready = copies_table(page, current, area, input)?;
+    if ready == 0 {
+        return Some(());
+    }
+    let (words, copy) = match area {
+        "fetch" => ("Start it with", ""),
+        "switch" => (
+            "Switch one with",
+            " machine-id=<machine> path=<folder> branch=<branch>",
+        ),
+        "discard" => (
+            "Ask to discard one with",
+            " machine-id=<machine> path=<folder>",
+        ),
+        "stash" => ("Stash one with", " machine-id=<machine> path=<folder>"),
+        _ => ("Pull them with", ""),
+    };
+    page.hint(
+        words,
+        format!("fleetfrog actions run {area} --target {target}{copy}"),
+    );
+    if area == "discard" {
+        page.note("Nothing changes until you approve it.");
+    }
+    Some(())
+}
+
+fn clone(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
+    #[derive(Deserialize)]
+    struct Clone {
+        repositories: Vec<Repository>,
+        machines: Vec<Machine>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Repository {
+        repository_key: String,
+        name: String,
+        blocked: Option<String>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Machine {
+        machine_id: String,
+        name: String,
+        blocked: Option<String>,
+        roots: Vec<Root>,
+    }
+    #[derive(Deserialize)]
+    struct Root {
+        path: String,
+        status: Option<String>,
+    }
+    impl Root {
+        fn is_usable(&self) -> bool {
+            !matches!(
+                self.status.as_deref(),
+                Some("Missing" | "NotFolder" | "Unavailable")
+            )
+        }
+    }
+    let Clone {
+        repositories,
+        machines,
+    } = read(current)?;
+    page.title(match typed(input, "target") {
+        "all" => "Where your repos can go".into(),
+        repo => format!("Where {repo} can go"),
+    });
+    let rows: Vec<Vec<Cell>> = machines
+        .iter()
+        .map(|machine| {
+            let folders: Vec<_> = machine
+                .roots
+                .iter()
+                .map(|root| root.path.as_str())
+                .collect();
+            vec![
+                cell(&machine.name).strong(),
+                match &machine.blocked {
+                    Some(reason) => cell(reason).tone(Tone::Warning),
+                    None if folders.is_empty() => cell("no repo folders").quiet(),
+                    None => cell(folders.join(", ")),
+                },
+            ]
+        })
+        .collect();
+    page.table(
+        0,
+        &[
+            column("MACHINE").shrinks_to(10),
+            column("REPO FOLDERS").shrinks_to(20),
+        ],
+        &rows,
+    );
+    if repositories.iter().any(|repo| repo.blocked.is_some()) {
+        page.gap();
+    }
+    for repository in &repositories {
+        if let Some(reason) = &repository.blocked {
+            page.prose(
+                0,
+                Tone::Warning,
+                &one_line(&format!("Can't clone {}. {reason}", repository.name)),
+                None,
+            );
+        }
+    }
+    let ready = machines
+        .iter()
+        .filter(|machine| machine.blocked.is_none())
+        .find_map(|machine| Some((machine, machine.roots.iter().find(|root| root.is_usable())?)));
+    if let Some((machine, root)) = ready
+        && let Some(repository) = repositories.iter().find(|repo| repo.blocked.is_none())
+    {
+        let clones = serde_json::json!({"clones": [{
+            "repositoryKey": repository.repository_key,
+            "machineId": machine.machine_id,
+            "destination": format!("{}/<new folder>", root.path.trim_end_matches('/')),
+        }]});
+        page.note("Clone from the dashboard, under Repos.");
+        page.hint(
+            &format!("Or name a new folder on {} in", one_line(&machine.name)),
+            format!(
+                "fleetfrog actions run clone --target {} --input {}",
+                shell_word(typed(input, "target")),
+                shell_word(&clones.to_string())
+            ),
+        );
+    }
+    Some(())
+}
+
+pub fn library_question(current: &Value) -> Option<String> {
+    let versions = current["versions"].as_array()?.len() as u64;
+    Some(format!(
+        "{}, {}",
+        one_line(current["title"].as_str()?),
+        counted(versions, "version", "versions")
+    ))
+}
+
+fn library_item(page: &mut Page, current: &Value) -> Option<()> {
+    page.title(library_question(current)?);
+    let item = shell_word(current["item"].as_str()?);
+    page.hint(
+        "Ask to delete it for good with",
+        format!("fleetfrog actions run library-item --target {item}"),
+    );
+    page.note("Nothing is deleted until you approve it.");
+    page.hint(
+        "Put it aside instead with",
+        format!("fleetfrog library archive {item}"),
+    );
+    Some(())
+}
+
+fn requests(page: &mut Page, current: &Value) -> Option<()> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Request {
+        request_id: String,
+        action: String,
+        name: String,
+        machine: Option<String>,
+        state: String,
+        link: Option<String>,
+        requested_at: Option<Utc>,
+        expires_at: Option<Utc>,
+        batch_id: Option<String>,
+    }
+    let requests: Vec<Request> = read(current)?;
+    if requests.is_empty() {
+        page.title("Nothing has needed your approval in the last 7 days.");
+        return Some(());
+    }
+    for request in &requests {
+        let action = match request.action.as_str() {
+            "Discard" => "Discard changes in",
+            "DeleteLibraryItem" => "Permanently delete",
+            other => other,
+        };
+        let on = request
+            .machine
+            .as_ref()
+            .map(|machine| format!(" on {machine}"))
+            .unwrap_or_default();
+        let (state, tone) = match request.state.as_str() {
+            "Waiting" => (
+                "Waiting for you. Nothing has changed yet.".into(),
+                Tone::Warning,
+            ),
+            "Failed" => ("Approved, but it failed".into(), Tone::Bad),
+            "Running" => ("Approved, running".into(), Tone::Warning),
+            "Done" => ("Approved and done".into(), Tone::Plain),
+            other => (one_line(other), Tone::Quiet),
+        };
+        page.title(one_line(&format!("{action} {}{on}", request.name)));
+        page.prose(2, tone, &state, None);
+        let waiting = request.state == "Waiting";
+        let expires = request
+            .expires_at
+            .filter(|_| waiting)
+            .map(|at| format!("expires {}", page.screen.when(at)))
+            .unwrap_or_default();
+        page.facts(
+            2,
+            &[
+                &format!("asked {}", when(page, request.requested_at)),
+                &expires,
+            ],
+            Some(request.batch_id.as_ref().unwrap_or(&request.request_id)),
+        );
+        if let Some(link) = request.link.as_ref().filter(|_| waiting) {
+            page.link(2, link);
+        }
+    }
+    if let Some(batch) = requests
+        .iter()
+        .find_map(|request| request.batch_id.as_ref())
+    {
+        page.hint(
+            "See how an approved one went with",
+            format!("fleetfrog actions batch --target {batch}"),
+        );
+    }
+    Some(())
+}
+
+fn rescan(page: &mut Page, current: &Value) -> Option<()> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Scan {
+        name: String,
+        online: bool,
+        last_discovery_at: Option<Utc>,
+        last_status_at: Option<Utc>,
+    }
+    let scan: Scan = read(current)?;
+    page.title(&scan.name);
+    let ago = |at| {
+        let when = when(page, at);
+        cell(if when.is_empty() { "never" } else { &when })
+    };
+    let pairs = [
+        (
+            "Status",
+            if scan.online {
+                cell("online")
+            } else {
+                cell("offline").tone(Tone::Bad)
+            },
+        ),
+        ("Looked for repos", ago(scan.last_discovery_at)),
+        ("Checked for changes", ago(scan.last_status_at)),
+    ];
+    page.pairs(2, &pairs);
+    if scan.online {
+        page.hint(
+            "Look again with",
+            format!(
+                "fleetfrog actions run rescan --target {}",
+                shell_word(&scan.name)
+            ),
+        );
+    }
+    Some(())
+}
+
+fn live(page: &mut Page, answer: &Value) -> Option<()> {
+    if answer["current"].is_null() {
+        page.title("No live reading. The machine may be offline.");
+        page.hint(
+            "See its latest saved readings with",
+            "fleetfrog actions hour --target <machine>",
+        );
+        return Some(());
+    }
+    #[derive(Deserialize)]
+    struct Live {
+        usage: Usage,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Usage {
+        cpu_used_share: Option<f64>,
+        load_average: Option<Vec<f64>>,
+        memory_used_bytes: Option<f64>,
+        network_speed: Option<NetworkSpeed>,
+    }
+    let Live { usage } = read(&answer["current"])?;
+    let load = usage.load_average.unwrap_or_default();
+    let load: Vec<_> = load.iter().map(|value| format!("{value:.1}")).collect();
+    page.pairs(
+        0,
+        &[
+            (
+                "CPU",
+                cell(usage.cpu_used_share.map(percent).unwrap_or_default()),
+            ),
+            ("Load over 1, 5 and 15 minutes", cell(load.join(", "))),
+            (
+                "Memory used",
+                cell(usage.memory_used_bytes.map(memory).unwrap_or_default()),
+            ),
+            (
+                "Network",
+                cell(usage.network_speed.as_ref().map(speed).unwrap_or_default()),
+            ),
+        ],
+    );
+    Some(())
+}
+
+fn readings(page: &mut Page, current: &Value) -> Option<()> {
+    #[derive(Deserialize)]
+    struct Readings {
+        readings: Vec<Reading>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Reading {
+        at: Utc,
+        cpu: Option<f64>,
+        cpu_celsius: Option<f64>,
+        memory: Option<f64>,
+        network: Option<NetworkSpeed>,
+    }
+    let Readings { readings } = read(current)?;
+    let (Some(first), Some(last)) = (readings.first(), readings.last()) else {
+        page.title("No readings yet.");
+        return Some(());
+    };
+    type Measure = (&'static str, fn(&Reading) -> Option<f64>, fn(f64) -> String);
+    let measures: [Measure; 5] = [
+        ("CPU", |reading| reading.cpu, percent),
+        ("Memory", |reading| reading.memory, percent),
+        (
+            "Temperature",
+            |reading| reading.cpu_celsius,
+            |celsius| format!("{celsius:.0} °C"),
+        ),
+        (
+            "Download",
+            |reading| Some(reading.network.as_ref()?.received_bytes_per_second),
+            |rate| format!("{}/s", bytes(rate)),
+        ),
+        (
+            "Upload",
+            |reading| Some(reading.network.as_ref()?.sent_bytes_per_second),
+            |rate| format!("{}/s", bytes(rate)),
+        ),
+    ];
+    let rows: Vec<Vec<Cell>> = measures
+        .iter()
+        .filter_map(|(name, value, written)| {
+            let values: Vec<f64> = readings.iter().filter_map(value).collect();
+            let latest = *values.last()?;
+            let lowest = values.iter().copied().fold(f64::INFINITY, f64::min);
+            let highest = values.iter().copied().fold(0.0, f64::max);
+            let average = values.iter().sum::<f64>() / values.len() as f64;
+            Some(vec![
+                cell(name),
+                cell(written(latest)).strong(),
+                cell(written(lowest)),
+                cell(written(average)),
+                cell(written(highest)),
+            ])
+        })
+        .collect();
+    let span = (last.at.millis() - first.at.millis()) as f64;
+    page.facts(
+        0,
+        &[
+            &format!("{} readings over {}", readings.len(), duration(span)),
+            &format!("last one {}", page.screen.when(last.at)),
+        ],
+        None,
+    );
+    page.gap();
+    page.table(
+        0,
+        &[
+            column(""),
+            column("LATEST").right(),
+            column("LOWEST").right().optional(),
+            column("AVERAGE").right().optional(),
+            column("HIGHEST").right(),
+        ],
+        &rows,
+    );
+    page.note("Add --json for every reading.");
+    Some(())
+}
+
+fn disks(page: &mut Page, current: &Value) -> Option<()> {
+    #[derive(Deserialize)]
+    struct Disk {
+        name: String,
+        readings: Vec<Used>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Used {
+        at: Utc,
+        used_bytes: f64,
+    }
+    let disks: Vec<Disk> = read(current)?;
+    if disks.iter().all(|disk| disk.readings.is_empty()) {
+        page.title("No disk readings yet.");
+        return Some(());
+    }
+    let rows: Vec<Vec<Cell>> = disks
+        .iter()
+        .filter_map(|disk| {
+            let first = disk.readings.first()?;
+            let last = disk.readings.last()?;
+            let change = last.used_bytes - first.used_bytes;
+            let change = if change.abs() < 1e6 {
+                "no change".into()
+            } else if change > 0.0 {
+                format!("{} more", bytes(change))
+            } else {
+                format!("{} less", bytes(-change))
+            };
+            Some(vec![
+                cell(&disk.name),
+                cell(bytes(last.used_bytes)).strong(),
+                cell(change),
+                cell(page.screen.when(first.at)).quiet(),
+            ])
+        })
+        .collect();
+    page.table(
+        0,
+        &[
+            column("DISK").shrinks_to(12),
+            column("USED").right(),
+            column("CHANGE").right(),
+            column("SINCE"),
+        ],
+        &rows,
+    );
+    page.note("Add --json for every reading.");
+    Some(())
+}
+
+fn words(tag: &str) -> String {
+    let mut text = String::new();
+    for ch in tag.chars() {
+        if ch.is_ascii_uppercase() && !text.is_empty() {
+            text.push(' ');
+        }
+        text.extend(ch.to_lowercase());
+    }
+    text
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Batch {
+    id: String,
+    kind: String,
+    scope: Value,
+    counts: serde_json::Map<String, Value>,
+    machine_names: Vec<String>,
+    requested_at: Option<Utc>,
+    requested_by: Option<Actor>,
+}
+
+#[derive(Deserialize)]
+struct Actor {
+    name: String,
+}
+
+const STATUSES: [(&str, &str, Tone); 8] = [
+    ("Running", "running", Tone::Warning),
+    ("Queued", "waiting", Tone::Warning),
+    ("Failed", "failed", Tone::Bad),
+    ("Interrupted", "interrupted", Tone::Bad),
+    ("MachineOffline", "offline", Tone::Bad),
+    ("Cancelled", "cancelled", Tone::Plain),
+    ("Skipped", "skipped", Tone::Plain),
+    ("Succeeded", "done", Tone::Plain),
+];
+
+impl Batch {
+    fn name(&self) -> String {
+        let scope = |key: &str| self.scope[key].as_str().unwrap_or_default();
+        let on = match self.scope["_tag"].as_str().unwrap_or_default() {
+            "Checkout" => format!(" {} on {}", scope("repositoryName"), scope("machineName")),
+            "Repository" => format!(" {}", scope("repositoryName")),
+            "Group" => format!(" the {} group", scope("groupName")),
+            "Machine" => format!(" everything on {}", scope("machineName")),
+            _ => " everything".into(),
+        };
+        format!(
+            "{}{on}",
+            words(&self.kind).replacen(&words(&self.kind)[..1], &self.kind[..1], 1)
+        )
+    }
+
+    fn results(&self) -> Vec<Cell> {
+        STATUSES
+            .iter()
+            .filter_map(|(key, name, tone)| {
+                let value = self.counts.get(*key)?.as_u64().filter(|n| *n > 0)?;
+                Some(cell(format!("{value} {name}")).tone(*tone))
+            })
+            .collect()
+    }
+}
+
+fn activity(page: &mut Page, current: &Value) -> Option<()> {
+    let entries = current["entries"].as_array()?;
+    if entries.is_empty() {
+        page.title("Nothing has run yet.");
+        return Some(());
+    }
+    let mut last = None;
+    for entry in entries {
+        if entry["_tag"] == "Batch" {
+            let batch: Batch = read(&entry["batch"])?;
+            let mut line = vec![cell(batch.name()).strong()];
+            line.extend(batch.results());
+            page.line(0, &line);
+            let by = batch
+                .requested_by
+                .as_ref()
+                .map(|by| format!("by {}", by.name));
+            page.facts(
+                2,
+                &[
+                    &when(page, batch.requested_at),
+                    by.as_deref().unwrap_or_default(),
+                    &counted(batch.machine_names.len() as u64, "machine", "machines"),
+                ],
+                Some(&batch.id),
+            );
+            last = last.or(Some(batch.id));
+        } else {
+            let event = &entry["event"];
+            let name = event["machineName"].as_str().unwrap_or_default();
+            let mut text = words(event["_tag"].as_str()?);
+            text[..1].make_ascii_uppercase();
+            page.line(0, &[cell(text).strong(), cell(name)]);
+            let by = entry["by"]["name"].as_str().map(|by| format!("by {by}"));
+            let at = entry["at"].as_str().and_then(Utc::parse);
+            page.facts(
+                2,
+                &[&when(page, at), by.as_deref().unwrap_or_default()],
+                None,
+            );
+        }
+    }
+    if let Some(id) = last {
+        page.hint(
+            "See how one went with",
+            format!("fleetfrog actions batch --target {id}"),
+        );
+    }
+    Some(())
+}
+
+fn detail(value: &Value) -> String {
+    let amount = |key: &str| value[key].as_u64().filter(|amount| *amount > 0);
+    let mut text = match value["_tag"].as_str().unwrap_or_default() {
+        "UncommittedChanges" => match amount("files") {
+            Some(files) => return counted(files, "uncommitted file", "uncommitted files"),
+            None => "uncommitted changes".into(),
+        },
+        "UnpushedCommits" => match amount("commits") {
+            Some(commits) => return counted(commits, "unpushed commit", "unpushed commits"),
+            None => "unpushed commits".into(),
+        },
+        "NoUpstream" => "no remote branch".into(),
+        "UpstreamGone" => "remote branch deleted".into(),
+        "OperationInProgress" => format!(
+            "{} in progress",
+            one_line(value["operation"].as_str().unwrap_or("Git operation"))
+        ),
+        tag => words(tag),
+    };
+    for (key, one, many) in [("files", "file", "files"), ("commits", "commit", "commits")] {
+        if let Some(amount) = amount(key) {
+            text.push_str(&format!(", {}", counted(amount, one, many)));
+        }
+    }
+    if let Some(branch) = value["branch"].as_str() {
+        text.push_str(&format!(" ({})", one_line(branch)));
+    }
+    text
+}
+
+fn outcome(state: &Value) -> Cell {
+    let outcome = &state["outcome"];
+    match state["_tag"].as_str().unwrap_or_default() {
+        "Queued" => return cell("waiting").tone(Tone::Warning),
+        "Running" => return cell("running").tone(Tone::Warning),
+        _ => {}
+    }
+    match outcome["_tag"].as_str().unwrap_or_default() {
+        "Succeeded" => cell(detail(&outcome["result"])),
+        "Skipped" => cell(format!("skipped: {}", detail(&outcome["reason"]))).tone(Tone::Warning),
+        "Failed" => cell("failed, see the dashboard for its output").tone(Tone::Bad),
+        other => cell(words(other)).tone(Tone::Bad),
+    }
+}
+
+fn batch(page: &mut Page, current: &Value) -> Option<()> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Run {
+        machine_name: String,
+        repository_key: Option<String>,
+        path: String,
+        state: Value,
+        #[serde(default)]
+        can_cancel: bool,
+    }
+    let batch: Batch = read(&current["batch"])?;
+    let runs: Vec<Run> = read(&current["runs"])?;
+    page.title(batch.name());
+    let by = batch
+        .requested_by
+        .as_ref()
+        .map(|by| format!("by {}", by.name));
+    page.facts(
+        0,
+        &[
+            &when(page, batch.requested_at),
+            by.as_deref().unwrap_or_default(),
+        ],
+        None,
+    );
+    page.line(0, &batch.results());
+    page.gap();
+    let rows: Vec<Vec<Cell>> = runs
+        .iter()
+        .map(|run| {
+            vec![
+                cell(&run.machine_name).strong(),
+                cell(run.repository_key.as_deref().map_or("", repo_name)),
+                outcome(&run.state),
+                cell(
+                    run.state["outcome"]["result"]["path"]
+                        .as_str()
+                        .unwrap_or(&run.path),
+                )
+                .quiet(),
+            ]
+        })
+        .collect();
+    page.table(
+        0,
+        &[
+            column("MACHINE").shrinks_to(10),
+            column("REPO").shrinks_to(14),
+            column("RESULT").shrinks_to(18),
+            column("FOLDER").shrinks_to(14).keeps_end().optional(),
+        ],
+        &rows,
+    );
+    if runs.iter().any(|run| run.can_cancel) {
+        page.hint(
+            "Stop the rest with",
+            format!("fleetfrog actions run cancel --target {}", batch.id),
+        );
+    }
+    Some(())
+}
+
+pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    if answer["inspectionId"].is_string() {
+        return inspections::counts(page, answer, input);
+    }
+    let applied = answer["applied"].as_str()?;
+    match applied {
+        "MeasureDiskUse" => return disk_use::started(page, answer, input),
+        "UpdateAgent" => return agent_updates::started(page, answer, input),
+        "ChangeFolder" => return folders::changed(page, answer, input),
+        "Archive" | "Unarchive" | "Trash" | "Restore" | "ForgetCopy" => {
+            return cleanup::started(page, applied, answer, input);
+        }
+        _ => {}
+    }
+    if applied == "ApprovalRequested" {
+        let request = &answer["result"];
+        page.title("Nothing has changed yet. Review and approve it here:");
+        page.link(0, request["link"].as_str()?);
+        let expires = request["expiresAt"].as_str().and_then(Utc::parse);
+        page.note(format!("The link expires {}.", when(page, expires)));
+        page.hint(
+            "Check what happened with",
+            format!(
+                "fleetfrog actions requests --target {}",
+                request["requestId"].as_str()?
+            ),
+        );
+        return Some(());
+    }
+    if applied == "Rescan" {
+        let target = typed(input, "target");
+        page.title(format!("Asked {target} to look for repos and changes."));
+        page.hint(
+            "Check when it finished with",
+            format!("fleetfrog actions rescan --target {}", shell_word(target)),
+        );
+        return Some(());
+    }
+    let id = answer["batchId"].as_str()?;
+    page.title(match applied {
+        "Fetch" => "Started fetching.",
+        "Pull" => "Started pulling.",
+        "Clone" => "Started cloning.",
+        "Switch" => "Started switching the branch.",
+        "Stash" => "Started stashing the changes.",
+        "Cancel" => "Asked the rest to stop.",
+        _ => return None,
+    });
+    if let Some(left) = answer["result"]["unavailable"]
+        .as_array()
+        .filter(|left| !left.is_empty())
+    {
+        page.line(
+            0,
+            &[cell(format!(
+                "Left out {} that can't be read.",
+                counted(left.len() as u64, "copy", "copies")
+            ))
+            .tone(Tone::Warning)],
+        );
+    }
+    page.hint(
+        "See how it went with",
+        format!("fleetfrog actions batch --target {id}"),
+    );
+    Some(())
+}

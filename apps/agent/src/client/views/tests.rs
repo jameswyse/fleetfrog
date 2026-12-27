@@ -1,0 +1,863 @@
+use super::super::page::{plain, width};
+use super::super::terminal::Accent;
+use super::*;
+use serde_json::json;
+
+fn at(width: usize, command: &str, answer: &Value, input: Value) -> String {
+    text(command, answer, &input, &plain(width))
+}
+
+fn problems() -> Value {
+    let problem = |project: &str, title: &str, reports: u64, workaround: Value| {
+        json!({
+            "projectId": format!("id-of-{project}"), "problemId": "x", "title": title,
+            "projectName": project, "reports": reports, "status": "open", "cameBack": false,
+            "workaround": workaround, "reportedAt": "2026-06-10T01:00:00Z", "cost": null,
+        })
+    };
+    json!({"more": 0, "problems": [
+        problem("Orchard", "The pear press needs a warm start", 3, json!("Run it empty once.")),
+        problem("Greenhouse", "Vents stick when it rains", 1, Value::Null),
+    ]})
+}
+
+fn copy(machine: &str, branch: &str, uncommitted: u64, ahead: u64) -> Value {
+    json!({
+        "machine": machine, "machineId": "m", "path": format!("/home/kit/src/{branch}"),
+        "branch": branch, "online": true, "archived": false, "worktree": null,
+        "observedAt": "2026-06-10T01:00:00Z",
+        "state": {"ahead": ahead, "behind": null, "conflicts": 0, "operation": null,
+            "uncommitted": uncommitted},
+    })
+}
+
+fn local() -> Value {
+    json!({"clean": 4, "repositories": [
+        {"key": "remote:github.com/kit/orchard", "label": "orchard",
+            "copies": [copy("potting-shed", "feat/grafting-pears-onto-quince", 2, 1)]},
+        {"key": "remote:github.com/kit/greenhouse", "label": "greenhouse",
+            "copies": [copy("barn", "main", 0, 3)]},
+    ]})
+}
+
+fn usage() -> Value {
+    let group = |name: Value, cost: Value| {
+        json!({"id": name, "name": name, "cost": cost, "input": 1000.0, "output": 200.0,
+            "cacheRead": 800_000.0, "cacheWrite": null, "sessions": 2, "unpriced": 0.0})
+    };
+    json!({
+        "from": "2026-05-12", "to": "2026-06-10", "timeZone": "Australia/Brisbane", "uncounted": 0,
+        "claudeUsageMayBeIncompleteBefore": null, "topSessions": [],
+        "total": group(Value::Null, json!(13.5)),
+        "groups": [group(json!("Greenhouse"), json!(1.5)), group(json!("Orchard"), json!(12.0))],
+    })
+}
+
+fn sessions(title: &str) -> Value {
+    json!({"before": null, "sessions": [{
+        "session": "8a72b4e2-5409-8624-ace2-d80629dc22c7", "title": title, "tool": "claude-code",
+        "projectName": "Orchard", "machineName": "potting-shed",
+        "startedAt": "2026-06-10T01:00:00Z",
+    }]})
+}
+
+#[test]
+fn problems_are_listed_under_the_project_they_belong_to() {
+    assert_eq!(
+        at(80, "problems-list", &problems(), json!({})),
+        "2 open problems
+
+Orchard
+  The pear press needs a warm start
+    3 reports · 1h ago
+    workaround: Run it empty once.
+
+Greenhouse
+  Vents stick when it rains
+    1 report · 1h ago
+    no workaround yet
+
+See one project's problems in full with fleetfrog problems list Orchard
+"
+    );
+}
+
+#[test]
+fn unfinished_work_keeps_the_branch_and_drops_the_folder_when_narrow() {
+    assert_eq!(
+        at(120, "repos-local", &local(), json!({})),
+        "\
+REPO        MACHINE       BRANCH                           LOCAL WORK                FOLDER
+orchard     potting-shed  feat/grafting-pears-onto-quince  2 uncommitted, 1 to push  …rc/feat/grafting-pears-onto-quince
+greenhouse  barn          main                             3 to push                 /home/kit/src/main
+
+2 copies with unfinished work, 4 clean.
+"
+    );
+    assert_eq!(
+        at(60, "repos-local", &local(), json!({})),
+        "\
+REPO        MACHINE     BRANCH        LOCAL WORK
+orchard     potting-s…  feat/grafti…  2 uncommitted, 1 to p…
+greenhouse  barn        main          3 to push
+
+2 copies with unfinished work, 4 clean.
+"
+    );
+}
+
+#[test]
+fn usage_puts_the_costliest_first() {
+    assert_eq!(
+        at(80, "usage-show", &usage(), json!({"by": "project"})),
+        "\
+$13.50 from 12 May to 10 Jun 2026
+801K tokens · 2 sessions
+
+PROJECT       COST                    TOKENS  SESSIONS
+Orchard     $12.00  ████████████████    801K         2
+Greenhouse   $1.50  ██░░░░░░░░░░░░░░    801K         2
+"
+    );
+}
+
+#[test]
+fn a_request_for_approval_shows_its_link_and_says_nothing_has_changed() {
+    let answer = json!({"applied": "ApprovalRequested", "result": {"requestId": "r",
+        "link": "https://hub.example/approve/r", "expiresAt": "2026-06-11T02:00:00Z"}});
+    let shown = at(20, "actions-run", &answer, json!({"area": "discard"}));
+    assert!(shown.starts_with("Nothing has changed\nyet."), "{shown}");
+    assert!(
+        shown.contains("\nhttps://hub.example/approve/r\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn an_empty_answer_says_what_is_empty_and_what_to_do_next() {
+    let empty_usage = json!({"from": "2026-05-12", "to": "2026-06-10", "total": null,
+        "groups": [], "claudeUsageMayBeIncompleteBefore": null});
+    for (command, answer, title) in [
+        ("projects-list", json!({"projects": []}), "No projects yet."),
+        (
+            "projects-find",
+            json!({"matches": []}),
+            "No project includes this folder.",
+        ),
+        (
+            "problems-list",
+            json!({"problems": [], "more": 0}),
+            "No open problems.",
+        ),
+        ("repos-list", json!({"repositories": []}), "No repos found."),
+        (
+            "sessions-list",
+            json!({"sessions": [], "before": null}),
+            "No sessions yet.",
+        ),
+        ("limits-show", json!({"accounts": []}), "No limits to show."),
+        (
+            "usage-show",
+            empty_usage,
+            "No usage from 12 May to 10 Jun 2026.",
+        ),
+    ] {
+        let shown = at(80, command, &answer, json!({}));
+        let (first, next) = shown.split_once("\n\n").unwrap_or((&shown, ""));
+        assert_eq!(first, title, "{command}");
+        assert!(
+            next.contains("fleetfrog") || next.contains(" --"),
+            "{command}: {next}"
+        );
+    }
+}
+
+#[test]
+fn a_view_fits_the_terminal() {
+    for (command, answer) in [
+        ("problems-list", problems()),
+        ("repos-local", local()),
+        ("usage-show", usage()),
+        (
+            "sessions-list",
+            sessions("Prune the 梨の木 before the frost and tie in the new growth 🍐🍐"),
+        ),
+    ] {
+        for room in [40, 60, 80, 200] {
+            for line in at(room, command, &answer, json!({})).lines() {
+                let kept = line.contains("fleetfrog ") || line.contains("8a72b4e2");
+                assert!(kept || width(line) <= room, "{command} at {room}: {line}");
+            }
+        }
+    }
+}
+
+#[test]
+fn colour_only_adds_to_what_the_words_say() {
+    let coloured = Screen {
+        accent: Some(Accent::Either),
+        ..plain(80)
+    };
+    let shown = text("problems-list", &problems(), &json!({}), &coloured);
+    let without = at(80, "problems-list", &problems(), json!({}));
+    assert!(shown.contains("\u{1b}["));
+    assert!(!without.contains('\u{1b}'));
+    assert_eq!(super::super::page::clean(&shown), without);
+}
+
+#[test]
+fn a_name_cannot_control_the_terminal() {
+    let title =
+        "\u{1b}]8;;https://evil.test\u{7}Prune\u{1b}]8;;\u{7}\u{1b}[2J\r the pears\u{9b}31m";
+    let shown = at(80, "sessions-list", &sessions(title), json!({}));
+    assert!(shown.starts_with("Prune the pears\n"), "{shown}");
+    assert!(!shown.chars().any(|ch| ch.is_control() && ch != '\n'));
+}
+
+#[test]
+fn an_answer_a_view_does_not_know_is_still_shown() {
+    let shown = at(80, "problems-list", &json!({"harvest": "Pears"}), json!({}));
+    assert!(shown.contains("Pears"), "{shown}");
+}
+
+#[test]
+fn projects_that_share_a_name_keep_their_own_problems() {
+    let mut answer = problems();
+    answer["problems"][1]["projectName"] = json!("Orchard");
+    let shown = at(80, "problems-list", &answer, json!({}));
+    assert!(shown.contains("\nOrchard\n  id-of-Orchard\n"), "{shown}");
+    assert!(shown.contains("\nOrchard\n  id-of-Greenhouse\n"), "{shown}");
+    assert!(
+        shown.ends_with("fleetfrog problems list id-of-Orchard\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_search_that_paused_does_not_say_nothing_matches() {
+    for (command, list) in [("sessions-search", "hits"), ("sessions-list", "sessions")] {
+        let answer = json!({list: [], "before": "1/a"});
+        let shown = at(80, command, &answer, json!({"text": "pears"}));
+        assert!(shown.starts_with("Nothing found so far."), "{shown}");
+        assert!(shown.ends_with("with --before 1/a\n"), "{shown}");
+    }
+}
+
+#[test]
+fn more_of_a_timeline_keeps_its_order() {
+    let prompt = json!({"ordinal": 4, "text": "Prune", "startedAt": null, "durationMs": null,
+        "cost": null, "startedCount": 0});
+    let shown = at(
+        80,
+        "sessions-timeline",
+        &json!({"prompts": [prompt], "after": 4}),
+        json!({"session": "s", "order": "duration"}),
+    );
+    assert!(
+        shown.ends_with("timeline s --order duration --after 4\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn usage_without_a_price_is_not_free() {
+    let mut answer = usage();
+    answer["groups"][0]["cost"] = Value::Null;
+    answer["series"] =
+        json!([{"id": "Greenhouse", "start": "2026-06-01", "cost": null, "tokens": 9.0}]);
+    let shown = at(80, "usage-show", &answer, json!({"by": "project"}));
+    assert_eq!(shown.matches("no price").count(), 2, "{shown}");
+    assert!(!shown.contains("$0.00"), "{shown}");
+}
+
+#[test]
+fn work_that_could_not_be_counted_is_not_none() {
+    let mut answer = local();
+    answer["repositories"][1]["copies"][0]["state"]["ahead"] = Value::Null;
+    let shown = at(100, "repos-local", &answer, json!({}));
+    assert!(shown.contains("unpushed work unknown"), "{shown}");
+
+    let mut answer = local();
+    answer["repositories"][1]["copies"][0]["state"]["ahead"] = json!(0);
+    let linked = at(100, "repos-local", &answer, json!({}));
+    assert!(!linked.contains("unknown"), "{linked}");
+    answer["repositories"][1]["copies"][0]["state"]["unpushedBranches"] = Value::Null;
+    let shown = at(100, "repos-local", &answer, json!({}));
+    assert!(shown.contains("unpushed work unknown"), "{shown}");
+}
+
+#[test]
+fn a_waiting_request_says_what_it_would_do_at_any_width() {
+    let answer = json!({"current": [{"requestId": "r", "action": "Discard",
+        "name": "greenhouse-climate-controller", "machine": "potting-shed", "state": "Waiting",
+        "requestedAt": "2026-06-10T01:00:00Z", "link": "https://hub.example/approve/r"}]});
+    let shown = at(40, "actions-list", &answer, json!({"area": "requests"}));
+    assert_eq!(
+        shown,
+        "\
+Discard changes in
+greenhouse-climate-controller on
+potting-shed
+  Waiting for you. Nothing has changed
+  yet.
+  asked 1h ago · r
+  https://hub.example/approve/r
+"
+    );
+}
+
+#[test]
+fn reading_on_in_an_older_file_stays_in_that_file_and_version() {
+    let answer = json!({"item": "i", "version": 1, "latestVersion": 3, "link": "https://hub.example/i",
+        "file": {"path": "notes/pears.md", "size": 9}, "content": {"text": "Pears", "next": 5}});
+    let shown = at(
+        80,
+        "library-show",
+        &answer,
+        json!({"item": "Notes", "version": 1}),
+    );
+    assert!(shown.starts_with("notes/pears.md\n"), "{shown}");
+    assert!(
+        shown.contains("library show Notes --version 1 --path notes/pears.md --offset 5\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_changed_list_shows_what_it_holds_before_it_is_saved() {
+    let link = |address: &str| json!({"links": [{"name": "Dashboard", "address": address}]});
+    let shown = settings::review(
+        &plain(60),
+        "machines",
+        &json!({"current": link("https://old.example")}),
+        &link("https://new.example"),
+        &json!({}),
+    );
+    for address in ["https://old.example", "https://new.example"] {
+        assert!(shown.contains(address), "{shown}");
+    }
+}
+
+#[test]
+fn a_clone_is_reviewed_by_machine_name_and_whole_folder() {
+    let change = json!({"clones": [{"repositoryKey": "remote:github.com/kit/orchard",
+        "machineId": "m1", "destination": "/home/kit/work/a-long-folder-name/orchard"}]});
+    let shown = settings::review(
+        &plain(40),
+        "clone",
+        &json!({}),
+        &change,
+        &json!({"machineNames": {"m1": "barn"}}),
+    );
+    assert_eq!(
+        shown,
+        "\
+kit/orchard to
+/home/kit/work/a-long-folder-name/orchar
+d on barn
+
+Clone this?
+"
+    );
+}
+
+#[test]
+fn a_session_keeps_its_details_beside_its_id_when_narrow() {
+    let shown = at(40, "sessions-list", &sessions("Prune the pears"), json!({}));
+    assert!(
+        shown.starts_with(
+            "Prune the pears\n  1h ago · Orchard · Claude Code\n  8a72b4e2-5409-8624-ace2-d80629dc22c7\n"
+        ),
+        "{shown}"
+    );
+}
+
+#[test]
+fn an_inspection_names_only_what_would_be_lost() {
+    let current = json!({"machineId": "m", "name": "barn", "path": "/home/kit/orchard",
+        "state": "Checked", "nothingUnique": false, "sizeBytes": 895_000_000,
+        "remote": {"_tag": "Unreachable", "message": "Could not resolve host"},
+        "unpushedBranches": 1, "unpushedCommits": 2, "unpushedTags": 0, "operation": "rebase",
+        "submodules": 0, "stashes": 0, "changedFiles": 0, "untrackedFiles": 3, "ignored": 1,
+        "caches": {"total": 1, "bytes": 555_000_000}, "linkedWorktrees": 0, "brokenWorktrees": 0,
+        "deletionProblem": null});
+    assert_eq!(
+        at(
+            80,
+            "actions-run",
+            &json!({"inspectionId": "i", "current": current}),
+            json!({"area": "inspect"})
+        ),
+        "\
+/home/kit/orchard on barn
+895 MB
+
+Only in this copy
+  2 unpushed commits
+  1 unpushed branch
+  3 untracked files
+  1 ignored file
+  rebase in progress
+
+Couldn't reach the remote, so this can be out of date: Could not resolve host
+
+Also here
+  1 folder that tools rebuild, 555 MB
+
+See the names and sizes with fleetfrog actions inspection-files --target i
+Move this copy to the Trash with fleetfrog actions trash --target i
+"
+    );
+}
+
+#[test]
+fn a_file_name_with_a_new_line_stays_on_its_own_row() {
+    let answer = json!({"current": {"name": "barn", "path": "/orchard", "state": "Checked",
+        "ignored": {"items": [{"path": "pear\nand 9 more", "sizeBytes": 10}], "total": 1},
+        "caches": []}});
+    let shown = at(
+        80,
+        "actions-list",
+        &answer,
+        json!({"area": "inspection-files", "target": "i"}),
+    );
+    assert!(shown.contains("  pear and 9 more  10 B\n"), "{shown}");
+    let unknown = at(80, "actions-list", &json!({"file": "pear\nand"}), json!({}));
+    assert!(unknown.contains("pear and"), "{unknown}");
+}
+
+#[test]
+fn disk_use_shows_what_fills_the_disk() {
+    let answer = json!({"current": {"name": "barn", "blocked": null,
+        "measurement": {"state": "Idle"}, "latest": {
+            "measuredAt": "2026-06-10T01:00:00Z",
+            "disk": {"name": "/", "totalBytes": 1e12, "usedBytes": 4e11},
+            "groups": [{"kind": "containers", "bytes": 2e11, "incomplete": true, "parts": []}],
+            "everythingElseBytes": 2e11, "copies": {"total": 0, "bytes": 0},
+            "unchangedForAMonth": {"total": 0, "bytes": 0}, "largestCopies": []}}});
+    assert_eq!(
+        at(
+            60,
+            "actions-list",
+            &answer,
+            json!({"area": "disk-use", "target": "barn"})
+        ),
+        "\
+barn
+400 GB used of 1.0 TB on / · measured 1h ago
+
+Containers       over 200 GB  ████████░░░░░░░░
+Everything else       200 GB  ████████░░░░░░░░
+
+Measure it again with
+  fleetfrog actions run disk-use --target barn change=Start
+"
+    );
+}
+
+#[test]
+fn an_agent_that_cannot_update_says_why() {
+    let agent = |name: &str, blocked: Value| {
+        json!({"machineId": name, "name": name, "agentVersion": "1.1.0",
+            "update": {"state": "OutOfDate"}, "runsInProgress": 0, "blocked": blocked})
+    };
+    let current = json!({"hubVersion": "1.2.0", "machines": [
+        agent("barn", Value::Null), agent("shed", json!("It's offline. Reconnect it first."))]});
+    let shown = settings::review(
+        &plain(80),
+        "update-agent",
+        &json!({"current": current}),
+        &json!({"target": "all"}),
+        &json!({}),
+    );
+    assert_eq!(
+        shown,
+        "\
+MACHINE  AGENT  STATUS
+barn     1.1.0  ready to update
+shed     1.1.0  can't update now
+
+shed: It's offline. Reconnect it first.
+
+Update 1 agent to 1.2.0? Each one restarts.
+"
+    );
+}
+
+fn checked(more: Value) -> Value {
+    let mut current = json!({"machineId": "m", "name": "barn", "path": "/orchard",
+        "state": "Checked", "nothingUnique": true, "sizeBytes": 1000,
+        "remote": {"_tag": "Fetched"}, "changedFiles": 0, "untrackedFiles": 0, "ignored": 0,
+        "caches": {"total": 0, "bytes": 0}});
+    for (key, value) in more.as_object().unwrap() {
+        current[key] = value.clone();
+    }
+    json!({"inspectionId": "i", "current": current})
+}
+
+#[test]
+fn an_inspection_only_vouches_for_what_it_checked() {
+    let shown = |more| {
+        at(
+            80,
+            "actions-run",
+            &checked(more),
+            json!({"area": "inspect"}),
+        )
+    };
+    assert_eq!(
+        shown(json!({})),
+        "/orchard on barn\n1.0 KB\n\nEverything here is also on the remote.\n\nMove this copy to the Trash with fleetfrog actions trash --target i\n"
+    );
+    let linked = shown(json!({"linkedWorktrees": 2}));
+    assert!(!linked.contains("Everything"), "{linked}");
+    assert!(
+        linked.contains("2 linked worktrees, which this didn't check"),
+        "{linked}"
+    );
+    let missing = shown(json!({"nothingUnique": false, "missing": {"_tag": "Gone"}}));
+    assert!(missing.contains("The folder is missing."), "{missing}");
+    assert!(!missing.contains("Found no work"), "{missing}");
+}
+
+#[test]
+fn names_left_out_say_whether_json_has_them() {
+    let items: Vec<Value> = (0..100)
+        .map(|at| json!({"path": format!("pear-{at}"), "sizeBytes": 10}))
+        .collect();
+    let answer = json!({"current": {"name": "barn", "path": "/orchard", "state": "Checked",
+        "ignored": {"items": items, "total": 150}, "caches": []}});
+    let shown = at(
+        80,
+        "actions-list",
+        &answer,
+        json!({"area": "inspection-files", "target": "i"}),
+    );
+    assert!(
+        shown.ends_with("  and 80 more, which --json lists\n  and 50 the machine didn't name\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn an_agent_whose_update_failed_is_tried_again_by_name() {
+    let answer = json!({"current": {"hubVersion": "1.2.0", "machines": [{"machineId": "m",
+        "name": "barn", "agentVersion": "1.1.0", "blocked": null,
+        "update": {"state": "Failed", "message": "The disk is full."}}]}});
+    let shown = at(
+        80,
+        "actions-list",
+        &answer,
+        json!({"area": "update-agent", "target": "all"}),
+    );
+    assert!(
+        shown.ends_with("Try barn again with fleetfrog actions run update-agent --target m\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_measurement_that_fails_at_once_does_not_say_it_started() {
+    let answer = json!({"applied": "MeasureDiskUse",
+        "result": {"state": "Failed", "message": "The machine disconnected."}});
+    assert_eq!(
+        at(
+            80,
+            "actions-run",
+            &answer,
+            json!({"area": "disk-use", "target": "barn"})
+        ),
+        "The measurement failed.\nThe machine disconnected.\n"
+    );
+}
+
+#[test]
+fn a_repo_that_cannot_be_cloned_says_why_and_suggests_nothing() {
+    let answer = |blocked: Value| {
+        json!({"current": {
+            "repositories": [{"repositoryKey": "remote:example.test/orchard", "name": "orchard", "blocked": blocked}],
+            "machines": [{"machineId": "m", "name": "barn", "blocked": null, "roots": [
+                {"path": "/gone", "status": "Missing"}, {"path": "/work", "status": "Folder"}]}]}})
+    };
+    let input = json!({"area": "clone", "target": "orchard"});
+    let blocked = at(
+        80,
+        "actions-list",
+        &answer(json!("Rescan first.")),
+        input.clone(),
+    );
+    assert!(
+        blocked.contains("Can't clone orchard. Rescan first."),
+        "{blocked}"
+    );
+    assert!(!blocked.contains("actions run clone"), "{blocked}");
+    let ready = at(80, "actions-list", &answer(Value::Null), input);
+    assert!(ready.contains("/work/<new folder>"), "{ready}");
+}
+
+#[test]
+fn a_library_file_that_is_not_text_can_still_be_opened() {
+    let file = |more: Value| {
+        let mut answer = json!({"item": "i", "version": 1, "latestVersion": 1,
+            "link": "https://hub.example/i", "file": {"path": "pear.pdf", "size": 9}, "content": null});
+        for (key, value) in more.as_object().unwrap() {
+            answer[key] = value.clone();
+        }
+        at(
+            80,
+            "library-show",
+            &answer,
+            json!({"item": "Notes", "path": "pear.pdf"}),
+        )
+    };
+    let shown = file(
+        json!({"address": "https://hub.example/d/pear.pdf", "expiresAt": "2026-06-10T03:00:00Z"}),
+    );
+    assert!(
+        shown.contains("\nhttps://hub.example/d/pear.pdf\n"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Files"), "{shown}");
+    let shown = file(json!({"reason": "LibraryFileMissing"}));
+    assert!(shown.contains("The file is missing"), "{shown}");
+}
+
+#[test]
+fn a_folder_the_agent_cannot_create_says_what_to_do() {
+    let answer = json!({"applied": "ChangeFolder",
+        "help": "If it doesn't exist, create it on the machine."});
+    let shown = at(
+        80,
+        "actions-run",
+        &answer,
+        json!({"area": "folders", "target": "barn"}),
+    );
+    assert!(
+        shown.starts_with("Saved.\n\nIf it doesn't exist, create it on the machine.\n"),
+        "{shown}"
+    );
+}
+
+fn stored(repo: &str, blocked: Value) -> Value {
+    json!({
+        "machineId": "m-1", "machine": "potting-shed", "path": format!("/home/kit/src/{repo}"),
+        "repositoryKey": format!("remote:github.com/kit/{repo}"),
+        "movesTo": blocked.is_null().then(|| format!("/home/kit/archive/{repo}")),
+        "worktrees": [{"from": "/home/kit/src/pears", "to": "/home/kit/archive/pears"}],
+        "blocked": blocked,
+        "localWork": {
+            "head": {"_tag": "Branch", "name": "main", "upstream": null},
+            "changedFiles": 2, "untrackedFiles": 0,
+            "stashes": {"total": 2, "messages": ["On main: grafts\nand cuttings"]},
+            "unpushedBranches": [{"name": "feat/quince", "commits": 3}],
+        },
+    })
+}
+
+#[test]
+fn archiving_shows_what_moves_where_and_how_to_put_it_back() {
+    let answer = json!({"current": [stored("orchard", Value::Null)]});
+    let input = json!({"area": "archive", "target": "orchard"});
+    assert_eq!(
+        at(100, "actions-list", &answer, input),
+        r#"kit/orchard on potting-shed
+  FROM                   TO
+  /home/kit/src/orchard  /home/kit/archive/orchard
+  /home/kit/src/pears    /home/kit/archive/pears
+  Only here: 2 changed files, 2 stashes (On main: grafts and cuttings; 1 more), 1 unpushed branch
+  (feat/quince)
+
+The whole folder moves, ignored files too. A program using it can break.
+FleetFrog adds a number if something is already there.
+The last scan doesn't count ignored files, or changes in linked worktrees.
+Archive it with
+  fleetfrog actions run archive --target orchard 'copies=[{"machineId":"m-1","path":"/home/kit/src/orchard"}]'
+Put it back later with fleetfrog actions unarchive --target orchard
+"#
+    );
+}
+
+#[test]
+fn archiving_several_repos_groups_the_ones_that_cannot_move() {
+    let offline = json!("potting-shed is offline. Reconnect it first.");
+    let mut unread = stored("greenhouse", Value::Null);
+    unread["localWork"] = Value::Null;
+    let answer = json!({"current": [
+        stored("orchard", offline.clone()), unread, stored("pond", offline),
+    ]});
+    let input = json!({"area": "archive", "target": "all"});
+    let shown = at(100, "actions-list", &answer, input);
+    assert!(shown.contains("unknown, the last scan failed"), "{shown}");
+    assert!(shown.contains("  kit/orchard, kit/pond\n"), "{shown}");
+    assert!(
+        shown.ends_with("fleetfrog actions archive --target remote:github.com/kit/greenhouse\n"),
+        "{shown}"
+    );
+}
+
+fn trashed(tag: &str, name: &str) -> Value {
+    json!({
+        "machineId": "m-1", "machine": "potting-shed", "repositoryKey": "remote:github.com/kit/orchard",
+        "item": if tag == "Checkout" {
+            json!({"_tag": tag, "id": name})
+        } else {
+            json!({"_tag": tag, "path": "/home/kit/src/orchard", "ref": format!("refs/{name}")})
+        },
+        "commit": "33d6257e1795cc31", "name": name, "trashedAt": "2026-06-07T02:00:00Z",
+        "keptUntil": "2026-06-12T02:00:00Z", "blocked": null,
+    })
+}
+
+#[test]
+fn the_trash_says_where_things_go_back_to_and_when_they_are_deleted() {
+    let answer = json!({"current": [trashed("Checkout", "/home/kit/src/orchard")]});
+    let input = json!({"area": "restore", "target": "all"});
+    assert_eq!(
+        at(80, "actions-list", &answer, input),
+        r#"Folders
+GOES BACK TO           MACHINE       TRASHED  DELETED
+/home/kit/src/orchard  potting-shed  3d ago   in 2d
+
+Put it back with
+  fleetfrog actions run restore --target all 'items=[{"item":{"_tag":"Checkout","id":"/home/kit/src/orchard"},"machineId":"m-1"}]'
+FleetFrog picks another name if the old one is taken.
+"#
+    );
+}
+
+fn inspected() -> Value {
+    json!({
+        "machineId": "m-1", "name": "potting-shed", "path": "/home/kit/src/orchard",
+        "blocked": null, "state": "Checked", "nothingUnique": false, "sizeBytes": 2_000_000,
+        "remote": {"_tag": "Fetched"}, "unpushedCommits": 0, "unpushedTags": 0,
+        "unpushedBranches": [{"name": "feat/quince", "commits": 3}], "operation": null,
+        "submodules": 0, "changedFiles": 0, "untrackedFiles": 0, "brokenWorktrees": 0,
+        "ignored": {"items": [{"path": ".env", "sizeBytes": 120}], "total": 1},
+        "caches": [{"path": "node_modules", "sizeBytes": 1_000_000}], "deletionProblem": null,
+        "stashes": {"total": 1, "messages": ["On main: grafts"]},
+        "linkedWorktrees": [{"path": "/home/kit/src/pears", "branch": "feat/pears"}],
+        "deletedForGoodAfterDays": 30,
+    })
+}
+
+#[test]
+fn trashing_names_everything_only_that_copy_holds() {
+    let answer = json!({"current": inspected()});
+    let input = json!({"area": "trash", "target": "i-1"});
+    let shown = at(80, "actions-list", &answer, input);
+    for part in [
+        "feat/quince  3 commits",
+        ".env  120 B",
+        "Stashes, as of the last scan\n  On main: grafts",
+        "Linked worktrees that go with it\n  /home/kit/src/pears  feat/pears",
+        "It has a linked worktree, which this didn't check.",
+        "FleetFrog deletes it for good after 30\ndays.",
+        "fleetfrog actions run trash --target i-1",
+        "fleetfrog actions restore --target m-1",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+}
+
+#[test]
+fn moving_or_forgetting_a_copy_asks_about_that_copy_by_name() {
+    let place = json!({"machineId": "m-1", "path": "/home/kit/src/orchard"});
+    let mut other = stored("orchard", Value::Null);
+    other["machineId"] = json!("m-2");
+    other["machine"] = json!("barn");
+    let copies = json!([other, stored("orchard", Value::Null)]);
+    let items = json!([
+        trashed("Checkout", "/home/kit/src/pond"),
+        trashed("Branch", "feat/quince")
+    ]);
+    for (area, current, change, question) in [
+        (
+            "archive",
+            copies.clone(),
+            json!({"copies": [place]}),
+            "Archive /home/kit/src/orchard on potting-shed?",
+        ),
+        (
+            "unarchive",
+            copies,
+            json!({"copies": [place]}),
+            "Take /home/kit/src/orchard on potting-shed out of the Archive?",
+        ),
+        (
+            "trash",
+            inspected(),
+            json!({"inspectionId": "i-1"}),
+            "Move /home/kit/src/orchard on potting-shed to the Trash?",
+        ),
+        (
+            "restore",
+            items,
+            json!({"items": [{"machineId": "m-1", "item": trashed("Branch", "feat/quince")["item"]}]}),
+            "Put the branch feat/quince (33d6257) in /home/kit/src/orchard on potting-shed back?",
+        ),
+        (
+            "forget",
+            json!({"name": "potting-shed", "copies": []}),
+            json!({"machineId": "m-1", "path": "/mnt/pond"}),
+            "Take /mnt/pond on potting-shed off the list?",
+        ),
+        (
+            "machines",
+            json!({"name": "potting-shed", "repos": true}),
+            json!({"machineId": "m-1", "repos": false}),
+            "Save this for potting-shed?",
+        ),
+    ] {
+        let answer = json!({"current": current});
+        let shown = settings::review(&plain(100), area, &answer, &change, &Value::Null);
+        assert!(shown.contains(question), "{area}\n{shown}");
+        assert!(!shown.contains("barn"), "{area}\n{shown}");
+    }
+}
+
+#[test]
+fn a_saved_text_file_is_shown_exactly_as_it_was_saved() {
+    let long = "pear ".repeat(40);
+    let answer = json!({"item": "i", "version": 1, "latestVersion": 1,
+        "link": "https://hub.example/i", "file": {"path": "press.sh", "size": 9},
+        "content": {"text": format!("two  spaces\n\ttab\u{1b}[31m\n{long}\n  end")}});
+    let input = json!({"item": "Press", "path": "press.sh"});
+    let shown = at(40, "library-show", &answer, input);
+    assert!(
+        shown.contains(&format!("\ntwo  spaces\n\ttab\n{long}\n  end\n")),
+        "{shown}"
+    );
+}
+
+#[test]
+fn two_stashes_with_one_name_can_be_told_apart() {
+    let mut other = trashed("Stash", "On main: grafts");
+    other["commit"] = json!("bf8c116c597647d3");
+    let answer = json!({"current": [trashed("Stash", "On main: grafts"), other]});
+    let input = json!({"area": "restore", "target": "all"});
+    let shown = at(80, "actions-list", &answer, input);
+    for part in ["33d6257", "bf8c116", "/home/kit/src/orchard"] {
+        assert!(shown.contains(part), "{shown}");
+    }
+}
+
+#[test]
+fn restoring_several_items_names_each_one_in_full() {
+    let copy = |folder: &str| {
+        let mut item = trashed("Branch", "feat/quince");
+        item["item"]["path"] = json!(format!("/home/kit/{folder}/a/long/way/down/orchard"));
+        item
+    };
+    let current = json!([copy("spring"), copy("autumn")]);
+    let change = json!({"items": current});
+    let answer = json!({"current": current});
+    let shown = settings::review(&plain(40), "restore", &answer, &change, &Value::Null);
+    let joined = shown.replace('\n', "");
+    for part in [
+        "/spring/a/long/way/down/orchard",
+        "/autumn/a/long/way/down/orchard",
+    ] {
+        assert!(joined.contains(part), "{shown}");
+    }
+    assert!(shown.ends_with("Put these 2 back?\n"), "{shown}");
+}

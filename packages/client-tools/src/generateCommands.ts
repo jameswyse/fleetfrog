@@ -29,7 +29,7 @@ const usage = {
   "projects-add-reference": ["Add a folder or an external reference", ["project"]],
   "projects-edit-reference": ["Change a reference", ["project", "linkId"]],
   "projects-remove-reference": ["Remove a reference", ["project", "linkId"]],
-  "problems-list": ["List reported problems", ["project"]],
+  "problems-list": ["List open problems in every project, or all of one project's", ["project"]],
   "problems-report": ["Report a problem and how you worked around it", ["title"]],
   "problems-fix": ["Mark a problem as fixed", ["problem"]],
   "repos-list": ["List repos across your machines", []],
