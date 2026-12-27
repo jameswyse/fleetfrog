@@ -103,7 +103,7 @@ test(
       const { url, signIn, grant } = yield* installation;
       const cookie = yield* signIn("owner");
       const { env } = yield* grant(cookie, "read");
-      const token = env.FLEETFROG_PROJECTS_TOKEN;
+      const token = env.FLEETFROG_TOKEN;
       const browser = cookie.slice(cookie.indexOf("=") + 1);
 
       for (const headers of [
@@ -156,7 +156,7 @@ test(
       const { env } = yield* grant(yield* signIn("owner"), "read");
 
       for (const origin of ["https://attacker.example", url, "null"]) {
-        const refused = yield* send(url, { ...bearer(env.FLEETFROG_PROJECTS_TOKEN), origin });
+        const refused = yield* send(url, { ...bearer(env.FLEETFROG_TOKEN), origin });
         assert.equal(refused.status, 403);
         assert.equal(refused.headers.get("mcp-session-id"), null);
         assert.equal(refused.headers.get("access-control-allow-origin"), null);
@@ -173,8 +173,8 @@ test(
       const cookie = yield* signIn("owner");
       const first = yield* grant(cookie, "read");
       const second = yield* grant(cookie, "read");
-      const session = yield* startSession(url, first.env.FLEETFROG_PROJECTS_TOKEN);
-      const other = yield* startSession(url, second.env.FLEETFROG_PROJECTS_TOKEN);
+      const session = yield* startSession(url, first.env.FLEETFROG_TOKEN);
+      const other = yield* startSession(url, second.env.FLEETFROG_TOKEN);
 
       assert.contains((yield* send(url, session, listTools)).text, "sessions-list");
 
@@ -455,7 +455,7 @@ test(
           ],
         });
         yield* call("projects-list");
-        yield* call("projects-show", { projectId: project });
+        yield* call("projects-show", { project });
         assert.match(reply(yield* call("sessions-list", { text: "nowhere" })), {
           sessions: [],
         });
@@ -510,7 +510,7 @@ test(
       });
 
       const reference = yield* refusal("projects-add-reference", {
-        projectId: randomUUID(),
+        project: randomUUID(),
         linkId: randomUUID(),
         commandId: randomUUID(),
         label: "Board",
@@ -540,7 +540,10 @@ test(
       const twice = yield* refusal("insights-show", { by: "program", split: "program" });
       assert.match(twice, /split to differ from by/);
 
-      assert.match(yield* refusal("projects-show", { projectId: "private" }), /project: .*UUID/);
+      assert.match(
+        yield* refusal("projects-show", { projectId: "private" }),
+        /projectId: Not an argument here/,
+      );
       assert.match(yield* refusal("projects-show", {}), /project: Required/);
 
       const both = { project, projectId: project };
@@ -568,7 +571,7 @@ test(
         /remote: .*github\.com/,
       );
       assert.match(yield* refusal("sessions-search", { text: "ab", limit: 51 }), /text: .*limit: /);
-      assert.notContains(yield* refusal("projects-show", { projectId: "private" }), "private");
+      assert.notContains(yield* refusal("projects-show", { project: "private" }), "private");
     }),
   ),
 );
@@ -617,8 +620,8 @@ test(
       const oneEvent = limited.call("sessions-show", { session: key.session, from: 1, limit: 1 });
       yield* denied(oneEvent);
       yield* denied(limited.call("sessions-list", { text: "private blue" }));
-      yield* denied(limited.call("projects-show", { projectId: project }));
-      yield* denied(limited.call("problems-list", { projectId: project }));
+      yield* denied(limited.call("projects-show", { project }));
+      yield* denied(limited.call("problems-list", { project }));
 
       yield* setSessionAccess(owner, selected.id, true);
       assert.deepEqual(reply(yield* limited.call("sessions-list", { text: "private blue" })), {
@@ -631,14 +634,14 @@ test(
       yield* denied(limited.call("sessions-timeline", { session: key.session }));
 
       const reading = yield* connect(reader.env);
-      const created = { projectId: randomUUID(), commandId: randomUUID(), name: "Extra" };
+      const created = { project: randomUUID(), commandId: randomUUID(), name: "Extra" };
       yield* denied(reading.call("projects-create", created));
-      const change = { projectId: project, commandId: randomUUID() };
+      const change = { project, commandId: randomUUID() };
       const report = { ...change, title: "The guide is wrong", workaround: "Ask first" };
       yield* denied(reading.call("problems-report", report));
       const fix = { ...change, problem: randomUUID(), note: "Rewritten" };
       yield* denied(reading.call("problems-fix", fix));
-      assert.deepEqual(reply(yield* reading.call("problems-list", { projectId: project })), {
+      assert.deepEqual(reply(yield* reading.call("problems-list", { project })), {
         problems: [],
         more: 0,
       });
@@ -679,7 +682,7 @@ test(
       const offered = new Set(tools.map(({ name }) => name));
 
       const otherTerms = new Set([
-        "fleetfrog-cli",
+        "fleetfrog",
         "confirmed",
         "problem",
         "prompt",
@@ -750,7 +753,7 @@ test(
       yield* Effect.gen(function* () {
         const { reader, url, database } = yield* recorded;
         const { call } = yield* connect(reader.env);
-        const token = reader.env.FLEETFROG_PROJECTS_TOKEN;
+        const token = reader.env.FLEETFROG_TOKEN;
         yield* call("sessions-list", { text: "private blue" });
         yield* call("sessions-list", { text: "private blue", unknown: "private argument" });
         yield* send(url, bearer("private-wrong-token"));
@@ -790,7 +793,7 @@ test(
     Effect.gen(function* () {
       const { url, signIn, grant } = yield* installation;
       const { env } = yield* grant(yield* signIn("owner"), "read");
-      const session = yield* startSession(url, env.FLEETFROG_PROJECTS_TOKEN);
+      const session = yield* startSession(url, env.FLEETFROG_TOKEN);
 
       for (const [name, replacement] of [
         ["locate", "projects-find"],

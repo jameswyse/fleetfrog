@@ -204,6 +204,38 @@ test(
 );
 
 test(
+  "an unreadable policy needs repair before an older agent can update",
+  testEffect(() =>
+    Effect.gen(function* () {
+      assert(machine.connection._tag === "Online");
+
+      const broken = {
+        ...machine,
+        features: { repositories: false, sessions: false },
+        connection: {
+          ...machine.connection,
+          capabilities: {
+            ...machine.connection.capabilities,
+            policyReadable: false,
+            allowedTiers: [],
+          },
+        },
+      };
+
+      const play = yield* HtmlPlay.make(MachinePage, {
+        route: settings(machine.id),
+        owner: null,
+        rescanning: false,
+        removing: null,
+      }).pipe(Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines: [broken] })))));
+
+      yield* play.expect(Locator.text("Repair the policy")).toExist();
+      assert.equal(play.root.query(Locator.text("Run fleetfrog update")), undefined);
+    }),
+  ),
+);
+
+test(
   "a server without features shows only what it has, even from an old link to its Repos",
   testEffect(() =>
     Effect.gen(function* () {

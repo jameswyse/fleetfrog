@@ -1,132 +1,83 @@
 # Use the command line
 
-`fleetfrog-cli` reads your projects, sessions, usage and Library from a terminal or a script. It needs Node 26.
+`fleetfrog` runs on Linux and macOS. You can read your projects, sessions and Library on a computer without adding that computer to your fleet.
 
-It's separate from `fleetfrog`, which is the [agent that runs on each machine](fleet.md).
+## Install and sign in
 
-## Install or update
-
-Download the version that matches your hub, shown in the account menu. Replace `1.0.0` with it.
+If you already run the [machine agent](fleet.md), you have the command line. Otherwise, download the installer from the release that matches your hub. The account menu shows the version. Leave out the pairing string to install just the program.
 
 ```sh
-mkdir -p ~/.local/bin
-curl -fsSL https://github.com/jameswyse/fleetfrog/releases/download/v1.0.0/fleetfrog-cli.mjs -o ~/.local/bin/fleetfrog-cli
-chmod 755 ~/.local/bin/fleetfrog-cli
-fleetfrog-cli --version
+curl -fsSLO https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh
+sh install.sh
+fleetfrog login https://hub.example.com
 ```
 
-If your shell can't find it, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or `~/.bashrc`. To check the download's signature, see [Releasing](development/releasing.md#the-signing-key).
+Choose what to allow in the browser. Use HTTPS. For an HTTP hub away from this machine, add `--insecure` only if a service such as Tailscale encrypts the connection. On a machine without a browser, add `--no-browser`, open the link on another device and paste the one-use code back into the terminal where you started. Only do this for a sign-in you started yourself.
 
-Do this again each time you update the hub. Until then, results can include new agent names and Library item kinds that your CLI doesn't yet accept as filters.
+`fleetfrog status` shows your client sign-in and the machine's pairing separately. Signing in lets you read the hub. Pairing lets the background agent report this machine. Each has its own private file. Run `fleetfrog logout` to revoke the saved sign-in on the hub. The agent keeps running.
 
-## Sign in
+## Find your work
 
-[Create a token](mcp.md#use-a-token-instead), then set the hub's address and the token. This prompt keeps the token out of your shell history:
+Run `fleetfrog --help` for the groups. A group on its own runs a read command. Add `--help` to any group or command to see its arguments.
 
 ```sh
-export FLEETFROG_HUB_URL=https://hub.example.com
-printf 'Token: ' && read -rs FLEETFROG_PROJECTS_TOKEN && export FLEETFROG_PROJECTS_TOKEN
+fleetfrog machines show studio
+fleetfrog repos local
+fleetfrog repos pulls
+fleetfrog projects find
+fleetfrog sessions search 'calibration error'
+fleetfrog library search 'bed drawing'
 ```
 
-Tokens start with read access. To let an agent record decisions, report problems or save files, [connect it over MCP](mcp.md#connect-a-client) instead.
+Use an exact name or ID. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show`, `fleetfrog projects show` or `fleetfrog problems` without a name. A project lookup checks the current folder, then its Git remote.
 
-## Find your way around
-
-| Command                                 | What it shows                       |
-| --------------------------------------- | ----------------------------------- |
-| `fleetfrog-cli list`                    | Projects, repos and machines        |
-| `fleetfrog-cli machines`                | Machines with their latest readings |
-| `fleetfrog-cli guide`                   | How an agent should use FleetFrog   |
-| `fleetfrog-cli --help`                  | Every command                       |
-| `fleetfrog-cli history-sessions --help` | Every option of one command         |
-
-Results are JSON, so you can pass them to a tool such as `jq`. Only `guide` and `--help` print text. Some answers leave out detail to stay short: `read --worktrees` and `locate --worktrees` list linked worktrees, `machines --machine` gives every reading of one machine, and `library-read --only details` lists every file. If a command fails, it exits with code 1 and says why on standard error.
-
-## Change settings
-
-For a token with **All projects**, turn on **Allow changing settings** in **Settings › Clients**. Run `fleetfrog-cli actions` to list the areas you can change. For example, to check GitHub every 30 minutes, use the revision from the first command in the second.
+## Make changes
 
 ```sh
-fleetfrog-cli actions --area scanning
-fleetfrog-cli act --action UpdatePolling --revision "$revision" --input '{"githubSeconds":1800}'
+fleetfrog projects create Orchard
+fleetfrog projects record Orchard 'Use the shared calibration jig' --kind decision
+fleetfrog library save drawing.pdf --title 'Bed drawing' --project Orchard
+fleetfrog library download 'Bed drawing' ./drawings
+fleetfrog settings list scanning
+fleetfrog settings set scanning github-seconds=1800
 ```
 
-If someone changed the settings, read them again before retrying. Use `actions --area prices` for model prices per million tokens and GitHub Actions runner prices per minute, both in US dollars.
+Saving a folder skips hidden entries and symbolic links inside it. Downloading leaves matching files in place and refuses to replace other files. To find which version a file came from, run `fleetfrog library search --file drawing.pdf`.
 
-## Fetch repo updates
+When you change settings, check the proposed values before confirming. In scripts, pass the revision you read with `--revision` or use `--yes` to apply the change to the current settings. For a project edit, pass the revision you read if you need to detect intervening changes. To add a Library version from a script, give `--item` and `--expected-version`.
 
-With **All projects** and **Allow repo and machine actions**, list the repos you can fetch. Give a repo key as the target to review its copies.
+## Review repo and machine actions
+
+With **All projects** and **Allow repo and machine actions**, run `fleetfrog actions` to see the areas you can use. To fetch updates, list the repos and check which copies will change. The terminal asks before starting the fetch.
 
 ```sh
-fleetfrog-cli actions --area fetch
-fleetfrog-cli actions --area fetch --target "$key"
+fleetfrog actions list fetch
+fleetfrog actions list fetch --target "$key"
+fleetfrog actions run fetch --target "$key"
+fleetfrog actions list batch --target "$batch"
 ```
 
-Use the revision and inputs from that answer to run `Fetch`. Check the returned batch ID in the `batch` area for progress, skipped copies and cancellation. If a checkout is unavailable, reconnect its drive and rescan the machine.
+Use the batch ID from the fetch to check progress or run `fleetfrog actions run cancel --target "$batch"`. For a new scan, run `fleetfrog actions run rescan --target studio`.
 
-For `pull` and `clone`, use a repo key or `all`, then choose the copies to pull or the destinations to clone into. Pull only fast-forwards. Clone uses the repo's existing remote and needs a new folder inside a machine's repository folders.
+For `pull` and `clone`, use a repo name, key or `all`, then choose the copies to pull or the destinations to clone into. Pull also accepts a machine name or ID and only fast-forwards. Clone uses the repo's existing remote and needs a new folder inside a machine's repository folders.
 
-For `switch` and `stash`, give a repo key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
+For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
 
 ## Projects
 
-Find the project for the repo you're in, with its records and problems:
+If a save or edit loses its reply, check the hub before retrying. Reuse the IDs and revision printed on standard error so the hub can recognise the request.
+
+## Scripts
+
+The terminal shows text and tables. Redirect or pipe a command result to get JSON, or request it with `--json`. Help and version output stay in plain text. Errors go to standard error. Exit code 2 means the arguments were invalid. Other failures return 1. Check the exit code before using a result. Keep retry IDs from standard error and reuse them with the same input if you lose a receipt.
 
 ```sh
-fleetfrog-cli locate --remote "$(git config --get remote.origin.url)"
+fleetfrog projects list | jq '.projects[] | .name'
+fleetfrog sessions show "$session" --limit 1 >event.json
 ```
 
-Read one project's records, main problems and repos, or all of its problems, using the project's ID:
+For a script or a client limited to selected projects, [create a token](mcp.md#use-a-token-instead). Supply `FLEETFROG_HUB_URL` and `FLEETFROG_TOKEN` together through the script's environment. They take precedence over your saved sign-in. Keep tokens out of commands and shell history. Scripts send the token to the supplied address. Use HTTPS or an encrypted network to prevent others from reading it.
 
-```sh
-fleetfrog-cli read --project "$project"
-fleetfrog-cli problems --project "$project"
-```
+## Local MCP clients
 
-## Sessions and usage
-
-These need a token that can [read sessions](mcp.md#use-a-token-instead). `plan-limits` also needs one for **All projects**.
-
-```sh
-fleetfrog-cli history-sessions --text 'connector clearance' --from 2026-12-01
-fleetfrog-cli history-sessions --edited src/lid.scad
-fleetfrog-cli history-search --session "$session" --text 'connector clearance'
-fleetfrog-cli history-session --session "$session"
-fleetfrog-cli history-timeline --session "$session"
-fleetfrog-cli history-timeline --session "$session" --prompt 12
-fleetfrog-cli history-usage --by model
-fleetfrog-cli history-activity --by program --split week
-fleetfrog-cli history-failures --text 'git push' --from 2026-12-01
-fleetfrog-cli plan-limits
-```
-
-`history-sessions` finds sessions, and `history-search` finds each match inside one. Lists come back a page at a time. To get the next page, pass the `before` or `after` value from the last one. If an answer includes `searchedTo`, older sessions haven't been searched yet, so pass `before` to keep looking, even if the page is empty.
-
-`history-activity` counts failed, denied and repeated calls. Add `--count turns` to see how turns ended and how often conversations compact. `history-failures` counts why calls failed, such as a missing command or a refused permission, and lists them with what they returned. These reports use the days of your computer's time zone, or of `--time-zone`.
-
-## Library
-
-```sh
-fleetfrog-cli library-search --text 'sensor case'
-fleetfrog-cli library-read --item "$item"
-fleetfrog-cli library-download --item "$item" --version 2 --to ./case
-```
-
-Add `--confirmed` to a search to find only items with a result you've confirmed. To find which item and version a file on your computer is, run `library-search --file ./lid.stl`.
-
-## Start a local MCP server
-
-For a client that can only start a local program, run `fleetfrog-cli mcp`. It uses the same access as the token. Set the hub's address and the token in the client's own secret settings.
-
-```json
-{
-  "mcpServers": {
-    "fleetfrog": {
-      "command": "/usr/local/bin/node",
-      "args": ["/home/alex/.local/bin/fleetfrog-cli", "mcp"]
-    }
-  }
-}
-```
-
-Use full paths, because desktop apps don't always share your shell's `PATH`. `node -p process.execPath` and `command -v fleetfrog-cli` print them.
+For a client that needs a local process, use the full path to `fleetfrog` as the executable and `["mcp"]` as its arguments. Run `command -v fleetfrog` to find the path. The process uses your client sign-in or the two environment variables above. Clients that support HTTP can [connect to the hub directly](mcp.md).

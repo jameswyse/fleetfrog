@@ -2,7 +2,11 @@ import { Cache, Effect, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
-import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
+import {
+  ActionChanged,
+  InvalidAction,
+  type fleetAreas,
+} from "@fleetfrog/protocol/dashboard/clientActions";
 import { CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { activityPageSize, type CancelTarget } from "@fleetfrog/protocol/dashboard/rpcs";
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
@@ -33,6 +37,7 @@ import { FleetFeed, type GitFleet } from "../catalogue/fleetFeed.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import {
+  blockedAction,
   changed,
   cloneSources,
   gitAreas,
@@ -53,21 +58,6 @@ import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
 type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
 
-export const fleetAreas = [
-  "fetch",
-  "pull",
-  "clone",
-  "switch",
-  "stash",
-  "rescan",
-  "live",
-  "hour",
-  "day",
-  "week",
-  "disks",
-  "activity",
-  "batch",
-] as const;
 export type FleetArea = (typeof fleetAreas)[number];
 
 export const FleetAction = Schema.TaggedUnion({
@@ -355,7 +345,7 @@ export const fleetActions = Effect.gen(function* () {
 
         if (target === undefined) {
           return {
-            current: fleet.repositories.map(({ key, label }) => ({ key, label })),
+            current: fleet.repositories.map(({ key, name, label }) => ({ key, name, label })),
             help:
               area === "pull"
                 ? "Give a repo key, machine ID or all to review checkouts."
@@ -383,7 +373,7 @@ export const fleetActions = Effect.gen(function* () {
 
         if (target === undefined) {
           return {
-            current: fleet.repositories.map(({ key, label }) => ({ key, label })),
+            current: fleet.repositories.map(({ key, name, label }) => ({ key, name, label })),
             help: "Give a repo key, machine ID or all as target to review the copies to fetch.",
           };
         }
@@ -503,7 +493,9 @@ export const fleetActions = Effect.gen(function* () {
       selected.length &&
       selected.every((copy) => copy.blocked === unavailable || copy.blocked === originConflict)
     ) {
-      return yield* invalid(blocked.length === selected.length ? unavailable : originConflict);
+      return yield* blocked.length === selected.length
+        ? blockedAction(unavailable)
+        : invalid(originConflict);
     }
 
     const reviewed = yield* review(page);
@@ -573,7 +565,7 @@ export const fleetActions = Effect.gen(function* () {
         const page = yield* batch(caller, batchId);
 
         if (!("revision" in page)) {
-          return yield* invalid(page.help);
+          return yield* blockedAction(page.help);
         }
 
         if (page.revision !== revision) {
@@ -629,7 +621,7 @@ export const fleetActions = Effect.gen(function* () {
         }
 
         if (machine.connection._tag === "Offline") {
-          return yield* invalid("Reconnect the machine before requesting a rescan.");
+          return yield* blockedAction("Reconnect the machine before requesting a rescan.");
         }
 
         return { name: machineLabel(machine), since: machine.connection.since };

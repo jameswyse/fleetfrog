@@ -14,8 +14,10 @@
   "scripts": {
     "format": "oxfmt .",
     "format:check": "oxfmt --list-different .",
+    "generate": "node src/generateCommands.ts",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
+    "test:unit": "node src/generateCommands.ts --check",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

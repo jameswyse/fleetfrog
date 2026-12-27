@@ -1,0 +1,166 @@
+import { readFileSync, writeFileSync } from "node:fs";
+
+import { Predicate, Schema, SchemaAST, String } from "effect";
+
+import { fleetAreas, fleetCommands } from "@fleetfrog/protocol/dashboard/clientActions";
+
+import { fileOperations } from "./libraryOperations.ts";
+import { operations, repoPulls } from "./operations.ts";
+import { repositoryOperations } from "./repositoryOperations.ts";
+
+const commands = [...operations, ...repositoryOperations, ...fileOperations, repoPulls];
+type Tool = (typeof commands)[number]["name"];
+
+const usage = {
+  "projects-list": ["List projects", []],
+  "projects-find": ["Find projects by folder, Git remote or Jira issue", []],
+  "projects-show": ["Read records, problems, repos and references", ["project"]],
+  "projects-create": ["Create a project", ["name"]],
+  "projects-rename": ["Rename a project", ["project", "name"]],
+  "projects-link": ["Link a repo", ["project", "key"]],
+  "projects-edit-link": ["Change a repo link", ["project", "linkId"]],
+  "projects-unlink": ["Remove a repo link", ["project", "linkId"]],
+  "projects-record": ["Record a decision or result", ["project", "title"]],
+  "projects-add-reference": ["Add a folder or an external reference", ["project"]],
+  "projects-edit-reference": ["Change a reference", ["project", "linkId"]],
+  "projects-remove-reference": ["Remove a reference", ["project", "linkId"]],
+  "problems-list": ["List reported problems", ["project"]],
+  "problems-report": ["Report a problem and how you worked around it", ["title"]],
+  "problems-fix": ["Mark a problem as fixed", ["problem"]],
+  "repos-list": ["List repos across your machines", []],
+  "repos-pulls": ["List open pull requests", []],
+  "repos-local": ["Find uncommitted or unpushed work", []],
+  "machines-list": ["Compare machines and their latest readings", []],
+  "sessions-list": ["Find sessions by date, text or edited file", []],
+  "sessions-search": ["Find matching messages and tool calls", ["text"]],
+  "sessions-show": ["Read a session", ["session"]],
+  "sessions-timeline": ["Show prompts, steps and costs", ["session"]],
+  "usage-show": ["Show tokens and cost by day, model or agent", []],
+  "limits-show": ["Show the latest plan limits and usage", []],
+  "insights-show": ["Count failed calls, repeated work and compactions", []],
+  "insights-failures": ["List failed calls and their errors", []],
+  "library-search": ["Find items by text, filters or a local file", ["text"]],
+  "library-show": ["Read a saved item", ["item"]],
+  "library-save": ["Save files or a folder", ["files"]],
+  "library-download": ["Download files to a folder", ["item"]],
+  "library-edit": ["Rename, move or pin an item", ["item"]],
+  "library-archive": ["Archive an item", ["item"]],
+  "library-restore": ["Restore an archived item", ["item"]],
+  "actions-list": ["List available settings and read their current values", ["area"]],
+  "actions-run": ["Review and apply a settings change", ["area"]],
+  guide: ["Read the guide for coding agents", []],
+} satisfies Record<Tool, readonly [string, readonly string[]]>;
+
+function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) {
+  const type = SchemaAST.toEncoded(field.ast);
+  const alternatives = SchemaAST.isUnion(type) ? type.types : [type];
+
+  const options = alternatives.every(SchemaAST.isLiteral)
+    ? alternatives.map(({ literal }) => literal)
+    : undefined;
+
+  const { minimum, maximum } = Schema.toJsonSchemaDocument(field).schema;
+
+  const kind = () => {
+    if (SchemaAST.isBoolean(type)) {
+      return "boolean";
+    }
+
+    if (SchemaAST.isNumber(type)) {
+      return "integer";
+    }
+
+    return alternatives.some(SchemaAST.isObjects) ? "json" : "string";
+  };
+
+  return {
+    key,
+    flag: key === "sha256" ? "file" : String.kebabCase(key),
+    kind: kind(),
+    options,
+    nullable: alternatives.some(SchemaAST.isNull) || undefined,
+    required:
+      (!SchemaAST.isOptional(type) && !newIds.includes(key) && key !== "revision") || undefined,
+    generate: newIds.includes(key) || undefined,
+    minimum: Predicate.isNumber(minimum) ? minimum : undefined,
+    maximum: Predicate.isNumber(maximum) && maximum < 2147483647 ? maximum : undefined,
+  };
+}
+
+const names = { "actions-list": "settings-list", "actions-run": "settings-set" };
+
+const output = commands.flatMap(({ name, schema, newIds }) => {
+  const visible =
+    name === "actions-run"
+      ? { ...operations.find((op) => op.name === "actions-list")?.schema.fields, ...schema.fields }
+      : schema.fields;
+
+  const fields = Object.entries(visible)
+    .filter(([key]) => key !== "complete" && (name !== "actions-run" || key !== "action"))
+    .map(([key, field]) => flag(key, field, newIds));
+
+  const command = {
+    name: name === "actions-list" || name === "actions-run" ? names[name] : name,
+    tool: name,
+    summary: usage[name][0],
+    positions: usage[name][1] as readonly string[],
+    fields,
+  };
+
+  if (name === "actions-list" || name === "actions-run") {
+    return [
+      { ...command, fleetAreas },
+      {
+        ...command,
+        name,
+        fleetAreas,
+        fields: fields.map((field) =>
+          field.key === "area"
+            ? {
+                ...field,
+                options: name === "actions-run" ? [...fleetCommands, "cancel"] : [...fleetAreas],
+              }
+            : field,
+        ),
+        summary:
+          name === "actions-list"
+            ? "Review repo and machine actions, readings and activity"
+            : "Review and run a repo or machine action",
+      },
+    ];
+  }
+
+  const result = [command];
+
+  if (name === "machines-list" || name === "repos-list") {
+    const key = name === "machines-list" ? "machine" : "repo";
+    result.push({
+      ...command,
+      name: name.replace("list", "show"),
+      positions: [key],
+      summary:
+        key === "machine"
+          ? "Show hardware, disks, features and installed agents"
+          : "Show a repo and its working copies",
+    });
+  }
+
+  if (name === "library-search") {
+    result.push({ ...command, name: "library-list", positions: [], summary: "List saved items" });
+  }
+
+  return result;
+});
+
+const path = new URL("../../../apps/agent/src/client/commands.json", import.meta.url);
+const generated = JSON.stringify(output) + "\n";
+
+if (process.argv.includes("--check")) {
+  if (readFileSync(path, "utf8") !== generated) {
+    throw new Error(
+      "Regenerate FleetFrog commands with pnpm --filter @fleetfrog/client-tools generate.",
+    );
+  }
+} else {
+  writeFileSync(path, generated);
+}

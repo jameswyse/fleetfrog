@@ -26,11 +26,10 @@ test(
       });
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const cli = (...args: string[]) =>
-        spawner.string(ChildProcess.make(process.execPath, [cliPath, ...args], { env }));
+      const cli = (...args: string[]) => spawner.string(ChildProcess.make(cliPath, args, { env }));
 
       const receipt = yield* Schema.decodeEffect(Schema.fromJsonString(RecordReceipt))(
-        yield* cli("record", "--project", projectId, "--kind", "result", "--title", "The lid fits"),
+        yield* cli("projects", "record", projectId, "The lid fits", "--kind", "result"),
       );
 
       const mcp = yield* connect(env);
@@ -45,7 +44,7 @@ test(
       });
 
       const input = {
-        projectId,
+        project: projectId,
         commandId: crypto.randomUUID(),
         kind: "result",
         title: "The lid jams when cold",
@@ -59,13 +58,13 @@ test(
       assert.match((yield* mcp.callTool({ tool: record, arguments: input })).structuredContent, {
         status: "Recorded",
       });
-      const found = yield* cli("locate", "--remote", remote);
+      const found = yield* cli("projects", "find", "--remote", remote);
       assert.contains(found, input.title);
       assert.notContains(found, receipt.recordId);
       assert.match((yield* matches).structuredContent, {
         matches: [{ records: [{ title: input.title }] }],
       });
-      assert.match(JSON.parse(yield* cli("read", "--project", projectId)), {
+      assert.match(JSON.parse(yield* cli("projects", "show", projectId)), {
         projectId,
         records: [{ title: input.title }],
         problems: [],

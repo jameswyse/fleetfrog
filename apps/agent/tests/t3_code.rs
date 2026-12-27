@@ -70,7 +70,11 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"Water the seedlings\"}}"
         })
         .await;
 
-    let denied = world.command(&["deny", "sessions"]).status().await.unwrap();
+    let denied = world
+        .command(&["agent", "deny", "sessions"])
+        .status()
+        .await
+        .unwrap();
     assert!(denied.success());
     tokio::time::sleep(Duration::from_secs(8)).await;
     assert_eq!(fs::read_to_string(world.path("shown")).unwrap(), "one\n");
@@ -129,7 +133,7 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
 "#,
     );
     let denied = world
-        .command(&["deny", "sessions", &private])
+        .command(&["agent", "deny", "sessions", &private])
         .status()
         .await
         .unwrap();
@@ -231,7 +235,7 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
 "#,
     );
     let denied = world
-        .command(&["deny", "sessions", &private])
+        .command(&["agent", "deny", "sessions", &private])
         .status()
         .await
         .unwrap();

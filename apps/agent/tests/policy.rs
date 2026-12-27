@@ -8,7 +8,7 @@ fn a_restrictive_creation_mask_does_not_block_later_denials() {
     let output = Command::new("sh")
         .args([
             "-c",
-            r#"umask 0277 && "$1" deny cleanup && umask 0077 && "$1" deny update"#,
+            r#"umask 0277 && "$1" agent deny cleanup && umask 0077 && "$1" agent deny update"#,
             "sh",
             agent,
         ])

@@ -119,7 +119,7 @@ test(
       const { env } = yield* grant(yield* signIn("owner"), "read");
 
       const socket = yield* openSocket(url, {
-        authorization: `Bearer ${env.FLEETFROG_PROJECTS_TOKEN}`,
+        authorization: `Bearer ${env.FLEETFROG_TOKEN}`,
       });
 
       const refused = yield* Effect.flip(Stream.runHead(socket.WatchProjects({})));

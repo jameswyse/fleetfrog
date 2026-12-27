@@ -21,6 +21,7 @@ export type ProjectCopy = typeof ProjectCopy.Type;
 
 export const RepositoryCopies = Schema.Struct({
   key: Schema.String,
+  name: Schema.optionalKey(Schema.String),
   label: Schema.String,
   copies: Schema.Array(ProjectCopy),
 });
@@ -48,6 +49,6 @@ export const ProjectSnapshot = Schema.Struct({
   machines: Schema.Array(
     Schema.Struct({ machineId: Id, label: Schema.String, features: MachineFeatures }),
   ),
-  repositories: Schema.Array(RepositoryCopies.mapFields(Struct.omit(["copies"]))),
+  repositories: Schema.Array(RepositoryCopies.mapFields(Struct.omit(["copies", "name"]))),
 });
 export type ProjectSnapshot = typeof ProjectSnapshot.Type;

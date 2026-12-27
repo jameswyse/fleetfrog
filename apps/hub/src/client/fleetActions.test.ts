@@ -135,6 +135,7 @@ test(
         unavailablePaths: [checkout.path],
       });
       const failure = yield* Effect.flip(fetch(revision));
+      assert.match(failure, { _tag: "InvalidAction", unavailable: true });
       assert(failure._tag === "InvalidAction" && failure.reason.includes("unavailable"));
       yield* hub.scan("orchard");
       assert.equal((yield* access(2, false)).outcome, "Success");
@@ -229,6 +230,7 @@ test(
         }),
       );
 
+      assert.match(failure, { _tag: "InvalidAction", unavailable: true });
       assert(failure._tag === "InvalidAction" && failure.reason.includes("unavailable"));
       const result = yield* fetch(revision);
       assert(result.batchId);

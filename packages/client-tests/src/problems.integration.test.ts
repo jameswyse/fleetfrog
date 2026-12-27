@@ -34,17 +34,8 @@ test(
         spawner
           .string(
             ChildProcess.make(
-              process.execPath,
-              [
-                cliPath,
-                "report-problem",
-                "--project",
-                projectId,
-                "--title",
-                title,
-                "--workaround",
-                "Run it twice",
-              ],
+              cliPath,
+              ["problems", "report", title, "--project", projectId, "--workaround", "Run it twice"],
               { env },
             ),
           )
@@ -67,13 +58,16 @@ test(
 
       const located = call("projects-find", { remote: "example.test/orchard" });
       const change = () => ({ projectId, commandId: crypto.randomUUID() });
-      const again = () => call("problems-report", { ...change(), problem: seed.recordId });
+      const mcpChange = () => ({ project: projectId, commandId: crypto.randomUUID() });
+      const again = () => call("problems-report", { ...mcpChange(), problem: seed.recordId });
 
       yield* again();
       yield* dashboard("CloseProblem", { ...change(), problem: seed.recordId, as: "dismissed" });
       const reworded = { title: "The seed script needs a database", workaround: "Start it first" };
       const edit = { ...change(), problem: seed.recordId, ...reworded };
-      const refused = yield* call("problems-report", edit);
+      const { projectId: editProjectId, ...editFields } = edit;
+      const editInput = { ...editFields, project: editProjectId };
+      const refused = yield* call("problems-report", editInput);
       assert(refused.isError);
       assert.contains(JSON.stringify(refused.content), "problem without title for a known one");
       yield* dashboard("ReportProblem", edit);
@@ -95,7 +89,7 @@ test(
         ],
       });
 
-      const target = { ...change(), problem: guide.recordId };
+      const target = { ...mcpChange(), problem: guide.recordId };
       const withoutNote = yield* call("problems-fix", target);
       assert(withoutNote.isError);
       assert.contains(JSON.stringify(withoutNote.content), "note: Required");
@@ -107,33 +101,40 @@ test(
 
       const dismissed = yield* call("problems-fix", {
         ...fix,
-        ...change(),
+        ...mcpChange(),
         problem: seed.recordId,
       });
 
       assert(dismissed.isError);
       assert.contains(JSON.stringify(dismissed.content), "ProblemConflict");
 
-      assert.match((yield* call("problems-list", { projectId })).structuredContent, {
+      assert.match((yield* call("problems-list", { project: projectId })).structuredContent, {
         problems: [
           { status: "dismissed" },
           { status: "fixed", closing: { note: "Rewrote the guide" } },
         ],
         more: 0,
       });
-      assert.match((yield* call("problems-list", { projectId, limit: 1 })).structuredContent, {
-        problems: [{ problemId: seed.recordId }],
-        more: 1,
-      });
+      assert.match(
+        (yield* call("problems-list", { project: projectId, limit: 1 })).structuredContent,
+        {
+          problems: [{ problemId: seed.recordId }],
+          more: 1,
+        },
+      );
 
-      yield* call("problems-report", { ...change(), problem: guide.recordId });
+      yield* call("problems-report", { ...mcpChange(), problem: guide.recordId });
       assert.match((yield* located).structuredContent, {
         matches: [{ problems: [{ status: "open", reports: 2 }, {}], moreProblems: 0 }],
       });
 
-      const unsolved = yield* call("problems-report", { ...change(), title: "The lint is slow" });
+      const unsolved = yield* call("problems-report", {
+        ...mcpChange(),
+        title: "The lint is slow",
+      });
+
       assert(!unsolved.isError);
-      const { structuredContent } = yield* call("problems-list", { projectId });
+      const { structuredContent } = yield* call("problems-list", { project: projectId });
       assert.contains(JSON.stringify(structuredContent), '"workaround":null');
 
       yield* Effect.forEach(["A", "B", "C", "D"], (title) =>

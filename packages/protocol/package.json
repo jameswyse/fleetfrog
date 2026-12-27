@@ -5,10 +5,7 @@
   "license": "MIT",
   "type": "module",
   "imports": {
-    "#replyName": {
-      "fleetfrog-cli": "./src/domain/cliReplyName.ts",
-      "default": "./src/domain/replyName.ts"
-    }
+    "#replyName": "./src/domain/replyName.ts"
   },
   "exports": {
     "./projects": "./src/projects/index.ts",

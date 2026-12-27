@@ -306,10 +306,8 @@ test(
         [clone("/work/invalid\0path")],
         [clone("/work/repo"), clone("/work/repo/")],
       ]) {
-        assert.equal(
-          (yield* Effect.flip(run("Clone", revision, { target, clones })))._tag,
-          "InvalidAction",
-        );
+        const invalid = yield* Effect.flip(run("Clone", revision, { target, clones }));
+        assert(invalid._tag === "InvalidAction" && !invalid.unavailable);
       }
 
       const input = { target, clones: [clone("/work/repo")] };
@@ -320,7 +318,26 @@ test(
       yield* hub.feed.invalidate;
       assert.equal((yield* Effect.flip(run("Clone", revision, input)))._tag, "ActionChanged");
       const failure = yield* Effect.flip(run("Clone", yield* review("clone", target), input));
-      assert(failure._tag === "InvalidAction" && failure.reason.includes("unavailable"));
+      assert(
+        failure._tag === "InvalidAction" &&
+          failure.unavailable &&
+          failure.reason.includes("unavailable"),
+      );
+      yield* hub.machines.setDiscoveryRoots({ machineId, roots: [] });
+      yield* hub.feed.invalidate;
+      const unconfigured = yield* review("clone", target);
+      assert.match(yield* Effect.flip(run("Clone", unconfigured, input)), {
+        _tag: "InvalidAction",
+        unavailable: true,
+        reason: "Set a repository folder on Lab first.",
+      });
+
+      const relative = yield* Effect.flip(
+        run("Clone", unconfigured, { target, clones: [clone("relative")] }),
+      );
+
+      assert(relative._tag === "InvalidAction" && !relative.unavailable);
+      yield* hub.machines.setDiscoveryRoots({ machineId, roots: ["/work"] });
       yield* hub.machines.recordRootStatuses({
         machineId,
         roots: [{ path: "/work", status: "Folder" }],
@@ -340,6 +357,72 @@ test(
         destination: "/work/repo",
       });
       assert.equal(command.guard, undefined);
+    }),
+  ),
+);
+
+test(
+  "a disconnected machine blocks valid Git actions and still rejects bad arguments",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, target, copy, selected, review, run } = yield* setup;
+      const switching = yield* review("switch", target);
+      yield* hub.agents.disconnect(machineId);
+      yield* hub.feed.invalidate;
+      const cloning = yield* review("clone", target);
+
+      const clone = (destination: string) =>
+        Effect.flip(
+          run("Clone", cloning, {
+            target,
+            clones: [{ machineId, repositoryKey: target, destination }],
+          }),
+        );
+
+      const change = (branch: string) =>
+        Effect.flip(
+          run("Switch", switching, {
+            target,
+            machineId,
+            path: copy.path,
+            branch,
+          }),
+        );
+
+      assert.match(yield* clone("/work/clone"), { _tag: "InvalidAction", unavailable: true });
+      assert.match(yield* change("feature"), { _tag: "InvalidAction", unavailable: true });
+
+      const duplicate = run("Pull", yield* review("pull", target), {
+        target,
+        targets: [selected, selected],
+      });
+
+      for (const failure of [
+        yield* clone("relative"),
+        yield* change("missing"),
+        yield* Effect.flip(duplicate),
+      ]) {
+        assert(failure._tag === "InvalidAction" && !failure.unavailable);
+      }
+    }),
+  ),
+);
+
+test(
+  "an unplugged checkout makes a reviewed pull unavailable",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, target, selected, review, run } = yield* setup;
+      yield* hub.checkouts.apply({
+        machineId,
+        changed: [],
+        removedPaths: [],
+        unavailablePaths: [selected.path],
+      });
+      yield* hub.feed.invalidate;
+      const revision = yield* review("pull", target);
+      const failure = yield* Effect.flip(run("Pull", revision, { target, targets: [selected] }));
+      assert.match(failure, { _tag: "InvalidAction", unavailable: true });
     }),
   ),
 );

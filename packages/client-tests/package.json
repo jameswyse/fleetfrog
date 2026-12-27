@@ -9,12 +9,13 @@
     "format:check": "oxfmt --list-different .",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
-    "test:unit": "node ../../tools/database/withPostgres.ts ubq",
+    "test:unit": "FLEETFROG_INSTANCE=client-tests FLEETFROG_CONFIG_DIR=/tmp/fleetfrog-client-tests-$$ node ../../tools/database/withPostgres.ts ubq",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@fleetfrog/cli": "workspace:*",
+    "@fleetfrog/agent": "workspace:*",
+    "@fleetfrog/client-tools": "workspace:*",
     "@fleetfrog/hub": "workspace:*",
     "@fleetfrog/protocol": "workspace:*",
     "@fleetfrog/testing": "workspace:*",

@@ -12,7 +12,12 @@ export function visibleRepositories(
   const repositories = repositoryCopies(fleet);
 
   return selection === "all"
-    ? [...repositories.values()].map(({ key, label, copies }) => ({ key, label, copies }))
+    ? [...repositories.values()].map(({ key, name, label, copies }) => ({
+        key,
+        label,
+        ...(label !== name && { name }),
+        copies,
+      }))
     : snapshot.repositories.map((repository) => ({
         ...repository,
         copies: repositories.get(repository.key)?.copies ?? [],

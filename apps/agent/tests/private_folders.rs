@@ -288,15 +288,20 @@ async fn nothing_about_a_private_folders_sessions_reaches_the_hub() {
     );
     world.state().configuration["savesSessionTitles"] = json!(true);
 
-    run(&world, &["deny", "sessions", &link]).await;
+    run(&world, &["agent", "deny", "sessions", &link]).await;
     run(
         &world,
-        &["deny", "sessions", &world.text_path("shared/secret")],
+        &[
+            "agent",
+            "deny",
+            "sessions",
+            &world.text_path("shared/secret"),
+        ],
     )
     .await;
     run(
         &world,
-        &["deny", "sessions", &world.text_path("app/plugin")],
+        &["agent", "deny", "sessions", &world.text_path("app/plugin")],
     )
     .await;
     world.start();
@@ -338,7 +343,7 @@ async fn a_name_given_after_a_session_moves_into_a_private_folder_stays_here() {
         0,
     );
     world.state().configuration["savesSessionTitles"] = json!(true);
-    run(&world, &["deny", "sessions", &private]).await;
+    run(&world, &["agent", "deny", "sessions", &private]).await;
     world.start();
     world.until_collected(&[key("codex", PUBLIC, None)]).await;
 
@@ -395,7 +400,7 @@ async fn a_session_that_moves_into_a_private_folder_sends_nothing_more() {
         lines(&[claude_row(PUBLIC, &elsewhere, "Water the seedlings")]),
         0,
     );
-    run(&world, &["deny", "sessions", &private]).await;
+    run(&world, &["agent", "deny", "sessions", &private]).await;
     world.start();
     world
         .until_collected(&[key("claude-code", PUBLIC, None)])
@@ -435,7 +440,7 @@ async fn a_session_that_moves_while_it_waits_to_be_sent_stays_here() {
     );
     world.write(&codex_path(LATER), codex(LATER, Some(&elsewhere), None), 20);
     world.state().bytes_per_second = Some(400);
-    run(&world, &["deny", "sessions", &private]).await;
+    run(&world, &["agent", "deny", "sessions", &private]).await;
     world.start();
 
     tokio::time::timeout(Duration::from_secs(20), async {
@@ -477,7 +482,7 @@ async fn a_session_rewritten_with_a_private_folder_far_from_its_end_stays_here()
     fs::create_dir_all(&private).unwrap();
     fs::create_dir_all(&elsewhere).unwrap();
     world.write(&path, before, 5);
-    run(&world, &["deny", "sessions", &private]).await;
+    run(&world, &["agent", "deny", "sessions", &private]).await;
     world.start();
     world
         .until_collected(&[key("claude-code", PUBLIC, None)])
@@ -514,7 +519,7 @@ async fn a_broken_link_is_not_judged_by_where_it_used_to_lead() {
     fs::create_dir_all(&elsewhere).unwrap();
     symlink(&elsewhere, &link).unwrap();
     world.write(&codex_path(PUBLIC), codex(PUBLIC, Some(&link), None), 20);
-    run(&world, &["deny", "sessions", &private]).await;
+    run(&world, &["agent", "deny", "sessions", &private]).await;
     world.start();
     world.until_collected(&[key("codex", PUBLIC, None)]).await;
     world.stop().await;
@@ -567,7 +572,12 @@ async fn a_worktree_and_a_parent_session_are_remembered_after_they_are_deleted()
     );
     run(
         &world,
-        &["deny", "sessions", &world.text_path("clients/acme")],
+        &[
+            "agent",
+            "deny",
+            "sessions",
+            &world.text_path("clients/acme"),
+        ],
     )
     .await;
     world.start();
@@ -610,7 +620,7 @@ async fn allowing_a_folder_again_sends_its_sessions_while_a_damaged_list_sends_n
     assert!(world.state().stored.is_empty());
     assert!(
         !world
-            .command(&["deny", "sessions", &private])
+            .command(&["agent", "deny", "sessions", &private])
             .status()
             .await
             .unwrap()
@@ -618,11 +628,11 @@ async fn allowing_a_folder_again_sends_its_sessions_while_a_damaged_list_sends_n
     );
 
     fs::remove_file(&list).unwrap();
-    run(&world, &["deny", "sessions", &private]).await;
+    run(&world, &["agent", "deny", "sessions", &private]).await;
     world.until_collected(&[key("codex", PUBLIC, None)]).await;
     never_received(&world, &session);
 
-    run(&world, &["allow", "sessions", &private]).await;
+    run(&world, &["agent", "allow", "sessions", &private]).await;
     world.until_collected(&[key("codex", &session, None)]).await;
 }
 
@@ -654,7 +664,7 @@ async fn choosing_a_folder_stops_an_upload_under_way() {
                 .contains_key(&key("claude-code", &uploading, None))
         })
         .await;
-    run(&world, &["deny", "sessions", &private]).await;
+    run(&world, &["agent", "deny", "sessions", &private]).await;
     world.state().bytes_per_second = None;
     world.write(
         &codex_path(PUBLIC),
@@ -750,7 +760,7 @@ async fn upload_stops_once(case: &str) {
             5,
         );
     }
-    run(&world, &["deny", "sessions", &private]).await;
+    run(&world, &["agent", "deny", "sessions", &private]).await;
     world.state().bytes_per_second = Some(200_000);
     world.start();
 
@@ -824,7 +834,7 @@ async fn activity_and_titles_stay_here_once_a_subagent_works_in_a_private_folder
         lines(&[codex_name(&parent, "Named after the client")]),
         0,
     );
-    run(&world, &["deny", "sessions", &private]).await;
+    run(&world, &["agent", "deny", "sessions", &private]).await;
     world.start();
     world
         .until("the first session is counted", |state| {
@@ -877,7 +887,7 @@ async fn choosing_a_folder_during_a_check_stops_the_next_batch() {
         5,
     );
     world.state().bytes_per_second = Some(200_000);
-    run(&world, &["deny", "sessions", &acme]).await;
+    run(&world, &["agent", "deny", "sessions", &acme]).await;
     world.start();
     world
         .until("part of the session arrives", |state| {
@@ -894,7 +904,7 @@ async fn choosing_a_folder_during_a_check_stops_the_next_batch() {
 
     let check_under_way = pipe.until_read().await;
 
-    run(&world, &["deny", "sessions", &orchard]).await;
+    run(&world, &["agent", "deny", "sessions", &orchard]).await;
 
     let sent = world.state().batches.len();
 
@@ -928,7 +938,7 @@ async fn turning_collection_off_during_a_check_stops_lookups_and_counts() {
         for id in [PUBLIC, LATER] {
             world.write(&codex_path(id), codex(id, Some(&elsewhere), None), 20);
         }
-        run(&world, &["deny", "sessions", &private]).await;
+        run(&world, &["agent", "deny", "sessions", &private]).await;
         world.start();
         world
             .until("both sessions are counted", |state| {
@@ -954,7 +964,7 @@ async fn turning_collection_off_during_a_check_stops_lookups_and_counts() {
 
         let check_under_way = pipe.until_read().await;
 
-        run(&world, &["deny", "sessions"]).await;
+        run(&world, &["agent", "deny", "sessions"]).await;
         drop(check_under_way);
         tokio::time::sleep(Duration::from_secs(1)).await;
 
@@ -973,10 +983,10 @@ async fn a_folder_inside_a_private_one_stays_private() {
     let inner = world.text_path("clients/acme");
 
     fs::create_dir_all(&inner).unwrap();
-    run(&world, &["deny", "sessions", &outer]).await;
+    run(&world, &["agent", "deny", "sessions", &outer]).await;
 
     let output = world
-        .command(&["allow", "sessions", &inner])
+        .command(&["agent", "allow", "sessions", &inner])
         .stderr(std::process::Stdio::piped())
         .output()
         .await
@@ -1072,7 +1082,7 @@ async fn every_folder_that_other_tools_record_counts() {
         codex(PUBLIC, Some(&elsewhere), None),
         30,
     );
-    run(&world, &["deny", "sessions", &private]).await;
+    run(&world, &["agent", "deny", "sessions", &private]).await;
     world.start();
     world
         .until("only the shared session is counted", |state| {
@@ -1091,7 +1101,7 @@ async fn every_folder_that_other_tools_record_counts() {
         [&key("codex", PUBLIC, None)]
     );
 
-    run(&world, &["allow", "sessions", &private]).await;
+    run(&world, &["agent", "allow", "sessions", &private]).await;
     world
         .until("every tool's sessions are collected", |state| {
             ["kimi-code", "antigravity", "opencode", "grok-build"]

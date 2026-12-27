@@ -512,7 +512,7 @@ impl Session {
                 update::install(&version).await
             } else {
                 Err(
-                    "This machine's owner hasn't allowed updates from the hub. Run fleetfrog allow update on it, or fleetfrog update there."
+                    "This machine's owner hasn't allowed updates from the hub. Run fleetfrog agent allow update on it, or fleetfrog update there."
                         .to_string(),
                 )
             };
