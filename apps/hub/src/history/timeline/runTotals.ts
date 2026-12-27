@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 
-import { countedElsewhere } from "../../usage/usageCounter.ts";
+import { countedElsewhere, responseKeys } from "../../usage/usageCounter.ts";
 import { later } from "./eventTime.ts";
 
 import type { SessionCost } from "@fleetfrog/protocol/domain/history";
@@ -27,7 +27,11 @@ export const responsesCountedHere = Effect.fnUntraced(function* (
   const copies = yield* countedElsewhere(owner, [...sessions], keys);
   const elsewhere = new Set(copies.map(({ session, key }) => session + key));
 
-  return new Set(responses.filter(({ session, key }) => !elsewhere.has(session + key)));
+  return new Set(
+    responses.filter(
+      (response) => !responseKeys(response).some((key) => elsewhere.has(response.session + key)),
+    ),
+  );
 });
 
 export function addCosts(costs: readonly PartialCost[]) {

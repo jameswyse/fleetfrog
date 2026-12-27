@@ -182,3 +182,80 @@ test("a message reported tens of thousands of times is still one response", () =
   assert.match(responses, [{ input: 10, output: 39_999 }]);
   assert.equal(responses[0]?.reports.length, 40_000);
 });
+
+test("an identified Codex response without a running total keeps its model and counts once", () => {
+  const missing = { ...common, responseId: "resp-1", last: counts(40, 5, 15, 2) };
+  const { responses, unusable } = modelResponses([missing, { ...missing, turn: "another" }]);
+  assert.deepEqual(unusable, []);
+  assert.match(responses, [{ model: "heron", input: 25, cacheRead: 15, output: 5, reasoning: 2 }]);
+  assert.deepEqual(modelResponses([{ ...common, last: missing.last }]).unusable, [0]);
+});
+
+test("a named Codex report fills a missing model without adding to the next running total", () => {
+  const last = counts(40, 5, 15, 2);
+  const report = { ...common, responseId: "resp-1", last };
+  const { responses, unusable } = modelResponses([report, { ...report, model: null, total: last }]);
+  assert.deepEqual(unusable, []);
+  assert.match(responses, [{ model: "heron", input: 25, cacheRead: 15, output: 5 }]);
+});
+
+test("a gap with several Codex models keeps the running total and leaves unexplained tokens unpriced", () => {
+  const first = { ...common, last: counts(10, 1), total: counts(10, 1) };
+  const missing = { ...common, responseId: "resp-2", last: counts(20, 2) };
+
+  const next = {
+    ...common,
+    model: "swift",
+    responseId: "resp-3",
+    last: counts(30, 3),
+    total: counts(90, 9),
+  };
+
+  assert.match(modelResponses([first, missing, next]).responses, [
+    { input: 10 },
+    { input: 80, model: null },
+  ]);
+});
+
+test("an identified Codex report survives the first running total and a counter reset", () => {
+  const missing = { ...common, responseId: "resp-b", last: counts(20, 2) };
+  const next = { ...common, responseId: "resp-c", last: counts(30, 3), total: counts(30, 3) };
+  assert.match(sessionTokens([missing, next]), { input: 50, output: 5, unresolved: 0 });
+  const first = { ...common, last: counts(500, 50), total: counts(500, 50) };
+  assert.match(sessionTokens([first, missing, next]), { input: 550, output: 55, unresolved: 0 });
+});
+
+test("an earlier Codex response replayed on another turn does not reset the running total", () => {
+  const first = { ...common, responseId: "resp-a", last: counts(10, 1), total: counts(10, 1) };
+  const second = { ...first, responseId: "resp-b", total: counts(20, 2) };
+  const third = { ...first, responseId: "resp-c", total: counts(30, 3) };
+  assert.match(sessionTokens([first, second, { ...first, turn: "again" }, third]), {
+    input: 30,
+    output: 3,
+  });
+  assert.match(sessionTokens([first, { ...second, responseId: "resp-a" }, third]), {
+    input: 20,
+    output: 2,
+  });
+});
+
+test("identified Codex reports can explain the whole rise across two models", () => {
+  const first = { ...common, last: counts(10, 1), total: counts(10, 1) };
+  const missing = { ...common, responseId: "resp-b", last: counts(20, 2, 10, 1) };
+
+  const next = {
+    ...common,
+    responseId: "resp-c",
+    model: "swift",
+    last: counts(30, 3),
+    total: counts(60, 6, 10, 1),
+  };
+
+  const result = modelResponses([first, missing, next]);
+  assert.deepEqual(result.unusable, []);
+  assert.match(result.responses, [
+    { input: 10 },
+    { model: "heron", input: 10, cacheRead: 10, output: 2 },
+    { model: "swift", input: 30, output: 3 },
+  ]);
+});
