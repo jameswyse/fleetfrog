@@ -1,4 +1,4 @@
-use super::{arguments::Request, connection::Account};
+use super::{arguments::Request, connection::Account, terminal::Screen};
 use serde_json::{Map, Value, json};
 use std::io::{self, IsTerminal, Write};
 
@@ -6,7 +6,7 @@ fn invalid(message: &str) -> String {
     json!({"reason":"Invalid","message":message}).to_string()
 }
 
-fn spelling(key: &str) -> String {
+pub fn spelling(key: &str) -> String {
     let mut name = String::new();
     for ch in key.chars() {
         if ch.is_ascii_uppercase() && !name.is_empty() {
@@ -165,10 +165,21 @@ impl Account {
                     "Use --yes or --revision for a non-interactive change.",
                 ));
             }
-            eprint!(
-                "Current values\n{:#}\nProposed change ({action})\n{input:#}\nApply this change? [y/N] ",
-                page["current"]
-            );
+            if let Some(screen) = Screen::of(&io::stderr()) {
+                let names = if repo_action {
+                    self.machine_names().await
+                } else {
+                    Value::Null
+                };
+                let review = super::views::settings::review(
+                    &screen,
+                    area,
+                    &page,
+                    &input,
+                    &json!({"machineNames":names}),
+                );
+                eprint!("{review}[y/N] ");
+            }
             io::stderr()
                 .flush()
                 .map_err(|_| "Cannot show the change.")?;

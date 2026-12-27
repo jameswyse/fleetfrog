@@ -1,0 +1,144 @@
+mod actions;
+mod insights;
+mod library;
+mod limits;
+mod machines;
+mod problems;
+mod projects;
+mod repos;
+mod sessions;
+pub mod settings;
+mod usage;
+
+use super::fallback;
+use super::page::Page;
+use super::terminal::Screen;
+use crate::time::Utc;
+use serde::Deserialize;
+use serde_json::Value;
+
+type View = fn(&mut Page, &Value, &Value) -> Option<()>;
+
+fn read<'a, T: Deserialize<'a>>(answer: &'a Value) -> Option<T> {
+    T::deserialize(answer).ok()
+}
+
+fn repo_name(key: &str) -> &str {
+    let name = key.strip_prefix("remote:").unwrap_or(key);
+    name.strip_prefix("github.com/").unwrap_or(name)
+}
+
+fn agent_name(tool: &str) -> &str {
+    match tool {
+        "claude-code" => "Claude Code",
+        "codex" => "Codex",
+        "deepseek" => "DeepSeek",
+        "grok-build" => "Grok Build",
+        "pi" => "Pi",
+        "opencode" => "OpenCode",
+        "kimi-code" => "Kimi Code",
+        "antigravity" => "Antigravity",
+        "zcode" => "ZCode",
+        other => other,
+    }
+}
+
+fn when(page: &Page, at: Option<Utc>) -> String {
+    at.map(|at| page.screen.when(at)).unwrap_or_default()
+}
+
+fn typed<'a>(input: &'a Value, key: &str) -> &'a str {
+    input[key].as_str().unwrap_or_default()
+}
+
+fn view(command: &str) -> Option<View> {
+    Some(match command {
+        "projects-list" => projects::list,
+        "projects-find" => projects::find,
+        "projects-show" => projects::show,
+        "projects-create" => projects::created,
+        "projects-rename" => projects::renamed,
+        "projects-record" => projects::recorded,
+        "projects-link"
+        | "projects-edit-link"
+        | "projects-unlink"
+        | "projects-add-reference"
+        | "projects-edit-reference"
+        | "projects-remove-reference" => projects::changed,
+        "problems-list" => problems::list,
+        "problems-report" => problems::reported,
+        "problems-fix" => problems::fixed,
+        "repos-list" => repos::list,
+        "repos-show" => repos::show,
+        "repos-local" => repos::local,
+        "repos-pulls" => repos::pulls,
+        "machines-list" => machines::list,
+        "machines-show" => machines::show,
+        "sessions-list" => sessions::list,
+        "sessions-search" => sessions::search,
+        "sessions-show" => sessions::show,
+        "sessions-timeline" => sessions::timeline,
+        "usage-show" => usage::show,
+        "limits-show" => limits::show,
+        "insights-show" => insights::show,
+        "insights-failures" => insights::failures_list,
+        "library-list" | "library-search" => library::list,
+        "library-show" => library::show,
+        "library-save" => library::saved,
+        "library-download" => library::downloaded,
+        "library-edit" => library::edited,
+        "library-archive" => library::archived,
+        "library-restore" => library::restored,
+        "actions-list" => actions::list,
+        "actions-run" => actions::started,
+        "settings-list" => settings::list,
+        "settings-set" => settings::changed,
+        "login" => signed_in,
+        "logout" => signed_out,
+        "guide" => guide,
+        _ => return None,
+    })
+}
+
+pub fn text(command: &str, answer: &Value, input: &Value, screen: &Screen) -> String {
+    if *answer == serde_json::json!({"changed": false}) {
+        return "Nothing changed.\n".into();
+    }
+    let mut page = Page::new(screen);
+    match view(command).and_then(|view| view(&mut page, answer, input)) {
+        Some(()) => page.finish(),
+        None => fallback::text(answer),
+    }
+}
+
+fn signed_in(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    page.title(format!("Signed in to {}.", answer["hub"].as_str()?));
+    page.note("fleetfrog projects shows your projects, and fleetfrog --help everything else.");
+    Some(())
+}
+
+fn signed_out(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    match answer["hub"].as_str() {
+        Some(hub) => page.title(format!("Signed out of {hub}.")),
+        None => page.title("You weren't signed in."),
+    }
+    Some(())
+}
+
+fn guide(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    for line in answer.as_str()?.lines() {
+        match line.trim_start_matches('#') {
+            title if title.len() < line.len() => page.heading(title),
+            _ => {
+                page.prose(0, super::terminal::Tone::Plain, line, None);
+                if line.is_empty() {
+                    page.gap();
+                }
+            }
+        }
+    }
+    Some(())
+}
+
+#[cfg(test)]
+mod tests;

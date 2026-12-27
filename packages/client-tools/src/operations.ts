@@ -164,18 +164,16 @@ export const operations = [
   ),
   typedOperation(
     "projects-list",
-    "List machines, repository keys and projects. Supply a name to get only the projects with exactly that name.",
+    "List projects, each with the number of repositories linked to it. Supply a name to get only the projects with exactly that name. See machines-list for machines and repos-list for repository keys.",
     Schema.Struct({ name: Schema.optionalKey(Create.fields.name) }),
     ProjectsAnswer,
     (client, { name }) =>
       read(client).pipe(
-        Effect.map(({ projects, repositories, machines }) => {
-          const summaries = projects.map(Struct.omit(["links", "references"]));
-
-          return name === undefined
-            ? { machines, projects: summaries, repositories }
-            : { projects: summaries.filter((project) => project.name === name) };
-        }),
+        Effect.map(({ projects }) => ({
+          projects: projects
+            .filter((project) => name === undefined || project.name === name)
+            .map(({ links, references: _, ...project }) => ({ ...project, repos: links.length })),
+        })),
       ),
   ),
   operation(

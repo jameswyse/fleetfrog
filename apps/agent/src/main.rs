@@ -292,57 +292,32 @@ fn print_private_folders() {
     }
 }
 
-fn status() -> ExitCode {
+fn status(screen: &client::terminal::Screen, client: Option<&str>) -> ExitCode {
     let (config, policy) = match (config::load_agent_config(), config::load_policy()) {
         (Err(error), _) | (_, Err(error)) => {
             return report_failure(&format!("Could not read {}: {}", error.path, error.message));
         }
         (Ok(config), Ok(policy)) => (config, policy),
     };
-
-    match config {
-        None => println!(
-            "FleetFrog agent {} (Rust)\nNot paired. Create a pairing code in the dashboard, under Fleet › Add machine, and run its command.",
-            machine::agent_build()
-        ),
-        Some(config) => {
-            let service = match runtime().block_on(service::is_running()) {
-                Ok(true) => "running".into(),
-                Ok(false) => "not running. Start it with `fleetfrog agent install`.".into(),
-                Err(error) => format!("couldn't be checked. {error}"),
-            };
-            let tiers: Vec<&str> = policy
-                .allowed_tiers
-                .iter()
-                .map(|tier| tier.as_str())
-                .collect();
-
-            println!(
-                "FleetFrog agent {} (Rust)\nService: {service}\nService log: {}\nHub: {}\nMachine: {}\nHub certificate: {}\nCredentials: {}\nAllowed actions: {} ({})\nAudit log: {}",
-                machine::agent_build(),
-                service::log_location(),
-                config.agent_url,
-                config.machine_id,
-                if config.certificate_pem.is_none() {
-                    "publicly trusted"
-                } else {
-                    "pinned at pairing"
-                },
-                config::config_path(),
-                if tiers.is_empty() {
-                    "none".to_string()
-                } else {
-                    tiers.join(", ")
-                },
-                config::policy_path(),
-                audit::audit_log_path()
-            );
-        }
-    }
-
-    print_private_folders();
-
-    ExitCode::SUCCESS
+    let service = config.as_ref().map(|_| {
+        runtime()
+            .block_on(service::is_running())
+            .map_err(|error| error.to_string())
+    });
+    let kept_here = private_folders::load()
+        .map(|folders| folders.paths().join(", "))
+        .map_err(|error| format!("{} can't be read: {}", error.path, error.message));
+    let text = client::this_machine::text(
+        screen,
+        &client::this_machine::Status {
+            client,
+            pairing: config.as_ref(),
+            policy: &policy,
+            service,
+            kept_here,
+        },
+    );
+    client::output_status(write!(std::io::stdout(), "{text}"))
 }
 
 fn service_command(arguments: &[String], json: bool) -> ExitCode {

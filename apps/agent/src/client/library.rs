@@ -1,3 +1,4 @@
+use super::arguments::Command;
 use super::connection::Account;
 use crate::{http, hub::tls};
 use aws_lc_rs::digest;
@@ -222,7 +223,12 @@ async fn upload_file(url: &Url, file: &Upload, receipt: &Value) -> Result<(), St
 }
 
 impl Account {
-    pub async fn save(&self, mut input: Value, paths: Vec<String>) -> Result<Value, String> {
+    pub async fn save(
+        &self,
+        mut input: Value,
+        paths: Vec<String>,
+        command: &Command,
+    ) -> Result<Value, String> {
         if input["item"].is_string() && input.get("expectedVersion").is_none() {
             let details = self
                 .call(
@@ -232,8 +238,9 @@ impl Account {
                 .await?;
             let current = details["latestVersion"].as_u64().ok_or(INVALID)?;
             eprint!(
-                "{} is at version {current}. Add a new version? [y/N] ",
-                details["title"]
+                "{} is at version {current}. Save this as version {}? [y/N] ",
+                super::page::one_line(details["title"].as_str().unwrap_or("This item")),
+                current + 1
             );
             io::stderr()
                 .flush()
@@ -293,16 +300,24 @@ impl Account {
             retry["expectedVersion"] = version.clone();
             retry["item"] = input["item"].clone();
         }
-        let _ = writeln!(io::stderr(), "{retry}");
+        let options = command
+            .fields
+            .iter()
+            .filter(|field| matches!(field.key.as_str(), "save" | "expectedVersion"))
+            .filter_map(|field| Some((field.flag.clone(), retry.get(&field.key)?)))
+            .collect();
+        super::retry::keep(&retry, options);
         let mut answer = self.call("library-save", input.clone()).await?;
         let uploads = answer["uploads"].as_array().ok_or(INVALID)?;
         if !uploads.is_empty() {
             let receipt = &answer["receipt"];
-            let _ = writeln!(
-                io::stderr(),
-                "{}",
-                json!({"save":receipt["save"],"item":receipt["item"],"status":"SavingToLibrary"})
-            );
+            if !super::retry::for_person() {
+                let _ = writeln!(
+                    io::stderr(),
+                    "{}",
+                    json!({"save":receipt["save"],"item":receipt["item"],"status":"SavingToLibrary"})
+                );
+            }
             for upload in uploads {
                 let url = address(&self.hub, upload, "/library-uploads/")?;
                 let file = files

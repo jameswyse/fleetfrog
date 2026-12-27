@@ -112,6 +112,7 @@ fn local_zone() -> Option<String> {
         })
 }
 
+#[derive(Clone)]
 pub struct Request {
     pub input: Value,
     pub paths: Vec<String>,
@@ -128,7 +129,7 @@ impl Command {
             ("machines-show", "machine")
             | ("settings-set" | "actions-run", "area")
             | ("actions-run", "target") => true,
-            ("projects-show" | "problems-list", "project")
+            ("projects-show" | "problems-report" | "problems-fix", "project")
             | ("settings-set" | "actions-run", "input") => false,
             _ => field.required,
         }
@@ -159,12 +160,12 @@ impl Command {
                     .map_or((arg.as_str(), None), |(name, v)| (name, Some(v)));
                 let flag = name
                     .strip_prefix("--")
-                    .ok_or("Use --help to see the available options.")?;
+                    .ok_or("That option isn't available here.")?;
                 let field = self
                     .fields
                     .iter()
-                    .find(|f| f.flag == flag && !self.positional(&f.key))
-                    .ok_or("Unknown option. Use --help to see the available options.")?;
+                    .find(|f| f.flag == flag)
+                    .ok_or("Unknown option.")?;
                 if input.get(&field.key).is_some() {
                     return Err(format!("Give {name} only once."));
                 }
@@ -185,7 +186,7 @@ impl Command {
                 input[&field.key] = field.parse(value)?;
             } else if self.name == "library-save" {
                 paths.push(arg.clone());
-            } else if let Some(key) = positions.next() {
+            } else if let Some(key) = positions.find(|key| input.get(key.as_str()).is_none()) {
                 let field = self
                     .fields
                     .iter()
@@ -197,7 +198,7 @@ impl Command {
             {
                 paths.push(arg.clone());
             } else {
-                return Err("Unexpected argument. Use --help to check the command.".into());
+                return Err("That's more than this command takes. Put quotes around a name that has spaces.".into());
             }
         }
         for field in &self.fields {

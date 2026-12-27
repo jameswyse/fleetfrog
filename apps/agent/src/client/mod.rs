@@ -1,30 +1,44 @@
 mod arguments;
 pub(crate) mod connection;
+mod fallback;
 pub mod help;
 mod library;
-mod output;
+mod page;
+mod retry;
 mod select;
 mod settings;
 mod sign_in;
+pub mod terminal;
+pub mod this_machine;
+mod values;
+mod views;
 
 use crate::{config, runtime, service};
+use page::Page;
 use serde_json::{Value, json};
 use std::{
-    io::{self, IsTerminal, Write},
+    io::{self, Write},
     process::ExitCode,
 };
+use terminal::{Screen, Tone};
 
 fn diagnostic(raw: &str, reason: &str, code: u8) -> ExitCode {
     let problem = serde_json::from_str::<Value>(raw)
         .ok()
         .filter(|p| p["message"].is_string())
         .unwrap_or_else(|| json!({"reason":reason,"message":raw}));
-    if io::stderr().is_terminal() {
-        let _ = writeln!(
-            io::stderr(),
-            "{}",
-            output::text(&problem["message"]).trim_end()
+    if let Some(screen) = Screen::of(&io::stderr()) {
+        let mut page = Page::new(&screen);
+        page.prose(
+            0,
+            Tone::Bad,
+            problem["message"].as_str().unwrap_or(raw),
+            None,
         );
+        if let Some(hint) = retry::hint(&problem) {
+            page.prose(0, Tone::Plain, &hint, None);
+        }
+        let _ = write!(io::stderr(), "{}", page.finish());
     } else {
         let _ = writeln!(io::stderr(), "{problem}");
     }
@@ -45,8 +59,14 @@ fn report_failure(message: &str) -> ExitCode {
 }
 
 fn usage_error(message: &str) -> ExitCode {
+    usage_error_for("", message)
+}
+
+fn usage_error_for(command: &str, message: &str) -> ExitCode {
+    let command = command.replacen('-', " ", 1);
+    let help = format!("fleetfrog {command}").trim_end().to_owned();
     diagnostic(
-        &format!("{message} Run fleetfrog --help for usage."),
+        &format!("{message} Run {help} --help for its options."),
         "Invalid",
         2,
     )
@@ -65,27 +85,27 @@ pub fn output_line(value: impl std::fmt::Display) -> ExitCode {
 }
 
 pub fn status(include_client: bool, json: bool) -> ExitCode {
-    let json = json || !io::stdout().is_terminal();
     let mut result = json!({});
+    let mut client = None;
     if include_client {
-        match connection::sign_in_status() {
-            Ok(Some((hub, source))) => {
-                result["client"] = json!({"hub":hub,"source":source});
-                if !json {
-                    println!("Client sign-in: {hub} ({source})");
-                }
-            }
-            Ok(None) => {
-                result["client"] = Value::Null;
-                if !json {
-                    println!("Client sign-in: not signed in");
-                }
-            }
+        let signed_in = match connection::sign_in_status() {
+            Ok(signed_in) => signed_in,
             Err(message) => return report_failure(&message),
-        }
+        };
+        result["client"] = match &signed_in {
+            Some((hub, source)) => json!({"hub":hub,"source":source}),
+            None => Value::Null,
+        };
+        client = Some(match signed_in {
+            Some((hub, source)) => match source {
+                "environment" => format!("{hub}, from your environment"),
+                _ => hub.to_string(),
+            },
+            None => "not signed in. Run fleetfrog login <hub-url>.".into(),
+        });
     }
-    if !json {
-        return crate::status();
+    if let Some(screen) = Screen::of(&io::stdout()).filter(|_| !json) {
+        return crate::status(&screen, client.as_deref());
     }
     result["agent"] = match config::load_agent_config() {
         Ok(None) => Value::Null,
@@ -104,20 +124,76 @@ pub fn status(include_client: bool, json: bool) -> ExitCode {
     output_line(result)
 }
 
-fn finish(answer: Result<Value, String>, json: bool) -> ExitCode {
+fn finish(answer: Result<Value, String>, command: &str, input: &Value, json: bool) -> ExitCode {
     match answer {
         Err(message) => report_failure(&message),
-        Ok(value) => {
-            if json || !io::stdout().is_terminal() {
-                output_line(value)
-            } else {
-                output_status(write!(io::stdout(), "{}", output::text(&value)))
+        Ok(value) => match Screen::of(&io::stdout()).filter(|_| !json) {
+            Some(screen) => {
+                let text = views::text(command, &value, input, &screen);
+                output_status(write!(io::stdout(), "{text}"))
             }
-        }
+            None => output_line(value),
+        },
     }
 }
 
+struct Asked {
+    command: arguments::Command,
+    tail: Vec<String>,
+    guessed: bool,
+}
+
+fn asked(group: &str, rest: &[String]) -> Option<Asked> {
+    let mut commands = arguments::commands();
+    let mut take = |name: &str| {
+        let at = commands.iter().position(|command| command.name == name)?;
+        Some(commands.swap_remove(at))
+    };
+    let whole = |command, guessed| Asked {
+        command,
+        tail: rest.to_vec(),
+        guessed,
+    };
+    if group == "guide" {
+        return take(group).map(|command| whole(command, false));
+    }
+    let default = format!("{group}-{}", arguments::default_verb(group));
+    let Some(verb) = rest.first().filter(|word| !word.starts_with('-')) else {
+        return take(&default).map(|command| whole(command, false));
+    };
+    if let Some(command) = take(&format!("{group}-{verb}")) {
+        return Some(Asked {
+            command,
+            tail: rest[1..].to_vec(),
+            guessed: false,
+        });
+    }
+    let command = take(&default)?;
+    if !command.positions.is_empty() {
+        return Some(whole(command, true));
+    }
+    take(&format!("{group}-show")).map(|command| whole(command, true))
+}
+
+fn misunderstood(group: &str, message: String) -> String {
+    let missing = serde_json::from_str::<Value>(&message)
+        .is_ok_and(|problem| problem["reason"] == "NotFound");
+    if !missing {
+        return message;
+    }
+    let one = match group {
+        "projects" | "problems" => "a project",
+        "repos" => "a repo",
+        "machines" => "a machine",
+        "sessions" => "a session",
+        "library" => "a Library item",
+        _ => return message,
+    };
+    json!({"reason":"Invalid","message":format!("That isn't a {group} command or the name of {one}. Run fleetfrog {group} --help to see the commands.")}).to_string()
+}
+
 pub fn dispatch(args: Vec<String>, json: bool) -> ExitCode {
+    retry::start(json);
     let Some(group) = args.first().map(String::as_str) else {
         return usage_error("Choose a command.");
     };
@@ -141,10 +217,19 @@ pub fn dispatch(args: Vec<String>, json: bool) -> ExitCode {
             }
             return finish(
                 runtime().block_on(sign_in::login(hub, manual, insecure)),
+                group,
+                &Value::Null,
                 json,
             );
         }
-        "logout" if rest.is_empty() => return finish(runtime().block_on(sign_in::logout()), json),
+        "logout" if rest.is_empty() => {
+            return finish(
+                runtime().block_on(sign_in::logout()),
+                group,
+                &Value::Null,
+                json,
+            );
+        }
         "status" if rest.is_empty() => return status(true, json),
         "agent" if rest.is_empty() || rest == ["status"] => return status(false, json),
         "mcp" if rest.is_empty() && !json => {
@@ -157,39 +242,66 @@ pub fn dispatch(args: Vec<String>, json: bool) -> ExitCode {
         }
         _ => {}
     }
-    let (name, tail) = if group == "guide" {
-        (group.to_string(), rest)
-    } else if let Some(verb) = rest.first().filter(|s| !s.starts_with('-')) {
-        (format!("{group}-{verb}"), &rest[1..])
-    } else {
-        (format!("{group}-{}", arguments::default_verb(group)), rest)
+    let Some(Asked {
+        command,
+        tail,
+        guessed,
+    }) = asked(group, rest)
+    else {
+        let known = arguments::commands()
+            .iter()
+            .any(|command| command.name.split('-').next() == Some(group));
+        return usage_error_for(
+            if known { group } else { "" },
+            "There's no command with that name.",
+        );
     };
-    let Some(command) = arguments::commands().into_iter().find(|c| c.name == name) else {
-        return usage_error("Unknown command or unexpected argument.");
-    };
-    let request = match command.parse(tail) {
+    let request = match command.parse(&tail) {
         Ok(parsed) => parsed,
-        Err(msg) => return usage_error(&msg),
+        Err(msg) => return usage_error_for(&command.name, &msg),
     };
     let account = match connection::account() {
         Ok(account) => account,
         Err(reason) => return report_failure(&reason),
     };
-    finish(
-        runtime().block_on(execute(&account, &command, request)),
-        json,
-    )
+    let (answer, input) = runtime().block_on(async {
+        let mut typed = request.input.clone();
+        typed["changes"] = json!(request.paths);
+        let mut request = request;
+        let answer = execute(&account, &command, &mut request).await;
+        if let Some(session) = request.input.get("session") {
+            typed["session"] = session.clone();
+        }
+        if retry::for_person()
+            && command.name == "actions-list"
+            && answer
+                .as_ref()
+                .is_ok_and(|page| page["current"].pointer("/0/machineId").is_some())
+        {
+            typed["machineNames"] = account.machine_names().await;
+        }
+        (answer, typed)
+    });
+    let answer = answer.map_err(|message| {
+        if guessed {
+            misunderstood(group, message)
+        } else {
+            message
+        }
+    });
+    finish(answer, &command.name, &input, json)
 }
 
 async fn execute(
     account: &connection::Account,
     command: &arguments::Command,
-    mut request: arguments::Request,
+    request: &mut arguments::Request,
 ) -> Result<Value, String> {
     let name = command.name.as_str();
     if !command.fleet_areas.is_empty() {
-        return account.settings(request, command).await;
+        return account.settings(request.clone(), command).await;
     }
+    let typed = request.input.clone();
     let input = &mut request.input;
     account.resolve(name, input).await?;
     if name == "projects-find"
@@ -200,8 +312,16 @@ async fn execute(
         return account.find_here(input).await;
     }
     match name {
-        "library-save" => return account.save(request.input, request.paths).await,
-        "library-download" => return account.download(request.input, request.paths.first()).await,
+        "library-save" => {
+            return account
+                .save(request.input.clone(), request.paths.clone(), command)
+                .await;
+        }
+        "library-download" => {
+            return account
+                .download(request.input.clone(), request.paths.first())
+                .await;
+        }
         "library-search" | "library-list" if input["sha256"].is_string() => {
             input["sha256"] = json!(library::checksum(input["sha256"].as_str().unwrap())?)
         }
@@ -209,21 +329,26 @@ async fn execute(
     }
     if input.get("commandId").is_some() {
         let mut ids = json!({});
+        let mut options = Vec::new();
         for field in &command.fields {
             if field.generate
                 || (matches!(field.key.as_str(), "revision" | "linkId" | "project")
                     && input.get(&field.key).is_some())
             {
                 ids[&field.key] = input[&field.key].clone();
+                if field.generate || typed.get(&field.key).is_none() {
+                    options.push((field.flag.clone(), &input[&field.key]));
+                }
             }
         }
-        let _ = writeln!(io::stderr(), "{ids}");
+        retry::keep(&ids, options);
     }
-    let result = account.call(&command.tool, request.input).await?;
-    if (name == "repos-show" && result["repositories"] == json!([]))
-        || (name == "machines-show" && result["machines"] == json!([]))
-    {
-        return Err("No matching entry. Check the name or ID.".into());
+    let result = account.call(&command.tool, request.input.clone()).await?;
+    if name == "repos-show" && result["repositories"] == json!([]) {
+        return Err(select::not_found("repo"));
+    }
+    if name == "machines-show" && result["machines"] == json!([]) {
+        return Err(select::not_found("machine"));
     }
     Ok(result)
 }

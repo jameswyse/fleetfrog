@@ -1,0 +1,586 @@
+use super::super::page::{Cell, Page, cell, clean, column, one_line, shell_word};
+use super::super::settings::spelling;
+use super::super::terminal::{Screen, Tone};
+use super::super::values::{bytes, counted, duration};
+use super::{actions, read, repo_name, typed};
+use serde::Deserialize;
+use serde_json::{Map, Value};
+
+fn about(area: &str) -> &'static str {
+    match area {
+        "scanning" => "How often machines and GitHub are checked",
+        "prices" => "What models and GitHub Actions runners cost",
+        "cleanup" => "Branches to leave out of the clean-up",
+        "automation" => "Updating agents and emptying the trash",
+        "library" => "The largest file you can save",
+        "repos" => "Repo groups, pins and order",
+        "github" => "Owners to leave out",
+        "tailscale" => "Devices to leave out",
+        "machines" => "A machine's name, purpose, group and links",
+        "machine-groups" => "How machines are grouped",
+        _ => "",
+    }
+}
+
+fn unit(key: &str, value: &Value) -> String {
+    let Some(number) = value.as_f64() else {
+        return String::new();
+    };
+    if key.ends_with("Seconds") {
+        duration(number * 1000.0)
+    } else if key.ends_with("Bytes") {
+        bytes(number)
+    } else {
+        String::new()
+    }
+}
+
+fn written(value: &Value) -> String {
+    match value {
+        Value::Null => "not set".into(),
+        Value::Bool(true) => "true".into(),
+        Value::Bool(false) => "false".into(),
+        Value::String(text) => one_line(text),
+        Value::Array(items) if items.is_empty() => "none".into(),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| {
+                item["name"]
+                    .as_str()
+                    .map_or_else(|| written(item), one_line)
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+        Value::Object(item) => item
+            .get("_tag")
+            .or(item.get("name"))
+            .and_then(Value::as_str)
+            .map_or_else(|| value.to_string(), one_line),
+        Value::Number(_) => value.to_string(),
+    }
+}
+
+fn values(page: &mut Page, current: &Map<String, Value>, hidden: &[&str]) {
+    let rows: Vec<Vec<Cell>> = current
+        .iter()
+        .filter(|(key, _)| !hidden.contains(&key.as_str()))
+        .map(|(key, value)| {
+            vec![
+                cell(spelling(key)).strong(),
+                if value.is_null() {
+                    cell(written(value)).quiet()
+                } else {
+                    cell(written(value))
+                },
+                cell(unit(key, value)).quiet(),
+            ]
+        })
+        .collect();
+    page.table(
+        0,
+        &[
+            column("SETTING"),
+            column("VALUE").shrinks_to(16),
+            column(""),
+        ],
+        &rows,
+    );
+}
+
+pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    let area = typed(input, "area");
+    if area.is_empty() {
+        let areas: Vec<String> = read(&answer["areas"])?;
+        let rows: Vec<Vec<Cell>> = areas
+            .iter()
+            .map(|area| vec![cell(area).strong(), cell(about(area))])
+            .collect();
+        page.table(0, &[column(""), column("").shrinks_to(20)], &rows);
+        page.note("See the values in one with fleetfrog settings <name>, such as fleetfrog settings scanning.");
+        return Some(());
+    }
+    let current = &answer["current"];
+    if current.is_null() {
+        page.title(answer["help"].as_str()?);
+        return Some(());
+    }
+    let target = input["target"].as_str().map(shell_word);
+    match (area, &target) {
+        ("machines", None) => {
+            #[derive(Deserialize)]
+            struct Machine {
+                name: String,
+            }
+            let machines: Vec<Machine> = read(current)?;
+            let first = machines.first()?;
+            page.title("Choose a machine.");
+            for machine in &machines {
+                page.line(2, &[cell(&machine.name)]);
+            }
+            page.note(format!(
+                "See its settings with fleetfrog settings machines --target {}.",
+                shell_word(&first.name)
+            ));
+        }
+        ("machines", Some(target)) => {
+            let machine = current.as_object()?;
+            page.title(machine.get("name")?.as_str()?);
+            page.gap();
+            values(page, machine, &["machineId", "name"]);
+            page.note(format!(
+                "Change one with fleetfrog settings set machines --target {target} purpose='Builds and tests'."
+            ));
+        }
+        ("prices", None) => prices(page, answer)?,
+        ("prices", Some(_)) => price(page, current)?,
+        ("machine-groups", _) => groups(page, current)?,
+        ("repos", _) => layout(page, current)?,
+        ("github", _) => ignored(page, current, "owners", "owner", "owner")?,
+        ("tailscale", _) => ignored(page, current, "devices", "device", "node-id")?,
+        ("cleanup", _) => {
+            let branches: Vec<String> = read(&current["ignoredBranches"])?;
+            page.title("Branches the clean-up leaves alone");
+            for branch in &branches {
+                page.line(2, &[cell(branch)]);
+            }
+            if branches.is_empty() {
+                page.line(2, &[cell("none").quiet()]);
+            }
+            page.note(
+                "Add one with fleetfrog settings set cleanup branch=release ignored=true, or take it off with ignored=false.",
+            );
+        }
+        _ => {
+            let current = current.as_object()?;
+            values(page, current, &[]);
+            let (key, value) = current.iter().next()?;
+            page.note(format!(
+                "Change one with fleetfrog settings set {} {}={}.",
+                shell_word(area),
+                spelling(key),
+                shell_word(&written(value))
+            ));
+        }
+    }
+    Some(())
+}
+
+fn rate(value: f64) -> String {
+    let text = format!("{value:.4}");
+    let trimmed = text.trim_end_matches('0');
+    let decimals = trimmed.len() - trimmed.find('.').unwrap_or(0) - 1;
+    format!("${value:.*}", decimals.max(2))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelPrice {
+    input: f64,
+    output: f64,
+    cache_read: Option<f64>,
+    cache_write: Option<f64>,
+}
+
+impl ModelPrice {
+    fn cells(&self) -> Vec<Cell> {
+        [
+            Some(self.input),
+            Some(self.output),
+            self.cache_read,
+            self.cache_write,
+        ]
+        .into_iter()
+        .map(|price| cell(price.map(rate).unwrap_or_default()))
+        .collect()
+    }
+}
+
+fn model_table(page: &mut Page, rows: Vec<Vec<Cell>>) {
+    page.table(
+        0,
+        &[
+            column("MODEL").shrinks_to(16),
+            column("INPUT").right(),
+            column("OUTPUT").right(),
+            column("CACHE READ").right().optional(),
+            column("CACHE WRITE").right().optional(),
+            column("").optional(),
+        ],
+        &rows,
+    );
+}
+
+fn prices(page: &mut Page, answer: &Value) -> Option<()> {
+    #[derive(Deserialize)]
+    struct Prices {
+        models: Vec<Model>,
+        runners: Runners,
+    }
+    #[derive(Deserialize)]
+    struct Model {
+        model: String,
+        #[serde(flatten)]
+        price: ModelPrice,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Runners {
+        built_in: Vec<Runner>,
+        custom: Vec<Runner>,
+    }
+    #[derive(Deserialize)]
+    struct Runner {
+        runner: Value,
+        default: Option<f64>,
+        #[serde(rename = "override")]
+        changed: Option<f64>,
+        price: Option<f64>,
+    }
+    let Prices { models, runners } = read(&answer["current"])?;
+    if models.is_empty() {
+        page.title("Every model uses its listed price.");
+    } else {
+        page.title("Models with their own price, per million tokens");
+        page.gap();
+        let rows = models
+            .iter()
+            .map(|model| {
+                let mut row = vec![cell(&model.model)];
+                row.extend(model.price.cells());
+                row.push(cell(""));
+                row
+            })
+            .collect();
+        model_table(page, rows);
+    }
+    let unpriced: Vec<Value> = read(&answer["unpriced"]).unwrap_or_default();
+    if !unpriced.is_empty() {
+        page.heading("Models you used that have no price");
+        for model in &unpriced {
+            let name = model
+                .as_str()
+                .or(model["model"].as_str())
+                .unwrap_or_default();
+            page.line(2, &[cell(name).tone(Tone::Warning)]);
+        }
+    }
+    page.heading("GitHub Actions runners, per minute");
+    let rows: Vec<Vec<Cell>> = runners
+        .built_in
+        .iter()
+        .chain(&runners.custom)
+        .map(|runner| {
+            let name = &runner.runner;
+            let price = runner.changed.or(runner.price).or(runner.default);
+            vec![
+                cell(
+                    name["name"]
+                        .as_str()
+                        .or(name["label"].as_str())
+                        .unwrap_or_default(),
+                ),
+                cell(price.map(rate).unwrap_or_default()).strong(),
+                cell(match (runner.changed, runner.default) {
+                    (Some(_), Some(listed)) => format!("instead of {}", rate(listed)),
+                    _ => String::new(),
+                })
+                .quiet(),
+            ]
+        })
+        .collect();
+    page.table(
+        2,
+        &[column("").shrinks_to(12), column("").right(), column("")],
+        &rows,
+    );
+    page.note("See one model's price with fleetfrog settings prices --target <model>.");
+    Some(())
+}
+
+fn price(page: &mut Page, current: &Value) -> Option<()> {
+    let model = current["model"].as_str()?;
+    let listed: Option<ModelPrice> = read(&current["listed"])?;
+    let changed = current["override"]
+        .is_object()
+        .then(|| read::<ModelPrice>(&current["override"]));
+    let mut rows = Vec::new();
+    for (price, note) in [(changed.flatten(), "your price"), (listed, "listed price")] {
+        if let Some(price) = price {
+            let mut row = vec![cell(model)];
+            row.extend(price.cells());
+            row.push(cell(note).quiet());
+            rows.push(row);
+        }
+    }
+    if rows.is_empty() {
+        page.title(format!("{model} has no price, so its cost isn't counted."));
+        page.note(format!(
+            "Set one, in US dollars per million tokens, with fleetfrog settings set prices --target {} price='{{\"input\":1,\"output\":5,\"cacheRead\":null,\"cacheWrite\":null}}'.",
+            shell_word(model)
+        ));
+        return Some(());
+    }
+    page.facts(0, &["US dollars per million tokens"], None);
+    page.gap();
+    model_table(page, rows);
+    Some(())
+}
+
+fn groups(page: &mut Page, current: &Value) -> Option<()> {
+    #[derive(Deserialize)]
+    struct Groups {
+        groups: Vec<Group>,
+        machines: Vec<Machine>,
+    }
+    #[derive(Deserialize)]
+    struct Group {
+        id: String,
+        name: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Machine {
+        name: String,
+        group_id: Option<String>,
+    }
+    let Groups { groups, machines } = read(current)?;
+    let members = |id: Option<&str>| {
+        machines
+            .iter()
+            .filter(|machine| match id {
+                Some(_) => machine.group_id.as_deref() == id,
+                None => !groups
+                    .iter()
+                    .any(|group| Some(&group.id) == machine.group_id.as_ref()),
+            })
+            .map(|machine| machine.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut rows: Vec<Vec<Cell>> = groups
+        .iter()
+        .map(|group| vec![cell(&group.name).strong(), cell(members(Some(&group.id)))])
+        .collect();
+    let rest = members(None);
+    if !rest.is_empty() {
+        rows.push(vec![cell("No group").quiet(), cell(rest)]);
+    }
+    page.table(
+        0,
+        &[
+            column("GROUP").shrinks_to(12),
+            column("MACHINES").shrinks_to(20),
+        ],
+        &rows,
+    );
+    page.note("Arrange groups in the dashboard, under Fleet.");
+    Some(())
+}
+
+fn layout(page: &mut Page, current: &Value) -> Option<()> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Layout {
+        sort: String,
+        group_by_owner: bool,
+        pinned: Vec<String>,
+        groups: Vec<Group>,
+    }
+    #[derive(Deserialize)]
+    struct Group {
+        name: String,
+        repositories: Vec<String>,
+    }
+    let layout: Layout = read(current)?;
+    let names = |keys: &[String]| {
+        keys.iter()
+            .map(|key| repo_name(key))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    page.pairs(
+        0,
+        &[
+            ("Sorted by", cell(&layout.sort)),
+            (
+                "Grouped by owner",
+                cell(if layout.group_by_owner { "yes" } else { "no" }),
+            ),
+            (
+                "Pinned",
+                cell(if layout.pinned.is_empty() {
+                    "none".into()
+                } else {
+                    names(&layout.pinned)
+                }),
+            ),
+        ],
+    );
+    if !layout.groups.is_empty() {
+        page.heading("Groups");
+        let rows: Vec<Vec<Cell>> = layout
+            .groups
+            .iter()
+            .map(|group| vec![cell(&group.name).strong(), cell(names(&group.repositories))])
+            .collect();
+        page.table(
+            2,
+            &[column("").shrinks_to(12), column("").shrinks_to(20)],
+            &rows,
+        );
+    }
+    page.note("Arrange repos in the dashboard, under Repos.");
+    Some(())
+}
+
+fn ignored(page: &mut Page, current: &Value, all: &str, noun: &str, field: &str) -> Option<()> {
+    let left_out: Vec<String> = read(&current["ignored"])?;
+    let entries = current[all].as_array()?;
+    let id = |entry: &Value| {
+        entry
+            .as_str()
+            .or(entry["nodeId"].as_str())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let mut rows: Vec<Vec<Cell>> = entries
+        .iter()
+        .map(|entry| {
+            let key = id(entry);
+            let out = left_out.contains(&key);
+            vec![
+                cell(entry["name"].as_str().unwrap_or(&key)),
+                cell(if out { "ignored" } else { "not connected" }).quiet(),
+                cell(if entry.is_string() { "" } else { &key }).quiet(),
+            ]
+        })
+        .collect();
+    rows.extend(
+        left_out
+            .iter()
+            .filter(|key| !entries.iter().any(|entry| id(entry) == **key))
+            .map(|key| vec![cell(key), cell("ignored").quiet(), cell("")]),
+    );
+    if rows.is_empty() {
+        page.title(format!("Every {noun} is connected, and none are ignored."));
+        return Some(());
+    }
+    page.table(0, &[column(""), column(""), column("")], &rows);
+    page.note(format!(
+        "Leave one out with {field}=<{noun}> ignored=true after fleetfrog settings set."
+    ));
+    Some(())
+}
+
+pub fn changed(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    answer["applied"].as_str()?;
+    let changes = input["changes"].as_array()?;
+    let changes: Vec<_> = changes
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(|change| change.split_once('='))
+        .collect();
+    match changes[..] {
+        [(name, value)] => page.title(format!("Saved. {name} is now {value}.")),
+        _ => page.title("Saved."),
+    }
+    Some(())
+}
+
+pub fn review(
+    screen: &Screen,
+    area: &str,
+    answer: &Value,
+    change: &Value,
+    input: &Value,
+) -> String {
+    let mut page = Page::new(screen);
+    let current = &answer["current"];
+    if matches!(area, "fetch" | "pull" | "switch" | "stash") {
+        let chosen = chosen_copies(current, change);
+        if let Some(ready) = actions::copies_table(&mut page, &chosen, area, input) {
+            page.gap();
+            let question = counted(ready, "copy", "copies");
+            page.title(match area {
+                "fetch" => format!("Fetch {question}?"),
+                "pull" => format!("Pull {question}?"),
+                "stash" => "Stash the changes in this copy?".into(),
+                _ => format!(
+                    "Switch this copy to {}?",
+                    change["branch"].as_str().unwrap_or_default()
+                ),
+            });
+            return page.finish();
+        }
+    }
+    if area == "rescan" {
+        page.title(format!(
+            "Ask {} to look for repos and changes?",
+            current["name"].as_str().unwrap_or("it")
+        ));
+        return page.finish();
+    }
+    if area == "batch" {
+        page.title("Stop what hasn't run yet?");
+        return page.finish();
+    }
+    let rows: Vec<Vec<Cell>> = change
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| !matches!(key.as_str(), "machineId" | "batchId"))
+        .map(|(key, next)| {
+            let before = current.get(key).map_or(String::new(), |before| {
+                format!("{} →", with_unit(key, before))
+            });
+            vec![
+                cell(spelling(key)).strong(),
+                cell(before),
+                cell(with_unit(key, next)).strong(),
+            ]
+        })
+        .collect();
+    page.table(
+        0,
+        &[
+            column(""),
+            column("").shrinks_to(12),
+            column("").shrinks_to(12),
+        ],
+        &rows,
+    );
+    page.gap();
+    page.title("Save this?");
+    page.finish()
+}
+
+fn with_unit(key: &str, value: &Value) -> String {
+    let unit = unit(key, value);
+    let text = if value.is_object() {
+        clean(&value.to_string())
+    } else {
+        written(value)
+    };
+    if unit.is_empty() {
+        text
+    } else {
+        format!("{text} ({unit})")
+    }
+}
+
+fn chosen_copies(current: &Value, change: &Value) -> Value {
+    let same = |copy: &Value, target: &Value| {
+        copy["path"] == target["path"] && copy["machineId"] == target["machineId"]
+    };
+    let Some(copies) = current.as_array() else {
+        return current.clone();
+    };
+    copies
+        .iter()
+        .filter(|copy| match change["targets"].as_array() {
+            Some(targets) => targets.iter().any(|target| same(copy, target)),
+            None => !change["path"].is_string() || same(copy, change),
+        })
+        .cloned()
+        .collect()
+}

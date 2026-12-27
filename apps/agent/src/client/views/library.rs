@@ -1,0 +1,351 @@
+use super::super::page::{Cell, Page, cell, column, one_line, shell_word};
+use super::super::terminal::Tone;
+use super::super::values::{bytes, count, counted};
+use super::{agent_name, read, typed, when};
+use crate::time::Utc;
+use serde::Deserialize;
+use serde_json::Value;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listing {
+    items: Vec<Item>,
+    before: Option<String>,
+    #[serde(default)]
+    archived_matches: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Item {
+    title: String,
+    kind: String,
+    size: f64,
+    project_name: Option<String>,
+    folder: Option<String>,
+    saved_at: Option<Utc>,
+    #[serde(default)]
+    pinned: bool,
+    #[serde(rename = "match")]
+    found: Option<Match>,
+}
+
+#[derive(Deserialize)]
+struct Match {
+    line: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Details {
+    title: String,
+    kind: String,
+    version: u64,
+    latest_version: u64,
+    project_name: Option<String>,
+    folder: Option<String>,
+    saved_at: Option<Utc>,
+    link: String,
+    #[serde(default)]
+    files: Vec<File>,
+    file: Option<File>,
+    content: Option<Content>,
+    source: Option<Source>,
+    archived: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct File {
+    path: String,
+    size: f64,
+}
+
+#[derive(Deserialize)]
+struct Content {
+    text: Option<String>,
+    next: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct Source {
+    title: Option<String>,
+    tool: String,
+}
+
+fn place(project: &Option<String>, folder: &Option<String>) -> String {
+    [project, folder]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    let listing: Listing = read(answer)?;
+    let Some(first) = listing.items.first() else {
+        if input.as_object().is_some_and(|input| !input.is_empty()) {
+            page.title("Nothing in the Library matches.");
+        } else {
+            page.title("The Library is empty.");
+            page.note("Save a file with fleetfrog library save <files> --title 'My file'.");
+        }
+        archived_note(page, listing.archived_matches);
+        return Some(());
+    };
+    let matched = listing.items.iter().any(|item| item.found.is_some());
+    if matched {
+        for item in &listing.items {
+            page.line(0, &[cell(&item.title).strong()]);
+            if let Some(line) = item.found.as_ref().and_then(|found| found.line.as_deref()) {
+                page.line(2, &[cell(line)]);
+            }
+            page.facts(
+                2,
+                &[
+                    &when(page, item.saved_at),
+                    &place(&item.project_name, &item.folder),
+                    &item.kind,
+                    &bytes(item.size),
+                ],
+                None,
+            );
+        }
+    } else {
+        let rows: Vec<Vec<Cell>> = listing
+            .items
+            .iter()
+            .map(|item| {
+                vec![
+                    cell(&item.title).strong(),
+                    cell(place(&item.project_name, &item.folder)),
+                    cell(&item.kind).quiet(),
+                    cell(bytes(item.size)),
+                    cell(when(page, item.saved_at)).quiet(),
+                    cell(if item.pinned { "pinned" } else { "" }).tone(Tone::Accent),
+                ]
+            })
+            .collect();
+        page.table(
+            0,
+            &[
+                column("TITLE").shrinks_to(24),
+                column("WHERE").shrinks_to(12),
+                column("KIND").optional(),
+                column("SIZE").right().optional(),
+                column("SAVED"),
+                column("").optional(),
+            ],
+            &rows,
+        );
+    }
+    page.note(format!(
+        "Open one with fleetfrog library show {}.",
+        shell_word(&first.title)
+    ));
+    if let Some(before) = &listing.before {
+        page.note(format!(
+            "There are more. See the next ones by adding --before {}.",
+            shell_word(before)
+        ));
+    }
+    archived_note(page, listing.archived_matches);
+    Some(())
+}
+
+fn archived_note(page: &mut Page, archived: u64) {
+    if archived > 0 {
+        page.note(format!(
+            "{} left out. Add --archived to see {}.",
+            counted(archived, "archived item", "archived items"),
+            if archived == 1 { "it" } else { "them" }
+        ));
+    }
+}
+
+pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    let item: Details = read(answer)?;
+    let name = shell_word(&item.title);
+    page.title(&item.title);
+    let version = if item.version == item.latest_version {
+        format!("version {}", item.version)
+    } else {
+        format!("version {} of {}", item.version, item.latest_version)
+    };
+    page.facts(
+        0,
+        &[
+            &item.kind,
+            &version,
+            &format!("saved {}", when(page, item.saved_at)),
+            &place(&item.project_name, &item.folder),
+            if item
+                .archived
+                .as_ref()
+                .is_some_and(|archived| !archived.is_null())
+            {
+                "archived"
+            } else {
+                ""
+            },
+        ],
+        None,
+    );
+    if let Some(source) = &item.source {
+        page.facts(
+            0,
+            &[&format!(
+                "From the {} session “{}”",
+                agent_name(&source.tool),
+                source.title.as_deref().unwrap_or("Untitled session")
+            )],
+            None,
+        );
+    }
+    page.line(0, &[cell(&item.link).quiet()]);
+    if item.files.len() > 1 || item.content.is_none() {
+        page.heading("Files");
+        let rows: Vec<Vec<Cell>> = item
+            .files
+            .iter()
+            .map(|file| vec![cell(&file.path), cell(bytes(file.size)).quiet()])
+            .collect();
+        page.table(2, &[column("").shrinks_to(20), column("").right()], &rows);
+    }
+    if let Some(content) = &item.content
+        && let Some(text) = &content.text
+    {
+        let path = item.file.as_ref().map(|file| file.path.as_str());
+        page.heading(path.unwrap_or("Contents"));
+        page.prose(0, Tone::Plain, text.trim_end(), None);
+        if let Some(next) = content.next {
+            let which = if input["path"].is_string() {
+                format!(" --path {}", shell_word(typed(input, "path")))
+            } else {
+                String::new()
+            };
+            page.note(format!(
+                "There's more. Read on with fleetfrog library show {name}{which} --offset {next}."
+            ));
+        }
+    }
+    page.note(format!(
+        "Get the {} with fleetfrog library download {name}.",
+        if item.files.len() == 1 {
+            "file"
+        } else {
+            "files"
+        }
+    ));
+    Some(())
+}
+
+pub fn saved(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    let version = answer["version"].as_u64()?;
+    let title = input["title"].as_str().or(input["item"].as_str());
+    let title = title.map(one_line).unwrap_or("it".into());
+    page.title(if version > 1 {
+        format!("Saved version {version} of {title}.")
+    } else {
+        format!("Saved {title} to the Library.")
+    });
+    page.line(0, &[cell(answer["link"].as_str()?).quiet()]);
+    if let Some(left) = answer["leftOut"].as_array() {
+        page.note(format!(
+            "Left out {}, such as links and hidden files:",
+            counted(left.len() as u64, "file or folder", "files or folders")
+        ));
+        for path in left.iter().filter_map(Value::as_str).take(10) {
+            page.line(2, &[cell(path)]);
+        }
+    }
+    if let Some(similar) = answer["similar"]["items"].as_array() {
+        page.note("These look similar. If this replaces one, archive the other with fleetfrog library archive.");
+        for title in similar.iter().filter_map(|item| item["title"].as_str()) {
+            page.line(2, &[cell(title)]);
+        }
+    }
+    if let Some(folders) = answer["folders"]["names"].as_array() {
+        let names: Vec<_> = folders.iter().filter_map(Value::as_str).collect();
+        page.note(format!(
+            "This project has the folders {}. Move the item with fleetfrog library edit {} --folder <folder>.",
+            names.join(", "),
+            shell_word(&title)
+        ));
+    }
+    Some(())
+}
+
+pub fn downloaded(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    let files = answer["files"].as_array()?;
+    page.title(format!(
+        "Downloaded {} to {}.",
+        counted(files.len() as u64, "file", "files"),
+        answer["folder"].as_str()?
+    ));
+    for file in files.iter().filter_map(Value::as_str).take(20) {
+        page.line(2, &[cell(file)]);
+    }
+    if files.len() > 20 {
+        page.line(
+            2,
+            &[cell(format!("and {} more", count(files.len() as u64 - 20))).quiet()],
+        );
+    }
+    if let Some(missing) = answer["missing"].as_array() {
+        page.line(
+            0,
+            &[cell(format!(
+                "The hub no longer has {}:",
+                counted(missing.len() as u64, "file", "files")
+            ))
+            .tone(Tone::Bad)],
+        );
+        for file in missing.iter().filter_map(Value::as_str) {
+            page.line(2, &[cell(file)]);
+        }
+    }
+    Some(())
+}
+
+pub fn edited(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    let title = answer["title"].as_str()?;
+    let mut done = Vec::new();
+    if input["title"].is_string() {
+        done.push("renamed".to_owned());
+    }
+    match input["pinned"].as_bool() {
+        Some(true) => done.push("pinned".into()),
+        Some(false) => done.push("unpinned".into()),
+        None => {}
+    }
+    match input["project"].as_str() {
+        Some(project) => done.push(format!("moved to {project}")),
+        None if input["folder"].is_string() => done.push("moved".into()),
+        None => {}
+    }
+    if let Some(folder) = input["folder"].as_str().filter(|folder| !folder.is_empty()) {
+        done.push(format!("filed under {folder}"));
+    }
+    page.title(format!("Updated {title}."));
+    page.facts(0, &[&done.join(", ")], None);
+    Some(())
+}
+
+pub fn archived(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    answer["item"].as_str()?;
+    let item = typed(input, "item");
+    page.title(format!("Archived {item}."));
+    page.note(format!(
+        "Bring it back with fleetfrog library restore {}.",
+        shell_word(item)
+    ));
+    Some(())
+}
+
+pub fn restored(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    let link = answer["link"].as_str()?;
+    page.title(format!("Restored {}.", typed(input, "item")));
+    page.line(0, &[cell(link).quiet()]);
+    Some(())
+}
