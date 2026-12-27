@@ -281,7 +281,7 @@ function measureButton(
   return Button(h, {
     tone: measured || measuring ? "secondary" : "primary",
     size: measured ? "compact" : "regular",
-    disabled: !online,
+    disabled: !online && !measuring,
     onPress: measuring ? Message.RequestedStop() : Message.RequestedMeasurement(),
   }).children(measuring ? "Stop" : measured ? "Measure again" : "Measure disk");
 }
@@ -296,6 +296,10 @@ function measuringStatus(
     .class("min-h-5 min-w-0 text-[0.8125rem] text-ink-muted")
     .children(
       measurement._tag === "Measuring" &&
+        !online &&
+        h.span.key("waiting").children("Measurement will restart when the machine reconnects."),
+      measurement._tag === "Measuring" &&
+        online &&
         h.span
           .key("measuring")
           .class("flex items-center gap-2")
