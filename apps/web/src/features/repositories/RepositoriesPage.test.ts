@@ -71,7 +71,9 @@ test("previewing a hidden machine only saves the column choice on Apply", () => 
   assert.deepEqual(previewed.pending, []);
   const applied = previewed.send({ _tag: "Applied", sessions: false, columns });
 
-  assert.deepEqual(applied.pending[0]?.command.args, { patch: { gridColumns: columns } });
+  assert.deepEqual(applied.pending[0]?.command.args, {
+    patch: { gridColumns: { hiddenColumns: [machine.id] } },
+  });
 });
 
 test("clearing search or filters replaces just that search parameter, closing drops all detail parameters", () => {

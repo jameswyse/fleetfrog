@@ -42,9 +42,14 @@ export class ReadDocuments extends Query.Service<ReadDocuments>()("Library/compa
         );
 
       const source = (
-        { text, emoji, files }: SavedDocument,
+        { text, emoji, files, properties }: SavedDocument,
         { file: { path } }: typeof ComparedSide.Type,
-      ) => ({ text, emoji, pictureAt: (url: string) => pictureBeside(files, path, url)?.address });
+      ) => ({
+        text: text.slice(properties.length),
+        properties: properties.rows,
+        emoji,
+        pictureAt: (url: string) => pictureBeside(files, path, url)?.address,
+      });
 
       return (compared) =>
         Effect.map(

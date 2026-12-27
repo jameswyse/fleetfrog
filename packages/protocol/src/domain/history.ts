@@ -534,6 +534,7 @@ export const PromptSender = Schema.Union([
 export type PromptSender = typeof PromptSender.Type;
 
 export const SessionOutline = Schema.Struct({
+  forkedFrom: Schema.optionalKey(Schema.Struct({ session: SessionId, title })),
   session: Schema.Struct({
     ...SessionPage.fields.session.fields,
     ...about,
@@ -549,6 +550,7 @@ export const SessionOutline = Schema.Struct({
       at: common.at,
       fromAgent: Schema.Boolean,
       sender: Schema.optionalKey(PromptSender),
+      replyOutcome: Schema.optionalKey(Schema.Literals(["failed", "interrupted"])),
       text: Schema.String,
     }),
   ),

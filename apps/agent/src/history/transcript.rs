@@ -203,6 +203,7 @@ impl Checkpoint {
 
     pub fn matches_index(&self, file: &SessionFile) -> bool {
         match &self.transcript {
+            Transcript::Antigravity(transcript) => transcript.matches_tasks(file),
             Transcript::GrokBuild(digest) => file
                 .grok()
                 .is_some_and(|session| session.fingerprint() == *digest),
@@ -218,6 +219,7 @@ impl Checkpoint {
 
         Ok(file.active
             && file.grok().is_none()
+            && self.matches_index(file)
             && !file.is_compressed()
             && file.size >= self.offset
             && read_tail(&file.path, self.offset).is_ok_and(|tail| tail == self.tail))
@@ -484,7 +486,7 @@ pub fn read(
             }
             Transcript::KimiCode(transcript) => transcript.visit(row, &mut emit)?,
             Transcript::Antigravity(transcript) => {
-                transcript.visit(row, &mut conversation, &mut emit)?
+                transcript.visit(row, &mut conversation, file, &mut emit)?
             }
             Transcript::Codex(transcript) => transcript.visit(row, &mut emit)?,
             Transcript::ClaudeCode(transcript) => transcript.visit(row, main, &mut emit)?,

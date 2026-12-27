@@ -455,7 +455,7 @@ export const TextEditor = Html.component({
             .class("flex min-h-0 flex-1")
             .children(
               base === null
-                ? problem === null && paneLoadingMark(h, "size-full")
+                ? problem === null && paneLoadingMark(h, "Hub", "size-full")
                 : [
                     h.textarea
                       .key(base.draftKey)

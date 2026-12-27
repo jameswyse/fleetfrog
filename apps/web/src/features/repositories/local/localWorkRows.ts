@@ -58,6 +58,13 @@ function status<M>(h: Html.H<M>, row: LocalWorkRow) {
         h.span
           .class("inline-flex items-center gap-1 text-sync")
           .children(Icon(h, Archive), plural(row.stashes, "stash", "stashes")),
+      row.workedAt &&
+        h.span
+          .class("text-ink-muted")
+          .children(
+            row.kind === "stashes" ? "Stashed " : "Edited ",
+            RelativeTime(h, { key: rowId(row), props: { at: row.workedAt } }),
+          ),
     );
 }
 

@@ -14,6 +14,7 @@ import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLa
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { checkoutWith, fleet, machine, mainGit } from "../../actions/testActionTargets.ts";
+import { testPreferences } from "../../fleet/testFleet.ts";
 import {
   CurrentLayout,
   RepositoryLayoutService,
@@ -93,6 +94,7 @@ const openRepositories = Effect.fnUntraced(function* ({
   readonly runs?: RunsSnapshot;
 }) {
   const dashboard = yield* testDashboard;
+  const preferences = yield* testPreferences;
 
   const live = (scanned: ReadonlyArray<Repository>) => ({
     status: "Live" as const,
@@ -106,6 +108,7 @@ const openRepositories = Effect.fnUntraced(function* ({
 
   const { play, history } = yield* openProjectTab(
     Layer.mergeAll(
+      preferences.layer,
       Layer.mock(Hub, dashboard.hub),
       LiveFleet.toLayer(() => SubscriptionRef.changes(state)),
       LiveRuns.toLayer(() => Stream.make(runs)),
@@ -121,12 +124,67 @@ const openRepositories = Effect.fnUntraced(function* ({
     play,
     history,
     requests: dashboard.requests,
+    preferences,
     rescan: (scanned: ReadonlyArray<Repository>) => SubscriptionRef.set(state, live(scanned)),
   };
 });
 
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+
+test(
+  "project Repos previews and saves the shared machine order and visibility without changing the sort",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences } = yield* openRepositories({});
+
+      const headings = () =>
+        play.root.all(HtmlLocator.role("columnheader")).map((h) => Locator.textOf(h).split(",")[0]);
+
+      assert.deepEqual(headings(), ["Repo", "studio", "garage"]);
+      yield* play.click(button("View options"));
+      assert.equal(play.root.get(button("Reset view")).attrs?.["aria-disabled"], "true");
+      yield* play.click(button("Move garage"));
+      yield* play.click(button("Move studio"));
+      yield* play.click(button("Preview"));
+      assert.deepEqual(headings(), ["Repo", "garage", "studio"]);
+      assert.equal(yield* Queue.size(preferences.saves), 0);
+      yield* play.click(button("Back to options"));
+      yield* play.click(HtmlLocator.role("checkbox", { name: "studio" }));
+      yield* play.click(button("Apply"));
+      assert.deepEqual(headings(), ["Repo", "garage"]);
+      assert.deepEqual(yield* Queue.take(preferences.saves), {
+        gridColumns: { columnOrder: [garage.id, studio.id], hiddenColumns: [studio.id] },
+      });
+      yield* play.click(button("View options"));
+      yield* play.click(button("Show all"));
+      yield* play.click(button("Cancel"));
+      assert.deepEqual(headings(), ["Repo", "garage"]);
+      assert.equal(yield* Queue.size(preferences.saves), 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "hiding a column keeps an order saved elsewhere while View was open",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences } = yield* openRepositories({});
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("checkbox", { name: "studio" }));
+      const columnOrder = [garage.id, studio.id];
+      yield* SubscriptionRef.update(preferences.state, (state) => ({
+        ...state,
+        gridColumns: { ...state.gridColumns, columnOrder },
+      }));
+      yield* TestHost.settle;
+      yield* play.click(button("Apply"));
+      assert.deepEqual(yield* Queue.take(preferences.saves), {
+        gridColumns: { hiddenColumns: [studio.id] },
+      });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "a filter is in the address, and Fetch acts on the repositories it shows",

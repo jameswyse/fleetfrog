@@ -88,6 +88,8 @@ export function requestResult<
         case "LibraryChecksumNeeded":
         case "LibraryFileMissing":
         case "LibraryFileTooLarge":
+        case "LibraryFolderMissing":
+        case "LibraryFolderTaken":
         case "LibraryFolderNeedsProject":
         case "LibraryFull":
         case "LibraryItemArchived":

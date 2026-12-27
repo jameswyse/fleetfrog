@@ -96,6 +96,61 @@ pub fn is_version(text: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b".+-".contains(&byte))
 }
 
+struct VersionHome(PathBuf);
+
+impl Drop for VersionHome {
+    fn drop(&mut self) {
+        if let Err(error) = std::fs::remove_dir_all(&self.0) {
+            crate::log::warning(&format!("Could not delete {}", self.0.display()), error);
+        }
+    }
+}
+
+pub async fn version_output(
+    program: &Path,
+    path: &OsStr,
+    patience: Patience,
+    stop: &Cancel,
+) -> Option<Vec<u8>> {
+    let home = std::env::temp_dir().join(format!("fleetfrog-{}", crate::random_suffix()));
+
+    std::fs::create_dir(&home).ok()?;
+    let home = VersionHome(home);
+
+    let mut command = Command::new(program);
+    command
+        .arg("--version")
+        .env_clear()
+        .env("HOME", &home.0)
+        .env("TMPDIR", &home.0)
+        .env("PATH", path)
+        .env("LC_ALL", "C")
+        .current_dir(&home.0);
+    if program.file_name() == Some(OsStr::new("pnpm")) {
+        let cache = std::env::var_os("COREPACK_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                std::env::var_os("XDG_CACHE_HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from(paths::home()).join(".cache"))
+                    .join("node/corepack")
+            });
+        let corepack = home.0.join("corepack");
+        std::fs::create_dir_all(corepack.join("v1")).ok()?;
+        for entry in ["lastKnownGood.json", "v1/pnpm"] {
+            std::os::unix::fs::symlink(cache.join(entry), corepack.join(entry)).ok()?;
+        }
+        command
+            .env("COREPACK_HOME", corepack)
+            .env("COREPACK_ENABLE_NETWORK", "0")
+            .env("COREPACK_DEFAULT_TO_LATEST", "0")
+            .env("npm_config_offline", "true");
+    }
+    let output = run(&mut command, patience, stop).await.ok()?;
+
+    output.status.success().then_some(output.stdout)
+}
+
 async fn read_output(mut pipe: impl AsyncRead + Unpin) -> io::Result<Vec<u8>> {
     let mut output = Vec::new();
 

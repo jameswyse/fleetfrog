@@ -278,5 +278,13 @@ export function conversationTurn<M>(
             h.div.key("text").children(messageText(h, message, event)),
           );
       }),
+      sent?.replyOutcome &&
+        h.p
+          .key("reply-outcome")
+          .class(
+            "text-sm font-medium " +
+              (sent.replyOutcome === "failed" ? "text-danger" : "text-ink-muted"),
+          )
+          .children(sent.replyOutcome === "failed" ? "Reply failed" : "Reply interrupted"),
     );
 }

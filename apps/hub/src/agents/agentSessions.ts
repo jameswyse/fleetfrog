@@ -339,6 +339,9 @@ export class AgentSessions extends Context.Service<
             session === undefined ||
             (expectedSince !== undefined && session.since !== expectedSince) ||
             (command._tag === "RunAction" &&
+              command.request._tag === "FastForward" &&
+              session.capabilities.fastForwardsBranches !== true) ||
+            (command._tag === "RunAction" &&
               command.guard !== undefined &&
               (session.capabilities.checksGitState !== true ||
                 (command.request._tag === "Discard" &&

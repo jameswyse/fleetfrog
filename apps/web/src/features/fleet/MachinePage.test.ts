@@ -660,6 +660,17 @@ test(
           live({ ...fleet, machines: [{ ...reporting, connection: offline.connection }] }),
         );
         yield* play.expect(Locator.text("Running processes")).toBeAbsent();
+
+        const quiet = {
+          ...machine,
+          connection: offline.connection,
+          features: { repositories: false, sessions: false },
+          codingAgents: [],
+        };
+
+        yield* SubscriptionRef.set(state, live({ ...fleet, machines: [quiet] }));
+        yield* play.expect(Locator.text("Coding agents")).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("button", { name: "Compare tool versions" })).toExist();
       }).pipe(Effect.provide(unconfirmedHub(SubscriptionRef.changes(state))));
     }),
   ),

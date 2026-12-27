@@ -185,6 +185,33 @@ const openInT3Code = <M>(h: Html.H<M>, link: string) =>
       h.span.class("sr-only").children(" (opens in a new tab)"),
     );
 
+function originLink<M>(
+  h: Html.H<M>,
+  session: NonNullable<StartedBy["session"]>,
+  label: string,
+  search: SessionOrigin,
+  place: SessionOutline["startingPrompt"] = null,
+) {
+  return h.a
+    .attr(
+      "href",
+      AppRoute.Session.href({
+        params: { session },
+        search: {
+          ...search,
+          ...(place && { at: place.ordinal, ...numbered(place.numbering) }),
+        },
+      }),
+    )
+    .class(
+      "flex w-fit max-w-full items-center gap-1.5 text-[0.8125rem] font-medium text-accent-text hover:underline",
+    )
+    .children(
+      Icon(h, CornerLeftUp, "size-3.5 shrink-0 rtl:-scale-x-100"),
+      h.span.attr("dir", "auto").class("truncate").children(label),
+    );
+}
+
 function starterLine<M>(
   h: Html.H<M>,
   startedBy: StartedBy,
@@ -203,24 +230,7 @@ function starterLine<M>(
       );
   }
 
-  return h.a
-    .attr(
-      "href",
-      AppRoute.Session.href({
-        params: { session },
-        search: {
-          ...search,
-          ...(place && { at: place.ordinal, ...numbered(place.numbering) }),
-        },
-      }),
-    )
-    .class(
-      "flex w-fit max-w-full items-center gap-1.5 text-[0.8125rem] font-medium text-accent-text hover:underline",
-    )
-    .children(
-      Icon(h, CornerLeftUp, "size-3.5 shrink-0 rtl:-scale-x-100"),
-      h.span.attr("dir", "auto").class("truncate").children(starterText(startedBy)),
-    );
+  return originLink(h, session, starterText(startedBy), search, place);
 }
 
 function latestCopyLine<M>(
@@ -721,7 +731,7 @@ export const SessionReader = Html.component({
           panel: [
             backLink,
             failure === undefined
-              ? pageLoadingMark(h)
+              ? pageLoadingMark(h, "Hub")
               : LoadFailed(h, {
                   key: "failure",
                   props: {
@@ -970,6 +980,13 @@ export const SessionReader = Html.component({
                   h.div
                     .class("space-y-1.5")
                     .children(
+                      outline.forkedFrom &&
+                        originLink(
+                          h,
+                          outline.forkedFrom.session,
+                          `Forked from ${sessionTitle(outline.forkedFrom)}`,
+                          within,
+                        ),
                       session.startedBy !== null &&
                         starterLine(h, session.startedBy, outline.startingPrompt, within),
                       h.h1
@@ -1149,7 +1166,7 @@ export const SessionReader = Html.component({
                 earlier ? "Show the previous prompt" : "Show the start of the session",
               ),
           loaded === null
-            ? reading && (opened ? paneLoadingMark(h) : pageLoadingMark(h))
+            ? reading && (opened ? paneLoadingMark(h, "Hub") : pageLoadingMark(h, "Hub"))
             : loaded.items.length === 0
               ? h.p
                   .key("empty")

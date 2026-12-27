@@ -48,7 +48,12 @@ export const SystemInfo = Schema.Struct({
   cpu: Schema.Struct({ model: ReportedText, cores: Count }),
   memoryBytes: Amount,
   bootedAt: Schema.DateTimeUtc,
-  versions: Schema.Struct({ git: Schema.NullOr(ReportedText) }),
+  versions: Schema.Struct({
+    git: Schema.NullOr(ReportedText),
+    nodejs: Schema.optionalKey(ReportedText),
+    pnpm: Schema.optionalKey(ReportedText),
+    docker: Schema.optionalKey(ReportedText),
+  }),
 });
 export type SystemInfo = typeof SystemInfo.Type;
 
@@ -68,6 +73,7 @@ export const SystemUsage = Schema.Struct({
   loadAverage: Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite]),
   networkSpeed: Schema.optionalKey(NetworkSpeed),
   cpuCelsius: Schema.optionalKey(Schema.Finite),
+  gpuUsedShare: Schema.optionalKey(Share),
   sampledAt: Schema.DateTimeUtc,
 });
 export type SystemUsage = typeof SystemUsage.Type;

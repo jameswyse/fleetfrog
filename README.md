@@ -113,11 +113,18 @@ See what your coding agents would cost at API prices, by project, machine, model
 
 ## Settings
 
-Connect your coding agents, add people, choose what FleetFrog collects and see a log of what changed.
+Connect your coding agents, add people and choose what FleetFrog collects.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.webp">
   <img alt="The Sessions page in Settings, with a switch for each coding agent on each machine." src="docs/images/settings-light.webp">
+</picture>
+
+Open the audit log to see who changed a setting, saved a file or ran a Git command. For a pull across several machines, you can see where it succeeded and which machines it skipped.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/audit-log-dark.webp">
+  <img alt="The audit log shows a pull that succeeded on four machines and skipped one, alongside changes by Kit and Claude Code." src="docs/images/audit-log-light.webp">
 </picture>
 
 ## Try the demo

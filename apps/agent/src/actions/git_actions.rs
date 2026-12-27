@@ -238,6 +238,106 @@ pub async fn pull_checkout(
     Ok(succeeded(ActionResult::FastForwarded { commits: behind }))
 }
 
+pub async fn fast_forward_branch(
+    location: &CheckoutLocation,
+    repository_key: &str,
+    branch: &BranchAtCommit,
+    expected_upstream: &str,
+    context: &Context<'_>,
+) -> Result<ActionOutcome, GitError> {
+    let Some(live) = git::locate_checkout(&location.path).await else {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    };
+    if live.path != location.path
+        || live.common_directory != location.common_directory
+        || live.identity.key() != repository_key
+        || !matches!(live.worktree, crate::protocol::Worktree::Main)
+    {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
+
+    let reference = format!("refs/heads/{}", branch.name);
+    run_git(&location.path, &["check-ref-format", &reference]).await?;
+    let data = run_git(
+        &location.path,
+        &[
+            "for-each-ref",
+            "--format=%(refname)%00%(objectname)%00%(upstream:short)%00%(upstream)%00%(worktreepath)",
+            "--",
+            &reference,
+        ],
+    )
+    .await?;
+    let Some((sha, upstream_name, upstream, worktree)) = data.lines().find_map(|line| {
+        let mut fields = line.split('\0');
+        (fields.next()? == reference).then_some(())?;
+        Some((
+            fields.next()?,
+            fields.next()?,
+            fields.next()?,
+            fields.next()?,
+        ))
+    }) else {
+        return Ok(skipped(SkipReason::NoSuchBranch));
+    };
+    if !worktree.is_empty() {
+        return Ok(skipped(SkipReason::BranchCheckedOut {
+            branch: branch.name.clone(),
+        }));
+    }
+    if sha != branch.sha || upstream_name != expected_upstream {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
+    if upstream.is_empty() {
+        return Ok(skipped(SkipReason::NoUpstream));
+    }
+    let Some(tip) = ref_commit(&location.path, upstream).await else {
+        return Ok(skipped(SkipReason::UpstreamGone));
+    };
+    let range = format!("{sha}...{tip}");
+    let counts = run_git(
+        &location.path,
+        &["rev-list", "--left-right", "--count", &range, "--"],
+    )
+    .await?;
+    let mut counts = counts.split_whitespace().flat_map(str::parse::<Count>);
+    let (Some(ahead), Some(behind)) = (counts.next(), counts.next()) else {
+        return Ok(failed(
+            "Git did not report how far the branch is from its upstream.",
+        ));
+    };
+    if ahead > 0 {
+        return Ok(skipped(SkipReason::UnpushedCommits { commits: ahead }));
+    }
+    if behind == 0 {
+        return Ok(succeeded(ActionResult::UpToDate));
+    }
+    if ref_commit(&location.path, &reference).await.as_deref() != Some(sha) {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
+
+    let update = format!("{tip}:{reference}");
+    run_git_action(
+        GitAction::new(
+            &location.path,
+            &[
+                "fetch",
+                "--no-tags",
+                "--no-write-fetch-head",
+                "--no-recurse-submodules",
+                "--",
+                ".",
+                &update,
+            ],
+            context.output,
+        ),
+        &Cancel::new(),
+    )
+    .await?;
+
+    Ok(succeeded(ActionResult::FastForwarded { commits: behind }))
+}
+
 /// The commit a ref points at, or None when there is no such ref.
 pub async fn ref_commit(path: &str, name: &str) -> Option<String> {
     run_git(

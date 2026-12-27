@@ -15,6 +15,7 @@ fn about(area: &str) -> &'static str {
         "fetch" => "Update what each copy knows about its remote",
         "pull" => "Bring copies up to date with their remote",
         "clone" => "Copy a repo to another machine",
+        "fast-forward" => "Update a parked branch",
         "switch" => "Change a copy's branch",
         "stash" => "Put a copy's changes aside",
         "discard" => "Ask to throw away a copy's changes",
@@ -80,7 +81,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     }
     if input["target"].is_string() {
         return match area {
-            "fetch" | "pull" | "switch" | "stash" | "discard" => copies(
+            "fetch" | "pull" | "fast-forward" | "switch" | "stash" | "discard" => copies(
                 page,
                 current,
                 area,
@@ -121,8 +122,9 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     match area {
         "activity" => activity(page, current),
         "requests" => requests(page, current),
-        "fetch" | "pull" | "clone" | "switch" | "stash" | "discard" | "inspect" | "archive"
-        | "unarchive" | "delete-branches" | "drop-stashes" | "restore" | "empty-trash" => {
+        "fetch" | "pull" | "clone" | "fast-forward" | "switch" | "stash" | "discard"
+        | "inspect" | "archive" | "unarchive" | "delete-branches" | "drop-stashes" | "restore"
+        | "empty-trash" => {
             #[derive(Deserialize)]
             struct Repo {
                 label: String,
@@ -275,7 +277,7 @@ pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value)
                         counted(files as u64, "changed file", "changed files")
                     }
                 }
-                ("switch", _, Some(branches)) => {
+                ("switch" | "fast-forward", _, Some(branches)) => {
                     let current = copy.head.as_ref().and_then(|head| head.name.as_deref());
                     let others: Vec<_> = branches
                         .iter()
@@ -335,6 +337,7 @@ pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value)
         column("BRANCH").shrinks_to(12),
         column(match area {
             "switch" => "OTHER BRANCHES",
+            "fast-forward" => "READY BRANCHES",
             "stash" | "discard" => "CHANGES",
             _ => "STATE",
         })
@@ -407,6 +410,10 @@ fn copies(
     }
     let (words, copy) = match area {
         "fetch" => ("Start it with", ""),
+        "fast-forward" => (
+            "Fast-forward with",
+            " machine-id=<machine> path=<folder> branch=<branch>",
+        ),
         "switch" => (
             "Switch one with",
             " machine-id=<machine> path=<folder> branch=<branch>",
@@ -1366,6 +1373,7 @@ pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     page.title(match applied {
         "Fetch" => "Started fetching.",
         "Pull" => "Started pulling.",
+        "FastForward" => "Started fast-forwarding the branch.",
         "Clone" => "Started cloning.",
         "Switch" => "Started switching the branch.",
         "Stash" => "Started stashing the changes.",

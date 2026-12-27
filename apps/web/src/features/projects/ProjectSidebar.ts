@@ -31,9 +31,10 @@ import {
 } from "../groups/groupDrag.ts";
 import { groupPreview, ProjectOptions } from "../groups/GroupOptions.ts";
 import { ungrouped, type OverviewSection } from "../overview/overviewSections.ts";
-import { OverviewSidebar, SidebarGroup, withoutGroup } from "../overview/OverviewSidebar.ts";
+import { OverviewSidebar, SidebarGroup, revealGroup } from "../overview/OverviewSidebar.ts";
+import { FoldChange, FoldedGroups, ReadFolds, SaveFold } from "../overview/sidebarFolds.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
-import { SavePreference } from "../preferences/SavePreference.ts";
+import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
@@ -64,7 +65,8 @@ export const Message = UiSchema.TaggedEnum({
   Moved: projectMove,
   FinishedChange: {},
   ToggledList: {},
-  ToggledGroup: { id: Schema.String },
+  ReadFolds: { groups: FoldedGroups },
+  ToggledGroup: FoldChange,
   Searched: { search: Schema.String },
   RequestedSearch: {},
   ClearedSearch: {},
@@ -134,7 +136,8 @@ export const ProjectSidebar = Html.component({
   model: Schema.Struct({
     search: Schema.String,
     listed: Schema.Boolean,
-    folded: Schema.Array(Schema.String),
+    savedFolds: FoldedGroups,
+    folded: Schema.Record(Schema.String, Schema.Boolean),
     menu: Schema.NullOr(OpenContextMenu),
     drag: Schema.NullOr(GroupDrag),
     changing: Schema.NullOr(Change),
@@ -165,16 +168,22 @@ export const ProjectSidebar = Html.component({
   },
 })
   .make({
-    init: () => ({
-      search: "",
-      listed: false,
-      folded: [],
-      menu: null,
-      drag: null,
-      changing: null,
-      dialog: null,
-      viewing: null,
-    }),
+    init: ($) =>
+      $.set({
+        search: "",
+        listed: false,
+        folded: {},
+        savedFolds: [],
+        menu: null,
+        drag: null,
+        changing: null,
+        dialog: null,
+        viewing: null,
+      }).run(
+        Command.map(ReadFolds.make({ owner: $.props.owner, kind: "project" }), (groups) =>
+          Message.ReadFolds({ groups }),
+        ),
+      ),
     onPropsChange: ({ projectId, snapshot, blocked }, previous) => {
       if (previous.blocked && !blocked) {
         return Message.FinishedChange();
@@ -203,7 +212,7 @@ export const ProjectSidebar = Html.component({
         ),
       ChangedView: ($, { view }) =>
         $.evolve({ viewing: null, dialog: null }).run(
-          Command.map(SavePreference.make({ patch: { projects: view } }), (state) =>
+          Command.map(saveView($.queries.preferences, "projects", view), (state) =>
             Message.SavedView({ state }),
           ),
         ),
@@ -229,7 +238,7 @@ export const ProjectSidebar = Html.component({
         return $.evolve({
           drag: null,
           changing: { projectId, from: $.props.projectId, groupId },
-          folded: withoutGroup(groupId),
+          folded: revealGroup(groupId),
         }).emit(moveProject(snapshot, projectId, groupId));
       },
       FinishedChange: ($) => {
@@ -246,11 +255,11 @@ export const ProjectSidebar = Html.component({
           : finished;
       },
       ToggledList: ($) => $.evolve({ listed: !$.model.listed }),
-      ToggledGroup: ($, { id }) =>
-        $.evolve({
-          folded: (folded) =>
-            folded.includes(id) ? folded.filter((item) => item !== id) : [...folded, id],
-        }),
+      ReadFolds: ($, { groups }) => $.evolve({ savedFolds: groups }),
+      ToggledGroup: ($, { id, folded }) =>
+        $.evolve({ folded: (groups) => ({ ...groups, [id]: folded }) }).run(
+          SaveFold.make({ owner: $.props.owner, kind: "project", id, folded }).pipe(Command.asNoop),
+        ),
       Searched: ($, { search }) => $.evolve({ search, listed: true }),
       RequestedSearch: ($) =>
         $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
@@ -262,13 +271,13 @@ export const ProjectSidebar = Html.component({
       OpenedProject: ($) => {
         const { snapshot, projectId } = $.props;
 
-        return $.evolve({ folded: withoutGroup(groupOf(snapshot, projectId)) });
+        return $.evolve({ folded: revealGroup(groupOf(snapshot, projectId)) });
       },
     },
     subscriptions: () => [
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { search, listed, folded, menu, drag, dialog, viewing }) => {
+    view: (h, { savedFolds, search, listed, folded, menu, drag, dialog, viewing }) => {
       const { snapshot: source, projectId, overviewUrl, blocked } = h.props;
       const snapshot = source && previewProjects(source, viewing?.groups);
       const { preferences } = h.queries;
@@ -331,16 +340,21 @@ export const ProjectSidebar = Html.component({
         const section = ({ group, items, onlyTakesDrops }: OverviewSection<OverviewProject>) => {
           const id = group?.id ?? ungrouped;
 
+          const closed =
+            folded[id] ??
+            (savedFolds.includes(id) &&
+              !items.some(({ project }) => project.projectId === projectId));
+
           return SidebarGroup(h, {
             kind: "project",
             group,
             count: onlyTakesDrops ? null : items.length,
-            folded: folded.includes(id),
+            folded: closed,
             searching,
             drag,
             area,
             rows: rows(items),
-            onToggle: Message.ToggledGroup({ id }),
+            onToggle: Message.ToggledGroup({ id, folded: !closed }),
           });
         };
 

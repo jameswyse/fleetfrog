@@ -532,7 +532,10 @@ pub fn review(
 ) -> String {
     let mut page = Page::new(screen);
     let current = &answer["current"];
-    if matches!(area, "fetch" | "pull" | "switch" | "stash" | "discard") {
+    if matches!(
+        area,
+        "fetch" | "pull" | "fast-forward" | "switch" | "stash" | "discard"
+    ) {
         let chosen = chosen_copies(current, change);
         if let Some(ready) = actions::copies_table(&mut page, &chosen, area, input) {
             page.gap();
@@ -540,6 +543,10 @@ pub fn review(
             page.title(match area {
                 "fetch" => format!("Fetch {question}?"),
                 "pull" => format!("Pull {question}?"),
+                "fast-forward" => format!(
+                    "Fast-forward {}?",
+                    change["branch"].as_str().unwrap_or_default()
+                ),
                 "stash" => "Stash the changes in this copy?".into(),
                 "discard" => {
                     "Ask to discard these changes? Nothing changes until you approve it.".into()

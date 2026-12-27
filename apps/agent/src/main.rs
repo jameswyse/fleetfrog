@@ -16,6 +16,7 @@ mod files;
 mod folders;
 mod git;
 mod github;
+mod gpu_usage;
 mod history;
 mod http;
 mod hub;

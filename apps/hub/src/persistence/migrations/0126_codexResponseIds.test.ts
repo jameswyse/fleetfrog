@@ -21,7 +21,7 @@ const unrelated = randomUUID();
 const last = { input: 10, output: 2, cached: 0, reasoning: 0 };
 
 const upgrade = upgradedTestDatabase(
-  "0124",
+  "0126",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at) values (${owner},'example@example.test','Owner','admin',${at})`;
@@ -55,13 +55,13 @@ const upgrade = upgradedTestDatabase(
         continue;
       }
 
-      yield* sql`insert into history_usage(owner,session,start,model,input,cache_read,cache_write,output) values(${owner},${session},${at},'heron',10,0,0,2)`;
+      yield* sql`insert into history_usage(owner,session,start,model,input,cache_read,cache_write,output) values(${owner},${session},${time},'heron',10,0,0,2)`;
     }
   }),
 );
 
 test(
-  "the upgrade leaves counting to the background worker and only revisits identified Codex reports",
+  "the background worker recounts 1.3.0 turn keys only for identified Codex reports",
   liveEffect(() =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

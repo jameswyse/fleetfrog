@@ -58,19 +58,12 @@ export const listenOnServeSocket = Effect.fnUntraced(function* (server: Server, 
   yield* Effect.logInfo(`Listening for Tailscale Serve on ${path}`);
 });
 
-function fromServe(request: HttpServerRequest.HttpServerRequest) {
+export function fromServe(request: HttpServerRequest.HttpServerRequest) {
   return serveConnections.has(NodeHttpServerRequest.toIncomingMessage(request).socket);
 }
 
 export function requestHost(request: HttpServerRequest.HttpServerRequest): Option.Option<string> {
   return Headers.get(request.headers, fromServe(request) ? "x-forwarded-host" : "host");
-}
-
-export function clientAddress(request: HttpServerRequest.HttpServerRequest): Option.Option<string> {
-  return Headers.get(request.headers, "x-forwarded-for").pipe(
-    Option.map((addresses) => addresses.slice(addresses.lastIndexOf(",") + 1).trim()),
-    Option.orElse(() => request.remoteAddress),
-  );
 }
 
 export function decodeHeaderWords(value: string): string {

@@ -147,7 +147,7 @@ export const LimitsView = Html.component({
       }
 
       if (limits === null || !AsyncResult.isSuccess(now)) {
-        return page.children(header.children(heading), pageLoadingMark(h));
+        return page.children(header.children(heading), pageLoadingMark(h, "Hub"));
       }
 
       const outdated = RefreshNotice(h, {

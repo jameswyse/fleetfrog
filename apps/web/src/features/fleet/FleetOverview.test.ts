@@ -11,7 +11,6 @@ import { HubRequestFailed } from "#/rpc/Hub.ts";
 import { besideToasts } from "#/ui/testToasts.ts";
 import { Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { defaultFleetView, type FleetView } from "@fleetfrog/protocol/domain/preferences";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testSessionHub } from "../sessions/testSessions.ts";
@@ -34,6 +33,7 @@ import {
 import { boat, boatReading, compost, exeDev, onlyBoat } from "./testSandboxes.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { FleetView } from "@fleetfrog/protocol/domain/preferences";
 import type { CloudSandboxesStatus } from "@fleetfrog/protocol/domain/sandbox";
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -183,7 +183,7 @@ test(
         yield* play.click(groups);
         yield* play.click(button("Apply"));
         assert.deepEqual(yield* Queue.take(saves), {
-          fleet: { ...defaultFleetView, hiddenColumns: [], grouped: false },
+          fleet: { grouped: false },
         });
         yield* play.expect(heading).toBeAbsent();
 
@@ -734,7 +734,7 @@ test(
           assert.equal(play.root.query(HtmlLocator.role("option", { name: "Cost" })), undefined);
           yield* play.click(button("Hide all"));
           yield* play.click(button("Apply"));
-          assert((yield* Queue.take(saves)).fleet?.hiddenColumns.includes("cost"));
+          assert((yield* Queue.take(saves)).fleet?.hiddenColumns?.includes("cost"));
         }),
       {
         costs,

@@ -1,5 +1,11 @@
 # @fleetfrog/site
 
+## 1.3.0
+
+### Patch Changes
+
+- See an example of the audit log in the README and on the website, with changes by people and coding agents. ([#658](https://github.com/jameswyse/fleetfrog/pull/658))
+
 ## 1.2.0
 
 No changes in this release.
