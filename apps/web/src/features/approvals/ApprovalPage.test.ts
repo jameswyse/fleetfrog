@@ -195,7 +195,7 @@ test("the list stays in place while the discard runs and finishes", () => {
   assert.equal(scene.query(approve), undefined);
 
   show(scene, discarded);
-  assert(scene.query(title("Changes discarded in orchard on workshop")));
+  assert(scene.query(title("Discarded changes in orchard on workshop")));
   assert(seen(scene, "2 files and 1 folder were discarded"));
   assert(scene.query(HtmlLocator.role("link", { name: "Open Trash" })));
 });
@@ -227,7 +227,7 @@ test("a discard that stopped safely says so, and one that may have started says 
 test("a link opened after the decision says how it ended and offers no buttons", () => {
   for (const [value, heading] of [
     [running, "Discarding changes in orchard on workshop"],
-    [discarded, "Changes discarded in orchard on workshop"],
+    [discarded, "Discarded changes in orchard on workshop"],
     [Approval.cases.Declined.make(decided), "Request declined"],
     [Approval.cases.Expired.make({ ...asked, expiresAt: at }), "This request expired"],
   ] as const) {
@@ -325,6 +325,6 @@ test("deleting a Library item lists every version and says it can't be undone", 
     )
     .resolve(focusOutcome, { found: true });
 
-  assert(scene.query(title("Pump wiring is permanently deleted")));
-  assert.equal(scene.query(HtmlLocator.role("link", { name: "Open Pump wiring" })), undefined);
+  assert(scene.query(title("Permanently deleted Pump wiring")));
+  assert.equal(scene.query(HtmlLocator.role("link", { name: "Pump wiring" })), undefined);
 });

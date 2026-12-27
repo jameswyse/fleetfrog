@@ -31,34 +31,29 @@ export const startingSentence = (text: string) => text.charAt(0).toUpperCase() +
 
 const onMachine = ({ machine }: Asked) => (machine === null ? "" : ` on ${machine}`);
 
-export function question(asked: Asked, findings: ApprovalFindings | null) {
+const titles = {
+  Waiting: { deletes: "Permanently delete", discards: "Discard", switches: "switch", end: "?" },
+  Running: {
+    deletes: "Permanently deleting",
+    discards: "Discarding",
+    switches: "switching",
+    end: "",
+  },
+  Done: { deletes: "Permanently deleted", discards: "Discarded", switches: "switched", end: "" },
+} satisfies Record<Phase, Record<"deletes" | "discards" | "switches" | "end", string>>;
+
+export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFindings | null = null) {
+  const { deletes, discards, switches, end } = titles[phase];
+
   if (asked.action === "DeleteLibraryItem") {
-    return `Permanently delete ${asked.name}?`;
+    return `${deletes} ${asked.name}${end}`;
   }
 
-  const discard = `Discard changes in ${asked.name}${onMachine(asked)}`;
+  const branch = findings?._tag === "Discard" ? findings.switchTo : null;
+  const thenSwitches = branch === null ? "" : ` and ${switches} to ${branch}`;
 
-  return findings?._tag === "Discard" && findings.switchTo !== null
-    ? `${discard} and switch to ${findings.switchTo}?`
-    : `${discard}?`;
+  return `${discards} changes in ${asked.name}${onMachine(asked)}${thenSwitches}${end}`;
 }
-
-const runningTitle = (asked: Asked) =>
-  asked.action === "DeleteLibraryItem"
-    ? `Deleting ${asked.name}`
-    : `Discarding changes in ${asked.name}${onMachine(asked)}`;
-
-const doneTitle = (asked: Asked) =>
-  asked.action === "DeleteLibraryItem"
-    ? `${asked.name} is permanently deleted`
-    : `Changes discarded in ${asked.name}${onMachine(asked)}`;
-
-export const phaseTitle = (asked: Asked, findings: ApprovalFindings, phase: Phase) =>
-  ({
-    Waiting: () => question(asked, findings),
-    Running: () => runningTitle(asked),
-    Done: () => doneTitle(asked),
-  })[phase]();
 
 const verbs = {
   Waiting: { one: "will be", several: "will be" },
@@ -119,7 +114,10 @@ export function whatStays({
   untrackedKept,
   unpushedCommits,
 }: Extract<ApprovalFindings, { _tag: "Discard" }>) {
-  const commits = plural(unpushedCommits, "unpushed commit");
+  const commits =
+    unpushedCommits === 1
+      ? "unpushed commit"
+      : `${unpushedCommits.toLocaleString()} unpushed commits`;
 
   const trashesCommits = branch === null && switchTo !== null;
 
@@ -163,7 +161,7 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
 
   if (outcome === null) {
     return {
-      title: doneTitle(finished),
+      title: phaseTitle(finished, "Done"),
       lead: approved,
       text: "Every version was erased.",
       trash: false,
@@ -185,10 +183,13 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
   });
 
   return ActionOutcome.match(outcome, {
-    Succeeded: () => ({
-      title: doneTitle(finished),
+    Succeeded: ({ result }) => ({
+      title: phaseTitle(finished, "Done"),
       lead: approved,
-      text: `${describeOutcome(outcome).summary}.`,
+      text:
+        result._tag === "Switched"
+          ? `The changes are in the Trash, and the repo is on ${result.branch}.`
+          : "The changes are in the Trash.",
       trash: true,
     }),
     Skipped: ({ reason }) =>
@@ -216,7 +217,7 @@ export function shortPage(decided: Decided, now: number): ShortPage {
   switch (decided._tag) {
     case "Running":
       return {
-        title: runningTitle(decided),
+        title: phaseTitle(decided, "Running"),
         lead: `You approved this ${dayAndTime(decided.decidedAt, now)}`,
         text: "It's still running. You can close this page.",
         trash: false,

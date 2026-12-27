@@ -118,7 +118,8 @@ export function whatIsLost<M>(h: Html.H<M>, findings: ApprovalFindings, phase: P
         .attr("tabindex", "-1")
         .class("text-base font-semibold outline-none")
         .children(whatGoes(findings, phase)),
-      how !== null && h.p.class("mt-1 text-ink-muted").children(how),
+      how !== null &&
+        h.p.class(`mt-1 ${findings._tag === "Discard" ? "text-ink-muted" : ""}`).children(how),
     ),
     findings._tag === "Discard"
       ? findings.files.length > 0 && scrollingList(h, "Files to discard", fileRows(h, findings))
@@ -144,7 +145,7 @@ export function whereItIs<M>(
                 target: "_blank",
               })
               .class(linkClass)
-              .children(`Open ${name}`)
+              .children(name)
           : name,
       ],
     ];

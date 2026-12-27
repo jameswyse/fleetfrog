@@ -23,7 +23,6 @@ import {
 import {
   clientName,
   phaseTitle,
-  question,
   shortPage,
   startingSentence,
   succeeded,
@@ -327,7 +326,7 @@ function review(
 
   return approvalCard(
     h,
-    findings === null ? question(shown, null) : phaseTitle(shown, findings, phase),
+    phaseTitle(shown, phase, findings),
     [
       ...(findings === null ? [] : whatIsLost(h, findings, phase)),
       facts(h, [
