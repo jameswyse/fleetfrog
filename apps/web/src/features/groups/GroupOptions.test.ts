@@ -127,6 +127,14 @@ test(
           next: { groups: [{ ...cloud, name: "Workshop" }], members: {} },
         });
         yield* play.expect(button("Cancel")).toBeDisabled();
+        play.root.setProps({
+          dialog: { _tag: "Edit", group: cloud },
+          groups,
+          members,
+          view: { ...defaultFleetView, compact: true },
+          columns: [],
+        });
+        yield* TestHost.settle;
         yield* write({ _tag: "Exit", clientId: 0, requestId: request.id, exit: Exit.void });
         yield* TestHost.settle;
         assert.deepEqual(play.root.emitted, [{ _tag: "Closed" }]);

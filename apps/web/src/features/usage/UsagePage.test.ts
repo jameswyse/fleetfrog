@@ -570,7 +570,6 @@ test(
       assert.deepEqual(yield* Queue.take(saves), {
         usage: {
           columns: ["input", "cacheRead", "cacheWrite", "output", "cacheSaving"],
-          columnOrder: [],
         },
       });
 
@@ -582,7 +581,7 @@ test(
       }
 
       assert.deepEqual((yield* Queue.takeAll(saves)).at(-1), {
-        usage: { columns: [], columnOrder: [] },
+        usage: { columns: [] },
       });
     }).pipe(Effect.provide(TestHost.layer())),
   ),

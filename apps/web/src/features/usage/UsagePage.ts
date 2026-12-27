@@ -28,7 +28,7 @@ import { inColumnOrder } from "../overview/columnOrder.ts";
 import { FieldId } from "../overview/filters/filterFields.ts";
 import { preview, viewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
-import { SavePreference } from "../preferences/SavePreference.ts";
+import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { Today } from "../sessions/sessionQueries.ts";
@@ -316,7 +316,12 @@ export const UsageView = Html.component({
     ShowedMore: ($) => $.evolve({ rows: (rows) => rows + rowsAtOnce }),
     ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
     OpenedFilter: ($, { field }) => $.evolve({ field }),
-    ArrangedColumns: ($, { arrangement }) => $.evolve({ viewing: null }).run(remember(arrangement)),
+    ArrangedColumns: ($, { arrangement }) =>
+      $.evolve({ viewing: null }).run(
+        Command.map(saveView($.queries.preferences, "usage", arrangement), (state) =>
+          Message.FinishedSave({ state }),
+        ),
+      ),
     FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("usage", state)),
     Retried: ($) => $.run(refreshUsage.make({})),
   },
