@@ -464,6 +464,8 @@ pub struct Stash {
     pub index: Count,
     pub message: String,
     pub sha: Option<String>,
+    #[serde(rename = "createdAt", skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<Utc>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]
@@ -547,6 +549,8 @@ pub struct GitStatus {
     pub dropped_stashes: Capped<DroppedStash>,
     pub worktrees: Vec<LinkedWorktree>,
     pub last_fetched_at: Option<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_edited_at: Option<Utc>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]

@@ -137,7 +137,7 @@ export function localWork(
       return;
     }
 
-    matches.push({ row, time });
+    matches.push({ row, time: row.workedAt?.epochMilliseconds ?? time });
   }
 
   for (const { key, label, checkouts } of fleet.repositories) {
@@ -247,7 +247,18 @@ export function localWork(
           }
 
           if (changes || sync.ahead || sync.upstream) {
-            add({ ...base, ...sync, kind: "checkout", branch, path, changes }, time);
+            add(
+              {
+                ...base,
+                ...sync,
+                kind: "checkout",
+                branch,
+                path,
+                changes,
+                ...(changes && git.lastEditedAt && { workedAt: git.lastEditedAt }),
+              },
+              time,
+            );
           }
         }
 
@@ -259,7 +270,25 @@ export function localWork(
         const path = checkout.path;
 
         if (git.stashes.total) {
-          add({ ...base, kind: "stashes", branch: null, path, stashes: git.stashes.total }, 0);
+          let newest: DateTime.Utc | undefined;
+
+          for (const { createdAt } of git.stashes.items) {
+            if (createdAt && (!newest || createdAt.epochMilliseconds > newest.epochMilliseconds)) {
+              newest = createdAt;
+            }
+          }
+
+          add(
+            {
+              ...base,
+              kind: "stashes",
+              branch: null,
+              path,
+              stashes: git.stashes.total,
+              ...(newest && { workedAt: newest }),
+            },
+            0,
+          );
         }
 
         const remaining = trees.filter((tree) => tree.presence !== "Missing" || tree.git);

@@ -225,8 +225,9 @@ const fullGit = {
   changed: capped({ path: "new", originalPath: "old", staged: "R", unstaged: "." }),
   untracked: capped("file"),
   lastFetchedAt: at,
+  lastEditedAt: at,
   operation: "cherry-pick",
-  stashes: capped({ index: 1, message: "fixture", sha }),
+  stashes: capped({ index: 1, message: "fixture", sha, createdAt: at }),
   branches: capped({
     name: branch,
     upstream,

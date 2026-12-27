@@ -405,19 +405,24 @@ fn read_last_fetch(common_directory: &str) -> Option<Utc> {
 
 async fn read_stashes(directory: &str) -> Result<Vec<Stash>, CommandFailed> {
     let limit = format!("--max-count={STASH_LIMIT}");
-    let output = run_git(directory, &["stash", "list", &limit, "--format=%H%x00%gs"]).await?;
+    let output = run_git(
+        directory,
+        &["stash", "list", &limit, "--format=%H%x00%cI%x00%gs"],
+    )
+    .await?;
 
     Ok(output
         .split('\n')
         .filter(|line| !line.is_empty())
         .enumerate()
         .map(|(index, line)| {
-            let (sha, message) = line.split_once('\0').unwrap_or((line, ""));
+            let mut fields = line.splitn(3, '\0');
 
             Stash {
                 index: index as Count,
-                message: message.to_string(),
-                sha: Some(sha.to_string()),
+                sha: fields.next().map(String::from),
+                created_at: fields.next().and_then(Utc::parse),
+                message: fields.next().unwrap_or_default().to_string(),
             }
         })
         .collect())
@@ -931,7 +936,35 @@ async fn read_status(
     }
 }
 
-async fn working_files(path: &str) -> Result<parse::ParsedStatus, CommandFailed> {
+async fn working_files(path: &str) -> Result<(parse::ParsedStatus, Option<Utc>), CommandFailed> {
+    let status = file_status(path).await?;
+    if status.changed.items.is_empty() && status.untracked.items.is_empty() {
+        return Ok((status, None));
+    }
+
+    let root = PathBuf::from(path);
+    Ok(silent_drives::ask(path, move || {
+        let latest = status
+            .changed
+            .items
+            .iter()
+            .map(|file| &file.path)
+            .chain(&status.untracked.items)
+            .filter_map(|name| {
+                let file = std::fs::symlink_metadata(root.join(name.trim_end_matches('/'))).ok()?;
+                file.modified()
+                    .ok()?
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+            })
+            .max()
+            .map(|elapsed| Utc::from_millis(elapsed.as_millis() as i64));
+        (status, latest)
+    })
+    .await?)
+}
+
+async fn file_status(path: &str) -> Result<parse::ParsedStatus, CommandFailed> {
     let mut args = vec![
         "--literal-pathspecs",
         "status",
@@ -988,7 +1021,7 @@ async fn read_status_from_git(
         })
         .await?
     };
-    let (status, shared) = tokio::try_join!(
+    let ((status, last_edited_at), shared) = tokio::try_join!(
         working_files(&location.path),
         repository.get_or_try_init(|| read_repository_refs(location)),
     )?;
@@ -1071,5 +1104,6 @@ async fn read_status_from_git(
         dropped_stashes: capped(refs.dropped_stashes.clone()),
         worktrees,
         last_fetched_at: files.last_fetched_at,
+        last_edited_at,
     })
 }

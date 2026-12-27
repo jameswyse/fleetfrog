@@ -68,12 +68,14 @@ interface SimBranch {
 export interface SimTree {
   path: string;
   head: string;
+  lastEditedAt?: DateTime.Utc;
   changed: Array<ChangedFile>;
   untracked: Array<string>;
   operation: Operation | null;
 }
 
 interface SimStash {
+  readonly createdAt: DateTime.Utc;
   readonly message: string;
   readonly sha: string;
 }
@@ -292,6 +294,7 @@ function createRepository(
     path: mainPath,
     head: spec.branch?.name ?? repository.defaultBranch,
     ...parseChanges(spec.changes ?? []),
+    lastEditedAt: minutesBefore(now, 15),
     operation: spec.operation ?? null,
   };
 
@@ -302,6 +305,7 @@ function createRepository(
       path,
       head: worktree.branch.name,
       ...parseChanges(worktree.changes ?? []),
+      lastEditedAt: minutesBefore(now, 45),
       operation: null,
     };
   });
@@ -330,7 +334,12 @@ function createRepository(
 
   const droppedStashes = (spec.droppedStashes ?? []).map(({ message, daysAgo }) => {
     const droppedAt = DateTime.subtract(now, { days: daysAgo });
-    const stash = { message, sha: digest(key, "dropped", message) };
+
+    const stash = {
+      message,
+      sha: digest(key, "dropped", message),
+      createdAt: minutesBefore(droppedAt, 30),
+    };
 
     return {
       record: {
@@ -353,7 +362,11 @@ function createRepository(
       committedAt: minutesBefore(now, 25 + index * 40),
     })),
     branches,
-    stashes: (spec.stashes ?? []).map((message) => ({ message, sha: digest(key, message) })),
+    stashes: (spec.stashes ?? []).map((message, index) => ({
+      message,
+      sha: digest(key, message),
+      createdAt: minutesBefore(now, 30 + index * 60),
+    })),
     deletedBranches,
     droppedStashes,
     lastFetchedAt:
@@ -593,10 +606,12 @@ export function renderCheckouts(machine: SimMachine, now: DateTime.Utc): Array<C
         }),
         operation: tree.operation,
         lastCommit: tip,
+        ...((tree.changed.length || tree.untracked.length) &&
+          tree.lastEditedAt && { lastEditedAt: tree.lastEditedAt }),
         changed: { items: tree.changed, total: tree.changed.length },
         untracked: { items: tree.untracked, total: tree.untracked.length },
         stashes: {
-          items: repository.stashes.map(({ message, sha }, index) => ({ index, message, sha })),
+          items: repository.stashes.map((stash, index) => ({ index, ...stash })),
           total: repository.stashes.length,
         },
         branches: { items: branches, total: branches.length },

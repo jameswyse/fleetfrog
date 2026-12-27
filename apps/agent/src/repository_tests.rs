@@ -9,6 +9,28 @@ use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
 use crate::process::{Cancel, GitError};
 use crate::protocol::{Head, Operation, Placement, Upstream, Worktree, WorktreeState};
 use crate::test_support::{Sandbox, context, git, worktree_pair};
+use crate::time::Utc;
+
+#[tokio::test]
+async fn file_edit_times_come_from_the_listed_paths_in_each_worktree() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    let edit = |name: &str, seconds: u64| {
+        let path = format!("{}/{name}", linked.path);
+        let file = fs::File::create(path).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+            .unwrap();
+    };
+    edit("staged", 100);
+    git(&linked.path, &["add", "staged"]).await;
+    edit("notes", 200);
+    let edited = read_git_status(&linked).await.unwrap();
+    assert_eq!(edited.last_edited_at, Some(Utc::from_millis(200_000)));
+    edit("staged", 300);
+    let updated = read_git_status(&linked).await.unwrap();
+    assert_eq!(updated.last_edited_at, Some(Utc::from_millis(300_000)));
+    assert_eq!(read_git_status(&main).await.unwrap().last_edited_at, None);
+}
 
 #[tokio::test]
 async fn discovers_main_and_linked_checkouts_and_reads_their_git_state() {
@@ -181,6 +203,14 @@ async fn check_diverged_branch(shop: &CheckoutLocation) {
     );
     assert_eq!(status.stashes.total, 2);
     assert!(status.stashes.items[0].message.ends_with("second stash"));
+    for stash in &status.stashes.items {
+        let date = git(
+            &shop.path,
+            &["show", "-s", "--format=%cI", stash.sha.as_deref().unwrap()],
+        )
+        .await;
+        assert_eq!(stash.created_at.unwrap(), Utc::parse(&date).unwrap());
+    }
     assert_eq!(
         status.dropped_stashes.items[0].sha,
         *status.stashes.items[0].sha.as_ref().unwrap()
