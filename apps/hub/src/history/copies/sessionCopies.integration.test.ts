@@ -9,7 +9,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { execute } from "../../client/testInstallation.ts";
 import { hubSessionId } from "../recordingId.ts";
-import { claudeResponse, common, folder, line, origin, usageRead } from "../testHistory.ts";
+import { claudeResponse, common, folder, header, line, origin, usageRead } from "../testHistory.ts";
 import { sessionLibrary } from "../testSessions.ts";
 
 import type { HistoryPosition } from "@fleetfrog/protocol/agent/history";
@@ -71,8 +71,8 @@ const recordings = Effect.gen(function* () {
       startedIn?: string | null;
     } = {},
   ) {
-    const session = parent ? parent.native : native;
-    const subagent = parent ? SubagentId.make(native) : null;
+    const session = parent && tool !== "codex" ? parent.native : native;
+    const subagent = parent && tool !== "codex" ? SubagentId.make(native) : null;
 
     const appended = yield* history.append(machineId, {
       ...claude,
@@ -1494,6 +1494,220 @@ test(
         (yield* listed(reader.client)).map((row) => row.session),
         [source.id, last.id].toSorted(),
       );
+    }),
+  ),
+);
+
+test(
+  "an undated Codex source does not prevent its forks from grouping",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const tool = "codex";
+      const from = yield* record([header], { tool });
+      yield* record(turns(1), { tool, from });
+
+      const latest = yield* record(
+        turns(1).map((row) => row.replace("T10:", "T11:")),
+        { tool, from },
+      );
+
+      assert.deepEqual(
+        (yield* listed(reader.client)).map((row) => row.session),
+        [from.id, latest.id].toSorted(),
+      );
+    }),
+  ),
+);
+
+test(
+  "a retimed Codex copy keeps subagents and their usage under the original prompt",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, usageCounter } = yield* recordings;
+      const tool = "codex";
+
+      const messages = [
+        start,
+        line({ ...common, at: time(1), kind: "user", body: "Check the pump" }),
+        reply(2, "Done"),
+        line({ ...common, at: time(3), kind: "user", body: "Check the valve" }),
+        reply(8, "Done"),
+      ];
+
+      const original = yield* record(messages, { tool });
+
+      const run = (parent: Recorded, minute: number, output: number) => {
+        const last = { input: 400, output, cached: 0, reasoning: 0 };
+        const at = time(minute);
+
+        return record(
+          [
+            line({ ...common, at, kind: "session", body: folder }),
+            line({
+              ...common,
+              at,
+              kind: "usage",
+              model: "gpt-5",
+              turn: randomUUID(),
+              request: null,
+              last,
+              total: last,
+            }),
+          ],
+          { tool, parent },
+        );
+      };
+
+      const helper = yield* run(original, 4, 100);
+      const nested = yield* run(helper, 5, 50);
+
+      const { id: session } = yield* record(
+        messages.map((row) => row.replace("T10:", "T11:")),
+        { tool, from: original },
+      );
+
+      yield* usageCounter.countStale;
+      const { prompts } = yield* reader.client("Timeline", { session, order: "time" });
+      assert.deepEqual(
+        prompts.map(({ tokens }) => tokens?.output ?? 0),
+        [0, 150],
+      );
+      const steps = yield* reader.client("PromptSteps", { session, at: 3 });
+      assert.match(steps.runs, [
+        { session, end: 300_000 },
+        { session: helper.id, parent: 0, start: 60_000 },
+        { session: nested.id, parent: 1, start: 120_000 },
+      ]);
+    }),
+  ),
+);
+
+const copiesInSeparateProjects = Effect.gen(function* () {
+  const hub = yield* recordings;
+  const { editor, machineId, record, otherProject } = hub;
+
+  const link = (projectId: string, path: string) =>
+    execute(editor.client, {
+      _tag: "AddReference",
+      projectId,
+      commandId: randomUUID(),
+      linkId: randomUUID(),
+      target: { _tag: "Folder", machineId, path },
+      label: "Folder",
+      purpose: "Work",
+    });
+
+  yield* link(otherProject, "/orchard");
+  const tool = "codex";
+  const original = yield* record(turns(1), { tool, startedIn: "/orchard/trees" });
+
+  const copy = yield* record(
+    turns(1).map((row) => row.replace("T10:", "T11:")),
+    { tool, from: original },
+  );
+
+  return { ...hub, link, original, copy };
+});
+
+test(
+  "linking the original's folder to its fork's project groups full Codex copies",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, project, link, original, copy, copyFinder } = yield* copiesInSeparateProjects;
+      assert.deepEqual(
+        yield* listed(reader.client),
+        bySession([alone(original.id), alone(copy.id)]),
+      );
+      yield* link(project, "/orchard/trees");
+      yield* copyFinder.findCopies;
+      assert.match(yield* listed(reader.client), [{ session: copy.id }]);
+    }),
+  ),
+);
+
+test(
+  "deleting the project shared by Codex copies restores each session to its own project list",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        reader,
+        rpc,
+        owner,
+        project,
+        otherProject,
+        original,
+        copy,
+        copyFinder,
+        create,
+        editor,
+      } = yield* copiesInSeparateProjects;
+
+      const projectId = randomUUID();
+      yield* create(projectId, editor.client, "remote:example.test/garden");
+
+      const move = (session: typeof SessionId.Type, from: string) =>
+        rpc(owner, { _tag: "Move", session, from, project: projectId });
+
+      assert.equal((yield* move(original.id, otherProject)).outcome, "Success");
+      assert.equal((yield* move(copy.id, project)).outcome, "Success");
+      yield* copyFinder.findCopies;
+      assert.match(yield* listed(reader.client), [{ session: copy.id }]);
+
+      const deletion = { _tag: "Delete", projectId, revision: 2, commandId: randomUUID() };
+      assert.equal((yield* rpc(owner, deletion)).outcome, "Success");
+      yield* copyFinder.findCopies;
+
+      const inProject = (id: string) => reader.client("Sessions", { projects: [id] });
+      assert.match((yield* inProject(otherProject)).sessions, [{ session: original.id }]);
+      assert.match((yield* inProject(project)).sessions, [{ session: copy.id }]);
+    }),
+  ),
+);
+
+test(
+  "moving the first Codex session in a chain of copies into their project groups them all",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, rpc, owner, record, project, otherProject, original, copy, copyFinder } =
+        yield* copiesInSeparateProjects;
+
+      const latest = yield* record(
+        turns(1).map((row) => row.replace("T10:", "T12:")),
+        { tool: "codex", from: copy },
+      );
+
+      assert.equal((yield* listed(reader.client)).length, 2);
+      const move = { _tag: "Move", session: original.id, from: otherProject, project };
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+      yield* copyFinder.findCopies;
+      assert.match(yield* listed(reader.client), [{ session: latest.id }]);
+    }),
+  ),
+);
+
+test(
+  "a growing Codex source is compared from where it left off, so its separate forks aren't compared again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, upload, database } = yield* recordings;
+      const tool = "codex";
+      const source = yield* record(turns(1), { tool });
+      yield* record([...turns(1), reply(9, "A different answer")], { tool, from: source });
+
+      yield* upload(turn(2), {
+        tool,
+        native: source.native,
+        after: source.position,
+        target: turns(2).length,
+      });
+
+      const waiting = yield* SqlClient.SqlClient.use(
+        (sql) => sql`select compared_events as compared from history_sessions
+          where session=${source.id}`,
+      ).pipe(Effect.provide(database));
+
+      assert.deepEqual(waiting, [{ compared: turns(1).length }]);
     }),
   ),
 );

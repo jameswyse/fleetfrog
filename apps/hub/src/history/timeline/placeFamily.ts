@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
@@ -9,7 +9,7 @@ import { openSession } from "../openSession.ts";
 import { promptEvents } from "../usageFormats.ts";
 import { readableBy } from "../visibleHistory.ts";
 import { eventTime } from "./eventTime.ts";
-import { copiedRuns, placeRuns, runDuring, startedDuring } from "./placeRuns.ts";
+import { copiedRuns, ownRuns, placeRuns, runDuring, startedDuring } from "./placeRuns.ts";
 import { readSinglePromptUsage } from "./readSinglePromptUsage.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -231,17 +231,29 @@ export const placeFamily = Effect.fnUntraced(function* (
   const isCopy = (id: string | null) => earlierCopies.some((copy) => copy === id);
   const copies = others.filter((other) => isCopy(other.session));
 
-  const descendants = others
-    .filter((other) => !isCopy(other.session))
-    .map((other) => (isCopy(other.parent) ? { ...other, parent: session } : other));
-
   const prompts = yield* readPrompts(reader.owner, [root, ...others]);
+  const promptsOf = Map.groupBy(prompts, (prompt) => prompt.session);
 
-  const chosen = during === undefined ? null : runDuring(root, prompts, during);
-  const subagents = chosen ? startedDuring(chosen, descendants) : descendants;
+  const runsFor = (member: FamilySession) =>
+    ownRuns(member, promptsOf.get(member.session) ?? [], undefined);
+
+  const latest = runsFor(root);
+  const promptRuns = Array.map(latest, (run): Run => ({ ...run, host: null, copyDelay: 0 }));
+  const sources = new Map([[session, latest]]);
+  const runsOfCopy = new Map<typeof SessionId.Type, ReturnType<typeof copiedRuns>>();
+
+  for (const copy of copies) {
+    const runs = runsFor(copy);
+    const byPosition = (root.codexFork || copy.codexFork) && runs.length === latest.length;
+    sources.set(copy.session, byPosition ? runs : latest);
+    runsOfCopy.set(copy.session, copiedRuns(runs, promptRuns, byPosition ? "position" : "time"));
+  }
+
+  const descendants = others.filter((other) => !isCopy(other.session));
+  const chosen = during === undefined ? null : runDuring(promptRuns, during);
+  const subagents = chosen ? startedDuring(chosen, sources, descendants) : descendants;
   const family = [root, ...subagents];
 
-  const promptsOf = Map.groupBy(prompts, (prompt) => prompt.session);
   const summaries = chosen ? [] : yield* readSinglePromptUsage(reader.owner, subagents, promptsOf);
   const summarized = new Set(summaries.map((summary) => summary.session));
   const detailed = subagents.filter((member) => !summarized.has(member.session));
@@ -252,27 +264,16 @@ export const placeFamily = Effect.fnUntraced(function* (
     chosen,
   );
 
-  const { prompts: promptRuns, started } = placeRuns(
-    root,
+  const started = placeRuns(
+    promptRuns,
+    sources,
     subagents,
-    prompts,
+    promptsOf,
     yield* readCopiedParts(reader.owner, detailed, responses),
   );
 
   const runs = [...promptRuns, ...started];
   const runsOf = Map.groupBy(runs, (run) => run.session);
-
-  const runsOfCopy = new Map(
-    copies.map((copy) => [
-      copy.session,
-      copiedRuns(
-        copy,
-        promptsOf.get(copy.session) ?? [],
-        promptRuns,
-        root.codexFork || copy.codexFork ? "position" : "time",
-      ),
-    ]),
-  );
 
   const runOf = ({ session: recording, ordinal }: RecordedAt) => {
     const copied = runsOfCopy.get(recording);

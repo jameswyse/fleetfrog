@@ -16,6 +16,10 @@ export function formatTime(at: number | null) {
   return at === null ? null : timestamp(at);
 }
 
+export function delayed(at: number | null, by: number) {
+  return at === null ? null : at + by;
+}
+
 export function later(left: number | null, right: number | null) {
   return left === null || right === null ? (left ?? right) : Math.max(left, right);
 }

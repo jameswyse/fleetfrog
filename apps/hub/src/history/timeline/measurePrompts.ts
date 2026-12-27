@@ -2,6 +2,7 @@ import { Effect } from "effect";
 
 import { addTokens } from "../../usage/modelResponses.ts";
 import { responseCosts } from "../../usage/responseCosts.ts";
+import { delayed } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { runsWithWork } from "./placeRuns.ts";
 import { readActivity, workingTime } from "./promptActivity.ts";
@@ -64,7 +65,7 @@ export const measurePrompts = Effect.fnUntraced(function* (
       const cost = costs.get(position.get(run) ?? 0);
 
       return {
-        end: summarizedRuns.get(run)?.end ?? activity.get(run)?.at ?? null,
+        end: delayed(summarizedRuns.get(run)?.end ?? activity.get(run)?.at ?? null, run.copyDelay),
         known: cost?.known ?? null,
         complete: isSettled(run) && cost?.complete !== false,
         tokens: (responsesOf.get(run) ?? []).reduce(addTokens, null),

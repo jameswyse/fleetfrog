@@ -140,14 +140,17 @@ const readCandidates = Effect.fnUntraced(function* (owner: UserId, { session }: 
     select o.session,o.events,o.compared_events as compared,o.replaced,
       coalesce(o.assigned_project,o.project) as project,
       (o.source_tool is null and o.fork_of is not null) as "codexFork",o.copy_of as "copyOf",
-      (o.active_at,o.events,o.session)>(h.active_at,h.events,h.session) as later
+      (coalesce(o.active_at,'-infinity'),o.events,o.session)>
+        (coalesce(h.active_at,'-infinity'),h.events,h.session) as later
     from history_sessions h join history_sessions o on (${startedTogether(sql)}
         and ${opening("o")}=${opening("h")}
         and (h.source_tool is not null or (h.fork_of is null and o.fork_of is null)))
       or (o.owner=h.owner and o.session<>h.session and o.session in (select session from relatives)
         and ${opening("h")} is not null)
     where h.owner=${owner} and h.session=${session}
-    order by o.active_at desc,o.events desc,o.session desc`.pipe(Effect.flatMap(decodeCandidate));
+    order by o.active_at desc nulls last,o.events desc,o.session desc`.pipe(
+    Effect.flatMap(decodeCandidate),
+  );
 });
 
 const eventsOf = (
