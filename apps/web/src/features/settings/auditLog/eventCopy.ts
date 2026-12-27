@@ -86,6 +86,10 @@ const projectChanges = {
 } satisfies Record<ProjectChange, (project: string) => string>;
 
 const askedToDo = {
+  DeleteProject: (name) => `permanently delete the project “${name}”`,
+  DeleteRecord: (name) => `permanently delete the record “${name}”`,
+  DeleteSession: (name) => `permanently delete session ${name}`,
+  DeleteLibraryVersion: (name) => `permanently delete “${name}”`,
   Discard: (name) => `discard changes in ${name}`,
   DeleteLibraryItem: (name) => `permanently delete “${name}”`,
   DeleteCopy: (name) => `permanently delete ${name}`,

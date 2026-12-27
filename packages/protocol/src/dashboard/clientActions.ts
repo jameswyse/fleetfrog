@@ -25,7 +25,14 @@ export const fleetCommands = [
   "remove-machine",
 ] as const;
 
-export const libraryItemArea = "library-item";
+export const deletionAreas = [
+  "library-item",
+  "delete-project",
+  "delete-record",
+  "library-version",
+  "delete-session",
+] as const;
+
 export const requestsArea = "requests";
 
 export const fleetAreas = [

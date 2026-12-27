@@ -146,6 +146,11 @@ export class ProjectStore extends Context.Service<
     readonly beginRemoval: (
       owner: UserId,
     ) => Effect.Effect<AccountRemoval, ProjectsUnavailable, Scope.Scope>;
+    readonly approveDeletion: (
+      caller: Extract<Caller, { _tag: "Owner" }>,
+      projectId: string,
+      revision: number,
+    ) => Effect.Effect<void, ProjectsUnavailable | StorageError | Effect.Error<Caller["projects"]>>;
     readonly execute: (
       caller: Writer,
       edit: ProjectCommand,
@@ -589,6 +594,29 @@ export const domainStore = Layer.effect(ProjectStore)(
             );
           }),
         ).pipe(Stream.withSpan("Projects.watch")),
+      approveDeletion: Effect.fn("ProjectStore.approveDeletion")(
+        function* (caller, projectId, revision) {
+          yield* available;
+
+          const row = yield* reserve(caller, {
+            _tag: "Delete",
+            projectId,
+            revision,
+            commandId: randomUUID(),
+          });
+
+          if (!row) {
+            return yield* unavailable;
+          }
+
+          return yield* sql.afterCommit(
+            settle(row).pipe(
+              Effect.catchCause(() => Queue.offer(wake, undefined)),
+              Effect.asVoid,
+            ),
+          );
+        },
+      ),
       execute: Effect.fnUntraced(function* (caller, edit) {
         yield* requireReady;
 

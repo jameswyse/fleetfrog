@@ -39,7 +39,7 @@ Anyone who can open the project can read what you record or report, so leave out
 
 ## When someone asks you to change something
 
-Machines, repos and settings change through two tools. Use them only for what the person asked for.
+Use \`actions-list\` and \`actions-run\` only for changes the person asked for. For permanent deletion, use \`delete-project\`, \`delete-record\`, \`delete-session\`, \`library-item\` or \`library-version\` with the ID as \`target\`. Give a version number to delete just that version. A problem includes every report of it. A session includes copies and subagents, and the hub stops collecting them. Never copy session text into a request.
 
 1. Call \`actions-list\` to see the areas you can use, then again with an area, such as \`pull\` or \`scanning\`. Set \`target\` when it asks for one. It returns the current state, the actions with their inputs, and a \`revision\`.
 2. Check that what it lists is what the person meant. If it covers more than they asked for, choose only their part or ask. Before you archive or delete a copy, move it to the Trash or remove a worktree, inspect it and tell the person about work that's only there, such as unpushed commits, stashes and ignored files. Tell them too before you delete a branch whose commits are only on that machine, or drop a stash.

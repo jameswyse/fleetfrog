@@ -59,6 +59,25 @@ const titles = {
 export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFindings | null = null) {
   const { deletes, discards, removes, switches, end } = titles[phase];
 
+  if (asked.action === "DeleteSession") {
+    const title = findings?._tag === "DeleteSession" ? findings.title : null;
+
+    const label = findings?._tag === "DeleteSession" ? findings.session : asked.name;
+
+    return `${deletes} the session ${title ? "“" + title + "”" : label}${end}`;
+  }
+
+  if (asked.action === "DeleteProject" || asked.action === "DeleteRecord") {
+    const kind =
+      asked.action === "DeleteProject"
+        ? "project"
+        : findings?._tag === "DeleteRecord"
+          ? findings.kind
+          : "record";
+
+    return `${deletes} the ${kind} “${asked.name}”${end}`;
+  }
+
   if (asked.action === "RemoveWorktree") {
     return `${removes} the worktree ${asked.name}${onMachine(asked)}${end}`;
   }
@@ -118,6 +137,45 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
 
   if (findings._tag === "RemoveMachine") {
     return `Its settings and performance history ${verbs[phase].several} deleted for good`;
+  }
+
+  if (findings._tag === "DeleteProject") {
+    const { records, openProblems, closedProblems, links, references } = findings;
+
+    const linksLost = links.length + references.length;
+
+    const losses = [
+      ...(records.length ? [plural(records.length, "record")] : []),
+      ...(openProblems.length ? [plural(openProblems.length, "open problem")] : []),
+      ...(closedProblems ? [plural(closedProblems, "closed problem")] : []),
+      ...(linksLost ? [plural(linksLost, "link")] : []),
+    ];
+
+    return losses.length
+      ? lostForGood(losses, phase)
+      : `This project ${verbs[phase].one} lost for good`;
+  }
+
+  if (findings._tag === "DeleteRecord") {
+    return findings.kind === "problem"
+      ? lostForGood(["The problem", plural(findings.reports, "report")], phase)
+      : `This ${findings.confirmed ? "confirmed " : ""}${findings.kind} ${verbs[phase].one} lost for good`;
+  }
+
+  if (findings._tag === "DeleteSession") {
+    return lostForGood(
+      [
+        "The session",
+        ...(findings.copies ? [plural(findings.copies, "other copy", "other copies")] : []),
+        ...(findings.subagents ? [plural(findings.subagents, "subagent")] : []),
+        findings.copies || findings.subagents ? "their token counts" : "its token counts",
+      ],
+      phase,
+    );
+  }
+
+  if (findings._tag === "DeleteLibraryVersion") {
+    return lostForGood([plural(findings.files.length, "file")], phase);
   }
 
   if (findings._tag === "EmptyTrash") {
@@ -246,6 +304,10 @@ export function whatIsNew(findings: ApprovalFindings, asked: Asked) {
       : null;
   }
 
+  if (findings._tag !== "Discard" && findings._tag !== "DeleteLibraryItem") {
+    return null;
+  }
+
   const found = findings._tag === "Discard" ? findings.files : findings.versions;
   const count = found.filter(({ isNew }) => isNew).length;
 
@@ -268,6 +330,10 @@ export const succeeded = ({ outcome }: Finished) =>
 const nothingTitles = {
   Discard: "Nothing was discarded",
   DeleteLibraryItem: "Nothing was deleted",
+  DeleteProject: "Nothing was deleted",
+  DeleteRecord: "Nothing was deleted",
+  DeleteSession: "Nothing was deleted",
+  DeleteLibraryVersion: "Nothing was deleted",
   DeleteCopy: "Nothing was deleted",
   RemoveWorktree: "Nothing was removed",
   EmptyTrash: "Nothing was deleted",
@@ -278,6 +344,10 @@ const nothingTitles = {
 const mayBePartDone = {
   Discard: "Some changes may already be in the Trash.",
   DeleteLibraryItem: "Some versions may already be gone.",
+  DeleteProject: "Check whether it was deleted.",
+  DeleteRecord: "Check whether it was deleted.",
+  DeleteSession: "Check whether it was deleted.",
+  DeleteLibraryVersion: "Check whether it was deleted.",
   DeleteCopy: "Some files may already be gone.",
   RemoveWorktree: "It may be partly removed.",
   EmptyTrash: "Some files may already be gone.",
@@ -308,6 +378,22 @@ function describeDone(result: ActionResult, { action, machine }: Finished) {
 }
 
 function describeSaved(action: Asked["action"]) {
+  if (action === "DeleteSession") {
+    return "The hub won't collect this session again.";
+  }
+
+  if (action === "DeleteProject") {
+    return "Your files, sessions and Library items stay. The hub erases the project's event history in the background.";
+  }
+
+  if (action === "DeleteRecord") {
+    return "Your sessions and Library files stay.";
+  }
+
+  if (action === "DeleteLibraryVersion") {
+    return "The other versions are still in the Library.";
+  }
+
   if (action === "EmptyTrashAutomatically") {
     return "FleetFrog deletes each copy once it has been in the Trash that long.";
   }
@@ -343,10 +429,10 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
     };
   }
 
-  const nothing = (lead: string, text: string) => ({
+  const nothing = (lead: string, text?: string) => ({
     title: nothingTitles[action],
     lead,
-    text: `${text} ${askAgain}`,
+    text: text ? `${text} ${askAgain}` : askAgain,
     trash: false,
   });
 
@@ -373,13 +459,17 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
           )
         : nothing(approved, `${describeOutcome(outcome).detail ?? ""}.`),
     MachineOffline: () => nothing(approved, `${where} went offline before it could start.`),
-    Failed: ({ message }) => unclear(message),
+    Failed: ({ message }) => (action === "DeleteProject" ? nothing(message) : unclear(message)),
     Cancelled: () => unclear("This was cancelled"),
     Interrupted: () => unclear("FleetFrog lost contact partway"),
   });
 }
 
 const untouched = {
+  DeleteProject: () => "This request didn't delete the project",
+  DeleteRecord: () => "This request didn't delete the record",
+  DeleteSession: () => "This request didn't delete the session",
+  DeleteLibraryVersion: () => "This request didn't delete the version",
   Discard: (asked) => `Nothing changed in ${asked.name}${onMachine(asked)}`,
   DeleteLibraryItem: ({ name }) => `${name} is still in the Library`,
   DeleteCopy: (asked) => `${asked.name}${onMachine(asked)} is still there`,

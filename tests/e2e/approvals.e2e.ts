@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -350,6 +351,75 @@ testOwner(
       await button(screen, "Approve and remove").click();
       await expect(screen.getByText("Removed from FleetFrog", { exact: true })).toBeVisible();
       expect((await machines()).map((entry) => entry.machineId)).not.toContain(machineId);
+    } finally {
+      await client.close();
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] an editor can ask to delete a record and the owner sees what will replace it",
+  async ({ fleet, browser, screen }) => {
+    const client = await startSignInClient(fleet.url + "/mcp", "Orchard notebook");
+
+    try {
+      await browser.goto(await client.requestSignIn());
+      await screen
+        .getByRole("checkbox", { name: "Allow editing projects and saving to the Library" })
+        .check();
+      await button(screen, "Allow access").click();
+      await expect(screen.getByText("The client got its answer.")).toBeVisible();
+      await client.finishSignIn();
+
+      const project = randomUUID();
+      await client.call("projects-create", {
+        project,
+        commandId: randomUUID(),
+        name: "Greenhouse",
+      });
+
+      const receipt = Schema.decodeUnknownSync(Schema.Struct({ recordId: Schema.String }));
+
+      const earlier = receipt(
+        await client.call("projects-record", {
+          project,
+          commandId: randomUUID(),
+          kind: "decision",
+          title: "Use copper",
+        }),
+      );
+
+      const { recordId } = receipt(
+        await client.call("projects-record", {
+          project,
+          commandId: randomUUID(),
+          kind: "decision",
+          title: "Use brass",
+          replaces: earlier.recordId,
+        }),
+      );
+
+      const { revision } = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
+        await client.call("actions-list", { area: "delete-record", target: recordId }),
+      );
+
+      const { result } = Schema.decodeUnknownSync(Receipt)(
+        await client.call("actions-run", { action: "DeleteRecord", input: { recordId }, revision }),
+      );
+
+      await browser.goto(result.link);
+      await expect(
+        screen.getByRole("heading", { name: /delete the decision .*Use brass/ }),
+      ).toBeVisible();
+      await expect(screen.getByText(/Use copper/)).toBeVisible();
+      await button(screen, "Approve and delete").click();
+      await expect(screen.getByText("Permanently deleted", { exact: true })).toBeVisible();
+
+      const { records } = Schema.decodeUnknownSync(
+        Schema.Struct({ records: Schema.Array(Schema.Struct({ recordId: Schema.String })) }),
+      )(await client.call("projects-show", { project }));
+
+      expect(records.map((record) => record.recordId)).toEqual([earlier.recordId]);
     } finally {
       await client.close();
     }
