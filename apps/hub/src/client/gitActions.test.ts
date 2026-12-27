@@ -322,6 +322,57 @@ test(
 );
 
 test(
+  "clone reviews a new GitHub source and sends only its HTTPS URL to the chosen machine",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, machineId, target: known, run, next } = yield* setup;
+      const target = "github:Acme/New.Repo";
+      const key = "remote:github.com/acme/new.repo";
+      const { revision, current } = yield* grant.client("Actions", { area: "clone", target });
+      assert(revision);
+      assert.match(current, {
+        repositories: [{ name: "Acme/New.Repo", repositoryKey: key, blocked: null }],
+      });
+
+      const submit = (source: string, destination = "/work/new") =>
+        run("Clone", revision, {
+          target,
+          clones: [{ machineId, repositoryKey: source, destination }],
+        });
+
+      assert.equal((yield* Effect.flip(submit(known)))._tag, "InvalidAction");
+      assert.equal((yield* Effect.flip(submit(key, "/other/new")))._tag, "InvalidAction");
+      yield* submit(key);
+      assert.deepEqual((yield* next).request, {
+        _tag: "Clone",
+        url: "https://github.com/Acme/New.Repo.git",
+        destination: "/work/new",
+      });
+    }),
+  ),
+);
+
+test(
+  "only an explicit GitHub target offers a new clone source",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant } = yield* setup;
+
+      for (const target of [
+        "remote:github.com/acme/missing",
+        "github:other.test/acme/name",
+        "github:acme/name?ref=main",
+        "github:acme/..",
+        "github:acme/name.git",
+      ]) {
+        const error = yield* Effect.flip(grant.client("Actions", { area: "clone", target }));
+        assert.equal(error._tag, "InvalidAction");
+      }
+    }),
+  ),
+);
+
+test(
   "clone uses the dashboard source and rejects occupied, hidden, duplicate and unavailable destinations",
   liveEffect(() =>
     Effect.gen(function* () {

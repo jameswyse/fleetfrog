@@ -56,6 +56,8 @@ Use the menu on a repo, a group or the whole page to fetch or pull several at on
 - **Pull** only fast-forwards. It skips a copy with uncommitted changes, commits to push or no upstream branch.
 - **Clone** puts a repo onto a machine that doesn't have it, inside one of that machine's [repository folders](fleet.md#choose-where-it-looks-for-repos).
 
+To start with a repo that no machine has yet, choose **Fleet actions › Clone from GitHub** in the grid. Enter `owner/repo` or paste the repo's HTTPS URL, then choose the machines and folders. Each machine needs Git access to that repo over HTTPS.
+
 Git uses the sign-in that's already on the machine. If it would need to ask for a password, the action fails instead. FleetFrog turns Git hooks off, so a pull or clone never runs scripts from a repo.
 
 You can also switch branches and stash changes on the repo page.

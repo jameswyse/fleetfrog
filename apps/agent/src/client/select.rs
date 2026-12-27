@@ -107,6 +107,7 @@ impl Account {
                 | "drop-stashes"
         );
         if (name == "all" && (accepts_machine || area == "clone"))
+            || (area == "clone" && name.starts_with("github:"))
             || (accepts_machine && config::is_uuid(name))
             || name.starts_with("remote:")
             || name.starts_with("root:")

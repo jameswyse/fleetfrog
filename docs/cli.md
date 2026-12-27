@@ -70,7 +70,9 @@ fleetfrog actions list batch --target "$batch"
 
 Use the batch ID from the fetch to check progress or run `fleetfrog actions run cancel --target "$batch"`. For a new scan, run `fleetfrog actions run rescan --target studio`.
 
-For `pull`, use a repo name or key, a machine name or ID, or `all`. It pulls every copy that's ready, only fast-forwards and leaves copies with unfinished work alone. For `clone`, use a repo name, key or `all`, then choose the destinations. Clone uses the repo's existing remote and needs a new folder inside a machine's repository folders.
+For `pull`, use a repo name or key, a machine name or ID, or `all`. It pulls every copy that's ready, only fast-forwards and leaves copies with unfinished work alone.
+
+For `clone`, use a repo name, key or `all` to copy from an existing remote. For a GitHub repo you haven't cloned yet, run `fleetfrog actions list clone --target github:owner/repo`. Choose a new folder inside a listed repository folder on each machine. Use the same target when you run the action.
 
 For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
 

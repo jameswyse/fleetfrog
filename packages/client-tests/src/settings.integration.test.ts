@@ -181,6 +181,11 @@ test(
         assert.contains(yield* actions("list", area, "--target", "orchard"), "revision");
       }
 
+      assert.contains(
+        yield* actions("list", "clone", "--target", "github:Acme/Books"),
+        "remote:github.com/acme/books",
+      );
+
       const targets = [{ repositoryKey: key, machineId, path: copy.path }];
       assert.contains(
         yield* actions(

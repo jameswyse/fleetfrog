@@ -12,6 +12,7 @@ import { ActionScope, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { cloneSource, expandHome } from "@fleetfrog/protocol/domain/cloneDestination";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { githubClone } from "@fleetfrog/protocol/domain/github";
 import { cleanPullBlocker } from "@fleetfrog/protocol/domain/pullEligibility";
 import { repositoryKey as keyOfRepository } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
@@ -213,14 +214,14 @@ export const planBatch = Effect.fn("planBatch")(function* (
     } satisfies PlannedRun;
   });
 
-  const cloneRun = Effect.fnUntraced(function* ({
-    repositoryKey,
-    machineId,
-    destination,
-  }: RepositoryClone) {
-    const repository = yield* findRepository(repositoryKey);
+  type CloneDestination = Pick<RepositoryClone, "machineId" | "destination">;
+
+  const cloneRun = Effect.fnUntraced(function* (
+    repository: Repository,
+    url: string | undefined,
+    { machineId, destination }: CloneDestination,
+  ) {
     const machine = yield* findMachine(machineId);
-    const url = cloneSource(repository);
 
     if (url === undefined) {
       return yield* new NoCloneSource();
@@ -316,6 +317,20 @@ export const planBatch = Effect.fn("planBatch")(function* (
         : { _tag: "All" }
     ) satisfies BatchScope;
   };
+
+  const cloneBatch = Effect.fnUntraced(function* (
+    repository: Repository,
+    url: string | undefined,
+    targets: ReadonlyArray<CloneDestination>,
+  ) {
+    const runs = yield* Effect.forEach(targets, (target) => cloneRun(repository, url, target));
+
+    return {
+      kind: "Clone",
+      scope: { _tag: "Repository", repositoryName: repository.label },
+      runs,
+    } satisfies BatchPlan;
+  });
 
   const plan: BatchPlan = yield* BatchRequest.match(request, {
     Fetch: ({ scope }) =>
@@ -448,19 +463,23 @@ export const planBatch = Effect.fn("planBatch")(function* (
       Effect.gen(function* () {
         const repository = yield* findRepository(repositoryKey);
 
-        const runs = yield* Effect.forEach(targets, ({ machineId, destination }) =>
-          cloneRun({ repositoryKey, machineId, destination }),
-        );
-
-        return {
-          kind: "Clone",
-          scope: { _tag: "Repository", repositoryName: repository.label },
-          runs,
-        } satisfies BatchPlan;
+        return yield* cloneBatch(repository, cloneSource(repository), targets);
       }),
+    CloneGithub: ({ path, targets }) => {
+      const { repository, url } = githubClone(path);
+
+      return cloneBatch(repository, url, targets);
+    },
     CloneRepositories: ({ groupName, clones }) =>
       Effect.gen(function* () {
-        const runs = yield* Effect.forEach(clones, cloneRun);
+        const runs = yield* Effect.forEach(
+          clones,
+          Effect.fnUntraced(function* (clone) {
+            const repository = yield* findRepository(clone.repositoryKey);
+
+            return yield* cloneRun(repository, cloneSource(repository), clone);
+          }),
+        );
 
         return {
           kind: "Clone",

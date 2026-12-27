@@ -14,7 +14,7 @@ fn about(area: &str) -> &'static str {
     match area {
         "fetch" => "Update what each copy knows about its remote",
         "pull" => "Bring copies up to date with their remote",
-        "clone" => "Copy a repo to another machine",
+        "clone" => "Clone an existing repo or one from GitHub",
         "switch" => "Change a copy's branch",
         "stash" => "Put a copy's changes aside",
         "discard" => "Ask to throw away a copy's changes",
@@ -130,6 +130,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             let repos: Vec<Repo> = read(current)?;
             let Some(first) = repos.first() else {
                 page.title(match area {
+                    "clone" => "To clone from GitHub, use --target github:owner/repo.",
                     "unarchive" => "Nothing is archived.",
                     "restore" | "empty-trash" => "The Trash is empty.",
                     _ => "No repos found.",
@@ -139,7 +140,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             page.title(match area {
                 "fetch" | "pull" | "archive" | "unarchive" | "delete-branches" | "drop-stashes"
                 | "restore" | "empty-trash" => "Choose a repo, a machine or all.",
-                "clone" => "Choose a repo or all.",
+                "clone" => "Choose a repo or all, or use --target github:owner/repo.",
                 _ => "Choose a repo.",
             });
             for repo in &repos {
