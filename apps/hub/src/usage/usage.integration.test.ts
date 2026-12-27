@@ -1698,6 +1698,7 @@ test(
 
       const reports = [
         report("gemini-3.8-flash", "flash", 200_000),
+        report("gemini-3.5-flash", "flash35", 200_000),
         report("gemini-3.1-pro", "short", 100_000),
         report("gemini-3.1-pro", "long", 100_001),
       ];
@@ -1715,6 +1716,7 @@ test(
       assert.deepEqual(Object.fromEntries(groups.map(({ id, cost }) => [id, cents(cost)])), {
         "gemini-3.1-pro": 0.690004,
         "gemini-3.8-flash": 0.3225,
+        "gemini-3.5-flash": 0.324,
       });
     }),
   ),
