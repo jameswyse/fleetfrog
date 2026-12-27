@@ -51,6 +51,7 @@ import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQuer
 import { FilePreview, loadingFrame } from "./preview/FilePreview.ts";
 import { addressIn } from "./preview/fileVersions.ts";
 import { previewNotice } from "./preview/previewNotice.ts";
+import { ReadingPosition, readPosition } from "./preview/readingPosition.ts";
 import { SaveItemPicture } from "./SaveItemPicture.ts";
 import { ChangeItem, ChangeOutcome } from "./trash/ChangeItem.ts";
 import { DeleteItem } from "./trash/DeleteItem.ts";
@@ -72,6 +73,7 @@ const Message = UiSchema.TaggedEnum({
   ChoseFile: { path: Schema.String },
   Pictured: { item: LibraryPreview },
   Edited: { path: Schema.String },
+  Located: { path: Schema.String, position: ReadingPosition },
   SavedText: { version: Schema.Int },
   ClosedEditor: {},
   Retried: {},
@@ -209,7 +211,11 @@ export const LibraryItemPage = Html.component({
     adding: Schema.NullOr(Saving.cases.Version),
     unfolded: Schema.Array(Schema.Int),
     editing: Schema.NullOr(
-      Schema.Struct({ path: Schema.String, saved: Schema.NullOr(Schema.Int) }),
+      Schema.Struct({
+        path: Schema.String,
+        position: ReadingPosition,
+        saved: Schema.NullOr(Schema.Int),
+      }),
     ),
   }),
   message: Message,
@@ -275,7 +281,11 @@ export const LibraryItemPage = Html.component({
         ),
       Pictured: ($, { item }) =>
         $.run(SaveItemPicture.make({ owner: $.props.owner, ...item }).pipe(Command.asNoop)),
-      Edited: ($, { path }) => $.evolve({ editing: { path, saved: null } }),
+      Edited: ($, { path }) =>
+        $.run(
+          Command.map(readPosition.make({}), (position) => Message.Located({ path, position })),
+        ),
+      Located: ($, { path, position }) => $.evolve({ editing: { path, position, saved: null } }),
       SavedText: ($, { version }) =>
         $.evolve({ editing: (editing) => editing && { ...editing, saved: version } }).run(
           refreshItem.make({}),
@@ -586,11 +596,12 @@ export const LibraryItemPage = Html.component({
                     }),
                   item.decisions.length > 0 && itemDecisions(h, item),
                 ),
-            editedPath !== null
+            editing !== null && editedPath !== null
               ? LazyTextEditor(h, {
                   key: "editor",
                   props: {
                     place: { owner, item: item.item, path: editedPath },
+                    position: editing.position,
                     latest: editedFile && {
                       version: item.shown.version,
                       sha256: editedFile.sha256,

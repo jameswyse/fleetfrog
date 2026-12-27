@@ -101,6 +101,29 @@ const discard = Effect.fnUntraced(function* (play: Play) {
 const afterAMoment = TestClock.adjust("2 seconds").pipe(Effect.andThen(TestHost.settle));
 
 test(
+  "Find steps through literal matches in the draft without changing the text",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openReport(chores);
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "A.b a.b acb");
+      yield* play.click(button("Find"));
+      const search = Locator.attr("aria-label", "Find in file");
+      yield* play.type(search, "a.b");
+      yield* play.expect(Locator.text("2 matches")).toExist();
+      yield* play.keydown(search, "Enter");
+      yield* play.expect(Locator.text("1 of 2")).toExist();
+      yield* play.click(button("Previous match"));
+      yield* play.expect(Locator.text("2 of 2")).toExist();
+      yield* play.click(button("Close find"));
+      yield* play.expect(editor).toHaveValue("A.b a.b acb");
+      assert.deepEqual(hub.saves, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "tasks ticked close together become one version that keeps the item's other files",
   testEffect(() =>
     Effect.gen(function* () {
@@ -389,6 +412,28 @@ test(
       yield* play.expect(editor).toHaveCount(0);
       yield* play.expect(button("Continue editing")).toHaveCount(0);
       assert.equal(kept.size, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a different account using the same browser cannot resume the previous account's draft",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, kept, visit } = yield* openReport(chores);
+      const key = newDraftKey({ owner: "another-account", item, path: "report.md" });
+      keepDraft(key, {
+        text: "Private notes",
+        form: { marked: false, newline: "\n" },
+        sha256: "0",
+      });
+      yield* visit("/library");
+      yield* visit(AppRoute.print(latest));
+      yield* play.expect(button("Continue editing")).toHaveCount(0);
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue(chores);
+      assert(kept.has(key));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

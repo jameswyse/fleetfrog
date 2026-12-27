@@ -75,6 +75,13 @@ function linesFrom(text: HTMLElement, { lines, starts }: ShownText, edge: number
     .map((line) => ({ line, top: (lineBox(text, starts[line] ?? 0)?.top ?? edge) - edge }));
 }
 
+export function firstVisibleLine(text: HTMLElement, edge: number) {
+  const shown = shownIn(text);
+  const first = linesFrom(text, shown, edge)[0];
+
+  return first ? (shown.lines[first.line] ?? "") : "";
+}
+
 export const holdTextPlace = Mount.make("HoldTextPlace", {}, (text: HTMLElement) =>
   Effect.gen(function* () {
     const scroller = text.closest(`[${linkScroller}]`);
