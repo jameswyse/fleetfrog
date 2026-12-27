@@ -1521,7 +1521,7 @@ async fn archive_preserves_a_linked_checkout_omitted_by_git() {
         world.stop().await;
         world.state().reports.clear();
         let tree = if moved {
-            let renamed = world.text_path("Projects/renamed");
+            let renamed = world.text_path("Projects/renamed tree");
             std::fs::rename(&tree, &renamed).unwrap();
             std::fs::create_dir(world.path("Projects/main/.git/worktrees/leftover")).unwrap();
             renamed
@@ -1551,6 +1551,13 @@ async fn archive_preserves_a_linked_checkout_omitted_by_git() {
             message.contains(&tree) && message.contains("git worktree repair"),
             "{message}"
         );
+        if moved {
+            let quoted = tree.replace('\'', r"'\''");
+            assert!(
+                message.contains(&format!("git worktree repair '{quoted}'")),
+                "{message}"
+            );
+        }
         assert!(world.path("Projects/main/.git").is_dir());
         assert!(world.state().reports.iter().all(|report| {
             !report["removedPaths"]
@@ -1558,7 +1565,7 @@ async fn archive_preserves_a_linked_checkout_omitted_by_git() {
                 .is_some_and(|paths| paths.contains(&json!(tree)))
         }));
 
-        world.git(&tree, &["worktree", "repair"]);
+        world.git(&main, &["worktree", "repair", &tree]);
         let result = request_archive(&world, &main).await;
         world.stop().await;
         assert_eq!(result["result"]["_tag"], "Archived", "{result}");

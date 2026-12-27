@@ -640,7 +640,7 @@ pub async fn registration_problem(
     })
     .await??;
     Ok(problem.map(|path| format!(
-        "Check the worktree registration at {}. Run `git worktree repair` for a worktree you still use, or `git worktree prune` if you removed it.",
+        "Check the worktree registration at {}. From the main checkout, run `git worktree repair <path-to-worktree>` with its current path, or `git worktree prune` if you removed it.",
         path.display()
     )))
 }
