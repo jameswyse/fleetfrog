@@ -14,6 +14,7 @@ import { changedMenu, ContextMenu, ContextMenuChange, OpenContextMenu } from "#/
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
+import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 import {
   defaultProjectsView,
   ProjectsView,
@@ -70,7 +71,7 @@ import {
   type OverviewProject,
 } from "./projectsView.ts";
 import { describeLoadFailure } from "./recordFields.ts";
-import { CountOpenProblems } from "./recordQueries.ts";
+import { CountOpenProblems, ReadRankedProblems } from "./recordQueries.ts";
 import { repositoriesWithoutProject } from "./repositoriesWithoutProject.ts";
 
 const Message = UiSchema.TaggedEnum({
@@ -140,6 +141,13 @@ export const ProjectsOverview = Html.component({
         !AsyncResult.isInitial(queries.preferences) &&
         usesCosts(model.viewing?.view ?? savedView(queries.preferences))
           ? recentUsage(owner, "project")
+          : undefined,
+    },
+    rankedProblems: {
+      query: ReadRankedProblems,
+      args: ({ props: { owner, shown }, queries }) =>
+        shown && loadedValue(queries.openProblems)?.some(({ problems }) => problems > 0)
+          ? { owner }
           : undefined,
     },
     openProblems: {
@@ -353,6 +361,8 @@ export const ProjectsOverview = Html.component({
           ? memberWords.project.others
           : (chosenGroup?.label ?? "Projects"));
 
+      const ranked = loadedValue(h.queries.rankedProblems);
+
       const changeView = (next: ProjectsView) => Message.ChangedView({ view: next });
 
       return h.div
@@ -402,6 +412,37 @@ export const ProjectsOverview = Html.component({
                 .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Create project")),
             ],
           }),
+          ranked &&
+            ranked.problems.length > 0 &&
+            h.section.children(
+              h.div
+                .class(titleHeading)
+                .children(h.h2.class("text-base font-semibold").children("Most reported problems")),
+              h.ul.class(`${sectionBody} divide-y divide-line`).children(
+                ranked.problems.map(({ projectId, projectName, problemId, title, reports }) =>
+                  h.li
+                    .key(problemId)
+                    .class("flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5")
+                    .children(
+                      h.a
+                        .attr(
+                          "href",
+                          AppRoute.Project.href({
+                            params: { projectId },
+                            search: { tab: "problems", problem: problemId },
+                          }),
+                        )
+                        .class(
+                          "min-w-0 grow wrap-anywhere font-medium text-accent-text underline-offset-2 hover:underline",
+                        )
+                        .children(title),
+                      h.span
+                        .class("text-sm text-ink-muted")
+                        .children(projectName, " · ", plural(reports, "report")),
+                    ),
+                ),
+              ),
+            ),
           uncountedProblems !== null &&
             h.p.attr("role", "status").class("text-sm text-ink-muted").children(uncountedProblems),
           h.div
@@ -462,4 +503,11 @@ export const ProjectsOverview = Html.component({
         );
     },
   })
-  .pipe(Component.provide([SavePreference.layer, ReadUsage.layer, CountOpenProblems.layer]));
+  .pipe(
+    Component.provide([
+      SavePreference.layer,
+      ReadUsage.layer,
+      CountOpenProblems.layer,
+      ReadRankedProblems.layer,
+    ]),
+  );

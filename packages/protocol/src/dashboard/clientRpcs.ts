@@ -74,6 +74,7 @@ import {
   ProblemClosing,
   ProblemReport,
   ProjectProblem,
+  RankedProblems,
 } from "../projects/projectProblem.ts";
 import {
   ProjectRecord,
@@ -227,6 +228,11 @@ export const ProjectRpcs = RpcGroup.make(
   Rpc.make("ReadProblems", {
     payload: { projectId: RecordTarget.fields.projectId },
     success: Schema.Array(ProjectProblem),
+    error: ProjectsUnavailable,
+  }),
+  Rpc.make("RankedProblems", {
+    payload: { limit: Count.check(Schema.isGreaterThanOrEqualTo(1)) },
+    success: RankedProblems,
     error: ProjectsUnavailable,
   }),
   Rpc.make("OpenProblems", { payload: {}, success: OpenProblems, error: ProjectsUnavailable }),
