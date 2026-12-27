@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { NodeServices } from "@effect/platform-node";
 import { DateTime, Effect, Predicate, Schema, Stream, Struct } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcessSpawner } from "effect/process";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -24,7 +24,7 @@ import { SessionList, SessionPage } from "@fleetfrog/protocol/domain/history";
 import { HomeLimits } from "@fleetfrog/protocol/domain/limits";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, connect, connectToHub, laterHub } from "./testCli.ts";
+import { cliProcess, connect, connectToHub, laterHub } from "./testCli.ts";
 
 const decodeEvents = Schema.decodeEffect(
   Schema.fromJsonString(SessionPage.mapFields(Struct.pick(["events", "usage"]))),
@@ -52,7 +52,7 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const output = yield* spawner.string(
-        ChildProcess.make(cliPath, ["sessions", "show", key.session, "--from", "1"], {
+        cliProcess(["sessions", "show", key.session, "--from", "1"], {
           env: reader.env,
         }),
       );
@@ -403,8 +403,7 @@ const cliHistory = Effect.gen(function* () {
   const { reader } = hub;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-  const cli = (...args: string[]) =>
-    spawner.string(ChildProcess.make(cliPath, args, { env: reader.env }));
+  const cli = (...args: string[]) => spawner.string(cliProcess(args, { env: reader.env }));
 
   return { ...hub, cli };
 });
@@ -455,7 +454,7 @@ test(
       const { reader } = yield* cliHistory;
 
       const run = (TZ: string, ...args: string[]) =>
-        ChildProcess.make(cliPath, args, { env: { ...reader.env, TZ } });
+        cliProcess(args, { env: { ...reader.env, TZ } });
 
       const named = yield* run("GMT+0", "usage");
       assert.equal<number>(yield* named.exitCode, 0);
@@ -613,7 +612,7 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const refusal = (...args: string[]) =>
-        spawner.string(ChildProcess.make(cliPath, args), {
+        spawner.string(cliProcess(args), {
           includeStderr: true,
         });
 
@@ -697,7 +696,7 @@ test(
 
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const run = (...args: string[]) => spawner.string(ChildProcess.make(cliPath, args, { env }));
+      const run = (...args: string[]) => spawner.string(cliProcess(args, { env }));
 
       assert.match(JSON.parse(yield* run("sessions", "list")), {
         sessions: [{ tool: "codex" }, { tool }],

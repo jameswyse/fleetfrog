@@ -1,13 +1,13 @@
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Option, Schema, Stream } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { installation, installationWithMachine } from "@fleetfrog/hub/testInstallation";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, connect } from "./testCli.ts";
+import { cliProcess, connect } from "./testCli.ts";
 
 test(
   "the CLI and its local MCP server use the token's settings access",
@@ -39,9 +39,9 @@ test(
 
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const run = (...args: string[]) => spawner.string(ChildProcess.make(cliPath, args, { env }));
+      const run = (...args: string[]) => spawner.string(cliProcess(args, { env }));
 
-      const typo = yield* ChildProcess.make(cliPath, ["settings", "list", "scannning"], { env });
+      const typo = yield* cliProcess(["settings", "list", "scannning"], { env });
       assert.equal<number>(yield* typo.exitCode, 2);
 
       for (const args of [
@@ -49,11 +49,7 @@ test(
         ["github-seconds", "--yes"],
         ["github-seconds=1800"],
       ]) {
-        const invalid = yield* ChildProcess.make(
-          cliPath,
-          ["settings", "set", "scanning", ...args],
-          { env },
-        );
+        const invalid = yield* cliProcess(["settings", "set", "scanning", ...args], { env });
 
         assert.equal<number>(yield* invalid.exitCode, 2);
       }
@@ -84,7 +80,7 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const actions = (...args: string[]) =>
-        spawner.string(ChildProcess.make(cliPath, ["actions", ...args], { env }));
+        spawner.string(cliProcess(["actions", ...args], { env }));
 
       assert.notContains(yield* actions(), "rescan");
       assert.equal(
@@ -101,8 +97,7 @@ test(
       );
       assert.contains(yield* actions(), "rescan");
 
-      const offline = yield* ChildProcess.make(
-        cliPath,
+      const offline = yield* cliProcess(
         ["actions", "run", "rescan", "--target", machineId, "--yes"],
         { env },
       );
@@ -223,7 +218,7 @@ test(
         ["actions", "list", "pull", "--target", "pond"],
         ["repos", "show", "pond"],
       ]) {
-        const ambiguous = yield* ChildProcess.make(cliPath, args, { env });
+        const ambiguous = yield* cliProcess(args, { env });
         const errors = yield* ambiguous.stderr.pipe(Stream.decodeText(), Stream.mkString);
         assert.equal<number>(yield* ambiguous.exitCode, 1);
         assert.contains(errors, "remote:example.test/north/pond");
@@ -243,8 +238,7 @@ test(
       yield* hub.agents.disconnect(machineId);
       yield* hub.feed.invalidate;
 
-      const disconnected = yield* ChildProcess.make(
-        cliPath,
+      const disconnected = yield* cliProcess(
         [
           "actions",
           "run",

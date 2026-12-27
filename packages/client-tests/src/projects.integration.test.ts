@@ -1,7 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { DateTime, Effect, Schema, Stream, Struct, Tracer } from "effect";
 import { HttpClient, HttpServerResponse } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { execute, installation, installationWithMachine } from "@fleetfrog/hub/testInstallation";
@@ -9,7 +9,7 @@ import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, connect, serve, reply, success } from "./testCli.ts";
+import { cliProcess, connect, serve, reply, success } from "./testCli.ts";
 
 import type { Checkout, GitStatus } from "@fleetfrog/protocol/domain/checkout";
 
@@ -68,9 +68,7 @@ test(
 
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const output = yield* spawner.string(
-        ChildProcess.make(cliPath, ["projects", "create", "Orchard"], { env }),
-      );
+      const output = yield* spawner.string(cliProcess(["projects", "create", "Orchard"], { env }));
 
       const receipt = yield* Schema.decodeEffect(Schema.fromJsonString(ProjectReceipt))(output);
       assert.equal(receipt.status, "Saved");
@@ -554,12 +552,12 @@ test(
       assert.match(yield* ask({}), stale);
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const result = yield* spawner.string(ChildProcess.make(cliPath, ["repos", "local"], { env }));
+      const result = yield* spawner.string(cliProcess(["repos", "local"], { env }));
 
       assert.match(JSON.parse(result), stale);
 
       const pulls = yield* spawner.string(
-        ChildProcess.make(cliPath, ["repos", "pulls", "--page", "0"], {
+        cliProcess(["repos", "pulls", "--page", "0"], {
           env,
         }),
       );
@@ -677,7 +675,7 @@ test(
         .join("");
 
       const output = yield* spawner.string(
-        ChildProcess.make(cliPath, ["mcp"], {
+        cliProcess(["mcp"], {
           env,
           stdin: Stream.make(new TextEncoder().encode(input)),
         }),
@@ -695,7 +693,7 @@ test(
         { id: 2, result: { isError: true, content: [{ text: /InternalError/ }] } },
       ]);
 
-      const cli = yield* spawner.string(ChildProcess.make(cliPath, ["projects", "list"], { env }), {
+      const cli = yield* spawner.string(cliProcess(["projects", "list"], { env }), {
         includeStderr: true,
       });
 
@@ -714,11 +712,9 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const child = yield* spawner.spawn(
-        ChildProcess.make(
-          cliPath,
-          ["projects", "rename", crypto.randomUUID(), "Orchard", "--revision", "1"],
-          { env },
-        ),
+        cliProcess(["projects", "rename", crypto.randomUUID(), "Orchard", "--revision", "1"], {
+          env,
+        }),
       );
 
       const [code, stdout, stderr] = yield* Effect.all(
@@ -761,16 +757,14 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const created = yield* spawner.string(
-        ChildProcess.make(cliPath, ["projects", "create", "Orchard", "--project", projectId], {
+        cliProcess(["projects", "create", "Orchard", "--project", projectId], {
           env,
         }),
       );
 
       assert.match(JSON.parse(created), { revision: 1 });
 
-      const project = yield* spawner.string(
-        ChildProcess.make(cliPath, ["projects", "show", projectId], { env }),
-      );
+      const project = yield* spawner.string(cliProcess(["projects", "show", projectId], { env }));
 
       assert.match(JSON.parse(project), { projectId, name: "Orchard", references: [] });
 
@@ -784,8 +778,7 @@ test(
       } as const;
 
       const receipt = yield* spawner.string(
-        ChildProcess.make(
-          cliPath,
+        cliProcess(
           [
             "projects",
             "add-reference",
@@ -913,7 +906,7 @@ test(
 
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const list = yield* spawner.string(ChildProcess.make(cliPath, ["projects", "list"], { env }));
+      const list = yield* spawner.string(cliProcess(["projects", "list"], { env }));
 
       assert.match(JSON.parse(list), {
         projects: [{ projectId: orchard }],
