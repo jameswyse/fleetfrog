@@ -40,7 +40,25 @@ impl Finished {
     }
 }
 
-pub fn child_processor_time() -> Duration {
+pub async fn measure_read<T>(read: impl Future<Output = T>) -> (T, Finished) {
+    measure(read, child_processor_time).await
+}
+
+async fn measure<T>(read: impl Future<Output = T>, cpu: impl Fn() -> Duration) -> (T, Finished) {
+    let mut read = std::pin::pin!(read);
+    let mut cost = Duration::ZERO;
+    let result = std::future::poll_fn(|cx| {
+        let before = cpu();
+        let result = read.as_mut().poll(cx);
+        cost += cpu().saturating_sub(before);
+        result
+    })
+    .await;
+
+    (result, Finished::now(cost))
+}
+
+fn child_processor_time() -> Duration {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
 
     if unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, usage.as_mut_ptr()) } != 0 {
@@ -63,6 +81,24 @@ pub fn child_processor_time() -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_read_excludes_git_time_from_other_scans_while_it_waits() {
+        let cpu = std::cell::Cell::new(Duration::ZERO);
+        let charge = |ms| cpu.set(cpu.get() + Duration::from_millis(ms));
+        let read = async {
+            charge(10);
+            tokio::task::yield_now().await;
+            charge(20);
+        };
+        let ((_, finished), _) = tokio::join!(
+            biased;
+            measure(read, || cpu.get()),
+            async { charge(1500) }
+        );
+
+        assert_eq!(finished.cost, Duration::from_millis(30));
+    }
 
     #[test]
     fn a_pass_that_costs_more_waits_longer_up_to_thirty_seconds() {

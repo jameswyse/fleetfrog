@@ -27,7 +27,7 @@ use crate::protocol::{
     AgentRequest, AgentSchedule, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot,
     RepositoryIdentity, ScanReport,
 };
-use crate::scan_pace::{Finished, child_processor_time};
+use crate::scan_pace::{Finished, measure_read};
 use crate::silent_drives::{
     PLACES_ASKED_AT_ONCE, answered, ask, ask_in_steps, drive_failed, is_silent,
 };
@@ -752,16 +752,14 @@ impl Scanner {
                 .collect();
         }
         self.first_walk.send_replace(true);
-        let before = child_processor_time();
-        let mut checkouts = self
-            .read_all(&found.locations, github_maximum_age, Refs::ReadAgain)
-            .await;
+        let (mut checkouts, finished) =
+            measure_read(self.read_all(&found.locations, github_maximum_age, Refs::ReadAgain))
+                .await;
         let away = inventory.unavailable(&mounts, &[]);
         checkouts.retain(|checkout| {
             matches!(checkout.status, CheckoutStatus::Read { .. })
                 || away.binary_search(&checkout.path).is_err()
         });
-        let finished = Finished::now(child_processor_time().saturating_sub(before));
         let read: HashSet<_> = checkouts.iter().map(|checkout| &checkout.path).collect();
         let successful: HashSet<_> = checkouts
             .iter()
@@ -1010,11 +1008,9 @@ impl Scanner {
 
     async fn report_in_use(&self, github_maximum_age: Duration) -> Result<(), String> {
         let followed = self.followed_checkouts().await;
-        let before = child_processor_time();
-        let checkouts = self
-            .read_all(&followed.in_use, github_maximum_age, Refs::ReuseUnchanged)
-            .await;
-        let finished = Finished::now(child_processor_time().saturating_sub(before));
+        let (checkouts, finished) =
+            measure_read(self.read_all(&followed.in_use, github_maximum_age, Refs::ReuseUnchanged))
+                .await;
 
         self.state.lock().unwrap().read_in_use = Some(finished);
         let mut unavailable = followed.unavailable;
@@ -1040,11 +1036,8 @@ impl Scanner {
         }
 
         let github_maximum_age = Duration::from_secs(schedule.github_seconds);
-        let before = child_processor_time();
-        let checkouts = self
-            .read_all(&quiet, github_maximum_age, Refs::ReuseUnchanged)
-            .await;
-        let finished = Finished::now(child_processor_time().saturating_sub(before));
+        let (checkouts, finished) =
+            measure_read(self.read_all(&quiet, github_maximum_age, Refs::ReuseUnchanged)).await;
 
         self.state.lock().unwrap().read_quiet = Some(finished);
         unavailable.extend(unread(&quiet, &checkouts));
