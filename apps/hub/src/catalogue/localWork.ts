@@ -222,7 +222,7 @@ export function localWork(
           const { checkout } = entry;
 
           if (
-            !checkout.unavailable &&
+            (!checkout.unavailable || stashSource?.checkout.unavailable) &&
             (!stashSource ||
               checkout.scannedAt.epochMilliseconds >
                 stashSource.checkout.scannedAt.epochMilliseconds)
@@ -297,7 +297,7 @@ export function localWork(
               ...base,
               kind: "stashes",
               branch: null,
-              path: stashSource.checkout.path,
+              path,
               stashes: stashes.total,
               ...(newest && { workedAt: newest }),
             },

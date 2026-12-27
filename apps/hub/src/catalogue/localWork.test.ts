@@ -238,8 +238,20 @@ test("the latest linked scan can add and remove stashes before the next main sca
       worktree: { _tag: "Linked", mainPath: main.path },
     };
 
-    const page = localWork(buildFleet(testFleet([machine, [main, linked]])), input, at, "admin");
-    assert.equal(page.counts.stashes, present ? 1 : 0);
+    for (const copies of [
+      [main, linked],
+      [
+        { ...main, unavailable: true },
+        { ...linked, unavailable: true },
+      ],
+    ] as const) {
+      const page = localWork(buildFleet(testFleet([machine, copies])), input, at, "admin");
+      assert.equal(page.counts.stashes, present ? 1 : 0);
+
+      if (present) {
+        assert.equal(page.rows.find((row) => row.kind === "stashes")?.path, main.path);
+      }
+    }
   }
 });
 
