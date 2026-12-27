@@ -140,6 +140,7 @@ type FleetAction = typeof FleetAction.Type;
 const descriptions = {
   Pull: "Fetch and fast-forward one or more selected checkouts.",
   Clone: "Clone existing repos or a GitHub repo into new folders on selected machines.",
+  FastForward: "Fast-forward a local branch that is not checked out.",
   Switch: "Switch a checkout to a local branch without discarding changes.",
   Stash: "Stash tracked and untracked changes in a checkout.",
   Discard:
@@ -452,6 +453,7 @@ export const fleetActions = Effect.gen(function* () {
 
       if (
         area === "pull" ||
+        area === "fast-forward" ||
         area === "switch" ||
         area === "clone" ||
         area === "stash" ||

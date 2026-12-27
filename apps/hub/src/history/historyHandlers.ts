@@ -60,15 +60,16 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const knownTimeZone = (name: string) => Cache.get(timeZones, name).pipe(rpcStorage);
 
     const asReader = Effect.fnUntraced(function* <A, E>(
-      run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>,
+      run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient | CurrentCaller>,
     ) {
       const reader = yield* historyReader(yield* CurrentCaller);
 
       return yield* run(reader);
     });
 
-    const read = <A, E>(run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>) =>
-      sql.withTransaction(asReader(run)).pipe(rpcStorage);
+    const read = <A, E>(
+      run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient | CurrentCaller>,
+    ) => sql.withTransaction(asReader(run)).pipe(rpcStorage);
 
     const readSnapshot = <A, E>(
       run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>,

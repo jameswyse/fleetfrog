@@ -1,4 +1,4 @@
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -12,7 +12,7 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { checkoutWith, current, mainGit, repository } from "../../actions/testActionTargets.ts";
-import { fleet, live, machine, offline } from "../../fleet/testFleet.ts";
+import { fleet, live, machine, offline, testPreferences } from "../../fleet/testFleet.ts";
 import {
   orchard,
   pumpSession,
@@ -59,6 +59,7 @@ const open = Effect.fnUntraced(function* (
   } = {},
 ) {
   const hub = yield* testSessionHub;
+  const preferences = yield* testPreferences;
   hub.records.push(...(options.records ?? []));
   hub.problems.push(...(options.problems ?? []));
 
@@ -71,11 +72,13 @@ const open = Effect.fnUntraced(function* (
     project: options.project ?? linkedTo(["pump"]),
     machines: snapshot.machines,
     blocked: false,
-  }).pipe(Effect.provide(yield* Layer.build(Layer.merge(hub.layer, watched))));
+  }).pipe(
+    Effect.provide(yield* Layer.build(Layer.mergeAll(hub.layer, watched, preferences.layer))),
+  );
 
   yield* TestHost.settle;
 
-  return { hub, play };
+  return { hub, play, preferences };
 });
 
 const button = (name: string) => HtmlLocator.role("button", { name });
@@ -238,6 +241,45 @@ test(
           count === 6 ? tabAddress("resources") : undefined,
         );
       }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the overview repo grid follows machine columns changed elsewhere",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences } = yield* open({
+        project: linkedTo(["pump", "valve"]),
+        fleet: {
+          ...fleet,
+          machines: [
+            { ...machine, customName: "studio" },
+            { ...offline, customName: "garage" },
+          ],
+          repositories: [
+            {
+              ...repository,
+              key: pumpKey,
+              checkouts: [machine, offline].map(({ id }) => ({
+                machineId: id,
+                checkout: checkoutWith(mainGit),
+              })),
+            },
+          ],
+        },
+      });
+
+      const headings = () =>
+        play.root.all(within("Repos", HtmlLocator.role("columnheader"))).map(Locator.textOf);
+
+      assert.deepEqual(headings(), ["Repo", "studio", "garage"]);
+      yield* SubscriptionRef.update(preferences.state, (state) => ({
+        ...state,
+        gridColumns: { columnOrder: [offline.id, machine.id], hiddenColumns: [machine.id] },
+      }));
+      yield* TestHost.settle;
+      assert.deepEqual(headings(), ["Repo", "garage"]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

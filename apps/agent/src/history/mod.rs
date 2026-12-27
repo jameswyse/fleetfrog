@@ -1,6 +1,7 @@
 mod activity;
 mod antigravity;
 mod antigravity_results;
+mod antigravity_tasks;
 mod claude;
 mod codex;
 mod content;

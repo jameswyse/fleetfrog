@@ -43,7 +43,7 @@ import { pressEscape } from "../../cleanup/testCleanupDialog.ts";
 import { AuditLogFilters } from "./AuditLogFilters.ts";
 import { AuditLogPage, FocusOlderEntry } from "./AuditLogPage.ts";
 import { CancelButton } from "./CancelButton.ts";
-import { describeEvent } from "./eventCopy.ts";
+import { describeActor, describeEvent } from "./eventCopy.ts";
 import { RunningPage } from "./RunningPage.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
@@ -939,3 +939,25 @@ test(
     }),
   ),
 );
+
+test("the audit log distinguishes expired Library versions from manual deletions", () => {
+  const entry = {
+    event: { _tag: "LibraryExpired" },
+    by: null,
+    detail: { name: "Report", version: 2 },
+  } as const;
+
+  assert.equal(describeActor(entry), "FleetFrog");
+  assert.equal(
+    describeEvent(entry),
+    "Permanently deleted version 2 of “Report” after 30 days in the Library trash",
+  );
+
+  const manual = { ...entry, event: { _tag: "LibraryErased" } } as const;
+
+  assert.equal(describeActor(manual), null);
+  assert.equal(
+    describeEvent(manual),
+    "Permanently deleted version 2 of “Report” from the Library trash",
+  );
+});

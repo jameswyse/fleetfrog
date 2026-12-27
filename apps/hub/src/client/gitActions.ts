@@ -10,7 +10,11 @@ import { validateCloneDestination, cloneSource } from "@fleetfrog/protocol/domai
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { GithubClonePath, githubClone } from "@fleetfrog/protocol/domain/github";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { cleanPullBlocker, pullBlocker } from "@fleetfrog/protocol/domain/pullEligibility";
+import {
+  cleanPullBlocker,
+  parkedFastForwards,
+  pullBlocker,
+} from "@fleetfrog/protocol/domain/pullEligibility";
 import { discardBlocker, stashBlocker } from "@fleetfrog/protocol/domain/stashEligibility";
 import {
   branchesInOtherWorktrees,
@@ -36,6 +40,9 @@ export const gitInputs = {
       cleanOnly: Schema.optionalKey(Schema.Literal(true)),
       targets: BatchRequest.cases.Pull.fields.targets.check(Schema.isMaxLength(maximumBatchRuns)),
     }),
+  },
+  FastForward: {
+    input: Schema.Struct({ ...checkoutInputs, branch: ActionRequest.cases.Switch.fields.branch }),
   },
   Clone: {
     input: Schema.Struct({
@@ -63,6 +70,7 @@ export type DiscardInput = Extract<GitAction, { _tag: "Discard" }>["input"];
 
 export const gitAreas = {
   pull: "Pull",
+  "fast-forward": "FastForward",
   clone: "Clone",
   switch: "Switch",
   stash: "Stash",
@@ -107,10 +115,18 @@ function machineProblem(machine: Machine, action: GitAction["_tag"]) {
   const label = machineLabel(machine);
   const blocker = actionBlocker(machine, action);
 
+  if (blocker?._tag === "Failed" && action === "FastForward") {
+    return `Update the FleetFrog agent on ${label} before fast-forwarding a parked branch.`;
+  }
+
   if (blocker !== null) {
     return blocker._tag === "MachineOffline"
       ? `${label} is offline. Reconnect it first.`
       : `Check the Git permissions and repo settings on ${label}.`;
+  }
+
+  if (action === "FastForward") {
+    return null;
   }
 
   if (action === "Clone") {
@@ -144,6 +160,12 @@ function discardProblem(git: GitStatus) {
 function gitProblem(action: CheckoutAction, git: GitStatus, cleanOnly: boolean) {
   if (action === "Pull") {
     return cleanOnly ? cleanPullBlocker(git) : pullBlocker(git);
+  }
+
+  if (action === "FastForward") {
+    return git.operation === null
+      ? null
+      : SkipReason.cases.OperationInProgress.make({ operation: git.operation });
   }
 
   if (action === "Stash" || action === "Discard") {
@@ -201,18 +223,25 @@ export function checkoutPage(
           : (machineProblem(machine, action) ?? statusProblem);
 
       const taken =
-        action === "Switch" || action === "Discard"
+        action === "Switch" || action === "Discard" || action === "FastForward"
           ? branchesInOtherWorktrees({ repository, machineId, checkout })
           : null;
 
-      const branches =
-        git && taken
-          ? git.branches.items.flatMap(({ name, tip }) =>
-              taken.has(name) || switchBlocker(git, name)
-                ? []
-                : [{ name, commit: tip?.sha ?? null }],
-            )
-          : undefined;
+      let branches: ReadonlyArray<{
+        name: string;
+        commit: string | null;
+        upstream?: string;
+      }> | null = null;
+
+      if (git && taken) {
+        if (action === "FastForward") {
+          branches = checkout.worktree._tag === "Main" ? parkedFastForwards(git, taken) : [];
+        } else {
+          branches = git.branches.items.flatMap(({ name, tip }) =>
+            taken.has(name) || switchBlocker(git, name) ? [] : [{ name, commit: tip?.sha ?? null }],
+          );
+        }
+      }
 
       const changes =
         (action === "Stash" || action === "Discard") && git
@@ -261,8 +290,11 @@ export function checkoutPage(
         identities.set(choiceKey(key, repositoryKey), identity);
       }
 
-      for (const { name } of branches ?? []) {
-        identities.set(choiceKey(key, name), identity);
+      for (const branch of branches ?? []) {
+        identities.set(
+          choiceKey(key, branch.name),
+          action === "FastForward" ? revisionOf(action, [identity, branch]) : identity,
+        );
       }
 
       return [{ current, guard, machine, checkout, label: repository.label }];
@@ -411,6 +443,8 @@ export function readGit(
 
   const help = {
     Pull: "Choose one or more unblocked copies. Give each machineId, repositoryKey and path in targets.",
+    FastForward:
+      "Give the machineId, main checkout path and one listed branch to fast-forward to its recorded upstream. Fetch first to refresh remote branches.",
     Switch:
       "Give the machineId, path and a listed local branch. Stash tracked changes separately first.",
     Stash:
@@ -419,7 +453,22 @@ export function readGit(
       "Give the machineId and path to discard tracked and untracked changes. Give a listed local branch too to switch to it, which keeps untracked files unless Git replaces them with tracked files. Your person approves it on a page before anything changes. Give a short reason for them to read, without secrets.",
   };
 
-  return current.length ? { current, revision, identities, help: help[action] } : undefined;
+  if (current.length === 0) {
+    return undefined;
+  }
+
+  return {
+    current:
+      action === "FastForward"
+        ? current.map(({ commit: _, branches, ...copy }) => ({
+            ...copy,
+            branches: branches?.map(({ name, upstream }) => ({ name, upstream })),
+          }))
+        : current,
+    revision,
+    identities,
+    help: help[action],
+  };
 }
 
 const planClone = Effect.fnUntraced(function* (
@@ -624,6 +673,40 @@ export const planGit = Effect.fnUntraced(function* (
     return {
       request: { _tag: "Pull", scope, targets: action.input.targets } satisfies BatchRequest,
       check,
+    };
+  }
+
+  if (action._tag === "FastForward") {
+    const { path, machineId, branch: branchName } = action.input;
+    const copy = page.copies.get(location(machineId, path));
+    const candidate = copy?.current.branches?.find(({ name }) => name === branchName);
+
+    if (!copy || !candidate?.commit || !candidate.upstream) {
+      return yield* new ActionChanged();
+    }
+
+    return {
+      request: {
+        _tag: "Targeted",
+        runs: [
+          {
+            machineId,
+            request: {
+              _tag: "FastForward",
+              path,
+              repositoryKey: copy.current.repositoryKey,
+              branch: { name: branchName, sha: candidate.commit },
+              upstream: candidate.upstream,
+            },
+          },
+        ],
+      } satisfies BatchRequest,
+      check: (latest: GitFleet) => {
+        const { identities } = checkoutPage(latest, "FastForward", target);
+
+        return (id: MachineId, checkoutPath: string) =>
+          matches(identities, location(id, checkoutPath)) ? null : changed;
+      },
     };
   }
 

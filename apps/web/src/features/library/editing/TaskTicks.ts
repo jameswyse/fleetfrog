@@ -5,6 +5,7 @@ import { tabVisible } from "#/rpc/tabVisible.ts";
 
 import { readEmojiCodes } from "../../markdown/emojiCodes.ts";
 import { Tick, tickTasks } from "../../markdown/tasks.ts";
+import { frontMatter, taskMatching } from "../preview/markdown/frontMatter.ts";
 import { describeTextRefusal, SaveText, TextPlace } from "./SaveText.ts";
 
 const togetherFor = "1500 millis";
@@ -69,10 +70,19 @@ const makeTicks = Effect.gen(function* () {
         .save(place, ({ read: readLatest }) =>
           Effect.gen(function* () {
             const before = yield* readLatest;
-            const after = tickTasks(before, ticks, yield* readEmojiCodes(before));
+            const { length } = yield* frontMatter(before);
+            const body = before.slice(length);
+
+            const after = tickTasks(
+              body,
+              ticks,
+              yield* readEmojiCodes(body),
+              taskMatching(before, length),
+            );
+
             lost = after.lost;
 
-            return after.text === before ? null : after.text;
+            return after.text === body ? null : before.slice(0, length) + after.text;
           }),
         )
         .pipe(Effect.result);

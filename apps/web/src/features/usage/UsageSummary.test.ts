@@ -33,7 +33,7 @@ const RoutedSummary = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(ProjectRoute, model, (route) => Message.ChangedRoute({ route })),
   ],
-  view: (h, route) => UsageSummary(h, { props: { owner: "tester", route, titleClass: "" } }),
+  view: (h, route) => UsageSummary(h, { props: { owner: "tester", route } }),
 });
 
 const openSummary = Effect.fnUntraced(function* (

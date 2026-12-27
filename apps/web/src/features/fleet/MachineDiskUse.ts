@@ -367,7 +367,7 @@ export const MachineDiskUse = Html.component({
       const watched = AsyncResult.isSuccess(h.queries.diskUse) ? h.queries.diskUse.value : null;
 
       if (watched === null) {
-        return paneLoadingMark(h);
+        return paneLoadingMark(h, "Hub");
       }
 
       if (watched._tag === "Failed") {

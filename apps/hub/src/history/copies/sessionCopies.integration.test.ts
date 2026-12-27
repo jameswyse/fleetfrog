@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { execute } from "../../client/testInstallation.ts";
 import { hubSessionId } from "../recordingId.ts";
 import { claudeResponse, common, folder, line, origin, usageRead } from "../testHistory.ts";
 import { sessionLibrary } from "../testSessions.ts";
@@ -62,7 +63,7 @@ const recordings = Effect.gen(function* () {
       startedIn = origin.folder,
     }: {
       native?: string;
-      from?: Recorded | null;
+      from?: Pick<Recorded, "native"> | null;
       parent?: Recorded | null;
       tool?: "claude-code" | "codex";
       after?: HistoryPosition;
@@ -1102,13 +1103,21 @@ test(
   "a Codex fork of a moved session goes to the project its folder matches",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, rpc, owner, upload, project, otherProject } = yield* recordings;
+      const { reader, rpc, owner, upload, project, otherProject, copyFinder } = yield* recordings;
       const tool = "codex";
       const main = yield* upload(turns(1), { tool });
       const move = { _tag: "Move", session: main.id, from: project, project: otherProject };
       assert.equal((yield* rpc(owner, move)).outcome, "Success");
       const fork = yield* upload(turns(1), { tool, from: main });
+      yield* copyFinder.findCopies;
       assert.match(yield* reader.client("Session", { session: fork.id }), { session: { project } });
+      assert.deepEqual(yield* listed(reader.client), bySession([alone(main.id), alone(fork.id)]));
+      assert.equal(
+        (yield* rpc(owner, { ...move, from: otherProject, project })).outcome,
+        "Success",
+      );
+      yield* copyFinder.findCopies;
+      assert.equal((yield* listed(reader.client)).length, 1);
     }),
   ),
 );
@@ -1308,6 +1317,183 @@ test(
       assert.equal(top.session, second.id);
       assert.deepEqual(top.wholeCost, cost);
       assert.equal(Math.round(cost.known / top.cost), 4);
+    }),
+  ),
+);
+
+test(
+  "a retimed full Codex copy needs a recorded source and separates when either branch changes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, upload, copyFinder } = yield* recordings;
+      const tool = "codex";
+      const main = yield* record(turns(2), { tool });
+      const retimed = turns(2).map((row) => row.replace("T10:", "T11:"));
+      const copy = yield* record(retimed, { tool, from: main });
+      assert.match(yield* listed(reader.client), [{ session: copy.id }]);
+
+      const unrelated = yield* record(
+        retimed.map((row) => row.replace("T11:", "T12:")),
+        { tool },
+      );
+
+      const fork = yield* record(
+        retimed.map((row) => row.replace("Question 2", "A different prompt")),
+        { tool, from: main },
+      );
+
+      assert.deepEqual(
+        (yield* listed(reader.client)).map(({ session }) => session),
+        bySession([copy, fork, unrelated].map(({ id }) => alone(id))).map(({ session }) => session),
+      );
+
+      yield* upload([prompt("Another question")], {
+        native: copy.native,
+        tool,
+        after: copy.position,
+        target: retimed.length + 1,
+      });
+      const separate = bySession([main, copy, unrelated, fork].map(({ id }) => alone(id)));
+      assert.deepEqual(yield* listed(reader.client), separate);
+      yield* copyFinder.findCopies;
+      assert.deepEqual(yield* listed(reader.client), separate);
+    }),
+  ),
+);
+
+test(
+  "Codex copies of copies keep the original prompt's cost when only the original has token counts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, usageCounter } = yield* recordings;
+      const tool = "codex";
+
+      const messages = [
+        start,
+        line({ ...common, at: time(1), kind: "user", body: "Water the trees" }),
+        reply(2, "Done"),
+      ];
+
+      const last = { input: 400, output: 100, cached: 0, reasoning: 0 };
+
+      const charge = line({
+        ...common,
+        at: time(2),
+        kind: "usage",
+        model: "gpt-5",
+        turn: "turn",
+        request: null,
+        last,
+        total: last,
+      });
+
+      const original = yield* record([...messages, charge], { tool });
+      yield* usageCounter.countStale;
+
+      const costOf = (session: typeof SessionId.Type) =>
+        reader
+          .client("PromptTotals", { session })
+          .pipe(Effect.map((totals) => totals.at(-1)?.cost?.known));
+
+      const cost = yield* costOf(original.id);
+      assert(cost !== undefined && cost > 0);
+
+      const second = yield* record(
+        messages.map((row) => row.replace("T10:", "T11:")),
+        { tool, from: original },
+      );
+
+      const previous = yield* record([start], { tool });
+
+      const third = yield* record(
+        messages.map((row) => row.replace("T10:", "T12:")),
+        { tool, from: second, native: previous.native },
+      );
+
+      yield* usageCounter.countStale;
+      assert.match(yield* listed(reader.client), [{ session: third.id }]);
+      assert.equal(yield* costOf(third.id), cost);
+    }),
+  ),
+);
+
+test(
+  "a late middle Codex copy connects the original to its latest copy",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const tool = "codex";
+      const first = yield* record(turns(1), { tool });
+      const middle = { native: randomUUID() };
+
+      const last = yield* record(
+        turns(1).map((row) => row.replace("T10:", "T12:")),
+        { tool, from: middle },
+      );
+
+      assert.deepEqual(yield* listed(reader.client), bySession([alone(first.id), alone(last.id)]));
+      yield* record(
+        turns(1).map((row) => row.replace("T10:", "T11:")),
+        { tool, from: first, native: middle.native },
+      );
+      assert.match(yield* listed(reader.client), [{ session: last.id }]);
+    }),
+  ),
+);
+
+test(
+  "linking a folder to a different project separates full Codex copies",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, editor, machineId, otherProject, copyFinder } = yield* recordings;
+      const tool = "codex";
+      const first = yield* record(turns(1), { tool, startedIn: "/orchard" });
+
+      const last = yield* record(
+        turns(1).map((row) => row.replace("T10:", "T12:")),
+        { tool, from: first },
+      );
+
+      assert.match(yield* listed(reader.client), [{ session: last.id }]);
+      yield* execute(editor.client, {
+        _tag: "AddReference",
+        projectId: otherProject,
+        commandId: randomUUID(),
+        linkId: randomUUID(),
+        target: { _tag: "Folder", machineId, path: "/orchard" },
+        label: "Folder",
+        purpose: "Work",
+      });
+      yield* copyFinder.findCopies;
+      assert.deepEqual(yield* listed(reader.client), bySession([alone(first.id), alone(last.id)]));
+    }),
+  ),
+);
+
+test(
+  "identical Codex forks group when their longer source arrives last",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const tool = "codex";
+      const from = { native: randomUUID() };
+
+      const first = yield* record(
+        turns(1).map((row) => row.replace("T10:", "T11:")),
+        { tool, from },
+      );
+
+      const last = yield* record(
+        turns(1).map((row) => row.replace("T10:", "T12:")),
+        { tool, from },
+      );
+
+      assert.deepEqual(yield* listed(reader.client), bySession([alone(first.id), alone(last.id)]));
+      const source = yield* record(turns(2), { tool, native: from.native });
+      assert.deepEqual(
+        (yield* listed(reader.client)).map((row) => row.session),
+        [source.id, last.id].toSorted(),
+      );
     }),
   ),
 );

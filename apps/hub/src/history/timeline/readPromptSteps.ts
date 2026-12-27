@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { responseCosts } from "../../usage/responseCosts.ts";
+import { responseKeys } from "../../usage/usageCounter.ts";
 import { recordedFailures } from "../activity/callFailures.ts";
 import { readCompactions } from "../activity/readCompactions.ts";
 import { callSummary } from "../callSummary.ts";
@@ -12,6 +13,7 @@ import { buildSteps } from "./buildSteps.ts";
 import { eventTime, formatTime, later, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { promptOf, runsWithWork } from "./placeRuns.ts";
+import { readPromptMachineUsage } from "./readPromptMachineUsage.ts";
 import {
   addCosts,
   addRuns,
@@ -118,7 +120,7 @@ const priceResponses = Effect.fnUntraced(function* (
   owner: UserId,
   responses: readonly PlacedResponse[],
 ) {
-  const keys = responses.map(({ key }) => key);
+  const keys = responses.flatMap(responseKeys);
   const counted = [...(yield* responsesCountedHere(owner, responses, keys))];
   const position = new Map(counted.map((response, index) => [response, index]));
   const costs = yield* responseCosts(counted, (response) => position.get(response) ?? 0);
@@ -237,9 +239,13 @@ export const readPromptSteps = Effect.fnUntraced(function* (
     };
   };
 
+  const main = timelineRun(prompt);
+  const machineUsage = yield* readPromptMachineUsage(family.machine, prompt.at, main.end);
+
   return {
+    ...(machineUsage && { machineUsage }),
     ...(family.numbering !== undefined && { numbering: family.numbering }),
     startedAt: formatTime(prompt.at),
-    runs: [timelineRun(prompt), ...working.filter((run) => run !== prompt).map(timelineRun)],
+    runs: [main, ...working.filter((run) => run !== prompt).map(timelineRun)],
   } satisfies PromptSteps;
 });

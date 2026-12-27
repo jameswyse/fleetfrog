@@ -228,7 +228,7 @@ export const AppShell = Html.component({
         view: (toasts) => {
           const body =
             remembering !== null && remembered === null
-              ? PageFallback(h, { key: "remembering", props: { route, status: "Initial" } })
+              ? PageFallback(h, { key: "remembering", props: { route, status: "Remembering" } })
               : page(h, remembered ?? route, user, pageRevision, asked);
 
           return h.div
@@ -244,7 +244,7 @@ export const AppShell = Html.component({
                 .children("Skip to content"),
               h.header
                 .class(
-                  "app-header sticky top-0 z-[5] h-(--app-header-height) border-b border-line bg-surface/90 backdrop-blur",
+                  "app-header sticky short:has-[+main_[data-preview-grid]]:relative top-0 z-[5] h-(--app-header-height) border-b border-line bg-surface/90 backdrop-blur",
                 )
                 .children(
                   h.div

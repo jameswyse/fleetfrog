@@ -1161,3 +1161,101 @@ test(
     }),
   ),
 );
+
+test(
+  "a Claude scratchpad identifies a starter that arrives later without making the session a subagent",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const { history, machineId, key, claude, position, project, reader, describer, owner, rpc } =
+        hub;
+
+      const starter = hubSessionId("claude-code", {
+        session: NativeSessionId.make(claude.session),
+        subagent: null,
+      });
+
+      const scratch = `/private/tmp/claude-501/-private-path-backend/${claude.session}/scratchpad`;
+
+      const upload = Effect.fnUntraced(function* (
+        path: string,
+        at: string,
+        session: string = randomUUID(),
+      ) {
+        const pieces = [header, line({ ...common, at, kind: "user", body: "Check the pond." })];
+        yield* history.append(machineId, {
+          ...key,
+          session,
+          position,
+          pieces,
+          target: pieces.length,
+          origin: { ...origin, folder: path, repository: null },
+        });
+
+        return session;
+      });
+
+      const later = "2026-09-01T10:01:00.000Z";
+      const child = yield* upload(`${scratch}/work`, later);
+      const earlier = yield* upload(scratch, "2026-09-01T09:59:00.000Z");
+      const unrelated = yield* upload(scratch.replace("-backend", "-another"), later);
+      const escaped = yield* upload(`${scratch}/../elsewhere`, later);
+      yield* describer.describeUnread;
+      assert.equal(yield* projectOf(hub, child), null);
+      const pieces = [header, claudeResponse("work", "2026-09-01T10:00:00.000Z", 4)];
+      yield* history.append(machineId, { ...claude, position, pieces, target: pieces.length });
+      yield* describer.describeUnread;
+      const children = yield* reader.client("Sessions", { startedBy: starter });
+      assert.match(children.sessions, [
+        { session: child, project, startedBy: { session: starter, kind: "app" } },
+      ]);
+
+      for (const id of [earlier, unrelated, escaped]) {
+        assert.equal(yield* projectOf(hub, id), null);
+      }
+
+      const nestedId = randomUUID();
+      const nestedFolder = `${scratch}/nested`;
+      const encoded = nestedFolder.replaceAll(/[^a-zA-Z0-9]/g, "-");
+
+      const leaf = yield* upload(
+        `/tmp/claude/${encoded}/${nestedId}/scratchpad`,
+        "2026-09-01T10:02:00.000Z",
+      );
+
+      const nestedPieces = [header, claudeResponse("nested", later, 2)];
+      yield* history.append(machineId, {
+        ...claude,
+        session: nestedId,
+        position,
+        pieces: nestedPieces,
+        target: nestedPieces.length,
+        origin: { ...origin, folder: nestedFolder, repository: null },
+      });
+      const sibling = yield* upload(`${scratch}/second`, later);
+      yield* describer.describeUnread;
+      assert.equal(yield* projectOf(hub, sibling), project);
+
+      const changed = yield* upload(scratch, later);
+      yield* describer.describeUnread;
+      assert.equal(yield* projectOf(hub, changed), project);
+      yield* upload(scratch.replace(claude.session, randomUUID()), later, changed);
+      yield* describer.describeUnread;
+      assert.equal(yield* projectOf(hub, changed), null);
+
+      const separate = randomUUID();
+      yield* hub.create(separate, hub.editor.client, "remote:example.test/garden");
+      yield* addFolder(hub, separate, `${scratch}/work`);
+      assert.equal(yield* projectOf(hub, child), separate);
+      assert.equal(yield* projectOf(hub, leaf), project);
+      yield* rpc(owner, { _tag: "Purge", session: starter, otherCopies: 0 });
+      assert.equal(yield* projectOf(hub, child), separate);
+      assert.equal(yield* projectOf(hub, sibling), project);
+      assert.equal(
+        (yield* reader.client("Outline", { session: SessionId.make(child) })).session.startedBy,
+        null,
+      );
+    }),
+  ),
+);

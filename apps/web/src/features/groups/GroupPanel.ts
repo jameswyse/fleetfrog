@@ -155,7 +155,7 @@ export function GroupPanel<M>(
       !single &&
         h.div
           .class(
-            "min-w-0 space-y-3 md:sticky md:top-0 md:self-start md:max-h-[min(29rem,calc(100dvh-15rem))] md:overflow-y-auto",
+            "min-w-0 space-y-3 md:sticky md:top-0 md:self-start md:max-h-[clamp(10rem,100dvh-15rem,29rem)] md:overflow-y-auto md:short:static md:short:max-h-none",
             editing && "max-md:hidden",
           )
           .children(

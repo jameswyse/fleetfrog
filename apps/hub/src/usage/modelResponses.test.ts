@@ -182,3 +182,144 @@ test("a message reported tens of thousands of times is still one response", () =
   assert.match(responses, [{ input: 10, output: 39_999 }]);
   assert.equal(responses[0]?.reports.length, 40_000);
 });
+
+test("an identified Codex response without a running total keeps its model and counts once", () => {
+  const missing = { ...common, responseId: "resp-1", last: counts(40, 5, 15, 2) };
+  const { responses, unusable } = modelResponses([missing, { ...missing, turn: "another" }]);
+  assert.deepEqual(unusable, []);
+  assert.match(responses, [{ model: "heron", input: 25, cacheRead: 15, output: 5, reasoning: 2 }]);
+  assert.deepEqual(modelResponses([{ ...common, last: missing.last }]).unusable, [0]);
+});
+
+test("a named Codex report fills a missing model without adding to the next running total", () => {
+  const last = counts(40, 5, 15, 2);
+  const report = { ...common, responseId: "resp-1", last };
+  const { responses, unusable } = modelResponses([report, { ...report, model: null, total: last }]);
+  assert.deepEqual(unusable, []);
+  assert.match(responses, [{ model: "heron", input: 25, cacheRead: 15, output: 5 }]);
+});
+
+test("a gap with several Codex models keeps the running total and leaves unexplained tokens unpriced", () => {
+  const first = { ...common, last: counts(10, 1), total: counts(10, 1) };
+  const missing = { ...common, responseId: "resp-2", last: counts(20, 2) };
+
+  const next = {
+    ...common,
+    model: "swift",
+    responseId: "resp-3",
+    last: counts(30, 3),
+    total: counts(90, 9),
+  };
+
+  assert.match(modelResponses([first, missing, next]).responses, [
+    { input: 10 },
+    { input: 80, model: null },
+  ]);
+});
+
+test("an identified Codex report survives the first running total and a counter reset", () => {
+  const missing = { ...common, responseId: "resp-b", last: counts(20, 2) };
+  const next = { ...common, responseId: "resp-c", last: counts(30, 3), total: counts(30, 3) };
+  assert.match(sessionTokens([missing, next]), { input: 50, output: 5, unresolved: 0 });
+  const first = { ...common, last: counts(500, 50), total: counts(500, 50) };
+  assert.match(sessionTokens([first, missing, next]), { input: 550, output: 55, unresolved: 0 });
+});
+
+test("an earlier Codex response replayed on another turn does not reset the running total", () => {
+  const first = { ...common, responseId: "resp-a", last: counts(10, 1), total: counts(10, 1) };
+  const second = { ...first, responseId: "resp-b", total: counts(20, 2) };
+  const third = { ...first, responseId: "resp-c", total: counts(30, 3) };
+  assert.match(sessionTokens([first, second, { ...first, turn: "again" }, third]), {
+    input: 30,
+    output: 3,
+  });
+  assert.match(sessionTokens([first, { ...second, responseId: "resp-a" }, third]), {
+    input: 20,
+    output: 2,
+  });
+});
+
+test("identified Codex reports can explain the whole rise across two models", () => {
+  const first = { ...common, last: counts(10, 1), total: counts(10, 1) };
+  const missing = { ...common, responseId: "resp-b", last: counts(20, 2, 10, 1) };
+
+  const next = {
+    ...common,
+    responseId: "resp-c",
+    model: "swift",
+    last: counts(30, 3),
+    total: counts(60, 6, 10, 1),
+  };
+
+  const result = modelResponses([first, missing, next]);
+  assert.deepEqual(result.unusable, []);
+  assert.match(result.responses, [
+    { input: 10 },
+    { model: "heron", input: 10, cacheRead: 10, output: 2 },
+    { model: "swift", input: 30, output: 3 },
+  ]);
+});
+
+test("an ID on a repeated total names the original Codex charge", () => {
+  const original = { ...common, model: null, last: counts(10, 1), total: counts(10, 1) };
+  const repeat = { ...original, at: "2026-06-04T10:00:00Z", responseId: "resp-a", model: "heron" };
+  const { responses } = modelResponses([original, repeat]);
+  assert.equal(responses.length, 1);
+  assert.match(responses, [{ model: "heron", at: original.at, input: 10, output: 1 }]);
+  assert(responses[0]?.copyKey);
+
+  const reversed = modelResponses([
+    { ...original, responseId: "resp-a" },
+    { ...original, model: repeat.model, at: repeat.at },
+  ]);
+
+  assert.match(reversed.responses, [{ model: "heron", at: original.at, input: 10, output: 1 }]);
+});
+test("a late replay does not undo an already explained Codex rise", () => {
+  const named = (responseId: string, n: number, total: number | null) => ({
+    ...common,
+    responseId,
+    last: counts(n, n / 10),
+    total: total === null ? null : counts(total, total / 10),
+  });
+
+  const events = [
+    named("a", 10, 10),
+    named("b", 20, null),
+    named("c", 30, 60),
+    named("b", 20, 30),
+    named("d", 40, 100),
+  ];
+
+  assert.match(sessionTokens(events), { input: 100, output: 10, unresolved: 0 });
+
+  const unnamed = events.map((event, i) =>
+    i === 3 ? { ...common, last: event.last, total: event.total } : event,
+  );
+
+  assert.match(sessionTokens(unnamed), { input: 100, output: 10, unresolved: 0 });
+});
+
+test("a running total can confirm an identified report after the agent has consumed its ID", () => {
+  const first = { ...common, last: counts(10, 1), total: counts(10, 1) };
+  const pending = { ...common, responseId: "resp-b", last: counts(20, 2) };
+  const repeat = { ...common, model: null, last: pending.last, total: counts(30, 3) };
+  const result = modelResponses([first, pending, repeat]);
+  assert.match(result.responses, [{ input: 10 }, { input: 20, model: "heron" }]);
+  assert(result.responses[1]?.copyKey);
+  assert.match(sessionTokens([pending, { ...repeat, total: pending.last }]), {
+    input: 20,
+    output: 2,
+    unresolved: 0,
+  });
+});
+
+test("an inherited running total confirms a named report at the start of a resumed session", () => {
+  const last = counts(10, 1);
+  const pending = { ...common, last, responseId: "resp-a" };
+  assert.match(sessionTokens([pending, { ...common, last, total: counts(110, 11) }]), {
+    input: 10,
+    output: 1,
+    unresolved: 0,
+  });
+});

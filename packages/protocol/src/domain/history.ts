@@ -3,7 +3,7 @@ import { Schema, Struct } from "effect";
 import { replyName } from "#replyName";
 
 import { Amount, Count } from "./count.ts";
-import { MachineId } from "./machine.ts";
+import { MachineId, Share } from "./machine.ts";
 import { isStorableText } from "./storableText.ts";
 
 export const HistoryTool = Schema.Literals([
@@ -534,6 +534,7 @@ export const PromptSender = Schema.Union([
 export type PromptSender = typeof PromptSender.Type;
 
 export const SessionOutline = Schema.Struct({
+  forkedFrom: Schema.optionalKey(Schema.Struct({ session: SessionId, title })),
   session: Schema.Struct({
     ...SessionPage.fields.session.fields,
     ...about,
@@ -549,6 +550,7 @@ export const SessionOutline = Schema.Struct({
       at: common.at,
       fromAgent: Schema.Boolean,
       sender: Schema.optionalKey(PromptSender),
+      replyOutcome: Schema.optionalKey(Schema.Literals(["failed", "interrupted"])),
       text: Schema.String,
     }),
   ),
@@ -733,8 +735,31 @@ export const TimelineRun = Schema.Struct({
 });
 export type TimelineRun = typeof TimelineRun.Type;
 
+const sampledUsage = Schema.NullOr(
+  Schema.Struct({
+    average: Share,
+    peak: Share,
+    readings: Count,
+  }),
+);
+
+export const PromptMachineUsage = Schema.Struct({
+  machineId: MachineId,
+  cpu: sampledUsage,
+  memory: sampledUsage,
+  samples: Schema.NonEmptyArray(
+    Schema.Struct({
+      offsetMs: Count,
+      cpu: Schema.NullOr(Share),
+      memory: Schema.NullOr(Share),
+    }),
+  ),
+});
+export type PromptMachineUsage = typeof PromptMachineUsage.Type;
+
 export const PromptSteps = Schema.Struct({
   numbering,
+  machineUsage: Schema.optionalKey(PromptMachineUsage),
   startedAt: common.at,
   runs: Schema.NonEmptyArray(TimelineRun),
 });

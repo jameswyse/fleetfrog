@@ -40,7 +40,7 @@ export const PreferenceSettings = Html.component({
         return h.div();
       }
 
-      const { colorScheme, blurPersonal, libraryScripts } = prefs.value;
+      const { colorScheme, fahrenheit, blurPersonal, libraryScripts } = prefs.value;
       const change = (patch: PreferencesPatch) => Message.ChangedPreference({ patch });
 
       return SettingsSection(h, {
@@ -54,6 +54,16 @@ export const PreferenceSettings = Html.component({
               labelledBy: "account-theme",
               onPick: (value) => change({ colorScheme: value }),
               className: "w-64 max-w-full",
+            }),
+          }),
+          SettingsRow(h, {
+            title: "Show temperatures in Fahrenheit",
+            htmlFor: "fahrenheit",
+            control: Switch(h, {
+              id: "fahrenheit",
+              label: "Show temperatures in Fahrenheit",
+              checked: fahrenheit,
+              onToggle: (on) => change({ fahrenheit: on }),
             }),
           }),
           SettingsRow(h, {

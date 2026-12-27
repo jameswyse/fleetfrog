@@ -38,7 +38,7 @@ export const previewFailure = <M>(
       Button(h, { disabled: retrying, onPress: retry }).children("Try again"),
     );
 
-export const previewLoading = <M>(h: Html.H<M>) => paneLoadingMark(h, "size-full");
+export const previewLoading = <M>(h: Html.H<M>) => paneLoadingMark(h, "Hub", "size-full");
 
 export const previewEmpty = <M>(h: Html.H<M>) =>
   h.p

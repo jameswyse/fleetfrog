@@ -18,6 +18,8 @@ export function testHubConfig(overrides: Partial<HubConfig["Service"]> = {}) {
     dashboardSocket: null,
     webRoot: null,
     authModeOverride: null,
+    allowedHosts: null,
+    trustedProxies: null,
     checkForReleases: false,
     projects: "memory",
     demo: false,

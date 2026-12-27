@@ -129,6 +129,127 @@ test(
 );
 
 test(
+  "front matter stays intact when ticking a task and opening the source",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const header =
+        "---\r\ntitle: 'Pump: report'\r\ntags: [orchard, water]\r\nnotes: |\r\n  - [ ] Prime the pump\r\n---\r\n";
+
+      const { play, newest } = yield* openReport(header + chores);
+      yield* play.expect(Locator.attr("aria-label", "Document properties")).toExist();
+      yield* play.expect(Locator.text("Pump: report")).toExist();
+      yield* play.expect(Locator.text("orchard, water")).toExist();
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue((header + chores).replaceAll("\r\n", "\n"));
+      yield* play.click(button("Close editor"));
+      yield* TestHost.settle;
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* afterAMoment;
+      const updated = header + chores.replace("[ ]", "[x]");
+      assert.equal(newest(3), updated);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "nested properties keep their indentation and aliases stay literal",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openReport(
+        "---\narea: &site Orchard\nlocation: *site\nowner:\n  name: Sam\n  team: Green\n...\n" +
+          chores,
+      );
+
+      yield* play.expect(Locator.text("*site")).toExist();
+      yield* play.expect(Locator.text("name: Sam\nteam: Green")).toExist();
+      assert(play.root.get(task("Prime the pump")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a queued task never moves into the properties when another edit breaks the header",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const notes = "---\nnotes: |\n\n  - [ ] Prime the pump\n\n";
+      const { play, saveElsewhere, hub } = yield* openReport(notes + "---\n" + chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* saveElsewhere(notes + "bad: [\n---\n# Chores\n");
+      yield* afterAMoment;
+      assert.deepEqual(hub.saves, []);
+      yield* play.expect(Locator.text("wasn’t ticked")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new malformed header cannot capture a task removed from ordinary Markdown",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, saveElsewhere, hub } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* saveElsewhere("---\nnotes: |\n\n  - [ ] Prime the pump\n\nbad: [\n---\n# Chores\n");
+      yield* afterAMoment;
+      assert.deepEqual(hub.saves, []);
+      yield* play.expect(Locator.text("wasn’t ticked")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new properties table leaves a queued task in the body intact",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const header = "---\ntags: ['[]']\n---\n";
+      const { play, saveElsewhere, newest } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* saveElsewhere(header + chores);
+      yield* afterAMoment;
+      assert.equal(newest(4), header + chores.replace("[ ]", "[x]"));
+      yield* play.expect(Locator.text("'[]'")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a commented YAML end marker leaves the following heading and rule in the document",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openReport(
+        "---\nlocations: ['Brisbane, AU', 'Sydney, AU']\ntags: []\n... # end\n# Findings\n\n---\nBody",
+      );
+
+      assert(play.root.get(HtmlLocator.role("heading", { name: "Findings" })));
+      yield* play.expect(Locator.text("[]")).toExist();
+      yield* play.expect(Locator.text("'Brisbane, AU', 'Sydney, AU'")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an unresolved YAML alias leaves the header in the document",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openReport("---\nowner: {name: *unknown}\n---\n\n# Body");
+      yield* play.expect(Locator.attr("aria-label", "Document properties")).toHaveCount(0);
+      assert(play.root.get(Locator.text("*unknown")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "thematic breaks around prose stay in the document",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openReport("---\nA paragraph.\n---\n\nMore text.");
+      yield* play.expect(Locator.attr("aria-label", "Document properties")).toHaveCount(0);
+      assert(play.root.get(Locator.text("A paragraph.")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "tasks ticked close together become one version that keeps the item's other files",
   testEffect(() =>
     Effect.gen(function* () {

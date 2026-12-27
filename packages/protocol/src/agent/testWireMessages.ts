@@ -43,7 +43,7 @@ const system = {
   cpu: { model: "fixture", cores: 4 },
   memoryBytes: 8192,
   bootedAt: at,
-  versions: { git: "2.0.0" },
+  versions: { git: "2.0.0", nodejs: "24.11.0", pnpm: "10.7.1", docker: "29.0.2" },
 };
 
 const machines = [
@@ -78,6 +78,12 @@ const actions = ["Fetch", "Stash", "Discard", "Archive", "Unarchive"]
   .map((name) => tag(name, { path }))
   .concat([
     tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
+    tag("FastForward", {
+      path,
+      repositoryKey: "remote:git.example.invalid/fixture/repo",
+      branch: { name: branch, sha },
+      upstream: "origin/parked",
+    }),
     tag("Clone", { url, destination: path }),
     tag("Switch", { path, branch, stashChanges: false, discardChanges: false }),
     tag("Switch", { path, branch, stashChanges: true, discardChanges: false }),
@@ -128,6 +134,7 @@ const capabilities = {
   measuresDiskUse: true,
   checksGitState: true,
   checksDiscard: true,
+  fastForwardsBranches: true,
 };
 
 const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
@@ -225,8 +232,9 @@ const fullGit = {
   changed: capped({ path: "new", originalPath: "old", staged: "R", unstaged: "." }),
   untracked: capped("file"),
   lastFetchedAt: at,
+  lastEditedAt: at,
   operation: "cherry-pick",
-  stashes: capped({ index: 1, message: "fixture", sha }),
+  stashes: capped({ index: 1, message: "fixture", sha, createdAt: at }),
   branches: capped({
     name: branch,
     upstream,
@@ -639,6 +647,7 @@ export const wireMessages = {
         loadAverage: [1.25, 0.5, 0.25],
         networkSpeed: { receivedBytesPerSecond: 1_250_000, sentBytesPerSecond: 48_000 },
         cpuCelsius: 52.5,
+        gpuUsedShare: 0.25,
         sampledAt: at,
       },
       tailscaleNode: "n292kg92CNTRL",
@@ -662,6 +671,7 @@ export const wireMessages = {
         loadAverage: [1.25, 0.5, 0.25],
         networkSpeed: { receivedBytesPerSecond: 1_250_000, sentBytesPerSecond: 48_000 },
         cpuCelsius: 52.5,
+        gpuUsedShare: 0.25,
       },
     },
     { usage: { cpuUsedShare: null, memoryUsedBytes: null, loadAverage: [1.25, 0.5, 0.25] } },

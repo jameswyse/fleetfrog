@@ -92,7 +92,9 @@ Codex, Claude Code, DeepSeek Harness and Pi can name or rename a session at any 
 
 The title a [T3 Code thread](#t3-code-threads) has now replaces all of these.
 
-A session can start another in two ways. `parent` is the link a tool records for its own subagents. `started_by` is a session the hub matched because an app such as T3 Code passed on the prompt. Lists nest both. Everything that follows `parent` ignores `started_by`: a session's cost and usage include its subagents only, and moving, sharing and purging a session leave the sessions it started through an app alone.
+A session can start another in several ways. `parent` is the link a tool records for its own subagents. `started_by` is a session the hub matched because an app such as T3 Code passed on the prompt. Lists nest both. Everything that follows `parent` ignores `started_by`: a session's cost and usage include its subagents only, and moving, sharing and purging a session leave the sessions it started through an app alone.
+
+A session in a Claude Code scratchpad can also have a starter. Its path must name a Claude Code session on the same machine and match that session's encoded folder. The session must have responded before the new one began. An explicit folder link or repository takes precedence over the starter's project. The two sessions keep separate usage and deletion controls. Deleting the starter leaves the scratch session in its last inherited project.
 
 A prompt can name any thread, so the hub saves that claim as the session's `sender` and checks it. A session proves which thread it ran in when an app's tool result names the caller's thread or a handoff names it. Codex scripts can print as much or as little of a result as they like. The hub reads a result only when the script names the tool once and the result names one thread.
 
@@ -149,7 +151,7 @@ The [copy finder](../../apps/hub/src/history/copies/copyFinder.ts) checks every 
 
 A reply or call of its own makes a session a fork, and it keeps its own row. A prompt, notice or tool result of its own doesn't, because an app can interrupt a prompt or trim a result as it switches. The hub saves which session is the latest in `copy_of`, and the positions of the entries the latest doesn't have in `unshared`. An earlier copy always points straight at the latest. When a session gets more events, the hub compares it again, so a copy that someone continues separately becomes a fork. When a new copy takes the front, the hub compares every earlier copy with it, and one it no longer covers gets its own row. An entry leaves `unshared` once the latest copy has it too, such as a prompt sent again.
 
-Codex gives a fork new times, so its forks never match this way.
+Codex can give copied messages new times. When a fork names its source, the hub can also compare it with that session and other forks connected through recorded sources on the same machine and in the same project. For these forks the sequence of prompts, replies, instructions, compactions, tool calls and results must match in full, ignoring timestamps and turn IDs. When either session grows, the hub separates the copies before comparing them again.
 
 - **Lists, counts and search.** The latest copy stands for the conversation. An earlier copy appears only for text in its `unshared` entries, once. Search within one session covers all of it.
 - **Links.** A link to an earlier copy opens that copy, with a link to the latest. The latest links to every earlier copy and to what only that copy holds. `sessions-timeline` for an earlier copy names the latest.

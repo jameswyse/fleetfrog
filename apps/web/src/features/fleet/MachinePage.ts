@@ -19,7 +19,7 @@ import { MachineActivity } from "./MachineActivity.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
 import { MachineDisks } from "./MachineDisks.ts";
 import { MachineDiskUse } from "./MachineDiskUse.ts";
-import { MachineFacts, sectionTitle } from "./MachineFacts.ts";
+import { MachineFacts } from "./MachineFacts.ts";
 import { MachineFeatures } from "./MachineFeatures.ts";
 import { MachineHeader } from "./MachineHeader.ts";
 import { MachineNotices } from "./MachineNotices.ts";
@@ -87,7 +87,7 @@ export const MachinePage = Html.component({
     const snapshot = currentSnapshot(h.queries.fleet);
 
     if (snapshot === null) {
-      return waitingForHub(h, h.queries.fleet, "page");
+      return waitingForHub(h, h.queries.fleet, "page", "Hub");
     }
 
     const { fleet, receivedAt } = snapshot;
@@ -126,7 +126,7 @@ export const MachinePage = Html.component({
           }),
           owner !== null &&
             features.sessions &&
-            UsageSummary(h, { key: "usage", props: { owner, route, titleClass: sectionTitle } }),
+            UsageSummary(h, { key: "usage", props: { owner, route } }),
           h.div.class("peer-aria-busy/usage:invisible").children(
             MachineFacts(h, {
               described,
@@ -141,12 +141,12 @@ export const MachinePage = Html.component({
       ],
       repos: () => [
         details === null
-          ? waitingForHub(h, h.queries.details, "pane")
+          ? waitingForHub(h, h.queries.details, "pane", "Repositories")
           : MachineRepositories(h, { fleet: details.fleet, machine }),
       ],
       disk: () => [
         details === null
-          ? waitingForHub(h, h.queries.details, "pane")
+          ? waitingForHub(h, h.queries.details, "pane", "Repositories")
           : MachineDiskUse(h, { key: "disk-use", props: { fleet: details.fleet, machine } }),
       ],
       settings: () => [

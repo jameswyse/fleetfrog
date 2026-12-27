@@ -77,7 +77,10 @@ test("[deterministic] every page and menu grows and fits the screen with text at
     const pages = [
       { address: `${hub.url}/fleet`, shows: "Fleet" },
       { address: machine, shows: "MacBook Pro" },
-      { address: `${hub.url}/fleet/versions`, shows: "Compare coding agent versions" },
+      {
+        address: `${hub.url}/fleet/versions`,
+        shows: "Tool versions",
+      },
       { address: `${hub.url}/projects`, shows: "Projects" },
       { address: project, shows: "Lilypad" },
       { address: `${project}?tab=resources`, shows: "Lilypad" },
@@ -129,8 +132,12 @@ test("[deterministic] every page and menu grows and fits the screen with text at
     await expect(screen.getByRole("region", { name: "Step contents" })).toBeAttached();
     await expect.poll(endOfStepCanBeRead).toBe(true);
 
-    for (const height of [844, 568]) {
-      await browser.setViewport({ width: 320, height });
+    for (const [width, height] of [
+      [320, 844],
+      [320, 568],
+      [844, 390],
+    ] as const) {
+      await browser.setViewport({ width, height });
       await browser.goto(`${hub.url}/repos/grid`);
       await enlargeText();
       await expect(screen.getByRole("rowheader").last()).toBeAttached();
@@ -140,6 +147,9 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       await expect(screen.getByRole("rowheader").last()).toBeInViewport();
       await expect(screen.getByRole("columnheader", { name: "Repository" })).toBeInViewport();
       await screen.getByRole("button", { name: "View options" }).click();
+      const sort = screen.getByRole("dialog").getByRole("radio").first();
+      await sort.focus();
+      await expect(sort).toBeInViewport();
       await screen.getByRole("button", { name: "Preview", exact: true }).click();
       const back = screen.getByRole("button", { name: "Back to options" });
       await back.press("ArrowRight");
@@ -153,6 +163,15 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       await back.click();
       await screen.getByRole("button", { name: "Cancel", exact: true }).click();
     }
+
+    await browser.setViewport({ width: 1600, height: 390 });
+    await screen.getByRole("button", { name: "View options" }).click();
+    await screen.getByRole("tab", { name: "Groups" }).click();
+    await screen.getByRole("button", { name: "New group" }).click();
+    const groupName = screen.getByRole("textbox", { name: "Name", exact: true });
+    await expect(groupName).toBeFocused();
+    await expect(groupName).toBeInViewport();
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
 
     await browser.setViewport({ width: 320, height: 844 });
 

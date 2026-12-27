@@ -1,5 +1,5 @@
 import { networkDirections } from "./readingLabels.ts";
-import { formatCelsius, formatSpeed, percent } from "./systemFormat.ts";
+import { formatCelsius, formatFahrenheit, formatSpeed, percent } from "./systemFormat.ts";
 
 import type { ChartedMetric } from "@fleetfrog/protocol/domain/preferences";
 
@@ -49,17 +49,25 @@ export function readingScale(metric: ChartedMetric, values: ReadonlyArray<number
   }
 }
 
-export const formatReading = {
+const formatReading = {
   cpu: (share) => percent.format(share),
   memory: (share) => percent.format(share),
   network: formatSpeed,
   temperature: formatCelsius,
 } satisfies Record<ChartedMetric, (value: number, unitFor?: number) => string>;
 
-export function describeValues(metric: ChartedMetric, values: ReadonlyArray<number>): string {
-  const figures = values.map((value) => formatReading[metric](value));
+export function readingFormat(metric: ChartedMetric, { fahrenheit }: { fahrenheit: boolean }) {
+  const value = metric === "temperature" && fahrenheit ? formatFahrenheit : formatReading[metric];
 
-  return metric === "network"
-    ? networkDirections.map(({ name }, line) => `${figures[line]} ${name}`).join(", ")
-    : figures.join("");
+  function describe(values: ReadonlyArray<number>) {
+    const figures = values.map((reading) => value(reading));
+
+    return metric === "network"
+      ? networkDirections.map(({ name }, line) => `${figures[line]} ${name}`).join(", ")
+      : figures.join("");
+  }
+
+  return { metric, value, describe };
 }
+
+export type ReadingFormat = ReturnType<typeof readingFormat>;

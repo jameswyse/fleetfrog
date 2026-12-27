@@ -34,7 +34,7 @@ import { toolClass, DisplayOptions } from "../../overview/overviewMenus.ts";
 import { overviewSearch } from "../../overview/overviewSearch.ts";
 import { preview, viewDraft } from "../../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
-import { SavePreference } from "../../preferences/SavePreference.ts";
+import { SavePreference, saveView } from "../../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../../projects/projectCommands.ts";
 import { repositoryViews } from "../repositoryViews.ts";
@@ -234,7 +234,7 @@ export const LocalWorkPage = Html.component({
         ),
       ChangedView: ($, { view }) =>
         $.evolve({ viewing: null }).run(
-          Command.map(SavePreference.make({ patch: { localWork: view } }), (state) =>
+          Command.map(saveView($.queries.preferences, "localWork", view), (state) =>
             Message.Saved({ state }),
           ),
         ),
@@ -253,7 +253,7 @@ export const LocalWorkPage = Html.component({
       const fleet = currentFleet(hub);
 
       if (!fleet) {
-        return waitingForHub(h, hub, "page");
+        return waitingForHub(h, hub, "page", "Hub");
       }
 
       const machines = fleet.machines.filter((m) => m.features.repositories);
@@ -368,7 +368,7 @@ export const LocalWorkPage = Html.component({
                   .on("click", Message.ChoseProject({ project: null }))
                   .children("Clear project filter"),
               )
-          : result === null && pageLoadingMark(h),
+          : result === null && pageLoadingMark(h, "Hub"),
         page && [
           warnings(h, page, names),
           page.rows.length

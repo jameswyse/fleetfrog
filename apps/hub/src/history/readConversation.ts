@@ -9,6 +9,7 @@ import {
   EventBody,
   LineNumber,
   SessionOutline,
+  SessionId,
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
@@ -35,7 +36,7 @@ import { startedBeneath } from "./timeline/readStartedTotals.ts";
 import { toolCounterparts } from "./toolCounterparts.ts";
 import { readableBy } from "./visibleHistory.ts";
 
-import type { HistoryRead, SessionId } from "@fleetfrog/protocol/domain/history";
+import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
 
 import type { HistoryReader } from "./visibleHistory.ts";
 
@@ -62,7 +63,13 @@ const decodeHeaders = Schema.decodeUnknownEffect(
 );
 
 const decodeMoves = Schema.decodeUnknownEffect(
-  Schema.Tuple([Schema.Struct({ moves: SessionOutline.fields.moves })]),
+  Schema.Tuple([
+    Schema.Struct({
+      moves: SessionOutline.fields.moves,
+      original: Schema.NullOr(SessionId),
+      title,
+    }),
+  ]),
 );
 
 const recordedTime = Schema.NullOr(Schema.String);
@@ -73,6 +80,7 @@ const decodePrompts = Schema.decodeUnknownEffect(
       ordinal: Schema.Int,
       at: recordedTime,
       body: Schema.String,
+      outcome: Schema.NullOr(Schema.Literals(["failed", "interrupted"])),
     }),
   ),
 );
@@ -252,25 +260,46 @@ export const readOutline = Effect.fnUntraced(function* (
       Effect.flatMap(decodeHeaders),
     );
 
-  const [{ moves }] = yield* sql`select moves from history_sessions
-    where owner=${owner} and session=${session}`.pipe(Effect.flatMap(decodeMoves));
+  const [{ moves, original, title: originalTitle }] =
+    yield* sql`select h.moves,p.session as original,p.title
+    from history_sessions h left join retained_history_sessions p
+      on h.source_tool='pi' and p.tool='pi' and p.session=h.fork_of and ${readableBy(sql, reader, "p")}
+    where h.owner=${owner} and h.session=${session}`.pipe(Effect.flatMap(decodeMoves));
 
-  const recorded = yield* sql`select ordinal,details::json->>'at' as at,${promptBody(sql)} as body
-    from history_events where owner=${owner} and session=${session} and prompt
+  const outcome =
+    header.tool === "pi"
+      ? sql`(select a.details->>'outcome'
+    from history_activity a where a.owner=e.owner and a.session=e.session
+      and a.event=e.ordinal and a.kind='turn' and a.source='log' and a.reader>0
+      and a.details->>'outcome' in ('failed','interrupted') limit 1)`
+      : sql`null`;
+
+  const recorded =
+    yield* sql`select ordinal,details::json->>'at' as at,${promptBody(sql)} as body,${outcome} as outcome
+    from history_events e where owner=${owner} and session=${session} and prompt
     order by ordinal`.pipe(Effect.flatMap(decodePrompts));
 
   const isSubagent = about.startedBy?.kind === "subagent";
 
   const senders = yield* readPromptSenders(reader, recorded);
 
-  const prompts = recorded.flatMap(({ ordinal, at, body }) => {
+  const prompts = recorded.flatMap(({ ordinal, at, body, outcome: replyOutcome }) => {
     const text = promptExcerpt(body);
     const fromAgent = isSubagent || isFromAgent(body);
     const sender = senders.get(ordinal);
 
     return text === null
       ? []
-      : [{ ordinal, at: readTime(at), fromAgent, ...(sender && { sender }), text }];
+      : [
+          {
+            ordinal,
+            at: readTime(at),
+            fromAgent,
+            ...(sender && { sender }),
+            ...(replyOutcome && { replyOutcome }),
+            text,
+          },
+        ];
   });
 
   const recordings = yield* recordingsOfConversation(reader, session);
@@ -293,6 +322,7 @@ export const readOutline = Effect.fnUntraced(function* (
 
   return {
     session: { ...header, ...about },
+    ...(original && { forkedFrom: { session: original, title: originalTitle } }),
     moves,
     tokens,
     cost,

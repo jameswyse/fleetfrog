@@ -1,8 +1,10 @@
 import { cellFor } from "../repositories/cellSummary.ts";
+import { shownMachines } from "../repositories/machineColumns.ts";
 import { latestCommitAt } from "../repositories/repositoryLayout.ts";
 import { repositoryTitle } from "./projectLabels.ts";
 
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { GridColumns } from "@fleetfrog/protocol/domain/preferences";
 import type { RepositorySort } from "@fleetfrog/protocol/domain/repositoryLayout";
 import type { ProjectLink } from "@fleetfrog/protocol/projects";
 
@@ -25,6 +27,7 @@ export interface ProjectRepositories {
 export function projectRepositories(
   links: ReadonlyArray<ProjectLink>,
   fleet: RepositoryFleet,
+  columns?: GridColumns,
 ): ProjectRepositories {
   const found = new Map(
     fleet.repositories.map((repository) => [String(repository.key), repository]),
@@ -44,8 +47,15 @@ export function projectRepositories(
     return { key: link.key, title: repositoryTitle(link), link, repository, cells };
   });
 
+  const machines = columns
+    ? shownMachines(
+        fleet.machines,
+        links.length === 1 ? { ...columns, hiddenColumns: [] } : columns,
+      )
+    : fleet.machines;
+
   return {
-    machines: fleet.machines.filter(({ id }) => repositories.some(({ cells }) => cells.has(id))),
+    machines: machines.filter(({ id }) => repositories.some(({ cells }) => cells.has(id))),
     repositories,
   };
 }

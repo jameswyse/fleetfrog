@@ -22,7 +22,13 @@ export function actionBlocker(
 
   const { capabilities } = machine.connection;
 
-  return capabilities.allowedTiers.includes(tier)
-    ? null
-    : ActionOutcome.cases.Skipped.make({ reason: SkipReason.cases.NotAllowed.make({ tier }) });
+  if (!capabilities.allowedTiers.includes(tier)) {
+    return ActionOutcome.cases.Skipped.make({ reason: SkipReason.cases.NotAllowed.make({ tier }) });
+  }
+
+  return kind === "FastForward" && capabilities.fastForwardsBranches !== true
+    ? ActionOutcome.cases.Failed.make({
+        message: "Update the agent before fast-forwarding a parked branch.",
+      })
+    : null;
 }

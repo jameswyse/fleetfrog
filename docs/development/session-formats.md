@@ -73,11 +73,13 @@ FleetFrog keeps prompts, replies, tool calls and results, compaction and branch 
 
 Pi can save several results at the same time. FleetFrog uses each tool's `durationMs` from its result when that duration fits between the call and the result. Otherwise it uses the result time.
 
+The conversation shows when Pi failed to reply or stopped partway through a reply. The hub reads the turn outcome for that prompt, so a failure is visible even when Pi wrote no text.
+
 ### Branches and forks
 
 A file is a tree, because `/tree` can return to an earlier point. Pi still adds each entry to the end, starting with the new prompt, so in file order each reply follows its own prompt. An extension can start a reply on another branch without a prompt, and two Pi processes can write to one file. Those replies appear under the last prompt before them in the file.
 
-A fork or clone is a new file that starts with copied entries. They keep their IDs and times, so they are older than the new file's first row. The first row names the original in `parentSession`. An extension can also set that for a new session with nothing copied, so the agent reports a fork only when the first entry is a copy. It leaves out the usage of copied entries while the original's file is in the same sessions folder and is version 3. Otherwise the fork sends it, so usage from an original that is gone or skipped still counts.
+A fork or clone is a new file that starts with copied entries. The hub links a fork to the original when the agent identified the source file and the reader can open the original. They keep their IDs and times, so they are older than the new file's first row. The first row names the original in `parentSession`. An extension can also set that for a new session with nothing copied, so the agent reports a fork only when the first entry is a copy. It leaves out the usage of copied entries while the original's file is in the same sessions folder and is version 3. Otherwise the fork sends it, so usage from an original that is gone or skipped still counts.
 
 ### Tokens and models
 
@@ -157,9 +159,10 @@ A command can run in the background, so its call has a result before the command
 
 FleetFrog reads the sessions of Antigravity's command line, `agy`, and not those of its editor. Google doesn't publish the format, so FleetFrog's reader follows [SpecStory's description](https://github.com/specstoryai/getspecstory/blob/main/specstory-cli/pkg/providers/antigravitycli/ANTIGRAVITY-FORMAT.md) of the log and the message definitions that [agy-reader](https://github.com/mjacobs/agy-reader) extracted from the program. [ccusage](https://github.com/ccusage/ccusage) and [tokscale](https://github.com/junhoyeo/tokscale) read the tokens from the same fields. The [sample log](../../apps/agent/tests/fixtures/activity/antigravity.jsonl) and [sample database](../../apps/agent/tests/fixtures/activity/antigravity.sql) are written by hand from those descriptions.
 
-Everything is under `~/.gemini/antigravity-cli`. The agent opens two files for each session:
+Everything is under `~/.gemini/antigravity-cli`. The agent looks for these files for each session.
 
 - `brain/<session>/.system_generated/logs/transcript_full.jsonl` has the conversation, one step to a row.
+- `brain/<session>/.system_generated/tasks/task-<step_index>.log` has the output of a background command.
 - `conversations/<session>.db` has the tokens, the model, the working folder, and the session that started this one or that it was forked from. The values are protocol buffers, and the agent decodes only those fields.
 
 It never opens the sign-ins in `~/.gemini`. Older versions encrypted the database, as `conversations/<session>.pb`. A session with one of those, or with a database FleetFrog can't read, has its conversation but no tokens or folder.
@@ -170,7 +173,7 @@ FleetFrog keeps prompts, replies, tool calls and results, and compaction summari
 
 A result doesn't name its call. Results have the step numbers that follow the reply that made the calls, and calls that run together can finish in another order. So the agent matches a result by the kind of tool first, and then by its number. A `GENERIC` result belongs to a tool that has no kind of its own. A result can reach the log before its reply. The agent holds it until the reply arrives. If a result's number is past its reply's calls, the agent waits for the next prompt or reply before it matches it.
 
-A command that runs in the background has only its first output. FleetFrog doesn't read the rest, which Antigravity writes to a file of its own.
+For a `RUN_COMMAND` step marked `RUNNING`, the agent adds the task output to the result once the file has been quiet for ten minutes. It keeps up to 8 MiB through the last complete line of a larger file. When a task log changes, the agent checks that conversation again. The output alone can't tell it whether the command succeeded.
 
 ### Antigravity's tokens and models
 

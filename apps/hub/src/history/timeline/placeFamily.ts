@@ -3,8 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
 
-import { modelResponses } from "../../usage/modelResponses.ts";
-import { heldResponses } from "../../usage/usageCounter.ts";
+import { recordedResponses, heldResponses, responseKeys } from "../../usage/usageCounter.ts";
 import { readEarlierCopies } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
 import { promptEvents } from "../usageFormats.ts";
@@ -27,6 +26,7 @@ const decodeFamily = Schema.decodeUnknownEffect(
       title: Schema.NullOr(Schema.String),
       events: Schema.Int,
       counted: Schema.Boolean,
+      codexFork: Schema.Boolean,
       startedAt: Schema.NullOr(Schema.Finite),
       activeAt: Schema.NullOr(Schema.Finite),
     }),
@@ -84,6 +84,9 @@ const readFamily = Effect.fnUntraced(function* (
       where ${readableBy(sql, reader, "s")}
     )
     select s.session,s.parent,s.title,s.events,s.counted,
+      (s.tool='codex' and exists(
+        select 1 from history_sessions h where h.owner=s.owner and h.session=s.session and h.fork_of is not null
+      )) as "codexFork",
       ${milliseconds("started_at")} as "startedAt",${milliseconds("active_at")} as "activeAt"
     from family f join retained_history_sessions s on s.owner=${reader.owner} and s.session=f.session
     order by s.session<>${session},s.started_at nulls last,s.session`.pipe(
@@ -130,11 +133,18 @@ const readResponses = Effect.fnUntraced(function* (
       and e.kind='usage' and e.ordinal<s.events ${needed}
     order by e.session,e.ordinal`.pipe(Effect.flatMap(decodeReports));
 
+  const counted = yield* recordedResponses(owner, reports);
   const responses: RecordedResponse[] = [];
   const unusable: RecordedAt[] = [];
 
   for (const [session, recorded] of Map.groupBy(reports, (report) => report.session)) {
-    const reported = heldResponses(session, modelResponses(recorded.map(({ details }) => details)));
+    const local = counted.get(session);
+
+    if (!local) {
+      continue;
+    }
+
+    const reported = heldResponses(session, local);
 
     const at = (indexes: readonly number[]) => indexes.flatMap((index) => recorded[index] ?? []);
 
@@ -176,9 +186,18 @@ const readCopiedParts = Effect.fnUntraced(function* (
   const copied = new Set(shared.map(({ session, key }) => session + key));
 
   return new Map(
-    responses.flatMap(({ session, key, ordinals, at }) =>
-      copied.has(session + key)
-        ? [[session, { session, ordinal: Math.max(...ordinals), at: eventTime(at) }] as const]
+    responses.flatMap((response) =>
+      responseKeys(response).some((key) => copied.has(response.session + key))
+        ? [
+            [
+              response.session,
+              {
+                session: response.session,
+                ordinal: Math.max(...response.ordinals),
+                at: eventTime(response.at),
+              },
+            ] as const,
+          ]
         : [],
     ),
   );
@@ -206,7 +225,7 @@ export const placeFamily = Effect.fnUntraced(function* (
   session: typeof SessionId.Type,
   during?: number,
 ) {
-  const { numbering } = yield* openSession(reader, session);
+  const { numbering, machine } = yield* openSession(reader, session);
   const earlierCopies = yield* readEarlierCopies(reader, session);
   const [root, ...others] = yield* readFamily(reader, session, earlierCopies);
   const isCopy = (id: string | null) => earlierCopies.some((copy) => copy === id);
@@ -246,7 +265,12 @@ export const placeFamily = Effect.fnUntraced(function* (
   const runsOfCopy = new Map(
     copies.map((copy) => [
       copy.session,
-      copiedRuns(copy, promptsOf.get(copy.session) ?? [], promptRuns),
+      copiedRuns(
+        copy,
+        promptsOf.get(copy.session) ?? [],
+        promptRuns,
+        root.codexFork || copy.codexFork ? "position" : "time",
+      ),
     ]),
   );
 
@@ -288,6 +312,7 @@ export const placeFamily = Effect.fnUntraced(function* (
 
   return {
     numbering,
+    machine,
     prompts: promptRuns,
     runs,
     responses: placedResponses,

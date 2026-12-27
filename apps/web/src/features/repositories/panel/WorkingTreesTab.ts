@@ -8,7 +8,8 @@ import { canRun, isAdmin } from "#/rpc/viewerRole.ts";
 import { Button } from "#/ui/Button.ts";
 import { folderName } from "#/ui/folderName.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import { ActionRequest } from "@fleetfrog/protocol/domain/action";
+import { Machine, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import {
   outlineCell,
   workingTreesOf,
@@ -17,6 +18,7 @@ import {
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { CheckoutActionProps } from "../../actions/ActionForm.ts";
+import { confirmation } from "../../actions/confirmation.ts";
 import { PullDialog } from "../../actions/PullDialog.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../../actions/StartBatch.ts";
 import { TidyBranchesDialog } from "../../branches/TidyBranchesDialog.ts";
@@ -43,7 +45,25 @@ const Group = Schema.Struct({
   open: Schema.Boolean,
 });
 
+const FastForwardDialog = confirmation(
+  "FastForwardDialog",
+  Schema.Struct({ machine: Machine, request: ActionRequest.cases.FastForward }),
+  (h, { machine, request }) => ({
+    title: `Fast-forward ${request.branch.name}?`,
+    body: [
+      h.p(
+        `Move this local branch on ${machineLabel(machine)} to its recorded upstream, ${request.upstream}. Working trees stay as they are. Fetch first if you need the latest remote commits.`,
+      ),
+    ],
+    action: {
+      label: "Fast-forward branch",
+      request: { _tag: "Targeted", runs: [{ machineId: machine.id, request }] },
+    },
+  }),
+);
+
 const Dialog = Schema.TaggedUnion({
+  FastForward: { request: ActionRequest.cases.FastForward },
   PullAll: {},
   Remove: { mainPath: Schema.String, worktree: Schema.String },
   CleanUp: { worktrees: ReviewProps.fields.worktrees },
@@ -187,6 +207,12 @@ export const WorkingTreesTab = Html.component({
       const opened =
         dialog !== null &&
         Dialog.match(dialog, {
+          FastForward: ({ request }) =>
+            FastForwardDialog(h, {
+              key: "fast-forward",
+              props: { machine, request },
+              onEmit: { Closed: close, Started: close },
+            }),
           PullAll: () =>
             PullDialog(h, {
               key: "pull-all",
@@ -286,6 +312,21 @@ export const WorkingTreesTab = Html.component({
                 machine,
                 clone,
                 ignoredBranches,
+                onFastForward: canRun(h.queries.session, "FastForward")
+                  ? (path, { name, commit, upstream }) =>
+                      TreeMessage.OpenedDialog({
+                        dialog: {
+                          _tag: "FastForward",
+                          request: {
+                            _tag: "FastForward",
+                            path,
+                            repositoryKey: repository.key,
+                            branch: { name, sha: commit },
+                            upstream,
+                          },
+                        },
+                      })
+                  : null,
                 onTidy:
                   mayDelete && !clone.anchor?.checkout.unavailable
                     ? ({ checkout, git }, selection) =>
@@ -300,10 +341,15 @@ export const WorkingTreesTab = Html.component({
                     : null,
               }),
               clone.anchor !== null &&
-                clone.anchor.git.stashes.total > 0 &&
+                clone.stashes.total > 0 &&
                 StashesSection(h, {
                   key: clone.anchor.checkout.path,
-                  props: { repository, machine, ...clone.anchor },
+                  props: {
+                    repository,
+                    machine,
+                    checkout: clone.anchor.checkout,
+                    git: { ...clone.anchor.git, stashes: clone.stashes },
+                  },
                 }),
             ),
           h.div
