@@ -1,11 +1,12 @@
 import { NodeServices } from "@effect/platform-node";
-import { DateTime, Effect, Schema, Stream, Struct, Tracer } from "effect";
+import { DateTime, Effect, Predicate, Schema, Stream, Struct, Tracer } from "effect";
 import { HttpClient, HttpServerResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { execute, installation, installationWithMachine } from "@fleetfrog/hub/testInstallation";
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -264,7 +265,9 @@ test(
   "an MCP client finds the copies with unfinished work, only in the projects it can read",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { grant, signIn, checkouts, feed, machineId, now } = yield* installationWithMachine;
+      const { grant, signIn, checkouts, feed, machines, machineId, now } =
+        yield* installationWithMachine;
+
       const owner = yield* signIn("owner");
       const { env, client } = yield* grant(owner, "edit");
       const nothing = { items: [], total: 0 };
@@ -504,9 +507,7 @@ test(
       const elsewhere = yield* ask({ repo, machine: crypto.randomUUID() });
       assert.match(elsewhere, { repositories: [], clean: 0, unfinishedElsewhere: [/./] });
       const here = yield* ask({ repo, machine: machineId });
-      assert(
-        here !== null && typeof here === "object" && !Object.hasOwn(here, "unfinishedElsewhere"),
-      );
+      assert(!Predicate.hasProperty(here, "unfinishedElsewhere"));
 
       const projectId = crypto.randomUUID();
       const ids = () => ({ projectId, commandId: crypto.randomUUID() });
@@ -595,6 +596,36 @@ test(
       );
 
       assert.match(JSON.parse(pulls), { rows: [] });
+
+      const other = MachineId.make(crypto.randomUUID());
+      const { info } = yield* machines.find(machineId);
+      yield* machines.create({
+        owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
+        id: other,
+        tokenHash: other,
+        info: { ...info, hostname: "spare", prettyName: null },
+        pairedAt: now,
+        discoveryRoots: [],
+      });
+      yield* machines.rename({ machineId, customName: "studio" });
+      yield* feed.invalidate;
+      assert.match(yield* ask({ repo, machine: other }), { unfinishedElsewhere: ["studio"] });
+
+      yield* machines.rename({ machineId: other, customName: "studio" });
+      yield* feed.invalidate;
+      const ambiguous = { unfinishedElsewhere: [`studio (${machineId})`] };
+      assert.match(yield* ask({ repo, machine: other }), ambiguous);
+      assert.match(yield* linksFrom("repos-list", { repo, machine: other }), ambiguous);
+
+      yield* checkouts.apply({
+        machineId: other,
+        changed: [copy("orchard", "spare")],
+        removedPaths: [],
+      });
+      yield* feed.invalidate;
+      assert.match(yield* ask({ repo, machine: other }), ambiguous);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
