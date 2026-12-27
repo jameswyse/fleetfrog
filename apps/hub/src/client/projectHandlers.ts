@@ -19,6 +19,7 @@ import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts"
 import {
   closeProblem,
   countOpenProblems,
+  readRankedProblems,
   readProblems,
   reportProblem,
 } from "../projects/projectProblems.ts";
@@ -120,6 +121,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       ReportProblem: (input) => reportProblem(input),
       CloseProblem: (input) => closeProblem(input),
       ReadProblems: (input) => readProblems(input),
+      RankedProblems: (input) => readRankedProblems(input),
       OpenProblems: () => countOpenProblems(),
       ReadProjects: () => read.pipe(Effect.map(({ snapshot }) => snapshot)),
       ReadPullRequests: ({ machine, page }) =>

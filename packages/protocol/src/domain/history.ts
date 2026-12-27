@@ -476,6 +476,7 @@ export const ToolFailure = Schema.Struct({
   outcome: ToolOutcome.pick(["failed", "denied", "cancelled", "timed-out"]),
   exitCode: Schema.NullOr(Schema.Int),
   recorded: Schema.optionalKey(Schema.Literal(true)),
+  durationMs: Schema.optionalKey(Count),
 });
 export type ToolFailure = typeof ToolFailure.Type;
 

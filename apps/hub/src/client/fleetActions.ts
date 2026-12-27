@@ -424,7 +424,7 @@ export const fleetActions = Effect.gen(function* () {
   });
 
   const read = Effect.fn("Client.readFleetAction")(
-    function* (caller: Grant, area: FleetArea, target?: string) {
+    function* (caller: Grant, area: FleetArea, target?: string, cleanOnly?: boolean) {
       yield* caller.fleetActions;
 
       if (area === "activity") {
@@ -472,7 +472,7 @@ export const fleetActions = Effect.gen(function* () {
         }
 
         const action = gitAreas[area];
-        const page = readGit(fleet, action, target);
+        const page = readGit(fleet, action, target, cleanOnly);
 
         if (!page) {
           return yield* invalid("Choose a listed target with active checkouts.");

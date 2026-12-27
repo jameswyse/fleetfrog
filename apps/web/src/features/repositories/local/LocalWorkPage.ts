@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { BrushCleaning, TriangleAlert } from "lucide";
+import { TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
@@ -288,7 +288,7 @@ export const LocalWorkPage = Html.component({
         FilterBar(h, {
           key: "filters",
           shown: true,
-          navigation: repositoryViews(h, "local-work"),
+          navigation: repositoryViews(h, "local-work", { admin: isAdmin(session) }),
           status: {
             text: page ? plural(count, "item") : null,
             hint: null,
@@ -309,7 +309,7 @@ export const LocalWorkPage = Html.component({
               active: search.filter,
               label: (value) => states[value],
               options: WorkFilter.literals
-                .filter((value) => value !== "cleanup" || cleanup)
+                .filter((value) => value !== "cleanup" || cleanup || isAdmin(session))
                 .map((value) => ({
                   value,
                   label: states[value],
@@ -353,20 +353,6 @@ export const LocalWorkPage = Html.component({
               onDraft: (draft) => Message.ToggledView({ draft }),
               onApply: (next) => Message.ChangedView({ view: next }),
             }),
-            isAdmin(session) &&
-              h.button
-                .attrs({
-                  type: "button",
-                  "aria-label": "Clean up",
-                  "aria-pressed": cleanup ? "true" : "false",
-                  title: "Clean up",
-                })
-                .class(toolClass(cleanup))
-                .on("click", Message.Filtered({ filter: cleanup ? null : "cleanup" }))
-                .children(
-                  Icon(h, BrushCleaning),
-                  h.span.class("max-md:hidden").children("Clean up"),
-                ),
           ],
         }),
         result?._tag === "Failed" && h.p.attr("role", "alert").children(result.message),

@@ -14,7 +14,7 @@ To find a command that worked, search a project's sessions for a phrase from the
 
 **Filters › Edited file** finds the sessions that edited a file, and each one opens at its last edit. Enter the file's name or the end of its path. A full path finds only that file, including in the repository's other clones and worktrees. Newly collected edits can include both names of a file renamed by Codex and notebooks named in Claude Code edit results. Agents don't record every edit, especially those made by shell commands, so a session can be missing.
 
-The list starts with the sessions that were active most recently. New sessions appear automatically. The list keeps its order while you scroll down, select text, drag or use a menu. At the top, it waits five seconds after you stop moving the pointer over a row or using the keyboard on it. **View** changes that order, chooses which columns to show, and lets you drag them into another order. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
+The list starts with the sessions that were active most recently. New sessions appear automatically. The list keeps its order while you scroll down, select text, drag or use a menu. At the top, it waits five seconds after you stop moving the pointer over a row or using the keyboard on it. **View** changes that order, chooses which columns to show, and lets you drag them into another order. Nested sessions use the same columns. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
 
 Right-click a session to see the files it edited, move it to another project or delete it. On a touchscreen, hold it instead.
 

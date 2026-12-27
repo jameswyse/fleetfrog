@@ -35,3 +35,11 @@ export function pullBlocker(git: GitStatus): SkipReason | null {
 
   return null;
 }
+
+export function cleanPullBlocker(git: GitStatus): SkipReason | null {
+  if (git.changed.total === 0 && git.untracked.total > 0) {
+    return SkipReason.cases.UncommittedChanges.make({ files: git.untracked.total });
+  }
+
+  return pullBlocker(git);
+}

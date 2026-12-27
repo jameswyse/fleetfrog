@@ -1178,7 +1178,7 @@ fn activity(page: &mut Page, current: &Value) -> Option<()> {
     Some(())
 }
 
-fn detail(value: &Value) -> String {
+pub(crate) fn detail(value: &Value) -> String {
     let amount = |key: &str| value[key].as_u64().filter(|amount| *amount > 0);
     let mut text = match value["_tag"].as_str().unwrap_or_default() {
         "UncommittedChanges" => match amount("files") {
@@ -1302,7 +1302,19 @@ pub fn asked(page: &mut Page, answer: &Value) -> Option<()> {
     Some(())
 }
 
+fn skipped_copies(page: &mut Page, answer: &Value) {
+    for copy in answer["skipped"].as_array().into_iter().flatten() {
+        let path = copy["path"].as_str().unwrap_or_default();
+        let reason = copy["reason"].as_str().unwrap_or_default();
+        page.prose(0, Tone::Warning, &format!("Skipped {path}: {reason}"), None);
+    }
+}
+
 pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    if answer["skipped"].is_array() && answer["batchId"].is_null() {
+        skipped_copies(page, answer);
+        return Some(());
+    }
     if answer["inspectionId"].is_string() {
         return inspections::counts(page, answer, input);
     }
@@ -1354,6 +1366,7 @@ pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             .tone(Tone::Warning)],
         );
     }
+    skipped_copies(page, answer);
     page.hint(
         "See how it went with",
         format!("fleetfrog actions batch --target {id}"),

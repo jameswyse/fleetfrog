@@ -24,6 +24,7 @@ export {
   problemLimits,
   ProblemReport,
   ProjectProblem,
+  RankedProblems,
 } from "./projectProblem.ts";
 export {
   ProjectRecord,

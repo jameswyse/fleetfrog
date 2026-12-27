@@ -23,6 +23,7 @@ const decodeRecords = Schema.decodeUnknownEffect(
       hasRow: Schema.Boolean,
       event: Schema.NullOr(Schema.Int),
       end: Schema.NullOr(Schema.Int),
+      durationMs: Schema.NullOr(Schema.Int),
       outcome: Schema.NullOr(ToolOutcome),
       exitCode: Schema.NullOr(Schema.Int),
     }),
@@ -57,6 +58,8 @@ export const recordedFailures = Effect.fnUntraced(function* (
           a.key is not null as "hasRow",a.event,
           case when s.source_tool='pi' then (extract(epoch from a.until)*1000)::float8 end as "end",
           case when a.event is not null then a.details->>'outcome' end as outcome,
+          case when a.until>=a.at and a.details->>'outcome'='timed-out'
+            then floor(extract(epoch from a.until-a.at)*1000)::float8 end as "durationMs",
           a.details->'exitCode' as "exitCode"
         from jsonb_to_recordset(${JSON.stringify(calls.map(({ session, call }) => ({ session, call })))}::jsonb)
           as c(session uuid,call text)
@@ -84,7 +87,12 @@ export const recordedFailures = Effect.fnUntraced(function* (
 
       return outcome === "ok"
         ? null
-        : { outcome, exitCode: record?.exitCode ?? null, recorded: true };
+        : {
+            outcome,
+            exitCode: record?.exitCode ?? null,
+            recorded: true,
+            ...(typeof record?.durationMs === "number" && { durationMs: record.durationMs }),
+          };
     },
   };
 });

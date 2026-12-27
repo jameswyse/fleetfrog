@@ -39,10 +39,14 @@ export function shortcutButton<M>(
     );
 }
 
-export function shortcutButtons(h: Html.H<Message>, field: ChoicesField) {
+export function shortcutButtons(
+  h: Html.H<Message>,
+  { field, temporary }: { readonly field: ChoicesField; readonly temporary: boolean },
+) {
   const { id, options, chosen, shortcuts } = field;
   const [current] = chosen;
-  const choose = (key: string) => Message.Changed({ field: id, change: { kind: "chose", key } });
+  const choice = (key: string) => ({ field: id, change: { kind: "chose" as const, key } });
+  const clear = temporary ? Message.Removed : Message.Changed;
 
   return h.div
     .attrs({ role: "group", "aria-label": fieldNames[id].label, "data-measure": "" })
@@ -53,7 +57,7 @@ export function shortcutButtons(h: Html.H<Message>, field: ChoicesField) {
         label: "All",
         count: shortcuts?.allCount ?? null,
         on: current === undefined,
-        onPress: current && choose(current.key),
+        onPress: current && clear(choice(current.key)),
       }),
       options.map(({ key, label, count, symbol }) =>
         shortcutButton(h, {
@@ -62,7 +66,7 @@ export function shortcutButtons(h: Html.H<Message>, field: ChoicesField) {
           count,
           symbol,
           on: current?.key === key,
-          onPress: current?.key === key ? undefined : choose(key),
+          onPress: current?.key === key ? undefined : Message.Changed(choice(key)),
         }),
       ),
     );

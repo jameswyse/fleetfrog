@@ -196,10 +196,23 @@ pub fn parse_product_name(output: &str) -> Option<MachineModel> {
     })
 }
 
-pub fn parse_device_tree_model(model: &str) -> Option<MachineModel> {
-    let name = model.trim_end_matches('\0').trim();
-
-    (!name.is_empty()).then(|| MachineModel {
+fn linux_model(tree: Option<&str>, product: Option<&str>) -> Option<MachineModel> {
+    let name = tree
+        .map(|model| model.trim_end_matches('\0').trim())
+        .filter(|model| !model.is_empty())
+        .or_else(|| {
+            product.filter(|name| {
+                !matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "" | "system product name"
+                        | "to be filled by o.e.m."
+                        | "default string"
+                        | "none"
+                        | "unknown"
+                )
+            })
+        })?;
+    Some(MachineModel {
         name: name.to_string(),
         detail: None,
     })
@@ -393,7 +406,11 @@ pub fn sysctl_number<T: Default + Copy>(name: &str) -> Option<T> {
     (result == 0).then_some(value)
 }
 
-async fn read_kind(model: Option<&MachineModel>, hypervisor: Option<&str>) -> Option<MachineKind> {
+async fn read_kind(
+    model: Option<&MachineModel>,
+    hypervisor: Option<&str>,
+    product: Option<&str>,
+) -> Option<MachineKind> {
     if is_mac() {
         // Intel Macs have no marketing name, but their model identifier shares its prefix.
         if let Some(kind) = model.and_then(|model| kind_from_apple_name(&model.name)) {
@@ -420,7 +437,7 @@ async fn read_kind(model: Option<&MachineModel>, hypervisor: Option<&str>) -> Op
     kind_from_firmware(
         read_trimmed("/sys/class/dmi/id/chassis_type").as_deref(),
         read_trimmed("/sys/class/dmi/id/sys_vendor").as_deref(),
-        read_trimmed("/sys/class/dmi/id/product_name").as_deref(),
+        product,
     )
 }
 
@@ -509,6 +526,11 @@ pub async fn read_system_info() -> SystemInfo {
             .ok()
             .and_then(|output| parse_hypervisor(&output))
     };
+    let product = if !is_mac() && hypervisor.is_none() {
+        read_trimmed("/sys/class/dmi/id/product_name")
+    } else {
+        None
+    };
     let model = if is_mac() {
         run_tool(
             "ioreg",
@@ -519,16 +541,17 @@ pub async fn read_system_info() -> SystemInfo {
         .ok()
         .and_then(|output| parse_product_name(&output))
     } else if hypervisor.is_none() {
-        std::fs::read_to_string("/proc/device-tree/model")
-            .ok()
-            .and_then(|model| parse_device_tree_model(&model))
+        linux_model(
+            read_trimmed("/proc/device-tree/model").as_deref(),
+            product.as_deref(),
+        )
     } else {
         None
     };
 
     SystemInfo {
         os: read_os_name().await,
-        kind: read_kind(model.as_ref(), hypervisor.as_deref())
+        kind: read_kind(model.as_ref(), hypervisor.as_deref(), product.as_deref())
             .await
             .map(MachineKind::into_str),
         model,
@@ -664,10 +687,10 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_device_tree_model("Raspberry Pi 4 Model B Rev 1.5\0").map(|model| model.name),
+            linux_model(Some("Raspberry Pi 4 Model B Rev 1.5\0"), None).map(|model| model.name),
             Some("Raspberry Pi 4 Model B Rev 1.5".into())
         );
-        assert_eq!(parse_device_tree_model("\0"), None);
+        assert_eq!(linux_model(Some("\0"), None), None);
         assert_eq!(parse_hypervisor("kvm\n").as_deref(), Some("KVM"));
         assert_eq!(parse_hypervisor("none"), None);
         assert_eq!(
@@ -684,5 +707,19 @@ mod tests {
                 .map(MachineKind::into_str),
             Some("cloud")
         );
+    }
+
+    #[test]
+    fn linux_model_uses_the_firmware_product_without_a_device_tree() {
+        let name = |tree, product| linux_model(tree, product).map(|model| model.name);
+        assert_eq!(
+            name(None, Some("ThinkPad X1")).as_deref(),
+            Some("ThinkPad X1")
+        );
+        assert_eq!(name(Some("Pi\0"), Some("other")).as_deref(), Some("Pi"));
+        assert_eq!(name(Some("\0"), Some("NUC")).as_deref(), Some("NUC"));
+        assert_eq!(name(None, Some("System Product Name")), None);
+        assert_eq!(name(None, Some("To Be Filled By O.E.M.")), None);
+        assert_eq!(name(None, None), None);
     }
 }

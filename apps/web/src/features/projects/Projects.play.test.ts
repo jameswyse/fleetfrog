@@ -628,7 +628,7 @@ test(
       }));
 
       const overview = AppRoute.Projects({ search: { group: ChosenGroup.make(group.id) } });
-      const { play, history } = yield* openPage(services, overview);
+      const { play, history, visit } = yield* openPage(services, overview);
       yield* play.expect(button("Remove filter: Garden, group")).toExist();
 
       yield* play.click(button("Create project"));
@@ -639,6 +639,15 @@ test(
 
       yield* play.click(button("Remove filter: Garden, group"));
       assert.equal(history.entries().at(-1), "/projects");
+      yield* play.expect(button("Filters")).toBeFocused();
+
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("switch", { name: "Groups" }));
+      yield* play.click(button("Apply"));
+      yield* visit(overview);
+      yield* play.click(button("Remove filter: Garden, group"));
+      yield* play.expect(button("Filters")).toBeAbsent();
+      yield* play.expect(button("View options")).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
