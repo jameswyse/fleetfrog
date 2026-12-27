@@ -27,7 +27,7 @@ The command installs the agent in `~/.local/bin`, pairs it with your hub and sta
 
 Run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
 
-On a Mac, `No route to host` in the log means macOS is blocking the agent from your network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. macOS only asks on the Mac's own screen, so you won't see the question if you added it over SSH.
+If pairing fails on a Mac or the agent log says `No route to host`, macOS may have blocked access to your local network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. If you're using SSH, check the Mac's screen for the permission request. If access is already on, check the hub address and network connection.
 
 ## A machine's page
 
