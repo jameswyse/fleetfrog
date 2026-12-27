@@ -177,7 +177,7 @@ export function GroupPanel<M>(
                       h.p
                         .class("text-xs text-ink-muted")
                         .children(
-                          `Select where ${moving} should go, or use the arrow keys and Enter.`,
+                          `Select the handle where ${moving} should go, or use the arrow keys and Enter.`,
                         ),
                   ],
                   onOrder: (order) =>

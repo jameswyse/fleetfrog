@@ -107,6 +107,21 @@ test("checkout readings keep their original branch matches and exclude transferr
   );
 });
 
+test("the latest agent details stay visible with an older branch match", () => {
+  const old = pull(4);
+  const latest = { ...old, title: "Replace valve", draft: true };
+
+  const fleet = buildFleet(
+    testFleet(
+      [testMachine(laptop), [copy([old], -5)]],
+      [testMachine(desktop), [copy([], -2, [latest])]],
+    ),
+  );
+
+  const [row] = pageFromAgents(fleet).rows;
+  assert.match(row, { title: "Replace valve", draft: true, copies: [{ machine: laptop }] });
+});
+
 function pageWithHead(
   fleet: ReturnType<typeof buildFleet>,
   renamedTo?: string,

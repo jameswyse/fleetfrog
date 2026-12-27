@@ -406,7 +406,9 @@ export class MachineStore extends Context.Service<
           machineId,
           info,
         }) {
-          yield* sql`update machines set info_json = ${encodeInfo(info)}, last_seen_at = ${yield* now} where id = ${machineId}`;
+          yield* sql`update machines set info_json = ${encodeInfo(info)}, last_seen_at = ${yield* now},
+              usage_json = (usage_json::jsonb - 'runningCodingAgents')::text
+            where id = ${machineId}`;
         }),
         recordSeen: Effect.fn("MachineStore.recordSeen")(function* (id) {
           yield* sql`update machines set last_seen_at = ${yield* now} where id = ${id}`;

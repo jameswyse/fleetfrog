@@ -29,15 +29,58 @@ const keepAltForSelecting = (lists: HTMLElement) =>
   Effect.acquireRelease(
     Effect.sync(() => {
       const listening = new AbortController();
+      const capture = { capture: true, signal: listening.signal };
+      let selecting: PointerEvent | undefined;
+      let selected = false;
 
       lists.addEventListener(
         "pointerdown",
         (event) => {
-          if (event.altKey) {
+          selected = false;
+          selecting = event.altKey ? event : undefined;
+
+          if (selecting) {
             event.stopPropagation();
           }
         },
-        { capture: true, signal: listening.signal },
+        capture,
+      );
+
+      window.addEventListener(
+        "pointerup",
+        (event) => {
+          const start = selecting;
+
+          if (start?.pointerId !== event.pointerId) {
+            return;
+          }
+
+          selecting = undefined;
+          const selection = window.getSelection();
+
+          if (
+            selection?.isCollapsed &&
+            start.target instanceof HTMLElement &&
+            start.target.hasAttribute("data-select-label") &&
+            Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) >= 4
+          ) {
+            selection.selectAllChildren(start.target);
+          }
+
+          selected = selection?.isCollapsed === false;
+        },
+        capture,
+      );
+
+      window.addEventListener(
+        "click",
+        (event) => {
+          if (selected && event.detail > 0 && event.composedPath().includes(lists)) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        },
+        capture,
       );
 
       return listening;

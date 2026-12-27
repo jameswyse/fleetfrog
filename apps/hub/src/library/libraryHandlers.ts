@@ -11,6 +11,7 @@ import { startDownload } from "./libraryDownloads.ts";
 import { findMissingFiles, LibraryUpkeep } from "./libraryUpkeep.ts";
 import {
   editItem,
+  renameFolder,
   erase,
   readMissingFiles,
   readTrash,
@@ -45,6 +46,7 @@ export const LibraryHandlers = LibraryRpcs.toLayer({
   StartLibrarySave: (input) => startSave(input).pipe(rpcStorage),
   CancelLibrarySave: (input) => cancelSave(input).pipe(Effect.andThen(sweepSoon)),
   EditLibraryItem: editItem,
+  RenameLibraryFolder: renameFolder,
   ArchiveLibraryItem: archiveItem,
   UnarchiveLibraryItem: unarchiveItem,
   SaveLibraryPreview: savePreview,

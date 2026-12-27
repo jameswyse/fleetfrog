@@ -154,6 +154,7 @@ export const LibraryGroup = Html.component({
             project: null,
             typed: "",
             menu: { area, drag },
+            owner: h.props.owner,
             folderOf: project,
           },
         ),

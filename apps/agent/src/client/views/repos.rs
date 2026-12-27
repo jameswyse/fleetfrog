@@ -8,9 +8,12 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Repositories {
     repositories: Vec<Repository>,
     clean: Option<u64>,
+    #[serde(default)]
+    unfinished_elsewhere: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -145,10 +148,27 @@ pub fn machines(copies: &[Copy]) -> String {
     names.into_iter().collect::<Vec<_>>().join(", ")
 }
 
+fn unfinished_elsewhere(page: &mut Page, machines: &[String]) {
+    if !machines.is_empty() {
+        page.note(format!(
+            "FleetFrog last saw unfinished work on {}.",
+            machines.join(", ")
+        ));
+    }
+}
+
 pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
-    let Repositories { repositories, .. } = read(answer)?;
+    let Repositories {
+        repositories,
+        unfinished_elsewhere: elsewhere,
+        ..
+    } = read(answer)?;
     let Some(first) = repositories.first() else {
         page.title("No repos found.");
+        if !elsewhere.is_empty() {
+            unfinished_elsewhere(page, &elsewhere);
+            return Some(());
+        }
         page.note("FleetFrog finds repos in each machine's repo folders.");
         page.hint("Check your machines with", "fleetfrog machines");
         return Some(());
@@ -174,6 +194,7 @@ pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         ],
         &rows,
     );
+    unfinished_elsewhere(page, &elsewhere);
     page.note(counted(repositories.len() as u64, "repo", "repos"));
     page.hint(
         "See each copy with",
@@ -199,7 +220,11 @@ fn seen(page: &Page, copy: &Copy) -> Cell {
 }
 
 pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
-    let Repositories { repositories, .. } = read(answer)?;
+    let Repositories {
+        repositories,
+        unfinished_elsewhere: elsewhere,
+        ..
+    } = read(answer)?;
     for repo in &repositories {
         page.gap();
         page.title(repo_name(&repo.key));
@@ -252,6 +277,7 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             &rows,
         );
     }
+    unfinished_elsewhere(page, &elsewhere);
     Some(())
 }
 
@@ -259,6 +285,7 @@ pub fn local(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let Repositories {
         repositories,
         clean,
+        unfinished_elsewhere: elsewhere,
     } = read(answer)?;
     let clean = clean?;
     let place = if input["machine"].is_string() {
@@ -267,7 +294,20 @@ pub fn local(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         ""
     };
     if repositories.is_empty() {
-        page.title(format!("Everything{place} is committed and pushed."));
+        let repo = input["repo"].is_string();
+        let title = if clean == 0 {
+            let copies = if repo {
+                "copies of this repo"
+            } else {
+                "repo copies"
+            };
+            format!("No {copies}{place}.")
+        } else {
+            let subject = if repo { "This repo" } else { "Everything" };
+            format!("{subject}{place} is committed and pushed.")
+        };
+        page.title(title);
+        unfinished_elsewhere(page, &elsewhere);
         page.facts(0, &[&counted(clean, "clean copy", "clean copies")], None);
         return Some(());
     }
@@ -297,6 +337,7 @@ pub fn local(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         ],
         &rows,
     );
+    unfinished_elsewhere(page, &elsewhere);
     page.note(format!(
         "{} with unfinished work, {} clean.",
         counted(rows.len() as u64, "copy", "copies"),

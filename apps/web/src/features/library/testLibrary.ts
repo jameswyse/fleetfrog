@@ -435,6 +435,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         createdAt: found.versions.at(-1)?.savedAt ?? found.versions[0].savedAt,
         size: found.versions.reduce((total, { size }) => total + size, 0),
         trashedAt: isTrashed(targets, item) ? "2026-09-01T07:00:00.000Z" : null,
+        lastVersion: found.versions[0].version,
         versions,
         ...(!versions.includes(shown) && { trashedVersion: shown }),
         ...describeArchive(yield* Ref.get(items), yield* Ref.get(archives), item),
@@ -531,6 +532,12 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     }),
     UnarchiveLibraryItem: ({ item }) =>
       Ref.update(archives, (all) => all.filter((archive) => archive.item !== item)),
+    RenameLibraryFolder: ({ project, folder, name }) =>
+      Ref.update(items, (all) =>
+        all.map((entry) =>
+          entry.project === project && entry.folder === folder ? { ...entry, folder: name } : entry,
+        ),
+      ),
     EditLibraryItem: Effect.fnUntraced(function* ({ item, ...edit }) {
       yield* answering.await;
       const found = (yield* Ref.get(items)).find((other) => other.item === item);
