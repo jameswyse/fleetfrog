@@ -1,4 +1,5 @@
 use std::fs::{self, File};
+use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -13,7 +14,10 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 fn write(path: &str, length: usize) {
     fs::create_dir_all(Path::new(path).parent().unwrap()).unwrap();
-    fs::write(path, vec![7; length]).unwrap();
+    let mut file = File::create(path).unwrap();
+    file.write_all(&vec![7; length]).unwrap();
+    #[cfg(target_os = "macos")]
+    file.sync_all().unwrap();
 }
 
 async fn repository(path: &str, ignored: &str) -> CheckoutLocation {
@@ -338,31 +342,49 @@ async fn stops_when_asked() {
 }
 
 #[cfg(target_os = "macos")]
+fn clone_file(source: &str, destination: &str) {
+    let copied = std::process::Command::new("cp")
+        .args(["-c", source, destination])
+        .status()
+        .unwrap();
+    assert!(copied.success());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_sparse_clone_counts_only_its_new_blocks() {
+    let home = Sandbox::new();
+    let checkout = home.path("checkout");
+    let path = home.path("checkout/sparse");
+    fs::create_dir(&checkout).unwrap();
+    write(&home.path("source"), LARGE);
+    clone_file(&home.path("source"), &path);
+    let mut file = File::options().append(true).open(path).unwrap();
+    file.write_all(&vec![7; LARGE]).unwrap();
+    file.set_len(64 * LARGE_BYTES).unwrap();
+    file.sync_all().unwrap();
+
+    let mut walk = Walk::new(Cancel::new(), HashSet::new());
+    let found = walk.measure_checkout(Path::new(&checkout)).unwrap();
+    assert!((LARGE_BYTES..LARGE_BYTES * 2).contains(&found.bytes));
+    assert!(!found.private_size_unknown);
+}
+
+#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn counts_a_cloned_file_once_and_what_changed_in_each_copy() {
     let home = Sandbox::new();
     let plum = home.path("Projects/plum");
     let checkout = repository(&plum, "node_modules\n").await;
-    let clone = |name: &str| {
-        let copied = std::process::Command::new("cp")
-            .args(["-c", &home.path(".npm/stone"), &format!("{plum}/{name}")])
-            .status()
-            .unwrap();
-
-        assert!(copied.success());
-    };
-
     write(&home.path(".npm/stone"), LARGE);
-    clone("untouched");
-    clone("grown");
-    std::io::Write::write_all(
-        &mut File::options()
-            .append(true)
-            .open(format!("{plum}/grown"))
-            .unwrap(),
-        &vec![7; LARGE / 2],
-    )
-    .unwrap();
+    clone_file(&home.path(".npm/stone"), &format!("{plum}/untouched"));
+    clone_file(&home.path(".npm/stone"), &format!("{plum}/grown"));
+    let mut grown = File::options()
+        .append(true)
+        .open(format!("{plum}/grown"))
+        .unwrap();
+    grown.write_all(&vec![7; LARGE / 2]).unwrap();
+    grown.sync_all().unwrap();
 
     let measured = measure_now(folders(&home, vec![checkout]));
     let copy = measured.checkout(&plum).bytes;

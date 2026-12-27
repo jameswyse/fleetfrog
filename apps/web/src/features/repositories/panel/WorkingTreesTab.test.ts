@@ -20,11 +20,19 @@ import {
 } from "../../actions/testActionTargets.ts";
 import { TidyBranchesDialog } from "../../branches/TidyBranchesDialog.ts";
 import { CleanUpWorktreesDialog } from "../../cleanup/CleanUpWorktreesDialog.ts";
+import { revealCurrent } from "../../overview/OverviewSidebar.ts";
 import { WorkingTreesTab } from "./WorkingTreesTab.ts";
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
 const anotherMachine = MachineId.make("5b0c7a1e-7a0e-4f3e-9d63-2f8f7a8d0a09");
+
+const currentFolder = revealCurrent({
+  current: checkout.path,
+  loaded: true,
+  listed: true,
+  searching: false,
+});
 
 const props = {
   repository,
@@ -50,6 +58,24 @@ const session = {
 
 const runs = { active: [], activeBatches: [], latest: [] };
 
+test("the changes total explains how many files are untracked", () => {
+  const dirty = checkoutWith({
+    ...mainGit,
+    changed: {
+      items: [{ path: "tracked", originalPath: null, staged: ".", unstaged: "M" }],
+      total: 1,
+    },
+    untracked: { items: ["notes"], total: 1 },
+  });
+
+  const scene = HtmlScene.start(WorkingTreesTab, {
+    ...props,
+    repository: { ...repository, checkouts: [{ machineId: machine.id, checkout: dirty }] },
+  });
+
+  assert(scene.query(Locator.text("including 1 untracked file")));
+});
+
 test("a suggested pull runs on the worktree that is behind even when a different one is open", () => {
   const feature = checkoutWith(
     {
@@ -66,7 +92,8 @@ test("a suggested pull runs on the worktree that is behind even when a different
 
   const scene = HtmlScene.start(WorkingTreesTab, withFeature(feature))
     .loaded("session", session)
-    .loaded("runs", runs);
+    .loaded("runs", runs)
+    .expectMount(currentFolder);
 
   assert(scene.query(Locator.text("3 commits behind")));
   scene.click(button("Pull")).expectExact(
@@ -81,7 +108,7 @@ test("a suggested pull runs on the worktree that is behind even when a different
   assert.equal(scene.get(button("Pull")).attrs?.disabled, undefined);
 });
 
-test("changing selection reopens the detail and reveals the selected worktree in a collapsed group", () => {
+test("selecting a folder keeps one detail visible and opens its group", () => {
   const feature = checkoutWith(
     {
       ...mainGit,
@@ -99,15 +126,15 @@ test("changing selection reopens the detail and reveals the selected worktree in
 
   const scene = HtmlScene.start(WorkingTreesTab, initial)
     .loaded("session", session)
-    .loaded("runs", runs);
+    .loaded("runs", runs)
+    .expectMount(currentFolder);
 
-  scene.click(button(/^current/));
-  assert.equal(scene.get(button(/^current/)).attrs?.["aria-expanded"], "false");
+  assert.equal(scene.get(button(/^current/)).attrs?.["aria-current"], "true");
   const group = button(/^Remote deleted/);
   scene.click(group).click(group);
   assert.equal(scene.query(button(/^feature/)), undefined);
   scene.props({ ...initial, selectedPath: feature.path });
-  assert.equal(scene.get(button(/^feature/)).attrs?.["aria-expanded"], "true");
+  assert.equal(scene.get(button(/^feature/)).attrs?.["aria-current"], "true");
 });
 
 test("clean-up keeps the chosen worktree but withdraws its merge evidence after a fresh scan", () => {
@@ -142,7 +169,8 @@ test("clean-up keeps the chosen worktree but withdraws its merge evidence after 
 
   const scene = HtmlScene.start(WorkingTreesTab, initial)
     .loaded("session", session)
-    .loaded("runs", runs);
+    .loaded("runs", runs)
+    .expectMount(currentFolder);
 
   const target = [
     { path: feature.path, mainPath: checkout.path, branch: "feature", sha: "merged" },
@@ -185,7 +213,8 @@ test("tidy keeps the linked worktree selected when the main checkout disappears"
     },
   })
     .loaded("session", session)
-    .loaded("runs", runs);
+    .loaded("runs", runs)
+    .expectMount(currentFolder);
 
   scene.click(button("Delete local…"));
   const latest = { ...repository, checkouts: [linked] };
@@ -221,7 +250,8 @@ test("a branch shows its own pull request, not one from another fork's branch of
   const show = (options: Partial<typeof repository>) =>
     HtmlScene.start(WorkingTreesTab, { ...props, repository: { ...repository, ...options } })
       .loaded("session", session)
-      .loaded("runs", runs);
+      .loaded("runs", runs)
+      .expectMount(currentFolder);
 
   const mine = checkedWith(pull(12, "Old title", "current"));
 

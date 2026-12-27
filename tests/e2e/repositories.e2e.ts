@@ -51,7 +51,7 @@ test("[deterministic] search and changes filters show the matching repositories"
   await expect(table.getByRole("row", { name: /pull-project/ })).toHaveCount(0);
 });
 
-test("[deterministic] closing a repo's panel keeps the latest search, and Back doesn't open it again", async ({
+test("[deterministic] closing a checkout restores the filtered grid and Back skips the closed checkout", async ({
   app,
   browser,
   screen,
@@ -66,17 +66,15 @@ test("[deterministic] closing a repo's panel keeps the latest search, and Back d
 
   await checkout("clean-project").click();
   await expect(screen.getByRole("heading", { name: /^clean-project/ })).toBeVisible();
+  await expect(checkout("clean-project")).toBeHidden();
+  await screen.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(checkout("clean-project")).toBeFocused();
   await screen.getByRole("searchbox", { name: "Search repositories" }).fill("dirty-project");
   await checkout("dirty-project").click();
   await expect(screen.getByRole("heading", { name: /^dirty-project/ })).toBeVisible();
   await screen.getByRole("button", { name: "Close", exact: true }).click();
   await expect(checkout("dirty-project")).toBeFocused();
   await expect(browser).toHaveURL(/\/repos\/grid\?q=dirty-project$/);
-  await browser.back();
-  await expect(browser).toHaveURL(/\/repos\/grid$/);
-  await checkout("clean-project").click();
-  await expect(screen.getByRole("heading", { name: /^clean-project/ })).toBeVisible();
-  await screen.getByRole("button", { name: "Close", exact: true }).click();
   await browser.back();
   await expect(screen.getByRole("heading", { name: "Fleet", exact: true })).toBeVisible();
 });
@@ -124,7 +122,7 @@ test("[deterministic] a repository joins a group from its menu and leaves it whe
   await expect(repository).toBeVisible();
 });
 
-test("[deterministic] Escape in a repo's panel closes the panel and leaves the filters open", async ({
+test("[deterministic] Escape leaves the checkout and restores the grid", async ({
   app,
   browser,
   screen,
@@ -141,8 +139,7 @@ test("[deterministic] Escape in a repo's panel closes the panel and leaves the f
 
   const filters = screen.getByRole("button", { name: "Filters", exact: true });
 
-  await expect(filters).toHaveAttribute("aria-expanded", "true");
-  await filters.press("Escape");
+  await expect(screen.getByRole("row", { name: /clean-project/ })).toBeVisible();
   await expect(filters).toHaveAttribute("aria-expanded", "false");
 });
 

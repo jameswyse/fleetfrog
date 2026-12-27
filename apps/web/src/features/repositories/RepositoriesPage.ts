@@ -31,7 +31,7 @@ import { CurrentLayout } from "./RepositoryLayoutService.ts";
 import { RepositorySelection } from "./RepositorySelection.ts";
 import { RepositoryToolbar, summaryButtonId, ToolbarEvents } from "./RepositoryToolbar.ts";
 import { repositoryViews } from "./repositoryViews.ts";
-import { GridView } from "./ViewControls.ts";
+import { GridPreview } from "./ViewControls.ts";
 
 import type { View } from "effect/ui";
 
@@ -64,7 +64,7 @@ const Message = UiSchema.TaggedEnum({
 export const EscapeSelection = pageEscape(
   "EscapeSelection",
   Message.Closed(),
-  (page) => page.dataset.repositoryOpen === "fullscreen",
+  (page) => page.dataset.repositoryOpen !== "sidebar",
 );
 
 export class ScrollToCell extends Command.Service<ScrollToCell>()("web/ScrollToCell", {
@@ -102,15 +102,19 @@ export class RestoreFocus extends Command.Service<RestoreFocus>()("web/RestoreFo
   static readonly layer = this.toLayer(({ selection, inSummary, section }) =>
     Effect.map(nextFrame, () => {
       const active = document.activeElement;
+      const heading = document.querySelector<HTMLElement>("[data-fills-viewport] h1");
 
-      if (active === document.body || active?.closest("#" + repositoryPanelId)) {
+      if (
+        active === document.body ||
+        active === heading ||
+        active?.closest("#" + repositoryPanelId)
+      ) {
         const target =
           (selection === null
             ? document.getElementById(summaryButtonId)
             : inSummary
               ? (findSummaryRow(selection, section) ?? document.getElementById(headingId))
-              : findGridCell(selection)) ??
-          document.querySelector<HTMLElement>("[data-fills-viewport] h1");
+              : findGridCell(selection)) ?? heading;
 
         target?.focus();
       }
@@ -128,7 +132,7 @@ export const RepositoriesPage = Html.component({
   name: "RepositoriesPage",
   props: Schema.Struct({ route: AppRoute.subset(["RepositoryGrid"]) }),
   model: Schema.Struct({
-    preview: Schema.NullOr(GridView),
+    preview: Schema.NullOr(GridPreview),
     narrow: Schema.Boolean,
     summarySection: Schema.NullOr(Schema.String),
   }),
@@ -354,11 +358,19 @@ export const RepositoriesPage = Html.component({
         query: search.q ?? "",
       };
 
+      const machinePage =
+        selection !== null &&
+        selection.machine !== null &&
+        fleet.machines.some(({ id }) => id === selection.machine) &&
+        fleet.repositories.some(({ key }) => key === selection.repository);
+
+      const panelMode = narrow ? "fullscreen" : "sidebar";
+
       const page =
         selection === null && !summary
           ? h.div
           : h.div
-              .attr("data-repository-open", narrow ? "fullscreen" : "sidebar")
+              .attr("data-repository-open", machinePage ? "page" : panelMode)
               .attr(escapeRegion, "")
               .onMount(EscapeSelection({}));
 
@@ -374,45 +386,53 @@ export const RepositoriesPage = Html.component({
                 Mount.map((shown) => Message.ChangedViewport({ narrow: shown })),
               ),
             ),
-          h.div.class("flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
-            heading,
-            RepositoryToolbar(h, {
-              key: "toolbar",
-              props: {
-                ...props,
-                columns,
-                ...(owner && { sessions: Boolean(search.sessions) }),
-                admin: isAdmin(session),
-                archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
-                covered: narrow && (selection !== null || summary),
-              },
-              onEmit: {
-                Previewed: Message.Previewed,
-                Applied: Message.Applied,
-                Searched: Message.Searched,
-                Filtered: Message.Filtered,
-                OpenedSummary: () => Message.OpenedSummary(),
-              },
-            }),
-            RepositoryGrid(h, {
-              key: "grid",
-              props: {
-                ...props,
-                columns: preview?.columns ?? columns,
-                layout: preview
-                  ? { ...layout.value, sort: preview.sort, groupByOwner: preview.groupByOwner }
-                  : layout.value,
-                selection,
-                admin: isAdmin(session),
-                ...(owner && (preview?.sessions ?? search.sessions) && { sessionOwner: owner }),
-              },
-              onEmit: {
-                Selected: (event) =>
-                  Message.Opened({ selection: event.selection, summarySection: null }),
-                ShowedAll: () => Message.ShowedAll(),
-              },
-            }),
-          ),
+          !machinePage &&
+            h.div
+              .class("flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6")
+              .children(
+                heading,
+                RepositoryToolbar(h, {
+                  key: "toolbar",
+                  props: {
+                    ...props,
+                    columns,
+                    ...(owner && { sessions: Boolean(search.sessions) }),
+                    admin: isAdmin(session),
+                    archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
+                    covered: narrow && (selection !== null || summary),
+                  },
+                  onEmit: {
+                    Previewed: Message.Previewed,
+                    Applied: Message.Applied,
+                    Searched: Message.Searched,
+                    Filtered: Message.Filtered,
+                    OpenedSummary: () => Message.OpenedSummary(),
+                  },
+                }),
+                RepositoryGrid(h, {
+                  key: "grid",
+                  props: {
+                    ...props,
+                    columns: preview?.columns ?? columns,
+                    layout: preview
+                      ? {
+                          ...layout.value,
+                          sort: preview.sort,
+                          groupByOwner: preview.groupByOwner,
+                          groups: preview.groups ?? layout.value.groups,
+                        }
+                      : layout.value,
+                    selection,
+                    admin: isAdmin(session),
+                    ...(owner && (preview?.sessions ?? search.sessions) && { sessionOwner: owner }),
+                  },
+                  onEmit: {
+                    Selected: (event) =>
+                      Message.Opened({ selection: event.selection, summarySection: null }),
+                    ShowedAll: () => Message.ShowedAll(),
+                  },
+                }),
+              ),
           RepositoryPanel(h, {
             key: "panel",
             props: {

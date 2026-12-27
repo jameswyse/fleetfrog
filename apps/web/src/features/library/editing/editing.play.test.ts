@@ -116,6 +116,11 @@ test(
       yield* play.expect(Locator.text("1 of 2")).toExist();
       yield* play.click(button("Previous match"));
       yield* play.expect(Locator.text("2 of 2")).toExist();
+      yield* play.keydown(search, "Escape");
+      yield* play.expect(search).toHaveCount(0);
+      yield* play.click(button("Find"));
+      yield* play.type(search, "a".repeat(100_000));
+      yield* play.expect(Locator.text("No matches")).toExist();
       yield* play.click(button("Close find"));
       yield* play.expect(editor).toHaveValue("A.b a.b acb");
       assert.deepEqual(hub.saves, []);

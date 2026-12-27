@@ -63,9 +63,7 @@ test("[deterministic] pressing Enter twice on Switch branch leaves the checkout 
 }) => {
   await openCheckout(app, screen, "failure-project");
 
-  const trigger = screen
-    .getByRole("complementary")
-    .getByRole("button", { name: "Switch branch", exact: true });
+  const trigger = screen.getByRole("button", { name: "Switch branch", exact: true });
 
   await trigger.press("Enter");
   const choice = switchMenuItem(screen, "feature/e2e");

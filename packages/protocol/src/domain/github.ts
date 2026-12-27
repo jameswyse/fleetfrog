@@ -207,22 +207,41 @@ export function openPullRequests(
   );
 
   if (unmatchedFor !== undefined) {
-    const report = checkouts
+    const reports = checkouts
       .flatMap(({ machineId, checkout }) =>
-        !checkout.unavailable &&
-        checkout.github?.unmatchedPullRequests !== undefined &&
-        (unmatchedFor === null || unmatchedFor === machineId)
-          ? [checkout.github]
+        !checkout.unavailable && checkout.github?.unmatchedPullRequests !== undefined
+          ? [
+              {
+                machineId,
+                at: checkout.github.checkedAt,
+                pulls: checkout.github.unmatchedPullRequests,
+              },
+            ]
           : [],
       )
-      .toSorted((left, right) => DateTime.Order(right.checkedAt, left.checkedAt))[0];
+      .toSorted((left, right) => DateTime.Order(right.at, left.at));
 
-    if (report?.unmatchedPullRequests !== undefined) {
-      for (const pull of report.unmatchedPullRequests) {
+    const selected = reports.find(
+      ({ machineId }) => unmatchedFor === null || unmatchedFor === machineId,
+    );
+
+    if (selected) {
+      for (const pull of selected.pulls) {
+        if (!open.has(pull.number) && matches(pull)) {
+          open.set(pull.number, { pull, readAt: selected.at });
+        }
+      }
+    }
+
+    for (const { at, pulls } of reports) {
+      for (const pull of pulls) {
         const prior = open.get(pull.number);
 
-        if (matches(pull) && (!prior || DateTime.isGreaterThan(report.checkedAt, prior.readAt))) {
-          open.set(pull.number, { pull, readAt: report.checkedAt });
+        if (prior && DateTime.isGreaterThan(at, prior.readAt) && matches(pull)) {
+          open.set(pull.number, {
+            pull: { ...prior.pull, title: pull.title, draft: pull.draft },
+            readAt: at,
+          });
         }
       }
     }

@@ -21,6 +21,7 @@ import {
 } from "./layoutChanges.ts";
 import { repositoryMatches } from "./repositoryFilter.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
+import { GroupChanges, applyGroups } from "./repositoryGroups.ts";
 import { arrangeRepositories, pinnedSectionId } from "./repositoryLayout.ts";
 import { RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 
@@ -61,6 +62,7 @@ function findDragged({ fleet, layout }: typeof GridOptions.Type, drag: GroupDrag
 export const GridEdit = Schema.TaggedUnion({
   Delete: { id: RepositoryGroupId },
   Display: {
+    groups: Schema.optionalKey(GroupChanges),
     sort: Schema.optionalKey(RepositorySort),
     groupByOwner: Schema.optionalKey(Schema.Boolean),
   },
@@ -199,11 +201,11 @@ export class EditGrid extends Command.Service<EditGrid>()("web/EditGrid", {
           service.change((layout) =>
             GridEdit.match(edit, {
               Delete: ({ id }) => deleteGroup(layout, id),
-              Display: ({ sort = layout.sort, groupByOwner = layout.groupByOwner }) => ({
-                ...layout,
-                sort,
-                groupByOwner,
-              }),
+              Display: ({ groups, sort = layout.sort, groupByOwner = layout.groupByOwner }) => {
+                const updated = { ...layout, sort, groupByOwner };
+
+                return groups ? applyGroups(updated, groups) : updated;
+              },
               Pin: ({ key, pinned }) => setPinned(layout, key, pinned),
               Move: ({ key, groupId }) => moveToGroup(layout, key, groupId),
               Collapse: ({ id, collapsed }) => setCollapsed(layout, id, collapsed),
