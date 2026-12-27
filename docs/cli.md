@@ -14,6 +14,8 @@ fleetfrog login https://hub.example.com
 
 Choose what to allow in the browser. Use HTTPS. For an HTTP hub away from this machine, add `--insecure` only if a service such as Tailscale encrypts the connection. On a machine without a browser, add `--no-browser`, open the link on another device and paste the one-use code back into the terminal where you started. Only do this for a sign-in you started yourself.
 
+When you sign in, the CLI sends this machine's hostname to the hub. The approval page and Settings > Clients show a name such as `FleetFrog CLI on mini`, even if you open the link on another device.
+
 `fleetfrog status` shows your client sign-in and the machine's pairing separately. Signing in lets you read the hub. Pairing lets the background agent report this machine. Each has its own private file. Run `fleetfrog logout` to revoke the saved sign-in on the hub. The agent keeps running.
 
 ## Find your work
