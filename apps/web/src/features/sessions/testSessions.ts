@@ -621,6 +621,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       EditReference: unexpected,
       RemoveReference: unexpected,
       SaveGroup: unexpected,
+      SaveGroups: unexpected,
       ArrangeGroups: unexpected,
       DeleteGroup: unexpected,
       SetAppearance: unexpected,

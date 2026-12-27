@@ -15,6 +15,7 @@ export function makeTabs<V extends string>(schema: Schema.Codec<V, string>) {
       tabs: ReadonlyArray<{ value: V; label: string }>;
       current: V;
       onChoose: (value: V) => M;
+      fill?: boolean;
       header?: (list: View.Content<M>) => View.Input<M, Header>;
       content: View.Input<M, R>;
     },
@@ -43,11 +44,13 @@ export function makeTabs<V extends string>(schema: Schema.Codec<V, string>) {
             ),
           );
 
-        return p.root(h.div).children(
+        return p.root(options.fill ? h.div.class("flex min-h-0 flex-1 flex-col") : h.div).children(
           options.header ? options.header(list) : list,
           p
             .panel({
-              element: h.div.forward((node) => node.attr("tabindex", undefined)),
+              element: (options.fill ? h.div.class("flex min-h-0 flex-1 flex-col") : h.div).forward(
+                (node) => node.attr("tabindex", undefined),
+              ),
               value: options.current,
             })
             ?.children(options.content),

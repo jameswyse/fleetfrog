@@ -6,6 +6,7 @@ import { ArrowLeft, Eye, Settings2, X } from "lucide";
 import { Button } from "#/ui/Button.ts";
 import { DialogFrame } from "#/ui/DialogFrame.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { makeTabs } from "#/ui/Tabs.ts";
 
 import type { View } from "effect/ui";
 
@@ -108,6 +109,26 @@ export function preview<V>(draft: ViewDraft<V>) {
   return draft?.preview ? draft.view : undefined;
 }
 
+export function viewButton<M>(h: Html.H<M>, onPress: M, button = h.button.attr("type", "button")) {
+  return button
+    .ref(viewTrigger)
+    .attrs({ type: "button", "aria-label": "View options", "aria-haspopup": "dialog" })
+    .class(
+      "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised max-md:min-h-11 max-md:min-w-11 max-md:justify-center max-md:px-2.5",
+    )
+    .on("click", onPress)
+    .children(Icon(h, Settings2), h.span.class("max-md:hidden").children("View"));
+}
+
+const Tabs = makeTabs(Schema.Literals(["display", "groups"]));
+export interface GroupPanel<M, R> {
+  readonly current: "display" | "groups";
+  readonly onChoose: (tab: "display" | "groups") => M;
+  readonly content: View.Children<M, R>;
+  readonly busy: boolean;
+  readonly error: string;
+}
+
 export interface ViewOptions<M, V> {
   readonly view: V;
   readonly draft: ViewDraft<V>;
@@ -119,6 +140,7 @@ export function ViewDialog<M, V extends object | string, R = never>(
   h: Html.H<M>,
   options: ViewOptions<M, V> & {
     readonly display: View.Children<M, R>;
+    readonly groups?: GroupPanel<M, R>;
     readonly columnPanel?: View.Children<M, R>;
     readonly reset?: M;
     readonly resetLabel?: string;
@@ -133,30 +155,43 @@ export function ViewDialog<M, V extends object | string, R = never>(
     peeking ? editView(draft, draft.view) : { initial: view, view: applied, preview: true },
   );
 
-  const wide = columns !== undefined;
+  const width = columns !== undefined ? "max-w-[50rem]" : "max-w-[26rem]";
+  const { groups } = options;
+  const busy = groups?.busy ?? false;
+
+  const displayPanel = h.fieldset
+    .disabled(busy)
+    .class("min-w-0", columns ? "grid gap-4 md:grid-cols-2 md:gap-6" : "")
+    .children(
+      h.div.class("min-w-0 space-y-2").children(display),
+      columns &&
+        h.div
+          .class(
+            "min-w-0 border-line max-md:border-t max-md:pt-3 md:border-s md:ps-6 max-md:has-[>[aria-hidden=true]]:hidden",
+          )
+          .children(columns),
+    );
+
+  const panel = (content: View.Children<M, R>) =>
+    h.div
+      .class(
+        "min-h-0 flex-1 overflow-y-auto overscroll-contain pointer-coarse:has-[[data-dragging]]:overflow-hidden px-5 py-4 max-sm:px-3 @max-[16rem]/view:p-1",
+      )
+      .children(content);
 
   return DialogFrame(h, {
     key: "view-options",
-    trigger: (p) =>
-      p
-        .finalFocus(
-          h.button
-            .ref(viewTrigger)
-            .attrs({ type: "button", "aria-label": "View options", "aria-haspopup": "dialog" })
-            .class(
-              "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised max-md:min-h-11 max-md:min-w-11 max-md:justify-center max-md:px-2.5",
-            ),
-        )
-        .on("click", onDraft(editView(null, view)))
-        .children(Icon(h, Settings2), h.span.class("max-md:hidden").children("View")),
+    trigger: groups
+      ? undefined
+      : (p) => viewButton(h, onDraft(editView(null, view)), p.finalFocus(h.button)),
     open: draft !== null,
-    onClose: peeking ? toggle : cancel,
+    onClose: busy ? undefined : peeking ? toggle : cancel,
     closesOnPressOutside: false,
     ...(peeking && { modal: false, backdropClass: "pointer-events-none bg-transparent" }),
     className: peeking
       ? "pointer-events-auto mx-auto mt-auto mb-4 max-w-[calc(100vw-1rem)] rounded-xl border p-1"
       : "@container/view m-auto flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border text-sm max-xs:w-[calc(100vw-1rem)] " +
-        (wide ? "max-w-[50rem]" : "max-w-[26rem]"),
+        (groups ? "max-w-[50rem] h-[44rem]" : width),
     content: (p) => [
       (peeking ? h.div.onMount(inspectPage()) : h.div)
         .class(
@@ -175,12 +210,14 @@ export function ViewDialog<M, V extends object | string, R = never>(
           Button(h, {
             tone: peeking ? "primary" : "quiet",
             onPress: toggle,
+            disabled: busy,
             className: "pointer-coarse:min-h-11 @max-[16rem]/view:me-auto @max-[16rem]/view:px-1",
           }).children(Icon(h, peeking ? ArrowLeft : Eye), peeking ? "Back to options" : "Preview"),
           !peeking &&
             p
               .close(
                 h.button
+                  .disabled(busy)
                   .attr("aria-label", "Close")
                   .class(
                     "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-fill pointer-coarse:size-11",
@@ -188,43 +225,46 @@ export function ViewDialog<M, V extends object | string, R = never>(
               )
               .children(Icon(h, X)),
         ),
-      h.div
-        .class(
-          peeking
-            ? "hidden"
-            : "min-h-0 overflow-y-auto overscroll-contain pointer-coarse:has-[[data-dragging]]:overflow-hidden px-5 py-4 max-sm:px-3 @max-[16rem]/view:p-1",
-        )
-        .children(
-          h.div
-            .class(columns ? "grid gap-4 md:grid-cols-2 md:gap-6" : "")
-            .children(
-              h.div.class("min-w-0 space-y-2").children(display),
-              columns &&
-                h.div
-                  .class(
-                    "min-w-0 border-line max-md:border-t max-md:pt-3 md:border-s md:ps-6 max-md:has-[>[aria-hidden=true]]:hidden",
-                  )
-                  .children(columns),
-            ),
-        ),
+      !peeking &&
+        (groups
+          ? Tabs(h, {
+              key: "group-tabs",
+              label: "View options",
+              current: groups.current,
+              tabs: [
+                { value: "display", label: "Display" },
+                { value: "groups", label: "Groups" },
+              ],
+              onChoose: groups.onChoose,
+              header: (list) =>
+                h.div.class("shrink-0 border-b border-line px-5 max-sm:px-3").children(list),
+              content: panel(groups.current === "groups" ? groups.content : [displayPanel]),
+              fill: true,
+            })
+          : panel([displayPanel])),
+      !peeking &&
+        groups?.error &&
+        h.p.attr("role", "alert").class("px-5 py-1 text-sm text-danger").children(groups.error),
       !peeking &&
         h.div
           .class(
             "flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3 max-sm:px-3 [&_button]:pointer-coarse:min-h-11 @max-[18rem]/view:gap-1 @max-[18rem]/view:p-1 @max-[18rem]/view:[&_button]:px-1",
           )
           .children(
-            Button(h, {
-              tone: "quiet",
-              className: "me-auto max-sm:px-1",
-              disabled: reset === undefined,
-              focusableWhenDisabled: true,
-              ...(reset !== undefined && { onPress: reset }),
-            }).children(options.resetLabel ?? "Reset view"),
-            Button(h, { tone: "quiet", onPress: cancel }).children("Cancel"),
+            groups?.current !== "groups" &&
+              Button(h, {
+                tone: "quiet",
+                className: "me-auto max-sm:px-1",
+                disabled: busy || reset === undefined,
+                focusableWhenDisabled: true,
+                ...(reset !== undefined && { onPress: reset }),
+              }).children(options.resetLabel ?? "Reset view"),
+            Button(h, { tone: "quiet", disabled: busy, onPress: cancel }).children("Cancel"),
             Button(h, {
               tone: "primary",
-              onPress: Equal.equals(applied, view) ? cancel : onApply(applied),
-            }).children("Apply"),
+              disabled: busy,
+              onPress: !groups && Equal.equals(applied, view) ? cancel : onApply(applied),
+            }).children(busy ? "Saving…" : "Apply"),
           ),
     ],
   });

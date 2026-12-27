@@ -200,7 +200,7 @@ testOwner(
     await link(screen, "All projects").click();
     await button(screen, "New group").click();
     await screen.getByRole("textbox", { name: "Name", exact: true }).fill("Garden");
-    await button(screen, "Create group").click();
+    await button(screen, "Apply").click();
     await expect(button(screen, "Manage groups")).toBeVisible();
     await screen.getByRole("link", { name: /^Sapling/ }).click();
     await button(screen, "Edit project").click();

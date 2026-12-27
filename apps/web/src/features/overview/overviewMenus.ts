@@ -6,7 +6,7 @@ import { Select } from "#/ui/Select.ts";
 import { Switch } from "#/ui/TextField.ts";
 
 import { ColumnList } from "./ColumnList.ts";
-import { editView, ViewDialog, type ViewOptions } from "./ViewDialog.ts";
+import { editView, ViewDialog, type GroupPanel, type ViewOptions } from "./ViewDialog.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -143,6 +143,7 @@ export function DisplayOptions<M, Column extends string, V extends ViewBasics<Co
     readonly columns: ReadonlyArray<OverviewColumn<Column>> | null;
     readonly offers?: (column: Column) => boolean;
     readonly columnPanel?: View.Children<M, R>;
+    readonly groups?: GroupPanel<M, R>;
     readonly order?: View.Children<M, R>;
     readonly grouping?: View.Children<M, R>;
   },
@@ -204,13 +205,14 @@ export function DisplayOptions<M, Column extends string, V extends ViewBasics<Co
   });
 }
 
-export function overviewOptions<M, Column extends string>(
+export function overviewOptions<M, Column extends string, R>(
   h: Html.H<M>,
   options: ViewOptions<M, OverviewView<Column>> & {
     readonly defaultView: OverviewView<Column>;
     readonly columns: ReadonlyArray<OverviewColumn<Column>>;
     readonly offers?: (column: Column) => boolean;
     readonly hasGroups: boolean;
+    readonly groups: GroupPanel<M, R>;
   },
 ) {
   const { defaultView, columns, offers = () => true, hasGroups } = options;

@@ -42,6 +42,11 @@ export const ProjectDirectory = Schema.Struct({
 export type ProjectDirectory = typeof ProjectDirectory.Type;
 
 export const DirectoryChange = Schema.TaggedUnion({
+  SaveGroups: {
+    revision,
+    groups: Schema.Array(DirectoryGroup),
+    members: Schema.Record(id, Schema.NullOr(id)),
+  },
   SaveGroup: { group: DirectoryGroup, projects: Schema.Array(id) },
   ArrangeGroups: { groupIds: Schema.Array(id) },
   DeleteGroup: { groupId: id },

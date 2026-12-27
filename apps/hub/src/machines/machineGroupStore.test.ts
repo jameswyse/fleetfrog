@@ -8,8 +8,10 @@ import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { TestDatabase } from "../persistence/testDatabase.ts";
+import { SandboxesPlaceStore } from "../sandboxes/sandboxesPlaceStore.ts";
 import { MachineGroupStore } from "./machineGroupStore.ts";
 import { MachineStore } from "./machineStore.ts";
+import { saveMachineGroups } from "./saveMachineGroups.ts";
 
 const Stores = Layer.merge(MachineStore.layer, MachineGroupStore.layer).pipe(
   Layer.provide(TestDatabase),
@@ -206,5 +208,57 @@ test(
       assert.equal((yield* Effect.flip(rename))._tag, "MachineGroupChanged");
       assert.deepEqual(yield* saved, []);
     }).pipe(Effect.provide(Stores)),
+  ),
+);
+
+test(
+  "one group edit swaps names, moves machines and refuses stale edits",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const save = yield* saveMachineGroups;
+      const nas = yield* pair("nas");
+      const home = group("Home");
+      const cloud = group("Cloud");
+      const expected = { groups: [], members: {}, sandboxesBefore: null };
+
+      const initial = {
+        groups: [home, cloud],
+        members: { [nas]: home.id },
+        sandboxesBefore: home.id,
+      };
+
+      yield* save({ expected, next: initial });
+      assert.equal(yield* groupOf(nas), home.id);
+
+      const edited = {
+        groups: [
+          { ...cloud, name: "Home" },
+          { ...home, name: "Cloud" },
+        ],
+        members: { [nas]: cloud.id },
+        sandboxesBefore: cloud.id,
+      };
+
+      yield* save({ expected: initial, next: edited });
+      const stale = yield* Effect.flip(save({ expected: initial, next: expected }));
+      assert.equal(stale._tag, "MachineGroupChanged");
+      assert.deepEqual(yield* saved, edited.groups);
+      assert.equal(yield* groupOf(nas), cloud.id);
+
+      yield* MachineStore.use((store) => store.setGroup({ machineId: nas, groupId: null }));
+      assert.equal(
+        (yield* Effect.flip(save({ expected: edited, next: expected })))._tag,
+        "MachineGroupChanged",
+      );
+      assert.deepEqual(yield* saved, edited.groups);
+      yield* save({ expected: { ...edited, members: {} }, next: expected });
+      assert.deepEqual(yield* saved, []);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(MachineStore.layer, MachineGroupStore.layer, SandboxesPlaceStore.layer).pipe(
+          Layer.provideMerge(TestDatabase),
+        ),
+      ),
+    ),
   ),
 );

@@ -1,12 +1,12 @@
-import { Effect, Layer, Semaphore } from "effect";
+import { Effect, Layer, Schema, Semaphore } from "effect";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { save } from "#/ui/SaveState.ts";
+import { MachineGroups } from "@fleetfrog/protocol/dashboard/rpcs";
 import { machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
-import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { MachineGroup, MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
+import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
-import { ArrangeGroups, DeleteGroup, SaveGroup } from "../groups/groupCommands.ts";
+import { ArrangeGroups, SaveGroups, type GroupSet } from "../groups/groupCommands.ts";
 import { splitArrangement } from "./sandboxGroup.ts";
 
 import type { GroupMember } from "../groups/groupMembers.ts";
@@ -19,42 +19,20 @@ export const groupedMachines = ({ machines }: Fleet): ReadonlyArray<GroupMember>
     art: { _tag: "Machine", machine },
   }));
 
+const machineGroups = Schema.decodeUnknownSync(MachineGroups);
+
 export const machineGroupCommands = Layer.mergeAll(
-  SaveGroup.toLayer(
+  SaveGroups.toLayer(
     Effect.map(
       Hub,
       (hub) =>
-        ({ group: { id, ...group }, members, expected, membershipChanges }) =>
+        ({ expected, next }) =>
           save(
             hub.write((client) =>
-              client.SaveMachineGroup({
-                group: MachineGroup.make({ id: MachineGroupId.make(id), ...group }),
-                ...(expected && {
-                  expected: MachineGroup.make({
-                    ...expected,
-                    id: MachineGroupId.make(expected.id),
-                  }),
-                }),
-                ...(membershipChanges && {
-                  membershipChanges: membershipChanges.map(({ id: memberId, groupId }) => ({
-                    machineId: MachineId.make(memberId),
-                    groupId: groupId === null ? null : MachineGroupId.make(groupId),
-                  })),
-                }),
-                machines: members.map((member) => MachineId.make(member)),
+              client.SaveMachineGroups({
+                expected: machineGroups(expected),
+                next: machineGroups(next),
               }),
-            ),
-          ),
-    ),
-  ),
-  DeleteGroup.toLayer(
-    Effect.map(
-      Hub,
-      (hub) =>
-        ({ groupId }) =>
-          save(
-            hub.write((client) =>
-              client.DeleteMachineGroup({ groupId: MachineGroupId.make(groupId) }),
             ),
           ),
     ),
@@ -87,3 +65,20 @@ export const machineGroupCommands = Layer.mergeAll(
     }),
   ),
 );
+
+export function previewFleet(fleet: Fleet, draft: GroupSet | undefined): Fleet {
+  if (!draft) {
+    return fleet;
+  }
+
+  const { groups, members } = machineGroups(draft);
+
+  return {
+    ...fleet,
+    groups,
+    machines: fleet.machines.map((machine) => ({
+      ...machine,
+      groupId: members[machine.id] ?? null,
+    })),
+  };
+}

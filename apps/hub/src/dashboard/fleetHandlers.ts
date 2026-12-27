@@ -24,6 +24,7 @@ import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { removeMachine } from "../machines/removeMachine.ts";
+import { saveMachineGroups } from "../machines/saveMachineGroups.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { changeMachineSettings } from "../settings/changeMachineSettings.ts";
@@ -44,6 +45,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const notices = yield* ChangeNotices;
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
+    const saveGroups = yield* saveMachineGroups;
     const offers = yield* PairingOffers;
     const audit = yield* AuditLog;
     const createFolder = yield* createRepositoryFolder;
@@ -184,6 +186,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
         machineSettings.RenameMachine(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineIcon: (input) =>
         machineSettings.SetMachineIcon(input).pipe(commitMachineChange(), rpcStorage),
+      SaveMachineGroups: (input) =>
+        saveGroups(input).pipe(Effect.andThen(feed.invalidate), Effect.uninterruptible, rpcStorage),
       SaveMachineGroup: (input) =>
         machineSettings.SaveMachineGroup(input).pipe(commitMachineChange(), rpcStorage),
       ArrangeMachineGroups: (input) =>

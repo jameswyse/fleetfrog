@@ -1,0 +1,242 @@
+import { Equal, Schema } from "effect";
+import { Command, Component, UiSchema } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
+
+import { SaveState } from "#/ui/SaveState.ts";
+import {
+  FleetView,
+  ProjectsView,
+  FleetColumn,
+  projectColumns,
+  defaultFleetView,
+  defaultProjectsView,
+} from "@fleetfrog/protocol/domain/preferences";
+
+import { overviewOptions } from "../overview/overviewMenus.ts";
+import { editView, viewDraft } from "../overview/ViewDialog.ts";
+import { BuiltInGroup, withBuiltInGroup } from "./builtInGroup.ts";
+import { GroupSet, SaveGroups } from "./groupCommands.ts";
+import {
+  addGroup,
+  GroupDialog,
+  GroupDraft,
+  GroupSource,
+  pendingGroups,
+  startGroups,
+} from "./groupDraft.ts";
+import { GroupPanel, groupName, groupRow, newGroup } from "./GroupPanel.ts";
+
+import type { OverviewView } from "@fleetfrog/protocol/domain/preferences";
+
+import type { MemberKind } from "./groupMembers.ts";
+
+export const groupPreview = <S extends Schema.Top>(view: S) =>
+  Schema.NullOr(Schema.Struct({ view, groups: GroupSet }));
+
+const Tab = Schema.Literals(["display", "groups"]);
+const focusName = HtmlCommand.focus(groupName, () => Component.noop);
+
+function makeGroupOptions<C extends string, I>(
+  kind: MemberKind,
+  View: Schema.Codec<OverviewView<C>, I>,
+  defaultView: OverviewView<C>,
+  column: Schema.Codec<C, string>,
+) {
+  const Preview = groupPreview(View);
+  const Draft = viewDraft(View);
+
+  const Events = UiSchema.TaggedEnum({
+    Previewed: { preview: Preview },
+    Applied: { view: View },
+    Closed: {},
+  });
+
+  const Message = UiSchema.TaggedEnum({
+    Display: { draft: Draft },
+    GroupEdit: { groups: GroupDraft },
+    ReceivedBuiltIn: { builtIn: BuiltInGroup },
+    Add: {},
+    Select: { id: Schema.String },
+    Back: {},
+    Tab: { tab: Tab },
+    StartedReading: {},
+    FailedImage: { error: Schema.String },
+    Apply: { view: View },
+    Saved: { state: SaveState, view: View },
+  });
+
+  return Html.component({
+    name: kind === "machine" ? "MachineOptions" : "ProjectOptions",
+    props: Schema.Struct({
+      ...GroupSource.fields,
+      dialog: GroupDialog,
+      view: View,
+      columns: Schema.Array(Schema.Struct({ column, label: Schema.String })),
+      offered: Schema.optionalKey(Schema.Array(column)),
+    }),
+    model: Schema.Struct({
+      draft: Draft,
+      groups: GroupDraft,
+      tab: Tab,
+      pending: Schema.Boolean,
+      reading: Schema.Boolean,
+      error: Schema.String,
+    }),
+    message: Message,
+    events: Events,
+  }).make({
+    init: ({ props }) => ({
+      draft: editView(null, props.view),
+      groups: startGroups(props, props.dialog),
+      tab: props.dialog._tag === "Display" ? "display" : "groups",
+      pending: false,
+      reading: false,
+      error: "",
+    }),
+    onPropsChange: ({ builtIn }, previous) =>
+      builtIn && !previous.builtIn ? Message.ReceivedBuiltIn({ builtIn }) : undefined,
+    update: {
+      ReceivedBuiltIn: ($, { builtIn }) => {
+        const draft = $.model.groups;
+
+        return draft.builtIn
+          ? $.model
+          : $.evolve({
+              groups: {
+                ...draft,
+                builtIn,
+                expected: { ...draft.expected, sandboxesBefore: builtIn.before },
+                groups: withBuiltInGroup(draft.groups, builtIn),
+              },
+            });
+      },
+      Tab: ($, { tab }) => ($.model.reading || $.model.pending ? $.model : $.evolve({ tab })),
+      GroupEdit: ($, { groups }) => {
+        const next = $.evolve({ groups, reading: false, error: "" });
+
+        return groups.selected === null && $.model.groups.selected !== null
+          ? next.run(HtmlCommand.focus(newGroup, () => Component.noop))
+          : next;
+      },
+      Add: ($) => $.evolve({ groups: addGroup($.model.groups), error: "" }).run(focusName),
+      Select: ($, { id }) =>
+        $.evolve({
+          groups: { ...$.model.groups, selected: id, editing: true, search: "" },
+          error: "",
+        }).run(focusName),
+      Back: ($) => {
+        const { selected } = $.model.groups;
+
+        return $.evolve({ groups: { ...$.model.groups, editing: false } }).run(
+          HtmlCommand.focus(selected ? groupRow.at(selected) : newGroup, () => Component.noop),
+        );
+      },
+      StartedReading: ($) => $.evolve({ reading: true, error: "" }),
+      FailedImage: ($, { error }) => $.evolve({ reading: false, error }),
+      Display: ($, { draft }) => {
+        if (!draft) {
+          return $.emit(Events.Closed());
+        }
+
+        if (!draft.preview) {
+          const next = $.evolve({ draft });
+
+          return $.model.draft?.preview ? next.emit(Events.Previewed({ preview: null })) : next;
+        }
+
+        const groups = $.model.groups;
+        const result = pendingGroups(groups);
+
+        if (!result.next) {
+          return $.evolve({
+            tab: "groups",
+            groups: { ...groups, selected: result.id, editing: true },
+            error: result.error,
+          }).run(focusName);
+        }
+
+        return $.evolve({ draft }).emit(
+          Events.Previewed({ preview: { view: draft.view, groups: result.next } }),
+        );
+      },
+      Apply: ($, { view }) => {
+        const groups = $.model.groups;
+        const result = pendingGroups(groups);
+
+        if (!result.next) {
+          return $.evolve({
+            tab: "groups",
+            groups: { ...groups, selected: result.id, editing: true },
+            error: result.error,
+          }).run(focusName);
+        }
+
+        if (Equal.equals(groups.expected, result.next)) {
+          return $.emit(
+            Equal.equals(view, $.props.view) ? Events.Closed() : Events.Applied({ view }),
+          );
+        }
+
+        return $.evolve({ pending: true, error: "" }).run(
+          Command.map(
+            SaveGroups.make({
+              expected: groups.expected,
+              next: result.next,
+              revision: groups.revision,
+            }),
+            (state) => Message.Saved({ state, view }),
+          ),
+        );
+      },
+      Saved: ($, { state, view }) =>
+        state._tag === "Failed"
+          ? $.evolve({ pending: false, error: state.message })
+          : $.emit(Equal.equals(view, $.props.view) ? Events.Closed() : Events.Applied({ view })),
+    },
+    view: (h, { groups, tab, draft, pending, reading, error }) => {
+      const busy = pending || reading;
+
+      return overviewOptions(h, {
+        view: h.props.view,
+        defaultView,
+        draft,
+        columns: h.props.columns,
+        offers: (name) => h.props.offered?.includes(name) ?? true,
+        hasGroups: groups.groups.some(
+          (g) => g.id !== groups.builtIn?.group.id && !groups.deleted.includes(g.id),
+        ),
+        onDraft: (next) => Message.Display({ draft: next }),
+        onApply: (view) => Message.Apply({ view }),
+        groups: {
+          current: tab,
+          onChoose: (value) => Message.Tab({ tab: value }),
+          busy,
+          error,
+          content: [
+            GroupPanel(h, {
+              draft: groups,
+              kind,
+              members: h.props.members,
+              busy,
+              onChange: (next) => Message.GroupEdit({ groups: next }),
+              onAdd: Message.Add(),
+              onBack: Message.Back(),
+              onSelect: (id) => Message.Select({ id }),
+              onRead: Message.StartedReading(),
+              onError: (message) => Message.FailedImage({ error: message }),
+            }),
+          ],
+        },
+      });
+    },
+  });
+}
+
+export const MachineOptions = makeGroupOptions("machine", FleetView, defaultFleetView, FleetColumn);
+
+export const ProjectOptions = makeGroupOptions(
+  "project",
+  ProjectsView,
+  defaultProjectsView,
+  Schema.Literals(projectColumns),
+);

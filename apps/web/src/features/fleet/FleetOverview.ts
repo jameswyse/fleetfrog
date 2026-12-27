@@ -17,17 +17,17 @@ import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import {
   defaultFleetView,
   FleetView,
-  type FleetColumn,
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 
 import { arrangeGroups, orderNotice } from "../groups/arrangeGroups.ts";
 import { withBuiltInGroup } from "../groups/builtInGroup.ts";
 import { ArrangeGroups } from "../groups/groupCommands.ts";
-import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
+import { GroupDialog, managingGroups } from "../groups/groupDraft.ts";
 import {
   afterDrag,
   DragEvent,
@@ -37,14 +37,15 @@ import {
   withDropTargets,
 } from "../groups/groupDrag.ts";
 import { memberWords } from "../groups/groupMembers.ts";
-import { manageGroupsButton, manageGroupsRef } from "../groups/manageGroupsButton.ts";
+import { groupPreview, MachineOptions } from "../groups/GroupOptions.ts";
+import { manageGroupsButton } from "../groups/manageGroupsButton.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
-import { addButtonClass, overviewOptions, DisplayOptions } from "../overview/overviewMenus.ts";
+import { addButtonClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
-import { preview, viewDraft } from "../overview/ViewDialog.ts";
+import { viewButton } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -55,10 +56,10 @@ import { UpdateAllAgents } from "./AgentUpdate.ts";
 import { CloudSandboxes } from "./CloudSandboxes.ts";
 import { fleetFilters, FleetPatch, noFilters } from "./fleetFilters.ts";
 import { countPassing, describeFleet, fleetSections, type FleetSection } from "./fleetView.ts";
-import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts";
+import { groupedMachines, machineGroupCommands, previewFleet } from "./machineGroupCommands.ts";
 import { machineGroupMenu, machineMenu } from "./machineMenu.ts";
 import { MachineRequest } from "./machineRequests.ts";
-import { hasColumn, machineColumns, machineRow } from "./machineTable.ts";
+import { hasColumn, machineColumns, machineRow, offeredMachineColumns } from "./machineTable.ts";
 import { machineMove, moveMachine, unfinishedMove } from "./moveMachine.ts";
 import {
   choicesWithSandboxes,
@@ -70,7 +71,6 @@ import {
   sandboxesIndex,
   describeSandboxStatus,
 } from "./sandboxGroup.ts";
-import { isSandboxColumn } from "./sandboxRow.ts";
 import { SaveMachine } from "./SaveMachine.ts";
 
 import type { View } from "effect/ui";
@@ -86,12 +86,11 @@ const Message = UiSchema.TaggedEnum({
   ClearedSearch: {},
   Filtered: { patch: FleetPatch },
   ShowedAll: {},
-  ToggledView: { draft: viewDraft(FleetView) },
+  Previewed: { preview: groupPreview(FleetView) },
   ChangedView: { view: FleetView },
   FinishedSave: { state: SaveState },
   OpenedDialog: { dialog: GroupDialog },
   ClosedDialog: {},
-  ReturnedToToolbar: {},
   ChangedActions: { change: ContextMenuChange },
   Dragged: { event: DragEvent },
   Arranged: { groupId: Schema.String, target: Schema.String },
@@ -157,7 +156,7 @@ export const FleetOverview = Html.component({
     shown: Schema.Boolean,
   }),
   model: Schema.Struct({
-    viewing: viewDraft(FleetView),
+    viewing: groupPreview(FleetView),
     dialog: Schema.NullOr(GroupDialog),
     actions: Schema.NullOr(OpenContextMenu),
     drag: Schema.NullOr(GroupDrag),
@@ -178,7 +177,7 @@ export const FleetOverview = Html.component({
         owner !== null &&
         shown &&
         !AsyncResult.isInitial(queries.preferences) &&
-        usesCosts(preview(model.viewing) ?? savedView(queries.preferences))
+        usesCosts(model.viewing?.view ?? savedView(queries.preferences))
           ? recentUsage(owner, "machine")
           : undefined,
     },
@@ -203,11 +202,11 @@ export const FleetOverview = Html.component({
           narrow($.props.route, { ...noFilters, q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
-      ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
+      Previewed: ($, { preview }) => $.evolve({ viewing: preview }),
       ChangedView: ($, { view }) => {
         const { grouped } = savedView($.queries.preferences);
 
-        return $.evolve({ viewing: null }).run(
+        return $.evolve({ viewing: null, dialog: null }).run(
           Command.map(SavePreference.make({ patch: { fleet: view } }), (state) =>
             Message.FinishedSave({ state }),
           ),
@@ -216,9 +215,7 @@ export const FleetOverview = Html.component({
       },
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("fleet", state)),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
-      ClosedDialog: ($) => $.evolve({ dialog: null }),
-      ReturnedToToolbar: ($) =>
-        $.evolve({ dialog: null }).run(HtmlCommand.focus(manageGroupsRef, () => Component.noop)),
+      ClosedDialog: ($) => $.evolve({ dialog: null, viewing: null }),
       ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
       Dragged: ($, { event }) => $.evolve({ drag: afterDrag(event) }),
       Arranged: ($, move) =>
@@ -246,7 +243,8 @@ export const FleetOverview = Html.component({
     ],
     view: (h, { viewing, dialog, actions, drag }) => {
       const { sandboxes } = h.queries;
-      const snapshot = currentSnapshot(h.queries.fleet);
+      const source = currentSnapshot(h.queries.fleet);
+      const snapshot = source && { ...source, fleet: previewFleet(source.fleet, viewing?.groups) };
       const readingSandboxes = h.props.owner !== null && AsyncResult.isInitial(sandboxes);
 
       const page = h.div.class(
@@ -255,7 +253,18 @@ export const FleetOverview = Html.component({
         holdsLiftedRow(drag),
       );
 
-      const status = connectedSandboxes(sandboxes);
+      const currentStatus = connectedSandboxes(sandboxes);
+
+      const status =
+        currentStatus && viewing?.groups.sandboxesBefore !== undefined
+          ? {
+              ...currentStatus,
+              before:
+                viewing.groups.sandboxesBefore === null
+                  ? null
+                  : MachineGroupId.make(viewing.groups.sandboxesBefore),
+            }
+          : currentStatus;
 
       const announcement = h.p
         .key("sandbox-status")
@@ -275,24 +284,38 @@ export const FleetOverview = Html.component({
 
       const active = status !== null && isActive(status) ? status : null;
       const saved = savedView(h.queries.preferences);
-      const view = preview(viewing) ?? saved;
+      const view = viewing?.view ?? saved;
 
       const awake = status === null ? null : awakeCount(status);
 
-      const offered = new Set(
-        machineColumns
-          .filter(
-            (column) =>
-              (active !== null && isSandboxColumn(column.column)) ||
-              ((column.column !== "cost" || h.props.owner !== null) &&
-                fleet.machines.some((machine) => hasColumn(machine, column))),
-          )
-          .map(({ column }) => column),
+      const offered = offeredMachineColumns(fleet.machines, h.props.owner, status);
+
+      const columns = shownColumns(machineColumns, view).filter(({ column }) =>
+        offered.includes(column),
       );
 
-      const offers = (column: FleetColumn) => offered.has(column);
-      const columns = shownColumns(machineColumns, view).filter(({ column }) => offers(column));
       const sandboxColumns = columns.map(({ column }) => column);
+
+      const dialogs =
+        dialog !== null &&
+        MachineOptions(h, {
+          key: "options",
+          props: {
+            dialog,
+            view: saved,
+            groups: fleet.groups,
+            members: groupedMachines(fleet),
+            columns: machineColumns,
+            offered,
+            ...(status && { builtIn: describeSandboxGroup(status) }),
+          },
+          onEmit: {
+            Closed: () => Message.ClosedDialog(),
+            Previewed: Message.Previewed,
+            Applied: Message.ChangedView,
+          },
+        });
+
       const changeView = (next: FleetView) => Message.ChangedView({ view: next });
 
       if (fleet.machines.length === 0) {
@@ -307,19 +330,12 @@ export const FleetOverview = Html.component({
               h.h2.class("text-2xl font-semibold tracking-tight").children("No machines yet"),
               addMachineLink(h),
             ),
+          dialogs,
           active !== null &&
             h.div.class("@container space-y-2").children(
-              h.div.class("flex justify-end").children(
-                DisplayOptions(h, {
-                  view,
-                  defaultView: defaultFleetView,
-                  columns: machineColumns,
-                  offers,
-                  draft: viewing,
-                  onDraft: (draft) => Message.ToggledView({ draft }),
-                  onApply: changeView,
-                }),
-              ),
+              h.div
+                .class("flex justify-end")
+                .children(viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } }))),
               CloudSandboxes(h, {
                 key: "sandboxes",
                 props: {
@@ -467,16 +483,7 @@ export const FleetOverview = Html.component({
               })
             : null,
           actions: [
-            overviewOptions(h, {
-              view,
-              hasGroups,
-              defaultView: defaultFleetView,
-              columns: machineColumns,
-              offers,
-              draft: viewing,
-              onDraft: (draft) => Message.ToggledView({ draft }),
-              onApply: changeView,
-            }),
+            viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
             manageGroupsButton(h, {
               hasGroups,
               onPress: Message.OpenedDialog({ dialog: managingGroups({ hasGroups }) }),
@@ -559,15 +566,7 @@ export const FleetOverview = Html.component({
                   ),
             }),
           ),
-        GroupDialogs(h, {
-          dialog,
-          kind: "machine",
-          groups: fleet.groups,
-          builtIn: status === null ? undefined : describeSandboxGroup(status),
-          members: groupedMachines(fleet),
-          finished: Message.ReturnedToToolbar(),
-          closedEditor: Message.ClosedDialog(),
-        }),
+        dialogs,
       );
     },
   })

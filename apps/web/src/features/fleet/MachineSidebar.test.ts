@@ -1,4 +1,4 @@
-import { DateTime, Effect, Stream } from "effect";
+import { DateTime, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -9,7 +9,16 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { checkoutWith, mainGit, repository } from "../actions/testActionTargets.ts";
 import { MachineSidebar } from "./MachineSidebar.ts";
-import { fleet, homelab, live, machine, offline, unconfirmedHub } from "./testFleet.ts";
+import {
+  controlledHub,
+  fleet,
+  homelab,
+  live,
+  machine,
+  offline,
+  unconfirmedHub,
+} from "./testFleet.ts";
+import { onlyBoat } from "./testSandboxes.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -201,4 +210,37 @@ test(
       assert(play.root.query(Locator.text("Agent hasn't come back")));
     }).pipe(Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines: [missing] })))));
   }),
+);
+
+test(
+  "managing groups from the sidebar includes sandboxes when their first answer arrives",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const dashboard = yield* controlledHub;
+      yield* SubscriptionRef.set(dashboard.state, live(value));
+
+      const play = yield* HtmlPlay.make(MachineSidebar, {
+        open: openMachine(machine),
+        owner: "tester",
+        overviewUrl,
+      }).pipe(Effect.provide(yield* Layer.build(dashboard.hub)));
+
+      play.root.send({ _tag: "OpenedDialog", dialog: { _tag: "Manage" } });
+      yield* TestHost.settle;
+      const name = HtmlLocator.role("textbox", { name: "Name" });
+      yield* play.type(name, "Workshop");
+      assert.equal(yield* Queue.size(dashboard.sent), 1);
+      const request = yield* Queue.take(dashboard.sent);
+      assert.equal(request.tag, "WatchSandboxes");
+      yield* dashboard.write({
+        clientId: 0,
+        requestId: request.id,
+        _tag: "Chunk",
+        values: [onlyBoat],
+      });
+      yield* TestHost.settle;
+      assert(play.root.query(HtmlLocator.role("button", { name: "Move Cloud sandboxes" })));
+      assert(play.root.query(HtmlLocator.role("button", { name: "Edit Workshop" })));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
 );
