@@ -223,7 +223,7 @@ export const placeFamily = Effect.fnUntraced(function* (
     ownRuns(member, promptsOf.get(member.session) ?? [], undefined);
 
   const latest = runsFor(root);
-  const promptRuns = Array.map(latest, (run): Run => ({ ...run, host: null }));
+  const promptRuns = Array.map(latest, (run): Run => ({ ...run, host: null, copyDelay: 0 }));
   const sources = new Map([[session, latest]]);
   const runsOfCopy = new Map<typeof SessionId.Type, ReturnType<typeof copiedRuns>>();
 

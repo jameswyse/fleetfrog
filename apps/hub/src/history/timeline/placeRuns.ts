@@ -22,9 +22,10 @@ export interface Run {
   readonly to: number;
   readonly at: number | null;
   readonly host: Run | null;
+  readonly copyDelay: number;
 }
 
-type OwnRun = Omit<Run, "host">;
+type OwnRun = Omit<Run, "host" | "copyDelay">;
 
 export function ownRuns(
   { session, events, startedAt }: Pick<FamilySession, "session" | "events" | "startedAt">,
@@ -55,10 +56,13 @@ type Runs = Array.NonEmptyReadonlyArray<Run>;
 
 type Sources = ReadonlyMap<FamilySession["session"], readonly OwnRun[]>;
 
-function runAt(runs: Runs, times: readonly OwnRun[], at: number | null) {
+function hostAt(runs: Runs, times: readonly OwnRun[], at: number | null) {
   const current = times.findLastIndex((run) => at !== null && run.at !== null && run.at <= at);
+  const index = current === -1 && runs.length > 1 ? 1 : Math.max(current, 0);
+  const host = runs[index] ?? runs[0];
+  const recordedAt = times[index]?.at ?? host.at;
 
-  return runs[current] ?? runs[1] ?? runs[0];
+  return { host, copyDelay: host.copyDelay + ((host.at ?? 0) - (recordedAt ?? 0)) };
 }
 
 export function placeRuns(
@@ -79,7 +83,7 @@ export function placeRuns(
     for (const child of children.get(parent) ?? []) {
       const runs = Array.map(
         ownRuns(child, asked.get(child.session) ?? [], copies.get(child.session)),
-        (run): Run => ({ ...run, host: runAt(hosts, times, run.at) }),
+        (run): Run => ({ ...run, ...hostAt(hosts, times, run.at) }),
       );
 
       started.push(...runs);

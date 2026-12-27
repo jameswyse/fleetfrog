@@ -193,7 +193,22 @@ export const separateCodexCopies = Effect.fnUntraced(function* (
       and (fork_of is not null or exists(
         select 1 from history_sessions front where front.owner=${owner}
           and front.session=history_sessions.copy_of and front.fork_of is not null
-      ) or exists(
+      ))`;
+});
+
+export const compareMovedForks = Effect.fnUntraced(function* (
+  owner: HistoryReader["owner"],
+  sessions: readonly (typeof SessionId.Type)[],
+) {
+  if (sessions.length === 0) {
+    return;
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`update history_sessions set compared_events=0
+    where owner=${owner} and source_tool is null and copy_of is null
+      and (fork_of=any(${sessions}::uuid[]) or session=any(${sessions}::uuid[]))
+      and (fork_of is not null or exists(
         select 1 from history_sessions fork where fork.owner=${owner}
           and fork.fork_of=history_sessions.session
       ))`;

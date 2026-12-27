@@ -1575,9 +1575,9 @@ test(
       );
       const steps = yield* reader.client("PromptSteps", { session, at: 3 });
       assert.match(steps.runs, [
-        { session },
-        { session: helper.id, parent: 0 },
-        { session: nested.id, parent: 1 },
+        { session, end: 300_000 },
+        { session: helper.id, parent: 0, start: 60_000 },
+        { session: nested.id, parent: 1, start: 120_000 },
       ]);
     }),
   ),
@@ -1661,6 +1661,53 @@ test(
       const inProject = (id: string) => reader.client("Sessions", { projects: [id] });
       assert.match((yield* inProject(otherProject)).sessions, [{ session: original.id }]);
       assert.match((yield* inProject(project)).sessions, [{ session: copy.id }]);
+    }),
+  ),
+);
+
+test(
+  "moving the first Codex session in a chain of copies into their project groups them all",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, rpc, owner, record, project, otherProject, original, copy, copyFinder } =
+        yield* copiesInSeparateProjects;
+
+      const latest = yield* record(
+        turns(1).map((row) => row.replace("T10:", "T12:")),
+        { tool: "codex", from: copy },
+      );
+
+      assert.equal((yield* listed(reader.client)).length, 2);
+      const move = { _tag: "Move", session: original.id, from: otherProject, project };
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+      yield* copyFinder.findCopies;
+      assert.match(yield* listed(reader.client), [{ session: latest.id }]);
+    }),
+  ),
+);
+
+test(
+  "a growing Codex source is compared from where it left off, so its separate forks aren't compared again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, upload, database } = yield* recordings;
+      const tool = "codex";
+      const source = yield* record(turns(1), { tool });
+      yield* record([...turns(1), reply(9, "A different answer")], { tool, from: source });
+
+      yield* upload(turn(2), {
+        tool,
+        native: source.native,
+        after: source.position,
+        target: turns(2).length,
+      });
+
+      const waiting = yield* SqlClient.SqlClient.use(
+        (sql) => sql`select compared_events as compared from history_sessions
+          where session=${source.id}`,
+      ).pipe(Effect.provide(database));
+
+      assert.deepEqual(waiting, [{ compared: turns(1).length }]);
     }),
   ),
 );

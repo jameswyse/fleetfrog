@@ -7,7 +7,7 @@ import { SessionId, type ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import { listProjects } from "../projects/projectAccess.ts";
 import { shareProjectWithSubagents } from "./conversationProject.ts";
-import { separateCodexCopies } from "./copies/conversationCopies.ts";
+import { compareMovedForks, separateCodexCopies } from "./copies/conversationCopies.ts";
 import { isoTime } from "./sessionHeader.ts";
 
 import type { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
@@ -118,6 +118,14 @@ export const matchSession = Effect.fn("History.matchSession")(function* (
   yield* match(owner, session);
 });
 
+const regroupMovedCopies = Effect.fnUntraced(function* (
+  owner: UserId,
+  sessions: readonly (typeof SessionId.Type)[],
+) {
+  yield* separateCodexCopies(owner, sessions);
+  yield* compareMovedForks(owner, sessions);
+});
+
 export const undoMovesInto = Effect.fn("History.undoMovesInto")(function* (
   owner: UserId,
   project: typeof ProjectId.Type,
@@ -129,7 +137,7 @@ export const undoMovesInto = Effect.fn("History.undoMovesInto")(function* (
     where owner=${owner} and assigned_project=${project}
     returning session`.pipe(Effect.flatMap(decodeMatched));
 
-  yield* separateCodexCopies(
+  yield* regroupMovedCopies(
     owner,
     restored.map(({ session }) => session),
   );
@@ -239,7 +247,7 @@ export const placeScratchSessions = Effect.fnUntraced(function* (
     sessions = yield* placeScratchLevel(owner, sessions);
   }
 
-  yield* separateCodexCopies(owner, [...placed]);
+  yield* regroupMovedCopies(owner, [...placed]);
 
   return [...placed];
 });
@@ -249,7 +257,7 @@ export const matchSessions = Effect.fn("History.matchSessions")(function* (owner
 
   const sessions = matched.map(({ session }) => session);
   yield* shareProjectWithSubagents(owner, sessions);
-  yield* separateCodexCopies(owner, sessions);
+  yield* regroupMovedCopies(owner, sessions);
   yield* placeScratchSessions(owner);
 });
 
