@@ -36,7 +36,7 @@ fleetfrog library search 'bed drawing'
 
 Use `fleetfrog machines show <name>` to find the computer's hostname and its configured SSH name.
 
-Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote. Run `fleetfrog repos local` before switching machines to see where unpushed branches and other unfinished work are still held.
+Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote. Run `fleetfrog repos local` before switching machines to see where unpushed branches and other unfinished work are still held. Use `fleetfrog repos local --repo orchard --machine studio` to check one machine and see where FleetFrog last saw unfinished work if it finds none there.
 
 Use `fleetfrog ssh <machine>` to connect by label, hostname, SSH name or ID. FleetFrog uses your OpenSSH config and falls back to the reported hostname when the machine has no SSH name.
 

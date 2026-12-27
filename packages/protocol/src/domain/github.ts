@@ -219,7 +219,9 @@ export function openPullRequests(
 
     if (report?.unmatchedPullRequests !== undefined) {
       for (const pull of report.unmatchedPullRequests) {
-        if (!open.has(pull.number) && matches(pull)) {
+        const prior = open.get(pull.number);
+
+        if (matches(pull) && (!prior || DateTime.isGreaterThan(report.checkedAt, prior.readAt))) {
           open.set(pull.number, { pull, readAt: report.checkedAt });
         }
       }

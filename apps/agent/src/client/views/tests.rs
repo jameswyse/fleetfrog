@@ -406,6 +406,29 @@ fn a_file_search_opens_the_matched_version_and_path() {
 }
 
 #[test]
+fn an_empty_machine_scope_points_to_the_machine_with_unfinished_work() {
+    let answer = json!({"repositories": [], "clean": 0, "unfinishedElsewhere": ["potting-shed"]});
+    for command in ["repos-list", "repos-show", "repos-local"] {
+        let shown = at(
+            80,
+            command,
+            &answer,
+            json!({"machine": "studio", "repo": "orchard"}),
+        );
+        assert!(
+            shown.contains("FleetFrog last saw unfinished work on potting-shed."),
+            "{shown}"
+        );
+        if command == "repos-local" {
+            assert!(
+                shown.contains("No copies of this repo on that machine."),
+                "{shown}"
+            );
+        }
+    }
+}
+
+#[test]
 fn reading_on_in_an_older_file_stays_in_that_file_and_version() {
     let answer = json!({"item": "i", "version": 1, "latestVersion": 3, "link": "https://hub.example/i",
         "file": {"path": "notes/pears.md", "size": 9}, "content": {"text": "Pears", "next": 5}});
