@@ -454,7 +454,7 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
     row.events === row.target &&
     target > row.target
   ) {
-    yield* separateCodexCopies(owner, session);
+    yield* separateCodexCopies(owner, [session]);
   }
 
   const summary = summarise(row, events);

@@ -147,7 +147,7 @@ export const finishReplacement = Effect.fnUntraced(function* (
   yield* sql`delete from history_parts where owner=${owner} and session=${session}`;
   yield* sql`delete from history_replacements where owner=${owner} and session=${session}`;
   yield* keepsActivity ? moveActivity(owner, session, moves) : detachActivity(owner, session);
-  yield* separateCodexCopies(owner, session);
+  yield* separateCodexCopies(owner, [session]);
   yield* matchSession(owner, session);
   yield* joinConversation(owner, session);
 

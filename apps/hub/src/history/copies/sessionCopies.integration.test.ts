@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { execute } from "../../client/testInstallation.ts";
 import { hubSessionId } from "../recordingId.ts";
 import { claudeResponse, common, folder, line, origin, usageRead } from "../testHistory.ts";
 import { sessionLibrary } from "../testSessions.ts";
@@ -62,7 +63,7 @@ const recordings = Effect.gen(function* () {
       startedIn = origin.folder,
     }: {
       native?: string;
-      from?: Recorded | null;
+      from?: Pick<Recorded, "native"> | null;
       parent?: Recorded | null;
       tool?: "claude-code" | "codex";
       after?: HistoryPosition;
@@ -1404,6 +1405,59 @@ test(
       yield* usageCounter.countStale;
       assert.match(yield* listed(reader.client), [{ session: third.id }]);
       assert.equal(yield* costOf(third.id), cost);
+    }),
+  ),
+);
+
+test(
+  "a late middle Codex copy connects the original to its latest copy",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const tool = "codex";
+      const first = yield* record(turns(1), { tool });
+      const middle = { native: randomUUID() };
+
+      const last = yield* record(
+        turns(1).map((row) => row.replace("T10:", "T12:")),
+        { tool, from: middle },
+      );
+
+      assert.deepEqual(yield* listed(reader.client), bySession([alone(first.id), alone(last.id)]));
+      yield* record(
+        turns(1).map((row) => row.replace("T10:", "T11:")),
+        { tool, from: first, native: middle.native },
+      );
+      assert.match(yield* listed(reader.client), [{ session: last.id }]);
+    }),
+  ),
+);
+
+test(
+  "linking a folder to a different project separates full Codex copies",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, editor, machineId, otherProject, copyFinder } = yield* recordings;
+      const tool = "codex";
+      const first = yield* record(turns(1), { tool, startedIn: "/orchard" });
+
+      const last = yield* record(
+        turns(1).map((row) => row.replace("T10:", "T12:")),
+        { tool, from: first },
+      );
+
+      assert.match(yield* listed(reader.client), [{ session: last.id }]);
+      yield* execute(editor.client, {
+        _tag: "AddReference",
+        projectId: otherProject,
+        commandId: randomUUID(),
+        linkId: randomUUID(),
+        target: { _tag: "Folder", machineId, path: "/orchard" },
+        label: "Folder",
+        purpose: "Work",
+      });
+      yield* copyFinder.findCopies;
+      assert.deepEqual(yield* listed(reader.client), bySession([alone(first.id), alone(last.id)]));
     }),
   ),
 );

@@ -7,6 +7,7 @@ import { SessionId, type ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import { listProjects } from "../projects/projectAccess.ts";
 import { shareProjectWithSubagents } from "./conversationProject.ts";
+import { separateCodexCopies } from "./copies/conversationCopies.ts";
 import { isoTime } from "./sessionHeader.ts";
 
 import type { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
@@ -232,16 +233,17 @@ export const placeScratchSessions = Effect.fnUntraced(function* (
     sessions = yield* placeScratchLevel(owner, sessions);
   }
 
+  yield* separateCodexCopies(owner, [...placed]);
+
   return [...placed];
 });
 
 export const matchSessions = Effect.fn("History.matchSessions")(function* (owner: UserId) {
   const matched = yield* match(owner);
 
-  yield* shareProjectWithSubagents(
-    owner,
-    matched.map(({ session }) => session),
-  );
+  const sessions = matched.map(({ session }) => session);
+  yield* shareProjectWithSubagents(owner, sessions);
+  yield* separateCodexCopies(owner, sessions);
   yield* placeScratchSessions(owner);
 });
 

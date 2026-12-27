@@ -323,6 +323,12 @@ const placeSession = Effect.fnUntraced(function* (owner: UserId, recording: Reco
     ? [recording]
     : related.filter(({ copyOf }) => copyOf === null || (isResent && copyOf === recording.session));
 
+  if (front && (recording.codexFork || front.codexFork)) {
+    candidates.push(
+      ...related.filter(({ session, copyOf }) => session !== front.session && copyOf === null),
+    );
+  }
+
   const joining = yield* readJoining(owner, front ?? recording, candidates, related);
 
   yield* Effect.gen(function* () {
