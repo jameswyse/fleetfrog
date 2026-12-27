@@ -12,7 +12,7 @@ import { maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
 import { itemsPerPage } from "@fleetfrog/protocol/library/libraryItem";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, serve, success } from "./testCli.ts";
+import { cliProcess, serve, success } from "./testCli.ts";
 
 const decodeFailure = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ reason: Schema.String, message: Schema.String })),
@@ -23,7 +23,7 @@ const run = Effect.fnUntraced(function* (
   env: Record<string, string> = {},
   cwd?: string,
 ) {
-  const child = yield* ChildProcess.make(path.resolve(cliPath), args, {
+  const child = yield* cliProcess(args, {
     env,
     cwd,
   });

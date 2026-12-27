@@ -1,12 +1,12 @@
 import { NodeServices } from "@effect/platform-node";
 import { Effect } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { installation } from "@fleetfrog/hub/testInstallation";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath } from "./testCli.ts";
+import { cliProcess } from "./testCli.ts";
 
 test(
   "the CLI prints the hub's guide as a JSON string when piped",
@@ -16,7 +16,7 @@ test(
       const { env } = yield* grant(yield* signIn("owner"), "read");
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const guide = yield* spawner.string(ChildProcess.make(cliPath, ["guide"], { env }));
+      const guide = yield* spawner.string(cliProcess(["guide"], { env }));
 
       assert.match(JSON.parse(guide), /^# FleetFrog\n\n/);
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -30,7 +30,7 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const [alone, help] = yield* Effect.forEach([[], ["--help"]], (args) =>
-        spawner.string(ChildProcess.make(cliPath, args), {
+        spawner.string(cliProcess(args), {
           includeStderr: true,
         }),
       );

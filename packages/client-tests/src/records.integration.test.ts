@@ -1,13 +1,13 @@
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Schema } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { installation } from "@fleetfrog/hub/testInstallation";
 import { RecordReceipt } from "@fleetfrog/protocol/projects";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, connect } from "./testCli.ts";
+import { cliProcess, connect } from "./testCli.ts";
 
 test(
   "CLI and MCP locate return only current records after an editor replaces a result",
@@ -26,7 +26,7 @@ test(
       });
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const cli = (...args: string[]) => spawner.string(ChildProcess.make(cliPath, args, { env }));
+      const cli = (...args: string[]) => spawner.string(cliProcess(args, { env }));
 
       const receipt = yield* Schema.decodeEffect(Schema.fromJsonString(RecordReceipt))(
         yield* cli("projects", "record", projectId, "The lid fits", "--kind", "result"),
