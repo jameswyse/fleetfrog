@@ -217,7 +217,10 @@ test(
 
       const unprepared = yield* listFailures(reader.client);
       assert.deepEqual(unprepared, { calls: [], reasons: [], before: null, uncounted: 1 });
+      const outline = reader.client("Outline", { session });
+      const beforePreparation = (yield* outline).activityVersion;
       yield* prepare;
+      assert.notEqual((yield* outline).activityVersion, beforePreparation);
 
       const newest = yield* listFailures(reader.client, { limit: 2 });
       assert.match(newest.calls, [
@@ -239,6 +242,10 @@ test(
           error: null,
           output: "Permission denied",
         },
+      ]);
+      const conversation = yield* reader.client("Session", { session, from: 8, limit: 1 });
+      assert.match(conversation.events, [
+        { event: { call: "four" }, failure: { outcome: "timed-out", durationMs: 20_000 } },
       ]);
       assert(newest.before);
 

@@ -1663,3 +1663,27 @@ fn requests_distinguish_each_kind_of_deletion_and_keep_names_on_one_line() {
     }
     assert!(!shown.contains("Orchard\nand more"), "{shown}");
 }
+
+#[test]
+fn a_machine_pull_hint_preserves_the_scope_and_explains_an_empty_preview() {
+    let input = json!({"area": "pull", "target": "orchard"});
+    let ready = json!({
+        "reviewedMachine": "m-1",
+        "current": [{
+            "machineId": "m-1", "repositoryKey": "remote:example.test/orchard",
+            "path": "/work/orchard", "blocked": null
+        }]
+    });
+    let empty = json!({"reviewedMachine": "m-1", "current": []});
+
+    let shown = at(80, "actions-list", &ready, input.clone());
+    assert!(
+        shown.contains("fleetfrog actions run pull --target orchard machine-id=m-1"),
+        "{shown}"
+    );
+    let shown = at(80, "actions-list", &empty, input);
+    assert!(
+        shown.contains("No copies of this repo on that machine."),
+        "{shown}"
+    );
+}

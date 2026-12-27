@@ -114,12 +114,13 @@ test("the latest agent details stay visible with an older branch match", () => {
   const fleet = buildFleet(
     testFleet(
       [testMachine(laptop), [copy([old], -5)]],
-      [testMachine(desktop), [copy([], -2, [latest])]],
+      [testMachine(desktop), [copy([], -2, [latest, pull(5)])]],
     ),
   );
 
-  const [row] = pageFromAgents(fleet).rows;
-  assert.match(row, { title: "Replace valve", draft: true, copies: [{ machine: laptop }] });
+  const summary = { number: 4, title: "Replace valve", draft: true, copies: [{ machine: laptop }] };
+  assert.match(pageFromAgents(fleet).rows, [{ number: 5 }, summary]);
+  assert.match(pageFromAgents(fleet, undefined, laptop).rows, [summary]);
 });
 
 function pageWithHead(
