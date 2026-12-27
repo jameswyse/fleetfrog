@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 
 import { dateAndTime } from "./dateFormats.ts";
 import { formatAge, speakAge, formatRelative } from "./formatRelativeTime.ts";
+import { showExactTime } from "./showExactTime.ts";
 
 export class Now extends Query.StreamService<Now>()("web/Now", {
   args: {},
@@ -31,7 +32,13 @@ export const RelativeTime = Html.component({
     view: (h) => {
       const { at, format } = h.props;
       const date = DateTime.toDate(at);
-      const time = h.time.attrs({ datetime: date.toISOString(), title: dateAndTime.format(date) });
+
+      const time = h.time
+        .onMount(showExactTime())
+        .class(
+          "pointer-coarse:relative pointer-coarse:z-1 pointer-coarse:underline decoration-dotted decoration-ink-muted/60 underline-offset-3",
+        )
+        .attrs({ datetime: date.toISOString(), title: dateAndTime.format(date) });
 
       const now = AsyncResult.getOrElse(h.queries.now, () => Date.now());
 
