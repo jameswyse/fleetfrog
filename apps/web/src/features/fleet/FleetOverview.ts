@@ -40,10 +40,11 @@ import { memberWords } from "../groups/groupMembers.ts";
 import { manageGroupsButton, manageGroupsRef } from "../groups/manageGroupsButton.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
-import { addButtonClass, overviewViewMenu, ViewMenu } from "../overview/overviewMenus.ts";
+import { addButtonClass, overviewOptions, DisplayOptions } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
+import { preview, viewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -85,7 +86,7 @@ const Message = UiSchema.TaggedEnum({
   ClearedSearch: {},
   Filtered: { patch: FleetPatch },
   ShowedAll: {},
-  ToggledView: { open: Schema.Boolean },
+  ToggledView: { draft: viewDraft(FleetView) },
   ChangedView: { view: FleetView },
   FinishedSave: { state: SaveState },
   OpenedDialog: { dialog: GroupDialog },
@@ -156,7 +157,7 @@ export const FleetOverview = Html.component({
     shown: Schema.Boolean,
   }),
   model: Schema.Struct({
-    viewing: Schema.Boolean,
+    viewing: viewDraft(FleetView),
     dialog: Schema.NullOr(GroupDialog),
     actions: Schema.NullOr(OpenContextMenu),
     drag: Schema.NullOr(GroupDrag),
@@ -173,18 +174,18 @@ export const FleetOverview = Html.component({
     preferences: { query: CurrentPreferences, args: () => ({}) },
     usage: {
       query: ReadUsage,
-      args: ({ props: { owner, shown }, queries }) =>
+      args: ({ props: { owner, shown }, queries, model }) =>
         owner !== null &&
         shown &&
         !AsyncResult.isInitial(queries.preferences) &&
-        usesCosts(savedView(queries.preferences))
+        usesCosts(preview(model.viewing) ?? savedView(queries.preferences))
           ? recentUsage(owner, "machine")
           : undefined,
     },
   },
 })
   .make({
-    init: () => ({ viewing: false, dialog: null, actions: null, drag: null }),
+    init: () => ({ viewing: null, dialog: null, actions: null, drag: null }),
     update: {
       Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
       RequestedSearch: ($) =>
@@ -202,11 +203,11 @@ export const FleetOverview = Html.component({
           narrow($.props.route, { ...noFilters, q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
-      ToggledView: ($, { open }) => $.evolve({ viewing: open }),
+      ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
       ChangedView: ($, { view }) => {
         const { grouped } = savedView($.queries.preferences);
 
-        return $.run(
+        return $.evolve({ viewing: null }).run(
           Command.map(SavePreference.make({ patch: { fleet: view } }), (state) =>
             Message.FinishedSave({ state }),
           ),
@@ -273,7 +274,8 @@ export const FleetOverview = Html.component({
       const { fleet } = snapshot;
 
       const active = status !== null && isActive(status) ? status : null;
-      const view = savedView(h.queries.preferences);
+      const saved = savedView(h.queries.preferences);
+      const view = preview(viewing) ?? saved;
 
       const awake = status === null ? null : awakeCount(status);
 
@@ -308,14 +310,14 @@ export const FleetOverview = Html.component({
           active !== null &&
             h.div.class("@container space-y-2").children(
               h.div.class("flex justify-end").children(
-                ViewMenu(h, {
+                DisplayOptions(h, {
                   view,
                   defaultView: defaultFleetView,
                   columns: machineColumns,
                   offers,
-                  open: viewing,
-                  onOpenChange: (open) => Message.ToggledView({ open }),
-                  onChange: changeView,
+                  draft: viewing,
+                  onDraft: (draft) => Message.ToggledView({ draft }),
+                  onApply: changeView,
                 }),
               ),
               CloudSandboxes(h, {
@@ -358,9 +360,10 @@ export const FleetOverview = Html.component({
               awake,
             });
 
-      const chosenGroup = choices.find(
-        ({ selection }) => selection !== null && selection === route.search.group,
-      );
+      const chosenGroup =
+        saved.grouped && !view.grouped
+          ? undefined
+          : choices.find(({ selection }) => selection !== null && selection === route.search.group);
 
       const selection = chosenGroup?.selection ?? null;
 
@@ -464,15 +467,15 @@ export const FleetOverview = Html.component({
               })
             : null,
           actions: [
-            overviewViewMenu(h, {
+            overviewOptions(h, {
               view,
               hasGroups,
               defaultView: defaultFleetView,
               columns: machineColumns,
               offers,
-              open: viewing,
-              onOpenChange: (open) => Message.ToggledView({ open }),
-              onChange: changeView,
+              draft: viewing,
+              onDraft: (draft) => Message.ToggledView({ draft }),
+              onApply: changeView,
             }),
             manageGroupsButton(h, {
               hasGroups,

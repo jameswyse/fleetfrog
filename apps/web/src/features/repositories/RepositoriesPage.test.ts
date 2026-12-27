@@ -20,6 +20,7 @@ import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailabl
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, machine, repository } from "../actions/testActionTargets.ts";
+import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
 import { RepositoryPanel } from "./panel/RepositoryPanel.ts";
 import {
   EscapeSelection,
@@ -53,9 +54,30 @@ const narrowMark = watchShown({ mark: "narrow" });
 
 const session = { preferences: defaultPreferences, repositoryLayout: unsavedRepositoryLayout };
 
+test("previewing a hidden machine only saves the column choice on Apply", () => {
+  const columns = { columnOrder: [], hiddenColumns: [machine.id] };
+
+  const page = Story.start(RepositoriesPage, { route })
+    .loaded("preferences", defaultPreferences)
+    .loaded("hub", live)
+    .loaded("layout", defaultRepositoryLayout)
+    .loaded("session", { ...session, _tag: "Open" });
+
+  const previewed = page.send({
+    _tag: "Previewed",
+    preview: { sessions: false, sort: "name", groupByOwner: false, columns },
+  });
+
+  assert.deepEqual(previewed.pending, []);
+  const applied = previewed.send({ _tag: "Applied", sessions: false, columns });
+
+  assert.deepEqual(applied.pending[0]?.command.args, { patch: { gridColumns: columns } });
+});
+
 test("clearing search or filters replaces just that search parameter, closing drops all detail parameters", () => {
   const start = () =>
     Story.start(RepositoriesPage, { route })
+      .loaded("preferences", defaultPreferences)
       .loaded("hub", live)
       .loaded("layout", defaultRepositoryLayout)
       .loaded("session", { ...session, _tag: "Open" });
@@ -92,6 +114,7 @@ test("on a narrow screen the summary opens over the grid, and a repository opene
   const summary = AppRoute.RepositoryGrid({ search: { q: "shop", summary: true } });
 
   const scene = HtmlScene.start(RepositoriesPage, { route: grid })
+    .loaded("preferences", defaultPreferences)
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
@@ -129,6 +152,7 @@ test("returning from a full-screen checkout restores the previous cell on histor
   const grid = AppRoute.RepositoryGrid({ search: { q: "shop" } });
 
   const scene = HtmlScene.start(RepositoriesPage, { route: grid })
+    .loaded("preferences", defaultPreferences)
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
@@ -155,6 +179,7 @@ test("closing a repository returns to the summary section it was opened from, or
   });
 
   const scene = HtmlScene.start(RepositoriesPage, { route: grid })
+    .loaded("preferences", defaultPreferences)
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
@@ -195,6 +220,7 @@ test("the toolbar and grid navigate independently, resetting the checkout path o
 
   const start = () =>
     HtmlScene.start(RepositoriesPage, { route: emptyRoute })
+      .loaded("preferences", defaultPreferences)
       .loaded("hub", live)
       .loaded("layout", defaultRepositoryLayout)
       .loaded("session", { ...session, _tag: "Open" })
@@ -304,6 +330,8 @@ test(
           LiveFleet.toLayer(() => SubscriptionRef.changes(updates)),
           LiveRuns.toLayer(() => Stream.never),
           Layer.mock(Hub, {}),
+          CurrentPreferences.toLayer(() => Stream.make(defaultPreferences)),
+          Layer.mock(PreferencesService, {}),
           CurrentLayout.layer.pipe(
             Layer.provideMerge(Layer.succeed(RepositoryLayoutService, service)),
           ),
@@ -345,6 +373,7 @@ test(
 test("panel selection pushes a new target while tabs and working trees replace the current entry", () => {
   const open = () =>
     HtmlScene.start(RepositoriesPage, { route })
+      .loaded("preferences", defaultPreferences)
       .loaded("hub", live)
       .loaded("layout", defaultRepositoryLayout)
       .loaded("session", { _tag: "Open", ...session })
@@ -424,6 +453,8 @@ test(
             LiveFleet.toLayer(() => Stream.make(hub)),
             LiveRuns.toLayer(() => Stream.never),
             Layer.mock(Hub, {}),
+            CurrentPreferences.toLayer(() => Stream.make(defaultPreferences)),
+            Layer.mock(PreferencesService, {}),
             CurrentLayout.layer.pipe(
               Layer.provideMerge(Layer.succeed(RepositoryLayoutService, service)),
             ),

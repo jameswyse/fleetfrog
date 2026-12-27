@@ -1,15 +1,16 @@
 import { Schema, Struct } from "effect";
-import { ArrowRight, Download, Settings2 } from "lucide";
+import { ArrowRight, Download } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
-import { Menu, menuItemClass } from "#/ui/Menu.ts";
+import { menuItemClass } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
 import { UsageView, usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { ColumnList } from "../overview/ColumnList.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
-import { menuDivider, resetView, toolClass } from "../overview/overviewMenus.ts";
+import { menuDivider } from "../overview/overviewMenus.ts";
+import { editView, ViewDialog, type ViewDraft } from "../overview/ViewDialog.ts";
 import { groupingLabels, extraColumns } from "./usageLabels.ts";
 
 import type { Html } from "effect/ui/html";
@@ -28,9 +29,9 @@ type ColumnArrangement = typeof ColumnArrangement.Type;
 interface ViewOptions<M> {
   readonly columns: ReadonlyArray<UsageColumn>;
   readonly columnOrder: ReadonlyArray<UsageColumn>;
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => M;
-  readonly onChange: (arrangement: ColumnArrangement) => M;
+  readonly draft: ViewDraft<ColumnArrangement>;
+  readonly onDraft: (draft: ViewDraft<ColumnArrangement>) => M;
+  readonly onApply: (arrangement: ColumnArrangement) => M;
   readonly usageHref: string | null;
   readonly csv: ReturnType<typeof usageCsv> | null;
 }
@@ -64,27 +65,34 @@ function groupBy<M>(
     );
 }
 
-function viewMenu<M>(h: Html.H<M>, view: ViewOptions<M>) {
-  return Menu(h, {
-    key: "view",
-    label: "View options",
-    open: view.open,
-    onOpenChange: view.onOpenChange,
-    triggerClass: toolClass(false),
-    trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
-    content: [
+function viewOptions<M>(h: Html.H<M>, view: ViewOptions<M>) {
+  const current = { columns: view.columns, columnOrder: view.columnOrder };
+  const { columns = usageColumns, columnOrder = [] } = view.draft?.view ?? current;
+
+  const change = (next: ColumnArrangement) =>
+    view.onDraft(editView(view.draft, { columns, columnOrder, ...next }));
+
+  return ViewDialog(h, {
+    ...view,
+    view: current,
+    resetLabel: "Reset columns",
+    ...((columnOrder.length > 0 || columns.length < usageColumns.length) && {
+      reset: change({ columns: usageColumns, columnOrder: [] }),
+    }),
+    display: [
       ColumnList(h, {
         title: "Extra columns",
         columns: extraColumns,
-        order: view.columnOrder,
-        shows: (column) => view.columns.includes(column),
+        order: columnOrder,
+        onAll: (shown) => change({ columns: shown ? usageColumns : [] }),
+        shows: (column) => columns.includes(column),
         onToggle: (column, shown) =>
-          view.onChange({
+          change({
             columns: usageColumns.filter((other) =>
-              other === column ? shown : view.columns.includes(other),
+              other === column ? shown : columns.includes(other),
             ),
           }),
-        onOrder: (columnOrder) => view.onChange({ columnOrder }),
+        onOrder: (next) => change({ columnOrder: next }),
       }),
       view.usageHref !== null &&
         h.a
@@ -102,14 +110,9 @@ function viewMenu<M>(h: Html.H<M>, view: ViewOptions<M>) {
                 href: `data:text/csv;charset=utf-8,${encodeURIComponent(view.csv.text)}`,
                 download: view.csv.name,
               })
-              .on("click", view.onOpenChange(false))
               .class(menuItemClass)
               .children(Icon(h, Download), "Download as CSV"),
           ),
-      resetView(h, {
-        changed: view.columnOrder.length > 0 || view.columns.length < usageColumns.length,
-        onPress: view.onChange({ columns: usageColumns, columnOrder: [] }),
-      }),
     ],
   });
 }
@@ -138,7 +141,7 @@ export function UsageToolbar<M>(
     filters,
     search: null,
     grouping: [groupBy(h, by, onGroup, view.usageHref !== null)],
-    actions: [viewMenu(h, view)],
+    actions: [viewOptions(h, view)],
     onClear,
     onOpened,
   });

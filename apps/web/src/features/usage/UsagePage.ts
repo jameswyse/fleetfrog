@@ -26,6 +26,7 @@ import { totalTokens, UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain
 
 import { inColumnOrder } from "../overview/columnOrder.ts";
 import { FieldId } from "../overview/filters/filterFields.ts";
+import { preview, viewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -75,7 +76,7 @@ const Message = UiSchema.TaggedEnum({
   Received: { period: UsagePeriod },
   Refined: {},
   ShowedMore: {},
-  ToggledView: { open: Schema.Boolean },
+  ToggledView: { draft: viewDraft(ColumnArrangement) },
   OpenedFilter: { field: Schema.NullOr(FieldId) },
   ArrangedColumns: { arrangement: ColumnArrangement },
   FinishedSave: { state: SaveState },
@@ -175,7 +176,7 @@ export const UsageView = Html.component({
   name: "UsagePage",
   props: Schema.Struct({ route: UsageRoute, owner: Schema.String }),
   model: Schema.Struct({
-    viewing: Schema.Boolean,
+    viewing: viewDraft(ColumnArrangement),
     field: Schema.NullOr(FieldId),
     colored: Schema.NullOr(UsageGrouping),
     colors: SeriesColors,
@@ -235,7 +236,7 @@ export const UsageView = Html.component({
   },
 }).make({
   init: () => ({
-    viewing: false,
+    viewing: null,
     field: null,
     colored: null,
     colors: {},
@@ -307,9 +308,9 @@ export const UsageView = Html.component({
       }),
     Refined: ($) => $.evolve({ refined: true, rows: rowsAtOnce }),
     ShowedMore: ($) => $.evolve({ rows: (rows) => rows + rowsAtOnce }),
-    ToggledView: ($, { open }) => $.evolve({ viewing: open }),
+    ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
     OpenedFilter: ($, { field }) => $.evolve({ field }),
-    ArrangedColumns: ($, { arrangement }) => $.run(remember(arrangement)),
+    ArrangedColumns: ($, { arrangement }) => $.evolve({ viewing: null }).run(remember(arrangement)),
     FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("usage", state)),
     Retried: ($) => $.run(refreshUsage.make({})),
   },
@@ -331,9 +332,9 @@ export const UsageView = Html.component({
       fleet: currentFleet(h.queries.details) ?? currentFleet(h.queries.fleet),
     };
 
-    const { columns = usageColumns, columnOrder = [] } = AsyncResult.isSuccess(preferences)
-      ? preferences.value.usage
-      : defaultUsageView;
+    const { columns = usageColumns, columnOrder = [] } =
+      preview(viewing) ??
+      (AsyncResult.isSuccess(preferences) ? preferences.value.usage : defaultUsageView);
 
     const scope = scopeOf(route);
     const isCurrent = period !== null && period.by === by && isSameScope(period.scope, scope);
@@ -374,9 +375,9 @@ export const UsageView = Html.component({
           columnOrder,
           usageHref:
             project === null ? null : AppRoute.Usage.href({ search: { ...reportSearch, project } }),
-          open: viewing,
-          onOpenChange: (open) => Message.ToggledView({ open }),
-          onChange: (arrangement) => Message.ArrangedColumns({ arrangement }),
+          draft: viewing,
+          onDraft: (draft) => Message.ToggledView({ draft }),
+          onApply: (arrangement) => Message.ArrangedColumns({ arrangement }),
           csv:
             viewing && period !== null && isCurrent && period.groups.length > 0
               ? usageCsv(period, {

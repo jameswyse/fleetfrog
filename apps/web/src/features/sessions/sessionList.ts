@@ -142,8 +142,9 @@ export function listArgs(
     readonly day: AsyncResult.AsyncResult<Day, unknown>;
     readonly preferences: AsyncResult.AsyncResult<Preferences, unknown>;
   },
+  view = savedView(queries.preferences),
 ) {
-  const { order, nested } = savedView(queries.preferences);
+  const { order, nested } = view;
   const places = loadedPlaces(queries.projects);
 
   if (purges === null || places === null || !AsyncResult.isSuccess(queries.day)) {

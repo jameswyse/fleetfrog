@@ -484,7 +484,7 @@ test(
 );
 
 test(
-  "moving an extra column moves it in the table, and Reset view brings back every column in order",
+  "moving an extra column moves it in the table, and Reset columns brings back every column in order",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, saves } = yield* openPage(({ by }) => Effect.succeed(report(by)));
@@ -497,14 +497,17 @@ test(
           .filter((name) => /^(Input|Cache|Output|Reasoning)/.test(name));
 
       yield* play.click(button("View options"));
-      assert.equal(play.root.get(button("Reset view")).attrs?.["aria-disabled"], "true");
+      assert.equal(play.root.get(button("Reset columns")).attrs?.["aria-disabled"], "true");
       yield* play.click(HtmlLocator.role("checkbox", { name: "Reasoning" }));
       yield* play.click(savings);
       yield* play.keydown(savings, "Home");
       yield* play.click(savings);
+      yield* play.click(button("Apply"));
       assert.deepEqual(extras(), ["Cache savings", "Input", "Cache read", "Cache write", "Output"]);
 
-      yield* play.click(button("Reset view"));
+      yield* play.click(button("View options"));
+      yield* play.click(button("Reset columns"));
+      yield* play.click(button("Apply"));
       assert.deepEqual(extras(), [
         "Input",
         "Cache read",
@@ -555,17 +558,25 @@ test(
       yield* play.expect(Locator.text("Not reported")).toExist();
       yield* play.click(button("View options"));
       yield* play.click(checkbox("Reasoning"));
+      yield* play.click(button("Apply"));
       yield* play.expect(column("Reasoning")).toBeAbsent();
       assert.deepEqual(yield* Queue.take(saves), {
-        usage: { columns: ["input", "cacheRead", "cacheWrite", "output", "cacheSaving"] },
+        usage: {
+          columns: ["input", "cacheRead", "cacheWrite", "output", "cacheSaving"],
+          columnOrder: [],
+        },
       });
 
       for (const name of others) {
+        yield* play.click(button("View options"));
         yield* play.click(checkbox(name));
+        yield* play.click(button("Apply"));
         yield* play.expect(column(name)).toBeAbsent();
       }
 
-      assert.deepEqual((yield* Queue.takeAll(saves)).at(-1), { usage: { columns: [] } });
+      assert.deepEqual((yield* Queue.takeAll(saves)).at(-1), {
+        usage: { columns: [], columnOrder: [] },
+      });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -717,6 +728,7 @@ test(
       assert.equal(play.root.query(outdated), undefined);
       yield* play.click(button("View options"));
       yield* play.expect(download).toExist();
+      yield* play.click(button("Cancel"));
 
       yield* play.click(button("7d, Last 7 days"));
       yield* play.expect(figures.pipe(Locator.inside(outdated))).toExist();
@@ -1002,7 +1014,7 @@ test(
           search: { by: "machine", model: "swift", project: projectId, range: "month" },
         }),
       );
-      yield* play.click(button("View options"));
+      yield* play.click(button("Cancel"));
       yield* play.click(button("Remove filter: swift, model"));
       yield* play.expect(button("Filters")).toBeFocused();
       yield* play.change(grouping, "day");

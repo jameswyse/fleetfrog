@@ -9,6 +9,7 @@ import { CurrentSession } from "#/rpc/SessionService.ts";
 import { keepTextMenu } from "#/ui/keepTextMenu.ts";
 import { BatchId, RunId, type ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import {
   defaultRepositoryLayout,
@@ -50,6 +51,7 @@ const other = {
 const layout = { ...defaultRepositoryLayout, groups: [group, other] };
 
 const props = {
+  columns: defaultGridColumns,
   fleet,
   layout,
   live: true,
@@ -71,6 +73,27 @@ const startGrid = (initial: Component.Props<typeof RepositoryGrid>) =>
     .keepPending("runs")
     .expectMount(TrackGridDrag())
     .expectMount(keepTextMenu());
+
+test("machine columns follow the saved order, skip hidden machines and include new ones", () => {
+  const second = { ...machine, id: MachineId.make("aaaaaaaa-0000-4000-8000-000000000002") };
+  const hidden = { ...machine, id: MachineId.make("aaaaaaaa-0000-4000-8000-000000000003") };
+  const added = { ...machine, id: MachineId.make("aaaaaaaa-0000-4000-8000-000000000004") };
+
+  const scene = startGrid({
+    ...props,
+    fleet: { ...fleet, machines: [machine, second, hidden, added] },
+    columns: { hiddenColumns: [hidden.id], columnOrder: [second.id, machine.id, hidden.id] },
+  });
+
+  for (const [index, target] of [second, machine, added].entries()) {
+    scene.click(Locator.attr("data-cell", `0:${index + 1}`)).emitted({
+      _tag: "Selected",
+      selection: { repository: repository.key, machine: target.id },
+    });
+  }
+
+  assert.equal(scene.query(Locator.attr("data-cell", "0:4")), undefined);
+});
 
 test("clicking selects a checkout and arrow keys change the current selection", () => {
   const scene = startGrid(props);

@@ -784,6 +784,7 @@ test(
 
       yield* play.click(HtmlLocator.role("button", { name: /^View options/ }));
       yield* play.click(HtmlLocator.role("switch", { name: "Hide empty groups" }));
+      yield* play.click(button("Apply"));
       yield* play.click(button("Create project"));
       const chosen = HtmlLocator.role("combobox", { name: "Group" });
       assert.equal(HtmlLocator.value(play.root.get(chosen)), "");

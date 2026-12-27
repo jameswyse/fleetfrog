@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
+import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -15,6 +16,7 @@ import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutServic
 import { RepositoryToolbar } from "./RepositoryToolbar.ts";
 
 const props = {
+  columns: defaultGridColumns,
   fleet,
   layout: defaultRepositoryLayout,
   query: "shop",

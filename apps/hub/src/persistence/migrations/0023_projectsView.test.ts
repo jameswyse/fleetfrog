@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import {
   defaultPreferences,
+  defaultGridColumns,
   defaultLibraryView,
   defaultLocalWorkView,
   defaultSessionsView,
@@ -82,6 +83,7 @@ test(
         libraryScripts: false,
         repositoryView: "local-work",
         localWork: defaultLocalWorkView,
+        gridColumns: defaultGridColumns,
       });
       assert.deepEqual<unknown>(yield* get(null), {
         ...shared,
@@ -95,6 +97,7 @@ test(
         libraryScripts: false,
         repositoryView: "local-work",
         localWork: defaultLocalWorkView,
+        gridColumns: defaultGridColumns,
       });
       assert.deepEqual(yield* get(newcomer), defaultPreferences);
     }).pipe(Effect.provide(PreferencesStore.layer.pipe(Layer.provide(upgrade)))),

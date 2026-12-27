@@ -1,7 +1,8 @@
-import { Effect, Schema } from "effect";
+import { Equal, Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { repositoryQuery } from "#/rpc/fleetQuery.ts";
@@ -11,10 +12,15 @@ import { ClosePanel, closePanel } from "#/ui/closePanel.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
 import { nextFrame } from "#/ui/nextFrame.ts";
 import { escapeRegion, pageEscape } from "#/ui/pageEscape.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { watchShown } from "#/ui/watchShown.ts";
+import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 
 import { archivedCheckouts } from "../archive/archiveAvailability.ts";
+import { CurrentPreferences } from "../preferences/PreferencesService.ts";
+import { SavePreference } from "../preferences/SavePreference.ts";
+import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { findGridCell, findSummaryRow } from "./gridMessages.ts";
 import { CellTab } from "./panel/CellPanel.ts";
 import { headingId } from "./panel/PanelHeader.ts";
@@ -25,6 +31,7 @@ import { CurrentLayout } from "./RepositoryLayoutService.ts";
 import { RepositorySelection } from "./RepositorySelection.ts";
 import { RepositoryToolbar, summaryButtonId, ToolbarEvents } from "./RepositoryToolbar.ts";
 import { repositoryViews } from "./repositoryViews.ts";
+import { GridView } from "./ViewControls.ts";
 
 import type { View } from "effect/ui";
 
@@ -41,6 +48,7 @@ function EmptyState<M>(h: Html.H<M>, title: string, content: View.Children<M, ne
 
 const Message = UiSchema.TaggedEnum({
   ...ToolbarEvents,
+  Saved: { state: SaveState },
   ShowedAll: {},
   Opened: {
     selection: RepositorySelection,
@@ -120,18 +128,21 @@ export const RepositoriesPage = Html.component({
   name: "RepositoriesPage",
   props: Schema.Struct({ route: AppRoute.subset(["RepositoryGrid"]) }),
   model: Schema.Struct({
+    preview: Schema.NullOr(GridView),
     narrow: Schema.Boolean,
     summarySection: Schema.NullOr(Schema.String),
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
+    preferences: { query: CurrentPreferences, args: () => ({}) },
     hub: repositoryQuery,
     session: { query: CurrentSession, args: () => ({}) },
     layout: { query: CurrentLayout, args: () => ({}) },
   },
 })
   .make({
-    init: () => ({ narrow: false, summarySection: null }),
+    init: () => ({ preview: null, narrow: false, summarySection: null }),
     onPropsChange: ({ route }, previous) => {
       const { search } = route;
       const { repo, summary } = previous.route.search;
@@ -162,12 +173,32 @@ export const RepositoriesPage = Html.component({
             filter: filter === "all" ? undefined : filter,
           }).pipe(Command.asNoop),
         ),
-      ToggledSessions: ($) =>
-        $.run(
-          Router.patchSearch(AppRoute, $.props.route, {
-            sessions: $.props.route.search.sessions ? undefined : true,
-          }).pipe(Command.asNoop),
-        ),
+      Previewed: ($, { preview }) => $.evolve({ preview }),
+      Applied: ($, { sessions, columns }) => {
+        const { preferences } = $.queries;
+
+        const previous = AsyncResult.isSuccess(preferences)
+          ? preferences.value.gridColumns
+          : defaultGridColumns;
+
+        return $.evolve({ preview: null }).run(
+          ...(Equal.equals(columns, previous)
+            ? []
+            : [
+                Command.map(SavePreference.make({ patch: { gridColumns: columns } }), (state) =>
+                  Message.Saved({ state }),
+                ),
+              ]),
+          ...(sessions === Boolean($.props.route.search.sessions)
+            ? []
+            : [
+                Router.patchSearch(AppRoute, $.props.route, {
+                  sessions: sessions || undefined,
+                }).pipe(Command.asNoop),
+              ]),
+        );
+      },
+      Saved: ($, { state }) => $.send(ToastProvider, viewSaveNotice("grid", state)),
       ShowedAll: ($) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, { q: undefined, filter: undefined }).pipe(
@@ -231,7 +262,7 @@ export const RepositoriesPage = Html.component({
         );
       },
     },
-    view: (h, { narrow }) => {
+    view: (h, { narrow, preview }) => {
       const { hub, session, layout } = h.queries;
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
 
@@ -311,6 +342,10 @@ export const RepositoriesPage = Html.component({
           ? session.value.user.id
           : null;
 
+      const columns = AsyncResult.isSuccess(h.queries.preferences)
+        ? h.queries.preferences.value.gridColumns
+        : defaultGridColumns;
+
       const props = {
         fleet,
         layout: layout.value,
@@ -345,12 +380,14 @@ export const RepositoriesPage = Html.component({
               key: "toolbar",
               props: {
                 ...props,
+                columns,
                 ...(owner && { sessions: Boolean(search.sessions) }),
                 archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
                 covered: narrow && (selection !== null || summary),
               },
               onEmit: {
-                ToggledSessions: () => Message.ToggledSessions(),
+                Previewed: Message.Previewed,
+                Applied: Message.Applied,
                 Searched: Message.Searched,
                 Filtered: Message.Filtered,
                 OpenedSummary: () => Message.OpenedSummary(),
@@ -360,9 +397,13 @@ export const RepositoriesPage = Html.component({
               key: "grid",
               props: {
                 ...props,
+                columns: preview?.columns ?? columns,
+                layout: preview
+                  ? { ...layout.value, sort: preview.sort, groupByOwner: preview.groupByOwner }
+                  : layout.value,
                 selection,
                 admin: isAdmin(session),
-                ...(owner && search.sessions && { sessionOwner: owner }),
+                ...(owner && (preview?.sessions ?? search.sessions) && { sessionOwner: owner }),
               },
               onEmit: {
                 Selected: (event) =>
@@ -393,6 +434,7 @@ export const RepositoriesPage = Html.component({
     },
   })
   .pipe(
+    Component.provide(SavePreference.layer),
     Component.provide(ScrollToCell.layer),
     Component.provide(FocusFullScreenPanel.layer),
     Component.provide(RestoreFocus.layer),
