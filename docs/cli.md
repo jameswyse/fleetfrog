@@ -18,7 +18,7 @@ Choose what to allow in the browser. Use HTTPS. For an HTTP hub away from this m
 
 ## Find your work
 
-Run `fleetfrog --help` for the groups. A group on its own runs a read command. Add `--help` to any group or command to see its arguments.
+Run `fleetfrog --help` for the groups. A group on its own runs a read command. Add `--help` to any group or command to see its arguments. Put `--` before a name that starts with a dash, as in `fleetfrog projects show -- --help`.
 
 ```sh
 fleetfrog machines show studio
@@ -46,6 +46,8 @@ Saving a folder skips hidden entries and symbolic links inside it. Downloading l
 
 When you change settings, check the proposed values before confirming. In scripts, pass the revision you read with `--revision` or use `--yes` to apply the change to the current settings. For a project edit, pass the revision you read if you need to detect intervening changes. To add a Library version from a script, give `--item` and `--expected-version`.
 
+If you lose a reply, check the hub before retrying. For a project change, reuse the IDs and revision printed on standard error. For a Library save, use the same files and options and pass the printed `save` ID with `--save`. Leave out `--item` for a new item. If you were adding a version, pass the printed `item` and `expectedVersion` as `--item` and `--expected-version`, even if you confirmed the version interactively.
+
 ## Review repo and machine actions
 
 With **All projects** and **Allow repo and machine actions**, run `fleetfrog actions` to see the areas you can use. To fetch updates, list the repos and check which copies will change. The terminal asks before starting the fetch.
@@ -62,10 +64,6 @@ Use the batch ID from the fetch to check progress or run `fleetfrog actions run 
 For `pull` and `clone`, use a repo name, key or `all`, then choose the copies to pull or the destinations to clone into. Pull also accepts a machine name or ID and only fast-forwards. Clone uses the repo's existing remote and needs a new folder inside a machine's repository folders.
 
 For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
-
-## Projects
-
-If a save or edit loses its reply, check the hub before retrying. Reuse the IDs and revision printed on standard error so the hub can recognise the request.
 
 ## Scripts
 
