@@ -123,7 +123,7 @@ export const Collection = Html.component({
       const fleet = currentFleet(h.queries.fleet);
 
       if (fleet === null) {
-        return waitingForHub(h, h.queries.fleet, "settings");
+        return waitingForHub(h, h.queries.fleet, "settings", "Hub");
       }
 
       const machines = machinesWith(fleet.machines, "sessions");

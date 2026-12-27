@@ -5,6 +5,7 @@ import { FileX } from "lucide";
 
 import { keepsPlace } from "#/app/scrollPlace.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
+import { paneLoadingMark } from "#/ui/Loading.ts";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 
@@ -18,7 +19,7 @@ import { MediaPreview } from "./MediaPreview.ts";
 import { PagePreview } from "./page/PagePreview.ts";
 import { PreviewFile } from "./previewFile.ts";
 import { type PreviewKind, previewKind } from "./previewKind.ts";
-import { previewLoading, previewNotice } from "./previewNotice.ts";
+import { previewNotice } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
 import { TextPreview } from "./TextPreview.ts";
 
@@ -99,7 +100,7 @@ export const FileView = Html.component({
       const unopened = ({ _tag }: { readonly _tag: string }) =>
         _tag === "Failure"
           ? previewNotice(h, kinds[kind].icon, name, `The viewer didn’t load. ${advice.reload}`)
-          : previewLoading(h);
+          : paneLoadingMark(h, "Page", "size-full");
 
       if (type === "none") {
         return previewNotice(

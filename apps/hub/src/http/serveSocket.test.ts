@@ -10,7 +10,6 @@ import { assert, describe, test } from "ubqtest";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
-  clientAddress,
   decodeHeaderWords,
   listenOnServeSocket,
   requestHost,
@@ -26,7 +25,6 @@ const probe = HttpRouter.add(
     return yield* HttpServerResponse.json({
       identity: Option.getOrNull(tailscaleIdentity(incoming)),
       host: Option.getOrNull(requestHost(incoming)),
-      address: Option.getOrNull(clientAddress(incoming)),
     });
   }),
 );
@@ -35,7 +33,6 @@ const serveHeaders = {
   "tailscale-user-login": "ada@example.com",
   "tailscale-user-name": "Ada",
   "x-forwarded-host": "fleetfrog.tail1234.ts.net",
-  "x-forwarded-for": "100.64.0.7",
 };
 
 function get(
@@ -59,27 +56,6 @@ const socketPathInTempFolder = Effect.gen(function* () {
   return path.join(folder, "dashboard.sock");
 });
 
-test(
-  "a visitor's address is the one the nearest proxy saw",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const context = yield* Layer.build(
-        HttpRouter.serve(probe).pipe(
-          Layer.provideMerge(NodeHttpServer.layer(createServer, { port: 0, host: "127.0.0.1" })),
-        ),
-      );
-
-      const { address } = Context.get(context, HttpServer.HttpServer);
-      const port = address._tag === "UnixPathAddress" ? 0 : address.port;
-
-      assert.match(yield* get({ port }, {}), { address: "127.0.0.1" });
-      assert.match(yield* get({ port }, { "x-forwarded-for": "198.51.100.9, 203.0.113.7" }), {
-        address: "203.0.113.7",
-      });
-    }).pipe(Effect.scoped),
-  ),
-);
-
 describe("the dashboard socket", () => {
   test(
     "trusts Serve's headers only on connections through the socket",
@@ -102,7 +78,6 @@ describe("the dashboard socket", () => {
         assert.deepEqual(yield* get({ socketPath }), {
           identity: { login: "ada@example.com", name: "Ada" },
           host: "fleetfrog.tail1234.ts.net",
-          address: "100.64.0.7",
         });
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
     ),

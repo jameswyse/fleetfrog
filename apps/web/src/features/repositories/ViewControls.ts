@@ -11,7 +11,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { menuItemClass } from "#/ui/Menu.ts";
 import { notice } from "#/ui/notice.ts";
 import { Switch } from "#/ui/TextField.ts";
-import { machineLabel, Repository } from "@fleetfrog/protocol/domain/fleet";
+import { machineLabel, Repository, type Machine } from "@fleetfrog/protocol/domain/fleet";
 import { GridColumns, defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 import {
   defaultRepositoryLayout,
@@ -25,6 +25,7 @@ import { GroupPanel, groupName, groupRow, newGroup } from "../groups/GroupPanel.
 import { ColumnList } from "../overview/ColumnList.ts";
 import { menuDivider, menuLegend, toggled } from "../overview/overviewMenus.ts";
 import {
+  appliedView,
   editView,
   ViewDialog,
   viewDraft,
@@ -62,11 +63,13 @@ const sorts = [
   readonly description: string;
 }>;
 
+export const RepositoryView = Schema.Struct({ sort: RepositorySort, ...GridColumns.fields });
+type RepositoryView = typeof RepositoryView.Type;
+
 export const GridView = Schema.Struct({
-  sort: RepositorySort,
+  ...RepositoryView.fields,
   groupByOwner: Schema.Boolean,
   sessions: Schema.Boolean,
-  columns: GridColumns,
 });
 type GridView = typeof GridView.Type;
 
@@ -81,7 +84,10 @@ const Props = Schema.Struct({
 });
 
 export const GridPreview = Schema.Struct({
-  ...GridView.fields,
+  sort: RepositorySort,
+  groupByOwner: Schema.Boolean,
+  sessions: Schema.Boolean,
+  columns: GridColumns,
   groups: Schema.optionalKey(Schema.Array(RepositoryGroup)),
 });
 
@@ -91,6 +97,20 @@ export const GridViewEvents = {
 };
 
 const Events = UiSchema.TaggedEnum({ ...GridViewEvents, Closed: {} });
+
+function gridView({ layout, sessions, columns }: typeof Props.Type): GridView {
+  return {
+    sort: layout.sort,
+    groupByOwner: layout.groupByOwner,
+    sessions: sessions ?? false,
+    ...columns,
+  };
+}
+
+function applied({ columnOrder, hiddenColumns, sessions }: GridView) {
+  return Events.Applied({ columns: { columnOrder, hiddenColumns }, sessions });
+}
+
 const Tab = Schema.Literals(["display", "groups"]);
 const focusName = HtmlCommand.focus(groupName, () => Component.noop);
 const focusView = HtmlCommand.focus(viewTrigger, () => Component.noop);
@@ -103,7 +123,7 @@ const Message = UiSchema.TaggedEnum({
   Add: {},
   Select: { id: Schema.String },
   Back: {},
-  Saved: { view: GridView },
+  Saved: {},
   Failed: { error: Schema.String, nameError: Schema.Boolean },
   FailedChangeViewLayout: { error: Schema.String },
 });
@@ -145,14 +165,51 @@ function sortChoices<M>(h: Html.H<M>, sort: RepositorySort, onSort: (sort: Repos
   );
 }
 
-export function repositoryViewOptions<M>(h: Html.H<M>, options: ViewOptions<M, RepositorySort>) {
-  const sort = options.draft?.view ?? options.view;
-  const choose = (view: RepositorySort) => options.onDraft(editView(options.draft, view));
+function machineList<M>(
+  h: Html.H<M>,
+  machines: readonly Machine[],
+  columns: GridColumns,
+  onChange: (next: GridColumns) => M,
+) {
+  const arrange = (next: Partial<GridColumns>) => onChange({ ...columns, ...next });
+
+  return [
+    ColumnList(h, {
+      title: "Machines",
+      columns: machines.map((machine) => ({
+        column: machine.id,
+        label: machineLabel(machine),
+      })),
+      order: columns.columnOrder,
+      shows: (id) => !columns.hiddenColumns.includes(id),
+      onToggle: (id, show) => arrange({ hiddenColumns: toggled(columns.hiddenColumns, id, !show) }),
+      onOrder: (columnOrder) => arrange({ columnOrder }),
+      onAll: (show) => arrange({ hiddenColumns: show ? [] : machines.map((m) => m.id) }),
+      onReset: onChange(defaultGridColumns),
+    }),
+    h.p
+      .class("mt-2 text-xs text-ink-muted")
+      .children("Machine order and visibility apply to Repos and all projects."),
+  ];
+}
+
+export function repositoryViewOptions<M>(
+  h: Html.H<M>,
+  options: ViewOptions<M, RepositoryView>,
+  machines: readonly Machine[],
+) {
+  const current = options.draft?.view ?? options.view;
+
+  const edit = (patch: Partial<RepositoryView>) =>
+    options.onDraft(editView(options.draft, { ...current, ...patch }));
+
+  const defaults = { sort: "attention", ...defaultGridColumns } as const;
 
   return ViewDialog(h, {
     ...options,
-    display: [sortChoices(h, sort, choose)],
-    ...(sort !== "attention" && { reset: choose("attention") }),
+    display: [sortChoices(h, current.sort, (sort) => edit({ sort }))],
+    columnPanel: machineList(h, machines, current, edit),
+    ...(!Equal.equals(defaults, current) && { reset: edit(defaults) }),
   });
 }
 
@@ -257,9 +314,15 @@ export const ViewControls = Html.component({
           return $.evolve({ error: layoutFailure(preview), nameError: false });
         }
 
+        const { columnOrder, hiddenColumns, ...display } = draft.view;
+
         return $.evolve({ draft, groups }).emit(
           Events.Previewed({
-            preview: { ...draft.view, ...(preview && { groups: preview.groups }) },
+            preview: {
+              ...display,
+              columns: { columnOrder, hiddenColumns },
+              ...(preview && { groups: preview.groups }),
+            },
           }),
         );
       },
@@ -296,7 +359,7 @@ export const ViewControls = Html.component({
           return $.evolve({ busy: true, error: "" }).run(
             EditGrid.make({ edit: { ...edit, groups: changes } }).pipe(
               Command.match({
-                onSuccess: () => Message.Saved({ view }),
+                onSuccess: () => Message.Saved(),
                 onFailure: (error) =>
                   Message.Failed({
                     error: layoutFailure(error),
@@ -315,32 +378,26 @@ export const ViewControls = Html.component({
         }
 
         const next = $.evolve({ draft: null, groups: null, tab: "display", error: "" })
-          .emit(Events.Applied({ columns: view.columns, sessions: view.sessions }))
+          .emit(applied(view))
           .run(focusView);
 
         return sort || owner
           ? next.send(ToastProvider, layoutChange.cleared).run(changeView(edit))
           : next;
       },
-      Saved: ($, { view }) =>
+      Saved: ($) =>
         $.props.opening
           ? $.emit(Events.Closed())
           : $.evolve({ draft: null, groups: null, tab: "display", busy: false, error: "" })
-              .emit(Events.Applied({ columns: view.columns, sessions: view.sessions }))
+              .emit(applied(appliedView(gridView($.props), $.model.draft)))
               .run(focusView),
       Failed: ($, { error, nameError }) =>
         $.evolve({ error, nameError, busy: false, tab: "groups" }).run(focusName),
       FailedChangeViewLayout: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
     },
     view: (h, { draft, groups, tab, busy, error, nameError }) => {
-      const { layout, repositories, archived, machines, columns, opening } = h.props;
-
-      const view = {
-        sort: layout.sort,
-        groupByOwner: layout.groupByOwner,
-        sessions: h.props.sessions ?? false,
-        columns,
-      };
+      const { layout, repositories, archived, machines, opening } = h.props;
+      const view = gridView(h.props);
 
       const trigger = viewButton(h, Message.Edited({ draft: editView(null, view) }));
 
@@ -397,14 +454,11 @@ export const ViewControls = Html.component({
       const edit = (patch: Partial<GridView>) =>
         Message.Edited({ draft: editView(draft, { ...current, ...patch }) });
 
-      const arrange = (next: Partial<GridColumns>) =>
-        edit({ columns: { ...current.columns, ...next } });
-
       const defaults = {
         sort: defaultRepositoryLayout.sort,
         groupByOwner: defaultRepositoryLayout.groupByOwner,
         sessions: false,
-        columns: defaultGridColumns,
+        ...defaultGridColumns,
       } as const;
 
       return h.div.class("contents").children(
@@ -422,22 +476,7 @@ export const ViewControls = Html.component({
           onDraft: (next) => Message.Edited({ draft: next }),
           onApply: (next) => Message.Applied({ view: next }),
           ...(!Equal.equals(defaults, current) && { reset: edit(defaults) }),
-          columnPanel: [
-            ColumnList(h, {
-              title: "Machines",
-              columns: machines.map((machine) => ({
-                column: machine.id,
-                label: machineLabel(machine),
-              })),
-              order: current.columns.columnOrder,
-              shows: (id) => !current.columns.hiddenColumns.includes(id),
-              onToggle: (id, show) =>
-                arrange({ hiddenColumns: toggled(current.columns.hiddenColumns, id, !show) }),
-              onOrder: (columnOrder) => arrange({ columnOrder }),
-              onAll: (show) => arrange({ hiddenColumns: show ? [] : machines.map((m) => m.id) }),
-              onReset: edit({ columns: defaultGridColumns }),
-            }),
-          ],
+          columnPanel: machineList(h, machines, current, edit),
           display: [
             sortChoices(h, current.sort, (sort) => edit({ sort })),
             h.props.sessions !== undefined &&

@@ -63,12 +63,12 @@ testOwner(
     await browser.goto(`${fleet.url}/repos/grid`);
     await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toBeVisible();
     await browser.evaluate(
-      `document.querySelector("table").closest("[data-keeps-place]").scrollTo(60, 30)`,
+      `document.querySelector("table").closest("[data-keeps-place]").scrollTo(60, 20)`,
     );
-    await expect.poll(gridPlace).toBe("60,30");
+    await expect.poll(gridPlace).toBe("60,20");
     await updateHub({ fleet, browser, screen });
     await expect.poll(() => runsOldVersion(browser)).toBe(false);
-    await expect.poll(gridPlace).toBe("60,30");
+    await expect.poll(gridPlace).toBe("60,20");
   },
 );
 

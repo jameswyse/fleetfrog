@@ -173,6 +173,7 @@ export const HubEvent = Schema.TaggedUnion({
   LibraryTrashed: {},
   LibraryRestored: {},
   LibraryErased: {},
+  LibraryExpired: {},
   ClientConnected: { through: Schema.Literals(["SignIn", "Token"]) },
   ClientChanged: {},
   ClientSettingChanged: {
@@ -279,6 +280,7 @@ const eventRules = {
   LibraryTrashed: { kind: "Library", audience: "Owner" },
   LibraryRestored: { kind: "Library", audience: "Owner" },
   LibraryErased: { kind: "Library", audience: "Owner" },
+  LibraryExpired: { kind: "Library", audience: "Owner" },
   ClientConnected: { kind: "Clients", audience: "Owner" },
   ClientSettingChanged: { kind: "Settings", audience: "Owner" },
   ClientChanged: { kind: "Clients", audience: "Owner" },

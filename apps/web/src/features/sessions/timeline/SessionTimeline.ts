@@ -334,7 +334,7 @@ export const SessionTimeline = Html.component({
                   .children(describeFailure(failureOf(result) ?? null, "load this timeline")),
                 Button(h, { onPress: Message.Retried() }).children("Try again"),
               ),
-          AsyncResult.isInitial(result) && paneLoadingMark(h),
+          AsyncResult.isInitial(result) && paneLoadingMark(h, "Hub"),
           isOutdated([h.queries.steps]) &&
             h.p
               .key("outdated")

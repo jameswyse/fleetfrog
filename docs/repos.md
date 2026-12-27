@@ -2,11 +2,13 @@
 
 Open **Repos** before switching machines. **Local work** shows edits, commits to push, branches without an upstream and stashes. Repos remembers the last view you used.
 
+**Local work** lists the newest work first. FleetFrog checks the modification times of paths Git reports without searching inside untracked folders. When edit times are unavailable, it uses the last commit. Stashes appear together under the newest stash's date. Older agents report undated stashes, which sort last.
+
 A parked branch isn't checked out in a folder. Stashes belong to the whole clone. The last session in a folder may have used a different branch. Check the scan times before relying on an offline machine's results.
 
 If a checkout is unavailable, Repos keeps its last reading. Reconnect the drive or check that the agent can still read the folder. If you no longer use that checkout, an admin can open the checkout and choose **Forget checkout**. This removes the reading for everyone and leaves the files alone.
 
-Choose **Grid** to find a clean copy or compare machines. In **View**, hide machines you rarely use or move the ones you use most to the left. New machines appear automatically. When signed in, choose **View › Sessions** to see the latest agent session for each repo on each machine. This includes linked worktrees.
+Choose **Grid** to find a clean copy or compare machines. In **View**, hide machines you rarely use or move the ones you use most to the left. Projects share the grid's column order and show only the machines they use. New machines appear automatically. When signed in, choose **View › Sessions** to see the latest agent session for each repo on each machine. This includes linked worktrees.
 
 | Symbol        | Meaning                                             |
 | ------------- | --------------------------------------------------- |

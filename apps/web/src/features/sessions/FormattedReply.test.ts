@@ -335,3 +335,121 @@ test("a reply with too many diagrams to draw shows the rest as source", () => {
   assert(!shown.includes("Dam39."));
   assert(shown.includes("Dam40."));
 });
+
+test("a reply renders inline, display and fenced equations with their source as a fallback", () => {
+  const body = "Inline $x^2$ and $y_i$.\n\n$$\n\\frac{a}{b}\n$$\n\n```math\na*b*c\n```";
+  const scene = open(body);
+
+  for (const formula of ["x^2", "y_i", "\\frac{a}{b}", "a*b*c"]) {
+    assert.equal(scene.all(Locator.attr("title", formula)).length, 1);
+  }
+
+  assert(Locator.textOf(scene.root).includes("$x^2$"));
+  assert.equal(open(body, "x").all(marks).length, 1);
+});
+
+test("a price before a link keeps the dollar in the destination", () => {
+  const address = "https://example.org/prices?currency=$";
+  const scene = open(`Costs $25, see [prices](${address}). Then $x$.`);
+
+  assert.equal(scene.get(links).attrs?.href, address);
+  assert(Locator.textOf(scene.root).includes("Costs $25, see prices."));
+  assert.equal(scene.all(Locator.attr("title", "x")).length, 1);
+});
+
+test("a price and a dollar in a link label leave the next equation intact", () => {
+  const scene = open(
+    "Costs $25. See [the \\$30 plan](https://example.org/plans) and **$\\frac{5}{25}$**.",
+  );
+
+  assert.equal(scene.get(links).attrs?.href, "https://example.org/plans");
+  assert.equal(Locator.textOf(scene.get(links)), "the $30 plan");
+  assert.equal(scene.all(Locator.attr("title", "\\frac{5}{25}")).length, 1);
+});
+
+test("inline and display equations keep escaped dollars", () => {
+  const price = "\\text{Price: \\$5}";
+
+  for (const delimiter of ["$", "$$"]) {
+    const scene = open(delimiter + price + delimiter);
+    assert.equal(scene.all(Locator.attr("title", price)).length, 1);
+  }
+});
+
+test("prices, code, escaped dollars and an unfinished formula stay literal", () => {
+  const body = "From $20 to $30.\n\n`$x$` and \\$y$.\n\n```txt\n$$z$$\n```\n\n$unfinished";
+  const scene = open(body);
+
+  for (const formula of ["20 to", "x", "y", "z", "unfinished"]) {
+    assert.equal(scene.all(Locator.attr("title", formula)).length, 0);
+  }
+
+  assert(Locator.textOf(scene.root).includes("From $20 to $30."));
+});
+
+test("long and excess equations remain available as text", () => {
+  const long = "x".repeat(4097);
+  const scene = open(`$${long}$\n\n${"$a$ ".repeat(201)}`);
+  assert.equal(scene.all(Locator.attr("title", long)).length, 0);
+  assert.equal(scene.all(Locator.attr("title", "a")).length, 200);
+  assert(Locator.textOf(scene.root).includes(long));
+});
+
+test("a literal dollar expression stays literal beside identical code or maths", () => {
+  const literal = "Literal: \\$x\\$.";
+  const body = literal + "\n\n`$x$`\n\n```js\n$x$\n```";
+  const x = Locator.attr("title", "x");
+  assert.equal(open(body).all(x).length, 0);
+  assert.equal(open(body + "\n\n$x$").all(x).length, 1);
+  assert(Locator.textOf(open(body).root).includes("Literal: $x$."));
+});
+
+test("equations keep TeX escapes, row breaks and punctuation before Markdown formatting", () => {
+  const inline = "a\\,b + \\{x\\}";
+  const aligned = "\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}";
+  const body = `$${inline}$ and $a*b*c$.\n\n$$\n${aligned}\n$$`;
+  const scene = open(body);
+
+  for (const formula of [inline, "a*b*c", aligned]) {
+    assert.equal(scene.all(Locator.attr("title", formula)).length, 1);
+    assert(Locator.textOf(scene.root).includes(formula));
+  }
+});
+
+test("dollars inside a link address never change its destination", () => {
+  const address = "https://example.com/$file$/";
+  const scene = open(`[Read](${address})`);
+  assert.equal(scene.all(Locator.attr("href", address)).length, 1);
+  assert.equal(scene.all(Locator.attr("title", "file")).length, 0);
+});
+
+test("automatic and explicit links containing dollars leave other equations alone", () => {
+  const address = "https://example.com/$file$/";
+
+  for (const link of [address, `<${address}>`, `[read](${address})`]) {
+    const scene = open(`${link}\n\n$x$`);
+    assert.equal(scene.get(links).attrs?.href, address);
+    assert.equal(scene.all(Locator.attr("title", "file")).length, 0);
+    assert.equal(scene.all(Locator.attr("title", "x")).length, 1);
+  }
+});
+
+test("dollar signs in separate table cells stay in their own cells", () => {
+  const scene = open("| left | right |\n| --- | --- |\n| $x | y$ |\n| $z$ | 1 |");
+  assert.deepEqual(
+    scene.all(Locator.tag("td")).map((cell) => Locator.textOf(cell)),
+    ["$x", "y$", "$z$", "1"],
+  );
+});
+
+test("a multiline maths example inside quoted code keeps the original code", () => {
+  const scene = open("> ```txt\n> $$\n> x\n> $$\n> ```");
+  assert(Locator.textOf(scene.root).includes("$$\nx\n$$"));
+});
+
+test("only rendered equations count towards the shared limit", () => {
+  const example = "```txt\n" + "$x$\n".repeat(200) + "```\n\n";
+  const scene = open(example + "$y$ ".repeat(200) + "\n\n```math\nz\n```");
+  assert.equal(scene.all(Locator.attr("title", "y")).length, 200);
+  assert.equal(scene.all(Locator.attr("title", "z")).length, 0);
+});

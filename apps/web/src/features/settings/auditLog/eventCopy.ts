@@ -366,6 +366,7 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     LibraryUnarchived: () => `Restored ${item} from the Library archive`,
     LibraryTrashed: () => `Moved ${item} to the Library trash`,
     LibraryRestored: () => `Restored ${item} from the Library trash`,
+    LibraryExpired: () => `Permanently deleted ${item} after 30 days in the Library trash`,
     LibraryErased: () => `Permanently deleted ${item} from the Library trash`,
     ClientConnected: ({ through }) =>
       through === "SignIn"
@@ -400,9 +401,13 @@ export function describeRequester({ requestedBy, clientLabel }: ActionBatch) {
     : requestedBy?.name;
 }
 
-export function describeActor({ by, detail }: Pick<EventEntry, "by" | "detail">): string | null {
+export function describeActor({
+  by,
+  detail,
+  event,
+}: Pick<EventEntry, "by" | "detail" | "event">): string | null {
   if (by === null) {
-    return null;
+    return event._tag === "LibraryExpired" ? "FleetFrog" : null;
   }
 
   return "viaClient" in by ? `${detail?.viaClient ?? "a client"} for ${by.name}` : by.name;

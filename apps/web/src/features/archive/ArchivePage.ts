@@ -216,7 +216,7 @@ export const ArchivePage = Html.component({
                         ),
                       ),
               )
-            : waitingForHub(h, h.queries.hub, "page"),
+            : waitingForHub(h, h.queries.hub, "page", "Repositories"),
         ),
       ],
     });

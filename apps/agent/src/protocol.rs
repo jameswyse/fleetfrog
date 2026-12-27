@@ -464,6 +464,8 @@ pub struct Stash {
     pub index: Count,
     pub message: String,
     pub sha: Option<String>,
+    #[serde(rename = "createdAt", skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<Utc>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]
@@ -547,6 +549,8 @@ pub struct GitStatus {
     pub dropped_stashes: Capped<DroppedStash>,
     pub worktrees: Vec<LinkedWorktree>,
     pub last_fetched_at: Option<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_edited_at: Option<Utc>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]
@@ -823,6 +827,12 @@ pub struct Cpu {
 #[derive(Serialize, Clone, Debug)]
 pub struct Versions {
     pub git: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nodejs: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pnpm: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub docker: Option<String>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]
@@ -935,6 +945,8 @@ pub struct LiveUsage {
     pub network_speed: Option<NetworkSpeed>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cpu_celsius: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_used_share: Option<f64>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]

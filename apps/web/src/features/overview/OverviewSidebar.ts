@@ -120,8 +120,11 @@ export function OverviewSidebar<M, R>(
     );
 }
 
-export const withoutGroup = (groupId: string | null) => (folded: ReadonlyArray<string>) =>
-  folded.filter((id) => id !== (groupId ?? ungrouped));
+export const revealGroup =
+  (groupId: string | null) => (folded: Readonly<Record<string, boolean>>) => ({
+    ...folded,
+    [groupId ?? ungrouped]: false,
+  });
 
 export function SidebarGroup<M, R>(
   h: Html.H<M>,
@@ -147,10 +150,11 @@ export function SidebarGroup<M, R>(
     .attrs({
       ...(group && draggedHeading(group.id)),
       type: "button",
+      "aria-disabled": searching ? "true" : undefined,
       "aria-expanded": open ? "true" : "false",
       "aria-controls": open ? listId : undefined,
     })
-    .on("click", onToggle)
+    .on("click", () => (searching ? undefined : onToggle))
     .class(sidebarList.heading, group && isDraggedHeading(group.id, drag) && draggedClass)
     .children(
       groupIcon(h, group ?? { id, icon: null }, "size-4"),
@@ -160,7 +164,7 @@ export function SidebarGroup<M, R>(
         .children(group?.name ?? memberWords[kind].others),
       !open && foldedNote,
       count !== null && h.span.class(sidebarList.headingCount).children(String(count)),
-      Icon(h, ChevronDown, open ? "" : "-rotate-90 rtl:rotate-90"),
+      !searching && Icon(h, ChevronDown, open ? "" : "-rotate-90 rtl:rotate-90"),
     );
 
   return h.div

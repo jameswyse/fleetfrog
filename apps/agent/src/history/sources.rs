@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{antigravity, grok, kimi, opencode_database, zcode_database};
+use super::{antigravity, antigravity_tasks, grok, kimi, opencode_database, zcode_database};
 use crate::config::is_uuid;
 use crate::paths;
 use crate::protocol::{HistoryTool, Recording};
@@ -24,6 +24,7 @@ pub struct SessionKey {
 #[derive(Clone, Debug)]
 pub(super) enum Source {
     Log,
+    AntigravityTasks(Arc<antigravity_tasks::Files>),
     GrokBuild(Arc<grok::Session>),
     Opencode(Arc<opencode_database::Session>),
     Zcode(Arc<zcode_database::Session>),

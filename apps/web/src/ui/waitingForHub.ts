@@ -1,6 +1,11 @@
 import { AsyncResult } from "effect/reactivity";
 
-import { pageLoadingMark, paneLoadingMark, settingsLoadingMark } from "./Loading.ts";
+import {
+  type LoadingReason,
+  pageLoadingMark,
+  paneLoadingMark,
+  settingsLoadingMark,
+} from "./Loading.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -25,13 +30,14 @@ export function waitingForHub<M>(
   h: Html.H<M>,
   hub: AsyncResult.AsyncResult<HubState>,
   place: keyof typeof loadingMarks,
+  reason: LoadingReason,
 ) {
   const status = AsyncResult.isSuccess(hub) ? hub.value.status : "Connecting";
 
   switch (status) {
     case "Connecting":
     case "Live":
-      return loadingMarks[place](h);
+      return loadingMarks[place](h, reason);
     case "Restarting":
       return hubNotice(
         h,

@@ -172,7 +172,12 @@ export function copiesTable<M>(h: Html.H<M>, table: CopiesTable<M>) {
   const { machines, repositories } = table;
 
   return h.div
-    .attrs({ role: "region", "aria-label": "Repos by machine", tabindex: "0" })
+    .attrs({
+      role: "region",
+      "aria-label": "Repos by machine",
+      tabindex: "0",
+      "data-preview-grid": "",
+    })
     .class(
       "relative overflow-x-auto overscroll-x-contain @machines:rounded-xl @machines:border @machines:border-line @machines:bg-surface",
     )
