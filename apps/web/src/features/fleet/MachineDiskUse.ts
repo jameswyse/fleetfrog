@@ -294,7 +294,7 @@ function measuringStatus(
 ) {
   return h.div
     .attr("role", "status")
-    .class("min-h-5 min-w-0 text-[0.8125rem] text-ink-muted")
+    .class("flex min-h-5 min-w-0 flex-wrap gap-x-3 text-[0.8125rem] text-ink-muted")
     .children(
       measurement._tag === "Measuring" &&
         !online &&
@@ -316,15 +316,14 @@ function measuringStatus(
           ),
       measurement._tag === "Failed" &&
         h.span.key("failed").class("text-danger").children(measurement.message),
-      measurement._tag === "Idle" &&
-        latest !== null &&
+      latest !== null &&
         h.span.key("measured").children(
           "Measured ",
           RelativeTime(h, {
             key: "measured-at",
             props: { at: latest.measuredAt, format: "phrase" },
           }),
-          !online && ". The machine is offline.",
+          !online && measurement._tag === "Idle" && ". The machine is offline.",
         ),
       measurement._tag === "Idle" &&
         latest === null &&
@@ -335,7 +334,11 @@ function measuringStatus(
 
 export const MachineDiskUse = Html.component({
   name: "MachineDiskUse",
-  props: Schema.Struct({ fleet: Fleet, machine: Machine }),
+  props: Schema.Struct({
+    fleet: Fleet,
+    machine: Machine,
+    controlsOnly: Schema.optionalKey(Schema.Boolean),
+  }),
   model: Schema.Struct({ filter: CopyFilter, expanded: Schema.Boolean }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
@@ -380,6 +383,21 @@ export const MachineDiskUse = Html.component({
       const button = measureButton(h, { measuring, measured: latest !== null, online });
       const status = measuringStatus(h, measurement, { latest, online });
 
+      if (h.props.controlsOnly) {
+        return h.div.class("flex flex-wrap items-center gap-x-3 gap-y-1").children(status, button);
+      }
+
+      const controls = h.div.class("flex flex-wrap items-center gap-3").children(
+        machine.features.repositories &&
+          h.a
+            .attr("href", AppRoute.CleanUp.href({ search: { machine: machine.id } }))
+            .class(
+              "inline-flex min-h-9 items-center text-sm font-medium text-accent-text hover:underline pointer-coarse:min-h-11",
+            )
+            .children("Clean up"),
+        button,
+      );
+
       if (latest === null) {
         return h.div
           .class(
@@ -387,7 +405,7 @@ export const MachineDiskUse = Html.component({
           )
           .children(
             h.h3.class("text-base font-semibold").children("See what fills this disk"),
-            button,
+            controls,
             status,
           );
       }
@@ -404,7 +422,7 @@ export const MachineDiskUse = Html.component({
                 .children(`What's using ${describeDiskPlace(latest.disk).label}`),
               status,
             ),
-            button,
+            controls,
           ),
           breakdown(h, latest, machine),
         ),

@@ -19,7 +19,7 @@ import { CostCell } from "../usage/CostCell.ts";
 import { isNearlyFull } from "./fleetView.ts";
 import { LiveReadingCell } from "./LiveReadingCell.ts";
 import { machineIdentity } from "./machineIdentity.ts";
-import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
+import { describeNearlyFullDisk, homeDiskHref } from "./nearlyFullDisk.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
 import { MachineReadingCell } from "./ReadingCell.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
@@ -89,10 +89,10 @@ function attentionNote<M>(h: Html.H<M>, item: FleetMachine) {
 
   const link = (
     label: string,
-    { tab, tone }: { tab?: "settings" | "disk"; tone?: "changes" | "danger" } = {},
+    { href, tone }: { href?: string; tone?: "changes" | "danger" } = {},
   ) =>
     h.a
-      .attr("href", AppRoute.Machine.href({ params, search: tab ? { tab } : {} }))
+      .attr("href", href ?? AppRoute.Machine.href({ params, search: {} }))
       .class(
         "inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded py-1 wrap-anywhere text-[0.8125rem] font-medium hover:underline pointer-coarse:min-h-11",
         tone === "changes" ? "text-changes" : "text-danger",
@@ -107,14 +107,17 @@ function attentionNote<M>(h: Html.H<M>, item: FleetMachine) {
     nearlyFullDisks.map((disk) =>
       link(
         describeNearlyFullDisk(disk, machine.usage?.disks.length ?? 1),
-        disk.holdsHome ? { tab: "disk" } : {},
+        disk.holdsHome ? { href: homeDiskHref(machine) } : {},
       ),
     ),
     endingKey &&
       link(endingKey.expired ? "Tailscale key expired" : "Tailscale key expires soon", {
         tone: endingKey.expired ? "danger" : "changes",
       }),
-    agentUpdate?.tone === "danger" && link(agentUpdate.label, { tab: "settings" }),
+    agentUpdate?.tone === "danger" &&
+      link(agentUpdate.label, {
+        href: AppRoute.Machine.href({ params, search: { tab: "settings" } }),
+      }),
   );
 }
 

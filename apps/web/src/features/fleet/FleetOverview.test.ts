@@ -1238,49 +1238,57 @@ test(
   ),
 );
 
-test(
-  "Needs attention shows the disk and usable space even when Disk is hidden",
-  testEffect(() =>
-    withFleet(
-      ({ play }) =>
-        Effect.sync(() => {
-          assert.equal(
-            play.root.get(
-              HtmlLocator.role("link", { name: /Disk is 90% full, with 10 GB available/ }),
-            ).attrs?.href,
-            AppRoute.Machine.href({ params: { machineId: machine.id }, search: { tab: "disk" } }),
-          );
-        }),
-      {
-        hiddenColumns: ["disk"],
-        route: AppRoute.Fleet({ search: { filters: ["attention"] } }),
-        shown: {
-          ...fleet,
-          machines: [
-            {
-              ...machine,
-              usage: {
-                cpuUsedShare: null,
-                memoryUsedBytes: null,
-                loadAverage: [0, 0, 0],
-                sampledAt: at,
-                disks: [
-                  {
-                    name: "/",
-                    holdsHome: true,
-                    totalBytes: 100e9,
-                    freeBytes: 1e9,
-                    purgeableBytes: 9e9,
-                  },
-                ],
+for (const repositories of [true, false]) {
+  test(
+    `Needs attention shows usable space and links to ${repositories ? "Clean up" : "Disk"} even when Disk is hidden`,
+    testEffect(() =>
+      withFleet(
+        ({ play }) =>
+          Effect.sync(() => {
+            assert.equal(
+              play.root.get(
+                HtmlLocator.role("link", { name: /Disk is 90% full, with 10 GB available/ }),
+              ).attrs?.href,
+              repositories
+                ? AppRoute.CleanUp.href({ search: { machine: machine.id } })
+                : AppRoute.Machine.href({
+                    params: { machineId: machine.id },
+                    search: { tab: "disk" },
+                  }),
+            );
+          }),
+        {
+          hiddenColumns: ["disk"],
+          route: AppRoute.Fleet({ search: { filters: ["attention"] } }),
+          shown: {
+            ...fleet,
+            machines: [
+              {
+                ...machine,
+                features: { ...machine.features, repositories },
+                usage: {
+                  cpuUsedShare: null,
+                  memoryUsedBytes: null,
+                  loadAverage: [0, 0, 0],
+                  sampledAt: at,
+                  disks: [
+                    {
+                      name: "/",
+                      holdsHome: true,
+                      totalBytes: 100e9,
+                      freeBytes: 1e9,
+                      purgeableBytes: 9e9,
+                    },
+                  ],
+                },
               },
-            },
-          ],
+            ],
+          },
         },
-      },
+      ),
     ),
-  ),
-);
+  );
+}
 
 test(
   "a repository can have a Git status without a machine alert or any changes to sync",

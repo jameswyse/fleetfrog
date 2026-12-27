@@ -15,7 +15,7 @@ import { BackupInput, BackupStatus } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
-import { DiskUseState } from "../domain/diskUse.ts";
+import { CopySizes, DiskUseState } from "../domain/diskUse.ts";
 import { DiscoveryRootChange, FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
 import {
@@ -376,6 +376,7 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machineId: MachineId },
     success: Schema.Array(DiskReadings),
   }).annotate(Access, "user"),
+  Rpc.make("WatchCopySizes", { success: Schema.Array(CopySizes), stream: true }),
   Rpc.make("WatchDiskUse", {
     payload: { machineId: MachineId },
     success: DiskUseState,

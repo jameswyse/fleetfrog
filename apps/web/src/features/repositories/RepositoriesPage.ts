@@ -287,7 +287,7 @@ export const RepositoriesPage = Html.component({
         return h.div(
           h.div(
             heading,
-            repositoryViews(h, "grid"),
+            repositoryViews(h, "grid", { admin: isAdmin(session) }),
             EmptyState(
               h,
               "No machines yet",
@@ -314,7 +314,7 @@ export const RepositoriesPage = Html.component({
         return h.div(
           h.div(
             heading,
-            repositoryViews(h, "grid"),
+            repositoryViews(h, "grid", { admin: isAdmin(session) }),
             EmptyState(
               h,
               "No machine has repositories turned on",
@@ -382,6 +382,7 @@ export const RepositoriesPage = Html.component({
                 ...props,
                 columns,
                 ...(owner && { sessions: Boolean(search.sessions) }),
+                admin: isAdmin(session),
                 archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
                 covered: narrow && (selection !== null || summary),
               },
