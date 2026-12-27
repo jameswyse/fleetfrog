@@ -77,3 +77,45 @@ test(
     }),
   ),
 );
+
+test(
+  "a pending file has one writer and a lower limit applies before the next byte",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { start, editor, request, beginPut, librarySettings } = yield* librarySetup;
+      const { address } = yield* start(editor.client, input());
+      const url = `${address}/${path}`;
+      const pending = yield* beginPut(address, path, "partial");
+      const retry = () => request(url, { method: "PUT", body: "later" });
+      assert.equal((yield* retry()).status, 422);
+      assert.equal((yield* pending.finish)._tag, "LibraryUploadDamaged");
+      const check = () => request(url, { method: "HEAD" });
+      assert.equal((yield* check()).headers.get("upload-offset"), "7");
+      yield* librarySettings.update({ maximumFileBytes: 1_000_000 });
+      assert.equal((yield* retry()).status, 413);
+      assert.equal((yield* check()).headers.get("upload-offset"), "7");
+    }),
+  ),
+);
+
+test(
+  "expired and revoked upload addresses disclose neither the offset nor resume support",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { start, editor, request, sql } = yield* librarySetup;
+      const expired = yield* start(editor.client, input());
+      const revoked = yield* start(editor.client, input());
+      yield* sql`update library_versions set expires_at=clock_timestamp()-interval '1 minute' where save_id=${expired.save}`;
+
+      const probe = Effect.fnUntraced(function* (address: string) {
+        const reply = yield* request(`${address}/${path}`, { method: "HEAD" });
+        assert.equal(reply.status, 404);
+        assert.equal(reply.headers.get("upload-offset"), null);
+      });
+
+      yield* probe(expired.address);
+      yield* sql`delete from project_grants where id=${editor.id}`;
+      yield* probe(revoked.address);
+    }),
+  ),
+);
