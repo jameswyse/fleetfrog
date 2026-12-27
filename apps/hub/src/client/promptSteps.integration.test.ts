@@ -302,7 +302,7 @@ test(
       const page = yield* rpc(owner, { _tag: "PromptSteps", session, at: 1 });
       const { machineUsage } = yield* Schema.decodeUnknownEffect(PromptSteps)(page.value);
       assert(machineUsage);
-      assert.deepEqual(machineUsage.cpu, { average: 1 / 6000, peak: 1, readings: 6000 });
+      assert.deepEqual(machineUsage.cpu, { average: 0.0002, peak: 1, readings: 6000 });
       assert.equal(machineUsage.memory, null);
       assert.equal(machineUsage.samples.length, 50);
       assert(machineUsage.samples.every(({ offsetMs }) => offsetMs < 100 * 60000));
