@@ -31,7 +31,7 @@ import { CurrentLayout } from "./RepositoryLayoutService.ts";
 import { RepositorySelection } from "./RepositorySelection.ts";
 import { RepositoryToolbar, summaryButtonId, ToolbarEvents } from "./RepositoryToolbar.ts";
 import { repositoryViews } from "./repositoryViews.ts";
-import { GridView } from "./ViewControls.ts";
+import { GridPreview } from "./ViewControls.ts";
 
 import type { View } from "effect/ui";
 
@@ -128,7 +128,7 @@ export const RepositoriesPage = Html.component({
   name: "RepositoriesPage",
   props: Schema.Struct({ route: AppRoute.subset(["RepositoryGrid"]) }),
   model: Schema.Struct({
-    preview: Schema.NullOr(GridView),
+    preview: Schema.NullOr(GridPreview),
     narrow: Schema.Boolean,
     summarySection: Schema.NullOr(Schema.String),
   }),
@@ -411,7 +411,12 @@ export const RepositoriesPage = Html.component({
                     ...props,
                     columns: preview?.columns ?? columns,
                     layout: preview
-                      ? { ...layout.value, sort: preview.sort, groupByOwner: preview.groupByOwner }
+                      ? {
+                          ...layout.value,
+                          sort: preview.sort,
+                          groupByOwner: preview.groupByOwner,
+                          groups: preview.groups ?? layout.value.groups,
+                        }
                       : layout.value,
                     selection,
                     admin: isAdmin(session),

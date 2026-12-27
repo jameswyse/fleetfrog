@@ -37,7 +37,7 @@ const Tab = Schema.Literals(["display", "groups"]);
 const focusName = HtmlCommand.focus(groupName, () => Component.noop);
 
 function makeGroupOptions<C extends string, I>(
-  kind: MemberKind,
+  kind: Exclude<MemberKind, "repository">,
   View: Schema.Codec<OverviewView<C>, I>,
   defaultView: OverviewView<C>,
   column: Schema.Codec<C, string>,
