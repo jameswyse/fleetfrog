@@ -410,6 +410,9 @@ importers:
       three:
         specifier: 0.188.0
         version: 0.188.0
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       '@fleetfrog/protocol':
         specifier: workspace:*
