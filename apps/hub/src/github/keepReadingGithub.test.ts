@@ -286,27 +286,23 @@ test(
   "an outage and then an expired token keep the last answers and when they were read",
   testEffect(() =>
     Effect.gen(function* () {
-      const paths = [
-        ...Array.from({ length: 20 }, (_, index) => `orchard/tree-${index}`),
+      const { answerReadsWith, open, owners, reading, repositories, settled } = yield* setUp([
         "orchard/pump",
-      ];
-
-      const { answerReadsWith, open, owners, reading, repositories, settled } = yield* setUp(paths);
+      ]);
 
       repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
       yield* open;
-      const { checkedAt } = yield* settled(2);
+      const { checkedAt } = yield* settled(1);
       const read = yield* reading("orchard/pump");
 
       answerReadsWith(() => new Response("Bad gateway", { status: 502 }));
       yield* TestClock.adjust("2 minutes");
-      const outage = yield* settled(4);
+      const outage = yield* settled(2);
       assert.equal(outage.failure?.reason, "Unavailable");
 
       answerReadsWith(() => Response.json({ message: "Bad credentials" }, { status: 401 }));
       yield* TestClock.adjust("2 minutes");
-      const expired = yield* settled(5);
-      assert.deepEqual(expired.denied, new Set(paths.map(keyOf)));
+      const expired = yield* settled(3);
       assert.equal((yield* owners)[0]?.token?.rejected, true);
       assert.deepEqual(yield* reading("orchard/pump"), read);
       assert.deepEqual(expired.checkedAt, checkedAt);
@@ -1382,7 +1378,7 @@ test(
 );
 
 test(
-  "a batch denial keeps historical pulls without vouching for fresh machine metadata",
+  "a batch access denial keeps the last known pulls and their original reading time",
   testEffect(() =>
     Effect.gen(function* () {
       const { open, settled, answerReadsWith, reading, repositories } = yield* setUp([
@@ -1396,7 +1392,6 @@ test(
       answerReadsWith(() => new Response("", { status: 403 }));
       yield* TestClock.adjust("2 minutes");
       const failed = yield* settled(2);
-      assert.equal(failed.denied?.has(keyOf("orchard/pump")), true);
       assert.deepEqual(failed.checkedAt, checkedAt);
       assert.deepEqual(yield* reading("orchard/pump"), previous);
     }),

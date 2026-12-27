@@ -6,12 +6,7 @@ import { sameSecret } from "../auth/sameSecret.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { followConnection } from "../connections/followConnection.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
-import {
-  readPullRequests,
-  readTokenExpiry,
-  refusedAccess,
-  repositoriesPerRequest,
-} from "./githubApi.ts";
+import { readPullRequests, readTokenExpiry, repositoriesPerRequest } from "./githubApi.ts";
 import { GithubReadings, readingsFrom } from "./githubReadings.ts";
 import { GithubStore } from "./githubStore.ts";
 
@@ -60,7 +55,6 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
   repositories: ReadonlyArray<KnownRepository>,
 ) {
   const answers = [];
-  const denied: RepositoryKey[] = [];
   let account: { readonly id: string; readonly readAt: DateTime.Utc } | undefined;
   let requests = 0;
   let failure: ConnectionFailure | null = null;
@@ -90,16 +84,12 @@ const readWith = Effect.fn("GitHub.readWith")(function* (
 
     failure = outcome.failure;
 
-    if (failure.reason === "TokenRejected" || failure === refusedAccess) {
-      denied.push(...batch.map(({ key }) => key));
-    }
-
     if (failure.reason !== "Unavailable") {
       break;
     }
   }
 
-  return { answers, denied, failure, nearLimit, requests, account };
+  return { answers, failure, nearLimit, requests, account };
 });
 
 const longestWait = Order.mapInput(Duration.Order, ({ wait }: ConnectionFailure) => wait);
@@ -168,7 +158,6 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
   const byKey = new Map(known.map((repo) => [repo.key, repo]));
   const queue = new Map(earlier.queue);
-  const denied = new Set([...(earlier.denied ?? [])].filter((key) => byKey.has(key)));
 
   for (const key of queue.keys()) {
     if (!byKey.has(key)) {
@@ -245,14 +234,9 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
     nearLimit ||= result.nearLimit;
 
-    for (const key of result.denied) {
-      denied.add(key);
-    }
-
     for (const { repository, answer, readAt, transferred, nameWithOwner } of result.answers) {
       const { key, owner, path } = repository;
       const previous = repositories.get(key);
-      denied.delete(key);
       checkedAt = readAt;
 
       if (transferred || repository.agentTransferred) {
@@ -331,14 +315,6 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
     if (result.failure?.reason === "TokenRejected") {
       rejected.add(connection);
 
-      for (const { key, owner } of known) {
-        const reading = repositories.get(key);
-
-        if (reading ? sameSecret(reading.token, token) : owner === connection.owner) {
-          denied.add(key);
-        }
-      }
-
       if (!budget) {
         break;
       }
@@ -370,7 +346,6 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
   yield* SubscriptionRef.set(readings, {
     repositories,
-    denied,
     rejected: [...rejected],
     accounts,
     next,

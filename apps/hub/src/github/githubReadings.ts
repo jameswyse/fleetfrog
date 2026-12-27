@@ -28,7 +28,6 @@ interface TokenExpiry extends Pick<GithubConnection, "owner" | "token"> {
 }
 
 export interface Readings {
-  readonly denied?: ReadonlySet<RepositoryKey>;
   readonly accounts?: ReadonlyMap<string, { readonly id: string; readonly readAt: DateTime.Utc }>;
   readonly next?: number;
   readonly queue?: ReadonlyMap<RepositoryKey, GithubOwner | undefined>;
@@ -51,7 +50,7 @@ const nothingRead: Readings = {
 
 export function readingsFrom(
   settings: GithubSettings | null,
-  { repositories, rejected, tokenExpiries, checkedAt, accounts, denied }: Readings,
+  { repositories, rejected, tokenExpiries, checkedAt, accounts }: Readings,
 ): Readings {
   if (settings === null || settings.connections.length === 0) {
     return nothingRead;
@@ -73,7 +72,6 @@ export function readingsFrom(
   };
 
   return {
-    ...(denied && { denied }),
     accounts: new Map([...(accounts ?? [])].filter(([token]) => stored({ token }))),
     repositories: new Map([...repositories].filter(([, reading]) => isCurrent(reading))),
     rejected: connections.filter((connection) =>

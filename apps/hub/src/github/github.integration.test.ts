@@ -4,6 +4,7 @@ import { DateTime, Effect, Option, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
 
+import { summariseCheckout } from "@fleetfrog/protocol/domain/checkoutSummary";
 import { fleetsFrom } from "@fleetfrog/protocol/domain/fleetChange";
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 import { testCheckout } from "@fleetfrog/protocol/domain/testFleet";
@@ -38,6 +39,43 @@ const checkoutOf = (path: string, placement: Placement) => ({
   ...testCheckout(`/work/${path}`, { _tag: "Remote", host: "github.com", path }),
   placement,
 });
+
+function newerOnGithub(path: string, checkedAt: DateTime.Utc): Checkout {
+  const empty = { items: [], total: 0 };
+
+  return {
+    ...checkoutOf(path, { _tag: "Repositories" }),
+    status: {
+      _tag: "Read",
+      git: {
+        head: {
+          _tag: "Branch",
+          name: "main",
+          upstream: { name: "origin/main", ahead: 0, behind: 0, gone: false },
+        },
+        operation: null,
+        lastCommit: null,
+        changed: empty,
+        untracked: empty,
+        stashes: empty,
+        branches: empty,
+        defaultBranch: null,
+        deletedBranches: empty,
+        droppedStashes: empty,
+        worktrees: [],
+        lastFetchedAt: null,
+      },
+    },
+    github: {
+      defaultBranch: "main",
+      remoteSha: "new-tip",
+      trackingSha: "previous-tip",
+      checkedAt,
+      pullRequests: [],
+      mergedPullRequests: [],
+    },
+  };
+}
 
 const setUp = Effect.gen(function* () {
   const hub = yield* installationWithMachine;
@@ -298,24 +336,10 @@ test(
       const seen = yield* fleetOf(user).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
       assert.deepEqual(seen.rejectedGithubOwners, []);
 
-      yield* checkouts.replace({
-        machineId,
-        checkouts: [
-          {
-            ...checkoutOf("orchard/pump", { _tag: "Repositories" }),
-            github: {
-              defaultBranch: "new-base",
-              remoteSha: "tip",
-              trackingSha: null,
-              checkedAt: yield* DateTime.now,
-              pullRequests: [],
-              mergedPullRequests: [],
-            },
-          },
-        ],
-      });
+      const copy = newerOnGithub("orchard/pump", yield* DateTime.now);
+      yield* checkouts.replace({ machineId, checkouts: [copy] });
       const current = yield* feed.current("user", true);
-      assert.equal(current.repositories[0]?.checkouts[0]?.checkout.github, null);
+      assert.deepEqual(current.repositories[0]?.checkouts[0]?.checkout.github, copy.github);
     }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
   }),
 );
@@ -508,10 +532,7 @@ test(
             path: "/work/other-copy",
             github: { ...transferred, pullRequests: [] },
           },
-          {
-            ...checkoutOf("orchard/well", { _tag: "Repositories" }),
-            github: { ...transferred, pullRequests: [] },
-          },
+          newerOnGithub("orchard/well", checkedAt),
         ],
       });
       yield* feed.invalidate;
@@ -535,10 +556,51 @@ test(
       assert.deepEqual(status?.moves, [{ path: "orchard/pump", renamedTo: null }]);
       assert.deepEqual(status?.owners[0]?.unreadable, ["orchard/well"]);
       const after = yield* feed.current("user", true);
-      assert.equal(
+      assert.deepEqual(
         after.repositories.find((repo) => repo.name === "well")?.checkouts[0]?.checkout.github,
-        null,
+        newerOnGithub("orchard/well", checkedAt).github,
       );
+    }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+  }),
+);
+
+test(
+  "connecting another owner's token preserves the machine's newer commits mark",
+  liveEffect(() => {
+    const { fetch } = github();
+
+    return Effect.gen(function* () {
+      const { machineId, checkouts, feed, admin, dashboard } = yield* setUp;
+      const copy = newerOnGithub("meadow/hive", yield* DateTime.now);
+      yield* checkouts.replace({ machineId, checkouts: [copy] });
+      yield* feed.invalidate;
+
+      const check = Effect.gen(function* () {
+        const fleet = yield* feed.current("user", true);
+        const checkout = fleet.repositories[0]?.checkouts[0]?.checkout;
+        assert(checkout);
+        const summary = summariseCheckout(checkout);
+        assert(summary._tag === "Read");
+        assert.equal(summary.remoteMoved, true);
+        assert.deepEqual(checkout.github, copy.github);
+      });
+
+      yield* check;
+      yield* dashboard.ConnectGithub(
+        { owner: GithubOwner.make("orchard"), token },
+        { headers: admin },
+      );
+
+      const status = yield* dashboard.WatchGithub(undefined, { headers: admin }).pipe(
+        Stream.filter((reading) => Boolean(reading?.checkedAt)),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.deepEqual(status?.owners.find(({ owner }) => owner === "meadow")?.unreadable, [
+        "meadow/hive",
+      ]);
+      yield* check;
     }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
   }),
 );

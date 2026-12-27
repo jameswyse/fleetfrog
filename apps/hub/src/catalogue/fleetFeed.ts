@@ -67,7 +67,7 @@ function visibleCheckouts(
   agentTransfers: ReadonlySet<RepositoryKey>,
   readings: Readings,
 ) {
-  if (!agentTransfers.size && !readings.repositories.size && !readings.denied?.size) {
+  if (!agentTransfers.size && !readings.repositories.size) {
     return checkouts;
   }
 
@@ -76,16 +76,8 @@ function visibleCheckouts(
   for (const [path, checkout] of checkouts) {
     const key = repositoryKey(checkout.identity);
     const moved = agentTransfers.has(key);
-    const reading = readings.repositories.get(key);
-    const state = checkout.github;
 
-    const unknown =
-      state &&
-      (readings.denied?.has(key) || (reading && !reading.readable && !reading.retained)) &&
-      !state.pullRequests.length &&
-      !state.mergedPullRequests.length;
-
-    if (moved || reading?.transferred || unknown) {
+    if (moved || readings.repositories.get(key)?.transferred) {
       filtered ??= new Map(checkouts);
       filtered.set(path, { ...checkout, github: null, ...(moved && { githubTransferred: true }) });
     }

@@ -9,8 +9,6 @@ import { rateLimited, tokenRejected, unavailable } from "../connections/connecti
 
 const endpoint = "https://api.github.com/graphql";
 
-export const refusedAccess = unavailable("GitHub denied access. Check the token's permissions.");
-
 export const refusedToken = tokenRejected(
   "GitHub doesn't accept this token. It may be incomplete, expired or deleted, so create a new one.",
 );
@@ -159,7 +157,7 @@ export const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Con
   }
 
   if (yield* deniedAccess(response)) {
-    return yield* refusedAccess;
+    return yield* unavailable("GitHub denied access. Check the token's permissions.");
   }
 
   const envelope =
@@ -206,9 +204,11 @@ export const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Con
     return yield* rateLimited("GitHub", (yield* waitAskedFor(response)) ?? Duration.minutes(1));
   }
 
-  return yield* errors.some((error) => error.type === "FORBIDDEN")
-    ? refusedAccess
-    : unavailable(`GitHub couldn't answer (status ${response.status}).`);
+  return yield* unavailable(
+    errors.some((error) => error.type === "FORBIDDEN")
+      ? "GitHub denied access. Check the token's permissions."
+      : `GitHub couldn't answer (status ${response.status}).`,
+  );
 }, giveUpAfter20Seconds("GitHub"));
 
 export const readAccount = (token: string) =>
