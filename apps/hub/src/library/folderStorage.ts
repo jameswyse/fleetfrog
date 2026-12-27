@@ -63,7 +63,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         ),
       );
 
-    const openFile = (name: string, flags: string) =>
+    const openFile = (name: string, flags: string | number) =>
       Effect.acquireRelease(
         attempt(() => fs.open(name, flags), { discard: (late) => late.close() }),
         (handle) => finish(() => handle.close()),
@@ -92,6 +92,21 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         yield* flushFolder(current);
       }
     });
+
+    const writing = new Set<string>();
+
+    const partialFile = (folder: string, name: string) =>
+      path.join(
+        incoming,
+        createHash("sha256").update(folder).update("/").update(name).digest("hex"),
+      );
+
+    const offset = (folder: string, name: string) =>
+      attempt(() => fs.lstat(partialFile(folder, name))).pipe(
+        Effect.map((found) => (found.isFile() ? found.size : 0)),
+        Effect.catchTag("FileMissing", () => Effect.succeed(0)),
+        unavailable,
+      );
 
     const makeDraft = Effect.gen(function* () {
       const draft = path.join(incoming, randomUUID());
@@ -144,6 +159,11 @@ export const folderStorage = Layer.effect(LibraryStorage)(
     const abandoned = Effect.fnUntraced(
       function* (name: string) {
         const file = path.join(incoming, name);
+
+        if (writing.has(file)) {
+          return;
+        }
+
         const { mtimeMs } = yield* attempt(() => fs.lstat(file));
         const age = (yield* Clock.currentTimeMillis) - mtimeMs;
 
@@ -180,18 +200,65 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         Effect.withSpan("LibraryStorage.space"),
       ),
 
+      offset: Effect.fn("LibraryStorage.offset")(offset),
       receive: Effect.fn("LibraryStorage.receive")(function* <E, R>(
         expected: ExpectedContent,
         content: Stream.Stream<Uint8Array, E, R>,
       ) {
-        const draft = yield* makeDraft.pipe(unwritable);
+        const { partial } = expected;
+
+        const draft = partial
+          ? partialFile(partial.folder, expected.path)
+          : yield* makeDraft.pipe(unwritable);
+
         const damaged = new LibraryUploadDamaged({ path: expected.path });
+        const start = partial?.offset ?? 0;
+
+        if (partial) {
+          yield* Effect.acquireRelease(
+            Effect.suspend(() =>
+              writing.has(draft) ? Effect.fail(damaged) : Effect.succeed(writing.add(draft)),
+            ),
+            () => Effect.sync(() => writing.delete(draft)),
+          );
+
+          if (start === 0) {
+            yield* attempt(() => fs.rm(draft, { force: true })).pipe(unwritable);
+          } else if ((yield* offset(partial.folder, expected.path)) !== start) {
+            return yield* damaged;
+          }
+        }
 
         const sha256 = yield* Effect.scoped(
           Effect.gen(function* () {
-            const handle = yield* openFile(draft, "wx").pipe(unwritable);
+            const flags = fs.constants;
+
+            const handle = yield* openFile(
+              draft,
+              start === 0 ? "wx" : flags.O_RDWR | flags.O_NOFOLLOW,
+            ).pipe(unwritable);
+
             const hash = createHash("sha256");
             let size = 0;
+
+            if (start > 0) {
+              const buffer = new Uint8Array(chunkSize);
+
+              while (size < start) {
+                const length = Math.min(buffer.length, start - size);
+
+                const { bytesRead } = yield* attempt(() =>
+                  handle.read(buffer, 0, length, null),
+                ).pipe(unavailable);
+
+                if (!bytesRead) {
+                  return yield* damaged;
+                }
+
+                hash.update(buffer.subarray(0, bytesRead));
+                size += bytesRead;
+              }
+            }
 
             yield* Stream.runForEach(
               content,
@@ -204,7 +271,10 @@ export const folderStorage = Layer.effect(LibraryStorage)(
 
                 hash.update(chunk);
 
-                return yield* attempt(() => handle.writeFile(chunk)).pipe(unwritable);
+                return yield* attempt(() => handle.writeFile(chunk)).pipe(
+                  unwritable,
+                  Effect.uninterruptible,
+                );
               }),
             );
 
