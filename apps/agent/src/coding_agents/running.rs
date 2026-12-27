@@ -59,4 +59,12 @@ mod tests {
         assert_eq!(count(processes, 20), 5);
         assert_eq!(count("12 S /bin/sh\n12 R ps", 20), 0);
     }
+
+    #[test]
+    fn recognizes_grok_build_behind_its_launcher_without_counting_other_agent_hosts() {
+        let grok = "12 S /home/dev/.grok/downloads/agent-host-2.0.25-linux-x86_64";
+        let other = "12 S /opt/tools/agent-host-2.0.25-linux-x86_64";
+        assert_eq!(count(grok, 20), 1);
+        assert_eq!(count(other, 20), 0);
+    }
 }
