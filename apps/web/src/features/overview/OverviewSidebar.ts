@@ -150,10 +150,11 @@ export function SidebarGroup<M, R>(
     .attrs({
       ...(group && draggedHeading(group.id)),
       type: "button",
+      "aria-disabled": searching ? "true" : undefined,
       "aria-expanded": open ? "true" : "false",
       "aria-controls": open ? listId : undefined,
     })
-    .on("click", onToggle)
+    .on("click", () => (searching ? undefined : onToggle))
     .class(sidebarList.heading, group && isDraggedHeading(group.id, drag) && draggedClass)
     .children(
       groupIcon(h, group ?? { id, icon: null }, "size-4"),
@@ -163,7 +164,7 @@ export function SidebarGroup<M, R>(
         .children(group?.name ?? memberWords[kind].others),
       !open && foldedNote,
       count !== null && h.span.class(sidebarList.headingCount).children(String(count)),
-      Icon(h, ChevronDown, open ? "" : "-rotate-90 rtl:rotate-90"),
+      !searching && Icon(h, ChevronDown, open ? "" : "-rotate-90 rtl:rotate-90"),
     );
 
   return h.div
