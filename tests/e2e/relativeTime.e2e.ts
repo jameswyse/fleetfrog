@@ -28,9 +28,11 @@ test("[deterministic] a session link reveals its exact time and still opens with
     await expect(tip).toBeHidden();
     await expect(link).toBeFocused();
 
-    await browser.evaluate(`document.querySelector("main a time[title]").dispatchEvent(
-      new PointerEvent("click", { bubbles: true, cancelable: true, pointerType: "touch" })
-    )`);
+    await browser.evaluate(`(() => {
+      const time = document.querySelector("main a time[title]");
+      time.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+      time.dispatchEvent(new PointerEvent("click", { bubbles: true, cancelable: true, pointerType: "mouse" }));
+    })()`);
     await expect(tip).toHaveText(exact);
     await expect(browser).toHaveURL(/\/sessions$/);
     await link.press("Enter");

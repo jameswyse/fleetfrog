@@ -36,7 +36,7 @@ export const RelativeTime = Html.component({
       const time = h.time
         .onMount(showExactTime())
         .class(
-          "pointer-coarse:relative pointer-coarse:z-1 pointer-coarse:underline decoration-dotted decoration-ink-muted/60 underline-offset-3",
+          "relative z-1 pointer-coarse:underline decoration-dotted decoration-ink-muted/60 underline-offset-3",
         )
         .attrs({ datetime: date.toISOString(), title: dateAndTime.format(date) });
 

@@ -80,8 +80,15 @@ export const showExactTime = Mount.make("ShowExactTime", {}, (time: HTMLTimeElem
         }
       };
 
+      let touched = false;
+
+      const rememberPointer = (event: PointerEvent) => {
+        touched = event.pointerType === "touch" || event.pointerType === "pen";
+      };
+
       const tap = (event: PointerEvent) => {
-        if (event.pointerType === "touch" || event.pointerType === "pen") {
+        if (touched) {
+          touched = false;
           event.preventDefault();
           event.stopPropagation();
           show();
@@ -89,11 +96,13 @@ export const showExactTime = Mount.make("ShowExactTime", {}, (time: HTMLTimeElem
       };
 
       owner.addEventListener("focus", focus);
+      time.addEventListener("pointerdown", rememberPointer);
       time.addEventListener("click", tap);
 
       return () => {
         hide?.();
         owner.removeEventListener("focus", focus);
+        time.removeEventListener("pointerdown", rememberPointer);
         time.removeEventListener("click", tap);
       };
     }),
