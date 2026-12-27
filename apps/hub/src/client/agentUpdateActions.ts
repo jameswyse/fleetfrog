@@ -192,10 +192,6 @@ export const agentUpdateActions = Effect.gen(function* () {
         return problem;
       }
 
-      if ((yield* activity.unfinished({ _tag: "Machine", machineId })).length > 0) {
-        return busy;
-      }
-
       yield* record(yield* updates.start({ machineId, automatic: false })).pipe(
         Effect.catch(logStorageFailure),
       );
@@ -203,11 +199,16 @@ export const agentUpdateActions = Effect.gen(function* () {
       return null;
     });
 
+    const unavailable = "The update couldn't start. List it again.";
+
     const results = yield* Effect.forEach(chosen, (machineId) =>
       start(machineId).pipe(
+        Effect.catchTag("AgentNotUpdatable", (error) =>
+          Effect.succeed(error.busy ? busy : unavailable),
+        ),
         Effect.catch((error) =>
           (isStorageError(error) ? logStorageFailure(error) : Effect.void).pipe(
-            Effect.as("The update couldn't start. List it again."),
+            Effect.as(unavailable),
           ),
         ),
         Effect.map((skipped) => ({

@@ -452,7 +452,7 @@ test(
 );
 
 test(
-  "a repo action queued while another agent updates stops the next restart",
+  "a repo action queued while the second agent waits for its lock stops that restart",
   liveEffect(() =>
     Effect.gen(function* () {
       const { hub, machineId, act, review, owner } = yield* adminClient(updatable);
@@ -474,7 +474,7 @@ test(
       const revision = yield* review("update-agent", "all");
 
       const [, updated] = yield* overlapWrites(
-        hub.sql`select id from machines where id = ${first} for update`,
+        hub.sql`select id from machines where id = ${machineId} for update`,
         act("UpdateAgent", { target: "all", machineIds: [first, machineId] }, revision),
         hub.dashboard
           .StartBatch(
@@ -488,6 +488,13 @@ test(
         restarting: [{ machineId: first }],
         skipped: [{ machineId }],
       });
+      assert.equal((yield* hub.machines.find(machineId)).update, null);
+
+      const blocked = yield* Effect.flip(
+        hub.dashboard.UpdateAgent({ machineId }, { headers: { cookie: owner } }),
+      );
+
+      assert.match(blocked, { _tag: "AgentNotUpdatable", busy: true });
       assert.equal((yield* hub.machines.find(machineId)).update, null);
     }),
   ),

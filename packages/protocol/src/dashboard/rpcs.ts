@@ -228,7 +228,7 @@ export class InvalidArchiveFolder extends Schema.TaggedError<
 export class AgentNotUpdatable extends Schema.TaggedError<
   AgentNotUpdatable,
   { readonly brand: unique symbol }
->()("AgentNotUpdatable", { machineId: MachineId }) {}
+>()("AgentNotUpdatable", { machineId: MachineId, busy: Schema.optionalKey(Schema.Boolean) }) {}
 
 export class BatchNotFound extends Schema.TaggedError<
   BatchNotFound,
