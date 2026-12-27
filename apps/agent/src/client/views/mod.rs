@@ -10,9 +10,11 @@ mod sessions;
 pub mod settings;
 mod usage;
 
+use super::arguments::commands;
 use super::fallback;
-use super::page::Page;
+use super::page::{Page, shell_word};
 use super::terminal::Screen;
+use super::values::count;
 use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::Value;
@@ -45,6 +47,34 @@ fn agent_name(tool: &str) -> &str {
 
 fn when(page: &Page, at: Option<Utc>) -> String {
     at.map(|at| page.screen.when(at)).unwrap_or_default()
+}
+
+fn more(page: &mut Page, before: Option<&str>) {
+    if let Some(before) = before {
+        page.note(format!(
+            "There are more. See the next ones by adding --before {}",
+            shell_word(before)
+        ));
+    }
+}
+
+fn note_more(page: &mut Page, command: &str, shown: usize, more: u64) {
+    if more == 0 {
+        return;
+    }
+    let most = commands()
+        .iter()
+        .find(|known| known.name == command)
+        .and_then(|command| command.fields.iter().find(|field| field.key == "limit"))
+        .and_then(|field| field.maximum)
+        .map_or(u64::MAX, |most| most.unsigned_abs());
+    let shown = shown as u64;
+    let next = (shown + more).min(most);
+    page.note(if next > shown {
+        format!("{} more. See them by adding --limit {next}", count(more))
+    } else {
+        format!("{} more. Add filters to narrow it down.", count(more))
+    });
 }
 
 fn typed<'a>(input: &'a Value, key: &str) -> &'a str {

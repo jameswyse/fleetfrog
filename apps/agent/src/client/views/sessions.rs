@@ -1,7 +1,7 @@
-use super::super::page::{Cell, Page, cell, clean, column, one_line, shell_word, width};
+use super::super::page::{Cell, Page, cell, clean, column, one_line, width};
 use super::super::terminal::Tone;
 use super::super::values::{count, counted, dollars, duration, tokens};
-use super::{agent_name, read, typed, when};
+use super::{agent_name, more, read, typed, when};
 use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::Value;
@@ -47,23 +47,21 @@ struct Hit {
     at: Option<Utc>,
 }
 
-fn more(page: &mut Page, before: Option<&str>) {
-    if let Some(before) = before {
-        page.note(format!(
-            "There are more. See the next ones by adding --before {}.",
-            shell_word(before)
-        ));
-    }
-}
-
 fn title(title: &Option<String>) -> &str {
     title.as_deref().unwrap_or("Untitled session")
+}
+
+fn unfinished(page: &mut Page, before: Option<&str>) {
+    page.title("Nothing found so far. Older sessions haven't been searched yet.");
+    more(page, before);
 }
 
 pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let Sessions { sessions, before } = read(answer)?;
     let Some(first) = sessions.first() else {
-        if input.as_object().is_some_and(|input| !input.is_empty()) {
+        if before.is_some() {
+            unfinished(page, before.as_deref());
+        } else if input.as_object().is_some_and(|input| !input.is_empty()) {
             page.title("No sessions match.");
             page.note("--text looks in titles and opening messages. fleetfrog sessions search <words> looks through whole conversations.");
         } else {
@@ -97,6 +95,10 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
 pub fn search(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let Hits { hits, before } = read(answer)?;
     let Some(first) = hits.first() else {
+        if before.is_some() {
+            unfinished(page, before.as_deref());
+            return Some(());
+        }
         page.title("No conversation mentions that.");
         page.note("Try fewer or different words, or leave out filters.");
         return Some(());
@@ -175,7 +177,7 @@ struct Transcript {
     session: Shown,
     events: Vec<Numbered>,
     from: Option<u64>,
-    usage: Option<Spent>,
+    usage: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -259,6 +261,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let spent = shown
         .usage
         .as_ref()
+        .and_then(read::<Spent>)
         .map(|usage| format!("{} tokens", tokens(usage.total())))
         .unwrap_or_default();
     let folder = shown
@@ -436,6 +439,13 @@ fn cost(cost: Option<f64>) -> String {
     cost.map(dollars).unwrap_or_default()
 }
 
+fn ordered(input: &Value) -> String {
+    match typed(input, "order") {
+        "" => String::new(),
+        order => format!(" --order {order}"),
+    }
+}
+
 pub fn timeline(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let timeline: Timeline = read(answer)?;
     let id = typed(input, "session");
@@ -501,7 +511,8 @@ pub fn timeline(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     ));
     if let Some(after) = timeline.after {
         page.note(format!(
-            "There are more. See the next ones with fleetfrog sessions timeline {id} --after {after}."
+            "There are more. See the next ones with fleetfrog sessions timeline {id}{} --after {after}.",
+            ordered(input)
         ));
     }
     Some(())
@@ -609,7 +620,8 @@ fn steps(page: &mut Page, prompt: Steps, input: &Value) -> Option<()> {
     );
     if let Some(after) = prompt.after {
         page.note(format!(
-            "There are more steps. See them with fleetfrog sessions timeline {id} --prompt {number} --after {after}."
+            "There are more steps. See them with fleetfrog sessions timeline {id} --prompt {number}{} --after {after}.",
+            ordered(input)
         ));
     }
     Some(())

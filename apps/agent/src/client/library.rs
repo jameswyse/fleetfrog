@@ -306,7 +306,7 @@ impl Account {
             .filter(|field| matches!(field.key.as_str(), "save" | "expectedVersion"))
             .filter_map(|field| Some((field.flag.clone(), retry.get(&field.key)?)))
             .collect();
-        super::retry::keep(&retry, options);
+        super::retry::keep(&retry, options, Vec::new());
         let mut answer = self.call("library-save", input.clone()).await?;
         let uploads = answer["uploads"].as_array().ok_or(INVALID)?;
         if !uploads.is_empty() {

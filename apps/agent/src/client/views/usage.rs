@@ -25,8 +25,7 @@ struct Usage {
 struct Group {
     id: Option<String>,
     name: Option<String>,
-    #[serde(deserialize_with = "or_zero")]
-    cost: f64,
+    cost: Option<f64>,
     #[serde(deserialize_with = "or_zero")]
     input: f64,
     #[serde(deserialize_with = "or_zero")]
@@ -43,7 +42,7 @@ struct Group {
 struct Point {
     id: Option<String>,
     start: String,
-    cost: f64,
+    cost: Option<f64>,
     tokens: f64,
 }
 
@@ -52,8 +51,7 @@ struct Point {
 struct Session {
     session: String,
     title: Option<String>,
-    #[serde(deserialize_with = "or_zero")]
-    cost: f64,
+    cost: Option<f64>,
     project_name: Option<String>,
     agent: String,
 }
@@ -66,6 +64,10 @@ impl Group {
     fn tokens(&self) -> f64 {
         self.input + self.output + self.cache_read + self.cache_write
     }
+}
+
+fn priced(cost: Option<f64>) -> String {
+    cost.map_or("no price".into(), dollars)
 }
 
 pub fn period(from: &str, to: &str) -> String {
@@ -133,10 +135,13 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let dates = period(&usage.from, &usage.to);
     let Some(total) = usage.total.filter(|_| !usage.groups.is_empty()) else {
         page.title(format!("No usage from {dates}."));
-        page.note("Look at other dates with --from and --to, such as --from 2026-01-31.");
+        page.note("Choose other dates with --from and --to, written like 2026-01-31.");
         return Some(());
     };
-    page.title(format!("{} from {dates}", dollars(total.cost)));
+    page.title(match total.cost {
+        Some(cost) => format!("{} from {dates}", dollars(cost)),
+        None => format!("Usage without a price from {dates}"),
+    });
     page.facts(
         0,
         &[
@@ -150,12 +155,15 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     if dated {
         usage.groups.sort_by(|a, b| a.id.cmp(&b.id));
     } else {
-        usage.groups.sort_by(|a, b| b.cost.total_cmp(&a.cost));
+        usage.groups.sort_by(|a, b| {
+            let cost = |group: &Group| group.cost.unwrap_or(-1.0);
+            cost(b).total_cmp(&cost(a))
+        });
     }
     let most = usage
         .groups
         .iter()
-        .map(|group| group.cost)
+        .filter_map(|group| group.cost)
         .fold(0.0, f64::max);
     let rows: Vec<Vec<Cell>> = usage
         .groups
@@ -166,16 +174,15 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                     ("day", Some(id)) => page.screen.day(id),
                     (_, id) => group_name(by, id.as_deref(), group.name.as_deref()),
                 }),
-                cell(dollars(group.cost)).strong(),
-                cell(if most > 0.0 {
-                    bar(group.cost / most, BAR)
-                } else {
-                    String::new()
+                cell(priced(group.cost)).strong(),
+                cell(match group.cost {
+                    Some(cost) if most > 0.0 => bar(cost / most, BAR),
+                    _ => String::new(),
                 })
                 .quiet(),
                 cell(tokens(group.tokens())),
                 cell(count(group.sessions)),
-                cell(if group.unpriced > 0.0 {
+                cell(if group.unpriced > 0.0 && group.cost.is_some() {
                     "some without a price"
                 } else {
                     ""
@@ -209,7 +216,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 vec![
                     cell(page.screen.day(&point.start)),
                     cell(group_name(by, point.id.as_deref(), name)),
-                    cell(dollars(point.cost)).strong(),
+                    cell(priced(point.cost)).strong(),
                     cell(tokens(point.tokens)),
                 ]
             })
@@ -232,7 +239,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             page.line(
                 0,
                 &[
-                    cell(dollars(session.cost)).strong(),
+                    cell(priced(session.cost)).strong(),
                     cell(session.title.as_deref().unwrap_or("Untitled session")),
                 ],
             );

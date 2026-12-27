@@ -27,113 +27,7 @@ fn cell(value: &Value) -> String {
     }
 }
 
-fn table(out: &mut String, items: &[Value], indent: &str, name: &str) -> bool {
-    if name == "items" && items.iter().any(|i| i["match"].is_object()) {
-        return false;
-    }
-    if !matches!(
-        name,
-        "projects"
-            | "machines"
-            | "repositories"
-            | "items"
-            | "sessions"
-            | "matches"
-            | "pullRequests"
-            | "hits"
-    ) {
-        return false;
-    }
-    if items.iter().any(|item| item.get("blocked").is_some())
-        || (name == "repositories" && items.iter().any(|r| r.get("copies").is_some()))
-        || (name == "matches" && items.iter().any(|r| r.get("records").is_some()))
-    {
-        return false;
-    }
-    if name == "machines"
-        && items
-            .iter()
-            .any(|row| row["usage"].is_object() || row["system"].is_object())
-    {
-        return false;
-    }
-    let Some(first) = items.first().and_then(Value::as_object) else {
-        return false;
-    };
-    let mut keys = Vec::new();
-    for key in [
-        "name",
-        "label",
-        "title",
-        "area",
-        "status",
-        "online",
-        "connection",
-        "tool",
-        "snippet",
-        "number",
-        "url",
-        "kind",
-        "version",
-        "problemId",
-        "agent",
-        "model",
-        "projectName",
-        "updatedAt",
-        "revision",
-        "projectId",
-        "machineId",
-        "item",
-        "session",
-        "key",
-        "problem",
-        "linkId",
-    ] {
-        if first.contains_key(key)
-            && items
-                .iter()
-                .all(|item| item.is_object() && !item[key].is_object() && !item[key].is_array())
-        {
-            keys.push(key);
-        }
-    }
-    if keys.is_empty() {
-        return false;
-    }
-    if items.len() == 1 && first.len() > keys.len() {
-        return false;
-    }
-    let mut rows = vec![keys.iter().map(|key| label(key)).collect::<Vec<_>>()];
-    for value in items {
-        rows.push(
-            keys.iter()
-                .map(|key| cell(&value[key]).replace(['\n', '\t'], " "))
-                .collect(),
-        );
-    }
-    let widths: Vec<_> = (0..keys.len())
-        .map(|i| {
-            rows.iter()
-                .map(|row| row[i].chars().count())
-                .max()
-                .unwrap_or(0)
-        })
-        .collect();
-    for row in rows {
-        out.push_str(indent);
-        for (i, text) in row.iter().enumerate() {
-            if i + 1 == keys.len() {
-                out.push_str(text);
-            } else {
-                let _ = write!(out, "{text:width$}  ", width = widths[i]);
-            }
-        }
-        out.push('\n');
-    }
-    true
-}
-
-fn render(out: &mut String, value: &Value, indent: &str, name: &str) {
+fn render(out: &mut String, value: &Value, indent: &str) {
     match value {
         Value::Object(fields) => {
             for (key, child) in fields {
@@ -146,7 +40,7 @@ fn render(out: &mut String, value: &Value, indent: &str, name: &str) {
                 let title = label(&clean(key));
                 if child.is_object() || child.is_array() {
                     let _ = writeln!(out, "{indent}{title}");
-                    render(out, child, &format!("{indent}  "), key);
+                    render(out, child, &format!("{indent}  "));
                 } else {
                     let _ = writeln!(out, "{indent}{title}  {}", cell(child));
                 }
@@ -155,12 +49,12 @@ fn render(out: &mut String, value: &Value, indent: &str, name: &str) {
         Value::Array(items) => {
             if items.is_empty() {
                 let _ = writeln!(out, "{indent}No results.");
-            } else if !table(out, items, indent, name) {
+            } else {
                 for (i, item) in items.iter().enumerate() {
                     if i > 0 && item.is_object() {
                         out.push('\n');
                     }
-                    render(out, item, indent, "");
+                    render(out, item, indent);
                 }
             }
         }
@@ -172,7 +66,7 @@ fn render(out: &mut String, value: &Value, indent: &str, name: &str) {
 
 pub fn text(value: &Value) -> String {
     let mut out = String::new();
-    render(&mut out, value, "", "");
+    render(&mut out, value, "");
     out
 }
 
@@ -215,12 +109,13 @@ mod tests {
     }
 
     #[test]
-    fn lists_have_a_heading_and_no_terminal_control_sequences() {
-        let projects = json!({"projects":[{"name":"Pond","projectId":"123"},{"name":"Rain\u{1b}[0m","projectId":"456"}]});
+    fn lists_show_every_field_and_no_terminal_control_sequences() {
+        let projects = json!({"projects":[{"name":"Pond","projectId":"123","harvest":"pears"},{"name":"Rain\u{1b}[0m","projectId":"456"}]});
         let output = text(&projects);
         assert!(output.contains("Project ID"));
         assert!(output.contains("Pond"));
         assert!(output.contains("456"));
+        assert!(output.contains("Harvest  pears"));
         assert!(!output.contains('\u{1b}'));
     }
 }

@@ -4,20 +4,16 @@ use unicode_width::UnicodeWidthStr;
 const ELLIPSIS: char = '…';
 const GAP: usize = 2;
 
-fn sequence_end(rest: &str) -> Option<usize> {
-    let mut chars = rest.char_indices();
-    match chars.next()?.1 {
-        '[' => chars
+fn sequence_end(kind: char, rest: &str) -> Option<usize> {
+    match kind {
+        '[' => rest
+            .char_indices()
             .find(|(_, ch)| ('\u{40}'..='\u{7e}').contains(ch))
             .map(|(at, ch)| at + ch.len_utf8()),
-        ']' | 'P' | 'X' | '^' | '_' => {
-            let bell = rest.find('\u{7}').map(|at| at + 1);
-            let terminator = rest.find("\u{1b}\\").map(|at| at + 2);
-            match (bell, terminator) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            }
-        }
+        ']' | 'P' | 'X' | '^' | '_' => ["\u{7}", "\u{9c}", "\u{1b}\\"]
+            .iter()
+            .filter_map(|end| Some(rest.find(end)? + end.len()))
+            .min(),
         _ => None,
     }
 }
@@ -28,7 +24,16 @@ pub fn clean(text: &str) -> String {
     while let Some(ch) = rest.chars().next() {
         rest = &rest[ch.len_utf8()..];
         match ch {
-            '\u{1b}' => rest = &rest[sequence_end(rest).unwrap_or(0)..],
+            '\u{1b}' => {
+                let kind = rest.chars().next().unwrap_or(' ');
+                if let Some(end) = sequence_end(kind, rest.get(1..).unwrap_or_default()) {
+                    rest = &rest[1 + end..];
+                }
+            }
+            '\u{90}'..='\u{9f}' => {
+                let kind = char::from(ch as u8 - 0x40);
+                rest = &rest[sequence_end(kind, rest).unwrap_or(0)..];
+            }
             '\n' => out.push('\n'),
             '\t' => out.push_str("  "),
             '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {}
@@ -240,10 +245,11 @@ fn fit(columns: &[Column], natural: &[usize], room: usize) -> Vec<Option<usize>>
             continue;
         }
         excess = cut(columns, &mut fitted, excess, |_| true);
-        for wide in fitted.iter_mut().flatten().rev() {
-            let cut = excess.min(wide.saturating_sub(4));
-            *wide -= cut;
-            excess -= cut;
+        while excess > 0
+            && let Some(widest) = fitted.iter_mut().flatten().max().filter(|wide| **wide > 4)
+        {
+            *widest -= 1;
+            excess -= 1;
         }
         return fitted;
     }
@@ -442,13 +448,9 @@ impl<'a> Page<'a> {
     }
 
     pub fn say(&mut self, tone: Tone, text: &str) {
-        if width(&clean(text)) <= self.screen.width {
-            self.prose(0, tone, text, None);
-            return;
-        }
         let mut words = String::new();
         for sentence in sentences(text) {
-            if !sentence.contains("fleetfrog ") && !sentence.contains(" --before ") {
+            if !sentence.contains("fleetfrog ") && !sentence.contains(" adding --") {
                 if !words.is_empty() {
                     words.push(' ');
                 }
@@ -458,8 +460,9 @@ impl<'a> Page<'a> {
             if !words.is_empty() {
                 self.prose(0, tone, &std::mem::take(&mut words), None);
             }
-            self.out
-                .push_str(&self.screen.paint(tone, &one_line(sentence)));
+            let sentence = one_line(sentence);
+            let sentence = sentence.strip_suffix('.').unwrap_or(&sentence);
+            self.out.push_str(&self.screen.paint(tone, sentence));
             self.out.push('\n');
         }
         if !words.is_empty() {
@@ -536,7 +539,8 @@ mod tests {
             ),
             ("\u{1b}]0;title\u{1b}\\text", "text"),
             ("\u{1b}]0;never ends", "]0;never ends"),
-            ("\u{9b}31mred", "31mred"),
+            ("\u{9b}31mred", "red"),
+            ("\u{9d}0;title\u{9c}text", "text"),
             ("over\rwrite\u{8}", "overwrite"),
             ("\u{202e}txt.exe", "txt.exe"),
         ] {

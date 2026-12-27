@@ -2,7 +2,7 @@ use super::super::page::{Cell, Page, cell, column, one_line};
 use super::super::terminal::Tone;
 use super::super::values::{count, counted, percent};
 use super::usage::{group_name, heading, period};
-use super::{agent_name, read, typed, when};
+use super::{agent_name, more as more_pages, note_more, read, typed, when};
 use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::Value;
@@ -36,6 +36,8 @@ struct CallGroup {
     counts: CallCounts,
     #[serde(default)]
     parts: Vec<CallGroup>,
+    #[serde(default)]
+    more: u64,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +71,8 @@ struct TurnGroup {
     counts: TurnCounts,
     #[serde(default)]
     parts: Vec<TurnGroup>,
+    #[serde(default)]
+    more: u64,
 }
 
 pub fn reason(id: &str) -> String {
@@ -149,14 +153,12 @@ fn turn_row(group: &TurnGroup, by: &str, depth: usize) -> Vec<Cell> {
     ]
 }
 
-fn note_more(page: &mut Page, shown: usize, more: u64) {
-    if more > 0 {
-        page.note(format!(
-            "{} more. See them by adding --limit {}.",
-            count(more),
-            shown as u64 + more
-        ));
-    }
+fn nested_more(more: u64, columns: usize) -> Option<Vec<Cell>> {
+    (more > 0).then(|| {
+        let mut row = vec![nested(format!("{} more", count(more)), 1)];
+        row.resize(columns, cell(""));
+        row
+    })
 }
 
 pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
@@ -190,6 +192,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             .flat_map(|group| {
                 std::iter::once(turn_row(group, by, 0))
                     .chain(group.parts.iter().map(|part| turn_row(part, split, 1)))
+                    .chain(nested_more(group.more, 6))
             })
             .collect();
         page.table(
@@ -204,7 +207,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             ],
             &rows,
         );
-        note_more(page, groups.len(), more);
+        note_more(page, "insights-show", groups.len(), more);
         return Some(());
     }
     let Calls {
@@ -217,7 +220,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let dates = period(&from, &to);
     if groups.is_empty() {
         page.title(format!("No tool calls from {dates}."));
-        page.note("Look at other dates with --from and --to.");
+        page.note("Choose other dates with --from and --to, written like 2026-01-31.");
         return Some(());
     }
     page.title(format!(
@@ -231,6 +234,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         .flat_map(|group| {
             std::iter::once(call_row(group, by, 0))
                 .chain(group.parts.iter().map(|part| call_row(part, split, 1)))
+                .chain(nested_more(group.more, 8))
         })
         .collect();
     page.table(
@@ -247,7 +251,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         ],
         &rows,
     );
-    note_more(page, groups.len(), more);
+    note_more(page, "insights-show", groups.len(), more);
     if total.failed > 0 {
         page.note("See what went wrong with fleetfrog insights failures.");
     }
@@ -352,11 +356,6 @@ pub fn failures_list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         "See one in its conversation with fleetfrog sessions show {} --from {}.",
         first.session, first.ordinal
     ));
-    if let Some(before) = &failures.before {
-        page.note(format!(
-            "There are more. See the next ones by adding --before {}.",
-            super::super::page::shell_word(before)
-        ));
-    }
+    more_pages(page, failures.before.as_deref());
     Some(())
 }

@@ -25,6 +25,31 @@ const AGENT: &[(&str, &str, &str)] = &[
     ),
 ];
 
+fn fitted(text: &str, screen: &Screen) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        let named = line
+            .strip_prefix("  ")
+            .and_then(|rest| rest.trim_start().split_once("  "));
+        let indent = named.map_or(0, |(_, about)| line.len() - about.trim_start().len());
+        if width(line) <= screen.width || indent + 10 > screen.width {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        let lines = super::page::wrap(&line[indent..], screen.width - indent);
+        for (at, text) in lines.iter().enumerate() {
+            let before = if at == 0 {
+                line[..indent].to_owned()
+            } else {
+                " ".repeat(indent)
+            };
+            out.push_str(&format!("{before}{text}\n"));
+        }
+    }
+    out
+}
+
 fn top(out: &mut impl Write, json: bool) -> io::Result<()> {
     let mut lines = include_str!("help.txt").lines();
     let title = format!(
@@ -33,14 +58,7 @@ fn top(out: &mut impl Write, json: bool) -> io::Result<()> {
         crate::machine::AGENT_VERSION
     );
     let description = lines.next().unwrap();
-    let screen = Screen::of(&io::stdout()).filter(|screen| !json && screen.accent.is_some());
-    let Some(screen) = screen else {
-        writeln!(out, "{title}\n{description}")?;
-        for line in lines {
-            writeln!(out, "{line}")?;
-        }
-        return Ok(());
-    };
+    let screen = page_screen(json);
     let rgb = screen.truecolor;
     let colour = |pixel| match (pixel, rgb) {
         (b'g', true) => "2;120;223;62",
@@ -48,7 +66,7 @@ fn top(out: &mut impl Write, json: bool) -> io::Result<()> {
         (_, true) => "2;7;62;48",
         (_, false) => "5;22",
     };
-    if screen.width >= 80 {
+    if screen.accent.is_some() && screen.width >= 80 {
         let pixels: Vec<_> = include_str!("frog.txt").lines().collect();
         for (index, rows) in pixels.as_chunks::<2>().0.iter().enumerate() {
             for (a, b) in rows[0].bytes().zip(rows[1].bytes()) {
@@ -66,9 +84,11 @@ fn top(out: &mut impl Write, json: bool) -> io::Result<()> {
             }
         }
     } else {
-        writeln!(out, "{}\n{description}", screen.paint(Tone::Accent, &title))?;
+        writeln!(out, "{}", screen.paint(Tone::Accent, &title))?;
+        write!(out, "{}", fitted(description, &screen))?;
     }
-    for line in lines {
+    let rest: Vec<_> = lines.collect();
+    for line in fitted(&rest.join("\n"), &screen).lines() {
         if matches!(line, "Usage" | "Explore" | "On this machine" | "Options") {
             writeln!(out, "{}", screen.paint(Tone::Accent, line))?;
         } else if let Some((word, rest)) = line
@@ -259,7 +279,12 @@ fn detail(page: &mut Page, command: &Command) {
     }
     page.title(&command.summary);
     page.heading("Usage");
-    page.line(2, &[cell(format!("fleetfrog {usage} [options]"))]);
+    page.prose(
+        2,
+        Tone::Plain,
+        &format!("fleetfrog {usage} [options]"),
+        None,
+    );
     let hint = match command.name.as_str() {
         "projects-find" => "Give one clue, or none to look up the current folder.",
         "projects-show" => "Leave out the project to use the one for this folder.",
@@ -340,90 +365,85 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
         return top(out, json);
     };
     let verb = words.next();
-    match group {
-        "login" => writeln!(
-            out,
+    let screen = page_screen(json);
+    let fixed = match group {
+        "login" => {
             "Sign in through your browser\n\nUsage\n  fleetfrog login [hub-url] [--no-browser] [--insecure]\n\n  --no-browser  Print a link to open on another machine\n  --insecure    Allow HTTP over an encrypted network such as Tailscale\n\nSet FLEETFROG_HUB_URL to omit the address. Signing in leaves pairing alone."
-        )?,
-        "status" => writeln!(
-            out,
-            "Check your sign-in and this machine's pairing\n\n  fleetfrog status [--json]"
-        )?,
-        "logout" => writeln!(out, "Revoke this sign-in on the hub\n\n  fleetfrog logout")?,
-        "mcp" => writeln!(
-            out,
-            "Start the MCP server on standard input and output\n\n  fleetfrog mcp"
-        )?,
-        "update" => writeln!(
-            out,
-            "Update FleetFrog to the hub's version\n\n  fleetfrog update [-y | --yes]"
-        )?,
-        "guide" => writeln!(
-            out,
-            "Read the guide for coding agents\n\n  fleetfrog guide [--json]"
-        )?,
-        _ => {
-            let definitions = commands();
-            let mut rows = Vec::new();
-            if group == "agent" {
-                for &(name, usage, about) in AGENT {
-                    if verb == Some(name) {
-                        writeln!(out, "{about}\n\nUsage\n  fleetfrog agent {name} {usage}")?;
-                        if matches!(name, "allow" | "deny" | "pair") {
-                            writeln!(
-                                out,
-                                "\nTiers\n  git, cleanup, update, sessions\n\nOnly sessions accepts a folder. Use an absolute path."
-                            )?;
-                        }
-                        if name == "pair" {
-                            writeln!(
-                                out,
-                                "Use --insecure only to pair over plain HTTP on a trusted network."
-                            )?;
-                        }
-                        return Ok(());
+        }
+        "status" => {
+            "Check your sign-in and this machine's pairing\n\nUsage\n  fleetfrog status [--json]"
+        }
+        "logout" => "Revoke this sign-in on the hub\n\nUsage\n  fleetfrog logout",
+        "mcp" => "Start the MCP server on standard input and output\n\nUsage\n  fleetfrog mcp",
+        "update" => {
+            "Update FleetFrog to the hub's version\n\nUsage\n  fleetfrog update [-y | --yes]"
+        }
+        "guide" => "Read the guide for coding agents\n\nUsage\n  fleetfrog guide [--json]",
+        _ => "",
+    };
+    if !fixed.is_empty() {
+        return write!(out, "{}", fitted(fixed, &screen));
+    }
+    {
+        let definitions = commands();
+        let mut rows = Vec::new();
+        if group == "agent" {
+            for &(name, usage, about) in AGENT {
+                if verb == Some(name) {
+                    let mut text = format!("{about}\n\nUsage\n  fleetfrog agent {name} {usage}\n");
+                    if matches!(name, "allow" | "deny" | "pair") {
+                        text.push_str("\nTiers\n  git, cleanup, update, sessions\n\nOnly sessions accepts a folder. Use an absolute path.\n");
                     }
-                    rows.push((name, about));
+                    if name == "pair" {
+                        text.push_str(
+                            "Use --insecure only to pair over plain HTTP on a trusted network.\n",
+                        );
+                    }
+                    return write!(out, "{}", fitted(text.trim_end(), &screen));
                 }
-            } else {
-                for command in &definitions {
-                    if let Some((prefix, name)) = command.name.split_once('-')
-                        && prefix == group
-                    {
-                        if verb == Some(name) {
-                            let screen = page_screen(json);
-                            let mut page = Page::new(&screen);
-                            detail(&mut page, command);
-                            return write!(out, "{}", page.finish());
-                        }
-                        rows.push((name, command.summary.as_str()));
+                rows.push((name, about));
+            }
+        } else {
+            for command in &definitions {
+                if let Some((prefix, name)) = command.name.split_once('-')
+                    && prefix == group
+                {
+                    if verb == Some(name) {
+                        let mut page = Page::new(&screen);
+                        detail(&mut page, command);
+                        return write!(out, "{}", page.finish());
                     }
+                    rows.push((name, command.summary.as_str()));
                 }
             }
-            let default = default_verb(group);
-            let Some((_, description)) = rows.iter().find(|(name, _)| *name == default) else {
-                return top(out, json);
-            };
-            let screen = page_screen(json);
-            let mut page = Page::new(&screen);
-            page.title(about(group).unwrap_or(description));
-            page.heading("Usage");
-            page.line(2, &[cell(format!("fleetfrog {group} [command] [options]"))]);
-            page.heading("Commands");
-            rows.sort_by_key(|(name, _)| *name != default);
-            let rows: Vec<_> = rows
-                .into_iter()
-                .map(|(name, summary)| {
-                    let suffix = if name == default { " (default)" } else { "" };
-                    (name.to_owned(), format!("{summary}{suffix}"))
-                })
-                .collect();
-            choices(&mut page, &rows);
-            page.note(format!(
-                "Run fleetfrog {group} <command> --help for its options."
-            ));
-            write!(out, "{}", page.finish())?;
         }
+        let default = default_verb(group);
+        let Some((_, description)) = rows.iter().find(|(name, _)| *name == default) else {
+            return top(out, json);
+        };
+        let mut page = Page::new(&screen);
+        page.title(about(group).unwrap_or(description));
+        page.heading("Usage");
+        page.prose(
+            2,
+            Tone::Plain,
+            &format!("fleetfrog {group} [command] [options]"),
+            None,
+        );
+        page.heading("Commands");
+        rows.sort_by_key(|(name, _)| *name != default);
+        let rows: Vec<_> = rows
+            .into_iter()
+            .map(|(name, summary)| {
+                let suffix = if name == default { " (default)" } else { "" };
+                (name.to_owned(), format!("{summary}{suffix}"))
+            })
+            .collect();
+        choices(&mut page, &rows);
+        page.note(format!(
+            "Run fleetfrog {group} <command> --help for its options."
+        ));
+        write!(out, "{}", page.finish())?;
     }
     Ok(())
 }
@@ -434,8 +454,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_overview_wraps_beside_the_names_it_describes() {
+        let shown = fitted(include_str!("help.txt"), &plain(40));
+        assert!(
+            shown.contains("  guide       Read the guide for coding\n              agents\n"),
+            "{shown}"
+        );
+        assert!(shown.lines().all(|line| width(line) <= 40), "{shown}");
+    }
+
+    #[test]
     fn every_option_says_what_it_does_and_fits_a_narrow_terminal() {
-        let screen = plain(80);
+        let screen = plain(40);
         for command in commands() {
             for field in command
                 .fields
@@ -453,7 +483,7 @@ mod tests {
             let mut page = Page::new(&screen);
             detail(&mut page, &command);
             for line in page.finish().lines() {
-                assert!(width(line) <= 80, "{}: {line}", command.name);
+                assert!(width(line) <= 40, "{}: {line}", command.name);
             }
         }
     }

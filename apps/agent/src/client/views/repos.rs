@@ -3,7 +3,7 @@ use super::super::terminal::Tone;
 use super::super::values::{count, counted};
 use super::{read, repo_name, when};
 use crate::time::Utc;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -39,20 +39,26 @@ pub struct Copy {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct State {
-    ahead: u64,
+    ahead: Option<u64>,
     behind: Option<u64>,
     conflicts: u64,
     operation: Option<String>,
     #[serde(default)]
     stashes: u64,
     uncommitted: u64,
-    unpushed_branches: Option<u64>,
+    #[serde(default, deserialize_with = "sent")]
+    unpushed_branches: Option<Option<u64>>,
+}
+
+fn sent<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<u64>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }
 
 pub fn work<'a>(copies: impl IntoIterator<Item = &'a Copy>) -> Vec<String> {
     let mut parts = Vec::new();
     let mut totals = [0; 5];
     let mut unreadable = 0;
+    let mut uncounted = false;
     for copy in copies {
         let Some(state) = copy.state.as_ref().filter(|_| !copy.unavailable) else {
             unreadable += 1;
@@ -61,14 +67,15 @@ pub fn work<'a>(copies: impl IntoIterator<Item = &'a Copy>) -> Vec<String> {
         if let Some(operation) = &state.operation {
             parts.push(format!("{} in progress", operation.to_lowercase()));
         }
-        let branches = match state.unpushed_branches {
-            Some(branches) if state.ahead == 0 => branches,
+        let branches = match state.unpushed_branches.flatten() {
+            Some(branches) if state.ahead.unwrap_or(0) == 0 => branches,
             _ => 0,
         };
+        uncounted |= state.ahead.is_none() || state.unpushed_branches == Some(None);
         for (total, value) in totals.iter_mut().zip([
             state.conflicts,
             state.uncommitted,
-            state.ahead,
+            state.ahead.unwrap_or(0),
             branches,
             state.stashes,
         ]) {
@@ -87,6 +94,9 @@ pub fn work<'a>(copies: impl IntoIterator<Item = &'a Copy>) -> Vec<String> {
         if value > 0 {
             parts.push(counted(value, one, many));
         }
+    }
+    if uncounted {
+        parts.push("unpushed work unknown".into());
     }
     parts
 }

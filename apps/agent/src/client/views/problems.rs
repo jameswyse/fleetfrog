@@ -1,7 +1,7 @@
 use super::super::page::{Page, cell, one_line, shell_word};
 use super::super::terminal::Tone;
-use super::super::values::{count, counted};
-use super::{read, typed, when};
+use super::super::values::counted;
+use super::{note_more, read, typed, when};
 use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::Value;
@@ -19,6 +19,7 @@ pub struct Problem {
     workaround: Option<String>,
     reports: u64,
     status: String,
+    project_id: Option<String>,
     project_name: Option<String>,
     cost: Option<String>,
     #[serde(default)]
@@ -101,24 +102,29 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let shown = problems.len() as u64;
     if project.is_empty() {
         page.title(counted(shown + more, "open problem", "open problems"));
-        let mut names: Vec<&str> = Vec::new();
+        let mut projects: Vec<(&str, &str)> = Vec::new();
         for problem in &problems {
-            let name = problem.project_name.as_deref()?;
-            if !names.contains(&name) {
-                names.push(name);
+            let project = (
+                problem.project_id.as_deref()?,
+                problem.project_name.as_deref()?,
+            );
+            if !projects.contains(&project) {
+                projects.push(project);
             }
         }
-        for name in &names {
+        for (id, name) in &projects {
             super::projects::heading(page, name);
             for problem in &problems {
-                if problem.project_name.as_deref() == Some(name) {
+                if problem.project_id.as_deref() == Some(id) {
                     brief(page, problem);
                 }
             }
         }
+        let (id, name) = projects[0];
+        let shared = projects.iter().filter(|(_, other)| *other == name).count() > 1;
         page.note(format!(
-            "See one project's in full with fleetfrog problems {}.",
-            shell_word(names[0])
+            "See one project's in full with fleetfrog problems list {}.",
+            shell_word(if shared { id } else { name })
         ));
     } else {
         for (status, title) in [
@@ -150,18 +156,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             }
         }
     }
-    if more > 0 {
-        let scope = if project.is_empty() {
-            String::new()
-        } else {
-            format!(" {}", shell_word(project))
-        };
-        page.note(format!(
-            "{} more. See them all with fleetfrog problems{scope} --limit {}.",
-            count(more),
-            shown + more
-        ));
-    }
+    note_more(page, "problems-list", problems.len(), more);
     Some(())
 }
 

@@ -422,20 +422,18 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
             .as_ref()
             .map(|machine| format!(" on {machine}"))
             .unwrap_or_default();
-        let state = match request.state.as_str() {
-            "Waiting" => cell("waiting for you").tone(Tone::Warning),
-            "Failed" => cell("approved, but it failed").tone(Tone::Bad),
-            "Running" => cell("approved, running").tone(Tone::Warning),
-            "Done" => cell("approved and done"),
-            other => cell(other.to_lowercase()).quiet(),
+        let (state, tone) = match request.state.as_str() {
+            "Waiting" => (
+                "Waiting for you. Nothing has changed yet.".into(),
+                Tone::Warning,
+            ),
+            "Failed" => ("Approved, but it failed".into(), Tone::Bad),
+            "Running" => ("Approved, running".into(), Tone::Warning),
+            "Done" => ("Approved and done".into(), Tone::Plain),
+            other => (one_line(other), Tone::Quiet),
         };
-        page.line(
-            0,
-            &[
-                state,
-                cell(format!("{action} {}{on}", request.name)).strong(),
-            ],
-        );
+        page.title(one_line(&format!("{action} {}{on}", request.name)));
+        page.prose(2, tone, &state, None);
         let waiting = request.state == "Waiting";
         let expires = request
             .expires_at
@@ -846,6 +844,8 @@ fn batch(page: &mut Page, current: &Value) -> Option<()> {
         repository_key: Option<String>,
         path: String,
         state: Value,
+        #[serde(default)]
+        can_cancel: bool,
     }
     let batch: Batch = read(&current["batch"])?;
     let runs: Vec<Run> = read(&current["runs"])?;
@@ -885,7 +885,7 @@ fn batch(page: &mut Page, current: &Value) -> Option<()> {
         ],
         &rows,
     );
-    if runs.iter().any(|run| run.state["_tag"] != "Finished") {
+    if runs.iter().any(|run| run.can_cancel) {
         page.note(format!(
             "Stop the rest with fleetfrog actions run cancel --target {}.",
             batch.id

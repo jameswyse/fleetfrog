@@ -128,7 +128,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             page.gap();
             values(page, machine, &["machineId", "name"]);
             page.note(format!(
-                "Change one with fleetfrog settings set machines --target {target} purpose='Builds and tests'."
+                "Change one with fleetfrog settings set machines --target {target} purpose=server."
             ));
         }
         ("prices", None) => prices(page, answer)?,
@@ -153,12 +153,18 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         _ => {
             let current = current.as_object()?;
             values(page, current, &[]);
-            let (key, value) = current.iter().next()?;
+            let (key, value) = current
+                .iter()
+                .find(|(_, value)| !value.is_null())
+                .or(current.iter().next())?;
+            let value = value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned);
             page.note(format!(
                 "Change one with fleetfrog settings set {} {}={}.",
                 shell_word(area),
                 spelling(key),
-                shell_word(&written(value))
+                shell_word(&value)
             ));
         }
     }
@@ -535,7 +541,7 @@ pub fn review(
         page.title("Stop what hasn't run yet?");
         return page.finish();
     }
-    let rows: Vec<Vec<Cell>> = change
+    let changes: Vec<(String, String)> = change
         .as_object()
         .into_iter()
         .flatten()
@@ -544,13 +550,13 @@ pub fn review(
             let before = current.get(key).map_or(String::new(), |before| {
                 format!("{} → ", with_unit(key, before))
             });
-            vec![
-                cell(spelling(key)).strong(),
-                cell(format!("{before}{}", with_unit(key, next))),
-            ]
+            (spelling(key), format!("{before}{}", with_unit(key, next)))
         })
         .collect();
-    page.table(0, &[column(""), column("").shrinks_to(12)], &rows);
+    for (name, change) in changes {
+        page.title(name);
+        page.prose(2, Tone::Plain, &change, None);
+    }
     page.gap();
     page.title("Save this?");
     page.finish()
@@ -558,7 +564,11 @@ pub fn review(
 
 fn with_unit(key: &str, value: &Value) -> String {
     let unit = unit(key, value);
-    let text = if value.is_object() {
+    let structured = value.is_object()
+        || value
+            .as_array()
+            .is_some_and(|items| items.iter().any(Value::is_object));
+    let text = if structured {
         clean(&value.to_string())
     } else {
         written(value)

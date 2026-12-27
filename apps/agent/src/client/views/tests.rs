@@ -10,7 +10,7 @@ fn at(width: usize, command: &str, answer: &Value, input: Value) -> String {
 fn problems() -> Value {
     let problem = |project: &str, title: &str, reports: u64, workaround: Value| {
         json!({
-            "projectId": "4b0f2a51-6a0e-4b52-9d0c-0c9b3d6f1a11", "problemId": "x", "title": title,
+            "projectId": format!("id-of-{project}"), "problemId": "x", "title": title,
             "projectName": project, "reports": reports, "status": "open", "cameBack": false,
             "workaround": workaround, "reportedAt": "2026-06-10T01:00:00Z", "cost": null,
         })
@@ -77,7 +77,7 @@ Greenhouse
     1 report · 1h ago
     no workaround yet
 
-See one project's in full with fleetfrog problems Orchard.
+See one project's in full with fleetfrog problems list Orchard
 "
     );
 }
@@ -210,7 +210,7 @@ fn a_name_cannot_control_the_terminal() {
     let title =
         "\u{1b}]8;;https://evil.test\u{7}Prune\u{1b}]8;;\u{7}\u{1b}[2J\r the pears\u{9b}31m";
     let shown = at(80, "sessions-list", &sessions(title), json!({}));
-    assert!(shown.starts_with("Prune the pears31m\n"), "{shown}");
+    assert!(shown.starts_with("Prune the pears\n"), "{shown}");
     assert!(!shown.chars().any(|ch| ch.is_control() && ch != '\n'));
 }
 
@@ -218,4 +218,121 @@ fn a_name_cannot_control_the_terminal() {
 fn an_answer_a_view_does_not_know_is_still_shown() {
     let shown = at(80, "problems-list", &json!({"harvest": "Pears"}), json!({}));
     assert!(shown.contains("Pears"), "{shown}");
+}
+
+#[test]
+fn projects_that_share_a_name_keep_their_own_problems() {
+    let mut answer = problems();
+    answer["problems"][1]["projectName"] = json!("Orchard");
+    let shown = at(80, "problems-list", &answer, json!({}));
+    assert_eq!(shown.matches("\nOrchard\n").count(), 2, "{shown}");
+    assert!(
+        shown.ends_with("fleetfrog problems list id-of-Orchard\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_search_that_paused_does_not_say_nothing_matches() {
+    for (command, list) in [("sessions-search", "hits"), ("sessions-list", "sessions")] {
+        let answer = json!({list: [], "before": "1/a"});
+        let shown = at(80, command, &answer, json!({"text": "pears"}));
+        assert!(shown.starts_with("Nothing found so far."), "{shown}");
+        assert!(shown.ends_with("adding --before 1/a\n"), "{shown}");
+    }
+}
+
+#[test]
+fn more_of_a_timeline_keeps_its_order() {
+    let prompt = json!({"ordinal": 4, "text": "Prune", "startedAt": null, "durationMs": null,
+        "cost": null, "startedCount": 0});
+    let shown = at(
+        80,
+        "sessions-timeline",
+        &json!({"prompts": [prompt], "after": 4}),
+        json!({"session": "s", "order": "duration"}),
+    );
+    assert!(
+        shown.ends_with("timeline s --order duration --after 4\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn usage_without_a_price_is_not_free() {
+    let mut answer = usage();
+    answer["groups"][0]["cost"] = Value::Null;
+    answer["series"] =
+        json!([{"id": "Greenhouse", "start": "2026-06-01", "cost": null, "tokens": 9.0}]);
+    let shown = at(80, "usage-show", &answer, json!({"by": "project"}));
+    assert_eq!(shown.matches("no price").count(), 2, "{shown}");
+    assert!(!shown.contains("$0.00"), "{shown}");
+}
+
+#[test]
+fn work_that_could_not_be_counted_is_not_none() {
+    let mut answer = local();
+    answer["repositories"][1]["copies"][0]["state"]["ahead"] = Value::Null;
+    let shown = at(100, "repos-local", &answer, json!({}));
+    assert!(shown.contains("unpushed work unknown"), "{shown}");
+
+    let mut answer = local();
+    answer["repositories"][1]["copies"][0]["state"]["ahead"] = json!(0);
+    let linked = at(100, "repos-local", &answer, json!({}));
+    assert!(!linked.contains("unknown"), "{linked}");
+    answer["repositories"][1]["copies"][0]["state"]["unpushedBranches"] = Value::Null;
+    let shown = at(100, "repos-local", &answer, json!({}));
+    assert!(shown.contains("unpushed work unknown"), "{shown}");
+}
+
+#[test]
+fn a_waiting_request_says_what_it_would_do_at_any_width() {
+    let answer = json!({"current": [{"requestId": "r", "action": "Discard",
+        "name": "greenhouse-climate-controller", "machine": "potting-shed", "state": "Waiting",
+        "requestedAt": "2026-06-10T01:00:00Z", "link": "https://hub.example/approve/r"}]});
+    let shown = at(40, "actions-list", &answer, json!({"area": "requests"}));
+    assert_eq!(
+        shown,
+        "\
+Discard changes in
+greenhouse-climate-controller on
+potting-shed
+  Waiting for you. Nothing has changed
+  yet.
+  asked 1h ago · r
+  https://hub.example/approve/r
+"
+    );
+}
+
+#[test]
+fn reading_on_in_an_older_file_stays_in_that_file_and_version() {
+    let answer = json!({"item": "i", "version": 1, "latestVersion": 3, "link": "https://hub.example/i",
+        "file": {"path": "notes/pears.md", "size": 9}, "content": {"text": "Pears", "next": 5}});
+    let shown = at(
+        80,
+        "library-show",
+        &answer,
+        json!({"item": "Notes", "version": 1}),
+    );
+    assert!(shown.starts_with("notes/pears.md\n"), "{shown}");
+    assert!(
+        shown.contains("library show Notes --version 1 --path notes/pears.md --offset 5\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_changed_list_shows_what_it_holds_before_it_is_saved() {
+    let link = |address: &str| json!({"links": [{"name": "Dashboard", "address": address}]});
+    let shown = settings::review(
+        &plain(60),
+        "machines",
+        &json!({"current": link("https://old.example")}),
+        &link("https://new.example"),
+        &json!({}),
+    );
+    for address in ["https://old.example", "https://new.example"] {
+        assert!(shown.contains(address), "{shown}");
+    }
 }

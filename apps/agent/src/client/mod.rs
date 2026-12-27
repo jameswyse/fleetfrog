@@ -109,7 +109,7 @@ pub fn status(include_client: bool, json: bool) -> ExitCode {
                 "environment" => format!("{hub}, from your environment"),
                 _ => hub.to_string(),
             },
-            None => "not signed in. Run fleetfrog login <hub-url>.".into(),
+            None => "not signed in. Run fleetfrog login <hub-url>".into(),
         });
     }
     if let Some(screen) = Screen::of(&io::stdout()).filter(|_| !json) {
@@ -263,7 +263,9 @@ pub fn dispatch(args: Vec<String>, json: bool) -> ExitCode {
     };
     let request = match command.parse(&tail) {
         Ok(parsed) => parsed,
-        Err(_) if guessed => return unknown_command(Some(group)),
+        Err(_) if guessed && tail.get(1).is_some_and(|word| !word.starts_with('-')) => {
+            return unknown_command(Some(group));
+        }
         Err(msg) => return usage_error_for(&command.name, &msg),
     };
     let account = match connection::account() {
@@ -272,7 +274,9 @@ pub fn dispatch(args: Vec<String>, json: bool) -> ExitCode {
     };
     let (answer, input) = runtime().block_on(async {
         let mut typed = request.input.clone();
-        typed["changes"] = json!(request.paths);
+        if command.name == "settings-set" {
+            typed["changes"] = json!(request.paths);
+        }
         let mut request = request;
         let answer = execute(&account, &command, &mut request).await;
         if let Some(session) = request.input.get("session") {
@@ -336,6 +340,12 @@ async fn execute(
     if input.get("commandId").is_some() {
         let mut ids = json!({});
         let mut options = Vec::new();
+        let replaced = command
+            .fields
+            .iter()
+            .filter_map(|field| Some((typed[&field.key].as_str()?, input[&field.key].as_str()?)))
+            .filter(|(name, id)| name != id)
+            .collect();
         for field in &command.fields {
             if field.generate
                 || (matches!(field.key.as_str(), "revision" | "linkId" | "project")
@@ -347,7 +357,7 @@ async fn execute(
                 }
             }
         }
-        retry::keep(&ids, options);
+        retry::keep(&ids, options, replaced);
     }
     let result = account.call(&command.tool, request.input.clone()).await?;
     if name == "repos-show" && result["repositories"] == json!([]) {

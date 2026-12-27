@@ -1,7 +1,7 @@
 use super::super::page::{Cell, Page, cell, column, one_line, shell_word};
 use super::super::terminal::Tone;
 use super::super::values::{bytes, count, counted};
-use super::{agent_name, read, typed, when};
+use super::{agent_name, more, read, typed, when};
 use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::Value;
@@ -18,6 +18,7 @@ struct Listing {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Item {
+    item: String,
     title: String,
     kind: String,
     size: f64,
@@ -38,16 +39,19 @@ struct Match {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Details {
-    title: String,
-    kind: String,
+    item: String,
+    title: Option<String>,
+    kind: Option<String>,
     version: u64,
-    latest_version: u64,
+    latest_version: Option<u64>,
     project_name: Option<String>,
     folder: Option<String>,
     saved_at: Option<Utc>,
     link: String,
     #[serde(default)]
     files: Vec<File>,
+    #[serde(default)]
+    file_count: usize,
     file: Option<File>,
     content: Option<Content>,
     source: Option<Source>,
@@ -141,14 +145,13 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     }
     page.note(format!(
         "Open one with fleetfrog library show {}.",
-        shell_word(&first.title)
+        shell_word(if input["archived"] == true {
+            &first.item
+        } else {
+            &first.title
+        })
     ));
-    if let Some(before) = &listing.before {
-        page.note(format!(
-            "There are more. See the next ones by adding --before {}.",
-            shell_word(before)
-        ));
-    }
+    more(page, listing.before.as_deref());
     archived_note(page, listing.archived_matches);
     Some(())
 }
@@ -165,19 +168,29 @@ fn archived_note(page: &mut Page, archived: u64) {
 
 pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let item: Details = read(answer)?;
-    let name = shell_word(&item.title);
-    page.title(&item.title);
-    let version = if item.version == item.latest_version {
-        format!("version {}", item.version)
-    } else {
-        format!("version {} of {}", item.version, item.latest_version)
+    let file = item.file.as_ref().map(|file| file.path.as_str());
+    page.title(item.title.as_deref().or(file).unwrap_or("Library item"));
+    let current = item
+        .latest_version
+        .is_none_or(|latest| latest == item.version);
+    let version = match item.latest_version {
+        Some(latest) if !current => format!("version {} of {latest}", item.version),
+        _ => format!("version {}", item.version),
     };
+    let saved = item
+        .saved_at
+        .map(|at| format!("saved {}", page.screen.when(at)))
+        .unwrap_or_default();
+    let mut name = shell_word(input["item"].as_str().unwrap_or(&item.item));
+    if !current || input["version"].is_u64() {
+        name.push_str(&format!(" --version {}", item.version));
+    }
     page.facts(
         0,
         &[
-            &item.kind,
+            item.kind.as_deref().unwrap_or_default(),
             &version,
-            &format!("saved {}", when(page, item.saved_at)),
+            &saved,
             &place(&item.project_name, &item.folder),
             if item
                 .archived
@@ -211,19 +224,24 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             .map(|file| vec![cell(&file.path), cell(bytes(file.size)).quiet()])
             .collect();
         page.table(2, &[column("").shrinks_to(20), column("").right()], &rows);
+        let left_out = item.file_count.saturating_sub(item.files.len());
+        if left_out > 0 {
+            page.line(2, &[cell(format!("and {left_out} more")).quiet()]);
+        }
     }
     if let Some(content) = &item.content
         && let Some(text) = &content.text
     {
-        let path = item.file.as_ref().map(|file| file.path.as_str());
-        page.heading(path.unwrap_or("Contents"));
+        if item.title.is_some() {
+            page.heading(file.unwrap_or("Contents"));
+        } else {
+            page.gap();
+        }
         page.prose(0, Tone::Plain, text.trim_end(), None);
         if let Some(next) = content.next {
-            let which = if input["path"].is_string() {
-                format!(" --path {}", shell_word(typed(input, "path")))
-            } else {
-                String::new()
-            };
+            let which = file
+                .map(|path| format!(" --path {}", shell_word(path)))
+                .unwrap_or_default();
             page.note(format!(
                 "There's more. Read on with fleetfrog library show {name}{which} --offset {next}."
             ));
@@ -231,7 +249,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     }
     page.note(format!(
         "Get the {} with fleetfrog library download {name}.",
-        if item.files.len() == 1 {
+        if item.file_count == 1 {
             "file"
         } else {
             "files"
