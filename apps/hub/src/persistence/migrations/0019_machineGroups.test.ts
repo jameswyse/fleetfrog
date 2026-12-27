@@ -68,6 +68,7 @@ test(
         openLibraryProjects: [],
         usage: defaultUsageView,
         libraryScripts: false,
+        fahrenheit: false,
         repositoryView: "local-work",
         localWork: defaultLocalWorkView,
         gridColumns: defaultGridColumns,

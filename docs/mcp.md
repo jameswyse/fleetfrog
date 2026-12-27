@@ -124,7 +124,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `machines-list`, `repos-list`, `repos-local`                                     | List machines, all repo copies or only those with local work      |
 | `library-search`, `library-show`, `library-display`                              | Find, read and show Library items                                 |
 | `library-save`, `library-download`                                               | Save and download files                                           |
-| `library-edit`                                                                   | Rename, move or pin an item                                       |
+| `library-edit`                                                                   | Rename a folder or edit an item                                   |
 | `library-archive`, `library-restore`                                             | Archive an item that's out of date, and bring one back            |
 
 Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.

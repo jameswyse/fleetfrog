@@ -5,14 +5,15 @@ import { resolveTicks, tasksIn } from "./tasks.ts";
 import type { Markdown } from "effect/ui/html";
 
 import type { Block, FollowedDocument } from "./followBlocks.ts";
-import type { Tick } from "./tasks.ts";
+import type { TaskMatching, Tick } from "./tasks.ts";
 
 export function withTicks(
   followed: FollowedDocument,
   ticks: ReadonlyArray<Tick>,
+  matching: TaskMatching = "words",
 ): FollowedDocument {
   const list = tasksIn(followed);
-  const requested = resolveTicks(list, ticks).wanted;
+  const requested = resolveTicks(list, ticks, matching).wanted;
 
   const marks = new Map(
     list.tasks.flatMap(({ item, done }, index) => {
@@ -81,11 +82,12 @@ export function withTicks(
 export function withoutTicked(
   followed: FollowedDocument,
   ticks: ReadonlyArray<Tick>,
+  matching: TaskMatching = "words",
 ): FollowedDocument {
   const list = tasksIn(followed);
 
   const ticked = new Set(
-    Array.from(resolveTicks(list, ticks).wanted.keys(), (index) => {
+    Array.from(resolveTicks(list, ticks, matching).wanted.keys(), (index) => {
       const task = list.tasks[index];
 
       return task && followed.keys.get(task.item);

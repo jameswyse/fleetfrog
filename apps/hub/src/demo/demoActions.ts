@@ -572,6 +572,7 @@ export function planAction(options: {
           apply: () => {
             if (stashedFiles > 0) {
               repository.stashes.unshift({
+                createdAt: now,
                 message: `On ${from}: before switching to ${branch}`,
                 sha: digest(tree.path, "stash", String(DateTime.toEpochMillis(now))),
               });
@@ -608,6 +609,7 @@ export function planAction(options: {
         progress: [`Saved working directory and index state ${message}`],
         apply: () => {
           repository.stashes.unshift({
+            createdAt: now,
             message,
             sha: digest(tree.path, "stash", String(DateTime.toEpochMillis(now))),
           });
@@ -730,6 +732,7 @@ export function planAction(options: {
 
             if (files > 0 && !discardChanges) {
               repository.stashes.unshift({
+                createdAt: now,
                 message: `On ${tree.head}: Removed worktree`,
                 sha: digest(tree.path, "stash", String(DateTime.toEpochMillis(now))),
               });

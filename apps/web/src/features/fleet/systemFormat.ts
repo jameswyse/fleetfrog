@@ -35,6 +35,13 @@ const celsius = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 0,
 });
 
+const fahrenheit = new Intl.NumberFormat(undefined, {
+  style: "unit",
+  unit: "fahrenheit",
+  maximumFractionDigits: 0,
+});
+
+export const formatFahrenheit = (degrees: number) => fahrenheit.format(degrees * 1.8 + 32);
 export const formatCelsius = (degrees: number) => celsius.format(degrees);
 
 const speedUnits = [

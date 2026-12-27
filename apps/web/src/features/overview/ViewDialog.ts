@@ -38,7 +38,9 @@ const inspectPage = Mount.make("InspectView", {}, (bar: HTMLElement) =>
 
           const grid = page.querySelector("[data-preview-grid]");
 
-          if (!grid) {
+          const sideways = event.key === "ArrowLeft" || event.key === "ArrowRight";
+
+          if (!grid || (!sideways && grid.scrollHeight <= grid.clientHeight)) {
             return;
           }
 
@@ -83,7 +85,7 @@ export function editView<V>(draft: ViewDraft<V>, view: V) {
   return { initial: draft?.initial ?? view, view, preview: false };
 }
 
-function appliedView<V extends object | string>(saved: V, draft: ViewDraft<V>) {
+export function appliedView<V extends object | string>(saved: V, draft: ViewDraft<V>) {
   if (draft === null || Equal.equals(draft.initial, draft.view)) {
     return saved;
   }

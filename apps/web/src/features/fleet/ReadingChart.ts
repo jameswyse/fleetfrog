@@ -4,16 +4,15 @@ import { Mount } from "effect/ui";
 import { followPointer } from "#/ui/followPointer.ts";
 
 import { linePaints } from "./readingLabels.ts";
-import { describeValues, formatReading, readingScale } from "./readingScale.ts";
+import { readingScale } from "./readingScale.ts";
 import { pointNear, readingSeries, unbrokenRuns, valuesByLine } from "./readingSeries.ts";
 
 import type { Html } from "effect/ui/html";
 
 import type { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
-import type { ChartedMetric } from "@fleetfrog/protocol/domain/preferences";
 
 import type { MachineHistory } from "./machineHistory.ts";
-import type { ReadingScale } from "./readingScale.ts";
+import type { ReadingFormat, ReadingScale } from "./readingScale.ts";
 import type { ReadingPoint } from "./readingSeries.ts";
 
 const width = 600;
@@ -65,17 +64,17 @@ function area(run: ReadonlyArray<Place>) {
 export const formatTime = ({ at }: ReadingPoint, range: ReadingRange) =>
   timeFormats[range].format(DateTime.toDate(at));
 
-function describeReading(metric: ChartedMetric, point: ReadingPoint, range: ReadingRange) {
-  return `${describeValues(metric, point.values)} at ${formatTime(point, range)}`;
+function describeReading(format: ReadingFormat, point: ReadingPoint, range: ReadingRange) {
+  return `${format.describe(point.values)} at ${formatTime(point, range)}`;
 }
 
-function summarise(metric: ChartedMetric, points: ReadonlyArray<ReadingPoint>) {
+function summarise(format: ReadingFormat, points: ReadonlyArray<ReadingPoint>) {
   const each = (pick: (values: ReadonlyArray<number>) => number) =>
-    describeValues(metric, valuesByLine(points).map(pick));
+    format.describe(valuesByLine(points).map(pick));
 
   const latest = points.at(-1)?.values ?? [];
 
-  return `lowest ${each((values) => Math.min(...values))}; highest ${each((values) => Math.max(...values))}; latest ${describeValues(metric, latest)}`;
+  return `lowest ${each((values) => Math.min(...values))}; highest ${each((values) => Math.max(...values))}; latest ${format.describe(latest)}`;
 }
 
 function percentage(share: number) {
@@ -116,13 +115,14 @@ export function ReadingChart<M>(
   options: {
     readonly history: MachineHistory;
     readonly newest: NewestReading | null;
-    readonly metric: ChartedMetric;
+    readonly format: ReadingFormat;
     readonly label: string;
     readonly cursor: number | null;
     readonly onPoint: (position: number | null) => M;
   },
 ) {
-  const { history, newest, metric, label, cursor, onPoint } = options;
+  const { history, newest, format, label, cursor, onPoint } = options;
+  const { metric } = format;
   const { range } = history;
   const points = readingSeries(history, metric);
   const latest = points.at(-1);
@@ -164,7 +164,7 @@ export function ReadingChart<M>(
             h.span
               .key(String(value))
               .class("whitespace-nowrap")
-              .children(formatReading[metric](value, highest)),
+              .children(format.value(value, highest)),
           ),
         ),
       h.div
@@ -178,7 +178,7 @@ export function ReadingChart<M>(
               viewBox: `0 0 ${width} ${height}`,
               preserveAspectRatio: "none",
               role: "img",
-              "aria-label": `${label} since ${start}: ${summarise(metric, points)}`,
+              "aria-label": `${label} since ${start}: ${summarise(format, points)}`,
             })
             .class("absolute inset-0 size-full overflow-visible")
             .children(
@@ -221,7 +221,7 @@ export function ReadingChart<M>(
               max: String(lastIndex),
               step: "1",
               "aria-label": `${label} over time`,
-              "aria-valuetext": describeReading(metric, pointed ?? latest, range),
+              "aria-valuetext": describeReading(format, pointed ?? latest, range),
             })
             .value(String(pointed === null ? lastIndex : points.indexOf(pointed)))
             .on("focus", onPoint(latest.position))

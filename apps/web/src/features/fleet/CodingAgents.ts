@@ -1,8 +1,8 @@
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 
-import { comparedToolNames, installedAgents, listAgents, missingAgents } from "./agentVersions.ts";
 import { FactTable } from "./FactTable.ts";
 import { currentUsage } from "./fleetView.ts";
+import { comparedToolNames, installedAgents, listAgents, missingAgents } from "./toolVersions.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -27,8 +27,14 @@ export function CodingAgents<M>(
   const running = currentUsage(machine)?.runningCodingAgents;
   const muted = h.span.class("text-ink-muted");
 
+  const compareButton = h.button
+    .attrs({ type: "button", "aria-haspopup": "dialog" })
+    .on("click", compare)
+    .class("ms-auto min-h-7 rounded font-medium text-accent-text hover:underline max-xs:ms-0")
+    .children("Compare tool versions");
+
   if (installed.length === 0 && !machine.features.sessions && running === undefined) {
-    return h.text("");
+    return compareButton;
   }
 
   return FactTable(
@@ -53,10 +59,6 @@ export function CodingAgents<M>(
           ),
       ],
     ],
-    h.button
-      .attrs({ type: "button", "aria-haspopup": "dialog" })
-      .on("click", compare)
-      .class("ms-auto min-h-7 rounded font-medium text-accent-text hover:underline max-xs:ms-0")
-      .children("Compare versions"),
+    compareButton,
   );
 }

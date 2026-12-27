@@ -20,6 +20,7 @@ export const LiveReadingCell = Html.component({
     machine: Machine,
     reading: ChartedMetric,
     compact: Schema.Boolean,
+    fahrenheit: Schema.Boolean,
     live: Schema.Boolean,
   }),
   model: Schema.Null,
@@ -42,6 +43,7 @@ export const LiveReadingCell = Html.component({
 
         return FigureCell(h, {
           stored: machine,
+          fahrenheit: h.props.fahrenheit,
           machine: withLiveReading(machine, live),
           reading,
           compact,

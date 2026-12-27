@@ -8,10 +8,10 @@ use serde_json::{Value, json};
 
 use super::antigravity_results::{Made, Results};
 use super::content::{clean, identifier, is_token_count, tokens};
-use super::origin;
 use super::protobuf::Message;
 use super::sources::{SessionFile, Source, session_file};
 use super::sqlite::{self, is_busy};
+use super::{antigravity_tasks, origin};
 use crate::config::is_uuid;
 use crate::protocol::{HistoryOrigin, HistoryTool, Recording};
 use crate::sha256_hex;
@@ -52,6 +52,7 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
             )
         })
         .map(changed_with_database)
+        .map(antigravity_tasks::with_tasks)
         .collect()
 }
 
@@ -532,13 +533,20 @@ pub(super) struct Transcript {
     next_generation: i64,
     uncounted: BTreeMap<u64, Option<Utc>>,
     results: Results<Output>,
+    #[serde(default)]
+    tasks: Option<antigravity_tasks::Recorded>,
 }
 
 impl Transcript {
+    pub(super) fn matches_tasks(&self, file: &SessionFile) -> bool {
+        antigravity_tasks::Recorded::matches(self.tasks.as_ref(), file)
+    }
+
     pub(super) fn visit(
         &mut self,
         row: Option<&Value>,
         conversation: &mut Conversation,
+        file: &SessionFile,
         mut emit: impl FnMut(Value) -> io::Result<()>,
     ) -> io::Result<()> {
         let row = row.unwrap_or(&Value::Null);
@@ -546,6 +554,7 @@ impl Transcript {
         self.at = recorded_at(row).or(self.at);
 
         if !self.started {
+            self.tasks.get_or_insert_default();
             emit(json!({
                 "kind":"session","body":conversation.folder.as_deref().unwrap_or_default(),
                 "at":self.at,"model":null,"turn":null
@@ -562,7 +571,7 @@ impl Transcript {
             self.count(step, kind == REPLY, conversation, &mut emit)?
         };
 
-        self.events(row, step, kind, reply_usage)
+        self.events(row, step, kind, reply_usage, file)
             .into_iter()
             .try_for_each(|mut event| {
                 if event["kind"] != "usage" {
@@ -655,7 +664,14 @@ impl Transcript {
         Ok(reply_usage)
     }
 
-    fn events(&mut self, row: &Value, step: u64, kind: &str, usage: Vec<Value>) -> Vec<Value> {
+    fn events(
+        &mut self,
+        row: &Value,
+        step: u64,
+        kind: &str,
+        usage: Vec<Value>,
+        file: &SessionFile,
+    ) -> Vec<Value> {
         let content = row["content"].as_str().map(str::trim).unwrap_or_default();
         let message = |kind: &str, body: &str| {
             (!body.is_empty()).then(|| json!({"kind":kind,"body":clean(body)}))
@@ -677,10 +693,20 @@ impl Transcript {
                 .chain(self.reply(row, step))
                 .collect(),
             _ if is_result(row) => {
-                let output = Output {
-                    at: self.at,
-                    body: clean(content),
-                };
+                let mut body = clean(content);
+                if kind == "RUN_COMMAND"
+                    && row["status"] == "RUNNING"
+                    && let Some(text) = self
+                        .tasks
+                        .as_mut()
+                        .and_then(|known| known.output(file, step))
+                {
+                    if !body.is_empty() {
+                        body.push('\n');
+                    }
+                    body.push_str(&clean(&text));
+                }
+                let output = Output { at: self.at, body };
 
                 self.results
                     .receive(step, kind, output)

@@ -45,7 +45,6 @@ function atShownPrecision({ cpuUsedShare, memoryUsedBytes, ...usage }: Usage): U
         sentBytesPerSecond: threeFigures(usage.networkSpeed.sentBytesPerSecond),
       },
     }),
-    ...(usage.cpuCelsius !== undefined && { cpuCelsius: Math.round(usage.cpuCelsius) }),
   };
 }
 

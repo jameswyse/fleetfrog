@@ -1,31 +1,32 @@
-import { Schema } from "effect";
-
 import { agentNames } from "#/ui/agentNames.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
-export const ComparedTool = Schema.Literals([...HistoryTool.literals, "t3-code"]);
-export type ComparedTool = typeof ComparedTool.Type;
+const developerTools = ["nodejs", "pnpm", "git", "docker"] as const;
+type Agent = HistoryTool | "t3-code";
+type ComparedTool = Agent | (typeof developerTools)[number];
 
 export const comparedToolNames = {
   ...agentNames,
   "t3-code": "T3 Code",
+  nodejs: "Node.js",
+  pnpm: "pnpm",
+  git: "Git",
+  docker: "Docker",
 } satisfies Record<ComparedTool, string>;
-
-export const compareVersionsTitle = "Compare coding agent versions";
 
 const listFormat = new Intl.ListFormat(undefined, { type: "conjunction" });
 
 export const listAgents = (tools: ReadonlyArray<ComparedTool>) =>
   listFormat.format(tools.map((tool) => comparedToolNames[tool]));
 
-const toolOrder: ReadonlyArray<ComparedTool> = [
-  ...new Set<ComparedTool>(["claude-code", "codex", "opencode", ...ComparedTool.literals]),
+const agentOrder: ReadonlyArray<Agent> = [
+  ...new Set<Agent>(["claude-code", "codex", "opencode", ...HistoryTool.literals, "t3-code"]),
 ];
 
-export interface InstalledAgent {
+export interface Installation {
   readonly tool: ComparedTool;
   readonly version: string | null;
 }
@@ -35,10 +36,10 @@ type Reported = Pick<Machine, "codingAgents" | "t3CodeVersion">;
 export function installedAgents({
   codingAgents,
   t3CodeVersion,
-}: Reported): ReadonlyArray<InstalledAgent> {
+}: Reported): ReadonlyArray<Installation> {
   const installed = (codingAgents ?? []).filter((program) => program._tag === "Installed");
 
-  return toolOrder.flatMap((tool): ReadonlyArray<InstalledAgent> => {
+  return agentOrder.flatMap((tool): ReadonlyArray<Installation> => {
     if (tool === "t3-code") {
       return t3CodeVersion === null ? [] : [{ tool, version: t3CodeVersion }];
     }
@@ -50,9 +51,22 @@ export function installedAgents({
 }
 
 export function missingAgents({ codingAgents }: Reported): ReadonlyArray<ComparedTool> {
-  return toolOrder.filter((tool) =>
+  return agentOrder.filter((tool) =>
     codingAgents?.some((program) => program._tag === "NotInstalled" && program.tool === tool),
   );
+}
+
+function installedTools(machine: Machine): ReadonlyArray<Installation> {
+  const versions = machine.info.system?.versions;
+
+  return [
+    ...installedAgents(machine),
+    ...developerTools.flatMap((tool) => {
+      const version = versions?.[tool];
+
+      return version === null || version === undefined ? [] : [{ tool, version }];
+    }),
+  ];
 }
 
 export interface VersionGroup {
@@ -60,7 +74,7 @@ export interface VersionGroup {
   readonly machines: ReadonlyArray<Machine>;
 }
 
-export interface ComparedAgent {
+export interface ToolComparison {
   readonly tool: ComparedTool;
   readonly groups: ReadonlyArray<VersionGroup>;
   readonly behind: number;
@@ -91,39 +105,41 @@ function newestFirst({ version: first }: VersionGroup, { version: second }: Vers
     : newestVersionFirst(first, second);
 }
 
-export function compareAgents(compared: ReadonlyArray<Machine>) {
+export function compareTools(compared: ReadonlyArray<Machine>) {
   const machines = compared.toSorted((first, second) =>
     collator.compare(machineLabel(first), machineLabel(second)),
   );
 
   const installations = machines.flatMap((machine) =>
-    installedAgents(machine).map((agent) => ({ ...agent, machine })),
+    installedTools(machine).map((installation) => ({ ...installation, machine })),
   );
 
-  const agents = toolOrder.flatMap((tool): ReadonlyArray<ComparedAgent> => {
-    const groups = [
-      ...Map.groupBy(
-        installations.filter((installation) => installation.tool === tool),
-        ({ version }) => version,
-      ),
-    ]
-      .map(([version, members]) => ({ version, machines: members.map(({ machine }) => machine) }))
-      .toSorted(newestFirst);
+  const tools = [...agentOrder, ...developerTools].flatMap(
+    (tool): ReadonlyArray<ToolComparison> => {
+      const groups = [
+        ...Map.groupBy(
+          installations.filter((installation) => installation.tool === tool),
+          ({ version }) => version,
+        ),
+      ]
+        .map(([version, members]) => ({ version, machines: members.map(({ machine }) => machine) }))
+        .toSorted(newestFirst);
 
-    const older = groups.slice(1).filter(({ version }) => version !== null);
+      const older = groups.slice(1).filter(({ version }) => version !== null);
 
-    return groups.length === 0
-      ? []
-      : [{ tool, groups, behind: older.reduce((sum, group) => sum + group.machines.length, 0) }];
-  });
+      return groups.length === 0
+        ? []
+        : [{ tool, groups, behind: older.reduce((sum, group) => sum + group.machines.length, 0) }];
+    },
+  );
 
   return {
-    differing: agents.filter(({ groups }) => groups.length > 1),
-    matching: agents.filter(({ groups }) => groups.length === 1),
-    missing: toolOrder.filter(
+    differing: tools.filter(({ groups }) => groups.length > 1),
+    matching: tools.filter(({ groups }) => groups.length === 1),
+    missing: agentOrder.filter(
       (tool) =>
         machines.some((machine) => missingAgents(machine).includes(tool)) &&
-        !agents.some((agent) => agent.tool === tool),
+        !tools.some((comparison) => comparison.tool === tool),
     ),
     unreported: machines.filter(({ codingAgents }) => codingAgents === null),
   };

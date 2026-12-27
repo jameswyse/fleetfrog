@@ -310,6 +310,42 @@ test(
         libraryFolders: ["Drawings"],
         pinnedItems: [{ item: report, title: "Bed report" }],
       });
+
+      const rename = [
+        "library",
+        "edit",
+        "--project",
+        projectId,
+        "--folder",
+        "Drawings",
+        "--rename-folder",
+        "Plans",
+      ];
+
+      assert.contains(yield* refusal(...rename, "--pinned"), "only project");
+      assert.contains(yield* refusal(...rename.slice(0, -1), "Drawings"), "different folder name");
+      assert.match(JSON.parse(yield* cli(...rename)), {
+        project: projectId,
+        previousFolder: "Drawings",
+        folder: "Plans",
+      });
+      assert.match(JSON.parse(yield* cli("library", "search", "--project", projectId)), {
+        items: [
+          { item: report, folder: "Plans", pinned: true },
+          { item: plan, folder: "Plans" },
+        ],
+      });
+
+      const renamed = yield* mcp.callTool({
+        tool: edit,
+        arguments: { project: projectId, folder: "Plans", renameFolder: "Drawings" },
+      });
+
+      assert.match(renamed.structuredContent, {
+        project: projectId,
+        previousFolder: "Plans",
+        folder: "Drawings",
+      });
       yield* cli("library", "edit", plan, "--folder", "");
       assert.match(JSON.parse(yield* cli("library", "search", "--project", projectId)), {
         items: [{ item: report, folder: "Drawings", pinned: true }, { item: plan }],

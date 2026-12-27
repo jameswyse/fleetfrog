@@ -288,6 +288,10 @@ export const FleetOverview = Html.component({
 
       const active = status !== null && isActive(status) ? status : null;
       const saved = savedView(h.queries.preferences);
+
+      const fahrenheit =
+        AsyncResult.isSuccess(h.queries.preferences) && h.queries.preferences.value.fahrenheit;
+
       const view = viewing?.view ?? saved;
 
       const awake = status === null ? null : awakeCount(status);
@@ -541,6 +545,7 @@ export const FleetOverview = Html.component({
                           menu: { area, drag },
                           row: (machine) =>
                             machineRow(h, machine, {
+                              fahrenheit,
                               compact: view.compact,
                               live: h.props.shown,
                               columns,
