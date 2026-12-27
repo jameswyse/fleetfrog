@@ -339,16 +339,10 @@ fn trash_contents(page: &mut Page, current: &Value) -> Option<()> {
         branch: Option<String>,
     }
     let trash: Trash = read(current)?;
-    let caches = current["caches"].as_array()?;
-    let mut counts = current.clone();
+    let mut counts = inspections::with_counts(current)?;
     counts["stashes"] = json!(trash.stashes.total);
     counts["linkedWorktrees"] = json!(trash.linked_worktrees.len());
     counts["unpushedBranches"] = json!(current["unpushedBranches"].as_array()?.len());
-    counts["ignored"] = current["ignored"]["total"].clone();
-    counts["caches"] = json!({
-        "total": caches.len(),
-        "bytes": caches.iter().filter_map(|cache| cache["sizeBytes"].as_f64()).sum::<f64>(),
-    });
     inspections::place(page, current)?;
     inspections::contents(page, read(&counts)?);
     if !trash.stashes.messages.is_empty() {

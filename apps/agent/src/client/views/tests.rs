@@ -861,3 +861,239 @@ fn restoring_several_items_names_each_one_in_full() {
     }
     assert!(shown.ends_with("Put these 2 back?\n"), "{shown}");
 }
+
+fn branch(name: &str, standing: &str, only_here: u64, blocked: Value) -> Value {
+    json!({
+        "machineId": "m-1", "machine": "potting-shed", "path": "/home/kit/src/orchard",
+        "repositoryKey": "remote:github.com/kit/orchard", "name": name,
+        "sha": "33d6257e1795cc31", "subject": "Graft the pear", "blocked": blocked,
+        "committedAt": "2026-06-07T02:00:00Z", "isDefault": name == "main",
+        "standing": standing, "commitsOnlyHere": only_here,
+    })
+}
+
+fn kept_branch(name: &str) -> Value {
+    json!({
+        "machineId": "m-1", "machine": "potting-shed", "path": "/home/kit/src/orchard",
+        "repositoryKey": "remote:github.com/kit/orchard", "name": name, "sha": null,
+        "blocked": "The Cleanup settings ignore this branch.",
+    })
+}
+
+fn stash(message: &str, sha: &str) -> Value {
+    json!({
+        "machineId": "m-1", "machine": "potting-shed", "path": "/home/kit/src/orchard",
+        "repositoryKey": "remote:github.com/kit/orchard", "index": 0, "sha": sha,
+        "message": message, "blocked": null,
+    })
+}
+
+fn inspected_worktree() -> Value {
+    json!({
+        "machineId": "m-1", "name": "potting-shed", "path": "/home/kit/src/pears",
+        "repositoryPath": "/home/kit/src/orchard", "blocked": null, "state": "Checked",
+        "sha": "33d6257e1795cc31", "missing": null, "branch": "feat/pears", "locked": null,
+        "changedFiles": 0, "untrackedFiles": 0, "unreachableCommits": 0, "nestedRepository": null,
+        "ignored": {"items": [], "total": 0},
+        "caches": [{"path": "node_modules", "sizeBytes": 1_000_000}],
+    })
+}
+
+#[test]
+fn branches_with_work_only_here_stand_out_from_the_ones_that_are_safe_to_delete() {
+    let answer = json!({"current": [
+        branch("feat/quince", "LocalOnly", 3, Value::Null),
+        branch("old-gate", "Merged", 0, Value::Null),
+        kept_branch("develop"), kept_branch("release"),
+    ]});
+    let input = json!({"area": "delete-branches", "target": "orchard"});
+    assert_eq!(
+        at(100, "actions-list", &answer, input.clone()),
+        concat!(
+            "BRANCH       ITS WORK             LAST COMMIT  MACHINE       FOLDER\n",
+            "feat/quince  3 commits only here  3d ago       potting-shed  /home/kit/src/orchard\n",
+            "old-gate     merged               3d ago       potting-shed  /home/kit/src/orchard\n",
+            "\n",
+            "Branches that stay\n",
+            "develop, release\n",
+            "  kit/orchard on potting-shed: The Cleanup settings ignore this branch.\n",
+            "\n",
+            "This is from the last scan, which leaves some out if there are many.\n",
+            "Delete old-gate with\n",
+            "  fleetfrog actions run delete-branches --target orchard 'branches=[{\"machineId\":\"m-1\",\"name\":\"old-gate\",\"path\":\"/home/kit/src/orchard\",\"sha\":\"33d6257e1795cc31\"}]'\n",
+            "Add --json to see what to give for the others.\n",
+        )
+    );
+    let mut screen = plain(100);
+    screen.accent = Some(Accent::Either);
+    let shown = text("actions-list", &answer, &input, &screen);
+    assert!(
+        shown.contains(&screen.paint(
+            crate::client::terminal::Tone::Warning,
+            "3 commits only here"
+        )),
+        "{shown}"
+    );
+}
+
+#[test]
+fn stashes_are_told_apart_by_commit_and_say_how_to_drop_one() {
+    let answer = json!({"current": [
+        stash("On main: grafts", "33d6257e1795cc31"), stash("On main: grafts", "bf8c116c597647d3"),
+    ]});
+    let input = json!({"area": "drop-stashes", "target": "orchard"});
+    assert_eq!(
+        at(100, "actions-list", &answer, input),
+        concat!(
+            "STASH            COMMIT   MACHINE       FOLDER\n",
+            "On main: grafts  33d6257  potting-shed  /home/kit/src/orchard\n",
+            "On main: grafts  bf8c116  potting-shed  /home/kit/src/orchard\n",
+            "\n",
+            "This is from the last scan, which leaves some out if there are many.\n",
+            "Drop On main: grafts with\n",
+            "  fleetfrog actions run drop-stashes --target orchard 'stashes=[{\"machineId\":\"m-1\",\"path\":\"/home/kit/src/orchard\",\"sha\":\"33d6257e1795cc31\"}]'\n",
+            "Add --json to see what to give for the others.\n",
+        )
+    );
+}
+
+#[test]
+fn removing_a_worktree_names_its_caches_and_the_branch_that_stays() {
+    let input = json!({"area": "remove-worktree", "target": "i-1"});
+    let shown = |tree: Value| at(80, "actions-list", &json!({"current": tree}), input.clone());
+    assert_eq!(
+        shown(inspected_worktree()),
+        concat!(
+            "/home/kit/src/pears on potting-shed\n",
+            "\n",
+            "Found no work that's only in this folder.\n",
+            "\n",
+            "Also here\n",
+            "  1 folder that tools rebuild, 1.0 MB\n",
+            "\n",
+            "Folders that tools rebuild\n",
+            "  node_modules  1.0 MB\n",
+            "\n",
+            "Its folder is deleted, with anything that tools rebuild. The branch feat/pears\n",
+            "stays in /home/kit/src/orchard.\n",
+            "\n",
+            "Remove it with fleetfrog actions run remove-worktree --target i-1\n",
+        )
+    );
+    let mut refused = inspected_worktree();
+    refused["blocked"] =
+        json!("A rebase is in progress. Finish or abort it, then inspect it again.");
+    let refused = shown(refused);
+    assert!(refused.contains("A rebase is in progress."), "{refused}");
+    assert!(!refused.contains("actions run"), "{refused}");
+    let mut detached = inspected_worktree();
+    detached["branch"] = Value::Null;
+    detached["unreachableCommits"] = json!(2);
+    let detached = shown(detached);
+    assert!(
+        detached.contains("commits go to the Trash as a branch."),
+        "{detached}"
+    );
+}
+
+#[test]
+fn tidying_asks_about_the_chosen_items_by_name_and_says_it_started() {
+    let branches = json!([
+        branch("feat/quince", "LocalOnly", 3, Value::Null),
+        branch("old-gate", "Merged", 0, Value::Null),
+        branch("feat/pears", "Merged", 0, Value::Null),
+    ]);
+    let pick = |name: &str| {
+        json!({"machineId": "m-1", "path": "/home/kit/src/orchard", "name": name,
+            "sha": "33d6257e1795cc31"})
+    };
+    let grafts = stash("On main: grafts", "bf8c116c597647d3");
+    for (area, applied, current, change, question, started) in [
+        (
+            "delete-branches",
+            "DeleteBranches",
+            branches.clone(),
+            json!({"branches": [pick("feat/quince")]}),
+            "3 commits are only on potting-shed.\n\nDelete the branch feat/quince (33d6257) in /home/kit/src/orchard on potting-shed? It goes to the\nTrash there.\n",
+            "Started moving branches to the Trash.",
+        ),
+        (
+            "delete-branches",
+            "DeleteBranches",
+            branches,
+            json!({"branches": [pick("feat/quince"), pick("old-gate")]}),
+            "feat/quince (33d6257) in /home/kit/src/orchard on potting-shed\n  3 commits are only on potting-shed.\nold-gate (33d6257) in /home/kit/src/orchard on potting-shed\n\nDelete these 2 branches? They go to the Trash on their machine.\n",
+            "Started moving branches to the Trash.",
+        ),
+        (
+            "drop-stashes",
+            "DropStashes",
+            json!([stash("On main: cuttings", "33d6257e1795cc31"), grafts]),
+            json!({"stashes": [{"machineId": "m-1", "path": "/home/kit/src/orchard", "sha": "bf8c116c597647d3"}]}),
+            "Drop the stash On main: grafts (bf8c116) in /home/kit/src/orchard on potting-shed? It goes to the\nTrash there.\n",
+            "Started moving stashes to the Trash.",
+        ),
+        (
+            "remove-worktree",
+            "RemoveWorktree",
+            inspected_worktree(),
+            json!({"inspectionId": "i-1"}),
+            "\n\nRemove the worktree /home/kit/src/pears on potting-shed?\n",
+            "Started removing the worktree.",
+        ),
+    ] {
+        let shown = settings::review(
+            &plain(100),
+            area,
+            &json!({"current": current}),
+            &change,
+            &Value::Null,
+        );
+        assert!(shown.ends_with(question), "{area}\n{shown}");
+        let input = json!({"area": area, "target": "orchard"});
+        let shown = at(
+            80,
+            "actions-run",
+            &json!({"applied": applied, "batchId": "b-1"}),
+            input,
+        );
+        assert!(
+            shown.starts_with(started) && shown.contains("--target b-1"),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
+fn tidying_without_a_target_says_what_to_choose() {
+    for (area, words) in [
+        ("delete-branches", "its branches"),
+        ("drop-stashes", "its stashes"),
+    ] {
+        let answer =
+            json!({"current": [{"key": "remote:github.com/kit/orchard", "label": "orchard"}]});
+        let shown = at(80, "actions-list", &answer, json!({"area": area}));
+        assert!(
+            shown.starts_with("Choose a repo, a machine or all."),
+            "{shown}"
+        );
+        assert!(shown.contains(words), "{shown}");
+    }
+}
+
+#[test]
+fn a_branch_that_moved_since_it_was_listed_is_never_left_out_of_the_question() {
+    let current = json!([branch("old-gate", "Merged", 0, Value::Null)]);
+    let pick = |name: &str, sha: &str| json!({"machineId": "m-1", "path": "/home/kit/src/orchard", "name": name, "sha": sha});
+    let change = json!({"branches": [
+        pick("old-gate", "33d6257e1795cc31"), pick("feat/quince", "bf8c116c597647d3"),
+    ]});
+    let shown = settings::review(
+        &plain(100),
+        "delete-branches",
+        &json!({"current": current}),
+        &change,
+        &Value::Null,
+    );
+    assert!(shown.contains("feat/quince"), "{shown}");
+}

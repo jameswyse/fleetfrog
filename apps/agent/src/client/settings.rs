@@ -165,6 +165,11 @@ impl Account {
                         "Check what the copy holds first, with fleetfrog actions inspect. Then give its inspection ID with --target.",
                     ));
                 }
+                "remove-worktree" => {
+                    return Err(invalid(
+                        "Check what the worktree holds first, with fleetfrog actions inspect. Then give its inspection ID with --target.",
+                    ));
+                }
                 "library-item" => {
                     return Err(invalid("Choose a Library item with --target <item>."));
                 }
