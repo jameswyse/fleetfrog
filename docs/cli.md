@@ -68,6 +68,8 @@ For `pull` and `clone`, use a repo key or `all`, then choose the copies to pull 
 
 For `switch` and `stash`, give a repo key and choose one checkout. Switch only offers local branches and won't discard changes. Stash includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
 
+For `discard` and `library-item`, `act` changes nothing. It returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
+
 ## Projects
 
 Find the project for the repo you're in, with its records and problems:

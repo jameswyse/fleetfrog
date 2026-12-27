@@ -51,9 +51,18 @@ Every client you allow can read all your projects, everything in your Library an
 - **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, clone, switch branches and stash changes across all projects. Update the agent on each machine before using pull, switch or stash. The machine still decides which actions it allows.
 - **Allow changing settings** lets it organise your Repos page. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, Library limits and ignored GitHub owners and Tailscale devices. It can extend or stop automatic trash emptying. Starting it or shortening the time needs the dashboard. To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
 
-No client can delete projects, sessions, records or Library items. Only you can confirm a result or mark a problem as not worth fixing.
+A client can also ask to discard changes in a repo or permanently delete a Library item, and nothing happens until [you approve it](#approve-a-request). No client can delete projects, sessions or records. Only you can confirm a result or mark a problem as not worth fixing.
 
 In **Settings › Clients**, choose **Edit** to change what a client can do or **Revoke** to cut it off. Its access doesn't expire.
+
+## Approve a request
+
+When an agent asks for something that needs your approval, it gives you a link. The page shows exactly what would go, and FleetFrog does only that. If anything changes after you open the page, you review it again before you can approve.
+
+- **Discarding changes** in a repo needs **Allow repo and machine actions**, and only an admin can approve it. The changes go to the Trash. Update the agent on the machine first.
+- **Permanently deleting a Library item** needs **Allow editing projects and saving to the Library**. It erases every version at once, skips the Trash and can't be undone.
+
+Approve only what you asked for. A request lasts 24 hours, and only you can open it. The agent can see whether you approved it and how it went.
 
 ## Tell your agents when to use it
 
@@ -83,27 +92,27 @@ Session search matches an exact phrase, so a word or two that someone probably u
 
 ## Tools
 
-| Tool                                                                             | What it does                                                 |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `actions-list`, `actions-run`                                                    | Check settings, repos and machines and run one action        |
-| `guide`                                                                          | Explains to the agent how to use FleetFrog                   |
-| `projects-find`                                                                  | Finds the project for a folder, Git remote or Jira issue     |
-| `projects-list`, `projects-show`                                                 | List projects, and read one                                  |
-| `projects-create`, `projects-rename`                                             | Create and rename projects                                   |
-| `projects-link`, `projects-edit-link`, `projects-unlink`                         | Add, change and remove a project's repos                     |
-| `projects-add-reference`, `projects-edit-reference`, `projects-remove-reference` | Add, change and remove a project's services and folders      |
-| `projects-record`                                                                | Saves a decision or result                                   |
-| `problems-report`, `problems-list`, `problems-fix`                               | Report, list and fix problems                                |
-| `sessions-list`, `sessions-search`                                               | Find sessions by text or edited file, and search in them     |
-| `sessions-show`, `sessions-timeline`                                             | Read a session, and see which prompts were slow or costly    |
-| `insights-show`, `insights-failures`                                             | Count what failed or repeated, and list failed calls         |
-| `usage-show`, `limits-show`                                                      | Show usage and plan limits                                   |
-| `repos-pulls`                                                                    | List open pull requests and direct review requests           |
-| `machines-list`, `repos-list`, `repos-local`                                     | List machines, all repo copies or only those with local work |
-| `library-search`, `library-show`, `library-display`                              | Find, read and show Library items                            |
-| `library-save`, `library-download`                                               | Save and download files                                      |
-| `library-edit`                                                                   | Rename, move or pin an item                                  |
-| `library-archive`, `library-restore`                                             | Archive an item that's out of date, and bring one back       |
+| Tool                                                                             | What it does                                                      |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `actions-list`, `actions-run`                                                    | Check settings, repos and machines, and run or ask for one action |
+| `guide`                                                                          | Explains to the agent how to use FleetFrog                        |
+| `projects-find`                                                                  | Finds the project for a folder, Git remote or Jira issue          |
+| `projects-list`, `projects-show`                                                 | List projects, and read one                                       |
+| `projects-create`, `projects-rename`                                             | Create and rename projects                                        |
+| `projects-link`, `projects-edit-link`, `projects-unlink`                         | Add, change and remove a project's repos                          |
+| `projects-add-reference`, `projects-edit-reference`, `projects-remove-reference` | Add, change and remove a project's services and folders           |
+| `projects-record`                                                                | Saves a decision or result                                        |
+| `problems-report`, `problems-list`, `problems-fix`                               | Report, list and fix problems                                     |
+| `sessions-list`, `sessions-search`                                               | Find sessions by text or edited file, and search in them          |
+| `sessions-show`, `sessions-timeline`                                             | Read a session, and see which prompts were slow or costly         |
+| `insights-show`, `insights-failures`                                             | Count what failed or repeated, and list failed calls              |
+| `usage-show`, `limits-show`                                                      | Show usage and plan limits                                        |
+| `repos-pulls`                                                                    | List open pull requests and direct review requests                |
+| `machines-list`, `repos-list`, `repos-local`                                     | List machines, all repo copies or only those with local work      |
+| `library-search`, `library-show`, `library-display`                              | Find, read and show Library items                                 |
+| `library-save`, `library-download`                                               | Save and download files                                           |
+| `library-edit`                                                                   | Rename, move or pin an item                                       |
+| `library-archive`, `library-restore`                                             | Archive an item that's out of date, and bring one back            |
 
 Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.
 
