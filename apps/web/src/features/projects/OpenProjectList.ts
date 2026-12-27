@@ -2,7 +2,9 @@ import { Predicate, Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 
 import { AppRoute } from "#/app/routes.ts";
+import { LibraryFolderRename } from "@fleetfrog/protocol/library/libraryItem";
 
+import { renamedFolders } from "../library/folders/renamedFolders.ts";
 import { noText } from "../sessions/sessionList.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
 import { projectTab } from "./openedFrom.ts";
@@ -19,7 +21,12 @@ type ListTab = "library" | "sessions";
 const Listed = Schema.Struct({ route: ProjectRoute, text: SearchText });
 type Listed = typeof Listed.Type;
 
-const Message = UiSchema.TaggedEnum({ Searched: { text: SearchText }, Moved: {}, Forgot: {} });
+const Message = UiSchema.TaggedEnum({
+  Renamed: LibraryFolderRename.fields,
+  Searched: { text: SearchText },
+  Moved: {},
+  Forgot: {},
+});
 
 export const { Searched } = Message;
 
@@ -115,7 +122,7 @@ export const OpenProjectList = Component.define({
   props: Schema.Struct({ owner: Schema.NullOr(Schema.String), route: AppRoute }),
   model: Schema.NullOr(Listed),
   message: Message,
-  shares: { value: ({ model }) => model, receives: ["Searched"] },
+  shares: { value: ({ model }) => model, receives: ["Searched", "Renamed"] },
 }).make({
   init: ({ props }) => listedAt(props.route, null),
   onPropsChange: ({ owner, route }, previous) => {
@@ -127,6 +134,18 @@ export const OpenProjectList = Component.define({
   },
   update: {
     Searched: ($, { text }) => $.set($.model && { ...$.model, text }),
+    Renamed: ($, { project, folder, name }) => {
+      const open = $.model;
+
+      if (!open || open.route.params.projectId !== project || !open.route.search.folders) {
+        return open;
+      }
+
+      const { route } = open;
+      const folders = renamedFolders(route.search.folders, folder, name);
+
+      return $.set({ ...open, route: { ...route, search: { ...route.search, folders } } });
+    },
     Moved: ($) => $.set(listedAt($.props.route, $.model)),
     Forgot: ($) => $.set(listedAt($.props.route, null)),
   },

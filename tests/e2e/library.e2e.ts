@@ -391,6 +391,7 @@ testOwner(
   async ({ fleet, browser, screen }) => {
     const reader = await connectReader({ fleet, browser, screen });
     const viewer = `${fleet.url}/chat/viewer.js*`;
+    const modules = `${fleet.url}/assets/*.js`;
 
     const chatHeight = () =>
       browser.evaluate<number>("document.querySelector('iframe').clientHeight");
@@ -414,7 +415,7 @@ testOwner(
     const severalChat = await startChatHost({ ...reader, item: notes, route: "direct" });
 
     try {
-      await browser.route(viewer, (route) => route.abort());
+      await browser.route(modules, (route) => route.abort());
       await browser.goto(chat.url);
       const shown = browser.frameLocator("iframe[title='Library item']");
       const again = shown.getByRole("button", { name: "Try again" });
@@ -425,7 +426,7 @@ testOwner(
       await expect(again).toBeVisible();
       assert.equal(await chatHeight(), 420);
 
-      await browser.unroute(viewer);
+      await browser.unroute(modules);
       await again.click();
       await expect(shown.getByRole("heading", { name: "Which pump?" })).toBeVisible();
       await expect.poll(chatHeight).toBe(480);
@@ -695,6 +696,23 @@ testOwner(
 
     await browser.setViewport({ width: 1280, height: 800 });
     await button(screen, "Edit").click();
+    await button(screen, "Find").click();
+    const find = screen.getByRole("textbox", { name: "Find in file" });
+    await find.fill("or");
+    await browser.keyboard.press("Enter");
+    await browser.keyboard.press("Enter");
+    await expect(find).toBeFocused();
+    await expect(screen.getByText("2 of 2", { exact: true })).toBeVisible();
+    await find.fill("Chores");
+    await browser.keyboard.press("Enter");
+    await editor.press("ArrowRight");
+    await button(screen, "Next match").click();
+    assert.equal(
+      await browser.evaluate<number>(`document.querySelector("textarea").selectionStart`),
+      2,
+    );
+    await browser.keyboard.press("Escape");
+    await expect(editor).toBeFocused();
     await editor.fill("# Chores\n\nAll done on Friday.\n");
     await expect(screen.getByRole("region", { name: "Preview" })).toContainText(
       "All done on Friday.",

@@ -56,6 +56,9 @@ import {
   LibraryPreviewRefused,
   LibraryRead,
   LibraryFolderNeedsProject,
+  LibraryFolderRename,
+  LibraryFolderMissing,
+  LibraryFolderTaken,
   LibraryReplacementRefused,
   LibrarySave,
   LibrarySaveProgress,
@@ -492,6 +495,10 @@ export const LibraryRpcs = RpcGroup.make(
     ]),
   }),
   Rpc.make("CancelLibrarySave", { payload: { save: LibrarySave.fields.save } }),
+  Rpc.make("RenameLibraryFolder", {
+    payload: LibraryFolderRename,
+    error: Schema.Union([LibraryFolderMissing, LibraryFolderTaken, ProjectsUnavailable]),
+  }).annotate(Changes, ["saves"]),
   Rpc.make("EditLibraryItem", {
     payload: LibraryEdit,
     error: Schema.Union([LibraryFolderNeedsProject, LibraryItemMissing, ProjectsUnavailable]),
