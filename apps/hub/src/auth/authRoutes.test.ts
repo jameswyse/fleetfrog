@@ -33,6 +33,7 @@ import { installation } from "../client/testInstallation.ts";
 import { AuthenticationHandlers } from "../dashboard/authenticationHandlers.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { listenOnServeSocket } from "../http/serveSocket.ts";
+import { VisitorAddress } from "../http/visitorAddress.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
@@ -60,6 +61,7 @@ const decodeSession = Schema.decodeUnknownSync(Schema.toCodecJson(Session));
 const services = Layer.mergeAll(
   DashboardSessions.layer,
   LoginThrottle.layer,
+  VisitorAddress.layer,
   OidcSignIn.layer,
   ProviderIconStore.layer,
   PreferencesStore.layer,
