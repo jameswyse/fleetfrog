@@ -672,8 +672,7 @@ fn archiving_shows_what_moves_where_and_how_to_put_it_back() {
 The whole folder moves, ignored files too. A program using it can break.
 FleetFrog adds a number if something is already there.
 The last scan doesn't count ignored files, or changes in linked worktrees.
-Archive it with
-  fleetfrog actions run archive --target orchard 'copies=[{"machineId":"m-1","path":"/home/kit/src/orchard"}]'
+Archive it with fleetfrog actions run archive --target orchard
 Put it back later with fleetfrog actions unarchive --target orchard
 "#
     );
@@ -720,8 +719,7 @@ fn the_trash_says_where_things_go_back_to_and_when_they_are_deleted() {
 GOES BACK TO           MACHINE       TRASHED  DELETED
 /home/kit/src/orchard  potting-shed  3d ago   in 2d
 
-Put it back with
-  fleetfrog actions run restore --target all 'items=[{"item":{"_tag":"Checkout","id":"/home/kit/src/orchard"},"machineId":"m-1"}]'
+Put it back with fleetfrog actions run restore --target all
 FleetFrog picks another name if the old one is taken.
 "#
     );

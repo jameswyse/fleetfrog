@@ -1,4 +1,9 @@
-use super::{arguments::Request, connection::Account, terminal::Screen};
+use super::{
+    arguments::Request,
+    connection::Account,
+    page::{one_line, shell_word},
+    terminal::Screen,
+};
 use serde_json::{Map, Value, json};
 use std::io::{self, IsTerminal, Write};
 
@@ -85,6 +90,49 @@ fn everything_ready(current: &Value, keys: &[&str], none: &str) -> Result<Value,
         return Err(invalid(none));
     }
     Ok(Value::Array(ready))
+}
+
+fn one_ready(current: &Value, area: &str, target: &str, key: &str) -> Result<Value, String> {
+    let ready: Vec<&Value> = current
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry.get("blocked").is_some_and(Value::is_null))
+        .collect();
+    let list = format!(
+        "fleetfrog actions list {area} --target {}",
+        shell_word(target)
+    );
+    match ready.as_slice() {
+        [entry] => Ok(json!([{"machineId": entry["machineId"], key: entry[key]}])),
+        [] => Err(invalid(&format!("Nothing is ready. Check with {list}."))),
+        _ => {
+            let choices = ready
+                .iter()
+                .map(|entry| {
+                    let description = [
+                        entry["machine"].as_str(),
+                        entry["path"].as_str().or_else(|| entry["name"].as_str()),
+                        entry["item"]["path"].as_str(),
+                        entry["commit"]
+                            .as_str()
+                            .map(|sha| sha.get(..7).unwrap_or(sha)),
+                        entry["trashedAt"].as_str(),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .map(one_line)
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                    format!("  {description}")
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            Err(invalid(&format!(
+                "Several are ready. Choose one from {list}.\n{choices}"
+            )))
+        }
+    }
 }
 
 impl Account {
@@ -278,6 +326,19 @@ impl Account {
             )?;
             given.insert("items".into(), ready);
         }
+        if given.is_empty()
+            && let Some(target) = args["target"].as_str()
+        {
+            let selection = match area {
+                "archive" | "unarchive" => Some(("copies", "path")),
+                "restore" => Some(("items", "item")),
+                _ => None,
+            };
+            if let Some((field, key)) = selection {
+                let chosen = one_ready(&page["current"], area, target, key)?;
+                given.insert(field.into(), chosen);
+            }
+        }
         if !fleet && given.is_empty() {
             return Err(invalid("Give at least one setting to change."));
         }
@@ -388,6 +449,21 @@ impl Account {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_single_ready_trash_item_keeps_its_exact_identity() {
+        let item =
+            json!({"_tag": "Stash", "path": "/repo", "ref": "refs/fleetfrog/stashes/example"});
+        let current = json!([
+            {"machineId": "m1", "blocked": "offline", "item": {"_tag": "Checkout", "id": "other"}},
+            {"machineId": "m2", "blocked": null, "item": item},
+        ]);
+
+        assert_eq!(
+            one_ready(&current, "restore", "orchard", "item").unwrap(),
+            json!([{"machineId": "m2", "item": item}]),
+        );
+    }
 
     #[test]
     fn typed_settings_preserve_strings_that_look_like_resets_or_numbers() {

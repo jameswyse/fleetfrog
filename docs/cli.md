@@ -88,7 +88,7 @@ fleetfrog actions run inspect --target orchard machine-id=studio path=/Users/sam
 fleetfrog actions run disk-use --target studio change=Start
 fleetfrog actions run update-agent --target all
 fleetfrog actions run folders --target studio change=Add 'path=~/Work'
-fleetfrog actions run archive --target orchard 'copies=[{"machineId":"…","path":"/Users/sam/Projects/orchard"}]'
+fleetfrog actions run archive --target orchard
 fleetfrog actions run trash --target "$inspection"
 fleetfrog actions run delete-copy --target "$inspection"
 fleetfrog actions run remove-worktree --target "$inspection"
@@ -103,8 +103,8 @@ fleetfrog actions run remove-machine --target studio
 - `disk-use` measures what fills a machine's main disk. Run `fleetfrog actions list disk-use --target studio` for the result.
 - `update-agent` takes a machine name or ID, or `all` for every agent older than the hub. Each agent restarts. Machines with repo actions queued or running are skipped, and the result says why.
 - `folders` changes where FleetFrog looks for repos. Removing a folder deletes no files. The result lists the copies FleetFrog stops tracking until you add the folder again.
-- `archive` moves whole copies to the machine's Archive folder, and `unarchive` moves them back. The list shows unpushed branches and stashes. Run `inspect` first to see ignored files too. Take each `machineId` and `path` from the list. To set the folder, run `fleetfrog settings set machines --target studio 'archive-folder=~/Archive'`.
-- `trash` moves the copy you inspected to the Trash with everything in it. If the copy has changed since, nothing moves and you inspect it again. The Trash uses disk space until it's emptied. `restore` puts back copies, branches and stashes.
+- `archive` moves whole copies to the machine's Archive folder, and `unarchive` moves them back. The list shows unpushed branches and stashes. Run `inspect` first to see ignored files too. When one copy is ready, give its repo or machine as `--target`. To pick from several, pass the choices from the list, such as `'copies=[{"machineId":"…","path":"/Users/sam/Projects/orchard"}]'`. To set the folder, run `fleetfrog settings set machines --target studio 'archive-folder=~/Archive'`.
+- `trash` moves the copy you inspected to the Trash with everything in it. If the copy has changed since, nothing moves and you inspect it again. The Trash uses disk space until it's emptied. `restore` puts back copies, branches and stashes. When one item is ready, give its repo or machine as `--target`. To pick from several, pass `items` from the list.
 - `delete-copy` asks to delete the copy you inspected for good, skipping the Trash. Remove its linked worktrees first.
 - `empty-trash` asks to delete everything in the Trash for a repo, a machine or `all`. To choose items, pass them from the list, such as `'items=[{"machineId":"…","item":{"_tag":"Checkout","id":"…"}}]'`.
 - `remove-worktree` deletes the folder of the linked worktree you inspected, caches included. Its branch stays in the repo. The machine's agent must be at least as new as the hub. If it has changes, ignored files other than caches, or a lock, you approve it first. Its changes go to a new stash, or to the Trash with `changes=Discard`. It refuses while a rebase, merge or other Git operation is in progress.
