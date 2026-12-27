@@ -629,6 +629,7 @@ export const LibraryItemPage = Html.component({
                     title: item.title,
                     kind: shown.kind,
                     version: item.shown.version,
+                    lastVersion: item.lastVersion ?? item.shown.version,
                     versions: item.versions.map(({ version }) => version),
                     savedBy: saverName(shown),
                     savedAt: instant(shown.savedAt),

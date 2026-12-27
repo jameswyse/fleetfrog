@@ -184,6 +184,7 @@ export const LibraryItem = Schema.Struct({
   createdAt: Schema.String,
   size: Count,
   trashedAt: Schema.NullOr(Schema.String),
+  lastVersion: Schema.optionalKey(Version),
   versions: Schema.NonEmptyArray(SavedVersion),
   trashedVersion: Schema.optionalKey(SavedVersion),
   archived: Schema.optionalKey(

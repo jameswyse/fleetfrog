@@ -149,6 +149,7 @@ const Props = Schema.Struct({
   title: Schema.String,
   kind: LibraryKind,
   version: Schema.Int,
+  lastVersion: Schema.Int,
   versions: Schema.Array(Schema.Int),
   savedBy: Schema.String,
   savedAt: Schema.NullOr(Schema.DateTimeUtc),
@@ -291,9 +292,14 @@ export const FilePreview = Html.component({
       const ticks = canEdit ? loadedValue(h.queries.ticks) : null;
       const ticksSaved = ticks?.status === "saved";
 
+      const savedTicks =
+        ticks?.saved.filter(
+          (saved) =>
+            saved.version > h.props.lastVersion || h.props.versions.includes(saved.version),
+        ) ?? [];
+
       const awaitsTicks =
-        ticks !== null &&
-        (ticks.status === "saving" || ticks.saved.some((saved) => saved.version > h.props.version));
+        ticks?.status === "saving" || savedTicks.some((saved) => saved.version > h.props.version);
 
       const hasDraft =
         placeWhere(isText, shownProps) !== undefined && loadedValue(h.queries.draft) === true;
@@ -407,7 +413,7 @@ export const FilePreview = Html.component({
                   place: "dashboard",
                   pageScrolls: false,
                   wantsPicture,
-                  ticks: ticks && { waiting: ticks.waiting, saved: ticks.saved },
+                  ticks: ticks && { waiting: ticks.waiting, saved: savedTicks },
                 },
                 onEmit: {
                   ChoseFile: ({ path: chosen }) => Message.ChoseFile({ path: chosen }),

@@ -435,6 +435,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         createdAt: found.versions.at(-1)?.savedAt ?? found.versions[0].savedAt,
         size: found.versions.reduce((total, { size }) => total + size, 0),
         trashedAt: isTrashed(targets, item) ? "2026-09-01T07:00:00.000Z" : null,
+        lastVersion: found.versions[0].version,
         versions,
         ...(!versions.includes(shown) && { trashedVersion: shown }),
         ...describeArchive(yield* Ref.get(items), yield* Ref.get(archives), item),

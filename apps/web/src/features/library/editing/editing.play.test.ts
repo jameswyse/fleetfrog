@@ -450,6 +450,26 @@ test(
       yield* change(yield* Ref.get(hub.items));
       yield* visit(AppRoute.print(latest));
       yield* play.expect(task("Prime the pump")).toBeChecked(false);
+      yield* play.click(button("Edit"));
+      yield* play.expect(editor).toHaveValue(chores);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Edit uses the current version when a checkbox save went straight to the trash",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* afterAMoment;
+      assert.equal(hub.saves.length, 1);
+      yield* play.expect(button("Edit")).toHaveAttribute("aria-disabled", "true");
+      yield* Ref.set(hub.trashed, [{ item, version: 3 }]);
+      yield* change(yield* Ref.get(hub.items));
+      yield* play.expect(task("Prime the pump")).toBeChecked(false);
+      yield* play.click(button("Edit"));
+      yield* play.expect(editor).toHaveValue(chores);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
