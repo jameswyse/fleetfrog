@@ -135,6 +135,7 @@ const capabilities = {
   checksGitState: true,
   checksDiscard: true,
   fastForwardsBranches: true,
+  checksCleanup: true,
 };
 
 const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
@@ -144,6 +145,13 @@ const configuration = {
   schedule: { statusSeconds: 10, discoverySeconds: 600, githubSeconds: 300 },
   collectSessions: historyTools,
   limitTools: ["codex", "claude-code", "grok-build", "antigravity"],
+};
+
+const cleanup = {
+  repositoryKey: "remote:git.example.invalid/fixture/repo",
+  folderId: "fixture",
+  branch,
+  commit: sha,
 };
 
 const stream = [
@@ -164,6 +172,24 @@ const stream = [
   tag("Refresh"),
   tag("RefreshLimits"),
   ...actions.map(run),
+  ...[
+    tag("Archive", { path }),
+    tag("Delete", { path, fingerprint, discardUniqueWork: false }),
+    tag("Trash", { path, fingerprint, removeCaches: true }),
+    tag("RemoveWorktree", {
+      path,
+      worktree,
+      fingerprint,
+      discardChanges: false,
+      deleteBranch: null,
+    }),
+  ].map((request) =>
+    tag("RunCleanup", {
+      runId,
+      request,
+      target: request._tag === "RemoveWorktree" ? { ...cleanup, branch: null } : cleanup,
+    }),
+  ),
   tag("RunAction", {
     runId,
     request: tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
@@ -542,7 +568,10 @@ const diskUse = {
     incomplete: kind === "containers",
     parts: [{ name: "fixture", bytes: 1024 }],
   })),
-  checkouts: [checkoutDiskUse, { ...checkoutDiskUse, path: worktree, changedAt: null }],
+  checkouts: [
+    { ...checkoutDiskUse, cleanup },
+    { ...checkoutDiskUse, path: worktree, changedAt: null, cleanup: { ...cleanup, branch: null } },
+  ],
 };
 
 const worktreeInspection = {

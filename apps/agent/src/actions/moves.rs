@@ -363,6 +363,17 @@ pub async fn perform_checkout_move(
     if !crate::checkout_disks::destinations_available(&destinations).await {
         return Err(failed(crate::silent_drives::NOT_ANSWERING));
     }
+    if let Some(target) = context.cleanup {
+        if !planned.links.is_empty() {
+            return Err(failed("Remove the linked worktrees first."));
+        }
+        if let Err(error) = target.before_move(&planned.main.from, context.cancel).await {
+            return Err(match error {
+                crate::process::GitError::Failed(message) => failed(message),
+                crate::process::GitError::Interrupted => failed("Clean up was interrupted."),
+            });
+        }
+    }
     match move_folder(&planned.main) {
         MoveResult::Moved => {}
         MoveResult::Taken => {

@@ -115,6 +115,13 @@ fn parse_table(text: &str, devices: &Path) -> Mounts {
 }
 
 impl Mounts {
+    pub fn mounted_under(&self, path: &str) -> Option<&str> {
+        self.entries
+            .keys()
+            .find(|point| paths::is_within(point, path))
+            .map(String::as_str)
+    }
+
     pub async fn read() -> Result<Self, String> {
         ask("mount table", read_mounts)
             .await
@@ -532,6 +539,15 @@ pub async fn destinations_available(destinations: &[&str]) -> bool {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn a_mount_inside_a_checkout_includes_bind_mounts_on_the_same_disk() {
+        let mounts = mounted(&[("/", "disk"), ("/app/target", "disk"), ("/app2", "other")]);
+        assert_eq!(mounts.mounted_under("/app"), Some("/app/target"));
+        assert_eq!(mounts.mounted_under("/app/target"), Some("/app/target"));
+        assert_eq!(mounts.mounted_under("/app/src"), None);
+        assert_eq!(mounts.mounted_under("/ap"), None);
+    }
 
     fn mounted(points: &[(&str, &str)]) -> Mounts {
         Mounts {

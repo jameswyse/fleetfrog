@@ -83,6 +83,7 @@ pub struct State {
     pub target_version: Option<&'static str>,
     pub reports: Vec<Value>,
     pub inspections: Vec<Value>,
+    pub disk_use: Vec<Value>,
     pub outcomes: Vec<Value>,
     pub unanswered_report: Option<String>,
     pub limits: Option<Value>,
@@ -276,6 +277,10 @@ impl State {
                 self.outcomes.push(payload["update"]["outcome"].clone());
                 Answer::Reply(Value::Null)
             }
+            "ReportDiskUse" => {
+                self.disk_use.push(payload["result"].clone());
+                Answer::Reply(Value::Null)
+            }
             "ReportInspection" => {
                 self.inspections.push(payload["result"].clone());
                 Answer::Reply(Value::Null)
@@ -343,13 +348,18 @@ pub struct World {
 
 impl World {
     pub async fn new() -> World {
+        Self::new_in(&std::env::temp_dir()).await
+    }
+
+    pub async fn new_in(parent: &Path) -> World {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let home = std::env::temp_dir().join(format!(
+        let home = parent.join(format!(
             "fleetfrog-sessions-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         ));
-        fs::create_dir_all(home.join("config")).unwrap();
+        fs::create_dir(&home).unwrap();
+        fs::create_dir(home.join("config")).unwrap();
         let home = home.canonicalize().unwrap();
         fs::write(home.join("gitconfig"), "[maintenance]\nauto = false\n").unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();

@@ -984,6 +984,7 @@ async fn pull_stopped_once_written(
     let output = ActionOutput::new();
     let context = Context {
         guard: None,
+        cleanup: None,
         cancel: &cancel,
         output: &output,
     };

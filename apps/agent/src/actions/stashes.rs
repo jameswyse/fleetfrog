@@ -328,6 +328,7 @@ mod tests {
         let before = git(&root, &["stash", "list", "--format=%H %gs"]);
         let context = Context {
             guard: None,
+            cleanup: None,
             cancel: &Cancel::new(),
             output: &ActionOutput::new(),
         };
@@ -357,6 +358,7 @@ mod tests {
         let before = git(&root, &["stash", "list", "--format=%H %gs"]);
         let context = Context {
             guard: None,
+            cleanup: None,
             cancel: &Cancel::new(),
             output: &ActionOutput::new(),
         };
@@ -388,6 +390,7 @@ mod tests {
         let cancel = Cancel::new();
         let context = Context {
             guard: None,
+            cleanup: None,
             output: &output,
             cancel: &cancel,
         };

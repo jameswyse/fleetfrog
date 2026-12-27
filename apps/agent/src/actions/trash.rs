@@ -200,6 +200,9 @@ pub async fn delete_checkout(
     }
 
     let inspection = inspect_checkout(location, fetch, context.cancel).await?;
+    if context.cleanup.is_some() {
+        super::cleanup::check_clone(&inspection)?;
+    }
     let worktrees = git::read_linked_worktrees(&location.path, &location.common_directory).await?;
     let contents = checkout_contents(location, &worktrees).await?;
 
@@ -213,7 +216,7 @@ pub async fn delete_checkout(
     if inspection.fingerprint != fingerprint || changed_since {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
-    if !discard_unique_work && !inspection.nothing_unique() {
+    if context.cleanup.is_none() && !discard_unique_work && !inspection.nothing_unique() {
         return Ok(skipped(SkipReason::UniqueWork));
     }
 
@@ -258,6 +261,11 @@ pub async fn delete_checkout(
         && let Some(nested) = crate::inspect::nested_repository(&location.path).await?
     {
         return Ok(failed(crate::inspect::nested_repository_problem(&nested)));
+    }
+    if let Some(target) = context.cleanup {
+        target
+            .before_removal(&location.path, &location.common_directory)
+            .await?;
     }
     if let Err(error) = store::remove_tree(location.path.clone()).await {
         return Ok(failed(format!(
