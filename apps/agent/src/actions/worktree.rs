@@ -88,6 +88,8 @@ async fn private_tips(path: &str, directory: &str) -> Result<String, GitError> {
             "rev-list",
             "--no-walk",
             "--glob=refs/worktree/*",
+            "--glob=refs/bisect/*",
+            "--glob=refs/rewritten/*",
         ],
     )
     .await?)
@@ -220,7 +222,9 @@ pub async fn remove_worktree(
                 return Ok(changed());
             }
         }
-        if tips != private_tips(path, &directory).await? {
+        if tips != private_tips(path, &directory).await?
+            || operation_in_progress(path, &directory).await.is_some()
+        {
             return Ok(changed());
         }
         let (stashed_files, discarded_files) = match (discard_changes, discarded) {

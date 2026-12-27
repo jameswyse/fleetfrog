@@ -6,6 +6,28 @@ import { planArchive } from "./archiveAvailability.ts";
 const checkout = checkoutWith({ ...mainGit, worktrees: [] });
 
 describe("planArchive", () => {
+  test("checks the configured Archive folder and the folders the links point to", () => {
+    const linked = {
+      ...machine,
+      archiveFolder: "~/Archive",
+      resolvedArchiveFolder: "/storage/.archive",
+      discoveryRoots: [{ path: "~/Code", resolvedPath: "/home/dev/Projects", status: "Folder" }],
+    } as const;
+
+    assert.deepEqual(planArchive({ machine: linked, checkout }), {
+      _tag: "Ready",
+      destination: "/storage/.archive/shop",
+      worktrees: [],
+    });
+    assert.equal(
+      planArchive({
+        machine: { ...linked, resolvedArchiveFolder: "/home/dev" },
+        checkout,
+      })._tag,
+      "NeedsFolder",
+    );
+  });
+
   test("refuses an Archive folder inside the checkout", () => {
     const plan = planArchive({
       machine: {

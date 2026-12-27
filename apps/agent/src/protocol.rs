@@ -789,6 +789,8 @@ pub enum FolderStatus {
 pub struct ReportedRoot {
     pub path: String,
     pub status: FolderStatus,
+    #[serde(rename = "resolvedPath", skip_serializing_if = "Option::is_none")]
+    pub resolved_path: Option<String>,
 }
 
 // Machines.

@@ -23,7 +23,7 @@ export type UnarchivePlan =
   | { readonly _tag: "Blocked"; readonly reason: string };
 
 function roots(machine: Machine) {
-  return machine.discoveryRoots.map(({ path }) => path);
+  return machine.discoveryRoots.map(({ path, resolvedPath }) => resolvedPath ?? path);
 }
 
 const unusableFolderReason =
@@ -31,15 +31,26 @@ const unusableFolderReason =
 
 const notFolderProblem = "Something other than a folder is at this path";
 
-function archiveFolderUsable(machine: Machine) {
-  return (
-    machine.archiveFolder !== null &&
-    checkArchiveFolder({
-      folder: machine.archiveFolder,
-      home: machine.info.homeDirectory,
-      roots: roots(machine),
-    })._tag === "Valid"
-  );
+export function archivePath(machine: Machine) {
+  if (machine.archiveFolder === null) {
+    return null;
+  }
+
+  const home = machine.info.homeDirectory;
+
+  const configured = checkArchiveFolder({
+    folder: machine.archiveFolder,
+    home,
+    roots: machine.discoveryRoots.map(({ path }) => path),
+  });
+
+  if (configured._tag !== "Valid") {
+    return null;
+  }
+
+  const archive = machine.resolvedArchiveFolder ?? configured.path;
+
+  return roots(machine).some((root) => isWithin(expandHome(root, home), archive)) ? null : archive;
 }
 
 export function linkedWorktrees(checkout: Checkout): ReadonlyArray<LinkedWorktree> {
@@ -73,11 +84,11 @@ export function archivePlan(options: {
     return { _tag: "NeedsFolder", problem: notFolderProblem };
   }
 
-  if (!archiveFolderUsable(machine)) {
+  const archive = archivePath(machine);
+
+  if (archive === null) {
     return { _tag: "NeedsFolder", problem: unusableFolderReason };
   }
-
-  const archive = expandHome(machine.archiveFolder, machine.info.homeDirectory);
 
   const destinationOf = (path: string) =>
     archiveDestination({
@@ -115,7 +126,9 @@ export function unarchivePlan(options: {
     return { _tag: "Blocked", reason: "The machine has no Archive folder set" };
   }
 
-  if (!archiveFolderUsable(machine)) {
+  const archive = archivePath(machine);
+
+  if (archive === null) {
     return {
       _tag: "Blocked",
       reason: `${unusableFolderReason}. Change it in the machine's settings`,
@@ -125,7 +138,7 @@ export function unarchivePlan(options: {
   const destination = unarchiveDestination({
     path: checkout.path,
     originalPath: checkout.placement._tag === "Archive" ? checkout.placement.originalPath : null,
-    archive: expandHome(machine.archiveFolder, machine.info.homeDirectory),
+    archive,
     home: machine.info.homeDirectory,
     roots: roots(machine),
   });
@@ -133,9 +146,9 @@ export function unarchivePlan(options: {
   if (
     destination &&
     machine.discoveryRoots.some(
-      ({ path, status }) =>
+      ({ path, resolvedPath, status }) =>
         status === "Unavailable" &&
-        isWithin(destination, expandHome(path, machine.info.homeDirectory)),
+        isWithin(destination, expandHome(resolvedPath ?? path, machine.info.homeDirectory)),
     )
   ) {
     return { _tag: "Blocked", reason: "The destination folder is unavailable" };

@@ -218,7 +218,15 @@ fn inspect_roots(
             inventory.remember_folder(&path, &resolved, mounts);
             status
         };
-        reported.push(ReportedRoot { path, status });
+        let resolved_path = inventory
+            .resolved_folder(&path)
+            .filter(|resolved| **resolved != root_path(&path))
+            .cloned();
+        reported.push(ReportedRoot {
+            path,
+            status,
+            resolved_path,
+        });
     }
     reported
 }

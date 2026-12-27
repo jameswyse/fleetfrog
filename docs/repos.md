@@ -68,6 +68,8 @@ Before it removes a copy, FleetFrog checks for work that exists only on that mac
 
 To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page, or under **View** on a smaller screen.
 
+If a repository folder or the Archive folder is a symbolic link, FleetFrog shows the destination using the path the link points to. It keeps the subfolders under that path.
+
 To protect a branch from **Tidy branches**, add its name in **Settings › Cleanup**.
 
 ## See what happened

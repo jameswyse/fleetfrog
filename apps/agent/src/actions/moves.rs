@@ -240,7 +240,8 @@ pub async fn plan_checkout_move(
             .map_err(CommandFailed::from)?
         {
             return Ok(Err(failed(format!(
-                "The worktree at {known} still uses this checkout. Run `git worktree repair` from that worktree before moving this checkout."
+                "A worktree still uses this checkout. From the main checkout, run `{}` before moving it.",
+                git::repair_command(known)
             ))));
         }
     }

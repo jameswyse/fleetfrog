@@ -600,14 +600,14 @@ pub async fn registered_worktrees(
     common: &str,
 ) -> Result<Vec<WorktreeRecord>, CommandFailed> {
     let records = list_worktrees(directory).await?;
-    registration_problem(common, records.len().saturating_sub(1)).await?;
+    broken_registration(common, records.len().saturating_sub(1)).await?;
     Ok(records)
 }
 
-pub async fn registration_problem(
+async fn broken_registration(
     common: &str,
     expected: usize,
-) -> Result<Option<String>, CommandFailed> {
+) -> Result<Option<PathBuf>, CommandFailed> {
     let folder = Path::new(common).join("worktrees");
     let problem = silent_drives::ask_in_steps(common, move |steps| {
         let entries = match std::fs::read_dir(&folder) {
@@ -639,10 +639,48 @@ pub async fn registration_problem(
         Ok::<_, Silent>(problem.or_else(|| (count != expected).then_some(folder)))
     })
     .await??;
-    Ok(problem.map(|path| format!(
-        "Check the worktree registration at {}. Run `git worktree repair` for a worktree you still use, or `git worktree prune` if you removed it.",
+    Ok(problem)
+}
+
+pub async fn registration_problem(
+    common: &str,
+    expected: usize,
+) -> Result<Option<String>, CommandFailed> {
+    let Some(path) = broken_registration(common, expected).await? else {
+        return Ok(None);
+    };
+    let repair = match registered_path(common, &path).await {
+        Some(worktree) => repair_command(&worktree),
+        None => "git worktree repair <worktree-path>".to_string(),
+    };
+    Ok(Some(format!(
+        "Check the worktree registration at {}. From the main checkout, run `{repair}` if you still use the worktree, or `git worktree prune` if you removed it.",
         path.display()
     )))
+}
+
+pub fn repair_command(worktree: &str) -> String {
+    format!("git worktree repair '{}'", worktree.replace('\'', r"'\''"))
+}
+
+async fn registered_path(common: &str, registration: &Path) -> Option<String> {
+    let inventory = crate::checkout_disks::Inventory::load().await.ok()?;
+    for (path, checkout) in inventory.saved_checkouts() {
+        if checkout.common() != common || Path::new(path).join(".git") == Path::new(common) {
+            continue;
+        }
+        let worktree = path.clone();
+        let target = silent_drives::ask(path, move || {
+            git_file_target(&worktree)?.canonicalize().ok()
+        })
+        .await
+        .ok()
+        .flatten();
+        if target.as_deref() == Some(registration) {
+            return Some(path.clone());
+        }
+    }
+    None
 }
 
 pub fn git_file_target(worktree: &str) -> Option<PathBuf> {

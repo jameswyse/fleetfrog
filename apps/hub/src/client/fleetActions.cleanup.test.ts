@@ -90,6 +90,70 @@ test(
 );
 
 test(
+  "archive and unarchive follow a linked repo folder and keep its subfolders",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, setRoots, copy, list } = yield* cleanupClient;
+      yield* setRoots(["/default", "/projects"]);
+      const originalPath = "/volume/team/backend";
+      const path = "/storage/team/backend";
+      yield* hub.agent.Report(
+        {
+          report: {
+            _tag: "Discovery",
+            roots: [
+              { path: "/projects", resolvedPath: "/volume", status: "Folder" },
+              { path: "/archive", resolvedPath: "/storage", status: "Folder" },
+            ],
+            checkouts: [{ ...copy, path: originalPath }],
+            completedAt: hub.now,
+          },
+        },
+        hub.asMachine,
+      );
+      yield* hub.feed.invalidate;
+      assert.match((yield* list("folders", machineId)).current, {
+        folders: [{ copiesOnlyHere: 0 }, { copiesOnlyHere: 1 }],
+      });
+      assert.match((yield* list("archive", machineId)).current, [{ movesTo: path }]);
+      yield* hub.checkouts.replace({
+        machineId,
+        checkouts: [
+          { ...copy, path, placement: { _tag: "Archive", originalPath, archivedAt: hub.now } },
+        ],
+      });
+      yield* hub.feed.invalidate;
+      assert.match((yield* list("unarchive", machineId)).current, [{ movesTo: originalPath }]);
+    }),
+  ),
+);
+
+test(
+  "an ignored Archive folder cannot keep a copy in the next scan",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, setRoots, copy, list } = yield* cleanupClient;
+      yield* setRoots(["/volume/a", "/volume/b"]);
+      yield* hub.agent.Report(
+        {
+          report: {
+            _tag: "Discovery",
+            roots: [{ path: "/archive", resolvedPath: "/volume", status: "Folder" }],
+            checkouts: [{ ...copy, path: "/volume/a/backend" }],
+            completedAt: hub.now,
+          },
+        },
+        hub.asMachine,
+      );
+      yield* hub.feed.invalidate;
+      assert.match((yield* list("folders", machineId)).current, {
+        folders: [{ copiesOnlyHere: 1 }, { copiesOnlyHere: 0 }],
+      });
+    }),
+  ),
+);
+
+test(
   "unarchive puts a copy back in its repository folder",
   liveEffect(() =>
     Effect.gen(function* () {

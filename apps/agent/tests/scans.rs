@@ -773,6 +773,19 @@ async fn losing_access_to_a_symlinked_folder_does_not_remove_its_checkouts() {
     world
         .until("a first reading", |s| latest_status(s, &path).is_some())
         .await;
+    let reports = world.state().reports.clone();
+    assert!(reports.iter().any(|report| {
+        report
+            .get("roots")
+            .or_else(|| report.get("discoveredRoots"))
+            .and_then(Value::as_array)
+            .is_some_and(|roots| {
+                roots.iter().any(|root| {
+                    root["path"] == world.text_path("Code")
+                        && root["resolvedPath"] == world.text_path("Private/code")
+                })
+            })
+    }));
     world.state().reports.clear();
     std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o000)).unwrap();
     world
@@ -1098,7 +1111,7 @@ async fn a_hidden_worktree_index_blocks_permanent_deletion_after_discovery() {
         .as_str()
         .unwrap();
     assert!(
-        message.contains("sale") && message.contains("git worktree repair"),
+        message.contains("sale") && message.contains(&format!("git worktree repair '{tree}'")),
         "{message}"
     );
     assert!(latest_status(&state, &main).is_some_and(Value::is_object));
@@ -1548,7 +1561,7 @@ async fn archive_preserves_a_linked_checkout_omitted_by_git() {
         assert_eq!(outcome["_tag"], "Failed", "{outcome}");
         let message = outcome["message"].as_str().unwrap();
         assert!(
-            message.contains(&tree) && message.contains("git worktree repair"),
+            message.contains(&format!("git worktree repair '{tree}'")),
             "{message}"
         );
         assert!(world.path("Projects/main/.git").is_dir());

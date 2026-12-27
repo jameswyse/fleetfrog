@@ -86,7 +86,11 @@ export const HubCommand = Schema.TaggedUnion({
 });
 export type HubCommand = typeof HubCommand.Type;
 
-export const ReportedRoot = Schema.Struct({ path: ReportedText, status: FolderStatus });
+export const ReportedRoot = Schema.Struct({
+  path: ReportedText,
+  status: FolderStatus,
+  resolvedPath: Schema.optionalKey(ReportedText),
+});
 export type ReportedRoot = typeof ReportedRoot.Type;
 
 export const ScanReport = Schema.TaggedUnion({
