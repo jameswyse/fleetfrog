@@ -395,6 +395,15 @@ fn clone(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     #[derive(Deserialize)]
     struct Root {
         path: String,
+        status: Option<String>,
+    }
+    impl Root {
+        fn is_usable(&self) -> bool {
+            !matches!(
+                self.status.as_deref(),
+                Some("Missing" | "NotFolder" | "Unavailable")
+            )
+        }
     }
     let Clone {
         repositories,
@@ -446,7 +455,7 @@ fn clone(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     let ready = machines
         .iter()
         .filter(|machine| machine.blocked.is_none())
-        .find_map(|machine| Some((machine, machine.roots.first()?)));
+        .find_map(|machine| Some((machine, machine.roots.iter().find(|root| root.is_usable())?)));
     if let Some((machine, root)) = ready
         && let Some(repository) = repositories.iter().find(|repo| repo.blocked.is_none())
     {

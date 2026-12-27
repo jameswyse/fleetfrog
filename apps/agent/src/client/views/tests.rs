@@ -448,7 +448,8 @@ barn
 Containers       over 200 GB  ████████░░░░░░░░
 Everything else       200 GB  ████████░░░░░░░░
 
-Measure it again with fleetfrog actions run disk-use --target barn change=Start
+Measure it again with
+  fleetfrog actions run disk-use --target barn change=Start
 "
     );
 }
@@ -549,9 +550,7 @@ fn an_agent_whose_update_failed_is_tried_again_by_name() {
         json!({"area": "update-agent", "target": "all"}),
     );
     assert!(
-        shown.ends_with(
-            "Try a failed one again with fleetfrog actions run update-agent --target barn\n"
-        ),
+        shown.ends_with("Try barn again with fleetfrog actions run update-agent --target m\n"),
         "{shown}"
     );
 }
@@ -576,7 +575,8 @@ fn a_repo_that_cannot_be_cloned_says_why_and_suggests_nothing() {
     let answer = |blocked: Value| {
         json!({"current": {
             "repositories": [{"repositoryKey": "remote:example.test/orchard", "name": "orchard", "blocked": blocked}],
-            "machines": [{"machineId": "m", "name": "barn", "blocked": null, "roots": [{"path": "/work"}]}]}})
+            "machines": [{"machineId": "m", "name": "barn", "blocked": null, "roots": [
+                {"path": "/gone", "status": "Missing"}, {"path": "/work", "status": "Folder"}]}]}})
     };
     let input = json!({"area": "clone", "target": "orchard"});
     let blocked = at(
@@ -619,4 +619,20 @@ fn a_library_file_that_is_not_text_can_still_be_opened() {
     assert!(!shown.contains("Files"), "{shown}");
     let shown = file(json!({"reason": "LibraryFileMissing"}));
     assert!(shown.contains("The file is missing"), "{shown}");
+}
+
+#[test]
+fn a_folder_the_agent_cannot_create_says_what_to_do() {
+    let answer = json!({"applied": "ChangeFolder",
+        "help": "If it doesn't exist, create it on the machine."});
+    let shown = at(
+        80,
+        "actions-run",
+        &answer,
+        json!({"area": "folders", "target": "barn"}),
+    );
+    assert!(
+        shown.starts_with("Saved.\n\nIf it doesn't exist, create it on the machine.\n"),
+        "{shown}"
+    );
 }

@@ -460,9 +460,15 @@ impl<'a> Page<'a> {
 
     pub fn hint(&mut self, words: &str, command: impl AsRef<str>) {
         self.aside();
-        self.out.push_str(&self.screen.paint(Tone::Quiet, words));
-        self.out.push(' ');
-        self.out.push_str(&clean(command.as_ref()));
+        let command = clean(command.as_ref());
+        if width(words) + 1 + width(&command) > self.screen.width {
+            self.prose(0, Tone::Quiet, words, None);
+            self.out.push_str("  ");
+        } else {
+            self.out.push_str(&self.screen.paint(Tone::Quiet, words));
+            self.out.push(' ');
+        }
+        self.out.push_str(&command);
         self.out.push('\n');
         self.noted_at = self.out.len();
     }
@@ -600,7 +606,7 @@ mod tests {
         page.note("Nothing is deleted.");
         assert_eq!(
             page.finish(),
-            "Pond\n\nOpen it with fleetfrog open '/work/two  ponds.'\nNothing is deleted.\n"
+            "Pond\n\nOpen it with\n  fleetfrog open '/work/two  ponds.'\nNothing is deleted.\n"
         );
     }
 

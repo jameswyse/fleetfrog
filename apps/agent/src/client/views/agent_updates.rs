@@ -123,7 +123,10 @@ pub fn list(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
         .iter()
         .find(|agent| agent.is_ready() && !agent.joins_all())
     {
-        page.hint("Try a failed one again with", update(&failed.name));
+        page.hint(
+            &format!("Try {} again with", one_line(&failed.name)),
+            update(&failed.machine_id),
+        );
     }
     Some(())
 }

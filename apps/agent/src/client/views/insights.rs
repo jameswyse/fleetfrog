@@ -161,14 +161,14 @@ fn nested_more(more: u64, columns: usize) -> Option<Vec<Cell>> {
     })
 }
 
-fn note_nested(page: &mut Page, count: &str, by: &str, split: &str) {
+fn note_nested(page: &mut Page, by: &str, split: &str) {
     if matches!(
         by,
         "tool" | "program" | "model" | "project" | "agent" | "machine"
     ) {
         page.hint(
-            &format!("See everything in one {by} with"),
-            format!("fleetfrog insights show{count} --by {split} --{by} <{by}>"),
+            &format!("See more of one {by} with the same dates and filters, and"),
+            format!("--by {split} --{by} <{by}> --limit 25"),
         );
     }
 }
@@ -221,7 +221,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         );
         note_more(page, "insights-show", groups.len(), more);
         if groups.iter().any(|group| group.more > 0) {
-            note_nested(page, " --count turns", by, split);
+            note_nested(page, by, split);
         }
         return Some(());
     }
@@ -268,7 +268,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     );
     note_more(page, "insights-show", groups.len(), more);
     if groups.iter().any(|group| group.more > 0) {
-        note_nested(page, "", by, split);
+        note_nested(page, by, split);
     }
     if total.failed > 0 {
         page.hint("See what went wrong with", "fleetfrog insights failures");

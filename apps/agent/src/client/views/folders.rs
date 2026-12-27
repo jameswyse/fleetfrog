@@ -147,11 +147,11 @@ pub fn changed(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     if let Some(message) = result["folder"]["message"].as_str() {
         page.title("Added the folder to the list, but it couldn't be created.");
         page.prose(0, Tone::Bad, &one_line(message), None);
-    } else if result.is_null() && input["change"] == "Add" {
-        page.title("Added the folder to the list.");
-        page.note("If it doesn't exist, create it on the machine.");
     } else {
         page.title("Saved.");
+        if result.is_null() {
+            page.note(answer["help"].as_str().unwrap_or_default());
+        }
     }
     page.hint(
         "See the folders with",
