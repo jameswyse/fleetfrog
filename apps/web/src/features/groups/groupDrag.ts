@@ -29,15 +29,35 @@ const keepAltForSelecting = (lists: HTMLElement) =>
   Effect.acquireRelease(
     Effect.sync(() => {
       const listening = new AbortController();
+      const capture = { capture: true, signal: listening.signal };
+      let selecting = false;
 
       lists.addEventListener(
         "pointerdown",
         (event) => {
-          if (event.altKey) {
+          selecting = event.altKey;
+
+          if (selecting) {
             event.stopPropagation();
           }
         },
-        { capture: true, signal: listening.signal },
+        capture,
+      );
+
+      window.addEventListener(
+        "click",
+        (event) => {
+          if (
+            selecting &&
+            event.detail > 0 &&
+            event.composedPath().includes(lists) &&
+            lists.ownerDocument.getSelection()?.isCollapsed === false
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        },
+        capture,
       );
 
       return listening;

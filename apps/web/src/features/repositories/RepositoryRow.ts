@@ -149,7 +149,7 @@ export function RepositoryRow<R>(
                     .children(
                       h.span
                         .class(
-                          "group-hover:underline max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate",
+                          "pointer-fine:select-text group-hover:underline max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate",
                         )
                         .children(repository.label),
                     ),
