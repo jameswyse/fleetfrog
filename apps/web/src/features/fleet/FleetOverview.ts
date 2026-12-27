@@ -436,6 +436,11 @@ export const FleetOverview = Html.component({
           shown: h.props.shown,
           status: {
             text: found.join(" and "),
+            separateCount:
+              search.trim() !== "" &&
+              (found.length > 1 ||
+                (onlySandboxes ? foundSandboxes : foundMachines) !==
+                  (chosenGroup?.count ?? machines.length)),
             hint: null,
             note: null,
             searching: false,

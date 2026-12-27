@@ -13,6 +13,7 @@ export const watchSessionReading = Mount.makeStream(
           let pointing = false;
           let pressed = false;
           let dragging = false;
+          let idle: ReturnType<typeof setTimeout> | undefined;
 
           const overRow = (target: EventTarget | null) =>
             target instanceof Element &&
@@ -26,10 +27,9 @@ export const watchSessionReading = Mount.makeStream(
             Queue.offerUnsafe(
               queue,
               window.scrollY > 0 ||
-                pointing ||
                 pressed ||
                 dragging ||
-                overRow(focused) ||
+                (idle !== undefined && (pointing || overRow(focused))) ||
                 Boolean(focused?.closest('[role="menu"],[role="dialog"]')) ||
                 (selection !== null &&
                   !selection.isCollapsed &&
@@ -37,9 +37,25 @@ export const watchSessionReading = Mount.makeStream(
             );
           };
 
+          const activity = (event: Event) => {
+            if (overRow(event.target)) {
+              clearTimeout(idle);
+              idle = setTimeout(() => {
+                idle = undefined;
+                check();
+              }, 5_000);
+            }
+
+            check();
+          };
+
           const point = (event: PointerEvent) => {
-            const target = event.type === "pointerout" ? event.relatedTarget : event.target;
-            pointing = event.pointerType === "mouse" && overRow(target);
+            pointing = event.pointerType === "mouse" && overRow(event.target);
+            activity(event);
+          };
+
+          const leave = (event: PointerEvent) => {
+            pointing = event.pointerType === "mouse" && overRow(event.relatedTarget);
             check();
           };
 
@@ -55,15 +71,17 @@ export const watchSessionReading = Mount.makeStream(
 
           window.addEventListener("scroll", check, options);
           document.addEventListener("selectionchange", check, options);
-          document.addEventListener("focusin", check, options);
+          document.addEventListener("focusin", activity, options);
           document.addEventListener("focusout", () => queueMicrotask(check), options);
-          page.addEventListener("pointerover", point, options);
-          page.addEventListener("pointerout", point, options);
+          page.addEventListener("keydown", activity, options);
+          page.addEventListener("pointermove", point, options);
+          page.addEventListener("pointerout", leave, options);
           page.addEventListener("pointerdown", press, options);
           window.addEventListener("pointerup", press, options);
           window.addEventListener("pointercancel", press, options);
           page.addEventListener("dragstart", drag, options);
           window.addEventListener("dragend", drag, options);
+          controller.signal.addEventListener("abort", () => clearTimeout(idle));
           check();
 
           return controller;

@@ -114,10 +114,12 @@ testCodexSession(
 
 const onePage = 50;
 
+const pruneId = (index: number) => `0f8fad5b-d9cb-469f-a165-${String(index).padStart(12, "0")}`;
+
 const testSessionPages = createOwnerTest((directory) => {
   for (let index = 1; index <= onePage + 2; index += 1) {
     recordCodexSession(directory, {
-      id: `0f8fad5b-d9cb-469f-a165-${String(index).padStart(12, "0")}`,
+      id: pruneId(index),
       startedAt: `2026-12-20T00:${String(index).padStart(2, "0")}`,
       prompt: `Prune row ${index}.`,
     });
@@ -150,35 +152,84 @@ testSessionPages(
   },
 );
 
-testSessionPages(
-  "[deterministic] a new session waits while a row has focus and appears back at the top",
-  async ({ fleet, browser, screen }) => {
-    await browser.goto(`${fleet.url}/sessions?agents=["codex"]`);
-    await waitUntilCollected(
-      browser,
-      screen.getByRole("status").filter({ hasText: "52 sessions" }),
-    );
-    const row = screen.getByRole("link", { name: "Prune row 12" });
-    await row.press("Shift+F10");
-    await expect(screen.getByRole("menuitem", { name: "Delete session…" })).toBeVisible();
+for (const input of ["pointer", "keyboard"] as const) {
+  testSessionPages(
+    `[deterministic] a new session waits for the menu and recent ${input} input, then appears without taking focus`,
+    async ({ fleet, browser, screen }) => {
+      await browser.clock.install();
+      await browser.goto(`${fleet.url}/sessions?agents=["codex"]`);
+      await waitUntilCollected(
+        browser,
+        screen.getByRole("status").filter({ hasText: "52 sessions" }),
+      );
+      const row = screen.getByRole("link", { name: "Prune row 51" });
+      const search = screen.getByRole("searchbox", { name: "Search sessions" });
+      await row.press("Shift+F10");
+      await expect(screen.getByRole("menuitem", { name: "Delete session…" })).toBeVisible();
 
-    recordCodexSession(fleet.directory, {
-      startedAt: "2026-12-21T01:00",
-      prompt: "Check the apple trees.",
-    });
-    await expect(screen.getByRole("status").filter({ hasText: "53 sessions" })).toBeVisible({
-      timeout: 45_000,
-    });
-    const added = screen.getByRole("link", { name: "Check the apple trees" });
-    await expect(added).toHaveCount(0);
-    await browser.keyboard.press("Escape");
-    await expect(row).toBeFocused();
-    await expect(added).toHaveCount(0);
-    await browser.keyboard.press("/");
-    await expect(added).toBeVisible();
-    await expect(screen.getByRole("searchbox", { name: "Search sessions" })).toBeFocused();
-  },
-);
+      if (input === "keyboard") {
+        const next = {
+          timestamp: "2026-12-22T00:00:00Z",
+          type: "response_item",
+          payload: {
+            type: "message",
+            role: "user",
+            content: [{ type: "input_text", text: "Trim again." }],
+          },
+        };
+
+        appendFileSync(
+          path.join(fleet.directory, ".codex/sessions", `rollout-${pruneId(51)}.jsonl`),
+          JSON.stringify(next) + "\n",
+        );
+      }
+
+      recordCodexSession(fleet.directory, {
+        startedAt: "2026-12-21T01:00",
+        prompt: "Check the apple trees.",
+      });
+      await expect(screen.getByRole("status").filter({ hasText: "53 sessions" })).toBeVisible({
+        timeout: 45_000,
+      });
+      const added = screen.getByRole("link", { name: "Check the apple trees" });
+      await browser.clock.runFor(6_000);
+      await expect(added).toHaveCount(0);
+      await browser.keyboard.press("Escape");
+      await expect(row).toBeFocused();
+
+      if (input === "pointer") {
+        const box = await row.boundingBox();
+
+        if (!box) {
+          throw new Error("Missing session row");
+        }
+
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        await browser.mouse.move(x, y);
+        await search.focus();
+        await browser.clock.runFor(3_000);
+        await browser.mouse.move(x + 2, y);
+      } else {
+        await browser.clock.runFor(3_000);
+        await browser.keyboard.press("Shift");
+      }
+
+      await browser.clock.runFor(3_000);
+      await expect(added).toHaveCount(0);
+      await browser.clock.runFor(2_100);
+      await expect(added).toBeVisible();
+      await expect(input === "pointer" ? search : row).toBeFocused();
+
+      if (input === "keyboard") {
+        await expect(screen.getByRole("link", { name: /Prune row/ }).first()).toHaveAttribute(
+          "aria-label",
+          "Prune row 51",
+        );
+      }
+    },
+  );
+}
 
 const testLongSession = createOwnerTest((directory) => {
   const folder = path.join(directory, ".codex/sessions");

@@ -356,6 +356,7 @@ export const ProjectsOverview = Html.component({
             shown: h.props.shown,
             status: {
               text: counted ? plural(found, "project") : null,
+              separateCount: found !== (chosenGroup?.count ?? projects.length),
               hint: null,
               note: null,
               searching: false,

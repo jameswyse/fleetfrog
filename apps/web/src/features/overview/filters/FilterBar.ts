@@ -53,6 +53,7 @@ const Status = Schema.Struct({
   note: Schema.NullOr(Schema.String),
   searching: Schema.Boolean,
   outdated: Schema.optionalKey(Schema.Boolean),
+  separateCount: Schema.optionalKey(Schema.Boolean),
 });
 
 const filterButton = Html.ref("Filters", "button");
@@ -412,18 +413,20 @@ const Bar = Html.component({
               clearAll("max-xs:hidden"),
             ];
 
-    const countOnTab =
-      shortcuts !== undefined && !folded && active.every(({ field: id }) => id === shortcuts.id);
+    const counted = searchable && status.hint === null && !status.searching;
+
+    const onTab =
+      counted &&
+      shortcuts !== undefined &&
+      !status.separateCount &&
+      active.every(({ field: id }) => id === shortcuts.id);
 
     const repeated =
-      period === null &&
-      !oneLine &&
-      status.hint === null &&
-      !status.searching &&
-      (countOnTab || (!searchable && active.length === 0));
+      (onTab && !folded) ||
+      (!searchable && !oneLine && period === null && active.length === 0 && status.hint === null);
 
-    const hideWhenEmpty = searchable && active.length === 0 && status.hint === null;
-    const details = period !== null || (searchable && status.hint === null && !status.searching);
+    const hideWhenEmpty = counted && active.length === 0;
+    const details = period !== null || counted;
 
     const inlineStatus =
       period !== null
@@ -437,7 +440,11 @@ const Bar = Html.component({
       .attrs({ role: "status", "aria-busy": status.outdated ? "true" : undefined })
       .class(
         "transition-opacity aria-busy:opacity-50 text-sm text-ink-muted tabular-nums",
-        open || repeated ? "sr-only" : oneLine ? "min-w-0 max-md:shrink" : inlineStatus,
+        repeated || (oneLine && open)
+          ? "sr-only"
+          : oneLine
+            ? "min-w-0 max-md:shrink"
+            : inlineStatus,
         hideWhenEmpty && "group-has-[input:placeholder-shown]/lead:sr-only",
       )
       .children(
@@ -452,6 +459,30 @@ const Bar = Html.component({
             ],
       );
 
+    const info = details &&
+      !repeated &&
+      status.text !== null && [
+        h.button
+          .attrs({
+            type: "button",
+            "aria-label": period !== null ? "Period details" : "Result count",
+            popovertarget: "filter-details",
+          })
+          .class(
+            "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-fill-hover max-md:h-11",
+            period !== null ? "@min-[36rem]/lead:hidden" : "@min-[25rem]/lead:hidden",
+            hideWhenEmpty && "group-has-[input:placeholder-shown]/lead:hidden",
+          )
+          .children(Icon(h, Info)),
+        h.p
+          .attrs({ id: "filter-details", popover: "auto" })
+          .class(
+            "fixed inset-0 m-auto max-w-[90vw] rounded-lg border border-line bg-surface p-4 text-sm text-ink shadow-lg",
+          )
+          .children(status.text),
+      ];
+
+    const summary = info ? [result, ...info] : result;
     const minimum = "min-w-[min(100%,9rem)]";
 
     const lead = h.div
@@ -462,50 +493,39 @@ const Bar = Html.component({
       )
       .children(
         period !== null && periodPicker(h, period, draft),
-        shortcuts !== undefined &&
-          h.div
-            .key("shortcuts")
-            .attr("inert", folded ? "" : undefined)
-            .class(
-              folded
-                ? "invisible absolute inset-y-0 start-0 end-42 overflow-hidden"
-                : "min-w-0 flex-auto",
-            )
-            .onMount(watchOverflow().pipe(Mount.map((value) => Message.Folded({ folded: value }))))
-            .children(shortcutButtons(h, shortcuts)),
         searchable &&
           h.div
             .key("search")
             .class(
-              shortcuts !== undefined && !folded
-                ? "w-56 min-w-40 shrink-[9999]"
-                : "min-w-0 flex-1 md:max-w-104",
+              "grid min-w-0 flex-1 items-center",
+              shortcuts !== undefined &&
+                "grid-cols-[minmax(0,1fr)_min(100%,10.5rem)] @min-[58rem]/lead:grid-cols-[minmax(0,1fr)_14.5rem]",
             )
-            .children(h.slots.search),
-        result,
-        details &&
-          !repeated &&
-          !open &&
-          status.text !== null && [
-            h.button
-              .attrs({
-                type: "button",
-                "aria-label": period !== null ? "Period details" : "Result count",
-                popovertarget: "filter-details",
-              })
-              .class(
-                "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-fill-hover max-md:h-11",
-                period !== null ? "@min-[36rem]/lead:hidden" : "@min-[25rem]/lead:hidden",
-                hideWhenEmpty && "group-has-[input:placeholder-shown]/lead:hidden",
-              )
-              .children(Icon(h, Info)),
-            h.p
-              .attrs({ id: "filter-details", popover: "auto" })
-              .class(
-                "fixed inset-0 m-auto max-w-[90vw] rounded-lg border border-line bg-surface p-4 text-sm text-ink shadow-lg",
-              )
-              .children(status.text),
-          ],
+            .children(
+              shortcuts !== undefined &&
+                h.div
+                  .key("shortcuts")
+                  .attr("inert", folded ? "" : undefined)
+                  .class(
+                    "relative col-start-1 row-start-1 min-w-0",
+                    folded && "invisible overflow-hidden",
+                  )
+                  .onMount(
+                    watchOverflow().pipe(Mount.map((value) => Message.Folded({ folded: value }))),
+                  )
+                  .children(shortcutButtons(h, shortcuts)),
+              h.div
+                .key("input")
+                .class(
+                  "row-start-1 flex min-w-0 items-center gap-1 sm:gap-2",
+                  shortcuts !== undefined && !folded ? "col-start-2 ms-2" : "col-span-full",
+                )
+                .children(
+                  h.div.class("min-w-0 flex-1 md:max-w-104").children(h.slots.search),
+                  onTab && summary,
+                ),
+            ),
+        !onTab && summary,
       );
 
     const tools = h.div
@@ -538,12 +558,17 @@ const Bar = Html.component({
           ),
       );
 
+    const floats = !oneLine && active.length === 0;
+
     const row = h.div
       .key("line")
       .attr("data-filter-part", "")
       .class(
-        "relative flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:h-auto max-xs:min-h-15 max-xs:basis-full" +
-          (listed ? " max-xs:flex-wrap" : ""),
+        floats ? "absolute inset-x-0 top-full z-4" : "relative",
+        floats && open && "rounded-lg border border-line bg-surface shadow-lg",
+        (!floats || open) &&
+          "flex h-9 min-w-0 flex-1 items-center gap-2 max-md:h-11 max-md:gap-1 max-xs:h-auto max-xs:min-h-15 max-xs:basis-full",
+        listed && "max-xs:flex-wrap",
         h.props.navigation && "@max-[22rem]/filters:col-span-full min-[80rem]:col-span-full",
         h.props.navigation && (open || active.length > 0) && "max-sm:col-span-full",
       )
@@ -558,7 +583,7 @@ const Bar = Html.component({
           }),
       );
 
-    const root = h.div.attr("data-filter-bar", "");
+    const root = h.div.attr("data-filter-bar", "").class("relative");
 
     const bar = oneLine
       ? root.class("flex items-center gap-2 max-xs:flex-wrap").children(tools, row)
