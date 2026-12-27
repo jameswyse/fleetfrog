@@ -1149,6 +1149,31 @@ async fn an_edit_a_stash_would_lose_stops_it() {
     }
 }
 
+#[tokio::test]
+async fn a_file_where_git_puts_a_tracked_file_back_stops_a_worktree_removal() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    commit_file(&linked.path, ".gitignore", "*.env\n").await;
+    commit_file(&linked.path, "plan", "committed").await;
+    fs::remove_file(home.path("linked/plan")).unwrap();
+    fs::create_dir(home.path("linked/plan")).unwrap();
+    fs::write(home.path("linked/plan/local.env"), "only copy").unwrap();
+
+    let inspection = inspect(&main, &linked).await;
+    let outcome = remove(&home, &main, &linked, &inspection).await;
+
+    assert!(
+        matches!(&outcome, Err(GitError::Failed(message)) if message.contains("plan/local.env")),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(home.path("linked/plan/local.env")).unwrap(),
+        "only copy"
+    );
+    assert_eq!(git(&main.path, &["stash", "list"]).await, "");
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn an_edit_in_a_file_with_a_non_utf8_name_stops_a_stash_that_would_lose_it() {
