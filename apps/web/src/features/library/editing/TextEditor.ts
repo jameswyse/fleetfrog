@@ -60,6 +60,26 @@ const Latest = Schema.Struct({
   address: Schema.String,
 });
 
+const EditorFiles = Schema.Array(Schema.Struct({ ...PreviewFile.fields, sha256: Schema.String }));
+
+function companionsChanged(
+  before: typeof EditorFiles.Type,
+  after: typeof EditorFiles.Type,
+  path: string,
+) {
+  if (before.length !== after.length) {
+    return true;
+  }
+
+  if (before[0]?.version === after[0]?.version) {
+    return false;
+  }
+
+  const hashes = new Map(before.map((file) => [file.path, file.sha256]));
+
+  return after.some((file) => file.path !== path && hashes.get(file.path) !== file.sha256);
+}
+
 const writing = Html.ref("Library text", "textarea");
 
 const open = (
@@ -85,13 +105,13 @@ export const TextEditor = Html.component({
   props: Schema.Struct({
     place: TextPlace,
     latest: Schema.NullOr(Latest),
-    files: Schema.Array(PreviewFile),
+    files: EditorFiles,
     drawn: Schema.Boolean,
     locked: Schema.Boolean,
   }),
   model: Schema.Struct({
     base: Schema.NullOr(Base),
-    files: Schema.Array(PreviewFile),
+    files: EditorFiles,
     text: Schema.String,
     problem: Schema.NullOr(Schema.String),
     pane: Pane,
@@ -194,7 +214,7 @@ export const TextEditor = Html.component({
     subscriptions: ({ model: { keeps } }) => [
       !keeps && Router.blocked("editor", (attempt) => Message.AskedToDiscard({ before: attempt })),
     ],
-    view: (h, { base, text, problem, pane, opening, saving, asking }) => {
+    view: (h, { base, files, text, problem, pane, opening, saving, asking }) => {
       const { place, latest, drawn, locked } = h.props;
       const busy = opening || saving;
       const { item, path } = place;
@@ -275,6 +295,14 @@ export const TextEditor = Html.component({
             notice(
               "gone",
               "The newest version doesn’t have this file any more. Copy your text to keep it.",
+            ),
+          !busy &&
+            !overtaken &&
+            latest !== null &&
+            companionsChanged(files, h.props.files, path) &&
+            notice(
+              "companions",
+              `Other files changed in version ${latest.version}. Saving keeps those changes.`,
             ),
           overtaken &&
             !busy &&

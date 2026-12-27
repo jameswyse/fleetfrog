@@ -44,7 +44,9 @@ To read an earlier version, choose it under **Versions**. The page stays on it w
 
 To see what changed, choose **Compare** beside **Versions**, then pick any two. Text files of up to 512 KB show each changed line with the changed words marked. For Markdown, choose **Formatted** to see the changes marked in the formatted document. Other files are listed as added, removed or changed.
 
-You can edit a Markdown or plain text file of up to 512 KB on its page. Choose **Edit**, change the text, then choose **Save**, which adds a new version. Your browser keeps what you typed until you save or discard it, so you can close the editor and choose **Continue editing** later. If a newer version arrives while you type, the editor tells you before you save. You can also tick tasks in a Markdown document without opening the editor.
+You can edit a Markdown or plain text file of up to 512 KB on its page. Choose **Edit**, change the text, then choose **Save**, which adds a new version. If a newer version arrives while you type, the editor tells you before you save. You can also tick tasks in a Markdown document without opening the editor.
+
+Your browser keeps unsaved text on this device, even after you sign out. Sign back in with the same account and choose **Continue editing** to pick up where you left off. On a shared device, save or discard your drafts before signing out.
 
 **Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
 

@@ -185,6 +185,28 @@ test(
 );
 
 test(
+  "a change to a companion file leaves the draft alone and is kept on save",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openReport("First report.");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "My revision.");
+      const revised = savedFile("charts/flow.png", 2400, "3");
+      yield* change([withVersion(report, [savedFile("report.md"), revised])]);
+
+      yield* play
+        .expect(Locator.text("Other files changed in version 3. Saving keeps those changes."))
+        .toExist();
+      yield* play.expect(editor).toHaveValue("My revision.");
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.equal((yield* Ref.get(hub.items))[0]?.files[1]?.sha256, revised.sha256);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "text saved over a newer version says so first, and the newer version is kept",
   testEffect(() =>
     Effect.gen(function* () {

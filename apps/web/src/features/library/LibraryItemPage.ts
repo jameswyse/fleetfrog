@@ -549,6 +549,8 @@ export const LibraryItemPage = Html.component({
           ? null
           : editing.path;
 
+      const editorFile = addressIn(item.item, item.shown.version, new Map());
+
       const editedFile =
         item.shown.files.find((other) => other.path === editedPath && !other.missing) ?? null;
 
@@ -595,10 +597,10 @@ export const LibraryItemPage = Html.component({
                       size: editedFile.size,
                       address: libraryFileAddress(item.item, item.shown.version, editedPath),
                     },
-                    files: Arr.map(
-                      item.shown.files,
-                      addressIn(item.item, item.shown.version, new Map()),
-                    ),
+                    files: Arr.map(item.shown.files, (source) => ({
+                      ...editorFile(source),
+                      sha256: source.sha256,
+                    })),
                     drawn: mediaTypeOf(editedPath) === "text/markdown",
                     locked: !current,
                   },
