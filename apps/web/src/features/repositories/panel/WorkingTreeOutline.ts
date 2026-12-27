@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, FolderGit2, GitFork } from "lucide";
+import { ChevronRight, FolderGit2, GitFork } from "lucide";
 
 import { Chip } from "#/ui/Chip.ts";
 import { folderName } from "#/ui/folderName.ts";
@@ -10,13 +10,13 @@ import { workingTreesOf } from "@fleetfrog/protocol/domain/workingTrees";
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { SyncGlyphs } from "../../branches/BranchState.ts";
 import { Glyph } from "../CellContent.ts";
+import { folderSize } from "../folderSize.ts";
 import { CountPill, ListCard, ListSection } from "./ListSection.ts";
-import { WorkingTreeDetail } from "./WorkingTreeDetail.ts";
 
-import type { DateTime } from "effect";
 import type { Html } from "effect/ui/html";
 
-import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { CheckoutDiskUse } from "@fleetfrog/protocol/domain/diskUse";
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { CloneOutline, WorkingTree } from "@fleetfrog/protocol/domain/workingTrees";
 
 const presenceWords = {
@@ -86,31 +86,26 @@ function TreeLabel<M>(h: Html.H<M>, { tree }: { readonly tree: WorkingTree }) {
 function TreeRow<M>(
   h: Html.H<M>,
   {
-    repository,
     machine,
-    receivedAt,
     clonePath,
     tree,
-    expanded,
-    onToggle,
+    selected,
+    use,
+    onChoose,
     onRemove,
-    onChoosePath,
   }: {
-    readonly repository: Repository;
     readonly machine: Machine;
-    readonly receivedAt: DateTime.Utc;
     readonly clonePath: string;
     readonly tree: WorkingTree;
-    readonly expanded: boolean;
-    readonly onToggle: M;
+    readonly selected: boolean;
+    readonly use: CheckoutDiskUse | undefined;
+    readonly onChoose: M;
     readonly onRemove:
       | ((target: { readonly mainPath: string; readonly worktree: string }) => M)
       | null;
-    readonly onChoosePath: (path: string) => M;
   },
 ) {
   const icon = tree.kind === "Main" ? FolderGit2 : GitFork;
-  const detailId = "working-tree-detail";
 
   const content = [
     Icon(h, icon, "mt-0.5 shrink-0 self-start text-ink-muted"),
@@ -124,6 +119,7 @@ function TreeRow<M>(
           .class("mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-muted")
           .children(h.span.class("min-w-0 wrap-anywhere").children(folderName(tree.path))),
       ),
+    use && h.span.class("text-xs tabular-nums text-ink-muted").children(folderSize(use)),
     StatusChips(h, { tree }),
   ];
 
@@ -147,38 +143,15 @@ function TreeRow<M>(
       );
   }
 
-  return h.li
-    .key(tree.path)
-    .class(expanded ? "overflow-hidden rounded-lg bg-fill" : "")
-    .children(
-      h.button
-        .attr("type", "button")
-        .attr("aria-expanded", expanded ? "true" : "false")
-        .attr("aria-controls", expanded ? detailId : undefined)
-        .on("click", onToggle)
-        .attr("title", tree.path)
-        .class(
-          "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-start text-sm flex-wrap hover:bg-fill",
-        )
-        .children(
-          content,
-          Icon(
-            h,
-            ChevronDown,
-            `size-4 shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`,
-          ),
-        ),
-      expanded &&
-        WorkingTreeDetail(h, {
-          id: detailId,
-          repository,
-          machine,
-          receivedAt,
-          tree,
-          checkout: tree.entry.checkout,
-          onShowWorkingTree: onChoosePath,
-        }),
-    );
+  return h.li.key(tree.path).children(
+    h.button
+      .attrs({ type: "button", "aria-current": selected ? "true" : undefined, title: tree.path })
+      .on("click", onChoose)
+      .class(
+        "flex min-h-11 w-full flex-wrap items-center gap-2.5 rounded-lg px-2 py-2 text-start text-sm hover:bg-fill aria-[current]:bg-accent-soft aria-[current]:text-accent-text",
+      )
+      .children(content),
+  );
 }
 
 type GroupKind = "Finished" | "RemoteGone";
@@ -191,31 +164,25 @@ const groupWords = {
 export function WorkingTreeOutline<M>(
   h: Html.H<M>,
   {
-    repository,
     machine,
-    receivedAt,
     clone,
     title,
     selectedPath,
-    expandedPath,
+    sizes,
     groupOverrides,
-    onTogglePath,
+    onChoosePath,
     onRemove,
     onToggleGroup,
-    onChoosePath,
     onCleanUp,
   }: {
-    readonly repository: Repository;
     readonly machine: Machine;
-    readonly receivedAt: DateTime.Utc;
     readonly clone: CloneOutline;
     readonly title: string | null;
     readonly selectedPath: string;
-    readonly expandedPath: string | null;
+    readonly sizes: ReadonlyMap<string, CheckoutDiskUse>;
     readonly groupOverrides: (kind: GroupKind) => boolean | undefined;
-    readonly onTogglePath: (path: string) => M;
-    readonly onToggleGroup: (kind: GroupKind, open: boolean) => M;
     readonly onChoosePath: (path: string) => M;
+    readonly onToggleGroup: (kind: GroupKind, open: boolean) => M;
     readonly onCleanUp: M | null;
     readonly onRemove:
       | ((target: { readonly mainPath: string; readonly worktree: string }) => M)
@@ -231,15 +198,13 @@ export function WorkingTreeOutline<M>(
 
   const row = (tree: WorkingTree) =>
     TreeRow(h, {
-      repository,
       machine,
-      receivedAt,
       clonePath: clone.path,
       tree,
-      expanded: tree.path === expandedPath,
+      selected: tree.path === selectedPath,
+      use: sizes.get(tree.path),
       onRemove,
-      onToggle: onTogglePath(tree.path),
-      onChoosePath,
+      onChoose: onChoosePath(tree.path),
     });
 
   const outline = h.ul.children(

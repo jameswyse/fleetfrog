@@ -5,6 +5,7 @@ import {
   Equal,
   FiberHandle,
   FiberMap,
+  Latch,
   PubSub,
   Schedule,
   Schema,
@@ -170,6 +171,8 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       }),
     );
 
+  const configured = yield* Latch.make(false);
+
   const handle = (command: HubCommand) =>
     HubCommand.match(command, {
       Configure: (next) => {
@@ -181,6 +184,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
         statusSeconds = next.schedule.statusSeconds;
 
         return SubscriptionRef.set(liveUsageSeconds, next.schedule.liveUsageSeconds ?? null).pipe(
+          Effect.andThen(configured.open),
           Effect.andThen(sameFolders ? Effect.void : publish),
         );
       },
@@ -228,7 +232,16 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   const sendHeartbeat = send(client.Heartbeat());
 
   const reportUsage = DateTime.now.pipe(
-    Effect.flatMap((now) => send(client.ReportUsage({ usage: sampleUsage(machine.spec, now) }))),
+    Effect.flatMap((now) =>
+      send(
+        client.ReportUsage({
+          usage: {
+            ...sampleUsage(machine.spec, now),
+            runningCodingAgents: machine.spec.key === "studio" ? 3 : 0,
+          },
+        }),
+      ),
+    ),
   );
 
   const reportLiveUsage = DateTime.now.pipe(
@@ -261,7 +274,9 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     yield* followT3Code().pipe(Effect.forkScoped);
   }
 
-  yield* reportUsage.pipe(Effect.repeat(Schedule.spaced(usageInterval)), Effect.forkScoped);
+  yield* configured
+    .whenOpen(reportUsage.pipe(Effect.repeat(Schedule.spaced(usageInterval))))
+    .pipe(Effect.forkScoped);
 
   yield* Effect.suspend(() => Effect.sleep(Duration.seconds(statusSeconds))).pipe(
     Effect.andThen(DateTime.now),

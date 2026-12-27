@@ -231,3 +231,74 @@ test(
     }),
   ),
 );
+
+test(
+  "a folder rename keeps item links, pins and access, including items restored from trash",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, editor, reader, save, project, create, grant, owner, download } =
+        yield* librarySetup;
+
+      const other = randomUUID();
+      yield* create(other, dashboard, "remote:example.test/other");
+      const folder = "Reports";
+
+      const add = (title: string, destination = project, name = folder) =>
+        save(contents, { to: { _tag: "New", title, project: destination, folder: name } });
+
+      const first = yield* add("First");
+      const second = yield* add("Second");
+      const hidden = yield* add("Elsewhere", other);
+      yield* add("Existing", project, "Drawings");
+      yield* dashboard("EditLibraryItem", { item: first.item, pinned: true });
+      yield* dashboard("TrashFromLibrary", { item: second.item, version: null });
+      const limited = yield* grant(owner, "read", [project]);
+      const rename = { project, folder, name: "Site reports" };
+
+      for (const client of [limited.client, reader.client, editor.client]) {
+        assert.equal((yield* Effect.flip(client("RenameLibraryFolder", rename)))._tag, "Denied");
+      }
+
+      assert.equal(
+        (yield* Effect.flip(dashboard("RenameLibraryFolder", { ...rename, name: "drawings" })))
+          ._tag,
+        "LibraryFolderTaken",
+      );
+      assert.equal((yield* dashboard("LibraryItem", { item: first.item })).folder, folder);
+      yield* dashboard("RenameLibraryFolder", rename);
+      assert.equal(
+        (yield* Effect.flip(dashboard("RenameLibraryFolder", rename)))._tag,
+        "LibraryFolderMissing",
+      );
+      yield* dashboard("RenameLibraryFolder", {
+        ...rename,
+        folder: rename.name,
+        name: "Site Reports",
+      });
+      yield* dashboard("RestoreToLibrary", { item: second.item, version: null });
+
+      for (const saved of [first, second]) {
+        assert.match(
+          yield* limited.client("LibraryItem", { item: saved.item, version: saved.version }),
+          {
+            folder: "Site Reports",
+            project,
+            pinned: saved === first,
+          },
+        );
+
+        const downloaded = yield* download(saved, "a.md", {
+          headers: { authorization: `Bearer ${limited.env.FLEETFROG_TOKEN}` },
+        });
+
+        assert.equal(yield* Effect.promise(() => downloaded.text()), contents["a.md"]);
+      }
+
+      assert.equal((yield* dashboard("LibraryItem", { item: hidden.item })).folder, folder);
+      assert.equal(
+        (yield* Effect.flip(limited.client("LibraryItem", { item: hidden.item })))._tag,
+        "LibraryItemMissing",
+      );
+    }),
+  ),
+);

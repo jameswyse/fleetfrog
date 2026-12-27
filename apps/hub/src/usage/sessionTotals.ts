@@ -103,7 +103,7 @@ export function familyTotals(
         'cacheRead',sum(u.cache_read),'cacheWrite',sum(u.cache_write),'output',sum(u.output),
         'reasoning',sum(u.reasoning)) end as tokens,
       bool_and(f.counted) as counted,sum(f.events)::integer as events,
-      md5(string_agg(concat_ws(' ',h.activity_events,h.activity_chain),',' order by f.session))
+      md5(string_agg(concat_ws(' ',h.activity_events,h.activity_chain,h.calls_prepared_from),',' order by f.session))
         as "activityVersion"
     from family f join history_sessions h on h.owner=${reader.owner} and h.session=f.session
     left join spent u on u.session=f.session group by f.root`;

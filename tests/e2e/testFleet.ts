@@ -41,17 +41,14 @@ export function switchMenuItem(screen: Screen, branch: string) {
 }
 
 export async function switchBranch(screen: Screen, branch: string) {
-  await screen
-    .getByRole("complementary")
-    .getByRole("button", { name: "Switch branch", exact: true })
-    .click();
+  await screen.getByRole("button", { name: "Switch branch", exact: true }).click();
   await switchMenuItem(screen, branch).click();
 }
 
 export function selectedWorkingTree(screen: Screen, branch: string) {
   return screen
-    .getByRole("complementary")
-    .getByRole("button", { name: startingWith(branch), expanded: true });
+    .getByRole("region", { name: "Selected folder" })
+    .getByRole("heading", { name: branch, exact: true });
 }
 
 export async function mainNavigation(screen: Screen) {

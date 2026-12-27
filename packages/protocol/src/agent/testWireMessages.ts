@@ -622,9 +622,17 @@ export const wireMessages = {
     {
       readyToMeasureDisk: true,
       usage: {
+        runningCodingAgents: 2,
         cpuUsedShare: 0.375,
         disks: [
-          { name: "/", holdsHome: true, totalBytes: 100, freeBytes: 50, purgeableBytes: 10 },
+          {
+            name: "/",
+            holdsHome: true,
+            totalBytes: 100,
+            freeBytes: 50,
+            purgeableBytes: 10,
+            thinPool: "crates",
+          },
           { name: "crates", holdsHome: false, totalBytes: 400, freeBytes: 20, purgeableBytes: 0 },
         ],
         memoryUsedBytes: 300,

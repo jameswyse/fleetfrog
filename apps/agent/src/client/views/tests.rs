@@ -375,13 +375,21 @@ fn machine_usage_percentages_fit_the_list_and_detail_at_eighty_columns() {
     let answer = json!({"machines": [{
         "label": "potting-shed", "connection": {"_tag": "Online"},
         "system": {"memoryBytes": 16_000_000_000.0},
-        "usage": {"memoryUsedBytes": 8_000_000_000.0, "memoryUsedPercent": 50, "disks": [
+        "usage": {"runningCodingAgents": 3, "memoryUsedBytes": 8_000_000_000.0, "memoryUsedPercent": 50, "disks": [
             {"name": "/", "holdsHome": true, "totalBytes": 100_000_000_000.0,
                 "freeBytes": 1_000_000_000.0, "usedPercent": 99}
         ]}
     }]});
     for command in ["machines-list", "machines-show"] {
         let shown = at(80, command, &answer, json!({}));
+        if command == "machines-show" {
+            assert!(
+                shown
+                    .lines()
+                    .any(|line| line.contains("Coding agent processes") && line.ends_with('3')),
+                "{shown}"
+            );
+        }
         assert!(shown.contains("50%"), "{shown}");
         assert!(shown.contains("99% used"), "{shown}");
         assert!(shown.contains("nearly full"), "{shown}");
@@ -403,6 +411,29 @@ fn a_file_search_opens_the_matched_version_and_path() {
     );
     let text_search = at(80, "library-search", &answer, json!({"text": "pear"}));
     assert!(text_search.contains("Open one with fleetfrog library show Notes"));
+}
+
+#[test]
+fn an_empty_machine_scope_points_to_the_machine_with_unfinished_work() {
+    let answer = json!({"repositories": [], "clean": 0, "unfinishedElsewhere": ["potting-shed"]});
+    for command in ["repos-list", "repos-show", "repos-local"] {
+        let shown = at(
+            80,
+            command,
+            &answer,
+            json!({"machine": "studio", "repo": "orchard"}),
+        );
+        assert!(
+            shown.contains("FleetFrog last saw unfinished work on potting-shed."),
+            "{shown}"
+        );
+        if command == "repos-local" {
+            assert!(
+                shown.contains("No copies of this repo on that machine."),
+                "{shown}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1631,4 +1662,28 @@ fn requests_distinguish_each_kind_of_deletion_and_keep_names_on_one_line() {
         assert!(shown.contains(part), "{part}\n{shown}");
     }
     assert!(!shown.contains("Orchard\nand more"), "{shown}");
+}
+
+#[test]
+fn a_machine_pull_hint_preserves_the_scope_and_explains_an_empty_preview() {
+    let input = json!({"area": "pull", "target": "orchard"});
+    let ready = json!({
+        "reviewedMachine": "m-1",
+        "current": [{
+            "machineId": "m-1", "repositoryKey": "remote:example.test/orchard",
+            "path": "/work/orchard", "blocked": null
+        }]
+    });
+    let empty = json!({"reviewedMachine": "m-1", "current": []});
+
+    let shown = at(80, "actions-list", &ready, input.clone());
+    assert!(
+        shown.contains("fleetfrog actions run pull --target orchard machine-id=m-1"),
+        "{shown}"
+    );
+    let shown = at(80, "actions-list", &empty, input);
+    assert!(
+        shown.contains("No copies of this repo on that machine."),
+        "{shown}"
+    );
 }

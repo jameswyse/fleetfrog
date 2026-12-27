@@ -15,6 +15,8 @@ import {
   lidHelper,
   lidSession,
   orchard,
+  orderedValves,
+  ran,
   pumpCopy,
   pumpSession,
   stockSession,
@@ -2014,6 +2016,39 @@ test(
       const added = hub.requests.findLast(({ tag }) => tag === "Record");
       assert.match(added, { payload: { message: { ordinal: 503 } } });
       yield* play.expect(button("Record a decision from this note")).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a project search opens the successful command at its timeline step",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const tab = AppRoute.Project({
+        params: { projectId: ProjectId.make(orchard) },
+        search: { tab: "sessions" },
+      });
+
+      const { play, hub, follow, pass, address } = yield* openPage(tab);
+      const [prompt] = orderedValves.runs;
+      assert(prompt);
+      yield* Ref.set(hub.steps, {
+        ...orderedValves,
+        runs: [{ ...prompt, steps: [ran(501, [10, 30], "pnpm test valves")] }],
+      });
+      const command = yield* hub.hold("LastSuccessfulCommand");
+      yield* hub.pauseSearches;
+      yield* play.type(searchBox, "spare valves");
+      yield* pass("300 millis");
+      yield* play.click(button("Search older sessions"));
+      yield* play.expect(link(/Which pump/)).toExist();
+      yield* play.expect(link(/pnpm test valves/)).toBeAbsent();
+      yield* command.release;
+      yield* TestHost.settle;
+      yield* follow(link(/pnpm test valves/));
+      yield* play.expect(HtmlLocator.role("region", { name: "Step contents" })).toExist();
+      assert(address()?.includes("step=tool-501"));
+      assert(!address()?.includes("spare"));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

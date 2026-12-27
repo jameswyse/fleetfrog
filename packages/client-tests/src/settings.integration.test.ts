@@ -4,6 +4,7 @@ import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { installation, installationWithMachine } from "@fleetfrog/hub/testInstallation";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -200,6 +201,80 @@ test(
       );
 
       assert.deepEqual(pull.request, { _tag: "Pull", repositoryKey: key, path: copy.path });
+
+      const other = MachineId.make(crypto.randomUUID());
+      const { info } = yield* hub.machines.find(machineId);
+      yield* hub.machines.create({
+        owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
+        id: other,
+        tokenHash: other,
+        info: { ...info, hostname: "spare", prettyName: null },
+        pairedAt: hub.now,
+        discoveryRoots: [],
+      });
+      yield* hub.agents
+        .connect({
+          machineId: other,
+          capabilities: {
+            allowedTiers: ["git"],
+            policyReadable: true,
+            updatesItself: false,
+            checksGitState: true,
+          },
+        })
+        .pipe(Effect.asVoid);
+      yield* hub.checkouts.apply({
+        machineId: other,
+        changed: [{ ...copy, status: { _tag: "Read", git } }],
+        removedPaths: [],
+      });
+      yield* hub.feed.invalidate;
+
+      const scoped = yield* Schema.decodeEffect(
+        Schema.fromJsonString(
+          Schema.Struct({
+            revision: Schema.String,
+            current: Schema.Array(Schema.Struct({ machineId: Schema.String })),
+          }),
+        ),
+      )(yield* actions("list", "pull", "--target", "orchard", `machine-id=${machine}`));
+
+      assert.deepEqual(scoped.current, [{ machineId }]);
+      assert.contains(
+        yield* actions(
+          "run",
+          "pull",
+          "--target",
+          "orchard",
+          `machine-id=${machine}`,
+          "--revision",
+          scoped.revision,
+          "--yes",
+        ),
+        "batchId",
+      );
+
+      const differentMachine = yield* cliProcess(
+        [
+          "actions",
+          "run",
+          "pull",
+          "--target",
+          "orchard",
+          `machine-id=${other}`,
+          "--revision",
+          scoped.revision,
+          "--yes",
+        ],
+        { env },
+      );
+
+      const refused = yield* differentMachine.stderr.pipe(Stream.decodeText(), Stream.mkString);
+      assert.equal<number>(yield* differentMachine.exitCode, 1);
+      assert.contains(refused, "This changed since you read it");
+
       assert.contains(yield* actions("run", "fetch", "--target", machine, "--yes"), "batchId");
 
       yield* hub.machines.rename({ machineId, customName: "pond" });

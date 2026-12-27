@@ -15,7 +15,7 @@ import { skillReads, skillTools } from "../insights/skillReads.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { readTime } from "../sessionSummary.ts";
 import { activityFormats } from "./activityFormats.ts";
-import { recordedOutcome } from "./callFailures.ts";
+import { callPreparationSource, recordedOutcome } from "./callFailures.ts";
 import { codexScriptOpening, failureReason } from "./failureReason.ts";
 import { shellPrograms, shellTools } from "./shellPrograms.ts";
 
@@ -75,10 +75,6 @@ function outputSample(sql: SqlClient.SqlClient) {
   return sql`case when e.body like ${`${codexScriptOpening}%`} then left(e.body,${mostScriptRead}::integer)
     when length(e.body)<=${2 * mostSampled}::integer then e.body
     else left(e.body,${mostSampled}::integer) || E'\n' || right(e.body,${mostSampled}::integer) end`;
-}
-
-function sourceOf(sql: SqlClient.SqlClient) {
-  return sql`(chain || '/' || activity_events::text || '/' || activity_chain)`;
 }
 
 function resultOf(events: readonly CallEvent[], call: CallEvent) {
@@ -169,7 +165,7 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
   const sql = yield* SqlClient.SqlClient;
 
   const [recording] = yield* sql`select coalesce(source_tool,'codex') as agent,
-      ${sourceOf(sql)} as source,greatest(activity_events,previous_activity_events) as covered,
+      ${callPreparationSource(sql)} as source,greatest(activity_events,previous_activity_events) as covered,
       ${isoTime(sql, sql`started_at`)} as "startedAt"
     from history_sessions where owner=${owner} and session=${session} and not purged`.pipe(
     Effect.flatMap(decodeRecording),
@@ -233,7 +229,7 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
   yield* sql.withTransaction(
     Effect.gen(function* () {
       const unchanged = yield* sql`update history_sessions set calls_prepared_from=${source}
-        where owner=${owner} and session=${session} and not purged and ${sourceOf(sql)}=${source}
+        where owner=${owner} and session=${session} and not purged and ${callPreparationSource(sql)}=${source}
         returning 1`;
 
       if (unchanged.length === 0) {
@@ -288,7 +284,7 @@ export class CallPreparer extends Context.Service<
 
       const prepareStale = catchUpSessions({
         isStale: (statement) =>
-          statement`not purged and calls_prepared_from is distinct from ${sourceOf(statement)}`,
+          statement`not purged and calls_prepared_from is distinct from ${callPreparationSource(statement)}`,
         catchUp: prepareSession,
       }).pipe(
         Effect.provideService(ChangeNotices, notices),

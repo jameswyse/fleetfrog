@@ -95,6 +95,7 @@ mod system {
     const BUFFER_BYTES: usize = 128 * 1024;
     const FOLDER: u32 = 2;
     const ATTR_CMN_ERROR: libc::attrgroup_t = 0x2000_0000;
+    const EF_IS_SPARSE: u64 = 0x10;
 
     struct Record<'a> {
         bytes: &'a [u8],
@@ -149,15 +150,19 @@ mod system {
         record.take_u64();
 
         let links = record.take_u32();
+        let logical_bytes = record.take_u64();
         let bytes = record.take_u64();
         let private_bytes = record.take_u64();
         let clone_id = record.take_u64();
+        let flags = record.take_u64();
+        let pending_allocation =
+            flags & EF_IS_SPARSE != 0 && bytes >= logical_bytes && private_bytes < bytes;
         let shares_every_block = links > 1 || (private_bytes == 0 && bytes > 0);
 
         Entry::File {
             name,
             size: FileSize {
-                bytes: if tells_clones && !shares_every_block {
+                bytes: if tells_clones && !shares_every_block && !pending_allocation {
                     private_bytes
                 } else {
                     bytes
@@ -165,7 +170,8 @@ mod system {
                 private_bytes: if links > 1 || bytes == 0 {
                     Some(0)
                 } else {
-                    (attributes & libc::ATTR_CMNEXT_PRIVATESIZE != 0).then_some(private_bytes)
+                    (attributes & libc::ATTR_CMNEXT_PRIVATESIZE != 0 && !pending_allocation)
+                        .then_some(private_bytes)
                 },
                 shared_id: (tells_clones && shares_every_block).then_some(clone_id),
                 modified_seconds,
@@ -184,8 +190,12 @@ mod system {
                 | libc::ATTR_CMN_MODTIME,
             volattr: 0,
             dirattr: 0,
-            fileattr: libc::ATTR_FILE_LINKCOUNT | libc::ATTR_FILE_ALLOCSIZE,
-            forkattr: libc::ATTR_CMNEXT_PRIVATESIZE | libc::ATTR_CMNEXT_CLONEID,
+            fileattr: libc::ATTR_FILE_LINKCOUNT
+                | libc::ATTR_FILE_TOTALSIZE
+                | libc::ATTR_FILE_ALLOCSIZE,
+            forkattr: libc::ATTR_CMNEXT_PRIVATESIZE
+                | libc::ATTR_CMNEXT_CLONEID
+                | libc::ATTR_CMNEXT_EXT_FLAGS,
         };
         let mut buffer = vec![0_u8; BUFFER_BYTES];
 

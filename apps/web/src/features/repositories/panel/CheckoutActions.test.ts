@@ -85,19 +85,22 @@ test("an offline checkout explains why actions are disabled", () => {
   assert(scene.query(Locator.text("offline")));
 });
 
-function menu(target: typeof props) {
+function actions(target: typeof props) {
   return HtmlScene.start(CheckoutActions, target)
     .loaded("session", {
       _tag: "Open",
       preferences: defaultPreferences,
       repositoryLayout: unsavedRepositoryLayout,
     })
-    .loaded("runs", runs)
-    .childEmit(Popover, "more", {
-      _tag: "RequestedOpen",
-      triggerId: null,
-      reason: "trigger-press",
-    });
+    .loaded("runs", runs);
+}
+
+function menu(target: typeof props) {
+  return actions(target).childEmit(Popover, "more", {
+    _tag: "RequestedOpen",
+    triggerId: null,
+    reason: "trigger-press",
+  });
 }
 
 test("an open discard shows the latest files for the selected checkout", () => {
@@ -141,7 +144,7 @@ test("a main checkout goes to Trash while a linked one gets Remove with its own 
     label: repository.label,
   });
   const linked = { ...props, checkout: featureCheckout };
-  const scene = menu(linked).click(button("Remove worktree…"));
+  const scene = actions(linked).click(button("Remove worktree…"));
   const review = () => Scene.children(scene.view, RemoveWorktreeDialog)[0]?.props;
   assert.deepEqual(review(), {
     machine,

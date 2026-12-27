@@ -30,6 +30,7 @@ export const GroupDraft = Schema.Struct({
   groups: Schema.Array(DraftGroup),
   builtIn: Schema.NullOr(BuiltInGroup),
   members: GroupSet.fields.members,
+  movedFrom: Schema.optionalKey(GroupSet.fields.members),
   deleted: Schema.Array(Schema.String),
   selected: Schema.NullOr(Schema.String),
   editing: Schema.Boolean,
@@ -83,21 +84,29 @@ export function pendingGroups(draft: GroupDraft) {
     .filter((group) => group.id !== draft.builtIn?.group.id)
     .map((group) => ({ ...group, name: group.name.trim() }));
 
-  const names = new Set<string>();
+  const names = new Map<string, string>();
 
   for (const group of groups) {
     const name = group.name.toLowerCase();
 
-    if (!name || names.has(name)) {
+    const duplicate = names.get(name);
+
+    if (!name || duplicate !== undefined) {
       return {
         error: !name
           ? "Enter a name for the group."
           : "Another group has that name. Choose a different one.",
-        id: group.id,
+        id:
+          duplicate !== undefined &&
+          draft.expected.groups.some(
+            (original) => original.id === group.id && original.name.toLowerCase() === name,
+          )
+            ? duplicate
+            : group.id,
       };
     }
 
-    names.add(name);
+    names.set(name, group.id);
   }
 
   const next: GroupSet = {

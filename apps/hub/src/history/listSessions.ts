@@ -3,11 +3,16 @@ import { SqlClient } from "effect/sql";
 
 import {
   historyPageSize,
+  LastCommand,
   SessionCounts,
   SessionId,
   SessionList,
 } from "@fleetfrog/protocol/domain/history";
 
+import { placeInTime } from "./activity/activityGroups.ts";
+import { shellTools } from "./activity/shellPrograms.ts";
+import { scriptTool } from "./apps/sessionApps.ts";
+import { callSummary } from "./callSummary.ts";
 import {
   conversationSessions,
   copyMatches,
@@ -30,7 +35,7 @@ import {
 } from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
-import { matchedText, planForValues, runSearch, withoutWorkers } from "./searchText.ts";
+import { hasPhrase, matchedText, planForValues, runSearch, withoutWorkers } from "./searchText.ts";
 import { isoTime, sessionHeader, sessionsListedUnder } from "./sessionHeader.ts";
 import { canSeePlace, isMainSession, readableBy, visibleHistory } from "./visibleHistory.ts";
 
@@ -377,6 +382,61 @@ const narrowed = Effect.fnUntraced(function* <Asked extends HistoryRead["Session
   };
 });
 
+const decodeCommands = Schema.decodeUnknownEffect(Schema.Array(LastCommand));
+
+export const readLastSuccessfulCommand = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  asked: HistoryRead["Sessions"],
+) {
+  const { text, projects } = asked;
+
+  if (
+    !text ||
+    projects?.length !== 1 ||
+    !projects[0] ||
+    asked.before ||
+    asked.startedBy !== undefined ||
+    asked.saidBy
+  ) {
+    return null;
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+  const input = yield* narrowed(reader, asked);
+  const visible = yield* listedSessions(reader, input, "s");
+
+  const [command] = yield* sql`with latest as (
+      select s.owner,s.session,s.title,s.numbering,p.ordinal as prompt,c.ordinal
+      from retained_history_sessions s
+      join history_events p using(owner,session)
+      join history_tool_calls c using(owner,session)
+      where ${visible} and s.calls_prepared and p.prompt and ${hasPhrase(sql, sql`p.body`, text)}
+        and c.tool=any(${shellTools.filter((tool) => tool !== scriptTool)}::text[]) and c.outcome='ok'
+        and c.ordinal>p.ordinal and c.ordinal<coalesce((
+          select later.ordinal from history_events later where later.owner=p.owner and later.session=p.session
+            and later.prompt and later.ordinal>p.ordinal order by later.ordinal limit 1
+        ),s.events)
+        and not exists(
+          select 1 from history_activity a where a.owner=s.owner and a.session=s.session
+            and a.kind='tool' and a.event=c.ordinal and a.details->>'background'='true')
+        and not exists (
+          select 1 from history_tool_calls earlier join retained_history_sessions original using(owner,session)
+          where earlier.owner=c.owner and earlier.identity=c.identity and original.calls_prepared
+            and earlier.outcome is not null
+            and ${readableBy(sql, reader, "original")}
+            and (${placeInTime(sql, "original", sql`earlier.at`)},earlier.ordinal)
+              < (${placeInTime(sql, "s", sql`c.at`)},c.ordinal))
+      order by c.at desc,c.session,c.ordinal desc limit 1
+    )
+    select l.session,l.title,l.numbering,l.prompt,l.ordinal,${callSummary(sql)} as summary
+    from latest l join history_events e using(owner,session,ordinal)`.pipe(
+    Effect.flatMap(decodeCommands),
+    runSearch,
+  );
+
+  return command ?? null;
+});
+
 export const readSessions = Effect.fnUntraced(function* (
   reader: HistoryReader,
   asked: HistoryRead["Sessions"],
@@ -400,6 +460,7 @@ export const readSessions = Effect.fnUntraced(function* (
   const latestListed = yield* listedSessions(reader, input, "latest");
   const list = listSessions(reader, { visible, counted, latestListed }, input, limit + 1);
   const { found, stoppedAfter } = yield* text ? runSearch(list) : list;
+
   const page = found.slice(0, limit);
   const sessions = edits ? yield* withEdits(reader, page, edits) : page;
   const final = sessions.at(-1);

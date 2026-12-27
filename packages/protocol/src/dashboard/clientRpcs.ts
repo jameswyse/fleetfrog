@@ -13,6 +13,7 @@ import {
   EditedFiles,
   EventBody,
   HistoryRead,
+  LastCommand,
   PromptSteps,
   PromptTotals,
   SearchResults,
@@ -56,6 +57,9 @@ import {
   LibraryPreviewRefused,
   LibraryRead,
   LibraryFolderNeedsProject,
+  LibraryFolderRename,
+  LibraryFolderMissing,
+  LibraryFolderTaken,
   LibraryReplacementRefused,
   LibrarySave,
   LibrarySaveProgress,
@@ -349,6 +353,11 @@ export const HistoryRpcs = RpcGroup.make(
     success: SessionList,
     error: SearchTimeout,
   }),
+  Rpc.make("LastSuccessfulCommand", {
+    payload: HistoryRead.Sessions,
+    success: Schema.NullOr(LastCommand),
+    error: SearchTimeout,
+  }),
   Rpc.make("SessionCounts", {
     payload: HistoryRead.SessionCounts,
     success: SessionCounts,
@@ -492,6 +501,10 @@ export const LibraryRpcs = RpcGroup.make(
     ]),
   }),
   Rpc.make("CancelLibrarySave", { payload: { save: LibrarySave.fields.save } }),
+  Rpc.make("RenameLibraryFolder", {
+    payload: LibraryFolderRename,
+    error: Schema.Union([LibraryFolderMissing, LibraryFolderTaken, ProjectsUnavailable]),
+  }).annotate(Changes, ["saves"]),
   Rpc.make("EditLibraryItem", {
     payload: LibraryEdit,
     error: Schema.Union([LibraryFolderNeedsProject, LibraryItemMissing, ProjectsUnavailable]),
