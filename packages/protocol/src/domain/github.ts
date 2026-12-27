@@ -15,8 +15,13 @@ export const GithubToken = Schema.Trim.check(
 export const GithubOwner = Schema.String.pipe(Schema.brand("GithubOwner"));
 export type GithubOwner = typeof GithubOwner.Type;
 
+export const GithubPath = Schema.String.check(
+  Schema.isPattern(/^[a-zA-Z0-9_-]+\/(?!\.{1,2}$)[a-zA-Z0-9_.-]+$/u),
+);
+
 export const PullRequestReading = Schema.Struct({
   key: RepositoryKey,
+  renamedTo: Schema.optionalKey(GithubPath),
   pullRequests: ReportedList(PullRequest),
   onlyOwn: Schema.Boolean,
   readAt: Schema.DateTimeUtc,
@@ -50,6 +55,7 @@ export const GithubOwnerStatus = Schema.Struct({
 export type GithubOwnerStatus = typeof GithubOwnerStatus.Type;
 
 export const GithubStatus = Schema.Struct({
+  moves: Schema.Array(Schema.Struct({ path: Schema.String, renamedTo: Schema.NullOr(GithubPath) })),
   owners: Schema.Array(GithubOwnerStatus),
   checkedAt: Schema.NullOr(Schema.DateTimeUtc),
   failure: Schema.NullOr(Schema.String),
@@ -60,14 +66,91 @@ export type GithubStatus = typeof GithubStatus.Type;
 export const newerThanHub = (byMachine: GithubState, byHub: PullRequestReading | undefined) =>
   byHub === undefined || DateTime.isGreaterThan(byMachine.checkedAt, byHub.readAt);
 
-export const mergedPullNumbers = (byMachines: ReadonlyArray<GithubState>) =>
+export type PullMatches = (pull: Pick<PullRequest, "url" | "number">) => boolean;
+
+const isGithubPath = Schema.is(GithubPath);
+
+export function githubPullPath({ url, number }: Pick<PullRequest, "url" | "number">) {
+  const prefix = "https://github.com/";
+  const suffix = `/pull/${number}`;
+  const address = url.toLowerCase();
+
+  if (!address.startsWith(prefix) || !address.endsWith(suffix)) {
+    return undefined;
+  }
+
+  const path = address.slice(prefix.length, -suffix.length);
+
+  return isGithubPath(path) ? path : undefined;
+}
+
+export function pullRequestGroups(
+  repositories: ReadonlyArray<Repository>,
+  readings?: ReadonlyMap<
+    RepositoryKey,
+    { readonly pullRequests: PullRequestReading | null; readonly renamedTo?: string }
+  >,
+) {
+  const sources = repositories.flatMap((repo) => {
+    if (repo.identity._tag !== "Remote" || repo.identity.host !== "github.com") {
+      return [];
+    }
+
+    const reading = readings?.get(repo.key);
+    const hub = readings ? (reading?.pullRequests ?? undefined) : repo.github;
+    const path = repo.identity.path.toLowerCase();
+
+    return [
+      { repo, path, hub, canonical: (reading?.renamedTo ?? hub?.renamedTo)?.toLowerCase() ?? path },
+    ];
+  });
+
+  const groups = Map.groupBy(sources, (source) => source.canonical);
+
+  return new Map(
+    [...groups].map(([path, members]) => {
+      const aliases = new Set([path, ...members.map((member) => member.path)]);
+
+      const matches: PullMatches = (pull) => {
+        const address = githubPullPath(pull);
+
+        return address !== undefined && aliases.has(address);
+      };
+
+      const latest = members.toSorted(
+        (a, b) => (b.hub?.readAt.epochMilliseconds ?? -1) - (a.hub?.readAt.epochMilliseconds ?? -1),
+      )[0];
+
+      const repos = members.map((member) => member.repo);
+
+      return [
+        path,
+        {
+          repos,
+          hub: latest?.hub,
+          checkouts: repos.flatMap((repo) => repo.checkouts),
+          matches,
+          aliases,
+        },
+      ] as const;
+    }),
+  );
+}
+
+export const mergedPullNumbers = (
+  byMachines: ReadonlyArray<GithubState>,
+  matches: PullMatches = () => true,
+) =>
   new Set(
-    byMachines.flatMap(({ mergedPullRequests }) => mergedPullRequests.map(({ number }) => number)),
+    byMachines.flatMap(({ mergedPullRequests }) =>
+      mergedPullRequests.filter(matches).map(({ number }) => number),
+    ),
   );
 
 export function openPullRequests(
   byHub: PullRequestReading | undefined,
   checkouts: Repository["checkouts"],
+  matches: PullMatches = () => true,
 ) {
   const byMachines = checkouts
     .flatMap(({ checkout }) => (checkout.github === null ? [] : [checkout.github]))
@@ -77,11 +160,11 @@ export function openPullRequests(
   const newer = byMachines.filter((byMachine) => newerThanHub(byMachine, byHub));
   const older = byHub?.onlyOwn ? byMachines.slice(0, byMachines.length - newer.length) : [];
 
-  const merged = mergedPullNumbers(byMachines);
+  const merged = mergedPullNumbers(byMachines, matches);
 
   const open = new Map(
     [...older, ...(byHub === undefined ? [] : [byHub]), ...newer].flatMap((reading) =>
-      reading.pullRequests.map(
+      (reading === byHub ? reading.pullRequests : reading.pullRequests.filter(matches)).map(
         (pull) =>
           [
             pull.number,

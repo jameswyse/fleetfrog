@@ -2,11 +2,14 @@ import { Array, DateTime, Duration, Effect, Option, Predicate, Result, Schema } 
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { Count } from "@fleetfrog/protocol/domain/count";
+import { GithubPath } from "@fleetfrog/protocol/domain/github";
 
 import { callService, giveUpAfter20Seconds } from "../connections/callService.ts";
 import { rateLimited, tokenRejected, unavailable } from "../connections/connectionFailure.ts";
 
 const endpoint = "https://api.github.com/graphql";
+
+export const refusedAccess = unavailable("GitHub denied access. Check the token's permissions.");
 
 export const refusedToken = tokenRejected(
   "GitHub doesn't accept this token. It may be incomplete, expired or deleted, so create a new one.",
@@ -44,8 +47,10 @@ const Commits = Schema.Struct({
   ),
 });
 
+const Address = Schema.Struct({ nameWithOwner: GithubPath });
+
 const Repository = Schema.Struct({
-  nameWithOwner: Schema.String,
+  ...Address.fields,
   isPrivate: Schema.Boolean,
   viewerPermission: Schema.NullOr(Schema.String),
   pullRequests: Schema.Struct({
@@ -154,7 +159,7 @@ export const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Con
   }
 
   if (yield* deniedAccess(response)) {
-    return yield* unavailable("GitHub denied access. Check the token's permissions.");
+    return yield* refusedAccess;
   }
 
   const envelope =
@@ -201,11 +206,9 @@ export const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Con
     return yield* rateLimited("GitHub", (yield* waitAskedFor(response)) ?? Duration.minutes(1));
   }
 
-  return yield* unavailable(
-    errors.some((error) => error.type === "FORBIDDEN")
-      ? "GitHub denied access. Check the token's permissions."
-      : `GitHub couldn't answer (status ${response.status}).`,
-  );
+  return yield* errors.some((error) => error.type === "FORBIDDEN")
+    ? refusedAccess
+    : unavailable(`GitHub couldn't answer (status ${response.status}).`);
 }, giveUpAfter20Seconds("GitHub"));
 
 export const readAccount = (token: string) =>
@@ -337,18 +340,32 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
 
   const answers = Array.map(repositories, (repository, index) => {
     const alias = `repository${index}`;
+    const address = Option.getOrUndefined(Schema.decodeUnknownOption(Address)(answered[alias]));
+
+    if (
+      address &&
+      address.nameWithOwner.split("/")[0]?.toLowerCase() !== repository.owner.toLowerCase()
+    ) {
+      return {
+        repository,
+        transferred: true,
+        nameWithOwner: undefined,
+        answer: null,
+        isPrivate: false,
+      };
+    }
+
     const answer = Option.getOrNull(Schema.decodeUnknownOption(Repository)(answered[alias]));
     const failures = errors.filter(({ path }) => !path || path[0] === alias);
     const incomplete = failures.some(({ path }) => !path?.includes("commits"));
 
-    return !answer ||
-      answer.nameWithOwner.toLowerCase() !== `${repository.owner}/${repository.name}`.toLowerCase()
-      ? { repository, answer: null, isPrivate: false }
-      : {
-          repository,
-          answer: answerFor(answer, incomplete, failures.length > 0),
-          isPrivate: answer.isPrivate,
-        };
+    return {
+      repository,
+      transferred: false,
+      nameWithOwner: address?.nameWithOwner,
+      answer: answer && answerFor(answer, incomplete, failures.length > 0),
+      isPrivate: answer?.isPrivate ?? false,
+    };
   });
 
   const viewer = Option.getOrNull(Schema.decodeUnknownOption(Account)(answered.viewer));

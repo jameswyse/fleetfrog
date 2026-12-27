@@ -286,23 +286,27 @@ test(
   "an outage and then an expired token keep the last answers and when they were read",
   testEffect(() =>
     Effect.gen(function* () {
-      const { answerReadsWith, open, owners, reading, repositories, settled } = yield* setUp([
+      const paths = [
+        ...Array.from({ length: 20 }, (_, index) => `orchard/tree-${index}`),
         "orchard/pump",
-      ]);
+      ];
+
+      const { answerReadsWith, open, owners, reading, repositories, settled } = yield* setUp(paths);
 
       repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
       yield* open;
-      const { checkedAt } = yield* settled(1);
+      const { checkedAt } = yield* settled(2);
       const read = yield* reading("orchard/pump");
 
       answerReadsWith(() => new Response("Bad gateway", { status: 502 }));
       yield* TestClock.adjust("2 minutes");
-      const outage = yield* settled(2);
+      const outage = yield* settled(4);
       assert.equal(outage.failure?.reason, "Unavailable");
 
       answerReadsWith(() => Response.json({ message: "Bad credentials" }, { status: 401 }));
       yield* TestClock.adjust("2 minutes");
-      const expired = yield* settled(3);
+      const expired = yield* settled(5);
+      assert.deepEqual(expired.denied, new Set(paths.map(keyOf)));
       assert.equal((yield* owners)[0]?.token?.rejected, true);
       assert.deepEqual(yield* reading("orchard/pump"), read);
       assert.deepEqual(expired.checkedAt, checkedAt);
@@ -904,17 +908,130 @@ test(
 );
 
 test(
-  "a transferred repository cannot publish a pull request under the old project key",
+  "a rename under the same owner keeps pull requests and checks at the old project key",
   testEffect(() =>
     Effect.gen(function* () {
-      const { open, settled, repositories, numbers } = yield* setUp(["orchard/tree"]);
+      const { open, settled, repositories, fleet, connection, owners } = yield* setUp([
+        "orchard/tree",
+        "orchard/grove",
+      ]);
+
       repositories.set("orchard/tree", {
-        canonical: "other/tree",
+        canonical: "Orchard/Grove",
+        open: [{ number: 1, branch: "change" }],
+      });
+      repositories.set("orchard/grove", { open: [{ number: 1, branch: "change" }] });
+      yield* open;
+      const latest = yield* settled(1);
+
+      const saved = yield* SubscriptionRef.get(connection);
+      assert(saved);
+      const now = yield* DateTime.now;
+
+      const pageFor = (allowed?: ReadonlySet<string>) =>
+        pullRequestPage(
+          fleet,
+          { filter: "all", query: "", page: 0, machine: null, repositories: null },
+          null,
+          saved,
+          latest,
+          now,
+          { demo: false, allowed },
+        );
+
+      assert.equal(pageFor().total, 1);
+      const page = pageFor(new Set([keyOf("orchard/tree")]));
+      assert.deepEqual(
+        page.rows.map((row) => [row.repository, row.url, row.checks]),
+        [[keyOf("orchard/tree"), "https://github.com/orchard/grove/pull/1", "SUCCESS"]],
+      );
+      assert.equal(page.unavailable, 0);
+      assert.equal((yield* owners)[0]?.read, 1);
+      assert.deepEqual(githubStatus(saved, latest).moves, [
+        { path: "orchard/tree", renamedTo: "Orchard/Grove" },
+      ]);
+      assert.deepEqual((yield* owners)[0]?.unreadable, []);
+    }),
+  ),
+);
+
+test(
+  "a partial review reading still confirms a rename and keeps the last complete pull requests",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, connection, numbers, fleet } = yield* setUp([
+        "orchard/tree",
+      ]);
+
+      repositories.set("orchard/tree", {
+        canonical: "orchard/sapling",
         open: [{ number: 1, branch: "change" }],
       });
       yield* open;
       yield* settled(1);
+      repositories.set("orchard/tree", {
+        canonical: "orchard/grove",
+        fieldError: true,
+        open: [{ number: 2, branch: "other" }],
+      });
+      yield* TestClock.adjust("2 minutes");
+      const latest = yield* settled(2);
+      const saved = yield* SubscriptionRef.get(connection);
+      assert(saved);
+      const status = githubStatus(saved, latest);
+      assert.deepEqual(status.moves, [{ path: "orchard/tree", renamedTo: "orchard/grove" }]);
+      assert.deepEqual(status.owners[0]?.unreadable, []);
+      assert.deepEqual(yield* numbers("orchard/tree"), [1]);
+
+      const page = pullRequestPage(
+        fleet,
+        { filter: "all", query: "", page: 0, machine: null, repositories: null },
+        null,
+        saved,
+        latest,
+        yield* DateTime.now,
+        { demo: false },
+      );
+
+      assert.equal(page.rows[0]?.url, "https://github.com/orchard/grove/pull/1");
+    }),
+  ),
+);
+
+test(
+  "a transferred repository cannot publish a pull request under the old project key",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, repositories, numbers, owners, connection, answerReadsWith } =
+        yield* setUp(["orchard/tree"]);
+
+      repositories.set("orchard/tree", { open: [{ number: 2, branch: "main" }] });
+      yield* open;
+      yield* settled(1);
+      assert.deepEqual(yield* numbers("orchard/tree"), [2]);
+      repositories.set("orchard/tree", {
+        canonical: "other/tree",
+        open: [{ number: 1, branch: "change" }],
+      });
+      answerReadsWith(() =>
+        Response.json({
+          data: { repository0: { nameWithOwner: "other/tree", pullRequests: null } },
+          errors: [{ path: ["repository0", "pullRequests"], type: "FORBIDDEN" }],
+        }),
+      );
+      yield* TestClock.adjust("2 minutes");
+      const latest = yield* settled(2);
+      const saved = yield* SubscriptionRef.get(connection);
+      assert(saved);
+      assert.deepEqual(githubStatus(saved, latest).moves, [
+        { path: "orchard/tree", renamedTo: null },
+      ]);
       assert.equal(yield* numbers("orchard/tree"), undefined);
+      answerReadsWith(null);
+      yield* TestClock.adjust("2 minutes");
+      yield* settled(3);
+      assert.equal(yield* numbers("orchard/tree"), undefined);
+      assert.deepEqual((yield* owners)[0]?.unreadable, []);
     }),
   ),
 );
@@ -1221,6 +1338,67 @@ test(
       );
 
       assert.equal(page.identified, false);
+    }),
+  ),
+);
+
+test(
+  "a denied PR list still reports the rename and a permissions problem, with or without cached pulls",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, answerReadsWith, connection, repositories, numbers } = yield* setUp([
+        "orchard/tree",
+        "orchard/pump",
+      ]);
+
+      repositories.set("orchard/tree", { open: [{ number: 1, branch: "change" }] });
+      repositories.delete("orchard/pump");
+      yield* open;
+      yield* settled(1);
+      answerReadsWith((paths) =>
+        Response.json({
+          data: Object.fromEntries(
+            paths.map((path, i) => [
+              `repository${i}`,
+              { nameWithOwner: path + "-new", pullRequests: null },
+            ]),
+          ),
+          errors: [{ type: "FORBIDDEN", path: ["repository0", "pullRequests"] }],
+        }),
+      );
+      yield* TestClock.adjust("2 minutes");
+      const latest = yield* settled(2);
+      const saved = yield* SubscriptionRef.get(connection);
+      assert(saved);
+      const status = githubStatus(saved, latest);
+      assert.deepEqual(status.owners[0]?.unreadable, ["orchard/pump", "orchard/tree"]);
+      assert.deepEqual(
+        status.moves.toSorted((a, b) => a.path.localeCompare(b.path)).map((move) => move.renamedTo),
+        ["orchard/pump-new", "orchard/tree-new"],
+      );
+      assert.deepEqual(yield* numbers("orchard/tree"), [1]);
+    }),
+  ),
+);
+
+test(
+  "a batch denial keeps historical pulls without vouching for fresh machine metadata",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, settled, answerReadsWith, reading, repositories } = yield* setUp([
+        "orchard/pump",
+      ]);
+
+      repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
+      yield* open;
+      const { checkedAt } = yield* settled(1);
+      const previous = yield* reading("orchard/pump");
+      answerReadsWith(() => new Response("", { status: 403 }));
+      yield* TestClock.adjust("2 minutes");
+      const failed = yield* settled(2);
+      assert.equal(failed.denied?.has(keyOf("orchard/pump")), true);
+      assert.deepEqual(failed.checkedAt, checkedAt);
+      assert.deepEqual(yield* reading("orchard/pump"), previous);
     }),
   ),
 );

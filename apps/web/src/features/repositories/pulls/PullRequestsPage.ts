@@ -355,7 +355,7 @@ export const PullRequestsPage = Html.component({
                   page.unavailable > 0 &&
                   h.p.children(
                     plural(page.unavailable, "repo") +
-                      " without a current GitHub reading. Check access in GitHub settings.",
+                      " without a current GitHub reading. See GitHub settings.",
                   ),
               ),
           (page.latestReadAt || page.partial > 0 || page.stale > 0) &&

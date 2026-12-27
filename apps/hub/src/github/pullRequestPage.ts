@@ -1,7 +1,12 @@
 import { localWorkPageSize } from "@fleetfrog/protocol/dashboard/localWork";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { openPullRequests } from "@fleetfrog/protocol/domain/github";
+import {
+  githubPullPath,
+  openPullRequests,
+  pullRequestGroups,
+  type PullMatches,
+} from "@fleetfrog/protocol/domain/github";
 
 import { demoPullRequest, demoLimitedRepository } from "../demo/demoPullRequest.ts";
 import { readingsFrom } from "./githubReadings.ts";
@@ -54,6 +59,7 @@ function branchCopies(
   branch: string,
   sha: string | undefined,
   reportedPull: PullRequest | undefined,
+  matchesPath: PullMatches,
 ) {
   const copies: PullRequestCopy[] = [];
   const reported = new Map<string, PullRequestCopy>();
@@ -65,9 +71,7 @@ function branchCopies(
       repository.checkouts.flatMap((entry) =>
         entry.checkout.github?.pullRequests.some(
           (pull) =>
-            pull.number === reportedPull.number &&
-            pull.branch === branch &&
-            pull.url.toLowerCase() === reportedPull.url.toLowerCase(),
+            pull.number === reportedPull.number && pull.branch === branch && matchesPath(pull),
         )
           ? [cloneKey(entry)]
           : [],
@@ -194,15 +198,28 @@ export function pullRequestPage(
     fleet.machines.map((machine) => [machine.id, machine]),
   );
 
-  const visible = fleet.repositories.filter((repo) => !allowed || allowed.has(repo.key));
+  let unavailable = 0;
 
-  const byPath = new Map(
-    visible.flatMap((repo) =>
-      repo.identity._tag === "Remote" && repo.identity.host === "github.com"
-        ? [[repo.identity.path.toLowerCase(), repo] as const]
-        : [],
-    ),
-  );
+  const visible = fleet.repositories.filter((repo) => {
+    if (allowed && !allowed.has(repo.key)) {
+      return false;
+    }
+
+    if (
+      repositories.get(repo.key)?.transferred ||
+      repo.checkouts.some(({ checkout }) => checkout.githubTransferred)
+    ) {
+      if (!selected || selected.has(repo.key)) {
+        unavailable++;
+      }
+
+      return false;
+    }
+
+    return true;
+  });
+
+  const byPath = pullRequestGroups(visible, repositories);
 
   const ignored = new Set<string>(settings?.ignored);
   const query = input.query.trim().toLowerCase();
@@ -221,17 +238,18 @@ export function pullRequestPage(
     }
   }
 
-  let unavailable = 0,
-    partial = 0,
+  let partial = 0,
     stale = 0;
 
-  for (const [path, repo] of byPath) {
-    if (selected && !selected.has(repo.key)) {
+  for (const [path, group] of byPath) {
+    const repo = group.repos.find((member) => !selected || selected.has(member.key));
+
+    if (!repo) {
       continue;
     }
 
-    const reading = repositories.get(repo.key);
-    const hub = reading?.pullRequests;
+    const { hub } = group;
+    const reading = repositories.get(hub?.key ?? repo.key);
     const details = reading?.details;
 
     const personalExtras =
@@ -247,7 +265,8 @@ export function pullRequestPage(
       hub && personalExtras.length
         ? { ...hub, pullRequests: [...hub.pullRequests, ...personalExtras] }
         : (hub ?? undefined),
-      repo.checkouts,
+      group.checkouts,
+      group.matches,
     );
 
     if (!demo && !reading?.readable && !ignored.has(path.split("/")[0] ?? "")) {
@@ -274,10 +293,6 @@ export function pullRequestPage(
     for (const { pull: pr, readAt } of summary.pullRequests) {
       const url = `https://github.com/${path}/pull/${pr.number}`;
 
-      if (pr.url.toLowerCase() !== url) {
-        continue;
-      }
-
       const detail = demo ? demoPullRequest(path, pr) : details?.byNumber.get(pr.number);
 
       const section =
@@ -287,15 +302,22 @@ export function pullRequestPage(
             ? "opened"
             : "other";
 
-      const head = detail ? detail.path && byPath.get(detail.path) : repo;
+      const heads =
+        !detail ||
+        (detail.path && (group.aliases.has(detail.path) || detail.path === githubPullPath(pr)))
+          ? group
+          : detail.path && byPath.get(detail.path);
 
-      const copies = head
-        ? branchCopies(
-            head,
-            machines,
-            detail?.branch ?? pr.branch,
-            detail?.sha,
-            detail ? undefined : pr,
+      const copies = heads
+        ? heads.repos.flatMap((item) =>
+            branchCopies(
+              item,
+              machines,
+              detail?.branch ?? pr.branch,
+              detail?.sha,
+              detail ? undefined : pr,
+              group.matches,
+            ),
           )
         : [];
 
@@ -313,7 +335,8 @@ export function pullRequestPage(
         query &&
         ![
           path,
-          repo.label,
+          ...group.aliases,
+          ...group.repos.map((member) => member.label),
           pr.title,
           `#${pr.number}`,
           pr.branch,

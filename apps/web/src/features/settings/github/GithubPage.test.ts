@@ -13,6 +13,7 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { laptop, testCheckout, testFleet, testMachine } from "@fleetfrog/protocol/domain/testFleet";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { updateOrigin } from "./GithubMoves.ts";
 import { GithubPage } from "./GithubPage.ts";
 
 import type { GithubStatus } from "@fleetfrog/protocol/domain/github";
@@ -20,6 +21,7 @@ import type { GithubStatus } from "@fleetfrog/protocol/domain/github";
 const button = (name: string) => HtmlLocator.role("button", { name });
 
 const status: GithubStatus = {
+  moves: [],
   owners: [
     {
       owner: GithubOwner.make("gardener"),
@@ -216,3 +218,113 @@ for (const { counts, found } of [
     ),
   );
 }
+
+test("origin commands preserve the transport and never copy credentials or an unverified path", () => {
+  const command = (url: string | null, to = "Gardener/Grove") =>
+    updateOrigin(url, "gardener/beds", to);
+
+  assert.equal(
+    command("https://user:password@github.com/gardener/beds.git"),
+    "git remote set-url origin https://github.com/Gardener/Grove.git",
+  );
+  assert.equal(
+    command("git@github.com:gardener/beds.git"),
+    "git remote set-url origin git@github.com:Gardener/Grove.git",
+  );
+  assert.equal(
+    command("ssh://user@github.com/gardener/beds"),
+    "git remote set-url origin ssh://git@github.com/Gardener/Grove.git",
+  );
+  assert.equal(command(null), null);
+  assert.equal(command("git://github.com/gardener/beds"), null);
+  assert.equal(command("https://github.com/gardener/other"), null);
+  assert.equal(command("https://github.com/gardener/beds", "gardener/grove && echo nope"), null);
+});
+
+test(
+  "GitHub settings distinguish renamed and transferred repos and count a pull request once",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { requests, hub, write } = yield* testDashboard;
+
+      const checkouts = ["beds", "grove"].map((name) => ({
+        ...testCheckout(`/work/${name}`, {
+          _tag: "Remote" as const,
+          host: "github.com",
+          path: `gardener/${name}`,
+        }),
+        originUrl: `git@github.com:gardener/${name}.git`,
+        worktree: { _tag: "Linked" as const, mainPath: `/work/${name}.git` },
+        github:
+          name === "grove"
+            ? {
+                defaultBranch: "main",
+                remoteSha: "tip",
+                trackingSha: null,
+                checkedAt: readAt,
+                pullRequests: [],
+                mergedPullRequests: [
+                  {
+                    number: 2,
+                    url: "https://github.com/gardener/grove/pull/2",
+                    branch: "bed-2",
+                    sha: "tip",
+                  },
+                ],
+              }
+            : null,
+      }));
+
+      const fleet = buildFleet({
+        ...testFleet([testMachine(laptop, "Workshop"), checkouts]),
+        pullRequests: new Map(
+          ["beds", "grove"].map((name) => [
+            keyOf(name),
+            {
+              ...reading("grove", 2),
+              key: keyOf(name),
+              ...(name === "beds" && { renamedTo: "gardener/grove" }),
+            },
+          ]),
+        ),
+      });
+
+      const live = { status: "Live" as const, snapshot: { fleet, receivedAt: readAt } };
+
+      const play = yield* HtmlPlay.make(GithubPage, {}).pipe(
+        Effect.provide([Layer.mock(Hub, hub), LiveFleet.toLayer(() => Stream.make(live))]),
+      );
+
+      const { id: requestId } = yield* Queue.take(requests);
+      yield* write({
+        _tag: "Chunk",
+        clientId: 0,
+        requestId,
+        values: [
+          {
+            ...status,
+            checkedAt: readAt,
+            moves: [
+              { path: "gardener/beds", renamedTo: "gardener/grove" },
+              { path: "gardener/gate", renamedTo: null },
+            ],
+          },
+        ],
+      });
+      yield* play.expect(Locator.text("1 open pull request in 1 repository")).toExist();
+      yield* play.expect(Locator.text("changed owners. Check the remote.")).toExist();
+      yield* play.expect(Locator.text("Update origin on Workshop.")).toExist();
+      assert(
+        play.root.query(
+          HtmlLocator.role("button", {
+            name: "Copy command for /work/beds on Workshop",
+            hidden: true,
+          }),
+        ),
+      );
+      yield* play
+        .expect(Locator.text("git remote set-url origin git@github.com:gardener/grove.git"))
+        .toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

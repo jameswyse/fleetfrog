@@ -3,6 +3,7 @@ import { assert, test } from "ubqtest";
 
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import {
   laptop,
   desktop,
@@ -97,15 +98,20 @@ test("checkout readings keep their original branch matches and exclude transferr
   );
 });
 
-function pageWithHead(fleet: ReturnType<typeof buildFleet>) {
-  const key = fleet.repositories[0]?.key;
-  assert(key);
+function pageWithHead(
+  fleet: ReturnType<typeof buildFleet>,
+  renamedTo?: string,
+  allowed?: ReadonlySet<string>,
+  selected: ReadonlyArray<RepositoryKey> | null = null,
+  query = "",
+) {
+  const key = RepositoryKey.make(`remote:github.com/${path}`);
   const owner = GithubOwner.make("orchard");
   const token = "github_pat_orchard";
 
   return pullRequestPage(
     fleet,
-    { filter: "all", page: 0, machine: null, query: "", repositories: null },
+    { filter: "all", page: 0, machine: null, query, repositories: selected },
     null,
     { connections: [{ owner, token, login: "gardener" }], ignored: [] },
     {
@@ -117,7 +123,14 @@ function pageWithHead(fleet: ReturnType<typeof buildFleet>) {
             path,
             token,
             readable: true,
-            pullRequests: { key, readAt: now, onlyOwn: false, pullRequests: [pull(2)] },
+
+            pullRequests: {
+              key,
+              readAt: now,
+              onlyOwn: false,
+              pullRequests: [pull(2, renamedTo)],
+              ...(renamedTo && { renamedTo }),
+            },
             details: {
               incomplete: false,
               restricted: [],
@@ -129,7 +142,7 @@ function pageWithHead(fleet: ReturnType<typeof buildFleet>) {
                     author: null,
                     authorId: undefined,
                     reviewers: [],
-                    path,
+                    path: renamedTo ?? path,
                     branch: "main",
                     sha: "tip",
                     checks: null,
@@ -147,7 +160,7 @@ function pageWithHead(fleet: ReturnType<typeof buildFleet>) {
       nearLimit: false,
     },
     now,
-    { demo: false },
+    { demo: false, allowed },
   );
 }
 
@@ -362,4 +375,143 @@ test("a newly discovered machine request updates the list age after an older emp
 
   assert.equal(result.rows[0]?.stale, false);
   assert.deepEqual(result.latestReadAt, DateTime.add(now, { minutes: -1 }));
+});
+
+test("a rename combines visible branches once, keeping project grants and links on their own keys", () => {
+  const next = "orchard/valve";
+  const oldKey = RepositoryKey.make("remote:github.com/orchard/pump");
+  const nextKey = RepositoryKey.make("remote:github.com/orchard/valve");
+  const clone = copy([pull(2)], -1);
+  assert(clone.status._tag === "Read");
+
+  const original = {
+    ...clone,
+    status: {
+      _tag: "Read" as const,
+      git: {
+        ...clone.status.git,
+        lastCommit: { sha: "tip", subject: "Replace valve", committedAt: now },
+      },
+    },
+  };
+
+  const renamed = {
+    ...copy([pull(2, next)], -2),
+    identity: { _tag: "Remote" as const, host: "github.com", path: next },
+  };
+
+  const fleet = buildFleet(
+    testFleet([testMachine(laptop), [original]], [testMachine(desktop), [renamed]]),
+  );
+
+  const both = pageWithHead(fleet, next, undefined, [nextKey]);
+  assert.equal(both.total, 1);
+  assert.equal(both.rows[0]?.repository, nextKey);
+  assert.deepEqual(
+    both.rows[0]?.copies
+      .toSorted((a, b) => a.repository.localeCompare(b.repository))
+      .map((c) => [c.repository, c.machine, c.matches]),
+    [
+      [oldKey, laptop, true],
+      [nextKey, desktop, null],
+    ],
+  );
+  const limited = pageWithHead(fleet, next, new Set([oldKey]));
+  assert.deepEqual(
+    limited.rows.map((row) => [row.url, row.copies.map((c) => c.machine)]),
+    [["https://github.com/orchard/valve/pull/2", [laptop]]],
+  );
+  assert.equal(pageWithHead(fleet, next, new Set([oldKey]), [nextKey]).total, 0);
+});
+
+test("other repos' agent readings cannot replace an open pull request or mark it merged", () => {
+  const other = copy([pull(2, "elsewhere/pump")], 2);
+  assert(other.github);
+
+  const wrong = {
+    ...other,
+    github: { ...other.github, mergedPullRequests: [{ ...pull(1, "elsewhere/pump"), sha: "tip" }] },
+  };
+
+  const fleet = buildFleet(
+    testFleet(
+      [testMachine(laptop), [copy([pull(1), pull(2)], -1)]],
+      [testMachine(desktop), [wrong]],
+    ),
+  );
+
+  assert.deepEqual(
+    pageFromAgents(fleet).rows.map((row) => row.number),
+    [2, 1],
+  );
+});
+
+test("agent-only pulls match both confirmed names when filtering by branch and searching by label", () => {
+  const next = "orchard/valve";
+  const original = copy([pull(7)], 1);
+
+  const newer = {
+    ...copy([pull(7, next)], 2),
+    identity: { _tag: "Remote" as const, host: "github.com", path: next },
+  };
+
+  const fleet = buildFleet(
+    testFleet([testMachine(laptop), [original]], [testMachine(desktop), [newer]]),
+  );
+
+  const labelled = {
+    ...fleet,
+    repositories: fleet.repositories.map((repo) => ({ ...repo, label: "github.com/orchard/pump" })),
+  };
+
+  assert.equal(pageWithHead(labelled, next, undefined, null, "github.com/orchard/pump").total, 2);
+  const row = pageWithHead(fleet, next).rows.find(({ number }) => number === 7);
+  assert.deepEqual(new Set(row?.copies.map(({ machine }) => machine)), new Set([laptop, desktop]));
+});
+
+test("a confirmed rename still matches a machine pull when the hub cannot read the list", () => {
+  const renamedTo = "orchard/valve";
+  const key = RepositoryKey.make("remote:github.com/orchard/pump");
+  const owner = GithubOwner.make("orchard");
+  const token = "github_pat_orchard";
+
+  const fleet = buildFleet(
+    testFleet(
+      [testMachine(laptop), [copy([pull(7, renamedTo)], 1)]],
+      [
+        testMachine(desktop),
+        [
+          {
+            ...copy([pull(8, renamedTo)], 2),
+            identity: { _tag: "Remote", host: "github.com", path: renamedTo },
+          },
+        ],
+      ],
+    ),
+  );
+
+  const page = pullRequestPage(
+    fleet,
+    { filter: "all", page: 0, machine: null, query: "", repositories: null },
+    null,
+    { connections: [{ owner, token, login: "gardener" }], ignored: [] },
+    {
+      repositories: new Map([
+        [key, { owner, path, token, readable: false, renamedTo, pullRequests: null }],
+      ]),
+      checkedAt: now,
+      tokenExpiries: [],
+      rejected: [],
+      failure: null,
+      nearLimit: false,
+    },
+    now,
+    { demo: false, allowed: new Set([key]) },
+  );
+
+  assert.deepEqual(
+    page.rows.map(({ url, copies }) => [url, copies.map(({ machine }) => machine)]),
+    [[pull(7, renamedTo).url, [laptop]]],
+  );
+  assert.equal(page.unavailable, 1);
 });

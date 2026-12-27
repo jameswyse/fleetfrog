@@ -285,7 +285,7 @@ test(
     answerReadsWith(() => Response.json({ message: "Bad credentials" }, { status: 401 }));
 
     return Effect.gen(function* () {
-      const { admin, user, dashboard, fleetOf } = yield* setUp;
+      const { admin, user, dashboard, fleetOf, feed, checkouts, machineId } = yield* setUp;
       yield* dashboard.ConnectGithub({ owner: null, token }, { headers: admin });
 
       yield* fleetOf(admin).pipe(
@@ -297,6 +297,25 @@ test(
 
       const seen = yield* fleetOf(user).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
       assert.deepEqual(seen.rejectedGithubOwners, []);
+
+      yield* checkouts.replace({
+        machineId,
+        checkouts: [
+          {
+            ...checkoutOf("orchard/pump", { _tag: "Repositories" }),
+            github: {
+              defaultBranch: "new-base",
+              remoteSha: "tip",
+              trackingSha: null,
+              checkedAt: yield* DateTime.now,
+              pullRequests: [],
+              mergedPullRequests: [],
+            },
+          },
+        ],
+      });
+      const current = yield* feed.current("user", true);
+      assert.equal(current.repositories[0]?.checkouts[0]?.checkout.github, null);
     }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
   }),
 );
@@ -449,5 +468,77 @@ test(
       assert.deepEqual(yield* login(user), { login: null });
       assert.equal((yield* page(user)).identified, false);
     });
+  }),
+);
+
+test(
+  "one machine reveals a transfer the hub cannot read, protecting every copy without blaming the token",
+  liveEffect(() => {
+    const { fetch, repositories } = github();
+    repositories.delete("orchard/pump");
+
+    return Effect.gen(function* () {
+      const { machineId, checkouts, feed, admin, dashboard } = yield* setUp;
+
+      const pull = {
+        number: 2,
+        title: "Repair valve",
+        branch: "main",
+        draft: false,
+        url: "https://github.com/another/valve/pull/2",
+      };
+
+      const checkedAt = yield* DateTime.now;
+
+      const transferred = {
+        defaultBranch: "main",
+        remoteSha: "tip",
+        trackingSha: null,
+        checkedAt,
+        pullRequests: [pull],
+        mergedPullRequests: [],
+      };
+
+      yield* checkouts.replace({
+        machineId,
+        checkouts: [
+          { ...checkoutOf("orchard/pump", { _tag: "Repositories" }), github: transferred },
+          {
+            ...checkoutOf("orchard/pump", { _tag: "Repositories" }),
+            path: "/work/other-copy",
+            github: { ...transferred, pullRequests: [] },
+          },
+          {
+            ...checkoutOf("orchard/well", { _tag: "Repositories" }),
+            github: { ...transferred, pullRequests: [] },
+          },
+        ],
+      });
+      yield* feed.invalidate;
+      const fleet = yield* feed.current("user");
+      assert.deepEqual(
+        fleet.repositories[0]?.checkouts.map(({ checkout }) => checkout.github),
+        [null, null],
+      );
+
+      yield* dashboard.ConnectGithub(
+        { owner: GithubOwner.make("orchard"), token },
+        { headers: admin },
+      );
+
+      const status = yield* dashboard.WatchGithub(undefined, { headers: admin }).pipe(
+        Stream.filter((reading) => Boolean(reading?.checkedAt)),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.deepEqual(status?.moves, [{ path: "orchard/pump", renamedTo: null }]);
+      assert.deepEqual(status?.owners[0]?.unreadable, ["orchard/well"]);
+      const after = yield* feed.current("user", true);
+      assert.equal(
+        after.repositories.find((repo) => repo.name === "well")?.checkouts[0]?.checkout.github,
+        null,
+      );
+    }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
   }),
 );

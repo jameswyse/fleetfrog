@@ -25,6 +25,7 @@ export const CopyButton = Html.component({
   props: Schema.Struct({
     text: Text,
     label: Schema.String,
+    context: Schema.optionalKey(Schema.String),
     tone: Schema.Literals(["primary", "secondary"]),
     whenCopied: Schema.String,
     whenRefused: Schema.String,
@@ -44,5 +45,9 @@ export const CopyButton = Html.component({
       ),
   },
   view: (h) =>
-    Button(h, { tone: h.props.tone, onPress: Message.RequestedCopy() }).children(h.props.label),
+    Button(h, { tone: h.props.tone, onPress: Message.RequestedCopy() }).children(
+      h.props.label,
+      h.props.context &&
+        h.span.class("sr-only").attr("data-personal", "").children(` ${h.props.context}`),
+    ),
 });
