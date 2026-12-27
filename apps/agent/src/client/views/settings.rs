@@ -579,9 +579,11 @@ pub fn review(
             cleanup::place_question(&mut page, &chosen_copies(current, change), area)
         }
         "trash" => cleanup::trash_question(&mut page, current),
+        "delete-copy" => cleanup::delete_copy_question(&mut page, current),
         "restore" => cleanup::restore_question(&mut page, current, change),
+        "empty-trash" => cleanup::deletion_question(&mut page, current, change),
         "delete-branches" | "drop-stashes" => tidy::question(&mut page, current, area, change),
-        "remove-worktree" => tidy::worktree_question(&mut page, current),
+        "remove-worktree" => tidy::worktree_question(&mut page, current, change),
         "forget" => cleanup::forget_question(current, change),
         _ => None,
     };

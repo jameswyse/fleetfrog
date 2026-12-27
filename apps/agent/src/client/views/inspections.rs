@@ -156,7 +156,15 @@ pub fn counts(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         return Some(());
     }
     let found: Found = read(current)?;
-    let has_names = found.unpushed_branches + found.ignored + found.caches.total > 0;
+    let has_names = found.unpushed_branches
+        + found.unpushed_tags
+        + found.unreachable_commits
+        + found.stashes
+        + found.changed_files
+        + found.untracked_files
+        + found.ignored
+        + found.caches.total
+        > 0;
     contents(page, found);
     if has_names {
         page.hint(
@@ -168,6 +176,10 @@ pub fn counts(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         page.hint(
             "Move this copy to the Trash with",
             format!("fleetfrog actions trash --target {id}"),
+        );
+        page.hint(
+            "Or see what deleting it for good loses with",
+            format!("fleetfrog actions delete-copy --target {id}"),
         );
     } else {
         page.hint(
@@ -336,6 +348,23 @@ pub fn name_all(page: &mut Page, current: &Value) -> Option<bool> {
         unpushed_branches: Vec<Branch>,
         ignored: Ignored,
         caches: Vec<Sized>,
+        #[serde(default)]
+        names: Listed,
+    }
+    #[derive(Default, Deserialize)]
+    #[serde(rename_all = "camelCase", default)]
+    struct Listed {
+        changed: Named,
+        untracked: Named,
+        stashes: Named,
+        unpushed_tags: Named,
+        deleted_branches: Named,
+        dropped_stashes: Named,
+    }
+    #[derive(Default, Deserialize)]
+    struct Named {
+        items: Vec<String>,
+        total: u64,
     }
     #[derive(Deserialize)]
     struct Branch {
@@ -370,9 +399,43 @@ pub fn name_all(page: &mut Page, current: &Value) -> Option<bool> {
             )
         })
         .collect();
+    let named = |found: &Named| {
+        found
+            .items
+            .iter()
+            .map(|name| (name.clone(), String::new()))
+            .collect::<Vec<_>>()
+    };
+    let listed = &names.names;
     let mut empty = true;
     for (title, rows, total) in [
         ("Unpushed branches", &branches, branches.len() as u64),
+        (
+            "Changed files",
+            &named(&listed.changed),
+            listed.changed.total,
+        ),
+        (
+            "Untracked files",
+            &named(&listed.untracked),
+            listed.untracked.total,
+        ),
+        ("Stashes", &named(&listed.stashes), listed.stashes.total),
+        (
+            "Unpushed tags",
+            &named(&listed.unpushed_tags),
+            listed.unpushed_tags.total,
+        ),
+        (
+            "Branches in the Trash",
+            &named(&listed.deleted_branches),
+            listed.deleted_branches.total,
+        ),
+        (
+            "Stashes in the Trash",
+            &named(&listed.dropped_stashes),
+            listed.dropped_stashes.total,
+        ),
         (
             "Ignored files, only on this machine",
             &sized(&names.ignored.items),

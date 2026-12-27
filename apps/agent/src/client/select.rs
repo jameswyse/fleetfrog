@@ -102,6 +102,7 @@ impl Account {
                 | "archive"
                 | "unarchive"
                 | "restore"
+                | "empty-trash"
                 | "delete-branches"
                 | "drop-stashes"
         );

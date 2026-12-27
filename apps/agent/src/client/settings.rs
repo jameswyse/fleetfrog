@@ -69,24 +69,20 @@ fn expected(inputs: &Map<String, Value>) -> String {
     )
 }
 
-fn ready_copies(current: &Value) -> Result<Value, String> {
+fn everything_ready(current: &Value, keys: &[&str], none: &str) -> Result<Value, String> {
     let ready: Vec<Value> = current
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|copy| copy["blocked"].is_null())
-        .map(|copy| {
-            json!({
-                "machineId": copy["machineId"],
-                "repositoryKey": copy["repositoryKey"],
-                "path": copy["path"],
-            })
+        .filter(|entry| entry["blocked"].is_null())
+        .map(|entry| {
+            keys.iter()
+                .map(|key| (key.to_string(), entry[key].clone()))
+                .collect()
         })
         .collect();
     if ready.is_empty() {
-        return Err(invalid(
-            "None of these copies can be pulled. Run fleetfrog actions pull --target <target> to see why.",
-        ));
+        return Err(invalid(none));
     }
     Ok(Value::Array(ready))
 }
@@ -147,6 +143,7 @@ impl Account {
                 | "archive"
                 | "unarchive"
                 | "restore"
+                | "empty-trash"
                 | "delete-branches"
                 | "drop-stashes"
         );
@@ -160,7 +157,7 @@ impl Account {
                         "Choose one with --target <batch-id>. Run fleetfrog actions activity to find it.",
                     ));
                 }
-                "trash" => {
+                "trash" | "delete-copy" => {
                     return Err(invalid(
                         "Check what the copy holds first, with fleetfrog actions inspect. Then give its inspection ID with --target.",
                     ));
@@ -249,7 +246,20 @@ impl Account {
             given.insert("machine-id".to_owned(), filter["machine"].take());
         }
         if area == "pull" && !given.contains_key("targets") {
-            given.insert("targets".into(), ready_copies(&page["current"])?);
+            let ready = everything_ready(
+                &page["current"],
+                &["machineId", "repositoryKey", "path"],
+                "None of these copies can be pulled. Run fleetfrog actions pull --target <target> to see why.",
+            )?;
+            given.insert("targets".into(), ready);
+        }
+        if area == "empty-trash" && !given.contains_key("items") {
+            let ready = everything_ready(
+                &page["current"],
+                &["machineId", "item"],
+                "None of these can be deleted now. Run fleetfrog actions empty-trash --target <target> to see why.",
+            )?;
+            given.insert("items".into(), ready);
         }
         if !fleet && given.is_empty() {
             return Err(invalid("Give at least one setting to change."));
@@ -257,7 +267,7 @@ impl Account {
         if let Some(target) = query.get("target") {
             let name = match query["area"].as_str() {
                 Some("machines" | "rescan" | "disk-use" | "folders" | "forget") => "machine-id",
-                Some("trash" | "remove-worktree") => "inspection-id",
+                Some("trash" | "delete-copy" | "remove-worktree") => "inspection-id",
                 Some("update-agent") => "target",
                 _ if repo_action => "target",
                 Some("batch") => "batch-id",
