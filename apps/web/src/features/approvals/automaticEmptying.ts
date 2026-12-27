@@ -44,8 +44,8 @@ function offlineNote([machine, ...others]: AutomaticEmptying["offline"]) {
   }
 
   return others.length === 0
-    ? `${machine} is offline. Its copies go once it reconnects.`
-    : `${joined([machine, ...others])} are offline. Their copies go once they reconnect.`;
+    ? `${machine} is offline. Its copies can't go until it reconnects.`
+    : `${joined([machine, ...others])} are offline. Their copies can't go until they reconnect.`;
 }
 
 function repositoriesOffNote([machine, ...others]: AutomaticEmptying["repositoriesOff"]) {
@@ -54,8 +54,8 @@ function repositoriesOffNote([machine, ...others]: AutomaticEmptying["repositori
   }
 
   return others.length === 0
-    ? `${machine} has Repositories off. Its copies go only once that's turned on.`
-    : `${joined([machine, ...others])} have Repositories off. Their copies go only once that's turned on.`;
+    ? `${machine} has Repositories off. Its copies can't go until that's turned on.`
+    : `${joined([machine, ...others])} have Repositories off. Their copies can't go until that's turned on.`;
 }
 
 export function emptyingLoss<M>(

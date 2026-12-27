@@ -657,8 +657,8 @@ test("emptying the Trash automatically lists what goes first and says it keeps g
     "2 more copies in the Trash go later, 30 days after being trashed.",
     "8 MB, workshop, trashed",
     "Waiting for their machine",
-    "shed is offline. Its copies go once it reconnects.",
-    "barn has Repositories off. Its copies go only once that's turned on.",
+    "shed is offline. Its copies can't go until it reconnects.",
+    "barn has Repositories off. Its copies can't go until that's turned on.",
     "Each copy goes with the branches and stashes inside it.",
     "This setting has changed since",
     "Copies stay until someone empties the Trash",
@@ -710,7 +710,7 @@ test("emptying the Trash automatically lists what goes first and says it keeps g
 
   const both = { ...findings, offline: ["workshop", "shed"] } as const;
   const waitingForTwo = open(waiting({ ...about, findings: both }));
-  assert(seen(waitingForTwo, "are offline. Their copies go once they reconnect."));
+  assert(seen(waitingForTwo, "are offline. Their copies can't go until they reconnect."));
 });
 
 test("removing a machine says what FleetFrog forgets, what stays and how to get it back", () => {
