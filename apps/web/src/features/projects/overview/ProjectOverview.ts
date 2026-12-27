@@ -11,6 +11,8 @@ import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { Project, ProjectSnapshot, RecordTarget } from "@fleetfrog/protocol/projects";
 
+import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
+import { savedColumns } from "../../repositories/machineColumns.ts";
 import { repositoryFleet } from "../../repositories/repositoryFleet.ts";
 import { ReadRecentSessions } from "../../sessions/readRecentSessions.ts";
 import { failureOf } from "../../sessions/sessionFailure.ts";
@@ -107,6 +109,7 @@ export const ProjectOverview = Html.component({
       }),
     },
     fleet: repositoryQuery,
+    preferences: { query: CurrentPreferences, args: () => ({}) },
   },
 })
   .make({
@@ -230,7 +233,11 @@ export const ProjectOverview = Html.component({
                     ? emptyRow(h, "Can't reach the hub. Reconnecting…")
                     : repositoryTable(h, {
                         projectId,
-                        ...projectRepositories(links, repositoryFleet(live)),
+                        ...projectRepositories(
+                          links,
+                          repositoryFleet(live),
+                          savedColumns(h.queries.preferences),
+                        ),
                       }),
             }),
             overviewPanel(h, {
