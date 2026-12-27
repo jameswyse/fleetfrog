@@ -223,7 +223,6 @@ dependencies = [
  "url",
  "webpki-roots",
  "zstd",
- "tokio",
 ]
 
 [[package]]
