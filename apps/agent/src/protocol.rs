@@ -883,6 +883,10 @@ pub struct CheckoutDiskUse {
     pub path: String,
     pub bytes: u64,
     pub rebuildable_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_rebuildable_bytes: Option<u64>,
     pub changed_at: Option<Utc>,
     pub incomplete: bool,
 }

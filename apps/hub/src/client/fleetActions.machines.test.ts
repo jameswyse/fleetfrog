@@ -251,6 +251,8 @@ test(
                   path: checkoutPath,
                   bytes: 250,
                   rebuildableBytes: 50,
+                  privateBytes: 200,
+                  privateRebuildableBytes: 0,
                   changedAt: null,
                   incomplete: false,
                 },
@@ -272,7 +274,15 @@ test(
       });
       assert.match((yield* list("disk-use-copies", machineId)).current, {
         total: 1,
-        copies: [{ path: checkoutPath, repositoryKey: orchard, bytes: 250 }],
+        copies: [
+          {
+            path: checkoutPath,
+            repositoryKey: orchard,
+            bytes: 250,
+            privateBytes: 200,
+            privateRebuildableBytes: 0,
+          },
+        ],
       });
 
       yield* act("MeasureDiskUse", start, yield* review("disk-use", machineId));

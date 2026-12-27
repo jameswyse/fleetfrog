@@ -503,6 +503,8 @@ const checkoutDiskUse = {
   path,
   bytes: 4096,
   rebuildableBytes: 1024,
+  privateBytes: 3072,
+  privateRebuildableBytes: 512,
   changedAt: at,
   incomplete: false,
 };

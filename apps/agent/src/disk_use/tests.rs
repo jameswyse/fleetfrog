@@ -86,6 +86,59 @@ async fn counts_a_file_shared_with_a_package_cache_only_there() {
 }
 
 #[tokio::test]
+async fn a_hard_link_outside_the_scan_counts_towards_size_but_not_private_space() {
+    let home = Sandbox::new();
+    let plum = home.path("Projects/plum");
+    let checkout = repository(&plum, "node_modules\n").await;
+    write(&home.path("elsewhere/shared"), LARGE);
+    write(&format!("{plum}/node_modules/own"), LARGE / 2);
+    fs::hard_link(
+        home.path("elsewhere/shared"),
+        format!("{plum}/node_modules/shared"),
+    )
+    .unwrap();
+    let disk = HomeDisk::read(&home.path(""));
+    let (mut starts, claimed) = Starts::claim(folders(&home, vec![checkout.clone()]), &disk);
+    starts.shares_blocks = false;
+    let measured = measure_starts(starts, &mut Walk::new(Cancel::new(), claimed)).unwrap();
+    let copy = measured.checkout(&plum);
+    assert!(copy.rebuildable_bytes >= LARGE_BYTES + LARGE_BYTES / 2);
+    assert!(
+        copy.private_rebuildable_bytes
+            .is_some_and(|size| (LARGE_BYTES / 2..LARGE_BYTES).contains(&size))
+    );
+    assert!(
+        copy.private_bytes
+            .is_some_and(|size| size <= copy.bytes - LARGE_BYTES)
+    );
+
+    let (mut starts, claimed) = Starts::claim(folders(&home, vec![checkout]), &disk);
+    starts.shares_blocks = true;
+    let measured = measure_starts(starts, &mut Walk::new(Cancel::new(), claimed)).unwrap();
+    assert_eq!(measured.checkout(&plum).private_bytes, None);
+    assert_eq!(measured.checkout(&plum).private_rebuildable_bytes, None);
+}
+
+#[tokio::test]
+async fn a_failed_ignore_check_leaves_the_estimate_unknown() {
+    let home = Sandbox::new();
+    let plum = home.path("Projects/plum");
+    let checkout = repository(&plum, "node_modules\n").await;
+    write(&format!("{plum}/node_modules/own"), LARGE);
+    fs::write(format!("{plum}/.git/index"), "invalid").unwrap();
+    let measured = measure_now(folders(&home, vec![checkout]));
+    let copy = measured.checkout(&plum);
+    assert!(copy.incomplete);
+    assert!(copy.bytes >= LARGE_BYTES);
+    assert_eq!(copy.private_rebuildable_bytes, None);
+    let repositories = measured.group(DiskUseKind::Repositories);
+    let rebuildable = measured.group(DiskUseKind::Rebuildable);
+    assert!(repositories.incomplete && rebuildable.incomplete);
+    assert!(repositories.bytes <= copy.bytes - LARGE_BYTES);
+    assert_eq!(rebuildable.bytes, 0);
+}
+
+#[tokio::test]
 async fn counts_a_build_folder_as_rebuildable_only_when_git_ignores_it() {
     let home = Sandbox::new();
     let plum = home.path("Projects/plum");
@@ -180,6 +233,10 @@ async fn says_when_a_folder_could_not_be_read() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
     assert_eq!(measured.checkout(&plum).incomplete, !reads_everything);
+    if !reads_everything {
+        assert_eq!(measured.checkout(&plum).private_bytes, None);
+        assert_eq!(measured.checkout(&plum).private_rebuildable_bytes, None);
+    }
 
     for kind in [DiskUseKind::Repositories, DiskUseKind::Rebuildable] {
         assert_eq!(measured.group(kind).incomplete, !reads_everything);
@@ -312,4 +369,10 @@ async fn counts_a_cloned_file_once_and_what_changed_in_each_copy() {
 
     assert!(measured.group(DiskUseKind::PackageCaches).bytes >= LARGE_BYTES);
     assert!((LARGE_BYTES / 2..LARGE_BYTES).contains(&copy), "{copy}");
+    assert!(
+        measured
+            .checkout(&plum)
+            .private_bytes
+            .is_some_and(|private| (LARGE_BYTES / 2..LARGE_BYTES).contains(&private))
+    );
 }

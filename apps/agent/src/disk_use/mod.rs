@@ -36,6 +36,7 @@ struct Start<Of> {
 }
 
 struct Starts {
+    shares_blocks: bool,
     package_caches: Vec<Start<&'static str>>,
     checkouts: Vec<Start<CheckoutLocation>>,
     sessions: Vec<Start<&'static str>>,
@@ -92,6 +93,7 @@ impl Starts {
         checkouts.sort_by(|a, b| a.path.cmp(&b.path));
 
         let starts = Starts {
+            shares_blocks: disk.shares_blocks(),
             skipped_checkouts: checkouts.len() < known_checkouts,
             package_caches: claims.claim_places(places::package_caches(home)),
             checkouts: checkouts
@@ -204,12 +206,16 @@ fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Stopped> 
                 Worktree::Linked { .. } => "Worktrees",
                 _ => "Main copies",
             })
-            .or_default() += found.bytes - rebuildable_bytes;
+            .or_default() += found.bytes - rebuildable_bytes - found.unclassified_bytes;
         incomplete |= found.incomplete;
+        let can_estimate =
+            !starts.shares_blocks && !found.incomplete && !found.private_size_unknown;
         checkouts.push(CheckoutDiskUse {
             path: checkout.path,
             bytes: found.bytes,
             rebuildable_bytes,
+            private_bytes: can_estimate.then_some(found.private_bytes),
+            private_rebuildable_bytes: can_estimate.then_some(found.private_rebuildable_bytes),
             changed_at: found
                 .modified_seconds
                 .max(last_commit)
