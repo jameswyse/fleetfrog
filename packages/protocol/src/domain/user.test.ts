@@ -8,7 +8,7 @@ import { mayRun } from "./user.ts";
 test("lets users run only git-tier actions, and admins run everything", () => {
   const forUsers = ActionKind.literals.filter((kind) => mayRun("user", actionTiers[kind]));
 
-  assert.deepEqual(forUsers, ["Fetch", "Pull", "Clone", "Switch", "Stash"]);
+  assert.deepEqual(forUsers, ["Fetch", "Pull", "FastForward", "Clone", "Switch", "Stash"]);
   assert.equal(
     ActionKind.literals.every((kind) => mayRun("admin", actionTiers[kind])),
     true,

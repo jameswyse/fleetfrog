@@ -770,3 +770,88 @@ test(
     }),
   ),
 );
+
+test(
+  "a reviewed parked branch is sent only to agents that can fast-forward it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, agent, grant, copy, target, selected, run, review } = yield* setup;
+      const sha = "a".repeat(40);
+      const upstream = "origin/feature";
+
+      const status = {
+        ...git,
+        branches: {
+          total: 1,
+          items: [
+            {
+              name: "feature",
+              tip: {
+                sha,
+                subject: "Seed",
+                committedAt: hub.now,
+                merged: false,
+                pushed: true,
+                localCommits: 0,
+              },
+              upstream: { name: upstream, ahead: 0, behind: 1, gone: false },
+            },
+          ],
+        },
+      };
+
+      const report = (reading: GitStatus) =>
+        hub.checkouts
+          .apply({
+            machineId: selected.machineId,
+            changed: [{ ...copy, status: { _tag: "Read", git: reading } }],
+            removedPaths: [],
+          })
+          .pipe(Effect.andThen(hub.feed.invalidate));
+
+      yield* report(status);
+
+      const { repositoryKey: _, ...location } = selected;
+      const input = { target, ...location, branch: "feature" };
+      const old = yield* review("fast-forward", target);
+      const refusal = yield* Effect.flip(run("FastForward", old, input));
+      assert(refusal._tag === "InvalidAction" && refusal.reason.includes("Update"));
+
+      const connected = agent(true);
+
+      const commands = yield* hub.agents.connect({
+        ...connected,
+        capabilities: { ...connected.capabilities, fastForwardsBranches: true },
+      });
+
+      yield* hub.feed.invalidate;
+
+      const revision = yield* review("fast-forward", target);
+      yield* report({
+        ...status,
+        worktrees: [{ branch: "feature", path: "/work/linked", state: "Present" }],
+      });
+      assert.equal((yield* Effect.flip(run("FastForward", revision, input)))._tag, "ActionChanged");
+
+      yield* report(status);
+      const current = yield* grant.client("Actions", { area: "fast-forward", target });
+      assert(current.revision);
+      yield* run("FastForward", current.revision, input);
+
+      const sent = yield* commands.pipe(
+        Stream.filter((c) => c._tag === "RunAction"),
+        Stream.runHead,
+      );
+
+      assert.match(Option.getOrThrow(sent), {
+        request: {
+          _tag: "FastForward",
+          path: selected.path,
+          repositoryKey: target,
+          branch: { name: "feature", sha },
+          upstream,
+        },
+      });
+    }),
+  ),
+);

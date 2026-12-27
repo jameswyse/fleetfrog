@@ -121,6 +121,7 @@ import { usageBreakdowns } from "./0121_usageBreakdowns.ts";
 import { machineSshNames } from "./0122_machineSshNames.ts";
 import { libraryExpiry } from "./0123_libraryExpiry.ts";
 import { sessionOrigins } from "./0124_sessionOrigins.ts";
+import { parkedBranchFastForward } from "./0125_parkedBranchFastForward.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -246,4 +247,5 @@ export const migrations = {
   "0122_machineSshNames": machineSshNames,
   "0123_libraryExpiry": libraryExpiry,
   "0124_sessionOrigins": sessionOrigins,
+  "0125_parkedBranchFastForward": parkedBranchFastForward,
 };

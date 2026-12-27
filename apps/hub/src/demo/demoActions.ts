@@ -496,6 +496,43 @@ export function planAction(options: {
         },
       );
     },
+    FastForward: ({ path, branch: expected, upstream: reviewedUpstream }) => {
+      const found = locate(machine, path);
+
+      if (found === null) {
+        return missing(path);
+      }
+
+      const { repository } = found;
+      const branch = repository.branches.find(({ name }) => name === expected.name);
+      const upstream = upstreamOf(repository, expected.name);
+
+      if (treesOf(repository).some(({ head }) => head === expected.name)) {
+        return skip(SkipReason.cases.BranchCheckedOut.make({ branch: expected.name }));
+      }
+
+      if (
+        !branch ||
+        branchTip(repository, expected.name)?.sha !== expected.sha ||
+        upstream?.name !== reviewedUpstream ||
+        upstream.gone ||
+        upstream.ahead > 0
+      ) {
+        return skip(SkipReason.cases.ChangedSinceInspection.make({}));
+      }
+
+      return succeed(
+        upstream.behind === 0
+          ? ActionResult.cases.UpToDate.make({})
+          : ActionResult.cases.FastForwarded.make({ commits: upstream.behind }),
+        {
+          millis: 500,
+          apply: () => {
+            branch.behind = 0;
+          },
+        },
+      );
+    },
     Clone: ({ url, destination }) => {
       const remote = remoteForUrl(world, url);
 

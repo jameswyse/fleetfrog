@@ -121,6 +121,8 @@ If Git has lost track of a linked worktree, run `git worktree repair <path-to-wo
 
 Use `fleetfrog actions run pull --target orchard machine-id=studio` to pull the clean working trees for one repo on one machine. Review the same selection with `fleetfrog actions list pull --target orchard machine-id=studio`. If you save its revision for a script, pass it to the run command with `--revision` and use the same repo and machine.
 
+Use `fleetfrog actions list fast-forward --target orchard` to find parked branches that are behind their recorded upstream. Pass the machine, path and branch to `fleetfrog actions run fast-forward --target orchard machine-id=studio path=/Users/sam/Projects/orchard branch=orchard-fix`. The same action is available through `actions-list` and `actions-run`.
+
 ## Scripts
 
 The terminal shows text and tables that fit its width. Set `NO_COLOR` to leave out colour. Redirect or pipe a command result to get JSON, or request it with `--json`. Help and version output stay in plain text. Errors go to standard error. Exit code 2 means the arguments were invalid. Other failures return 1. Check the exit code before using a result. Keep retry IDs from standard error and reuse them with the same input if you lose a receipt.
