@@ -697,6 +697,7 @@ pub struct Inspection {
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckoutNames {
+    pub commits: Count,
     pub changed: Capped<String>,
     pub untracked: Capped<String>,
     pub stashes: Capped<String>,

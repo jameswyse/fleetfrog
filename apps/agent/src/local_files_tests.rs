@@ -193,19 +193,33 @@ async fn an_inspection_names_a_commit_that_only_a_stash_holds() {
     git(&checkout.path, &["stash", "push"]).await;
     git(&checkout.path, &["switch", "-q", "main"]).await;
 
-    let stashed = inspect_clone(&checkout).await;
-
-    assert_eq!(stashed.unpushed_commits, 1);
-    assert_eq!(stashed.names.commits_on_no_branch.items, [subject.as_str()]);
-
     let sha = git(&checkout.path, &["rev-parse", "stash"]).await;
+    let more_than_a_scan_lists = 51;
 
-    drop_stashes(&checkout, &[StashAtCommit { index: 0, sha }], &context())
-        .await
-        .unwrap();
+    for index in 0..more_than_a_scan_lists {
+        fs::write(home.path("clone/tracked"), index.to_string()).unwrap();
+        git(&checkout.path, &["stash", "push"]).await;
+    }
+
+    let stashed = inspect_clone(&checkout).await.names;
+
+    assert_eq!(stashed.commits, 1);
+    assert_eq!(stashed.commits_on_no_branch.items, [subject.as_str()]);
+
+    drop_stashes(
+        &checkout,
+        &[StashAtCommit {
+            index: more_than_a_scan_lists,
+            sha,
+        }],
+        &context(),
+    )
+    .await
+    .unwrap();
 
     let dropped = inspect_clone(&checkout).await.names;
 
+    assert_eq!(dropped.commits, 1);
     assert_eq!(dropped.commits_on_no_branch.items, [subject]);
 }
 

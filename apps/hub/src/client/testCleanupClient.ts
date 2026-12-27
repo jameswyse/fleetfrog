@@ -16,6 +16,7 @@ export const done: ActionOutcome = {
 export const none = { items: [], total: 0 };
 
 export const foundNames = {
+  commits: 3,
   changed: none,
   untracked: none,
   stashes: { items: ["Half a trellis"], total: 1 },

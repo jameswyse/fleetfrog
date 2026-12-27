@@ -278,11 +278,11 @@ export function findFolderRemoval(
         ...Struct.pick(result.inspection, [
           "sizeBytes",
           "remote",
-          "unpushedCommits",
           "submodules",
           "brokenWorktrees",
           "operation",
         ]),
+        unpushedCommits: result.inspection.names?.commits ?? result.inspection.unpushedCommits,
         lost: lostWithCopy(result.inspection).map((found) => shown(found, seen)),
         caches: caches && shown(caches),
       }),

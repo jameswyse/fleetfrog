@@ -603,6 +603,26 @@ async fn read_unpushed_tags(
         .collect())
 }
 
+async fn read_commits_under_stashes(path: &str) -> Result<Vec<String>, CommandFailed> {
+    let (kept, trashed) = tokio::try_join!(
+        run_git(path, &["stash", "list", "--format=%H^1"]),
+        run_git(
+            path,
+            &[
+                "for-each-ref",
+                "--format=%(objectname)^1",
+                "refs/fleetfrog/stashes",
+            ],
+        )
+    )?;
+
+    Ok(kept
+        .lines()
+        .chain(trashed.lines())
+        .map(String::from)
+        .collect())
+}
+
 async fn read_branch_commits(path: &str) -> Result<Vec<(String, String)>, CommandFailed> {
     let branches = run_git(
         path,
@@ -806,9 +826,11 @@ pub async fn checkout_contents(
 fn checkout_names(
     status: &GitStatus,
     unpushed_tags: &[String],
+    commits: Count,
     commits_on_no_branch: Vec<String>,
 ) -> CheckoutNames {
     CheckoutNames {
+        commits,
         changed: status.changed.map(|file| file.path.clone()),
         untracked: status.untracked.clone(),
         stashes: status.stashes.map(|stash| stash.message.clone()),
@@ -846,29 +868,26 @@ pub async fn inspect_checkout(
             .find_map(|line| line.parse::<Count>().ok())
             .ok_or_else(|| GitError::Failed("Git could not count the unpushed commits.".into()))
     };
-    let under_stashes: Vec<String> = status
-        .stashes
-        .items
-        .iter()
-        .filter_map(|stash| stash.sha.as_ref())
-        .chain(status.dropped_stashes.items.iter().map(|stash| &stash.sha))
-        .map(|sha| format!("{sha}^1"))
-        .collect();
     // Every ref counts, including notes and the trash's, and HEAD too, since a detached HEAD can
     // hold commits no branch has. Stashes are counted on their own.
     let mut tips = vec!["--exclude=refs/stash", "--all"];
-
-    tips.extend(under_stashes.iter().map(String::as_str));
 
     if !matches!(status.head, Head::Unborn { .. }) {
         tips.push("HEAD");
     }
 
     let unpushed_commits = count_unpushed(&tips).await?;
+    let under_stashes = read_commits_under_stashes(&location.path).await?;
+    let mut outside_trash = vec!["--exclude=refs/fleetfrog/*"];
+
+    outside_trash.extend(&tips);
+    outside_trash.extend(under_stashes.iter().map(String::as_str));
+
+    let named_commits = count_unpushed(&outside_trash).await?;
     let mut unpushed_branches = Vec::new();
     let mut commits_on_no_branch = Vec::new();
 
-    if unpushed_commits > 0 {
+    if named_commits > 0 {
         for (sha, name) in read_branch_commits(&location.path).await? {
             let commits = count_unpushed(&[&sha]).await?;
 
@@ -877,19 +896,14 @@ pub async fn inspect_checkout(
             }
         }
 
-        let elsewhere = [
-            &["--format=%x09%h %s", "--exclude=refs/fleetfrog/stashes/*"],
-            tips.as_slice(),
-            &[
-                "--not",
-                "--branches",
-                "--glob=refs/fleetfrog/deleted",
-                "--not",
-            ],
+        let on_no_branch = [
+            &["--format=%x09%h %s"],
+            outside_trash.as_slice(),
+            &["--not", "--branches", "--not"],
         ]
         .concat();
 
-        commits_on_no_branch = list_unpushed(&elsewhere)
+        commits_on_no_branch = list_unpushed(&on_no_branch)
             .await?
             .lines()
             .filter_map(|line| line.strip_prefix('\t'))
@@ -909,7 +923,7 @@ pub async fn inspect_checkout(
         deletion_problem,
     } = checkout_contents(location, &status.worktrees).await?;
     let unsaved = unsaved_files_digest(&location.path).await?;
-    let names = checkout_names(&status, &unpushed_tags, commits_on_no_branch);
+    let names = checkout_names(&status, &unpushed_tags, named_commits, commits_on_no_branch);
     let submodules = count_submodules(location).await?;
     let on_no_remote = digest(&[
         &(remote == RemoteCheck::Fetched).to_string(),

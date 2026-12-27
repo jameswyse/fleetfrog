@@ -39,6 +39,7 @@ export type RemoteCheck = typeof RemoteCheck.Type;
 const CappedNames = Schema.Struct({ items: ReportedList(ReportedText), total: Count });
 
 export const CheckoutNames = Schema.Struct({
+  commits: Count,
   changed: CappedNames,
   untracked: CappedNames,
   stashes: CappedNames,

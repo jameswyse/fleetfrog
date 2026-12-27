@@ -256,6 +256,7 @@ export function inspect(
       brokenWorktrees: 0,
       deletionProblem: null,
       names: {
+        commits: unpushed.reduce((sum, { commits }) => sum + commits, 0),
         ...changesOf(main),
         stashes: namesOf(repository.stashes.map(({ message }) => message)),
         unpushedTags: namesOf([]),
