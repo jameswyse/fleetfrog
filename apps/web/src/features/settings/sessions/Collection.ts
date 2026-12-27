@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Query } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Component, Query, UiSchema } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
@@ -10,6 +10,7 @@ import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { agentNames } from "#/ui/agentNames.ts";
+import { SearchBox } from "#/ui/SearchBox.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
@@ -86,20 +87,30 @@ function refusal<M>(h: Html.H<M>, machine: Machine, hubVersion: string) {
     );
 }
 
+const searchRef = Html.ref("Machine search", "input");
+
+const Message = UiSchema.TaggedEnum({
+  Searched: { search: Schema.String },
+  Cleared: {},
+});
+
 export const Collection = Html.component({
   name: "Collection",
   props: Schema.Struct({ owner: Schema.String }),
-  model: Schema.Null,
-  message: Schema.Never,
+  model: Schema.String,
+  message: Message,
   queries: {
     fleet: fleetQuery,
     counts: { query: CountCollection, args: ({ props }) => ({ owner: props.owner }) },
   },
 })
   .make({
-    init: () => null,
-    update: () => null,
-    view: (h) => {
+    init: () => "",
+    update: {
+      Searched: ($, { search }) => $.set(search),
+      Cleared: ($) => $.set("").run(HtmlCommand.focus(searchRef, () => Component.noop)),
+    },
+    view: (h, search) => {
       const fleet = currentFleet(h.queries.fleet);
 
       if (fleet === null) {
@@ -108,6 +119,15 @@ export const Collection = Html.component({
 
       const machines = machinesWith(fleet.machines, "sessions");
       const counts = loadedValue(h.queries.counts);
+      const query = search.trim().toLowerCase();
+
+      const matches = new Set(
+        machines.filter(
+          (machine) =>
+            machineLabel(machine).toLowerCase().includes(query) ||
+            machine.info.hostname.toLowerCase().includes(query),
+        ),
+      );
 
       return SettingsSection(h, {
         title: "Collection",
@@ -120,9 +140,33 @@ export const Collection = Html.component({
           ),
         children: [
           machines.length > 0 &&
+            h.div
+              .class(
+                "flex flex-wrap items-center justify-between gap-2 px-5 py-3 max-xs:px-3 text-sm",
+              )
+              .children(
+                h.p
+                  .class("text-ink-muted")
+                  .children("Turning off collection keeps existing sessions."),
+                (machines.length > 1 || search !== "") &&
+                  SearchBox(h, {
+                    inputRef: searchRef,
+                    label: "Search machines",
+                    placeholder: "Search machines",
+                    shortcut: false,
+                    value: search,
+                    className: "w-full sm:max-w-64 max-md:h-11",
+                    onSearch: (value) => Message.Searched({ search: value }),
+                    onClear: Message.Cleared(),
+                    onEscape: Message.Cleared(),
+                  }),
+              ),
+          machines.length > 0 &&
+            matches.size === 0 &&
             h.p
-              .class("px-5 py-3 max-xs:px-3 text-sm text-ink-muted")
-              .children("Turning off collection keeps existing sessions."),
+              .attr("role", "status")
+              .class("px-5 py-4 max-xs:px-3 text-sm text-ink-muted")
+              .children("No matching machines"),
           machines.length === 0
             ? h.p
                 .class("px-5 py-4 max-xs:px-3 text-sm text-ink-muted")
@@ -151,6 +195,7 @@ export const Collection = Html.component({
                   machines.map((machine) =>
                     h.li
                       .key(machine.id)
+                      .attr("hidden", matches.has(machine) ? undefined : "")
                       .class("px-5 py-3 max-xs:px-3")
                       .children(
                         h.h3.class("font-semibold wrap-anywhere").children(machineLabel(machine)),

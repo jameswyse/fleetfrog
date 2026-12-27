@@ -58,7 +58,7 @@ Before anything leaves the computer, the FleetFrog agent removes passwords, toke
 
 ## Choose what to collect
 
-Admins can turn each tool on or off for each machine in **Settings › Sessions**. Turning one off keeps the sessions already collected.
+Admins can turn each tool on or off for each machine in **Settings › Sessions**. Search by machine name or hostname. Turning one off keeps the sessions already collected.
 
 ### Keep sessions on a machine
 
