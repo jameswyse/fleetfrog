@@ -283,7 +283,7 @@ export const ClientSignInPage = Html.component({
                 .attr("id", "editing-help")
                 .class("-mt-1.5 ps-8 text-ink-muted")
                 .children(
-                  "Includes creating projects, saving new versions of items and archiving them.",
+                  "Includes creating projects, saving new versions of items and archiving them. Permanent deletion needs your approval each time.",
                 ),
               settingsChoice(h, model, ClientSignInMessage.CheckedSettings),
               fleetChoice(h, model, ClientSignInMessage.CheckedFleetActions),

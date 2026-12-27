@@ -411,7 +411,13 @@
     },
     {
       "_tag": "SessionMoved"
-    }
+    },
+    { "_tag": "ActionRequested", "action": "Discard" },
+    { "_tag": "ActionRequested", "action": "DeleteLibraryItem" },
+    { "_tag": "ActionApproved", "action": "Discard" },
+    { "_tag": "ActionApproved", "action": "DeleteLibraryItem" },
+    { "_tag": "ActionDeclined", "action": "Discard" },
+    { "_tag": "ActionDeclined", "action": "DeleteLibraryItem" }
   ],
   "details": [
     { "fleetAccess": true },
@@ -504,6 +510,8 @@
       "name": "Lid drawing",
       "folder": null,
       "pinned": false
-    }
+    },
+    { "name": "orchard on barn", "viaClient": "Workshop" },
+    { "name": "orchard on barn", "askedBy": "Workshop" }
   ]
 }

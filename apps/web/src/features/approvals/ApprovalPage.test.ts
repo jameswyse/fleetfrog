@@ -1,0 +1,350 @@
+import { DateTime } from "effect";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { admin } from "#/rpc/testDashboard.ts";
+import { Approval, type ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
+import { ActionOutcome, SkipReason } from "@fleetfrog/protocol/domain/action";
+import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+
+import {
+  ApprovalMessage,
+  ApprovalPage,
+  Decide,
+  focusLoss,
+  focusOutcome,
+  focusPage,
+} from "./ApprovalPage.ts";
+
+const id = "6a1f1f0e-7a5b-4c56-8a9c-0d3c5c0e6f11";
+const at = DateTime.makeUnsafe("2026-05-04T04:00:00Z");
+
+const asked = {
+  action: "Discard",
+  name: "orchard",
+  machine: "workshop",
+  client: "Notebook",
+} as const;
+
+type Discard = Extract<ApprovalFindings, { _tag: "Discard" }>;
+
+const changed = (path: string, isNew = false) => ({ path, kind: "Changed", isNew }) as const;
+
+const discard = (change: Partial<Discard> = {}): Discard => ({
+  _tag: "Discard",
+  machineId: MachineId.make("2b1b0f64-6c36-4f7c-8c39-6d9f3f1ad001"),
+  machine: "workshop",
+  repositoryKey: RepositoryKey.make("github.com/meadow/orchard"),
+  path: "~/code/orchard",
+  branch: "feat/irrigation",
+  switchTo: null,
+  files: [
+    { path: "notes/", kind: "UntrackedFolder", isNew: false },
+    { path: "scripts/calibrate.ts", kind: "Untracked", isNew: false },
+    changed("src/valves.ts"),
+  ],
+  untrackedKept: 0,
+  unpushedCommits: 3,
+  ...change,
+});
+
+const waiting = (change: Partial<typeof Approval.cases.Waiting.Type> = {}) =>
+  Approval.cases.Waiting.make({
+    ...asked,
+    reason: "Start again from the last commit.",
+    requestedAt: at,
+    expiresAt: DateTime.add(at, { hours: 24 }),
+    revision: "first",
+    findings: discard(),
+    problem: null,
+    ...change,
+  });
+
+const batchId = BatchId.make("0f6e5e1c-54a5-4be5-9d0e-4c1b7f3a2d10");
+const decided = { ...asked, decidedAt: at };
+const approved = { ...decided, revision: "first" };
+const running = Approval.cases.Running.make({ ...approved, batchId });
+
+const finished = (outcome: ActionOutcome) =>
+  Approval.cases.Finished.make({ ...approved, batchId, outcome });
+
+const discarded = finished(
+  ActionOutcome.cases.Succeeded.make({ result: { _tag: "Discarded", files: 3 } }),
+);
+
+const page = () =>
+  HtmlScene.start(ApprovalPage, { id, user: admin })
+    .resolve(focusPage, { found: true })
+    .loaded("fleet", { status: "Live", snapshot: null })
+    .loaded("now", DateTime.toEpochMillis(at));
+
+type Scene = ReturnType<typeof page>;
+
+const show = (scene: Scene, value: Approval) => scene.loaded("approval", { _tag: "Ready", value });
+
+const open = (value: Approval) => show(page(), value);
+
+const button = (name: string) => HtmlLocator.role("button", { name });
+const title = (name: string) => HtmlLocator.role("heading", { name, level: 1 });
+const approve = button("Approve and discard");
+const seen = (scene: Scene, text: string) => scene.query(Locator.text(text)) !== undefined;
+
+const isOff = (scene: Scene, name: string) =>
+  scene.get(button(name)).attrs?.["aria-disabled"] === "true";
+
+const approval = (revision = "first") => Decide.make({ id, approve: { revision } });
+
+test("the page leads with what would go and keeps the agent's words apart", () => {
+  const scene = open(waiting());
+
+  for (const text of [
+    "2 files and 1 folder will be discarded",
+    "2 are untracked, so Git has no copy of them.",
+    "notes/",
+    "scripts/calibrate.ts",
+    "The 3 unpushed commits stay on feat/irrigation.",
+    "~/code/orchard",
+    "In Notebook's words",
+    "Approve only if you asked Notebook for this.",
+    admin.email,
+  ]) {
+    assert(seen(scene, text), text);
+  }
+
+  assert(scene.query(title("Discard changes in orchard on workshop?")));
+  assert.equal(
+    Locator.textOf(scene.get(Locator.tag("blockquote"))),
+    "Start again from the last commit.",
+  );
+});
+
+test("approving sends what the person reviewed, once", () => {
+  const scene = open(waiting()).click(approve).expectExact(approval()).keepPending(Decide);
+  assert(seen(scene, "Sending your approval…"));
+  scene.click(approve).expectIgnored().click(button("Decline")).expectIgnored();
+});
+
+test("a change while the page is open keeps the list still and stops the approval", () => {
+  const next = waiting({
+    revision: "second",
+    findings: discard({ files: [changed("src/zones.ts", true), changed("src/valves.ts")] }),
+  });
+
+  const scene = show(open(waiting()), next);
+  assert(seen(scene, "This request just changed."));
+  assert(seen(scene, "scripts/calibrate.ts"));
+  assert(!seen(scene, "src/zones.ts"));
+  assert(isOff(scene, "Approve and discard"));
+  assert(!isOff(scene, "Decline"));
+
+  scene.click(button("Show what changed")).resolve(focusLoss, { found: true });
+  assert(seen(scene, "src/zones.ts"));
+  assert(!seen(scene, "scripts/calibrate.ts"));
+  assert(seen(scene, "1 file is new since Notebook asked."));
+  scene.click(approve).expectExact(approval("second"));
+});
+
+test("an approval the hub refuses because something changed asks for another review", () => {
+  const scene = open(waiting())
+    .click(approve)
+    .resolve(Decide, ApprovalMessage.Answered({ approval: waiting({ revision: "second" }) }));
+
+  assert(seen(scene, "This request just changed."));
+  assert(isOff(scene, "Approve and discard"));
+});
+
+test("a request that can't run now can still be declined", () => {
+  const problem = "workshop is offline. Reconnect it first.";
+  const scene = open(waiting({ problem }));
+  assert(seen(scene, problem));
+  assert(isOff(scene, "Approve and discard"));
+  scene.click(button("Decline")).expectExact(Decide.make({ id, approve: null }));
+});
+
+test("nothing can be decided while FleetFrog isn't answering", () => {
+  const scene = open(waiting()).loaded("fleet", { status: "Reconnecting", snapshot: null });
+  assert(seen(scene, "FleetFrog isn't answering. Reconnecting…"));
+  assert(isOff(scene, "Approve and discard"));
+  assert(isOff(scene, "Decline"));
+  assert(seen(scene, "scripts/calibrate.ts"));
+});
+
+test("an unconfirmed answer says so and can be sent again", () => {
+  const reason = "FleetFrog didn't confirm your answer.";
+
+  const scene = open(waiting()).click(approve).resolve(Decide, ApprovalMessage.Failed({ reason }));
+
+  assert(seen(scene, reason));
+  scene.click(approve).expectExact(approval());
+});
+
+test("the list stays in place while the discard runs and finishes", () => {
+  const scene = open(waiting())
+    .click(approve)
+    .resolve(Decide, ApprovalMessage.Answered({ approval: running }))
+    .resolve(focusOutcome, { found: true });
+
+  assert(scene.query(title("Discarding changes in orchard on workshop")));
+  assert(seen(scene, "scripts/calibrate.ts"));
+  assert(seen(scene, "Discarding on workshop…"));
+  assert.equal(scene.query(approve), undefined);
+
+  show(scene, waiting());
+  assert.equal(scene.query(approve), undefined);
+
+  show(scene, discarded);
+  assert(scene.query(title("Discarded changes in orchard on workshop")));
+  assert(seen(scene, "2 files and 1 folder were discarded"));
+  assert(scene.query(HtmlLocator.role("link", { name: "Open Trash" })));
+});
+
+test("another tab never lists files that weren't what was approved", () => {
+  const scene = show(
+    show(open(waiting()), waiting({ revision: "second" })),
+    Approval.cases.Finished.make({ ...discarded, revision: "second" }),
+  ).resolve(focusPage, { found: true });
+
+  assert(scene.query(title("Discarded changes in orchard on workshop")));
+  assert(!seen(scene, "scripts/calibrate.ts"));
+});
+
+test("a change that also blocks the request can still be reviewed", () => {
+  const problem = "workshop is offline. Reconnect it first.";
+  const scene = show(open(waiting()), waiting({ revision: "second", problem }));
+  assert(seen(scene, problem));
+  scene.click(button("Show what changed")).resolve(focusLoss, { found: true });
+  assert(isOff(scene, "Approve and discard"));
+});
+
+test("a discard that stopped safely says so, and one that may have started says to check", () => {
+  const nothing = [
+    ActionOutcome.cases.MachineOffline.make({}),
+    ActionOutcome.cases.Skipped.make({ reason: SkipReason.cases.ChangedSinceInspection.make({}) }),
+    ActionOutcome.cases.Skipped.make({ reason: SkipReason.cases.NoChanges.make({}) }),
+  ];
+
+  for (const outcome of nothing) {
+    assert(open(finished(outcome)).query(title("Nothing was discarded")), outcome._tag);
+  }
+
+  const unclear = [
+    ActionOutcome.cases.Interrupted.make({}),
+    ActionOutcome.cases.Cancelled.make({}),
+    ActionOutcome.cases.Failed.make({ message: "git reset failed" }),
+  ];
+
+  for (const outcome of unclear) {
+    const scene = open(finished(outcome));
+    assert(scene.query(title("Check orchard on workshop")), outcome._tag);
+    assert(seen(scene, "Some changes may already be in the Trash."));
+  }
+});
+
+test("a link opened after the decision says how it ended and offers no buttons", () => {
+  for (const [value, heading] of [
+    [running, "Discarding changes in orchard on workshop"],
+    [discarded, "Discarded changes in orchard on workshop"],
+    [Approval.cases.Declined.make(decided), "Request declined"],
+    [Approval.cases.Expired.make({ ...asked, expiresAt: at }), "This request expired"],
+  ] as const) {
+    const scene = open(value);
+    assert(scene.query(title(heading)), heading);
+    assert.equal(scene.query(approve), undefined);
+    assert.equal(scene.query(button("Decline")), undefined);
+  }
+});
+
+test("somebody else's request and a missing one look the same", () => {
+  const scene = open(Approval.cases.Missing.make({}));
+  assert(scene.query(title("Nothing to approve here")));
+  assert(scene.query(button("Sign in with another account")));
+});
+
+test("nothing can be approved while sign-in is off", () => {
+  const scene = HtmlScene.start(ApprovalPage, { id, user: null }).resolve(focusPage, {
+    found: true,
+  });
+
+  assert(seen(scene, "Turn on sign-in to approve requests"));
+});
+
+test("switching branches says what stays, and where commits on no branch go", () => {
+  const files = [changed("src/valves.ts")];
+
+  const onBranch = open(
+    waiting({ findings: discard({ files, switchTo: "main", untrackedKept: 2 }) }),
+  );
+
+  assert(onBranch.query(title("Discard changes in orchard on workshop and switch to main?")));
+  assert(seen(onBranch, "2 untracked files and folders stay where they are."));
+  assert(!seen(onBranch, "Commits that aren't on a branch"));
+
+  const detached = open(waiting({ findings: discard({ files, switchTo: "main", branch: null }) }));
+  assert(seen(detached, "1 file and 3 unpushed commits will be discarded"));
+  assert(seen(detached, "Commits that aren't on a branch go there too."));
+  assert(!seen(detached, "unpushed commits stay"));
+});
+
+test("deleting a Library item lists every version and says it can't be undone", () => {
+  const version = {
+    kind: "file",
+    file: "wiring.pdf",
+    files: 1,
+    size: 1_200_000,
+    trashed: false,
+    isNew: false,
+  } as const;
+
+  const item = {
+    action: "DeleteLibraryItem",
+    name: "Pump wiring",
+    machine: null,
+    findings: {
+      _tag: "DeleteLibraryItem",
+      item: "4f4a9c22-0b1e-4a55-9a37-1fbb8d2f3c01",
+      versions: [
+        { ...version, version: 2 },
+        { ...version, version: 1, trashed: true },
+      ],
+      records: [{ kind: "result", title: "Pump controller installed" }],
+    },
+  } as const;
+
+  const scene = open(waiting(item));
+  assert(scene.query(title("Permanently delete Pump wiring?")));
+
+  for (const text of [
+    "2 versions will be erased",
+    "You can't undo this.",
+    "Version 1, wiring.pdf",
+    "1.2 MB, in the Trash",
+    "1 result points to it",
+    "Pump controller installed",
+  ]) {
+    assert(seen(scene, text), text);
+  }
+
+  scene
+    .click(button("Approve and delete"))
+    .expectExact(approval())
+    .resolve(
+      Decide,
+      ApprovalMessage.Answered({
+        approval: Approval.cases.Finished.make({
+          ...approved,
+          action: item.action,
+          name: item.name,
+          machine: null,
+          batchId: null,
+          outcome: null,
+        }),
+      }),
+    )
+    .resolve(focusOutcome, { found: true });
+
+  assert(scene.query(title("Permanently deleted Pump wiring")));
+  assert.equal(scene.query(HtmlLocator.role("link", { name: "Pump wiring" })), undefined);
+});

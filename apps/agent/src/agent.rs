@@ -78,6 +78,7 @@ fn read_capabilities() -> AgentCapabilities {
         paces_git_status: true,
         measures_disk_use: true,
         checks_git_state: true,
+        checks_discard: true,
     }
 }
 

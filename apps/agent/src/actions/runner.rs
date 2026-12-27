@@ -495,8 +495,10 @@ impl ActionRunner {
         let shared = &self.0;
         let folders = || shared.folders.lock().unwrap().clone();
         if context.guard.is_some()
-            && let Work::Pull(location, _) | Work::Switch { location, .. } | Work::Stash(location) =
-                work
+            && let Work::Pull(location, _)
+            | Work::Switch { location, .. }
+            | Work::Stash(location)
+            | Work::Discard(location) = work
             && folders().is_archived(&location.path).await
         {
             return Ok(skipped(SkipReason::ChangedSinceInspection));

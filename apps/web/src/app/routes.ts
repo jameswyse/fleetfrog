@@ -8,6 +8,7 @@ import { ProjectFilter } from "#/features/projects/projectsView.ts";
 import { ProjectTab } from "#/features/projects/projectTabs.ts";
 import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
 import { StepName } from "#/features/sessions/timeline/timelineRows.ts";
+import { approvalPath } from "@fleetfrog/protocol/dashboard/approvals";
 import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clientSignIn";
 import { WorkFilter } from "@fleetfrog/protocol/dashboard/localWork";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
@@ -178,6 +179,7 @@ export const AppRoute = Route.union({
   Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
   SetUp: Route.make("/set-up"),
   ClientSignIn: Route.make(authorizePath, { search: ClientSignIn.fields }),
+  Approval: Route.make(approvalPath(":id"), { params: { id: Schema.String } }),
   Home: Route.make("/"),
   Repositories: Route.make("/repos", gridOptions),
   RepositoryGrid: Route.make("/repos/grid", gridOptions),
@@ -390,6 +392,7 @@ export const titles = {
   Login: "Sign in",
   SetUp: "Set up your account",
   ClientSignIn: "Connect a client",
+  Approval: "Approve a request",
   History: "Sessions",
   Sessions: "Sessions",
   Session: "Session",

@@ -348,6 +348,7 @@ pub struct AgentCapabilities {
     pub paces_git_status: bool,
     pub measures_disk_use: bool,
     pub checks_git_state: bool,
+    pub checks_discard: bool,
 }
 
 // Checkouts.

@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { NodeHttpServer } from "@effect/platform-node";
 import { Context, Effect, Layer, Schema, Scope } from "effect";
 import { McpClient, McpProtocol, McpServer } from "effect/ai";
@@ -20,7 +22,14 @@ import {
 
 import type { setup } from "@fleetfrog/hub/testHistory";
 
-export const cliPath = "../../apps/agent/dist/fleetfrog";
+export const cliPath = path.resolve("../../apps/agent/dist/fleetfrog");
+
+const signedOut = { FLEETFROG_CONFIG_DIR: "/nonexistent" };
+
+export const cliProcess = (
+  args: readonly string[],
+  { env, ...options }: ChildProcess.CommandOptions = {},
+) => ChildProcess.make(cliPath, args, { ...options, env: { ...signedOut, ...env } });
 
 const makeClient = (transport: typeof McpClient.Transport.Service) =>
   McpClient.make({ name: "test", version: "1" }).pipe(
@@ -31,7 +40,7 @@ export const connect = Effect.fnUntraced(function* (env: Record<string, string>)
   const transportScope = yield* Scope.fork(yield* Scope.Scope, "parallel");
 
   const transport = yield* McpClient.stdio({
-    command: ChildProcess.make(cliPath, ["mcp"], { env }),
+    command: cliProcess(["mcp"], { env }),
     protocol: McpProtocol.v2025_11_25,
   }).pipe(Scope.provide(transportScope));
 

@@ -2,7 +2,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 import { Predicate, Schema, SchemaAST, String } from "effect";
 
-import { fleetAreas, fleetCommands } from "@fleetfrog/protocol/dashboard/clientActions";
+import {
+  fleetAreas,
+  fleetCommands,
+  libraryItemArea,
+  requestsArea,
+} from "@fleetfrog/protocol/dashboard/clientActions";
 
 import { fileOperations } from "./libraryOperations.ts";
 import { operations, repoPulls } from "./operations.ts";
@@ -87,6 +92,8 @@ function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) 
   };
 }
 
+const actionAreas = [...fleetAreas, libraryItemArea, requestsArea];
+
 const names = { "actions-list": "settings-list", "actions-run": "settings-set" };
 
 const output = commands.flatMap(({ name, schema, newIds }) => {
@@ -109,16 +116,19 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
 
   if (name === "actions-list" || name === "actions-run") {
     return [
-      { ...command, fleetAreas },
+      { ...command, fleetAreas: actionAreas },
       {
         ...command,
         name,
-        fleetAreas,
+        fleetAreas: actionAreas,
         fields: fields.map((field) =>
           field.key === "area"
             ? {
                 ...field,
-                options: name === "actions-run" ? [...fleetCommands, "cancel"] : [...fleetAreas],
+                options:
+                  name === "actions-run"
+                    ? [...fleetCommands, libraryItemArea, "cancel"]
+                    : actionAreas,
               }
             : field,
         ),

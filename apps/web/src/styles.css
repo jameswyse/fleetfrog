@@ -419,6 +419,17 @@
 }
 
 @supports (animation-timeline: scroll()) {
+  .fades-above-and-below {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      black calc(var(--fade-start) / 2) calc(100% - var(--fade-end) / 2),
+      transparent
+    );
+    animation: fade-ends linear both;
+    animation-timeline: scroll(self block);
+  }
+
   .fades-at-ends {
     scrollbar-width: none;
     scroll-padding-inline: 4rem;

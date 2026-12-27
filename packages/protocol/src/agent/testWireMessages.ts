@@ -127,6 +127,7 @@ const capabilities = {
   pacesGitStatus: true,
   measuresDiskUse: true,
   checksGitState: true,
+  checksDiscard: true,
 };
 
 const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };

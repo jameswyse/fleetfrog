@@ -62,6 +62,8 @@ Archived items are kept until you restore or delete them, and their links still 
 
 Deleted items and versions go to the trash for 30 days, then they're deleted for good. To restore one, open **Trash** at the bottom of the Library.
 
+An agent can ask to delete an item for good, which skips the trash. Nothing goes until [you approve it](mcp.md#approve-a-request).
+
 ## Storage
 
 Files can be up to 2 GB each. Admins can change the limit in **Settings › Library**, which also shows how much space the Library uses.
