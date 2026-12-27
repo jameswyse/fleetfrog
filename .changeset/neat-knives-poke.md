@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Remember collapsed groups in the Fleet and Projects sidebars in this browser.
+Fleet and Projects remember which sidebar groups you collapsed in this browser.

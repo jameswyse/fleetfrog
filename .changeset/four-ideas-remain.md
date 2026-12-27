@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Keep forecasts and warnings muted when a failed reading returns during a retry on another machine.
+Check when FleetFrog last read your plan limits. While it retries a failed reading, it holds back forecasts and warnings.

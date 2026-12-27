@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Show the sort column and direction in Usage when the column is hidden.
+Usage shows the sort order even when the column is hidden. Your report filters stay in place when you return from a session or delete it.

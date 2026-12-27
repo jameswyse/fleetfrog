@@ -3,4 +3,4 @@
 "@fleetfrog/web": patch
 ---
 
-Restart interrupted disk measurements when the machine reconnects. Let people cancel while offline and distinguish Fleet warning links by machine name with a screen reader.
+Disk measurements resume when a machine reconnects. You can cancel one while it's offline. Screen readers identify the machine for each warning in Fleet.

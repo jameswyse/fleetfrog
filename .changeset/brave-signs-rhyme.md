@@ -3,4 +3,4 @@
 "@fleetfrog/hub": patch
 ---
 
-Use each Pi tool call's own duration when several results arrive together.
+See how long each Pi tool call took, even when several results arrived together.

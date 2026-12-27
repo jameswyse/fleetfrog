@@ -2,4 +2,4 @@
 "@fleetfrog/agent": patch
 ---
 
-Let archive, unarchive and restore choose the only ready copy or item for a CLI target.
+When only one copy or item is ready, the CLI can select it for `archive`, `unarchive` or `restore`.

@@ -4,4 +4,4 @@
 "@fleetfrog/web": minor
 ---
 
-Find and read your Antigravity command line sessions, and count them in Usage, as with your other agents.
+Read your Antigravity command-line sessions and see their token counts and costs in Usage.

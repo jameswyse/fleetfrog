@@ -2,4 +2,4 @@
 "@fleetfrog/agent": patch
 ---
 
-Share one GitHub check when scanning several worktrees of the same repo together.
+Scanning several worktrees of one repo together makes fewer requests to GitHub.

@@ -2,4 +2,4 @@
 "@fleetfrog/hub": patch
 ---
 
-Speed up tool reports in Insights, call counts and failure searches for large session histories.
+Open tool reports, count calls and search for failures faster in large session histories.

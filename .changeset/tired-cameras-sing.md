@@ -3,4 +3,4 @@
 "@fleetfrog/agent": patch
 ---
 
-A patch in a session, its timeline and `insights-failures` names the first file it changes and how many more, instead of showing the start of the patch.
+See the first file a patch changes and how many others it affects in the session, Timeline and `insights-failures`.

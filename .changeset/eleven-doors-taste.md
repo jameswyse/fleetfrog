@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Keep keyboard focus in the toolbar when you clear the last group filter.
+Clear the last group filter with the keyboard and keep focus in the toolbar.

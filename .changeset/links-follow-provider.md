@@ -2,4 +2,4 @@
 "@fleetfrog/hub": patch
 ---
 
-After you switch to another sign-in provider, **Profile** no longer shows an account linked to the old one as linked, so people can see that they need to link again. **Users** lets you edit those accounts' names. If you replaced your provider before this update, that starts once someone signs in through the new one or you save its settings again.
+When you switch sign-in providers, **Profile** shows who needs to link their account again. Admins can edit those people's names in **Users**. If you switched before upgrading, save the provider settings again or wait until someone signs in with the new provider.

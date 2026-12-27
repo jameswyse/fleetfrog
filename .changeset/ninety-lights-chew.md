@@ -2,4 +2,4 @@
 "@fleetfrog/agent": patch
 ---
 
-Name a flag that a command does not have, and say `SavedToLibrary` once `library-save` has finished.
+The CLI names options it doesn't recognise and confirms a Library save with `SavedToLibrary`.

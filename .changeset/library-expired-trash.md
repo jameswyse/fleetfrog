@@ -3,4 +3,4 @@
 "@fleetfrog/web": patch
 ---
 
-Record automatic deletions from the Library trash in the owner's audit log.
+The owner's audit log records items FleetFrog automatically deletes from the Library trash.

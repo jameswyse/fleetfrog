@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Show code with very long gaps without colours, so it can't slow the page.
+Open code with long stretches of whitespace without slowing down the page. FleetFrog skips syntax highlighting for those files.

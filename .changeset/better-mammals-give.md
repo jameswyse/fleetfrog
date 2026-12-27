@@ -2,4 +2,4 @@
 "@fleetfrog/web": minor
 ---
 
-Save a whole folder to the Library from the dashboard. Its files keep their places inside it.
+Drop a folder into the Library to save all its files and keep its folder structure. You can save once FleetFrog has read every file.

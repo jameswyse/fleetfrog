@@ -1,5 +1,6 @@
 ---
 "@fleetfrog/web": patch
+"@fleetfrog/hub": patch
 ---
 
-Open the Library editor near the passage you were reading and search the text with Find.
+Start editing a Library file near the passage you were reading and search your draft with **Find**. FleetFrog lets you know if another file in the item changes while you edit.

@@ -3,4 +3,4 @@
 "@fleetfrog/web": patch
 ---
 
-Find the last successful command for a task by searching a project's sessions. Open its step to see the input and output.
+Search a project's sessions for the last successful command for a task. Open the matching step to see its input and output.

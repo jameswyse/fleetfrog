@@ -2,4 +2,4 @@
 "@fleetfrog/hub": patch
 ---
 
-Speed up turn and compaction reports when filtering by project or date.
+Filter turn and compaction reports by project or date in Insights.

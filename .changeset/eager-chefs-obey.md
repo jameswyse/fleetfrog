@@ -2,4 +2,4 @@
 "@fleetfrog/agent": patch
 ---
 
-Show the model of Linux PCs that report it through DMI instead of a device tree.
+See the computer model on more Linux PCs.

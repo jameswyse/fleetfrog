@@ -2,4 +2,4 @@
 "@fleetfrog/agent": patch
 ---
 
-Find both names of files moved by Codex and notebooks edited by Claude Code in newly collected activity.
+Find newly collected Codex file moves by either filename and Claude Code notebook edits by notebook name.

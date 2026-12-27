@@ -2,4 +2,4 @@
 "@fleetfrog/agent": patch
 ---
 
-`usage-show` and `sessions-timeline` tell agents that a cost may use a price an admin set.
+The `usage-show` and `sessions-timeline` tools tell agents when a cost may include prices set by an admin.

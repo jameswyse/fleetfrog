@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Say why a blank name isn't saved, and announce an interval that's too short.
+Forms explain why a name can't be blank and tell screen reader users when an interval is too short.

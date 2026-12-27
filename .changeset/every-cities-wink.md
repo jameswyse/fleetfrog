@@ -2,4 +2,4 @@
 "@fleetfrog/agent": patch
 ---
 
-Keep commands running when a program reading their output closes the pipe. Use `--` before a name that looks like an option.
+Use `--` before a name that looks like a command option. A command can finish even if another program stops reading its output.

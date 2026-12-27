@@ -2,4 +2,4 @@
 "@fleetfrog/hub": patch
 ---
 
-Open Timeline faster for sessions with many subagents that handled one prompt each.
+Open a session's Timeline faster, even when many subagents handled one prompt each.

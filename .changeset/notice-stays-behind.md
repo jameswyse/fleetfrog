@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-"Only admins can open that page." goes away when you open something else.
+Leave an admin page to dismiss the message that only admins can open it.

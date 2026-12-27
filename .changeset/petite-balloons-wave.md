@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Show recent actions and sessions in each machine’s overview.
+Open a machine's Overview to see recent actions and coding sessions alongside its projects and usage.
