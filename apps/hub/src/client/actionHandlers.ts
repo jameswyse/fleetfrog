@@ -12,7 +12,6 @@ import { ActionRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { machineLinkRequirements } from "@fleetfrog/protocol/domain/machineLink";
 import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
-import { mayRun } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { listRequests } from "../approvals/approvalRequests.ts";
@@ -45,7 +44,7 @@ import {
 } from "../tailscale/tailscaleReadings.ts";
 import { tailscaleStatus } from "../tailscale/tailscaleStatus.ts";
 import { changeIgnoredDevices, TailscaleStore } from "../tailscale/tailscaleStore.ts";
-import { FleetAction, fleetActions } from "./fleetActions.ts";
+import { FleetAction, fleetActions, fleetAreasFor } from "./fleetActions.ts";
 import {
   areaOf,
   areas,
@@ -587,9 +586,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
           const available = [
             ...(canChangeSettings ? (caller.role === "admin" ? areas : ["repos"]) : []),
-            ...(fleet
-              ? fleetAreas.filter((area) => area !== "discard" || mayRun(caller.role, "cleanup"))
-              : []),
+            ...(fleet ? fleetAreasFor(caller.role) : []),
             ...(editing ? [libraryItemArea] : []),
             ...(fleet || editing ? [requestsArea] : []),
           ];

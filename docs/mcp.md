@@ -48,7 +48,7 @@ Every client you allow can read all your projects, everything in your Library an
 
 - **Allow reading sessions** lets it read your prompts, tool results, usage and plan limits.
 - **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files and archive Library items.
-- **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, clone, switch branches and stash changes across all projects. Update the agent on each machine before using pull, switch or stash. The machine still decides which actions it allows.
+- **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash. The machine still decides which actions it allows.
 - **Allow changing settings** lets it organise your Repos page. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, Library limits and ignored GitHub owners and Tailscale devices. It can extend or stop automatic trash emptying. Starting it or shortening the time needs the dashboard. To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
 
 A client can also ask to discard changes in a repo or permanently delete a Library item, and nothing happens until [you approve it](#approve-a-request). No client can delete projects, sessions or records. Only you can confirm a result or mark a problem as not worth fixing.
@@ -57,7 +57,7 @@ In **Settings › Clients**, choose **Edit** to change what a client can do or *
 
 ## Approve a request
 
-When an agent asks for something that needs your approval, it gives you a link. The page shows exactly what would go, and FleetFrog does only that. If anything changes after you open the page, you review it again before you can approve.
+When an agent asks for something that needs your approval, it gives you a link. The page shows exactly what would go, and FleetFrog does only that. If a file is added, removed or changes state after you open the page, you review it again. Editing a listed file again doesn't count.
 
 - **Discarding changes** in a repo needs **Allow repo and machine actions**, and only an admin can approve it. The changes go to the Trash. A new folder is one entry in the list, and everything in it goes. Update the agent on the machine first.
 - **Permanently deleting a Library item** needs **Allow editing projects and saving to the Library**. It erases every version at once, skips the Trash and can't be undone.

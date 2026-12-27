@@ -1,5 +1,9 @@
 mod actions;
+mod agent_updates;
+mod disk_use;
+mod folders;
 mod insights;
+mod inspections;
 mod library;
 mod limits;
 mod machines;

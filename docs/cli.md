@@ -72,6 +72,20 @@ For `switch` and `stash`, give a repo name or key and choose one checkout. Switc
 
 `actions run discard` and `actions run library-item` change nothing by themselves. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
 
+Admins can also look after machines:
+
+```sh
+fleetfrog actions run inspect --target orchard machine-id=studio path=/Users/sam/Projects/orchard
+fleetfrog actions run disk-use --target studio change=Start
+fleetfrog actions run update-agent --target all
+fleetfrog actions run folders --target studio change=Add 'path=~/Work'
+```
+
+- `inspect` finds what only that copy holds, such as unpushed commits, stashes and ignored files. It waits for the machine and prints the counts with an `inspectionId`. For names and sizes, run `fleetfrog actions list inspection-files --target "$inspection"` within 30 minutes. The machine must allow cleanup.
+- `disk-use` measures what fills a machine's main disk. Run `fleetfrog actions list disk-use --target studio` for the result.
+- `update-agent` takes a machine name or ID, or `all` for every agent older than the hub. Each agent restarts. Machines with repo actions queued or running are skipped, and the result says why.
+- `folders` changes where FleetFrog looks for repos. Removing a folder deletes no files. The result lists the copies FleetFrog stops tracking until you add the folder again.
+
 ## Scripts
 
 The terminal shows text and tables that fit its width. Set `NO_COLOR` to leave out colour. Redirect or pipe a command result to get JSON, or request it with `--json`. Help and version output stay in plain text. Errors go to standard error. Exit code 2 means the arguments were invalid. Other failures return 1. Check the exit code before using a result. Keep retry IDs from standard error and reuse them with the same input if you lose a receipt.

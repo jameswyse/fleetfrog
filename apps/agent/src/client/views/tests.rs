@@ -370,3 +370,113 @@ fn a_session_keeps_its_details_beside_its_id_when_narrow() {
         "{shown}"
     );
 }
+
+#[test]
+fn an_inspection_names_only_what_would_be_lost() {
+    let current = json!({"machineId": "m", "name": "barn", "path": "/home/kit/orchard",
+        "state": "Checked", "nothingUnique": false, "sizeBytes": 895_000_000,
+        "remote": {"_tag": "Unreachable", "message": "Could not resolve host"},
+        "unpushedBranches": 1, "unpushedCommits": 2, "unpushedTags": 0, "operation": "rebase",
+        "submodules": 0, "stashes": 0, "changedFiles": 0, "untrackedFiles": 3, "ignored": 1,
+        "caches": {"total": 1, "bytes": 555_000_000}, "linkedWorktrees": 0, "brokenWorktrees": 0,
+        "deletionProblem": null});
+    assert_eq!(
+        at(
+            80,
+            "actions-run",
+            &json!({"inspectionId": "i", "current": current}),
+            json!({"area": "inspect"})
+        ),
+        "\
+/home/kit/orchard on barn
+895 MB
+
+Only in this copy
+  2 unpushed commits
+  1 unpushed branch
+  3 untracked files
+  1 ignored file
+  rebase in progress
+
+Couldn't reach the remote, so this can be out of date: Could not resolve host
+
+Also here
+  1 folder that tools rebuild, 555 MB
+
+See the names and sizes with fleetfrog actions inspection-files --target i
+"
+    );
+}
+
+#[test]
+fn a_file_name_with_a_new_line_stays_on_its_own_row() {
+    let answer = json!({"current": {"name": "barn", "path": "/orchard", "state": "Checked",
+        "ignored": {"items": [{"path": "pear\nand 9 more", "sizeBytes": 10}], "total": 1},
+        "caches": []}});
+    let shown = at(
+        80,
+        "actions-list",
+        &answer,
+        json!({"area": "inspection-files", "target": "i"}),
+    );
+    assert!(shown.contains("  pear and 9 more  10 B\n"), "{shown}");
+    let unknown = at(80, "actions-list", &json!({"file": "pear\nand"}), json!({}));
+    assert!(unknown.contains("pear and"), "{unknown}");
+}
+
+#[test]
+fn disk_use_shows_what_fills_the_disk() {
+    let answer = json!({"current": {"name": "barn", "blocked": null,
+        "measurement": {"state": "Idle"}, "latest": {
+            "measuredAt": "2026-06-10T01:00:00Z",
+            "disk": {"name": "/", "totalBytes": 1e12, "usedBytes": 4e11},
+            "groups": [{"kind": "containers", "bytes": 2e11, "incomplete": true, "parts": []}],
+            "everythingElseBytes": 2e11, "copies": {"total": 0, "bytes": 0},
+            "unchangedForAMonth": {"total": 0, "bytes": 0}, "largestCopies": []}}});
+    assert_eq!(
+        at(
+            60,
+            "actions-list",
+            &answer,
+            json!({"area": "disk-use", "target": "barn"})
+        ),
+        "\
+barn
+400 GB used of 1.0 TB on / · measured 1h ago
+
+Containers       over 200 GB  ████████░░░░░░░░
+Everything else       200 GB  ████████░░░░░░░░
+
+Measure it again with fleetfrog actions run disk-use --target barn change=Start
+"
+    );
+}
+
+#[test]
+fn an_agent_that_cannot_update_says_why() {
+    let agent = |name: &str, blocked: Value| {
+        json!({"machineId": name, "name": name, "agentVersion": "1.1.0",
+            "update": {"state": "OutOfDate"}, "runsInProgress": 0, "blocked": blocked})
+    };
+    let current = json!({"hubVersion": "1.2.0", "machines": [
+        agent("barn", Value::Null), agent("shed", json!("It's offline. Reconnect it first."))]});
+    let shown = settings::review(
+        &plain(80),
+        "update-agent",
+        &json!({"current": current}),
+        &json!({"target": "all"}),
+        &json!({}),
+    );
+    assert_eq!(
+        shown,
+        "\
+MACHINE  AGENT  STATUS
+barn     1.1.0  ready to update
+shed     1.1.0  can't update now
+
+shed: It's offline. Reconnect it first.
+
+Update 1 agent to 1.2.0? Each one restarts.
+"
+    );
+}

@@ -1,4 +1,4 @@
-use super::page::clean;
+use super::page::{clean, one_line};
 use serde_json::Value;
 use std::fmt::Write;
 
@@ -19,7 +19,7 @@ fn label(name: &str) -> String {
 
 fn cell(value: &Value) -> String {
     match value {
-        Value::String(s) => clean(s),
+        Value::String(s) => one_line(s),
         Value::Null => String::new(),
         Value::Bool(true) => "yes".into(),
         Value::Bool(false) => "no".into(),

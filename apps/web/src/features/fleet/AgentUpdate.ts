@@ -12,7 +12,9 @@ import { plural } from "#/ui/plural.ts";
 import { SettingsRow } from "#/ui/SettingsSection.ts";
 import {
   agentBehindHub,
+  agentsToUpdate,
   canUpdateAgent,
+  updateRefusal,
   willRetryUpdate,
 } from "@fleetfrog/protocol/domain/agentUpdate";
 import { buildName } from "@fleetfrog/protocol/domain/buildName";
@@ -121,24 +123,6 @@ export interface AgentUpdateNote {
   readonly tone: "changes" | "sync" | "danger";
 }
 
-function whyItCannotUpdate({ connection }: Machine) {
-  if (connection._tag === "Offline") {
-    return null;
-  }
-
-  if (!connection.capabilities.updatesItself) {
-    return "It was built from source, so it can't update itself. Pull the hub's revision on the machine and rebuild it.";
-  }
-
-  if (!connection.capabilities.policyReadable) {
-    return "Repair the policy on this machine before updating the agent.";
-  }
-
-  return connection.capabilities.allowedTiers.includes("update")
-    ? null
-    : "The machine's owner hasn't allowed updates from the hub. Run fleetfrog update on the machine. Afterwards, run fleetfrog agent allow update to let the hub install future updates.";
-}
-
 export function describeAgentUpdate(
   machine: Machine,
   { hubVersion, automation }: Pick<Fleet, "hubVersion" | "automation">,
@@ -157,7 +141,7 @@ export function describeAgentUpdate(
     return { state: "updating", label: "Updating agent", tone: "sync" };
   }
 
-  if (whyItCannotUpdate(machine) !== null) {
+  if (updateRefusal(machine) !== null) {
     return { state: "blocked", label: "Agent out of date", tone: "changes" };
   }
 
@@ -179,7 +163,7 @@ export function describeAgentUpdate(
 function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
   const agent = buildName(machine.info.agentVersion, machine.info.agentCommit);
   const { update } = machine;
-  const refusal = whyItCannotUpdate(machine);
+  const refusal = updateRefusal(machine);
 
   if (update?._tag === "Updating") {
     return `Installing ${update.version}. The agent restarts on it and reconnects.`;
@@ -209,11 +193,6 @@ function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
 }
 
 export const agentsUpdate = notice("update-agents");
-
-export const agentsToUpdate = ({ machines, hubVersion }: Fleet) =>
-  machines.filter(
-    (machine) => canUpdateAgent(machine, hubVersion) && machine.update?.version !== hubVersion,
-  );
 
 export const updateEveryAgent = (fleet: Fleet) =>
   UpdateAgents.make({ machineIds: agentsToUpdate(fleet).map((machine) => machine.id) });

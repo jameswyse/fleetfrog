@@ -108,8 +108,21 @@ impl Account {
         }
         if matches!(
             query["area"].as_str(),
-            Some("machines" | "rescan" | "live" | "hour" | "day" | "week" | "disks")
+            Some(
+                "machines"
+                    | "rescan"
+                    | "live"
+                    | "hour"
+                    | "day"
+                    | "week"
+                    | "disks"
+                    | "disk-use"
+                    | "disk-use-copies"
+                    | "folders"
+                    | "update-agent"
+            )
         ) && let Some(target) = query["target"].as_str()
+            && (query["area"] != "update-agent" || target != "all")
         {
             let mut filter = json!({"machine":target});
             self.resolve("machines-show", &mut filter).await?;
@@ -123,7 +136,7 @@ impl Account {
         let area = args["area"].as_str().unwrap_or_default();
         let repo_action = matches!(
             area,
-            "fetch" | "pull" | "clone" | "switch" | "stash" | "discard"
+            "fetch" | "pull" | "clone" | "switch" | "stash" | "discard" | "inspect"
         );
         if repo_action && let Some(name) = query["target"].as_str() {
             query["target"] = json!(self.action_target(area, name).await?);
@@ -220,7 +233,8 @@ impl Account {
         }
         if let Some(target) = query.get("target") {
             let name = match query["area"].as_str() {
-                Some("machines" | "rescan") => "machine-id",
+                Some("machines" | "rescan" | "disk-use" | "folders") => "machine-id",
+                Some("update-agent") => "target",
                 _ if repo_action => "target",
                 Some("batch") => "batch-id",
                 Some("library-item") => "item",
@@ -281,11 +295,37 @@ impl Account {
                 return Ok(json!({"changed":false}));
             }
         }
-        self.call(
-            "actions-run",
-            json!({"action":action,"revision":revision,"input":input}),
-        )
-        .await
+        let done = self
+            .call(
+                "actions-run",
+                json!({"action":action,"revision":revision,"input":input}),
+            )
+            .await?;
+        match done["result"]["inspectionId"].as_str() {
+            Some(id) => self.finished_inspection(id).await,
+            None => Ok(done),
+        }
+    }
+
+    async fn finished_inspection(&self, id: &str) -> Result<Value, String> {
+        loop {
+            let mut page = self
+                .call("actions-list", json!({"area":"inspection","target":id}))
+                .await?;
+            if page["current"]["state"] != "Checking" {
+                if page["current"]["state"] == "Failed" {
+                    return Err(json!({
+                        "reason": "Failed",
+                        "message": page["current"]["message"],
+                        "inspectionId": id,
+                    })
+                    .to_string());
+                }
+                page["inspectionId"] = json!(id);
+                page.as_object_mut().map(|page| page.remove("areas"));
+                return Ok(page);
+            }
+        }
     }
 }
 

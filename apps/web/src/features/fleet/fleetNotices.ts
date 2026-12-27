@@ -4,10 +4,11 @@ import { CloudOff, DatabaseBackup, Download, RefreshCw, TriangleAlert } from "lu
 import { AppRoute } from "#/app/routes.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { plural } from "#/ui/plural.ts";
+import { agentsToUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
 import { buildName } from "@fleetfrog/protocol/domain/buildName";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 
-import { agentsToUpdate, describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
+import { describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
 import { expiresSoon } from "./expiresSoon.ts";
 import { currentReadings, type MachineFilter } from "./fleetView.ts";
 import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";

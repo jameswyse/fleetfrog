@@ -5,7 +5,7 @@ import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import {
   ActionChanged,
   InvalidAction,
-  type fleetAreas,
+  fleetAreas,
 } from "@fleetfrog/protocol/dashboard/clientActions";
 import { CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { activityPageSize, type CancelTarget } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -27,17 +27,21 @@ import {
   MachineReadings,
   ReadingRange,
 } from "@fleetfrog/protocol/domain/machineReading";
-import { mayRun } from "@fleetfrog/protocol/domain/user";
+import { mayRun, type Role } from "@fleetfrog/protocol/domain/user";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
-import { askForApproval, lockRequests } from "../approvals/approvalRequests.ts";
+import { askForApproval, lockRequests, type Grant } from "../approvals/approvalRequests.ts";
 import { findDiscard } from "../approvals/reviewDiscard.ts";
 import { FleetFeed, type GitFleet } from "../catalogue/fleetFeed.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { UpdateAgent, agentUpdateActions } from "./agentUpdateActions.ts";
+import { Inspect, checkoutInspections } from "./checkoutInspections.ts";
+import { MeasureDiskUse, diskUseActions } from "./diskUseActions.ts";
+import { ChangeFolder, folderActions } from "./folderActions.ts";
 import {
   blockedAction,
   changed,
@@ -57,10 +61,34 @@ import { revisionOf } from "./settingActions.ts";
 
 import type { ActionScope, BatchDetail, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { SharedEvent } from "@fleetfrog/protocol/domain/hubEvent";
 
-type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
+type FleetArea = (typeof fleetAreas)[number];
 
-export type FleetArea = (typeof fleetAreas)[number];
+const adminAreas = [
+  "inspect",
+  "inspection",
+  "inspection-files",
+  "disk-use",
+  "disk-use-copies",
+  "update-agent",
+  "folders",
+] as const satisfies ReadonlyArray<FleetArea>;
+
+const isAdminArea = Schema.is(Schema.Literals(adminAreas));
+
+const adminActions: ReadonlySet<string> = new Set([
+  "Inspect",
+  "MeasureDiskUse",
+  "UpdateAgent",
+  "ChangeFolder",
+]);
+
+export function fleetAreasFor(role: Role) {
+  return fleetAreas.filter((area) =>
+    isAdminArea(area) ? role === "admin" : area !== "discard" || mayRun(role, "cleanup"),
+  );
+}
 
 export const FleetAction = Schema.TaggedUnion({
   ...gitInputs,
@@ -73,6 +101,10 @@ export const FleetAction = Schema.TaggedUnion({
   },
   Rescan: { input: Schema.Struct({ machineId: MachineId }) },
   Cancel: { input: Schema.Struct({ batchId: BatchId, runId: Schema.optionalKey(RunId) }) },
+  Inspect: { input: Inspect },
+  MeasureDiskUse: { input: MeasureDiskUse },
+  UpdateAgent: { input: UpdateAgent },
+  ChangeFolder: { input: ChangeFolder },
 });
 type FleetAction = typeof FleetAction.Type;
 
@@ -86,6 +118,11 @@ const descriptions = {
   Fetch: "Fetch once per clone without changing working files.",
   Rescan: "Ask a connected machine to look for repos and changes.",
   Cancel: "Ask to cancel one run or the rest of a batch.",
+  Inspect: "Check what only one copy of a repo holds, without changing working files.",
+  MeasureDiskUse: "Start or stop measuring what fills a machine's main disk.",
+  UpdateAgent: "Update the FleetFrog agent on one or more machines. Each agent restarts.",
+  ChangeFolder:
+    "Add or remove a folder FleetFrog looks in for repos, or make one the default. No files are deleted.",
 };
 
 function inputsFor(action: FleetAction["_tag"]) {
@@ -281,6 +318,10 @@ export const fleetActions = Effect.gen(function* () {
   const dispatcher = yield* ActionDispatcher;
   const sessions = yield* AgentSessions;
   const audit = yield* AuditLog;
+  const inspections = yield* checkoutInspections;
+  const diskUse = yield* diskUseActions;
+  const agentUpdate = yield* agentUpdateActions;
+  const folders = yield* folderActions;
 
   const reviews = yield* Cache.make<string, Identities, ActionChanged>({
     capacity: 32,
@@ -378,6 +419,32 @@ export const fleetActions = Effect.gen(function* () {
         return { ...result, inputs: inputsFor(action) };
       }
 
+      if (area === "inspect") {
+        const page = yield* inspections.readCopies(caller, target);
+
+        return "revision" in page ? { ...page, inputs: inputsFor("Inspect") } : page;
+      }
+
+      if (area === "inspection" || area === "inspection-files") {
+        return yield* inspections.readInspection(
+          caller,
+          target,
+          area === "inspection" ? "counts" : "names",
+        );
+      }
+
+      if (area === "update-agent" && target !== undefined) {
+        const { identities, ...page } = yield* agentUpdate.read(caller, target);
+
+        yield* Cache.set(
+          reviews,
+          reviewKey(caller, "UpdateAgent", target, page.revision),
+          identities,
+        );
+
+        return { ...page, inputs: inputsFor("UpdateAgent") };
+      }
+
       if (area === "fetch") {
         const fleet = yield* feed.git(caller.role);
 
@@ -413,7 +480,10 @@ export const fleetActions = Effect.gen(function* () {
       if (target === undefined) {
         return {
           current: fleet.machines.map(machineTarget),
-          help: "Give a machine ID as target. For readings choose live, hour, day, week or disks as the area.",
+          help:
+            area === "update-agent"
+              ? "Give a machine ID, or all for every agent behind the hub, as target."
+              : "Give a machine ID as target. For readings choose live, hour, day, week or disks as the area.",
         };
       }
 
@@ -424,6 +494,21 @@ export const fleetActions = Effect.gen(function* () {
       }
 
       const machineId = machine.id;
+
+      if (area === "folders") {
+        return { ...folders.read(fleet, machine), inputs: inputsFor("ChangeFolder") };
+      }
+
+      if (area === "disk-use") {
+        return {
+          ...(yield* diskUse.read(fleet, machine)),
+          inputs: inputsFor("MeasureDiskUse"),
+        };
+      }
+
+      if (area === "disk-use-copies") {
+        return yield* diskUse.readCopies(fleet, machine);
+      }
 
       if (area === "rescan") {
         return {
@@ -558,12 +643,47 @@ export const fleetActions = Effect.gen(function* () {
       return yield* new Denied();
     }
 
+    if (caller.role !== "admin" && adminActions.has(action._tag)) {
+      return yield* new Denied();
+    }
+
     const requester = audit.person(caller.owner).pipe(
       Effect.filterOrFail(
         (person) => person !== null,
         () => new Denied(),
       ),
     );
+
+    const record = Effect.fnUntraced(function* (event: SharedEvent) {
+      yield* audit.record(event, yield* audit.person(caller.owner), caller.id);
+    });
+
+    if (action._tag === "Inspect") {
+      return {
+        applied: action._tag,
+        ...(yield* inspections.run(caller, action.input, revision)),
+      };
+    }
+
+    if (action._tag === "MeasureDiskUse") {
+      return { applied: action._tag, ...(yield* diskUse.run(caller, action.input, revision)) };
+    }
+
+    if (action._tag === "UpdateAgent") {
+      const review = reviewFor(caller, action._tag, action.input.target, revision);
+
+      return {
+        applied: action._tag,
+        ...(yield* agentUpdate.run(caller, action.input, review, record)),
+      };
+    }
+
+    if (action._tag === "ChangeFolder") {
+      return {
+        applied: action._tag,
+        ...(yield* folders.run(caller, action.input, revision, record)),
+      };
+    }
 
     if (action._tag === "Cancel") {
       const { batchId, runId } = action.input;

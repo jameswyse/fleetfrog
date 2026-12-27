@@ -17,7 +17,7 @@ import { JsonColumn } from "../persistence/database.ts";
 import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
-type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
+export type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
 
 const answerWithin = "24 hours";
 const keptAfterwards = "7 days";

@@ -12,17 +12,17 @@ import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
+import {
+  copiesBytes,
+  diskUseBreakdown,
+  measuredCopies,
+  unchangedCopies,
+} from "@fleetfrog/protocol/domain/diskUseSummary";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { describeDiskPlace } from "./diskNames.ts";
 import { ChangeMeasuring, LiveDiskUse } from "./diskUse.ts";
-import {
-  copiesBytes,
-  diskUseBreakdown,
-  diskUseLabels,
-  measuredCopies,
-  unchangedCopies,
-} from "./diskUseView.ts";
+import { diskUseLabels } from "./diskUseLabels.ts";
 import { formatDiskSize } from "./systemFormat.ts";
 
 import type {
@@ -31,8 +31,7 @@ import type {
   DiskUseGroup,
   DiskUseKind,
 } from "@fleetfrog/protocol/domain/diskUse";
-
-import type { MeasuredCopy } from "./diskUseView.ts";
+import type { MeasuredCopy } from "@fleetfrog/protocol/domain/diskUseSummary";
 
 const fewestCopies = 10;
 

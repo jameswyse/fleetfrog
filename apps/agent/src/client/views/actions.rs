@@ -2,7 +2,7 @@ use super::super::page::{Cell, Page, cell, column, one_line, shell_word};
 use super::super::terminal::Tone;
 use super::super::values::{bytes, counted, duration, memory, percent};
 use super::machines::{NetworkSpeed, speed};
-use super::{read, repo_name, typed, when};
+use super::{agent_updates, disk_use, folders, inspections, read, repo_name, typed, when};
 use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::Value;
@@ -18,6 +18,13 @@ fn about(area: &str) -> &'static str {
         "library-item" => "Ask to permanently delete a Library item",
         "requests" => "What you were asked to approve, and what you decided",
         "rescan" => "Look for repos and changes again",
+        "inspect" => "Check what only one copy of a repo holds",
+        "inspection" => "What an inspection found",
+        "inspection-files" => "The names and sizes an inspection found",
+        "disk-use" => "Measure what fills a machine's main disk",
+        "disk-use-copies" => "Every measured copy, largest first",
+        "update-agent" => "Update FleetFrog on your machines",
+        "folders" => "Where FleetFrog looks for repos on a machine",
         "live" => "A machine's CPU, memory and network now",
         "hour" => "Its readings from the last hour",
         "day" => "Its readings from the last day",
@@ -53,6 +60,13 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             "requests" => requests(page, current),
             "clone" => clone(page, current, input),
             "rescan" => rescan(page, current),
+            "inspect" => inspections::copies(page, current, input),
+            "inspection" => inspections::counts(page, answer, input),
+            "inspection-files" => inspections::names(page, current, input),
+            "disk-use" => disk_use::show(page, current),
+            "disk-use-copies" => disk_use::copies(page, current, input),
+            "update-agent" => agent_updates::list(page, current, input),
+            "folders" => folders::list(page, current),
             "live" => live(page, answer),
             "hour" | "day" | "week" => readings(page, current),
             "disks" => disks(page, current),
@@ -63,7 +77,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     match area {
         "activity" => activity(page, current),
         "requests" => requests(page, current),
-        "fetch" | "pull" | "clone" | "switch" | "stash" | "discard" => {
+        "fetch" | "pull" | "clone" | "switch" | "stash" | "discard" | "inspect" => {
             #[derive(Deserialize)]
             struct Repo {
                 label: String,
@@ -92,7 +106,11 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             }
             let machines: Vec<Machine> = read(current)?;
             let first = machines.first()?;
-            page.title("Choose a machine.");
+            page.title(if area == "update-agent" {
+                "Choose a machine or all."
+            } else {
+                "Choose a machine."
+            });
             for machine in &machines {
                 page.line(
                     2,
@@ -925,7 +943,16 @@ fn batch(page: &mut Page, current: &Value) -> Option<()> {
 }
 
 pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    if answer["inspectionId"].is_string() {
+        return inspections::counts(page, answer, input);
+    }
     let applied = answer["applied"].as_str()?;
+    match applied {
+        "MeasureDiskUse" => return disk_use::started(page, answer, input),
+        "UpdateAgent" => return agent_updates::started(page, answer, input),
+        "ChangeFolder" => return folders::changed(page, answer, input),
+        _ => {}
+    }
     if applied == "ApprovalRequested" {
         let request = &answer["result"];
         page.title("Nothing has changed yet. Review and approve it here:");

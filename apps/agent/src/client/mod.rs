@@ -30,6 +30,9 @@ fn diagnostic(raw: &str, reason: &str, code: u8) -> ExitCode {
     if let Some(screen) = Screen::of(&io::stderr()) {
         let mut page = Page::new(&screen);
         page.say(Tone::Bad, problem["message"].as_str().unwrap_or(raw));
+        if let Some(id) = problem["inspectionId"].as_str() {
+            page.say(Tone::Plain, &format!("Inspection {id}"));
+        }
         if let Some(hint) = retry::hint(&problem) {
             page.say(Tone::Plain, &hint);
         }

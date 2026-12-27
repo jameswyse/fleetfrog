@@ -2,7 +2,7 @@ use super::super::page::{Cell, Page, cell, clean, column, one_line, shell_word};
 use super::super::settings::spelling;
 use super::super::terminal::{Screen, Tone};
 use super::super::values::{bytes, counted, duration};
-use super::{actions, read, repo_name, typed};
+use super::{actions, agent_updates, disk_use, folders, inspections, read, repo_name, typed};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -541,6 +541,17 @@ pub fn review(
         }
         page.gap();
         page.title("Clone this?");
+        return page.finish();
+    }
+    let question = match area {
+        "inspect" => inspections::question(current, change),
+        "disk-use" => disk_use::question(current, change),
+        "update-agent" => agent_updates::review(&mut page, current, change),
+        "folders" => folders::question(current, change),
+        _ => None,
+    };
+    if let Some(question) = question {
+        page.title(question);
         return page.finish();
     }
     if area == "rescan" {

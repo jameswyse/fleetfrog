@@ -7,13 +7,6 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { DashboardClient, DashboardError } from "#/rpc/dashboardClient.ts";
 import type { HubRequestError } from "#/rpc/Hub.ts";
-import type { Machine } from "@fleetfrog/protocol/domain/fleet";
-
-export function canCreate(machine: Machine, tier: "git" | "cleanup") {
-  const { connection } = machine;
-
-  return connection._tag === "Online" && connection.capabilities.allowedTiers.includes(tier);
-}
 
 export const Creation = UiSchema.TaggedEnum({
   Creating: {},

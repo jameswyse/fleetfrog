@@ -3,6 +3,10 @@ import { ActionOutcome, SkipReason, actionTiers } from "./action.ts";
 import type { ActionKind, Tier } from "./action.ts";
 import type { Machine } from "./fleet.ts";
 
+export function machineAllows({ connection }: Pick<Machine, "connection">, tier: Tier): boolean {
+  return connection._tag === "Online" && connection.capabilities.allowedTiers.includes(tier);
+}
+
 export function actionBlocker(
   machine: Machine,
   kind: ActionKind,
