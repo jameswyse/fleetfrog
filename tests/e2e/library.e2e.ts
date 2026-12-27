@@ -391,6 +391,7 @@ testOwner(
   async ({ fleet, browser, screen }) => {
     const reader = await connectReader({ fleet, browser, screen });
     const viewer = `${fleet.url}/chat/viewer.js*`;
+    const modules = `${fleet.url}/assets/*.js`;
 
     const chatHeight = () =>
       browser.evaluate<number>("document.querySelector('iframe').clientHeight");
@@ -414,7 +415,7 @@ testOwner(
     const severalChat = await startChatHost({ ...reader, item: notes, route: "direct" });
 
     try {
-      await browser.route(viewer, (route) => route.abort());
+      await browser.route(modules, (route) => route.abort());
       await browser.goto(chat.url);
       const shown = browser.frameLocator("iframe[title='Library item']");
       const again = shown.getByRole("button", { name: "Try again" });
@@ -425,7 +426,7 @@ testOwner(
       await expect(again).toBeVisible();
       assert.equal(await chatHeight(), 420);
 
-      await browser.unroute(viewer);
+      await browser.unroute(modules);
       await again.click();
       await expect(shown.getByRole("heading", { name: "Which pump?" })).toBeVisible();
       await expect.poll(chatHeight).toBe(480);
