@@ -163,6 +163,64 @@ test(
 );
 
 test(
+  "a copy that becomes unavailable after the review doesn't stop the rest",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* cleanupClient;
+      const { hub, machineId, copy, sibling, report, act, review, finish } = client;
+      const paths = [checkoutPath, sibling.path];
+
+      const requests = [
+        [
+          "delete-branches",
+          "DeleteBranches",
+          { branches: paths.map((path) => ({ machineId, path, name: "grafting", sha: "a1" })) },
+        ],
+        [
+          "drop-stashes",
+          "DropStashes",
+          { stashes: paths.map((path) => ({ machineId, path, sha: "b2" })) },
+        ],
+      ] as const;
+
+      for (const [area, action, chosen] of requests) {
+        yield* report(copy, sibling);
+        const revision = yield* review(area, orchard);
+        yield* hub.checkouts.apply({
+          machineId,
+          changed: [],
+          removedPaths: [],
+          unavailablePaths: [checkoutPath],
+        });
+        yield* hub.feed.invalidate;
+        const started = yield* act(action, { target: orchard, ...chosen }, revision);
+        assert.match(yield* finish(done), { _tag: action, path: sibling.path });
+        assert.match((yield* batchOf(client, started)).current, {
+          batch: { counts: { Succeeded: 1, Failed: 1 } },
+        });
+      }
+    }),
+  ),
+);
+
+test(
+  "a repo with active and archived copies is listed once",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, sibling, report, list } = yield* cleanupClient;
+      yield* report({
+        ...sibling,
+        placement: { _tag: "Archive", originalPath: sibling.path, archivedAt: hub.now },
+      });
+
+      for (const area of ["delete-branches", "drop-stashes"] as const) {
+        assert.match((yield* list(area)).current, [{ key: orchard }]);
+      }
+    }),
+  ),
+);
+
+test(
   "drop-stashes names each stash and drops the chosen one by its commit",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -171,15 +229,17 @@ test(
       assert.match(page.current, [
         { path: checkoutPath, index: 0, sha: "b2", message: "Half a trellis", blocked: null },
       ]);
+      assert.notContains(page.help ?? "", "left out");
       assert(page.revision);
 
       const newer = { index: 0, sha: "c4", message: "A new gate" };
       const older = { index: 1, sha: "b2", message: "Half a trellis" };
-      yield* report(read(copy, { ...git, stashes: { items: [newer, older], total: 2 } }));
+      yield* report(read(copy, { ...git, stashes: { items: [newer, older], total: 5 } }));
+      assert.contains((yield* list("drop-stashes", orchard)).help ?? "", "left out: 3");
 
       yield* act(
         "DropStashes",
-        { target: orchard, stashes: [{ machineId, path: checkoutPath, index: 0, sha: "b2" }] },
+        { target: orchard, stashes: [{ machineId, path: checkoutPath, sha: "b2" }] },
         page.revision,
       );
 
@@ -210,7 +270,7 @@ test(
       assert(!JSON.stringify(page).includes("machine-secret"));
       assert(page.revision);
       const started = yield* act("RemoveWorktree", { inspectionId }, page.revision);
-      assert.contains(started.help ?? "", "git worktree add");
+      assert.contains(started.help ?? "", "--detach");
       assert.deepEqual(
         yield* finish({ _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } }),
         {

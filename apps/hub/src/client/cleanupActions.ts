@@ -10,7 +10,6 @@ import {
 } from "@fleetfrog/protocol/domain/archivePlan";
 import { trashKeptUntil } from "@fleetfrog/protocol/domain/automation";
 import { branchStanding } from "@fleetfrog/protocol/domain/branchStanding";
-import { Count } from "@fleetfrog/protocol/domain/count";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { trashEntries, type TrashEntry } from "@fleetfrog/protocol/domain/trashEntries";
@@ -57,9 +56,9 @@ export const cleanupInputs = {
   DropStashes: {
     input: Schema.Struct({
       target: Schema.NonEmptyString,
-      stashes: Schema.NonEmptyArray(
-        Schema.Struct({ ...inCopy, index: Count, sha: Schema.NonEmptyString }),
-      ).check(Schema.isMaxLength(maximumBatchRuns)),
+      stashes: Schema.NonEmptyArray(Schema.Struct({ ...inCopy, sha: Schema.NonEmptyString })).check(
+        Schema.isMaxLength(maximumBatchRuns),
+      ),
     }),
   },
   RemoveWorktree: { input: Inspected },
@@ -364,7 +363,7 @@ const resultHelp = {
   DeleteBranches: `Each finished run says how many branches went to the Trash and which it kept. ${putBack}`,
   DropStashes: `Each finished run says how many stashes went to the Trash. ${putBack}`,
   RemoveWorktree:
-    "If the run works, the worktree's folder and caches are gone. git worktree add with its path and branch gets it back. savedCommits counts commits from a detached HEAD, which are in the Trash as a branch.",
+    "If the run works, the worktree's folder and caches are gone. To get it back, run git worktree add with its path and branch, or with --detach, its path and its sha if it had no branch. savedCommits counts commits from a detached HEAD, which are in the Trash as a branch.",
   Restore: "A run that restored a copy or branch gives its path or name.",
 };
 
@@ -384,12 +383,19 @@ const nothing = {
   restore: "Nothing in the Trash matches this target.",
 };
 
-function listedRepositories({ repositories, archive }: Fleet, area: keyof typeof choose) {
-  if (area === "archive") {
-    return repositories;
+function listedRepositories(fleet: Fleet, area: keyof typeof choose) {
+  if (area === "restore") {
+    return trashEntries(fleet).map(({ repositoryKey, repositoryLabel }) => ({
+      key: repositoryKey,
+      label: repositoryLabel,
+    }));
   }
 
-  return area === "unarchive" ? archive : [...repositories, ...archive];
+  if (area === "archive") {
+    return fleet.repositories;
+  }
+
+  return area === "unarchive" ? fleet.archive : [...fleet.archive, ...fleet.repositories];
 }
 
 function targetPage(fleet: Fleet, area: keyof typeof choose, target: string) {
@@ -478,17 +484,11 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
     }
 
     if (target === undefined) {
-      const repositories =
-        area === "restore"
-          ? new Map(
-              trashEntries(fleet).map(({ repositoryKey, repositoryLabel }) => [
-                repositoryKey,
-                { key: repositoryKey, label: repositoryLabel },
-              ]),
-            ).values()
-          : listedRepositories(fleet, area).map(Struct.pick(["key", "label"]));
+      const repositories = new Map(
+        listedRepositories(fleet, area).map(({ key, label }) => [key, { key, label }]),
+      );
 
-      return { current: [...repositories], help: choose[area] };
+      return { current: [...repositories.values()], help: choose[area] };
     }
 
     return targetPage(fleet, area, target) ?? (yield* invalid(nothing[area]));
@@ -552,7 +552,7 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
           request: {
             _tag: "DropStashes",
             path: stashes[0].path,
-            stashes: Arr.map(stashes, Struct.pick(["index", "sha"])),
+            stashes: Arr.map(stashes, ({ sha }, index) => ({ index, sha })),
           },
         })),
         pageIn: (fleet: Fleet) => stashesPage(fleet, target),

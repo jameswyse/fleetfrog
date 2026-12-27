@@ -65,6 +65,12 @@ pub async fn remove_worktree(
             return Ok(failed(crate::inspect::nested_repository_problem(nested)));
         }
 
+        if let Some(operation) = crate::git::git_file_target(worktree)
+            .and_then(|git_directory| crate::git::read_operation(&git_directory))
+        {
+            return Ok(skipped(SkipReason::OperationInProgress { operation }));
+        }
+
         if inspection.fingerprint != fingerprint {
             return Ok(skipped(SkipReason::ChangedSinceInspection));
         }

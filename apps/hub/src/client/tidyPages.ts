@@ -112,6 +112,7 @@ export function branchesPage(fleet: Fleet, target: string) {
         current: { ...copy, ...row },
         identity: [
           pairedAt,
+          row.blocked,
           "standing" in row ? [row.standing, row.commitsOnlyHere, row.isDefault] : null,
         ],
       }));
@@ -130,8 +131,13 @@ export function branchesPage(fleet: Fleet, target: string) {
   );
 }
 
+const stashHelp =
+  "Give the machineId, path and sha of each stash. It leaves the stash list and goes to the Trash on its machine, where the restore area puts it back. A stash is only on its machine, so tell your person what you're dropping. Stashes made since the last scan are left alone.";
+
 export function stashesPage(fleet: Fleet, target: string) {
-  const entries = readClones(fleet, target).flatMap(({ git, machineId, pairedAt, blocked, copy }) =>
+  const clones = readClones(fleet, target);
+
+  const entries = clones.flatMap(({ git, machineId, pairedAt, blocked, copy }) =>
     git.stashes.items.map(({ index, sha, message }) => ({
       key: stashKey(machineId, copy.path, { sha }),
       current: {
@@ -144,14 +150,21 @@ export function stashesPage(fleet: Fleet, target: string) {
             ? "The machine's agent didn't report its commit. Update FleetFrog on it first."
             : blocked,
       },
-      identity: pairedAt,
+      identity: [pairedAt, blocked],
     })),
+  );
+
+  const unreported = clones.reduce(
+    (total, { git: { stashes } }) => total + stashes.total - stashes.items.length,
+    0,
   );
 
   return pageOf(
     "DropStashes",
     target,
-    "Give the machineId, path, index and sha of each stash. It leaves the stash list and goes to the Trash on its machine, where the restore area puts it back. A stash is only on its machine, so tell your person what you're dropping. Stashes made since the last scan are left alone.",
+    unreported === 0
+      ? stashHelp
+      : `${stashHelp} Stashes the scan left out: ${unreported}. They appear as others go.`,
     entries,
   );
 }
@@ -208,7 +221,7 @@ export function worktreePage(
   return pageOf(
     "RemoveWorktree",
     id,
-    "Give inspectionId to remove this linked worktree. Its folder is deleted, with the listed caches, which tools rebuild. Its branch and commits stay in the repo. Commits that only a detached HEAD holds go to the Trash as a branch.",
+    "Give inspectionId to remove this linked worktree. Its folder is deleted, with the listed caches, which tools rebuild. Its branch stays in the repo. Commits on a detached HEAD that no branch holds go to the Trash as a branch. Commits it left behind earlier aren't saved.",
     [
       {
         key: location(copy.machineId, copy.path),

@@ -173,7 +173,7 @@ test(
         _tag: "Trash",
         fingerprint: "machine-secret",
       });
-      assert.contains((yield* batchOf(client, started)).help ?? "", "Nothing was moved or removed");
+      assert.contains((yield* batchOf(client, started)).help ?? "", "was left alone");
       assert.contains((yield* batchOf(client, started)).help ?? "", "Inspect it again");
     }),
   ),

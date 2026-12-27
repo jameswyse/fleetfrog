@@ -149,7 +149,7 @@ const descriptions = {
   DeleteBranches: "Move one or more local branches to the Trash on their machine.",
   DropStashes: "Move one or more stashes to the Trash on their machine.",
   RemoveWorktree:
-    "Remove an inspected linked worktree and its caches. Its branch and commits stay in the repo.",
+    "Remove an inspected linked worktree and its caches. Its branch stays in the repo.",
   Restore: "Put back copies, branches or stashes from the Trash.",
   ForgetCopy: "Stop listing a copy FleetFrog can't reach. No files are deleted.",
 };
@@ -306,7 +306,7 @@ function settledHelp({ batch, runs }: BatchDetail) {
     );
 
   return staleInspection
-    ? "Nothing was moved or removed, because the copy changed after the inspection. Inspect it again, check what it holds now, and use the new inspection ID."
+    ? "A copy that changed after its inspection was left alone. Inspect it again, check what it holds now, and use the new inspection ID."
     : "The batch has finished. Check each outcome.";
 }
 

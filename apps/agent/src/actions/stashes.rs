@@ -140,15 +140,41 @@ async fn keep_and_drop(
         context.cancel,
     )
     .await?;
-    if ref_commit(cwd, entry).await.as_deref() != Some(sha) {
-        return Err(GitError::Failed(
-            "The stash list changed. Refresh it and select the stash again. A copy is in Trash."
-                .into(),
-        ));
+    drop_stash(cwd, sha, entry, context).await
+}
+
+async fn drop_stash(
+    cwd: &str,
+    sha: &str,
+    entry: &str,
+    context: &Context<'_>,
+) -> Result<(), GitError> {
+    let report = run_git(cwd, &["stash", "drop", entry]).await?;
+    let dropped = report
+        .trim_end()
+        .strip_suffix(')')
+        .and_then(|text| text.rsplit_once('('))
+        .map_or(sha, |(_, commit)| commit);
+
+    if dropped == sha {
+        return Ok(());
     }
 
+    store_stash(cwd, dropped, context).await?;
+    Err(GitError::Failed(
+        "The stash list changed. Refresh it and select the stash again. A copy is in Trash.".into(),
+    ))
+}
+
+async fn store_stash(cwd: &str, sha: &str, context: &Context<'_>) -> Result<(), GitError> {
+    let message = run_git(cwd, &["log", "-1", "--format=%s", sha]).await?;
+
     run_git_action(
-        GitAction::new(cwd, &["stash", "drop", "--quiet", entry], context.output),
+        GitAction::new(
+            cwd,
+            &["stash", "store", "--message", message.trim(), sha],
+            context.output,
+        ),
         context.cancel,
     )
     .await
@@ -212,20 +238,8 @@ pub async fn restore_stash(
     let Some(sha) = dropped_stash_commit(location, dropped).await else {
         return Ok(skipped(SkipReason::NotInTrash));
     };
-    let message = run_git(&location.path, &["log", "-1", "--format=%s", &sha])
-        .await?
-        .trim()
-        .to_string();
 
-    run_git_action(
-        GitAction::new(
-            &location.path,
-            &["stash", "store", "--message", &message, &sha],
-            context.output,
-        ),
-        context.cancel,
-    )
-    .await?;
+    store_stash(&location.path, &sha, context).await?;
     run_git_action(
         GitAction::new(
             &location.path,
@@ -299,7 +313,7 @@ mod tests {
         let selected = git(&root, &["rev-parse", "refs/stash"]);
         std::fs::write(home.path("linked/precious"), "second").unwrap();
         git(&PathBuf::from(linked), &["stash", "push", "-u"]);
-        let before = git(&root, &["stash", "list", "--format=%H"]);
+        let before = git(&root, &["stash", "list", "--format=%H %gs"]);
         let context = Context {
             guard: None,
             cancel: &Cancel::new(),
@@ -313,7 +327,7 @@ mod tests {
             &context,
         )
         .await;
-        assert_eq!(git(&root, &["stash", "list", "--format=%H"]), before);
+        assert_eq!(git(&root, &["stash", "list", "--format=%H %gs"]), before);
         assert!(result.is_err());
     }
 
