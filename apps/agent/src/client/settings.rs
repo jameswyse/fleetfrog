@@ -3,6 +3,7 @@ use super::{
     connection::Account,
     page::{one_line, shell_word},
     terminal::Screen,
+    views::action_detail as detail,
 };
 use serde_json::{Map, Value, json};
 use std::io::{self, IsTerminal, Write};
@@ -310,9 +311,49 @@ impl Account {
             self.resolve("machines-show", &mut filter).await?;
             given.insert("machine-id".to_owned(), filter["machine"].take());
         }
+        let machine_pull = if area == "pull" {
+            given.remove("machine-id")
+        } else {
+            None
+        };
+        let mut skipped = Vec::new();
+        if let Some(machine) = &machine_pull {
+            if given.contains_key("targets")
+                || !query["target"].as_str().is_some_and(|target| {
+                    target.starts_with("remote:") || target.starts_with("root:")
+                })
+            {
+                return Err(invalid(
+                    "Use machine-id with a repository target and without explicit targets.",
+                ));
+            }
+            for copy in page["current"].as_array().into_iter().flatten() {
+                if copy["machineId"] == *machine && !copy["blocked"].is_null() {
+                    let reason = copy["blocked"]
+                        .as_str()
+                        .map_or_else(|| detail(&copy["blocked"]), str::to_owned);
+                    skipped.push(json!({"path":copy["path"],"reason":reason}));
+                }
+            }
+        }
         if area == "pull" && !given.contains_key("targets") {
+            let copies = if let Some(machine) = &machine_pull {
+                json!(
+                    page["current"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|copy| { copy["machineId"] == *machine })
+                        .collect::<Vec<_>>()
+                )
+            } else {
+                page["current"].clone()
+            };
+            if !skipped.is_empty() && skipped.len() == copies.as_array().map_or(0, Vec::len) {
+                return Ok(json!({"skipped":skipped}));
+            }
             let ready = everything_ready(
-                &page["current"],
+                &copies,
                 &["machineId", "repositoryKey", "path"],
                 "None of these copies can be pulled. Run fleetfrog actions pull --target <target> to see why.",
             )?;
@@ -412,12 +453,15 @@ impl Account {
                 return Ok(json!({"changed":false}));
             }
         }
-        let done = self
+        let mut done = self
             .call(
                 "actions-run",
                 json!({"action":action,"revision":revision,"input":input}),
             )
             .await?;
+        if !skipped.is_empty() {
+            done["skipped"] = json!(skipped);
+        }
         match done["result"]["inspectionId"].as_str() {
             Some(id) => self.finished_inspection(id).await,
             None => Ok(done),

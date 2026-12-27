@@ -119,6 +119,8 @@ fleetfrog actions run remove-machine --target studio
 
 If Git has lost track of a linked worktree, run `git worktree repair <path-to-worktree>` from the checkout that owns it, then retry the action.
 
+Use `fleetfrog actions run pull --target orchard machine-id=studio` to pull the clean working trees for one repo on one machine. The result lists any copies skipped at review and where to check the running batch.
+
 ## Scripts
 
 The terminal shows text and tables that fit its width. Set `NO_COLOR` to leave out colour. Redirect or pipe a command result to get JSON, or request it with `--json`. Help and version output stay in plain text. Errors go to standard error. Exit code 2 means the arguments were invalid. Other failures return 1. Check the exit code before using a result. Keep retry IDs from standard error and reuse them with the same input if you lose a receipt.

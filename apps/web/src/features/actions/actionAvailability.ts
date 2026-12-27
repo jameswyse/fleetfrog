@@ -87,7 +87,10 @@ function inScope(repository: Repository, scope: PullScope) {
   return scope._tag !== "Repositories" || scope.repositoryKeys.includes(repository.key);
 }
 
-export function pullTargets(fleet: RepositoryFleet, scope: PullScope) {
+export function pullTargets(
+  fleet: Pick<RepositoryFleet, "repositories"> & { readonly machines: ReadonlyArray<Machine> },
+  scope: PullScope,
+) {
   const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
 
   return fleet.repositories

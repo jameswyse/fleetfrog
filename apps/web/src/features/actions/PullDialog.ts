@@ -1,10 +1,9 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 
 import { plural } from "#/ui/plural.ts";
 import { ActionScope } from "@fleetfrog/protocol/domain/activity";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Fleet, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { RepositoryFleet } from "../repositories/repositoryFleet.ts";
 import { pullTargets } from "./actionAvailability.ts";
 import { confirmation } from "./confirmation.ts";
 
@@ -17,9 +16,18 @@ const PullScope = Schema.Union([
 
 export const PullDialog = confirmation(
   "PullDialog",
-  Schema.Struct({ fleet: RepositoryFleet, scope: PullScope }),
-  (h, { fleet, scope }) => {
-    const targets = pullTargets(fleet, scope);
+  Schema.Struct({
+    fleet: Fleet.mapFields(Struct.pick(["machines", "repositories"])),
+    scope: PullScope,
+    checkedOnly: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  (h, { fleet, scope, checkedOnly }) => {
+    const targets = pullTargets(fleet, scope).map((target) =>
+      checkedOnly && target.skip === null && target.checkout.status._tag === "Failed"
+        ? { ...target, skip: "Git status unavailable" }
+        : target,
+    );
+
     const runnable = targets.filter(({ skip }) => skip === null);
 
     const [first, ...rest] = runnable.map(({ machine, repository, checkout }) => ({
@@ -54,9 +62,11 @@ export const PullDialog = confirmation(
                 "mt-2 max-h-64 space-y-1 overflow-auto overscroll-contain rounded-md border border-line bg-canvas px-3 py-2",
               )
               .children(
-                skipped.map(({ repository, machine, skip }) =>
+                skipped.map(({ repository, machine, checkout, skip }) =>
                   h.li(
-                    h.span.class("font-medium").children(repository.label),
+                    h.span
+                      .class("font-medium wrap-anywhere")
+                      .children(checkedOnly ? checkout.path : repository.label),
                     ` on ${machineLabel(machine)}`,
                     h.span.class("text-ink-muted").children(`: ${skip}`),
                   ),
