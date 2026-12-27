@@ -103,7 +103,7 @@ test(
 
       const other = yield* signIn("stranger");
       const elsewhere = yield* grant(owner, "read", [project]);
-      const token = elsewhere.env.FLEETFROG_PROJECTS_TOKEN;
+      const token = elsewhere.env.FLEETFROG_TOKEN;
 
       assert.deepEqual(
         yield* Effect.all([

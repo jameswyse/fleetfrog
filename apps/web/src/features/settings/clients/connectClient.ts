@@ -38,8 +38,7 @@ export function connectClient<M>(
       }),
       SettingsRow(h, {
         title: "Token",
-        description:
-          "For fleetfrog-cli, a client that can’t sign in, or access to only some projects.",
+        description: "For scripts, clients that can’t sign in or access to selected projects.",
         control: Button(h).on("click", onCreateToken).children("Create token"),
       }),
       agentInstructions(h),

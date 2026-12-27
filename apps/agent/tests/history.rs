@@ -814,7 +814,7 @@ async fn collects_nothing_while_the_policy_denies_it_or_cannot_be_read() {
         );
 
         let allowed = world
-            .command(&["allow", "sessions"])
+            .command(&["agent", "allow", "sessions"])
             .status()
             .await
             .unwrap();
@@ -3719,7 +3719,7 @@ async fn opencode_carries_on_after_an_undo_removes_a_row_it_never_sent() {
 
 async fn choose_opencode_folder(world: &World, verb: &str) {
     let chosen = world
-        .command(&[verb, "sessions", "/home/orchard/orchard-app"])
+        .command(&["agent", verb, "sessions", "/home/orchard/orchard-app"])
         .status()
         .await;
 
@@ -4791,7 +4791,7 @@ async fn a_program_that_keeps_failing_is_logged_once_even_after_reconnecting() {
 
     let log = world.path("agent.log");
     let _agent = world
-        .command(&["run"])
+        .command(&["agent", "run"])
         .stderr(fs::File::create(&log).unwrap())
         .stdout(fs::File::options().append(true).open(&log).unwrap())
         .spawn()

@@ -1,7 +1,11 @@
 import { Effect, Schema, SchemaIssue, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
+import {
+  fleetAreas,
+  ActionChanged,
+  InvalidAction,
+} from "@fleetfrog/protocol/dashboard/clientActions";
 import { ActionRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { machineLinkRequirements } from "@fleetfrog/protocol/domain/machineLink";
@@ -31,7 +35,7 @@ import {
 } from "../tailscale/tailscaleReadings.ts";
 import { tailscaleStatus } from "../tailscale/tailscaleStatus.ts";
 import { changeIgnoredDevices, TailscaleStore } from "../tailscale/tailscaleStore.ts";
-import { FleetAction, fleetActions, fleetAreas } from "./fleetActions.ts";
+import { FleetAction, fleetActions } from "./fleetActions.ts";
 import {
   areaOf,
   areas,

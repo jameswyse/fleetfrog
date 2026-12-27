@@ -1,6 +1,6 @@
 ---
 "@fleetfrog/hub": patch
-"@fleetfrog/cli": patch
+"@fleetfrog/agent": patch
 ---
 
 Refuse Library files that belong in a `.git` folder.

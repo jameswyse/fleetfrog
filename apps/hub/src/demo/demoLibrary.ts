@@ -164,7 +164,7 @@ function latestSave(item: DemoLibraryItem) {
       : `--title "${title}"${project ? ` --project ${uuidFrom("project", project)}` : ""}`;
 
   return {
-    command: `fleetfrog-cli library-save ${files.map(({ path }) => path).join(" ")} ${target}`,
+    command: `fleetfrog library save ${files.map(({ path }) => path).join(" ")} ${target}`,
     output: [
       JSON.stringify({ save }),
       JSON.stringify(receipt),

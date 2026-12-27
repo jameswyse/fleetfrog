@@ -63,8 +63,8 @@ Build the agent, then create a pairing code in **Fleet › Add machine**. Copy o
 ```sh
 pnpm build --filter=@fleetfrog/agent
 export FLEETFROG_INSTANCE=dev
-apps/agent/dist/fleetfrog pair <pairing-string>
-apps/agent/dist/fleetfrog run
+apps/agent/dist/fleetfrog agent pair <pairing-string>
+apps/agent/dist/fleetfrog agent run
 ```
 
 `FLEETFROG_INSTANCE=dev` keeps this agent's pairing, permissions and logs apart from an installed one. Both still act on your real repos and share the trash. For repos you can throw away, use `pnpm test:e2e:serve`.
@@ -101,7 +101,7 @@ apps/agent/dist/fleetfrog --version
 
 The version ends with the commit you built, such as `1.2.0 (62ffe9baa)`, with `-dirty` added if you had uncommitted changes. A build outside a Git checkout shows only the version.
 
-An agent you build yourself never updates itself. Pull and build again to update it. `pnpm build --filter=@fleetfrog/cli` builds the command line at `apps/cli/dist/fleetfrog-cli.mjs`.
+An agent you build yourself never updates itself. Pull and build again to update it.
 
 Docker can't see the commit, so pass it when you build the hub's image:
 

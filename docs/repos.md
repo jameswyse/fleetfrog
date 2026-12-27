@@ -41,7 +41,7 @@ You can't create a token for an organisation that you aren't a member of, or one
 
 Everyone who can see a repo in FleetFrog can see the pull requests the hub reads, even if they can't open the repo on GitHub. The hub checks up to 100 recently updated pull requests per repo and 20 review requests per pull request. On public repos with limited access, the hub shows the token owner's pull requests. The Pull requests view also includes yours and your direct reviews when GitHub returns them.
 
-Use `fleetfrog-cli repos --pull-requests` or call the `repos-pulls` tool to read the list. Pages start at 0.
+Use `fleetfrog repos pulls` or call the `repos-pulls` tool to read the list. Pages start at 0.
 
 ## Fetch, pull and clone
 

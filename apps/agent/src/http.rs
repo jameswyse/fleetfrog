@@ -1,7 +1,3 @@
-//! A small HTTP/1.1 client over TCP and rustls, for the few plain requests the agent makes: pairing
-//! with the hub, and downloading updates from GitHub. An HTTP client crate would add more to the
-//! binary than these need.
-
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -78,6 +74,7 @@ fn describe_tls_error(error: &std::io::Error) -> String {
 }
 
 pub struct Response {
+    pub session: Option<String>,
     pub status: u16,
     pub body: Vec<u8>,
 }
@@ -105,12 +102,12 @@ async fn in_time<T>(reading: impl Future<Output = std::io::Result<T>>) -> Result
 }
 
 /// Sends a request, asking the server to close the connection once it has responded.
-async fn send(
+async fn send_head(
     url: &Url,
     tls: Option<rustls::ClientConfig>,
     method: &str,
     headers: &[(&str, &str)],
-    body: &[u8],
+    size: u64,
 ) -> Result<BufReader<Stream>, String> {
     let mut stream = open_stream(url, tls).await?;
     let host = match url.port() {
@@ -127,18 +124,71 @@ async fn send(
     }
 
     if method != "GET" {
-        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        head.push_str(&format!("Content-Length: {}\r\n", size));
     }
 
     head.push_str("\r\n");
     in_time(async {
         stream.write_all(head.as_bytes()).await?;
-        stream.write_all(body).await?;
+
         stream.flush().await
     })
     .await?;
 
     Ok(BufReader::new(stream))
+}
+
+async fn send(
+    url: &Url,
+    tls: Option<rustls::ClientConfig>,
+    method: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> Result<BufReader<Stream>, String> {
+    let mut reader = send_head(url, tls, method, headers, body.len() as u64).await?;
+    in_time(reader.get_mut().write_all(body)).await?;
+    in_time(reader.get_mut().flush()).await?;
+    Ok(reader)
+}
+
+pub async fn upload(
+    url: &Url,
+    tls: Option<rustls::ClientConfig>,
+    mut file: std::fs::File,
+    size: u64,
+) -> Result<Response, String> {
+    use std::io::Read;
+    let mut reader = send_head(url, tls, "PUT", &[], size).await?;
+    let mut left = size;
+    let mut buffer = vec![0; 65536];
+    while left > 0 {
+        let count = left.min(buffer.len() as u64) as usize;
+        file.read_exact(&mut buffer[..count])
+            .map_err(|_| "Could not read the whole file.")?;
+        in_time(reader.get_mut().write_all(&buffer[..count])).await?;
+        left -= count as u64;
+    }
+    in_time(reader.get_mut().flush()).await?;
+    let head = read_head(&mut reader).await?;
+    Ok(Response {
+        status: head.status,
+        session: None,
+        body: read_body(&mut reader, &head).await?,
+    })
+}
+
+pub async fn download(
+    url: &Url,
+    tls: Option<rustls::ClientConfig>,
+    file: &mut std::fs::File,
+    size: u64,
+) -> Result<u16, String> {
+    let mut reader = send(url, tls, "GET", &[], &[]).await?;
+    let head = read_head(&mut reader).await?;
+    if head.status == 200 {
+        copy_body(&mut reader, &head, file, size).await?;
+    }
+    Ok(head.status)
 }
 
 /// One line of the response's head or chunk framing, without its line ending.
@@ -192,56 +242,60 @@ async fn read_head(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<Head, Str
     }
 }
 
-/// Appends exactly `length` more bytes to `body`.
 async fn read_exactly(
     reader: &mut (impl AsyncBufRead + Unpin),
-    body: &mut Vec<u8>,
-    length: usize,
+    body: &mut impl std::io::Write,
+    mut length: u64,
+    limit: &mut u64,
 ) -> Result<(), String> {
-    let end = body.len() + length;
-
-    if end > MAXIMUM_BODY {
+    if length > *limit {
         return Err("The response is too large".into());
     }
-
-    while body.len() < end {
+    *limit -= length;
+    while length > 0 {
         let available = in_time(reader.fill_buf()).await?;
-
         if available.is_empty() {
             return Err("The connection closed before the whole response arrived".into());
         }
-
-        let taken = available.len().min(end - body.len());
-
-        body.extend_from_slice(&available[..taken]);
-        reader.consume(taken);
+        let take = length.min(available.len() as u64) as usize;
+        body.write_all(&available[..take])
+            .map_err(|_| "Could not write the response.")?;
+        reader.consume(take);
+        length -= take as u64;
     }
-
     Ok(())
 }
 
-/// Reads the body the head describes: with a length, in chunks, or up to the end of the connection.
 async fn read_body(
     reader: &mut (impl AsyncBufRead + Unpin),
     head: &Head,
 ) -> Result<Vec<u8>, String> {
-    let malformed = || "The server sent a malformed response".to_string();
     let mut body = Vec::new();
+    copy_body(reader, head, &mut body, MAXIMUM_BODY as u64).await?;
+    Ok(body)
+}
 
+async fn copy_body(
+    reader: &mut (impl AsyncBufRead + Unpin),
+    head: &Head,
+    body: &mut impl std::io::Write,
+    mut limit: u64,
+) -> Result<(), String> {
+    let malformed = || "The server sent a malformed response".to_string();
     if head
         .header("transfer-encoding")
         .is_some_and(|encoding| encoding.to_ascii_lowercase().contains("chunked"))
     {
         loop {
             let line = read_line(reader, MAXIMUM_HEAD).await?;
-            let size = usize::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16)
+            let size = u64::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16)
                 .map_err(|_| malformed())?;
 
             if size == 0 {
-                return Ok(body);
+                return Ok(());
             }
 
-            read_exactly(reader, &mut body, size).await?;
+            read_exactly(reader, body, size, &mut limit).await?;
 
             if !read_line(reader, 2).await?.is_empty() {
                 return Err(malformed());
@@ -252,30 +306,34 @@ async fn read_body(
     if let Some(length) = head.header("content-length") {
         let length = length.parse().map_err(|_| malformed())?;
 
-        read_exactly(reader, &mut body, length).await?;
+        read_exactly(reader, body, length, &mut limit).await?;
 
-        return Ok(body);
+        return Ok(());
     }
 
+    let mut received = false;
     loop {
         let available = match in_time(reader.fill_buf()).await {
             Ok(available) => available,
             // The server closed without TLS's close notification, which still ends the body here.
-            Err(_) if !body.is_empty() => return Ok(body),
+            Err(_) if received => return Ok(()),
             Err(error) => return Err(error),
         };
 
         if available.is_empty() {
-            return Ok(body);
+            return Ok(());
         }
 
-        if body.len() + available.len() > MAXIMUM_BODY {
+        if available.len() as u64 > limit {
             return Err("The response is too large".into());
         }
 
         let taken = available.len();
 
-        body.extend_from_slice(available);
+        body.write_all(available)
+            .map_err(|_| "Could not write the response.")?;
+        received = true;
+        limit -= taken as u64;
         reader.consume(taken);
     }
 }
@@ -293,6 +351,7 @@ pub async fn request(
     let body = read_body(&mut reader, &head).await?;
 
     Ok(Response {
+        session: head.header("mcp-session-id").map(str::to_owned),
         status: head.status,
         body,
     })

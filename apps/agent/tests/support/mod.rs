@@ -456,11 +456,11 @@ impl World {
     }
 
     pub fn start(&mut self) {
-        self.agent = Some(self.command(&["run"]).spawn().unwrap());
+        self.agent = Some(self.command(&["agent", "run"]).spawn().unwrap());
     }
 
     pub fn start_with(&mut self, variable: &str, value: &str) {
-        let mut command = self.command(&["run"]);
+        let mut command = self.command(&["agent", "run"]);
 
         command.env(variable, value);
         self.agent = Some(command.spawn().unwrap());
@@ -468,7 +468,7 @@ impl World {
 
     pub fn start_logging(&mut self, path: &Path) {
         let log = fs::File::create(path).unwrap();
-        let mut command = self.command(&["run"]);
+        let mut command = self.command(&["agent", "run"]);
 
         command.stdout(log.try_clone().unwrap()).stderr(log);
         self.agent = Some(command.spawn().unwrap());

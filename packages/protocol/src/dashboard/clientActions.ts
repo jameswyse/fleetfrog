@@ -1,5 +1,17 @@
 import { Schema } from "effect";
 
+export const fleetAreas = [
+  "fetch",
+  "rescan",
+  "live",
+  "hour",
+  "day",
+  "week",
+  "disks",
+  "activity",
+  "batch",
+] as const;
+
 export const ActionsQuery = Schema.Struct({
   area: Schema.optionalKey(Schema.String),
   target: Schema.optionalKey(Schema.String),
@@ -26,4 +38,7 @@ export class ActionChanged extends Schema.TaggedError<
 export class InvalidAction extends Schema.TaggedError<
   InvalidAction,
   { readonly brand: unique symbol }
->()("InvalidAction", { reason: Schema.String }) {}
+>()("InvalidAction", {
+  reason: Schema.String,
+  unavailable: Schema.optionalKey(Schema.Literal(true)),
+}) {}

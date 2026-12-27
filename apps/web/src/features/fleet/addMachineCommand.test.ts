@@ -38,7 +38,7 @@ test("adding a machine never puts a pre-v1 or malformed version into a shell com
   for (const version of ["0.9.0", "1.0.0; echo unexpected"]) {
     assert.equal(
       addMachineCommand(version, "ffp1_code"),
-      "fleetfrog pair ffp1_code && fleetfrog service install",
+      "fleetfrog agent pair ffp1_code && fleetfrog agent install",
     );
   }
 });

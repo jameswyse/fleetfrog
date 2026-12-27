@@ -311,9 +311,9 @@ const invitation = await withDashboard(
   { cookie },
 );
 
-await runCommand(binary, ["pair", invitation], environment);
+await runCommand(binary, ["agent", "pair", invitation], environment);
 
-const startAgent = () => start(binary, ["run"], environment, agentLog);
+const startAgent = () => start(binary, ["agent", "run"], environment, agentLog);
 const agent = startAgent();
 
 await measure("first scan", agent, () => caughtUp(agent, 1));

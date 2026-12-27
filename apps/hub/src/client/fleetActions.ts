@@ -2,7 +2,11 @@ import { Cache, Effect, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
-import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
+import {
+  ActionChanged,
+  InvalidAction,
+  type fleetAreas,
+} from "@fleetfrog/protocol/dashboard/clientActions";
 import { CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { activityPageSize, type CancelTarget } from "@fleetfrog/protocol/dashboard/rpcs";
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
@@ -40,17 +44,6 @@ import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
 type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
 
-export const fleetAreas = [
-  "fetch",
-  "rescan",
-  "live",
-  "hour",
-  "day",
-  "week",
-  "disks",
-  "activity",
-  "batch",
-] as const;
 export type FleetArea = (typeof fleetAreas)[number];
 
 export const FleetAction = Schema.TaggedUnion({
@@ -88,6 +81,8 @@ function inputsFor(action: FleetAction["_tag"]) {
 }
 
 const invalid = (reason: string) => new InvalidAction({ reason });
+
+const blockedAction = (reason: string) => new InvalidAction({ reason, unavailable: true });
 
 const unavailable =
   "The checkout is unavailable. Reconnect the drive or check the agent can read the folder, then rescan.";
@@ -455,7 +450,7 @@ export const fleetActions = Effect.gen(function* () {
         const page = yield* batch(caller, batchId);
 
         if (!("revision" in page)) {
-          return yield* invalid(page.help);
+          return yield* blockedAction(page.help);
         }
 
         if (page.revision !== revision) {
@@ -511,7 +506,7 @@ export const fleetActions = Effect.gen(function* () {
         }
 
         if (machine.connection._tag === "Offline") {
-          return yield* invalid("Reconnect the machine before requesting a rescan.");
+          return yield* blockedAction("Reconnect the machine before requesting a rescan.");
         }
 
         return { name: machineLabel(machine), since: machine.connection.since };
@@ -565,7 +560,7 @@ export const fleetActions = Effect.gen(function* () {
         );
 
         if (blocked.length && (path !== undefined || blocked.length === page.current.length)) {
-          return yield* invalid(unavailable);
+          return yield* blockedAction(unavailable);
         }
 
         const reviewed =

@@ -92,8 +92,8 @@ You decide what the hub can ask each computer's agent to do. Everything is allow
 Change them on the computer itself:
 
 ```sh
-fleetfrog deny cleanup
-fleetfrog allow cleanup
+fleetfrog agent deny cleanup
+fleetfrog agent allow cleanup
 fleetfrog status
 ```
 
@@ -117,6 +117,6 @@ If the hub's address changed or you reinstalled the computer, open its settings 
 **Remove machine** in its settings disconnects the agent and deletes the machine's settings and performance history. Its sessions stay on the hub, and nothing on the computer is deleted. To remove the agent from the computer as well, run:
 
 ```sh
-fleetfrog service uninstall
+fleetfrog agent uninstall
 rm ~/.local/bin/fleetfrog
 ```

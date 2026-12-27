@@ -444,7 +444,7 @@ test(
       const { connected, useMcp, rpc, grant, cookie, url } = yield* setup;
       const { token } = yield* connected({ access: "edit", historyRead: true });
       const { env } = yield* grant(cookie, "edit");
-      const copied = env.FLEETFROG_PROJECTS_TOKEN;
+      const copied = env.FLEETFROG_TOKEN;
       const elsewhere = { "x-forwarded-proto": "https" };
 
       assert.equal((yield* useMcp(token)).status, 200);
@@ -474,7 +474,7 @@ test(
       const { authorization, rpc, grant, cookie } = yield* setup;
       const input = yield* authorization();
       const { env } = yield* grant(cookie, "edit");
-      const bearer = `Bearer ${env.FLEETFROG_PROJECTS_TOKEN}`;
+      const bearer = `Bearer ${env.FLEETFROG_TOKEN}`;
       const approval = { _tag: "ApproveSignIn", request: input, access: "edit", historyRead: true };
 
       for (const [session, authorizationHeader] of [
@@ -513,7 +513,7 @@ test(
       const first = yield* connected();
       const second = yield* connected();
       const { env } = yield* grant(cookie, "read");
-      const copied = env.FLEETFROG_PROJECTS_TOKEN;
+      const copied = env.FLEETFROG_TOKEN;
 
       for (const token of [first.token, copied, "unknown"]) {
         assert.equal((yield* form("/oauth/revoke", { token })).status, 200);

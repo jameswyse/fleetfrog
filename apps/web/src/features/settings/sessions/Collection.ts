@@ -78,7 +78,11 @@ function refusal<M>(h: Html.H<M>, machine: Machine, hubVersion: string) {
         ? [
             "Its agent is out of date, or its policy doesn’t allow sessions. Update the agent to see which.",
           ]
-        : [reason, h.code.children("fleetfrog allow sessions"), " there."]),
+        : [
+            reason,
+            h.code.children("fleetfrog agent allow sessions"),
+            " there after updating FleetFrog.",
+          ]),
     );
 }
 

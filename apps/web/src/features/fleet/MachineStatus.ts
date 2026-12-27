@@ -32,9 +32,9 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
 
   if (!machine.connection.capabilities.policyReadable) {
     return h.span.children(
-      "None. The policy file on this machine can't be read. To replace it, run ",
-      h.code.children("fleetfrog allow git"),
-      " there.",
+      "None. The policy file on this machine can't be read. To replace it and allow Git, run ",
+      h.code.children("fleetfrog agent allow git"),
+      ". If fleetfrog --help lists allow at the top level, leave out agent.",
     );
   }
 
@@ -60,9 +60,11 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
 
   return h.span.children(
     (allowed.length === 0 ? "Nothing allowed" : `Only ${allowedList} allowed`) +
-      ". To allow the rest, run ",
+      ". To allow the rest, update FleetFrog and run ",
     denied.map((tier, index) =>
-      h.span.key(tier).children(index > 0 && " and ", h.code.children(`fleetfrog allow ${tier}`)),
+      h.span
+        .key(tier)
+        .children(index > 0 && " and ", h.code.children(`fleetfrog agent allow ${tier}`)),
     ),
     " on the machine.",
   );

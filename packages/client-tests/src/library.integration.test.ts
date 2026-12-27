@@ -10,7 +10,7 @@ import { installation } from "@fleetfrog/hub/testInstallation";
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, connect, connectToHub, serve, success } from "./testCli.ts";
+import { cliPath, connect, connectToHub, laterHub } from "./testCli.ts";
 
 const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
 
@@ -109,12 +109,11 @@ const clients = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const folder = yield* fs.makeTempDirectoryScoped();
 
-  const cli = (...args: string[]) =>
-    spawner.string(ChildProcess.make(process.execPath, [cliPath, ...args], { env }));
+  const cli = (...args: string[]) => spawner.string(ChildProcess.make(cliPath, args, { env }));
 
   const refusal = (...args: string[]) =>
     spawner.string(
-      ChildProcess.make(process.execPath, [cliPath, ...args], {
+      ChildProcess.make(cliPath, args, {
         env,
         stderr: "pipe",
         stdout: "ignore",
@@ -135,7 +134,7 @@ const lidFolder = Effect.gen(function* () {
   const elsewhere = path.join(folder, "elsewhere");
   yield* fs.makeDirectory(elsewhere);
 
-  const save = ["library-save", lid, "--title", "Heron lid", "--save", crypto.randomUUID()];
+  const save = ["library", "save", lid, "--title", "Heron lid", "--save", crypto.randomUUID()];
 
   return { ...opened, lid, elsewhere, save, saved: cli(...save).pipe(Effect.flatMap(decodeSaved)) };
 });
@@ -167,11 +166,7 @@ test(
       );
 
       const [repeated, found, read] = yield* Effect.all(
-        [
-          cli(...save),
-          cli("library-search", "--text", "heron lid slowly"),
-          cli("library-read", "--item", item),
-        ],
+        [cli(...save), cli("library", "search", "heron lid slowly"), cli("library", "show", item)],
         { concurrency: 3 },
       );
 
@@ -191,16 +186,22 @@ test(
       const kept = path.join(folder, "renamed.md");
       yield* fs.copyFile(path.join(lid, "notes.md"), kept);
       yield* fs.writeFileString(path.join(lid, "notes.md"), "Print the heron lid quickly.");
-      yield* cli("library-save", lid, "--item", item, "--expected-version", "1");
+      yield* cli("library", "save", lid, "--item", item, "--expected-version", "1");
 
       const find = (file: string) =>
-        cli("library-search", "--file", file).pipe(Effect.flatMap(decodeMatches));
+        cli("library", "search", "--file", file).pipe(Effect.flatMap(decodeMatches));
+
+      assert.deepEqual(
+        yield* cli("library", "list", "--file", kept).pipe(Effect.flatMap(decodeMatches)),
+        yield* find(kept),
+      );
+      assert.contains(yield* refusal("library", "save", lid, "--item", item), "--expected-version");
 
       const [old, unknown, absent] = yield* Effect.all(
         [
           find(kept),
           find(cliPath),
-          refusal("library-search", "--file", path.join(folder, "gone.md")),
+          refusal("library", "search", "--file", path.join(folder, "gone.md")),
         ],
         { concurrency: 3 },
       );
@@ -222,7 +223,7 @@ test(
         const file = path.join(folder, "notes.md");
         yield* fs.writeFileString(file, content);
 
-        return (yield* decodeSaved(yield* cli("library-save", file, "--title", title))).receipt
+        return (yield* decodeSaved(yield* cli("library", "save", file, "--title", title))).receipt
           .item;
       });
 
@@ -230,7 +231,7 @@ test(
       const mentioned = yield* save("Shopping", "Seeds\nA liner for the pond\nGravel");
 
       const search = (...more: ReadonlyArray<string>) =>
-        cli("library-search", "--text", "pond liner", "--limit", "1", ...more).pipe(
+        cli("library", "search", "pond liner", "--limit", "1", ...more).pipe(
           Effect.flatMap(decodeMatches),
         );
 
@@ -262,10 +263,10 @@ test(
 
       const { projectId } = yield* Schema.decodeEffect(
         Schema.fromJsonString(Schema.Struct({ projectId: Schema.String })),
-      )(yield* cli("create", "--name", "Orchard"));
+      )(yield* cli("projects", "create", "Orchard"));
 
       const save = (title: string, ...more: ReadonlyArray<string>) =>
-        cli("library-save", file, "--title", title, "--project", projectId, ...more);
+        cli("library", "save", file, "--title", title, "--project", projectId, ...more);
 
       const plan = (yield* decodeSaved(yield* save("Bed plan", "--folder", "Drawings"))).receipt
         .item;
@@ -286,25 +287,25 @@ test(
 
       assert.match(moved.structuredContent, { title: "Bed report", folder: "Drawings" });
 
-      assert.match(JSON.parse(yield* cli("read", "--project", projectId)), {
+      assert.match(JSON.parse(yield* cli("projects", "show", projectId)), {
         libraryItems: 2,
         libraryFolders: ["Drawings"],
         pinnedItems: [{ item: report, title: "Bed report" }],
       });
-      yield* cli("library-edit", "--item", plan, "--folder", "");
-      assert.match(JSON.parse(yield* cli("library-search", "--project", projectId)), {
+      yield* cli("library", "edit", plan, "--folder", "");
+      assert.match(JSON.parse(yield* cli("library", "search", "--project", projectId)), {
         items: [{ item: report, folder: "Drawings", pinned: true }, { item: plan }],
       });
       assert.match(
-        JSON.parse(yield* cli("library-search", "--project", projectId, "--folder", "Drawings")),
+        JSON.parse(yield* cli("library", "search", "--project", projectId, "--folder", "Drawings")),
         { items: [{ item: report }] },
       );
-      assert.match(JSON.parse(yield* cli("library-edit", "--item", report, "--project", "")), {
+      assert.match(JSON.parse(yield* cli("library", "edit", report, "--project", "")), {
         project: null,
         folder: null,
       });
       assert.match(
-        yield* refusal("library-edit", "--item", report, "--folder", "Drawings"),
+        yield* refusal("library", "edit", report, "--folder", "Drawings"),
         /Folders belong to a project/u,
       );
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -317,8 +318,8 @@ test(
     Effect.gen(function* () {
       const { client, owner, cli, lid, saved } = yield* lidFolder;
       const { item } = (yield* saved).receipt;
-      yield* cli("library-save", lid, "--item", item, "--expected-version", "1");
-      const search = cli("library-search", "--confirmed").pipe(Effect.flatMap(decodeFound));
+      yield* cli("library", "save", lid, "--item", item, "--expected-version", "1");
+      const search = cli("library", "search", "--confirmed").pipe(Effect.flatMap(decodeFound));
 
       const projectId = crypto.randomUUID();
       yield* client("Create", { projectId, commandId: crypto.randomUUID(), name: "Lid" });
@@ -350,7 +351,7 @@ test(
       const { cli, refusal, lid, saved } = yield* lidFolder;
       const { item } = (yield* saved).receipt;
       const notes = path.join(lid, "notes.md");
-      const change = ["library-save", notes, "--item", item, "--expected-version", "1"];
+      const change = ["library", "save", notes, "--item", item, "--expected-version", "1"];
       assert.equal((yield* decodeSaved(yield* cli(...change))).version, 2);
       const stale = yield* refusal(...change);
       assert.contains(stale, "LibraryVersionOutOfDate");
@@ -366,7 +367,7 @@ test(
       const { cli, fs, folder, saved } = yield* lidFolder;
       const { item } = (yield* saved).receipt;
       const copy = path.join(folder, "copy");
-      const download = cli("library-download", "--item", item, "--to", copy);
+      const download = cli("library", "download", item, copy);
       yield* download;
       const copied = yield* fs.readFile(path.join(copy, "photos", "top #1.png"));
       assert.deepEqual(new Uint8Array(copied), png);
@@ -394,15 +395,15 @@ test(
 
       const refusals = yield* Effect.forEach(
         [changed, dangling, linked],
-        (copy) => refusal("library-download", "--item", item, "--to", copy),
+        (copy) => refusal("library", "download", item, copy),
         { concurrency: 3 },
       );
 
-      assert.contains(refusals[0], "LocalFileExists");
+      assert.contains(refusals[0], "already exists");
       assert.deepEqual(yield* fs.readDirectory(changed), ["notes.md"]);
-      assert.contains(refusals[1], "LocalFileExists");
+      assert.contains(refusals[1], "already exists");
       assert.equal(yield* fs.readLink(path.join(dangling, "notes.md")), absent);
-      assert.contains(refusals[2], "LocalFolderLinked");
+      assert.contains(refusals[2], "link");
       assert.deepEqual(yield* fs.readDirectory(elsewhere), []);
       assert.deepEqual(yield* fs.readDirectory(linked), ["photos"]);
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -418,10 +419,7 @@ test(
       const copy = path.join(folder, "copy");
       yield* sql`update library_files set path='.git/config' where path='notes.md'`;
 
-      assert.contains(
-        yield* refusal("library-download", "--item", item, "--to", copy),
-        "LocalGitFolderRefused",
-      );
+      assert.contains(yield* refusal("library", "download", item, copy), ".git folder");
       assert.equal(yield* fs.exists(copy), false);
 
       const mcp = yield* connect(env);
@@ -443,9 +441,9 @@ test(
       yield* fs.writeFile(path.join(model, "lid.stl"), Uint8Array.of(0, 1, 2));
       yield* fs.writeFile(path.join(model, "base.stl"), Uint8Array.of(0, 3));
 
-      const saved = yield* cli("library-save", model, "--title", "Heron case");
+      const saved = yield* cli("library", "save", model, "--title", "Heron case");
       const { item } = (yield* decodeSaved(saved)).receipt;
-      const read = cli("library-read", "--item", item).pipe(Effect.flatMap(decodeRead));
+      const read = cli("library", "show", item).pipe(Effect.flatMap(decodeRead));
       const { file, address = "" } = yield* read;
       const response = yield* Effect.promise((signal) => fetch(address, { signal }));
       const bytes = new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()));
@@ -473,13 +471,13 @@ test(
         (name) => fs.writeFileString(path.join(gallery, name), "Pears."),
       );
 
-      const saved = yield* cli("library-save", gallery, "--title", "Orchard notes");
+      const saved = yield* cli("library", "save", gallery, "--title", "Orchard notes");
       const { item } = (yield* decodeSaved(saved)).receipt;
-      const read = yield* decodeListed(yield* cli("library-read", "--item", item));
+      const read = yield* decodeListed(yield* cli("library", "show", item));
       assert.match(read, { fileCount: 21, content: { text: "Pears." } });
       assert.equal(read.files.length, 20);
 
-      const details = yield* cli("library-read", "--item", item, "--only", "details").pipe(
+      const details = yield* cli("library", "show", item, "--only", "details").pipe(
         Effect.flatMap(decodeListed),
       );
 
@@ -488,7 +486,7 @@ test(
       assert(details.link.endsWith(`/library/${item}`));
 
       assert.contains(
-        yield* refusal("library-read", "--item", item, "--only", "details", "--path", "0.md"),
+        yield* refusal("library", "show", item, "--only", "details", "--path", "0.md"),
         "path or only, not both",
       );
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -601,7 +599,7 @@ test(
         const file = path.join(folder, "plan.md");
         yield* fs.writeFileString(file, content);
 
-        return yield* cli("library-save", file, "--title", title, "--project", projectId);
+        return yield* cli("library", "save", file, "--title", title, "--project", projectId);
       });
 
       const old = (yield* decodeSaved(yield* save("Watering plan", "Water every day."))).receipt;
@@ -660,11 +658,11 @@ test(
 
       const file = path.join(folder, "plan.md");
       assert.contains(
-        yield* refusal("library-save", file, "--item", old.item, "--expected-version", "1"),
+        yield* refusal("library", "save", file, "--item", old.item, "--expected-version", "1"),
         "archived",
       );
 
-      yield* cli("library-restore", "--item", old.item);
+      yield* cli("library", "restore", old.item);
       const restored = yield* call("library-search", { text: "every day" });
       assert.match(restored.structuredContent, { items: [{ item: old.item }] });
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -701,19 +699,11 @@ test(
         results: [],
       };
 
-      const env = yield* serve(({ id, tag }) =>
-        success(
-          id,
-          tag === "ReadProjects"
-            ? { projects: [], machines: [], repositories: [] }
-            : { items: [item], next: null },
-        ),
-      );
-
+      const env = yield* laterHub({ "library-search": { items: [item], before: null } });
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const output = yield* spawner.string(
-        ChildProcess.make(process.execPath, [cliPath, "library-search", "--text", "Orchard"], {
+        ChildProcess.make(cliPath, ["library", "search", "Orchard"], {
           env,
         }),
       );

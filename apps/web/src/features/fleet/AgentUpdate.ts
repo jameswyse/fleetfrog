@@ -130,9 +130,13 @@ function whyItCannotUpdate({ connection }: Machine) {
     return "It was built from source, so it can't update itself. Pull the hub's revision on the machine and rebuild it.";
   }
 
+  if (!connection.capabilities.policyReadable) {
+    return "Repair the policy on this machine before updating the agent.";
+  }
+
   return connection.capabilities.allowedTiers.includes("update")
     ? null
-    : "The machine's owner hasn't allowed updates from the hub. Run fleetfrog update on the machine, or fleetfrog allow update to let the hub update it.";
+    : "The machine's owner hasn't allowed updates from the hub. Run fleetfrog update on the machine. Afterwards, run fleetfrog agent allow update to let the hub install future updates.";
 }
 
 export function describeAgentUpdate(

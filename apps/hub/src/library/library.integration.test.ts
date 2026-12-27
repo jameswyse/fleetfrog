@@ -574,7 +574,7 @@ test(
       }
 
       const { client, env } = limited;
-      const headers = { authorization: `Bearer ${env.FLEETFROG_PROJECTS_TOKEN}` };
+      const headers = { authorization: `Bearer ${env.FLEETFROG_TOKEN}` };
       const seen = yield* client("LibraryItems", { ...list, text: "orchard lid" });
       assert.deepEqual(
         seen.items.map(({ item }) => item),
@@ -809,7 +809,7 @@ test(
       assert.equal((yield* download(saved, "report.md")).status, 200);
 
       const asReader = {
-        headers: { authorization: `Bearer ${reader.env.FLEETFROG_PROJECTS_TOKEN}` },
+        headers: { authorization: `Bearer ${reader.env.FLEETFROG_TOKEN}` },
       };
 
       assert.equal((yield* download(saved, "report.md", asReader)).status, 404);

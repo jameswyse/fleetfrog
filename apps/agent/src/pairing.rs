@@ -24,7 +24,7 @@ pub enum PairError {
 }
 
 const PREFIX: &str = "ffp1_";
-const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
+pub(crate) const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
 
 /// Everything an agent needs to pair with a hub, packed into one pasteable string.
 pub struct PairingInvite {

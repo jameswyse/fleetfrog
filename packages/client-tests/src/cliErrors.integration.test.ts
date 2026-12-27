@@ -23,7 +23,7 @@ const run = Effect.fnUntraced(function* (
   env: Record<string, string> = {},
   cwd?: string,
 ) {
-  const child = yield* ChildProcess.make(process.execPath, [path.resolve(cliPath), ...args], {
+  const child = yield* ChildProcess.make(path.resolve(cliPath), args, {
     env,
     cwd,
   });
@@ -46,10 +46,13 @@ test(
     Effect.gen(function* () {
       const results = yield* Effect.forEach(
         [
-          ["hstory-sessions"],
-          ["history-session"],
-          ["history-session", "--sesion", "x"],
+          ["sesions", "list"],
+          ["sessions", "show"],
+          ["sessions", "show", "--sesion", "x"],
           ["repos", "--page=-1"],
+          ["actions", "run", "batch", "--target", "batch", "--yes"],
+          ["library", "save", "drawing.pdf", "--item", "drawing"],
+          ["settings", "set", "machines", "custom-name=Studio", "--yes"],
         ],
         (args) => run(args),
         { concurrency: 3 },
@@ -57,27 +60,30 @@ test(
 
       for (const { output, exitCode, errors } of results) {
         assert.equal(output, "");
-        assert.notEqual<number>(exitCode, 0);
+        assert.equal<number>(exitCode, 2);
         assert.contains(decodeFailure(errors).message, "--help");
       }
 
-      assert.contains(results[1]?.errors ?? "", "session: Required");
-      assert.contains(results[2]?.errors ?? "", "Did you mean --session?");
+      assert.contains(results[1]?.errors ?? "", "<session>");
+      assert.contains(results[2]?.errors ?? "", "Unknown option");
       assert.notContains(results[2]?.errors ?? "", "--sesion");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
 
 test(
-  "a flag that belongs to another command is named, and one that no command has isn't",
+  "unrecognised options and their values stay out of errors",
   liveEffect(() =>
     Effect.gen(function* () {
       const [elsewhere, nowhere] = yield* Effect.all(
-        [run(["read", "--item", "private"]), run(["read", "--files", "private"])],
+        [
+          run(["projects", "show", "--item", "private"]),
+          run(["projects", "show", "--files", "private"]),
+        ],
         { concurrency: 2 },
       );
 
-      assert.contains(decodeFailure(elsewhere.errors).message, "This command doesn't have --item.");
+      assert.contains(decodeFailure(elsewhere.errors).message, "Unknown option");
       assert.notContains(elsewhere.errors, "private");
       assert.notContains(nowhere.errors, "--files");
       assert.notContains(nowhere.errors, "private");
@@ -90,8 +96,9 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { output, errors } = yield* run([
+        "projects",
         "create",
-        "--name=Orchard",
+        "Orchard",
         "--project=private-project",
         "--command-id=private-command",
       ]);
@@ -112,12 +119,12 @@ test(
       yield* fs.writeFileString(path.join(folder, "--project-id"), "Pears.");
 
       const { errors } = yield* run(
-        ["library-save", "--title", "Orchard", "--", "--project-id"],
+        ["library", "save", "--title", "Orchard", "--", "--project-id"],
         {},
         folder,
       );
 
-      assert.contains(errors, '"reason":"Configuration"');
+      assert.contains(errors, "fleetfrog login");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -127,13 +134,13 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const limits = [
-        ["history-sessions", historyPageSize],
-        ["history-session", eventsPerWindow],
-        ["library-search", itemsPerPage],
-        ["problems", null],
+        [["sessions", "list"], historyPageSize],
+        [["sessions", "show"], eventsPerWindow],
+        [["library", "search"], itemsPerPage],
+        [["problems", "list"], null],
       ] as const;
 
-      const helps = yield* Effect.forEach(limits, ([command]) => run([command, "--help"]), {
+      const helps = yield* Effect.forEach(limits, ([command]) => run([...command, "--help"]), {
         concurrency: 4,
       });
 
@@ -150,15 +157,12 @@ test(
   "a command's help lists the values a flag accepts",
   liveEffect(() =>
     Effect.gen(function* () {
-      const change = yield* run(["act", "--help"]);
-      assert.contains(change.output, "described by actions.");
+      const change = yield* run(["settings", "set", "--help"]);
+      assert.contains(change.output, "field=value");
       assert.notContains(change.output, "actions-list");
-      const { output } = yield* run(["history-usage", "--help"]);
+      const { output } = yield* run(["usage", "show", "--help"]);
       const option = output.split("\n").find((line) => line.includes("--by"));
-      assert.contains(
-        option ?? "",
-        "Use agent, model, project, repository, branch, machine or day.",
-      );
+      assert.contains(option ?? "", "agent, model, project, repository, branch, machine, day");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -176,10 +180,14 @@ test(
         { concurrency: 50, discard: true },
       );
 
-      const { output, exitCode, errors } = yield* run(["library-save", folder, "--title", "Heron"]);
+      const { output, exitCode, errors } = yield* run(
+        ["library", "save", folder, "--title", "Heron"],
+        yield* serve(() => HttpServerResponse.empty()),
+      );
+
       assert.equal(output, "");
       assert.notEqual<number>(exitCode, 0);
-      assert.contains(errors, '"reason":"Invalid"');
+
       assert.contains(errors, String(maximumFiles));
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
@@ -190,13 +198,13 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const address = "http://127.0.0.1:9";
-      const env = { FLEETFROG_HUB_URL: address, FLEETFROG_PROJECTS_TOKEN: "token" };
+      const env = { FLEETFROG_HUB_URL: address, FLEETFROG_TOKEN: "token" };
 
       const [read, download, write] = yield* Effect.all(
         [
-          run(["list"], env),
-          run(["library-download", "--item", crypto.randomUUID(), "--to", "/nowhere"], env),
-          run(["create", "--name", "Orchard"], env),
+          run(["projects", "list"], env),
+          run(["library", "download", crypto.randomUUID()], env),
+          run(["projects", "create", "Orchard"], env),
         ],
         { concurrency: 3 },
       );
@@ -220,16 +228,14 @@ test(
 
       const refusals = yield* Effect.forEach(
         [
-          ["history-session", "--session", unknown],
-          ["history-timeline", "--session", unknown],
-          ["history-search", "--text", "pond", "--session", unknown],
-          ["history-search", "--text", "pond", "--project", unknown],
-          ["history-sessions", "--project", unknown],
-          ["history-usage", "--project", unknown],
-          ["read", "--project", unknown],
-          ["problems", "--project", unknown],
-          ["read", "--project-id", unknown],
-          ["library-search", `--project-id=${unknown}`],
+          ["sessions", "show", unknown],
+          ["sessions", "timeline", unknown],
+          ["sessions", "search", "pond", "--session", unknown],
+          ["sessions", "search", "pond", "--project", unknown],
+          ["sessions", "list", "--project", unknown],
+          ["usage", "show", "--project", unknown],
+          ["projects", "show", unknown],
+          ["problems", "list", unknown],
         ],
         (args) => run(args, env),
         { concurrency: 4 },
@@ -254,14 +260,14 @@ test(
         return success(id, { detail: "private" });
       });
 
-      const read = yield* run(["list"], env);
-      const write = yield* run(["create", "--name", "Orchard"], env);
+      const read = yield* run(["projects", "list"], env);
+      const write = yield* run(["projects", "create", "Orchard"], env);
 
       for (const { output, errors, exitCode } of [read, write]) {
         assert.equal(output, "");
         assert.notEqual<number>(exitCode, 0);
         assert.contains(errors, "Couldn't read the hub's reply");
-        assert.contains(errors, "Update fleetfrog-cli");
+        assert.contains(errors, "Update fleetfrog");
         assert.notContains(errors, "Check the hub");
         assert.notContains(errors, "private");
       }
@@ -286,7 +292,7 @@ test(
           : success(id, { ...payload, status: "Saved", revision: 1 }),
       );
 
-      const created = yield* run(["create", "--name", "Orchard"], env);
+      const created = yield* run(["projects", "create", "Orchard"], env);
       assert.match(JSON.parse(created.output), { status: "Saved" });
       assert.equal(creates, 2);
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -307,7 +313,7 @@ const upload = Effect.fnUntraced(function* (first: HttpServerResponse.HttpServer
     _tag: "Uploading",
     save,
     item,
-    address: "/uploads",
+    address: "/library-uploads/mock",
     expiresAt: "2026-06-03T10:00:00.000Z",
     waiting: ["pear.txt"],
   };
@@ -318,12 +324,12 @@ const upload = Effect.fnUntraced(function* (first: HttpServerResponse.HttpServer
     ({ id }) => success(id, uploads === 0 ? uploading : saved),
     HttpRouter.add(
       "PUT",
-      "/uploads/pear.txt",
+      "/library-uploads/mock/pear.txt",
       Effect.sync(() => (++uploads === 1 ? first : HttpServerResponse.jsonUnsafe(saved))),
     ),
   );
 
-  const result = yield* run(["library-save", "--title", "Pear", "--save", save, file], env);
+  const result = yield* run(["library", "save", "--title", "Pear", "--save", save, file], env);
 
   return { ...result, uploads, item, save };
 }, Effect.provide(NodeServices.layer));
@@ -355,7 +361,7 @@ test(
       ]) {
         const { errors, uploads } = yield* upload(reply);
         assert.equal(uploads, 1);
-        assert.contains(errors, "Update fleetfrog-cli");
+        assert.contains(errors, "Update fleetfrog");
         assert.contains(errors, "may have been saved");
         assert.contains(errors, '"outcome":"Unknown"');
       }

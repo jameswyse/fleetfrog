@@ -42,10 +42,6 @@ export class ProblemConflict extends Schema.TaggedError<
   ProblemConflict,
   { readonly brand: unique symbol }
 >()("ProblemConflict", {}) {}
-export class Configuration extends Schema.TaggedError<
-  Configuration,
-  { readonly brand: unique symbol }
->()("Configuration", {}) {}
 export class Unavailable extends Schema.TaggedError<
   Unavailable,
   { readonly brand: unique symbol }
@@ -65,23 +61,6 @@ export class Rejected extends Schema.TaggedError<Rejected, { readonly brand: uni
   },
 ) {}
 
-export class LocalFileUnreadable extends Schema.TaggedError<
-  LocalFileUnreadable,
-  { readonly brand: unique symbol }
->()("LocalFileUnreadable", { path: Schema.String }) {}
-export class LocalFileExists extends Schema.TaggedError<
-  LocalFileExists,
-  { readonly brand: unique symbol }
->()("LocalFileExists", { path: Schema.String }) {}
-export class LocalFileUnwritable extends Schema.TaggedError<
-  LocalFileUnwritable,
-  { readonly brand: unique symbol }
->()("LocalFileUnwritable", { path: Schema.String }) {}
-export class LocalFolderLinked extends Schema.TaggedError<
-  LocalFolderLinked,
-  { readonly brand: unique symbol }
->()("LocalFolderLinked", { path: Schema.String }) {}
-
 export class LocalGitFolderRefused extends Schema.TaggedError<
   LocalGitFolderRefused,
   { readonly brand: unique symbol }
@@ -91,10 +70,6 @@ export class SaveIdReused extends Schema.TaggedError<
   SaveIdReused,
   { readonly brand: unique symbol }
 >()("SaveIdReused", {}) {}
-export class NothingToSave extends Schema.TaggedError<
-  NothingToSave,
-  { readonly brand: unique symbol }
->()("NothingToSave", {}) {}
 
 const LibraryRefusal = Schema.Union([
   LibraryChecksumNeeded,
@@ -137,7 +112,6 @@ export type ClientFailure =
   | InvalidAction
   | PlanLimitsDenied
   | ProblemConflict
-  | Configuration
   | Unavailable
   | NoAnswer
   | UnreadableReply
@@ -146,12 +120,7 @@ export type ClientFailure =
   | SearchTimeout
   | LibraryRefusal
   | LibraryUploadError
-  | LocalFileExists
-  | LocalFileUnreadable
-  | LocalFileUnwritable
-  | LocalFolderLinked
   | LocalGitFolderRefused
-  | NothingToSave
   | SaveIdReused
   | Rejected
   | Unconfirmed;
@@ -160,8 +129,6 @@ const messages = {
   ActionChanged:
     "This changed since you read it. Read the settings again and review the difference before trying again.",
   Invalid: "Check the arguments against the command or tool description.",
-  Configuration:
-    "Set FLEETFROG_HUB_URL to your hub's address, such as https://hub.example.com, and FLEETFROG_PROJECTS_TOKEN to a token you create in Settings › Clients.",
   Conflict:
     "Check the project's current records. Replace only a current record of the same kind and use a fresh command ID for each change.",
   ProblemConflict:
@@ -191,16 +158,10 @@ const messages = {
   LibraryUploadDamaged:
     "A file didn't match its size or checksum. If it changed on disk, start a new save with a new ID.",
   LibraryVersionMissing: "That version isn't in the Library. Check the item and version.",
-  LocalFileExists: "That file already exists, so it wasn't replaced. Choose another folder.",
-  LocalFileUnreadable: "That file or folder can't be read. Check the path.",
-  LocalFileUnwritable: "That file can't be written. Check the folder and its free space.",
-  LocalFolderLinked:
-    "That folder is a link, so files would land somewhere else. Nothing was downloaded. Choose another folder.",
   LocalGitFolderRefused:
     "Some of this item's files belong in a .git folder, so it can't be downloaded as a folder. Nothing was downloaded. Its files still open in the dashboard.",
   SaveIdReused:
     "This save ID already belongs to a save with different files or details. Use a new ID.",
-  NothingToSave: "There are no files to save there. Hidden files and links are left out.",
   Unavailable:
     "Could not confirm the result. Check the hub and retry with the same arguments and IDs.",
   ProjectNotVisible: "The project list is catching up. Retry with the same IDs.",
@@ -260,7 +221,7 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
   }
 
   if (reason._tag === "InvalidAction") {
-    return { reason: reason._tag, message: reason.reason };
+    return { reason: reason.unavailable ? "Unavailable" : reason._tag, message: reason.reason };
   }
 
   if (reason._tag === "NoAnswer") {
@@ -271,7 +232,7 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
   }
 
   if (reason._tag === "UnreadableReply") {
-    const message = "Couldn't read the hub's reply. Update fleetfrog-cli to match the hub.";
+    const message = "Couldn't read the hub's reply. Update fleetfrog to match the hub.";
 
     return reason.change
       ? {

@@ -4,10 +4,10 @@ This guide covers HTTPS, how machines reach the hub and where the Library keeps 
 
 The hub uses two ports:
 
-| Port | Used by                                                 |
-| ---- | ------------------------------------------------------- |
-| 7420 | The dashboard, your agents over MCP and `fleetfrog-cli` |
-| 7421 | The FleetFrog agent on each machine                     |
+| Port | Used by                                             |
+| ---- | --------------------------------------------------- |
+| 7420 | The dashboard, your agents over MCP and `fleetfrog` |
+| 7421 | The FleetFrog agent on each machine                 |
 
 ## Serve it over HTTPS
 
@@ -41,10 +41,9 @@ Caddy does all of this for you. Another proxy needs to:
 - Send responses from `/client` without buffering them.
 - Accept uploads to `/library-uploads` without buffering them, up to 2 GB or the limit you set in **Settings › Library**.
 
-If the proxy has its own sign-in page, agents and `fleetfrog-cli` can't get past it. Let these paths through without it, and keep their `Authorization` header. FleetFrog checks access to them itself.
+If the proxy has its own sign-in page, agents and `fleetfrog` can't get past it. Let these paths through without it, and keep their `Authorization` header. FleetFrog checks access to them itself.
 
-- `/mcp`, `/oauth/register`, `/oauth/token`, `/oauth/revoke` and everything under `/.well-known/oauth-`, for MCP clients
-- `/client` and everything under `/library-files`, for `fleetfrog-cli`
+- `/mcp`, `/oauth/register`, `/oauth/token`, `/oauth/revoke` and everything under `/.well-known/oauth-`, for MCP clients and `fleetfrog`
 - everything under `/library-uploads` and `/library-downloads`, for agents that save and download files
 - everything under `/chat` and `/assets`, for Library items shown in a chat
 - everything under `/library-pages`, for web pages opened in the Library or a chat

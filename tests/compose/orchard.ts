@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -157,8 +157,10 @@ export async function pairMachine(
   );
 
   const invitation = encodePairingString({ agentUrl, code, certificateFingerprint });
-  await runCommand(agentBinary, ["pair", invitation], environment);
-  const agent = spawn(agentBinary, ["run"], { env: environment, stdio: "ignore" });
+  const help = execFileSync(agentBinary, ["--help"], { env: environment, encoding: "utf8" });
+  const prefix = help.includes("fleetfrog <group>") ? ["agent"] : [];
+  await runCommand(agentBinary, [...prefix, "pair", invitation], environment);
+  const agent = spawn(agentBinary, [...prefix, "run"], { env: environment, stdio: "ignore" });
 
   return { [Symbol.asyncDispose]: () => stop(agent) };
 }
