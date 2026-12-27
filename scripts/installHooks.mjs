@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 if (process.env.HUSKY !== "0" && !process.env.CI && existsSync(".git")) {
@@ -12,16 +12,26 @@ if (process.env.HUSKY !== "0" && !process.env.CI && existsSync(".git")) {
   ).trim();
 
   const hooksDirectory = path.join(commonDirectory, "husky");
-  const error = husky(hooksDirectory);
+  const linked = statSync(".git").isFile();
 
-  if (error) {
-    throw new Error(error);
+  if (!linked || !existsSync(path.join(hooksDirectory, "_", "husky.sh"))) {
+    const error = husky(hooksDirectory);
+
+    if (error) {
+      throw new Error(error);
+    }
   }
 
   for (const entry of readdirSync(".husky", { withFileTypes: true })) {
     if (entry.isFile() && !entry.name.startsWith(".")) {
+      const destination = path.join(hooksDirectory, entry.name);
+
+      if (linked && existsSync(destination)) {
+        continue;
+      }
+
       writeFileSync(
-        path.join(hooksDirectory, entry.name),
+        destination,
         'hook=".husky/$(basename "$0")"\nif [ -f "$hook" ]; then\n  sh -e "$hook" "$@"\nfi\n',
       );
     }

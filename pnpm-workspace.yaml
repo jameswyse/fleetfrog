@@ -2,6 +2,8 @@ packages:
   - apps/*
   - packages/*
 
+verifyDepsBeforeRun: error
+
 cargo:
   enabled: true
 
