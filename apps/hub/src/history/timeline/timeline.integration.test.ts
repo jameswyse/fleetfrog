@@ -8,6 +8,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { overlapWrites } from "../../persistence/testDatabase.ts";
 import { PriceStore } from "../../settings/priceStore.ts";
 import { sessionLibrary } from "../testSessions.ts";
+import { readStartedSessions } from "./readStartedTotals.ts";
 
 import type { Schema } from "effect";
 
@@ -1282,6 +1283,21 @@ test(
       ]);
 
       yield* hub.usageCounter.countStale;
+
+      const started = (scope: "apps" | "all") =>
+        SqlClient.SqlClient.use((sql) =>
+          readStartedSessions(
+            { owner: hub.account, projects: "all" },
+            sql`${[parent]}::uuid[]`,
+            scope,
+          ),
+        ).pipe(Effect.provide(hub.database));
+
+      const all = yield* started("all");
+      assert.deepEqual(
+        yield* started("apps"),
+        all.filter(({ kind }) => kind === "app"),
+      );
 
       const read = (input: Omit<HistoryRead["Timeline"], "session" | "order"> = {}) =>
         client("Timeline", { session: parent, order: "cost", ...input });
