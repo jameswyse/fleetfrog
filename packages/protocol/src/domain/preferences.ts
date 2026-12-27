@@ -226,6 +226,7 @@ const preferences = {
   localWork: LocalWorkView,
   colorScheme: ColorScheme,
   blurPersonal: Schema.Boolean,
+  fahrenheit: Schema.Boolean,
   fleet: FleetView,
   machine: MachineView,
   projects: ProjectsView,
@@ -238,6 +239,7 @@ const preferences = {
 
 export const Preferences = Schema.Struct({
   ...preferences,
+  fahrenheit: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   gridColumns: GridColumns.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultGridColumns))),
   repositoryView: RepositoryView.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("local-work" as const)),
@@ -265,6 +267,7 @@ export const defaultPreferences: Preferences = {
   localWork: defaultLocalWorkView,
   colorScheme: "system",
   blurPersonal: false,
+  fahrenheit: false,
   fleet: defaultFleetView,
   machine: defaultMachineView,
   projects: defaultProjectsView,

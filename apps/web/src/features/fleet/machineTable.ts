@@ -162,12 +162,14 @@ export function machineRow<M>(
   machine: FleetMachine,
   {
     compact,
+    fahrenheit,
     live,
     columns,
     costs,
     menu,
   }: {
     readonly compact: boolean;
+    readonly fahrenheit: boolean;
     readonly live: boolean;
     readonly columns: ReadonlyArray<MachineColumn>;
     readonly costs: RecentCosts | null;
@@ -184,7 +186,7 @@ export function machineRow<M>(
   const liveCell = (reading: ChartedMetric) =>
     LiveReadingCell(h, {
       key: `${reading}-${id}`,
-      props: { machine: machine.machine, reading, compact, live },
+      props: { machine: machine.machine, reading, compact, live, fahrenheit },
     });
 
   const cells = {

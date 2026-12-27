@@ -44,6 +44,7 @@ interface SettingsGroup {
 
 const sharedPreferences: ReadonlyArray<Setting> = [
   { name: "Theme", synonyms: "appearance colour color scheme dark light" },
+  { name: "Show temperatures in Fahrenheit", synonyms: "celsius degrees units" },
   { name: "Blur emails and usernames", synonyms: "privacy hide" },
 ];
 

@@ -639,6 +639,7 @@ impl LiveUsageReader {
             load_average: load,
             network_speed,
             cpu_celsius: read_cpu_celsius(),
+            gpu_used_share: crate::gpu_usage::read_gpu_used_share().await,
         }
     }
 }

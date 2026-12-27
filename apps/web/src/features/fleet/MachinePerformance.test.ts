@@ -11,7 +11,7 @@ import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachinePerformance } from "./MachinePerformance.ts";
-import { controlledHub, machine, takeRequest } from "./testFleet.ts";
+import { controlledHub, machine, takeRequest, testPreferences } from "./testFleet.ts";
 
 import type { LiveReadings } from "@fleetfrog/protocol/domain/liveReadings";
 import type { MachineReadings } from "@fleetfrog/protocol/domain/machineReading";
@@ -35,6 +35,7 @@ const reportsEverything = {
     ...measured(0).usage,
     networkSpeed: { receivedBytesPerSecond: 2_400_000, sentBytesPerSecond: 48_000 },
     cpuCelsius: 51.6,
+    gpuUsedShare: 0.32,
   },
 };
 
@@ -143,7 +144,11 @@ const openPanel = Effect.fnUntraced(function* (
   const route = AppRoute.Machine({ params: { machineId: machine.id }, search });
   const history = Router.memoryHistory(AppRoute.print(route));
 
-  const services = yield* Layer.build(Layer.merge(hub, Router.memory({ ...routing, history })));
+  const preferences = yield* testPreferences;
+
+  const services = yield* Layer.build(
+    Layer.mergeAll(hub, preferences.layer, Router.memory({ ...routing, history })),
+  );
 
   return yield* Effect.gen(function* () {
     const play = yield* HtmlPlay.make(Performance, { route, machine: shown });
@@ -168,7 +173,7 @@ const openPanel = Effect.fnUntraced(function* (
         values: [{ at: minute(0), changed }],
       }).pipe(Effect.andThen(TestHost.settle));
 
-    return { play, live, report, interrupts, state };
+    return { play, live, report, interrupts, state, preferences: preferences.state };
   }).pipe(Effect.provide(services));
 });
 
@@ -186,13 +191,56 @@ test(
         "CPU temperature 52°C52°C",
       ]);
 
+      assert.contains(Locator.textOf(full.root.get(HtmlLocator.role("region"))), "GPU use32%");
       const { play: older } = yield* openPanel(measured(0), { metric: "temperature" }, []);
 
       assert.deepEqual(older.root.all(rows).map(Locator.textOf), [
         "CPU 42%42%",
         "Memory No reading–",
       ]);
+      assert(!Locator.textOf(older.root.get(HtmlLocator.role("region"))).includes("GPU"));
       yield* older.expect(pressed(/^CPU/)).toExist();
+
+      const { play: offline } = yield* openPanel(
+        {
+          ...reportsEverything,
+          connection: { _tag: "Offline", lastSeenAt: minute(0) },
+        },
+        {},
+        [],
+      );
+
+      assert(!Locator.textOf(offline.root.get(HtmlLocator.role("region"))).includes("GPU"));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a change of units updates live and historical temperatures including spoken readings",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences, report } = yield* openPanel(
+        reportsEverything,
+        { metric: "temperature" },
+        [{ at: minute(-1), cpu: null, memory: null, network: null, cpuCelsius: 50 }],
+      );
+
+      yield* report({
+        machineId: machine.id,
+        usage: { ...reportsEverything.usage, gpuUsedShare: 0, cpuCelsius: 60 },
+        stopped: false,
+      });
+      const temperature = () => play.root.get(pressed(/^CPU temperature/));
+      assert.contains(Locator.textOf(temperature()), "52°C60°C");
+      yield* SubscriptionRef.update(preferences, (value) => ({ ...value, fahrenheit: true }));
+      yield* TestHost.settle;
+      assert.contains(Locator.textOf(temperature()), "125°F140°F");
+      assert.equal(HtmlLocator.nameOf(play.root.container, temperature()), "CPU temperature 125°F");
+      const text = Locator.textOf(play.root.get(HtmlLocator.role("region")));
+      assert.contains(text, "GPU use0%");
+      assert.contains(text, "122°F");
+      assert(!text.includes("°C"));
+      yield* play.expect(HtmlLocator.role("img", { name: /lowest 122°F.*latest 122°F/ })).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
