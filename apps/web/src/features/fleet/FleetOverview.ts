@@ -45,7 +45,7 @@ import { addButtonClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
-import { viewButton } from "../overview/ViewDialog.ts";
+import { viewButton, viewTrigger } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -84,7 +84,7 @@ const Message = UiSchema.TaggedEnum({
   Searched: { search: Schema.String },
   RequestedSearch: {},
   ClearedSearch: {},
-  Filtered: { patch: FleetPatch },
+  Filtered: { patch: FleetPatch, focusView: Schema.Boolean },
   ShowedAll: {},
   Previewed: { preview: groupPreview(FleetView) },
   ChangedView: { view: FleetView },
@@ -196,7 +196,11 @@ export const FleetOverview = Html.component({
           narrow($.props.route, { q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
-      Filtered: ($, { patch }) => $.run(narrow($.props.route, patch)),
+      Filtered: ($, { patch, focusView }) =>
+        $.run(
+          narrow($.props.route, patch),
+          ...(focusView ? [HtmlCommand.focus(viewTrigger, () => Component.noop)] : []),
+        ),
       ShowedAll: ($) =>
         $.run(
           narrow($.props.route, { ...noFilters, q: undefined }),
@@ -383,6 +387,12 @@ export const FleetOverview = Html.component({
 
       const selection = chosenGroup?.selection ?? null;
 
+      const changeFilters = (patch: FleetPatch) =>
+        Message.Filtered({
+          patch,
+          focusView: !searchable && !view.grouped && patch.group === undefined,
+        });
+
       const sections = fleetSections(fleet, machines, {
         selection,
         search,
@@ -464,15 +474,16 @@ export const FleetOverview = Html.component({
             note: null,
             searching: false,
           },
+          temporaryShortcuts: !view.grouped,
           filters: fleetFilters({
             several: searchable,
             groups: view.grouped || selection !== null ? choices : [],
             selection,
             active: chosen,
             count,
-            onChange: (patch) => Message.Filtered({ patch }),
+            onChange: changeFilters,
           }),
-          onClear: Message.Filtered({ patch: noFilters }),
+          onClear: changeFilters(noFilters),
           search: searchable
             ? overviewSearch(h, {
                 inputRef: searchRef,

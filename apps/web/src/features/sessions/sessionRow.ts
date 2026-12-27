@@ -293,18 +293,17 @@ export function sessionLink<M>(
   const startedOn = dayOf(item.startedAt, zone);
   const active = instant(item.activeAt);
   const cellClass = "min-w-0 truncate ";
-  const wideOnly = nested ? "@max-machines/list:hidden " : "";
 
   const cells = {
     project: () =>
       h.span
         .key("project")
-        .class(cellClass + wideOnly + sessionColumnWidths.project)
+        .class(cellClass + sessionColumnWidths.project)
         .children(projectLabel(h, item.session, projectOf(places, item.project))),
     machine: () =>
       h.span
         .key("machine")
-        .class(cellClass + wideOnly + sessionColumnWidths.machine + "text-ink-muted")
+        .class(cellClass + sessionColumnWidths.machine + "text-ink-muted")
         .children(
           MachineCell(h, {
             key: item.session,
@@ -330,7 +329,7 @@ export function sessionLink<M>(
     prompts: () =>
       h.span
         .key("prompts")
-        .class(cellClass + wideOnly + sessionColumnWidths.prompts + "text-ink-muted tabular-nums")
+        .class(cellClass + sessionColumnWidths.prompts + "text-ink-muted tabular-nums")
         .children(
           item.prompts.toLocaleString(),
           h.span.class("@machines:sr-only").children(item.prompts === 1 ? " prompt" : " prompts"),
@@ -360,7 +359,7 @@ export function sessionLink<M>(
                   title: dateAndTime.format(DateTime.toEpochMillis(started)),
                 })
                 .children(
-                  !nested && h.span.class("@machines:sr-only").children("Started "),
+                  h.span.class("@machines:sr-only").children("Started "),
                   startedOn === null || startedOn === date
                     ? timeOfDay.format(DateTime.toEpochMillis(started))
                     : shortDate(startedOn),
@@ -369,7 +368,7 @@ export function sessionLink<M>(
     duration: () =>
       h.span
         .key("duration")
-        .class(cellClass + wideOnly + sessionColumnWidths.duration + "text-ink-muted tabular-nums")
+        .class(cellClass + sessionColumnWidths.duration + "text-ink-muted tabular-nums")
         .children(
           started === null || active === null
             ? h.span.class("sr-only").children("Duration unknown")
@@ -383,7 +382,6 @@ export function sessionLink<M>(
         .key("working")
         .class(
           cellClass +
-            wideOnly +
             (item.worked === 0 ? "@max-machines:sr-only " : "") +
             sessionColumnWidths.working +
             "text-ink-muted tabular-nums",
@@ -420,10 +418,7 @@ export function sessionLink<M>(
             h.span
               .key("cells")
               .class(
-                "contents @max-machines:col-span-6 @max-machines:flex @max-machines:gap-x-3 @max-machines:text-[0.8125rem] " +
-                  (nested
-                    ? "@max-machines:whitespace-nowrap @machines/list:flex-wrap max-xs:flex-wrap "
-                    : "@max-machines:flex-wrap ") +
+                "contents @max-machines:col-span-6 @max-machines:flex @max-machines:flex-wrap @max-machines:gap-x-3 @max-machines:text-[0.8125rem] " +
                   nestingAt(depth).row,
               )
               .children(

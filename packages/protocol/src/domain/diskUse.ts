@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { Amount } from "./count.ts";
 import { Disk } from "./disk.ts";
+import { MachineId } from "./machine.ts";
 import { ReportedList, ReportedText } from "./reported.ts";
 
 export const DiskUseKind = Schema.Literals([
@@ -36,6 +37,13 @@ export const CheckoutDiskUse = Schema.Struct({
   incomplete: Schema.Boolean,
 });
 export type CheckoutDiskUse = typeof CheckoutDiskUse.Type;
+
+export const CopySizes = Schema.Struct({
+  machineId: MachineId,
+  measuredAt: Schema.DateTimeUtc,
+  checkouts: ReportedList(CheckoutDiskUse),
+});
+export type CopySizes = typeof CopySizes.Type;
 
 export const DiskUse = Schema.Struct({
   measuredAt: Schema.DateTimeUtc,

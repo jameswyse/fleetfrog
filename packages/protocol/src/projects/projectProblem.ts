@@ -58,5 +58,16 @@ export const ProjectProblem = Schema.Struct({
 });
 export type ProjectProblem = typeof ProjectProblem.Type;
 
+export const RankedProblems = Schema.Struct({
+  problems: Schema.Array(
+    ProjectProblem.mapFields((fields) => ({
+      ...fields,
+      projectId: Id,
+      projectName: Schema.String,
+    })),
+  ),
+  more: Count,
+});
+
 export const OpenProblems = Schema.Array(Schema.Struct({ projectId: Id, problems: Count }));
 export type OpenProblems = typeof OpenProblems.Type;

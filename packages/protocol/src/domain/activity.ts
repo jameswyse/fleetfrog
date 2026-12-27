@@ -79,6 +79,7 @@ export const BatchRequest = Schema.TaggedUnion({
   Fetch: { scope: ActionScope },
   Pull: {
     scope: ActionScope,
+    cleanOnly: Schema.optionalKey(Schema.Literal(true)),
     targets: Schema.NonEmptyArray(
       Schema.Struct({ machineId: MachineId, repositoryKey: RepositoryKey, path: Schema.String }),
     ),

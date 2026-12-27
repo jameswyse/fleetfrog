@@ -13,26 +13,38 @@ const showFocused = ({ target }: FocusEvent) => {
   }
 };
 
+function centerTab(list: HTMLElement, target = list.querySelector("[aria-current]")) {
+  const tab = target?.getBoundingClientRect();
+
+  if (tab) {
+    const area = list.getBoundingClientRect();
+
+    list.scrollLeft += tab.left - area.left - (area.width - tab.width) / 2;
+  }
+}
+
 export const keepTabInView = Mount.make(
   "KeepTabInView",
   { args: { current: Schema.String } },
   (list: HTMLElement, _args, changes) =>
     Effect.acquireRelease(
-      Effect.sync(() => list.addEventListener("focusin", showFocused)),
-      () => Effect.sync(() => list.removeEventListener("focusin", showFocused)),
-    ).pipe(
-      Effect.andThen(
-        Stream.runForEach(changes, () =>
-          Effect.sync(() => {
-            const tab = list.querySelector("[aria-current]")?.getBoundingClientRect();
-            const area = list.getBoundingClientRect();
+      Effect.sync(() => {
+        const observer = new ResizeObserver(() =>
+          centerTab(list, list.querySelector(":focus-visible") ?? undefined),
+        );
 
-            if (tab) {
-              list.scrollLeft += tab.left - area.left - (area.width - tab.width) / 2;
-            }
-          }),
-        ),
-      ),
+        observer.observe(list);
+        list.addEventListener("focusin", showFocused);
+
+        return observer;
+      }),
+      (observer) =>
+        Effect.sync(() => {
+          observer.disconnect();
+          list.removeEventListener("focusin", showFocused);
+        }),
+    ).pipe(
+      Effect.andThen(Stream.runForEach(changes, () => Effect.sync(() => centerTab(list)))),
       Effect.as(Component.noop),
     ),
 );

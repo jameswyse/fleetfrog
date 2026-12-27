@@ -204,7 +204,9 @@ test(
           ...ran("one", longCommand, minute(1), flood),
           ...ran("two", "pnpm build", minute(2)),
           ...ran("three", "git push", minute(3), "Permission denied"),
-          ...ran("four", "cargo build", minute(4), "No answer"),
+          ...ran("four", "cargo build", minute(4), "No answer").map((event, index) =>
+            index === 0 ? event : event.replace(minute(4), "2026-06-10T10:04:20.000Z"),
+          ),
         ],
         rows: [
           failed("one", 2),
@@ -226,6 +228,7 @@ test(
           programs: ["cargo build"],
           outcome: "timed-out",
           error: "NO_ANSWER",
+          durationMs: 20_000,
         },
         {
           ordinal: 6,

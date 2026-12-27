@@ -9,7 +9,7 @@ import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { validateCloneDestination, cloneSource } from "@fleetfrog/protocol/domain/cloneDestination";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { pullBlocker } from "@fleetfrog/protocol/domain/pullEligibility";
+import { cleanPullBlocker, pullBlocker } from "@fleetfrog/protocol/domain/pullEligibility";
 import { discardBlocker, stashBlocker } from "@fleetfrog/protocol/domain/stashEligibility";
 import {
   branchesInOtherWorktrees,
@@ -32,6 +32,7 @@ export const gitInputs = {
   Pull: {
     input: Schema.Struct({
       target: Target,
+      cleanOnly: Schema.optionalKey(Schema.Literal(true)),
       targets: BatchRequest.cases.Pull.fields.targets.check(Schema.isMaxLength(maximumBatchRuns)),
     }),
   },
@@ -139,9 +140,9 @@ function discardProblem(git: GitStatus) {
     : "This repo has no commits to go back to.";
 }
 
-function gitProblem(action: CheckoutAction, git: GitStatus) {
+function gitProblem(action: CheckoutAction, git: GitStatus, cleanOnly: boolean) {
   if (action === "Pull") {
-    return pullBlocker(git);
+    return cleanOnly ? cleanPullBlocker(git) : pullBlocker(git);
   }
 
   if (action === "Stash" || action === "Discard") {
@@ -162,7 +163,12 @@ function gitProblem(action: CheckoutAction, git: GitStatus) {
   return git.changed.total ? "Stash the tracked changes before switching branches." : null;
 }
 
-export function checkoutPage(fleet: GitFleet, action: CheckoutAction, target: string) {
+export function checkoutPage(
+  fleet: GitFleet,
+  action: CheckoutAction,
+  target: string,
+  { cleanOnly = false } = {},
+) {
   const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
 
   const identities = new Map<string, string>();
@@ -184,7 +190,7 @@ export function checkoutPage(fleet: GitFleet, action: CheckoutAction, target: st
       const git = status._tag === "Read" ? status.git : null;
 
       const statusProblem = git
-        ? gitProblem(action, git)
+        ? gitProblem(action, git, cleanOnly)
         : "Git status is unavailable. Rescan the machine first.";
 
       const blocked = checkout.unavailable
@@ -234,6 +240,7 @@ export function checkoutPage(fleet: GitFleet, action: CheckoutAction, target: st
                   upstream: git.head.upstream.name,
                 }),
               ...(changes && { changes }),
+              ...(cleanOnly && { changes: { changed: [], untracked: [] } }),
             }
           : undefined;
 
@@ -361,7 +368,12 @@ function clonePage(fleet: GitFleet, target: string) {
   };
 }
 
-export function readGit(fleet: GitFleet, action: GitAction["_tag"], target: string) {
+export function readGit(
+  fleet: GitFleet,
+  action: GitAction["_tag"],
+  target: string,
+  cleanOnly?: boolean,
+) {
   if (action === "Clone") {
     const { current, revision, identities } = clonePage(fleet, target);
 
@@ -375,7 +387,9 @@ export function readGit(fleet: GitFleet, action: GitAction["_tag"], target: stri
       : undefined;
   }
 
-  const { current, revision, identities } = checkoutPage(fleet, action, target);
+  const { current, revision, identities } = checkoutPage(fleet, action, target, {
+    cleanOnly: action === "Pull" && cleanOnly,
+  });
 
   const help = {
     Pull: "Choose one or more unblocked copies. Give each machineId, repositoryKey and path in targets.",
@@ -506,7 +520,8 @@ export const planGit = Effect.fnUntraced(function* (
   }
 
   const { target } = action.input;
-  const page = checkoutPage(fleet, action._tag, target);
+  const cleanOnly = action._tag === "Pull" && action.input.cleanOnly === true;
+  const page = checkoutPage(fleet, action._tag, target, { cleanOnly });
   const reviewed = yield* review(page);
 
   const branch = "branch" in action.input ? action.input.branch : undefined;
@@ -575,7 +590,7 @@ export const planGit = Effect.fnUntraced(function* (
   }
 
   const check = (latest: GitFleet) => {
-    const { identities } = checkoutPage(latest, action._tag, target);
+    const { identities } = checkoutPage(latest, action._tag, target, { cleanOnly });
 
     return (id: MachineId, path: string) => {
       const key = location(id, path);

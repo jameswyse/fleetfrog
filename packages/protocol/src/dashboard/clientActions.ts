@@ -52,6 +52,7 @@ export const fleetAreas = [
 export const ActionsQuery = Schema.Struct({
   area: Schema.optionalKey(Schema.String),
   target: Schema.optionalKey(Schema.String),
+  cleanOnly: Schema.optionalKey(Schema.Boolean),
 });
 
 export const ActionRequest = Schema.Struct({

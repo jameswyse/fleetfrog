@@ -90,10 +90,17 @@ export const RepositoryPanel = Html.component({
 
     return panel.children(
       machine === undefined
-        ? AcrossMachines(h, { fleet, repository, runs: runsOf(h.queries.runs), onSelect, onClose })
+        ? AcrossMachines(h, {
+            fleet,
+            repository,
+            admin,
+            runs: runsOf(h.queries.runs),
+            onSelect,
+            onClose,
+          })
         : CellPanel(h, {
             key,
-            props: { fleet, receivedAt: h.props.receivedAt, repository, machine, path, tab },
+            props: { fleet, receivedAt: h.props.receivedAt, repository, machine, path, tab, admin },
             onEmit: emitted,
           }),
     );
