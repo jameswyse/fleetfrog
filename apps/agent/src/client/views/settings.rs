@@ -496,7 +496,7 @@ pub fn review(
 ) -> String {
     let mut page = Page::new(screen);
     let current = &answer["current"];
-    if matches!(area, "fetch" | "pull" | "switch" | "stash") {
+    if matches!(area, "fetch" | "pull" | "switch" | "stash" | "discard") {
         let chosen = chosen_copies(current, change);
         if let Some(ready) = actions::copies_table(&mut page, &chosen, area, input) {
             page.gap();
@@ -505,6 +505,9 @@ pub fn review(
                 "fetch" => format!("Fetch {question}?"),
                 "pull" => format!("Pull {question}?"),
                 "stash" => "Stash the changes in this copy?".into(),
+                "discard" => {
+                    "Ask to discard these changes? Nothing changes until you approve it.".into()
+                }
                 _ => format!(
                     "Switch this copy to {}?",
                     change["branch"].as_str().unwrap_or_default()
@@ -520,6 +523,14 @@ pub fn review(
         ));
         return page.finish();
     }
+    if area == "library-item"
+        && let Some(item) = actions::library_question(current)
+    {
+        page.title(format!(
+            "Ask to permanently delete {item}? Nothing is deleted until you approve it."
+        ));
+        return page.finish();
+    }
     if area == "batch" {
         page.title("Stop what hasn't run yet?");
         return page.finish();
@@ -531,24 +542,15 @@ pub fn review(
         .filter(|(key, _)| !matches!(key.as_str(), "machineId" | "batchId"))
         .map(|(key, next)| {
             let before = current.get(key).map_or(String::new(), |before| {
-                format!("{} →", with_unit(key, before))
+                format!("{} → ", with_unit(key, before))
             });
             vec![
                 cell(spelling(key)).strong(),
-                cell(before),
-                cell(with_unit(key, next)).strong(),
+                cell(format!("{before}{}", with_unit(key, next))),
             ]
         })
         .collect();
-    page.table(
-        0,
-        &[
-            column(""),
-            column("").shrinks_to(12),
-            column("").shrinks_to(12),
-        ],
-        &rows,
-    );
+    page.table(0, &[column(""), column("").shrinks_to(12)], &rows);
     page.gap();
     page.title("Save this?");
     page.finish()

@@ -33,7 +33,8 @@ pub fn keep(ids: &Value, options: Vec<(String, &Value)>) {
 }
 
 pub fn hint(problem: &Value) -> Option<String> {
-    let refused = problem["reason"] != "Failed" && problem["outcome"] != "Unknown";
+    let refused = !matches!(problem["reason"].as_str(), Some("Failed" | "Unavailable"))
+        && problem["outcome"] != "Unknown";
     let kept = KEPT.lock().ok()?;
     (!refused && !kept.is_empty()).then(|| {
         format!(

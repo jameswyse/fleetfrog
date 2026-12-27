@@ -14,7 +14,7 @@ pub struct Status<'a> {
 pub fn text(screen: &Screen, status: &Status) -> String {
     let mut page = Page::new(screen);
     if let Some(client) = status.client {
-        page.pairs(0, &[("Signed in to", cell(client))]);
+        page.pairs(0, &[("Sign-in", cell(client))]);
         page.gap();
     }
     page.title(format!("Agent {}", machine::agent_build()));

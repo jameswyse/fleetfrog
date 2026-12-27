@@ -23,7 +23,7 @@ struct Session {
     tool: String,
     project_name: Option<String>,
     machine_name: Option<String>,
-    active_at: Option<Utc>,
+    started_at: Option<Utc>,
     #[serde(default)]
     incomplete: bool,
 }
@@ -77,7 +77,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         page.facts(
             2,
             &[
-                &when(page, session.active_at),
+                &when(page, session.started_at),
                 session.project_name.as_deref().unwrap_or_default(),
                 agent_name(&session.tool),
                 session.machine_name.as_deref().unwrap_or_default(),
@@ -102,8 +102,26 @@ pub fn search(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         return Some(());
     };
     let words = typed(input, "text").to_lowercase();
+    let widest = hits
+        .iter()
+        .map(|hit| hit.ordinal.to_string().len())
+        .max()
+        .unwrap_or(0);
+    let mut last = "";
     for hit in &hits {
-        page.line(0, &[cell(title(&hit.title)).strong()]);
+        if hit.session != last {
+            page.line(0, &[cell(title(&hit.title)).strong()]);
+            page.facts(
+                2,
+                &[
+                    &when(page, hit.at),
+                    hit.project_name.as_deref().unwrap_or_default(),
+                    agent_name(&hit.tool),
+                ],
+                Some(&hit.session),
+            );
+            last = &hit.session;
+        }
         let who = match hit.kind.as_str() {
             "user" => "You: ",
             "assistant" => "",
@@ -111,16 +129,18 @@ pub fn search(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             "result" => "Output: ",
             _ => "",
         };
-        let snippet = around(&one_line(&hit.snippet), &words, page.screen.width);
-        page.line(2, &[cell(format!("{who}{snippet}"))]);
-        page.facts(
-            2,
+        let snippet = if hit.kind == "call" {
+            call_summary(&hit.snippet)
+        } else {
+            one_line(&hit.snippet)
+        };
+        let snippet = around(&snippet, &words, page.screen.width);
+        page.line(
+            4,
             &[
-                &when(page, hit.at),
-                hit.project_name.as_deref().unwrap_or_default(),
-                agent_name(&hit.tool),
+                cell(format!("{:>widest$}", hit.ordinal)).quiet(),
+                cell(format!("{who}{snippet}")),
             ],
-            Some(&format!("{} --from {}", hit.session, hit.ordinal)),
         );
     }
     page.note(format!(
@@ -229,6 +249,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let shown: Transcript = read(answer)?;
     let id = typed(input, "session");
     let agent = agent_name(&shown.session.tool);
+    let most = input["offset"].is_null().then_some(RESULT_LINES);
     page.title(title(&shown.session.title));
     let started = shown
         .events
@@ -297,14 +318,14 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 );
             }
             "result" if !clean(body).trim().is_empty() => {
-                let left_out =
-                    page.prose(4, Tone::Quiet, body.trim_matches('\n'), Some(RESULT_LINES));
+                let left_out = page.prose(4, Tone::Quiet, body.trim_matches('\n'), most);
                 if left_out > 0 {
                     page.line(
                         4,
                         &[cell(format!(
-                            "{} more: --from {ordinal} --offset 0",
-                            counted(left_out as u64, "line", "lines")
+                            "{} more {}: --from {ordinal} --offset 0 --limit 1",
+                            count(left_out as u64),
+                            if left_out == 1 { "line" } else { "lines" }
                         ))
                         .quiet()],
                     );
@@ -419,7 +440,7 @@ pub fn timeline(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let timeline: Timeline = read(answer)?;
     let id = typed(input, "session");
     if let Some(prompt) = timeline.prompt {
-        return steps(page, prompt, id, typed_number(input, "prompt"));
+        return steps(page, prompt, input);
     }
     let prompts = timeline.prompts?;
     if prompts.is_empty() {
@@ -432,6 +453,10 @@ pub fn timeline(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             0,
             &[
                 &counted(total.prompts, "prompt", "prompts"),
+                match typed(input, "order") {
+                    "" | "cost" if prompts.len() > 1 => "costliest first",
+                    _ => "",
+                },
                 &cost(total.cost),
                 &spent
                     .map(|spent| format!("{} tokens", tokens(spent)))
@@ -462,7 +487,7 @@ pub fn timeline(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         0,
         &[
             column("#").right(),
-            column("PROMPT").shrinks_to(24),
+            column("PROMPT").gives_way_to(30),
             column("TOOK").right(),
             column("COST").right(),
             column("SUBAGENTS").right().optional(),
@@ -482,11 +507,9 @@ pub fn timeline(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     Some(())
 }
 
-fn typed_number(input: &Value, key: &str) -> u64 {
-    input[key].as_u64().unwrap_or_default()
-}
-
-fn steps(page: &mut Page, prompt: Steps, id: &str, number: u64) -> Option<()> {
+fn steps(page: &mut Page, prompt: Steps, input: &Value) -> Option<()> {
+    let id = typed(input, "session");
+    let number = input["prompt"].as_u64()?;
     page.facts(
         0,
         &[
@@ -521,31 +544,25 @@ fn steps(page: &mut Page, prompt: Steps, id: &str, number: u64) -> Option<()> {
         .collect();
     if !subagents.is_empty() {
         page.heading("Subagents");
-        let rows: Vec<Vec<Cell>> = subagents
-            .iter()
-            .map(|run| {
-                vec![
-                    cell(title(&run.title)),
-                    cell(took(run.duration_ms)),
-                    cell(cost(run.cost.as_ref().and_then(|cost| cost.known))),
-                    cell(counted(run.steps, "step", "steps")).quiet(),
-                    cell(&run.session).quiet(),
-                ]
-            })
-            .collect();
-        page.table(
-            2,
-            &[
-                column("").shrinks_to(24),
-                column("").right(),
-                column("").right(),
-                column("").right().optional(),
-                column("").optional(),
-            ],
-            &rows,
-        );
+        for run in subagents {
+            page.line(2, &[cell(title(&run.title))]);
+            page.facts(
+                4,
+                &[
+                    &took(run.duration_ms),
+                    &cost(run.cost.as_ref().and_then(|cost| cost.known)),
+                    &counted(run.steps, "step", "steps"),
+                ],
+                Some(&run.session),
+            );
+        }
     }
-    page.heading("Steps");
+    page.heading(match typed(input, "order") {
+        "" | "duration" => "Steps, longest first",
+        "cost" => "Steps, costliest first",
+        "tokens" => "Steps, most tokens first",
+        _ => "Steps",
+    });
     let rows: Vec<Vec<Cell>> = prompt
         .steps
         .iter()
@@ -560,10 +577,11 @@ fn steps(page: &mut Page, prompt: Steps, id: &str, number: u64) -> Option<()> {
                 .failure
                 .as_ref()
                 .is_some_and(|failure| !failure.is_null());
-            let indent = if step.session.as_deref().is_some_and(|session| session != id) {
-                "subagent: "
-            } else {
-                ""
+            let summary = step.summary.as_deref().unwrap_or_default();
+            let summary = match step.session.as_deref() {
+                Some(session) if session != id && summary.is_empty() => "by a subagent".into(),
+                Some(session) if session != id => format!("subagent: {summary}"),
+                _ => summary.to_owned(),
             };
             vec![
                 cell(format!("+{}", took(step.start_ms.or(Some(0.0))))).quiet(),
@@ -573,10 +591,7 @@ fn steps(page: &mut Page, prompt: Steps, id: &str, number: u64) -> Option<()> {
                     name
                 },
                 cell(if failed { "failed" } else { "" }).tone(Tone::Bad),
-                cell(format!(
-                    "{indent}{}",
-                    step.summary.as_deref().unwrap_or_default()
-                )),
+                cell(summary),
                 cell(took(step.duration_ms)).quiet(),
             ]
         })
@@ -587,8 +602,8 @@ fn steps(page: &mut Page, prompt: Steps, id: &str, number: u64) -> Option<()> {
             column("").right(),
             column("").shrinks_to(12),
             column(""),
-            column("").shrinks_to(20),
-            column("").right().optional(),
+            column("").gives_way_to(24),
+            column("").right(),
         ],
         &rows,
     );

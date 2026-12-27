@@ -1,6 +1,7 @@
-use super::arguments::{Command, commands, default_verb};
-use std::env;
-use std::io::{self, IsTerminal, Write};
+use super::arguments::{Command, Field, commands, default_verb};
+use super::page::{Page, cell, width};
+use super::terminal::{Screen, Tone, plain_screen};
+use std::io::{self, Write};
 
 const AGENT: &[(&str, &str, &str)] = &[
     ("status", "", "Check pairing and the background service"),
@@ -24,17 +25,6 @@ const AGENT: &[(&str, &str, &str)] = &[
     ),
 ];
 
-fn wide_terminal() -> bool {
-    let mut size = libc::winsize {
-        ws_row: 0,
-        ws_col: 0,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    let result = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut size) };
-    result == 0 && size.ws_col >= 80
-}
-
 fn top(out: &mut impl Write, json: bool) -> io::Result<()> {
     let mut lines = include_str!("help.txt").lines();
     let title = format!(
@@ -43,60 +33,50 @@ fn top(out: &mut impl Write, json: bool) -> io::Result<()> {
         crate::machine::AGENT_VERSION
     );
     let description = lines.next().unwrap();
-    if json
-        || !io::stdout().is_terminal()
-        || env::var_os("NO_COLOR").is_some()
-        || env::var("TERM").is_ok_and(|term| term == "dumb")
-        || !wide_terminal()
-    {
+    let screen = Screen::of(&io::stdout()).filter(|screen| !json && screen.accent.is_some());
+    let Some(screen) = screen else {
         writeln!(out, "{title}\n{description}")?;
         for line in lines {
             writeln!(out, "{line}")?;
         }
         return Ok(());
-    }
-    let rgb = env::var("COLORTERM").is_ok_and(|s| matches!(s.as_str(), "truecolor" | "24bit"));
-    let light = env::var("COLORFGBG")
-        .ok()
-        .and_then(|s| s.rsplit(';').next()?.parse::<u8>().ok())
-        .is_some_and(|bg| matches!(bg, 7 | 15 | 231..=255));
-    let accent = match (rgb, light) {
-        (true, false) => "2;132;222;170",
-        (true, true) => "2;7;100;76",
-        (false, false) => "5;115",
-        (false, true) => "5;29",
     };
+    let rgb = screen.truecolor;
     let colour = |pixel| match (pixel, rgb) {
         (b'g', true) => "2;120;223;62",
         (b'g', false) => "5;113",
         (_, true) => "2;7;62;48",
         (_, false) => "5;22",
     };
-    let pixels: Vec<_> = include_str!("frog.txt").lines().collect();
-    for (index, rows) in pixels.as_chunks::<2>().0.iter().enumerate() {
-        for (a, b) in rows[0].bytes().zip(rows[1].bytes()) {
-            match (a, b) {
-                (b'.', b'.') => write!(out, " ")?,
-                (b'.', b) => write!(out, "\x1b[38;{}m▄\x1b[0m", colour(b))?,
-                (a, b'.') => write!(out, "\x1b[38;{}m▀\x1b[0m", colour(a))?,
-                _ => write!(out, "\x1b[38;{};48;{}m▀\x1b[0m", colour(a), colour(b))?,
+    if screen.width >= 80 {
+        let pixels: Vec<_> = include_str!("frog.txt").lines().collect();
+        for (index, rows) in pixels.as_chunks::<2>().0.iter().enumerate() {
+            for (a, b) in rows[0].bytes().zip(rows[1].bytes()) {
+                match (a, b) {
+                    (b'.', b'.') => write!(out, " ")?,
+                    (b'.', b) => write!(out, "\x1b[38;{}m▄\x1b[0m", colour(b))?,
+                    (a, b'.') => write!(out, "\x1b[38;{}m▀\x1b[0m", colour(a))?,
+                    _ => write!(out, "\x1b[38;{};48;{}m▀\x1b[0m", colour(a), colour(b))?,
+                }
+            }
+            match index {
+                3 => writeln!(out, "   {}", screen.paint(Tone::Accent, &title))?,
+                4 => writeln!(out, "   {description}")?,
+                _ => writeln!(out)?,
             }
         }
-        match index {
-            3 => writeln!(out, "   \x1b[38;{accent}m{title}\x1b[0m")?,
-            4 => writeln!(out, "   {description}")?,
-            _ => writeln!(out)?,
-        }
+    } else {
+        writeln!(out, "{}\n{description}", screen.paint(Tone::Accent, &title))?;
     }
     for line in lines {
         if matches!(line, "Usage" | "Explore" | "On this machine" | "Options") {
-            writeln!(out, "\x1b[38;{accent}m{line}\x1b[0m")?;
+            writeln!(out, "{}", screen.paint(Tone::Accent, line))?;
         } else if let Some((word, rest)) = line
             .strip_prefix("  ")
             .and_then(|s| s.split_once(' '))
             .filter(|(word, _)| word.starts_with(char::is_lowercase))
         {
-            writeln!(out, "  \x1b[38;{accent}m{word}\x1b[0m {rest}")?;
+            writeln!(out, "  {} {rest}", screen.paint(Tone::Accent, word))?;
         } else {
             writeln!(out, "{line}")?;
         }
@@ -104,13 +84,165 @@ fn top(out: &mut impl Write, json: bool) -> io::Result<()> {
     Ok(())
 }
 
-fn detail(out: &mut impl Write, command: &Command) -> io::Result<()> {
+fn about(group: &str) -> Option<&'static str> {
+    include_str!("help.txt").lines().find_map(|line| {
+        let (name, about) = line.trim_start().split_once(' ')?;
+        (name == group && line.starts_with("  ")).then(|| about.trim_start())
+    })
+}
+
+const WIDE: usize = 100;
+
+fn page_screen(json: bool) -> Screen {
+    Screen::of(&io::stdout())
+        .filter(|_| !json)
+        .unwrap_or_else(|| plain_screen(WIDE))
+}
+
+fn choices(page: &mut Page, rows: &[(String, String)]) {
+    let widest = rows.iter().map(|(name, _)| width(name)).max().unwrap_or(0);
+    let screen = page.screen.width;
+    for (name, about) in rows {
+        let beside = screen >= widest + 4 + 24;
+        let room = if beside {
+            screen - widest - 4
+        } else {
+            screen - 6
+        };
+        let lines = super::page::wrap(about, room);
+        let mut lines = lines.iter();
+        if beside {
+            let first = lines.next().map_or("", String::as_str);
+            let name = format!("{name}{}", " ".repeat(widest - width(name)));
+            page.choice(&name, first);
+        } else {
+            page.choice(name, "");
+        }
+        for line in lines {
+            page.line(if beside { widest + 4 } else { 6 }, &[cell(line)]);
+        }
+    }
+}
+
+fn placeholder(command: &Command, field: &Field) -> String {
+    match (field.kind.as_str(), field.key.as_str()) {
+        ("boolean", _) => String::new(),
+        ("integer", _) => " <number>".into(),
+        ("json", _) => " <json>".into(),
+        (_, "from" | "to") => " <date>".into(),
+        (_, "commandId" | "linkId" | "save" | "startedBy") => " <id>".into(),
+        (_, "project") if field.generate => " <id>".into(),
+        (_, "target") if command.name.starts_with("settings-") => " <machine or model>".into(),
+        (_, "sha256") => " <path>".into(),
+        (
+            _,
+            "project" | "machine" | "session" | "item" | "repo" | "repository" | "model" | "branch"
+            | "agent" | "tool" | "program" | "folder" | "kind" | "path" | "target" | "name",
+        ) => format!(" <{}>", field.flag),
+        (_, "replacement") => " <item>".into(),
+        _ if field.options.is_some() => " <choice>".into(),
+        _ => " <text>".into(),
+    }
+}
+
+fn meaning(command: &Command, field: &Field) -> &'static str {
+    match (command.name.as_str(), field.key.as_str()) {
+        (_, "project") if field.generate => "Choose the new project's ID",
+        (_, "project") => "Name or ID",
+        (_, "machine") => "Name or ID",
+        ("projects-find", "path") => "Folder to look up, as a full path",
+        ("library-show", "path") => "Which file to read",
+        (_, "remote") => "Git address, such as github.com/acme/shop",
+        (_, "worktrees") => "Include linked worktrees",
+        (_, "jira") => "Project or issue key",
+        ("projects-find", "only") => "Leave out everything but names",
+        ("library-show", "only") => "Leave out the contents",
+        ("actions-list" | "actions-run", "target") => "Repo, machine, ID or all",
+        ("settings-list" | "settings-set", "target") => "Which machine or model to change",
+        ("projects-add-reference" | "projects-edit-reference", "target") => {
+            "Where it is, such as {\"_tag\":\"JiraProject\",\"site\":\"acme.atlassian.net\",\"key\":\"SHOP\"}"
+        }
+        ("projects-add-reference" | "projects-edit-reference", "label") => "What to call it",
+        (
+            "projects-add-reference"
+            | "projects-edit-reference"
+            | "projects-link"
+            | "projects-edit-link",
+            "purpose",
+        ) => "What the project uses it for",
+        (_, "resource") => "Which part of the service, such as a dashboard",
+        (_, "environment") => "Such as Production",
+        ("projects-link" | "projects-edit-link", "title") => "What to call the repo here",
+        ("projects-edit-link", "key") => "Repo name or key",
+        ("library-search" | "library-list" | "sessions-list" | "insights-failures", "text") => {
+            "Words to look for"
+        }
+        (_, "before" | "after") => "Continue from an earlier page",
+        ("problems-report", "problem") => "Report this known problem again, by title or ID",
+        ("problems-report", "title") => "What goes wrong",
+        (_, "workaround") => "How to get past it",
+        (_, "cost") => "What it cost you, such as time lost",
+        (_, "note") => "What fixed it",
+        (_, "title") => "Name to show in the Library",
+        (_, "folder") => "Library folder",
+        ("library-save", "item") => "Save a new version of this title or ID",
+        (_, "item") => "Title or ID",
+        (_, "replacement") => "Title or ID of the item to use instead",
+        ("library-archive", "reason") => "Why it's out of date",
+        (_, "session") => "Title or ID",
+        (_, "repository" | "repo") => "Name or key",
+        (_, "input") => "Fields as JSON, instead of field=value",
+        (_, "explanation") => "Why it matters",
+        (_, "replaces") => "ID of the record this one replaces",
+        (_, "library") => "Saved item it's about, as {\"item\":\"<id>\",\"version\":1}",
+        (_, "confirmed") => "Only results you confirmed",
+        (_, "archived") => "Look through archived items instead",
+        (_, "pinned") => "Pin it, or unpin with --pinned=false",
+        (_, "limit") => "How many to show",
+        (_, "version") => "Which version (default the latest)",
+        (_, "revision" | "expectedVersion") => "Stop if it has changed since this version",
+        (_, "commandId" | "linkId" | "save") if field.generate => {
+            "Reuse the ID from a failed try, to avoid doing it twice"
+        }
+        (_, "sha256") => "Find a file you have here",
+        ("sessions-show", "from") => "Entry to start at",
+        (_, "from" | "to") => "Day, as YYYY-MM-DD",
+        (_, "timeZone") => "Such as Australia/Brisbane (default this machine's)",
+        (_, "startedBy") => "Only sessions this one started",
+        (_, "edited") => "Only sessions that changed this file",
+        (_, "saidBy") => "Who wrote the words",
+        (_, "offset") => "Where to start in a long entry",
+        (_, "prompt") => "Show the steps of this prompt",
+        (_, "page") => "Starts at 0",
+        (_, "series") => "Add how each group changed over time",
+        (_, "count") => "What to count",
+        (_, "by") => "How to group",
+        (_, "split") => "Split each group again",
+        (_, "order") => "What to sort by",
+        (_, "outcome") => "How the call ended",
+        (_, "reason") => "Why the call failed",
+        (_, "agent") => "Coding agent",
+        (_, "kind") => "What it is",
+        (_, "tool") => "Tool name",
+        (_, "program") => "Program a shell command ran, such as git",
+        (_, "model") => "Model name",
+        (_, "branch") => "Git branch",
+        (_, "name") => "Exact name",
+        _ => "",
+    }
+}
+
+fn detail(page: &mut Page, command: &Command) {
     let mut usage = command.name.replacen('-', " ", 1);
     for key in &command.positions {
         let field = command.fields.iter().find(|f| &f.key == key).unwrap();
         let word = match (command.name.as_str(), key.as_str()) {
             ("projects-rename", "name") => "new-name",
+            ("projects-link", "key") => "repo",
+            ("projects-edit-link" | "projects-unlink", "linkId") => "repo",
+            ("projects-edit-reference" | "projects-remove-reference", "linkId") => "label",
             ("library-save", "files") => "files...",
+            ("sessions-search", "text") => "words",
             _ => &field.flag,
         };
         if command.required(field) {
@@ -125,118 +257,77 @@ fn detail(out: &mut impl Write, command: &Command) -> io::Result<()> {
         "settings-set" => usage.push_str(" <field=value>..."),
         _ => {}
     }
-    writeln!(
-        out,
-        "{}\n\nUsage\n  fleetfrog {usage} [options]\n",
-        command.summary
-    )?;
-    match command.name.as_str() {
-        "projects-find" => writeln!(out, "Choose one clue or use the current folder.")?,
-        "projects-show" | "problems-list" | "repos-show" => {
-            writeln!(out, "Leave out the name or ID to use the current folder.")?
+    page.title(&command.summary);
+    page.heading("Usage");
+    page.line(2, &[cell(format!("fleetfrog {usage} [options]"))]);
+    let hint = match command.name.as_str() {
+        "projects-find" => "Give one clue, or none to look up the current folder.",
+        "projects-show" => "Leave out the project to use the one for this folder.",
+        "repos-show" => "Leave out the repo to use the one in this folder.",
+        "problems-report" => "Leave out --project to use the one for this folder.",
+        "problems-fix" => "Give the problem's title or ID.",
+        "library-download" => {
+            "Saves to a new folder named after the item's ID unless you give one."
         }
-        "machines-show" => writeln!(out, "  <machine>               Machine name or ID")?,
-        "library-download" => writeln!(
-            out,
-            "  <item>                  Item title or ID\n  [folder]                Destination (default a new folder named after the ID)"
-        )?,
-        "library-save" => writeln!(
-            out,
-            "Give --title for a new item or --item for a new version."
-        )?,
-        "actions-run" | "actions-list" => {
-            if let Some(choices) = command
-                .fields
-                .iter()
-                .find(|f| f.key == "area")
-                .and_then(|f| f.options.as_ref())
-            {
-                writeln!(out, "Choose {}.", choices.join(", "))?;
-            }
-            if command.name == "actions-run" {
-                writeln!(out, "  -y, --yes               Run without asking")?;
-            }
+        "library-save" => "Give --title for a new item, or --item for a new version of one.",
+        "actions-list" => {
+            "Give an action to see what it would do, or a reading to see how a machine is going."
         }
-        "settings-set" => writeln!(
-            out,
-            "Use settings list <area> to see field names.\n  -y, --yes               Apply without asking"
-        )?,
-        _ => {}
+        "actions-run" => "Shows what will happen and asks first.",
+        "settings-list" => "Leave out the area to see them all.",
+        "settings-set" => "Run fleetfrog settings <area> to see its fields and values.",
+        _ => "",
+    };
+    if !hint.is_empty() {
+        page.gap();
+        page.prose(0, Tone::Plain, hint, None);
+    }
+    for field in &command.fields {
+        if command.positional(&field.key)
+            && let Some(options) = &field.options
+        {
+            page.heading(format!("Choices for {}", field.flag));
+            page.prose(2, Tone::Plain, &options.join(", "), None);
+        }
+    }
+    let mut rows = Vec::new();
+    let asks = matches!(command.name.as_str(), "actions-run" | "settings-set");
+    if asks {
+        rows.push(("-y, --yes".into(), "Go ahead without asking".into()));
     }
     for field in &command.fields {
         if command.positional(&field.key) {
             continue;
         }
-        let kind = match field.kind.as_str() {
-            "integer" => " <number>",
-            "boolean" => "",
-            "json" => " <json>",
-            _ => " <text>",
-        };
-        let flag = format!("--{}{kind}", field.flag);
-        let mut hints = vec![];
-        if command.required(field) {
-            hints.push("Required.".into());
-        }
-        if field.generate {
-            hints.push("Generated unless supplied.".into());
-        }
-        if field.nullable {
-            hints.push("Use null for none.".into());
-        }
-        if let Some(max) = field.maximum {
-            hints.push(format!("At most {max}."));
-        }
+        let mut about = meaning(command, field).to_owned();
         if let Some(choices) = &field.options {
-            hints.push(choices.join(", "));
+            about.push_str(&format!(": {}", choices.join(", ")));
         }
-        let description = match field.key.as_str() {
-            "project" if field.generate => "Project ID",
-            "project" => "Project name or ID",
-            "machine" => "Machine name or ID",
-            "path" if command.name == "projects-find" => "Absolute folder path",
-            "remote" => "Git remote or host and path",
-            "worktrees" => "Include linked worktrees",
-            "jira" => "Jira project or issue key",
-            "target" if command.name.starts_with("actions-") => {
-                "Repo or machine name, key, ID or all"
-            }
-            "target" if command.name.starts_with("settings-") => "Machine name, ID or model",
-            "text" => "Search phrase",
-            "before" | "after" => "Cursor from the previous page",
-            "title" => "Title of the item",
-            "folder" => "Library folder",
-            "item" | "replacement" => "Library title or ID",
-            "session" => "Session title or ID",
-            "repository" | "repo" => "Repo name or key",
-            "input" => "Fields as a JSON object",
-            "problem" => "Existing problem title or ID",
-            "explanation" => "Why this matters",
-            "replaces" => "Record ID to supersede",
-            "library" => "Saved item and version",
-            "limit" => "Maximum results",
-            "version" => "Version number (default latest)",
-            "revision" | "expectedVersion" => "Refuse if this revision has changed",
-            "sha256" => "Find a file by its checksum",
-            "from" | "to" if field.kind == "string" => "Date (YYYY-MM-DD)",
-            _ => "",
-        };
-        if !description.is_empty() {
-            hints.insert(
-                0,
-                if hints.is_empty() {
-                    description.into()
-                } else {
-                    format!("{description}.")
-                },
-            );
+        let mut hints = Vec::new();
+        if field.nullable {
+            hints.push("null for none".to_owned());
         }
-        writeln!(out, "  {flag:24}{}", hints.join(" "))?;
+        if let Some(most) = field.maximum.filter(|_| field.key == "limit") {
+            hints.push(format!("at most {most}"));
+        }
+        if command.required(field) {
+            hints.push("required".into());
+        }
+        if !hints.is_empty() {
+            about.push_str(&format!(" ({})", hints.join(", ")));
+        }
+        rows.push((
+            format!("--{}{}", field.flag, placeholder(command, field)),
+            about,
+        ));
     }
-    writeln!(
-        out,
-        "  --json                  Print JSON (automatic when piped)\n  -h, --help              Show help"
-    )
+    rows.push((
+        "--json".into(),
+        "Print JSON, which is what a pipe or script gets".into(),
+    ));
+    rows.push(("-h, --help".into(), "Show this help".into()));
+    page.heading("Options");
+    choices(page, &rows);
 }
 
 pub fn show(args: &[String], json: bool) -> io::Result<()> {
@@ -300,7 +391,10 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                         && prefix == group
                     {
                         if verb == Some(name) {
-                            return detail(out, command);
+                            let screen = page_screen(json);
+                            let mut page = Page::new(&screen);
+                            detail(&mut page, command);
+                            return write!(out, "{}", page.finish());
                         }
                         rows.push((name, command.summary.as_str()));
                     }
@@ -310,17 +404,57 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
             let Some((_, description)) = rows.iter().find(|(name, _)| *name == default) else {
                 return top(out, json);
             };
-            writeln!(
-                out,
-                "{description}.\n\nUsage\n  fleetfrog {group} [command] [options]\n\nCommands"
-            )?;
+            let screen = page_screen(json);
+            let mut page = Page::new(&screen);
+            page.title(about(group).unwrap_or(description));
+            page.heading("Usage");
+            page.line(2, &[cell(format!("fleetfrog {group} [command] [options]"))]);
+            page.heading("Commands");
             rows.sort_by_key(|(name, _)| *name != default);
-            for (name, summary) in rows {
-                let suffix = if name == default { " (default)" } else { "" };
-                writeln!(out, "  {name:18}{summary}{suffix}")?;
-            }
-            writeln!(out, "\nRun fleetfrog {group} <command> --help for options.")?;
+            let rows: Vec<_> = rows
+                .into_iter()
+                .map(|(name, summary)| {
+                    let suffix = if name == default { " (default)" } else { "" };
+                    (name.to_owned(), format!("{summary}{suffix}"))
+                })
+                .collect();
+            choices(&mut page, &rows);
+            page.note(format!(
+                "Run fleetfrog {group} <command> --help for its options."
+            ));
+            write!(out, "{}", page.finish())?;
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::page::{plain, width};
+    use super::*;
+
+    #[test]
+    fn every_option_says_what_it_does_and_fits_a_narrow_terminal() {
+        let screen = plain(80);
+        for command in commands() {
+            for field in command
+                .fields
+                .iter()
+                .filter(|field| !command.positional(&field.key))
+            {
+                assert_ne!(
+                    meaning(&command, field),
+                    "",
+                    "{} --{}",
+                    command.name,
+                    field.flag
+                );
+            }
+            let mut page = Page::new(&screen);
+            detail(&mut page, &command);
+            for line in page.finish().lines() {
+                assert!(width(line) <= 80, "{}: {line}", command.name);
+            }
+        }
+    }
 }

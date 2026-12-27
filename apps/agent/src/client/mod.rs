@@ -29,14 +29,9 @@ fn diagnostic(raw: &str, reason: &str, code: u8) -> ExitCode {
         .unwrap_or_else(|| json!({"reason":reason,"message":raw}));
     if let Some(screen) = Screen::of(&io::stderr()) {
         let mut page = Page::new(&screen);
-        page.prose(
-            0,
-            Tone::Bad,
-            problem["message"].as_str().unwrap_or(raw),
-            None,
-        );
+        page.say(Tone::Bad, problem["message"].as_str().unwrap_or(raw));
         if let Some(hint) = retry::hint(&problem) {
-            page.prose(0, Tone::Plain, &hint, None);
+            page.say(Tone::Plain, &hint);
         }
         let _ = write!(io::stderr(), "{}", page.finish());
     } else {
@@ -59,17 +54,30 @@ fn report_failure(message: &str) -> ExitCode {
 }
 
 fn usage_error(message: &str) -> ExitCode {
-    usage_error_for("", message)
+    diagnostic(
+        &format!("{message} Run fleetfrog --help to see every command."),
+        "Invalid",
+        2,
+    )
 }
 
 fn usage_error_for(command: &str, message: &str) -> ExitCode {
     let command = command.replacen('-', " ", 1);
-    let help = format!("fleetfrog {command}").trim_end().to_owned();
     diagnostic(
-        &format!("{message} Run {help} --help for its options."),
+        &format!("{message} Run fleetfrog {command} --help for its options."),
         "Invalid",
         2,
     )
+}
+
+fn unknown_command(group: Option<&str>) -> ExitCode {
+    let message = match group {
+        Some(group) => format!(
+            "There's no {group} command with that name. Run fleetfrog {group} --help to see them."
+        ),
+        None => "There's no command with that name. Run fleetfrog --help to see them all.".into(),
+    };
+    diagnostic(&message, "Invalid", 2)
 }
 
 pub fn output_status(result: io::Result<()>) -> ExitCode {
@@ -251,13 +259,11 @@ pub fn dispatch(args: Vec<String>, json: bool) -> ExitCode {
         let known = arguments::commands()
             .iter()
             .any(|command| command.name.split('-').next() == Some(group));
-        return usage_error_for(
-            if known { group } else { "" },
-            "There's no command with that name.",
-        );
+        return unknown_command(known.then_some(group));
     };
     let request = match command.parse(&tail) {
         Ok(parsed) => parsed,
+        Err(_) if guessed => return unknown_command(Some(group)),
         Err(msg) => return usage_error_for(&command.name, &msg),
     };
     let account = match connection::account() {
@@ -351,4 +357,41 @@ async fn execute(
         return Err(select::not_found("machine"));
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn understood(words: &str) -> Option<(String, Vec<String>, bool)> {
+        let words: Vec<String> = words.split(' ').map(str::to_owned).collect();
+        asked(&words[0], &words[1..]).map(|asked| (asked.command.name, asked.tail, asked.guessed))
+    }
+
+    #[test]
+    fn a_name_in_place_of_a_verb_opens_the_thing_it_names() {
+        for (typed, command, tail, guessed) in [
+            ("projects", "projects-list", &[][..], false),
+            ("projects --json", "projects-list", &["--json"], false),
+            (
+                "projects show Orchard",
+                "projects-show",
+                &["Orchard"],
+                false,
+            ),
+            ("projects Orchard", "projects-show", &["Orchard"], true),
+            ("problems", "problems-list", &[], false),
+            ("problems Orchard", "problems-list", &["Orchard"], true),
+            ("settings scanning", "settings-list", &["scanning"], true),
+            ("machines devbox", "machines-show", &["devbox"], true),
+        ] {
+            let tail = tail.iter().map(|word| word.to_string()).collect();
+            assert_eq!(
+                understood(typed),
+                Some((command.into(), tail, guessed)),
+                "{typed}"
+            );
+        }
+        assert_eq!(understood("orchards"), None);
+    }
 }

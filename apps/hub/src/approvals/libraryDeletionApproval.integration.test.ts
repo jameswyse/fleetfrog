@@ -47,7 +47,10 @@ test(
       });
       assert.match((yield* review).current, { versions: [{ version: 3 }, { version: 2 }] });
       assert(!JSON.stringify(yield* review).includes("rash"));
-      const { requestId } = yield* ask;
+      const { requestId, link } = yield* ask;
+      assert.match((yield* editor.client("Actions", { area: "requests" })).current, [
+        { requestId, state: "Waiting", link },
+      ]);
       const shown = waiting(yield* page.show(requestId));
       assert.match(shown, {
         name: "Lid drawing",

@@ -128,7 +128,7 @@ impl Disk {
     fn cell(&self) -> Cell {
         let free = format!("{} free of {}", bytes(self.free()), bytes(self.total_bytes));
         if self.used() >= NEARLY_FULL {
-            cell(format!("{free}, nearly full")).tone(Tone::Bad)
+            cell(format!("nearly full, {free}")).tone(Tone::Bad)
         } else {
             cell(free)
         }

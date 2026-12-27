@@ -59,12 +59,9 @@ fn view(command: &str) -> Option<View> {
         "projects-create" => projects::created,
         "projects-rename" => projects::renamed,
         "projects-record" => projects::recorded,
-        "projects-link"
-        | "projects-edit-link"
-        | "projects-unlink"
-        | "projects-add-reference"
-        | "projects-edit-reference"
-        | "projects-remove-reference" => projects::changed,
+        "projects-link" | "projects-add-reference" => projects::added,
+        "projects-edit-link" | "projects-edit-reference" => projects::changed,
+        "projects-unlink" | "projects-remove-reference" => projects::removed,
         "problems-list" => problems::list,
         "problems-report" => problems::reported,
         "problems-fix" => problems::fixed,

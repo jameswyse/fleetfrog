@@ -2,12 +2,11 @@ use super::super::page::{Cell, Page, cell, column, shell_word};
 use super::super::terminal::Tone;
 use super::super::values::counted;
 use super::problems::{Problem, brief};
-use super::repos::{Copy, work, work_cell};
+use super::repos::{Copy, machines, work, work_cell};
 use super::{read, repo_name, typed, when};
 use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::BTreeSet;
 
 const RECORDS: usize = 10;
 
@@ -122,7 +121,15 @@ pub fn find(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 "See your projects with fleetfrog projects. Add a repo to one with fleetfrog projects link <project> <repo>.",
             );
         }
-        [project] => details(page, project),
+        [project] => {
+            page.title(&project.name);
+            repos(page, project.links.as_deref().unwrap_or_default());
+            references(page, &project.references);
+            page.note(format!(
+                "See its decisions, problems and other repos with fleetfrog projects show {}.",
+                shell_word(&project.name)
+            ));
+        }
         several => {
             page.title(format!("{} projects match.", several.len()));
             for project in several {
@@ -160,6 +167,69 @@ fn target(reference: &Reference) -> (&str, String) {
         ),
         "Folder" => ("Folder", field("path").to_owned()),
         other => (other, String::new()),
+    }
+}
+
+fn repos(page: &mut Page, links: &[Link]) {
+    if !links.is_empty() {
+        page.heading("Repos");
+        let rows: Vec<Vec<Cell>> = links
+            .iter()
+            .map(|link| {
+                let place = machines(&link.copies);
+                vec![
+                    cell(link.title.as_deref().unwrap_or(repo_name(&link.key))),
+                    work_cell(&work(&link.copies)),
+                    cell(&link.purpose).quiet(),
+                    cell(if place.is_empty() {
+                        "no copies"
+                    } else {
+                        &place
+                    })
+                    .quiet(),
+                ]
+            })
+            .collect();
+        page.table(
+            2,
+            &[
+                column("REPO").shrinks_to(16),
+                column("LOCAL WORK").gives_way_to(24),
+                column("PURPOSE").shrinks_to(12).optional(),
+                column("MACHINES").shrinks_to(10).optional(),
+            ],
+            &rows,
+        );
+    }
+}
+
+fn references(page: &mut Page, references: &[Reference]) {
+    if !references.is_empty() {
+        page.heading("Services and folders");
+        let rows: Vec<Vec<Cell>> = references
+            .iter()
+            .map(|reference| {
+                let (kind, place) = target(reference);
+                vec![
+                    cell(&reference.label),
+                    cell(kind),
+                    cell(place),
+                    cell(&reference.purpose).quiet(),
+                    cell(reference.environment.as_deref().unwrap_or_default()).quiet(),
+                ]
+            })
+            .collect();
+        page.table(
+            2,
+            &[
+                column("").shrinks_to(10),
+                column(""),
+                column("").shrinks_to(12),
+                column("").shrinks_to(12).optional(),
+                column("").optional(),
+            ],
+            &rows,
+        );
     }
 }
 
@@ -201,7 +271,7 @@ fn details(page: &mut Page, project: &Project) {
         page.table(
             2,
             &[
-                column("").shrinks_to(20),
+                column("").gives_way_to(30),
                 column("").optional(),
                 column("").optional(),
             ],
@@ -226,71 +296,10 @@ fn details(page: &mut Page, project: &Project) {
         }
     }
     if project.more_problems > 0 || !project.problems.is_empty() {
-        page.line(
-            2,
-            &[cell(format!("All of them: fleetfrog problems {name}")).quiet()],
-        );
+        page.note(format!("See every problem with fleetfrog problems {name}."));
     }
-    if !links.is_empty() {
-        page.heading("Repos");
-        let rows: Vec<Vec<Cell>> = links
-            .iter()
-            .map(|link| {
-                let machines: BTreeSet<_> =
-                    link.copies.iter().map(|c| c.machine.as_str()).collect();
-                let place = machines.into_iter().collect::<Vec<_>>().join(", ");
-                vec![
-                    cell(link.title.as_deref().unwrap_or(repo_name(&link.key))),
-                    work_cell(&work(&link.copies)),
-                    cell(&link.purpose).quiet(),
-                    cell(if place.is_empty() {
-                        "no copies"
-                    } else {
-                        &place
-                    })
-                    .quiet(),
-                ]
-            })
-            .collect();
-        page.table(
-            2,
-            &[
-                column("REPO").shrinks_to(16),
-                column("LOCAL WORK").shrinks_to(14),
-                column("PURPOSE").shrinks_to(12).optional(),
-                column("MACHINES").shrinks_to(10).optional(),
-            ],
-            &rows,
-        );
-    }
-    if !project.references.is_empty() {
-        page.heading("Services and folders");
-        let rows: Vec<Vec<Cell>> = project
-            .references
-            .iter()
-            .map(|reference| {
-                let (kind, place) = target(reference);
-                vec![
-                    cell(&reference.label),
-                    cell(kind),
-                    cell(place),
-                    cell(&reference.purpose).quiet(),
-                    cell(reference.environment.as_deref().unwrap_or_default()).quiet(),
-                ]
-            })
-            .collect();
-        page.table(
-            2,
-            &[
-                column("").shrinks_to(10),
-                column(""),
-                column("").shrinks_to(12),
-                column("").shrinks_to(12).optional(),
-                column("").optional(),
-            ],
-            &rows,
-        );
-    }
+    repos(page, links);
+    references(page, &project.references);
     if links.is_empty() {
         page.note(format!(
             "Add a repo with fleetfrog projects link {name} <repo>. fleetfrog repos lists them."
@@ -337,26 +346,27 @@ pub fn recorded(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     receipt(page, answer, format!("Saved the {}.", typed(input, "kind")))
 }
 
+fn subject(input: &Value) -> &str {
+    input["label"]
+        .as_str()
+        .unwrap_or_else(|| repo_name(typed(input, "key")))
+}
+
+pub fn added(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    receipt(page, answer, format!("Added {}.", subject(input)))
+}
+
 pub fn changed(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
-    let label = typed(input, "label");
-    let done = if input["key"].is_string() {
-        let verb = if input["linkId"].is_string() {
-            "Updated the link to"
-        } else {
-            "Linked"
-        };
-        format!("{verb} {}.", repo_name(typed(input, "key")))
-    } else if input["target"].is_object() {
-        let verb = if input["linkId"].is_string() {
-            "Updated"
-        } else {
-            "Added"
-        };
-        format!("{verb} {label}.")
-    } else {
-        "Removed from the project. Nothing else was deleted.".into()
-    };
-    receipt(page, answer, done)
+    receipt(page, answer, format!("Updated {}.", subject(input)))
+}
+
+pub fn removed(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    let link = repo_name(typed(input, "linkId"));
+    receipt(
+        page,
+        answer,
+        format!("Removed {link} from the project. Nothing else was deleted."),
+    )
 }
 
 pub fn heading(page: &mut Page, project: &str) {

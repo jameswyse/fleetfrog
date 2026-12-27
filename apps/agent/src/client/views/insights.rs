@@ -329,10 +329,13 @@ pub fn failures_list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         if !one_line(said).trim().is_empty() {
             page.prose(2, Tone::Plain, said.trim(), Some(3));
         }
-        let why = failure
-            .reason
-            .as_deref()
-            .map_or_else(|| failure.outcome.clone(), reason);
+        let why = failure.reason.as_deref().map_or_else(
+            || match failure.outcome.as_str() {
+                "failed" => String::new(),
+                other => reason(other),
+            },
+            reason,
+        );
         page.facts(
             2,
             &[

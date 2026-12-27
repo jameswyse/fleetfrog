@@ -14,6 +14,9 @@ fn about(area: &str) -> &'static str {
         "clone" => "Copy a repo to another machine",
         "switch" => "Change a copy's branch",
         "stash" => "Put a copy's changes aside",
+        "discard" => "Ask to throw away a copy's changes",
+        "library-item" => "Ask to permanently delete a Library item",
+        "requests" => "What you were asked to approve, and what you decided",
         "rescan" => "Look for repos and changes again",
         "live" => "A machine's CPU, memory and network now",
         "hour" => "Its readings from the last hour",
@@ -45,7 +48,9 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     }
     if input["target"].is_string() {
         return match area {
-            "fetch" | "pull" | "switch" | "stash" => copies(page, current, area, input),
+            "fetch" | "pull" | "switch" | "stash" | "discard" => copies(page, current, area, input),
+            "library-item" => library_item(page, current),
+            "requests" => requests(page, current),
             "clone" => clone(page, current, input),
             "rescan" => rescan(page, current),
             "live" => live(page, answer),
@@ -57,7 +62,8 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     }
     match area {
         "activity" => activity(page, current),
-        "fetch" | "pull" | "clone" | "switch" | "stash" => {
+        "requests" => requests(page, current),
+        "fetch" | "pull" | "clone" | "switch" | "stash" | "discard" => {
             #[derive(Deserialize)]
             struct Repo {
                 label: String,
@@ -111,7 +117,7 @@ struct Copy {
     machine_id: String,
     path: String,
     repository_key: String,
-    blocked: Option<String>,
+    blocked: Option<Value>,
     head: Option<Head>,
     changes: Option<Changes>,
     branches: Option<Vec<Branch>>,
@@ -131,6 +137,30 @@ struct Upstream {
     gone: bool,
 }
 
+impl Copy {
+    fn repo(&self) -> &str {
+        if self.repository_key.starts_with("root:") {
+            self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path)
+        } else {
+            repo_name(&self.repository_key)
+        }
+    }
+
+    fn branch(&self) -> &str {
+        self.head
+            .as_ref()
+            .and_then(|head| head.name.as_deref())
+            .unwrap_or("no branch")
+    }
+
+    fn is_up_to_date(&self) -> bool {
+        self.head
+            .as_ref()
+            .and_then(|head| head.upstream.as_ref())
+            .is_some_and(|upstream| !upstream.gone && upstream.ahead + upstream.behind == 0)
+    }
+}
+
 #[derive(Deserialize)]
 struct Changes {
     changed: Vec<Value>,
@@ -143,19 +173,26 @@ struct Branch {
 }
 
 pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value) -> Option<u64> {
-    let copies: Vec<Copy> = read(current)?;
+    let mut copies: Vec<Copy> = read(current)?;
+    let ready = copies.iter().filter(|copy| copy.blocked.is_none()).count() as u64;
     let one_repo = copies
         .iter()
         .all(|copy| copy.repository_key == copies[0].repository_key);
+    let everything = copies.len();
+    if !one_repo {
+        copies.retain(|copy| copy.blocked.is_some() || !copy.is_up_to_date());
+        copies.sort_by_key(|copy| copy.blocked.is_some());
+    }
+    let left_out = (everything - copies.len()) as u64;
     let rows: Vec<Vec<Cell>> = copies
         .iter()
         .map(|copy| {
             let upstream = copy.head.as_ref().and_then(|head| head.upstream.as_ref());
             let state = match (area, &copy.changes, &copy.branches) {
-                ("stash", Some(changes), _) => {
+                ("stash" | "discard", Some(changes), _) => {
                     let files = changes.changed.len() + changes.untracked.len();
                     if files == 0 {
-                        "nothing to stash".into()
+                        "no changes".into()
                     } else {
                         counted(files as u64, "changed file", "changed files")
                     }
@@ -190,50 +227,68 @@ pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value)
                     }
                 },
             };
+            if !one_repo {
+                return vec![
+                    cell(copy.repo()).strong(),
+                    cell(machine(input, &copy.machine_id)),
+                    cell(copy.branch()),
+                    match &copy.blocked {
+                        Some(reason) => cell(detail(reason)).tone(Tone::Warning),
+                        None => cell(state),
+                    },
+                ];
+            }
             vec![
-                cell(if one_repo {
-                    ""
-                } else {
-                    repo_name(&copy.repository_key)
-                })
-                .strong(),
                 cell(machine(input, &copy.machine_id)).strong(),
-                cell(
-                    copy.head
-                        .as_ref()
-                        .and_then(|head| head.name.as_deref())
-                        .unwrap_or("no branch"),
-                ),
+                cell(copy.branch()),
                 cell(state),
-                cell(if copy.blocked.is_some() {
-                    "can't run"
-                } else {
-                    ""
+                cell(match &copy.blocked {
+                    Some(Value::String(_)) => "can't run".into(),
+                    Some(reason) => format!("can't run: {}", detail(reason)),
+                    None => String::new(),
                 })
                 .tone(Tone::Warning),
                 cell(&copy.path).quiet(),
             ]
         })
         .collect();
-    page.table(
-        0,
-        &[
-            column("REPO").shrinks_to(14),
-            column("MACHINE").shrinks_to(10),
-            column("BRANCH").shrinks_to(12),
-            column(match area {
-                "switch" => "OTHER BRANCHES",
-                "stash" => "CHANGES",
-                _ => "STATE",
-            })
-            .shrinks_to(14),
-            column(""),
-            column("FOLDER").shrinks_to(14).optional(),
-        ],
-        &rows,
-    );
+    let mut columns = vec![
+        column("MACHINE").shrinks_to(10),
+        column("BRANCH").shrinks_to(12),
+        column(match area {
+            "switch" => "OTHER BRANCHES",
+            "stash" | "discard" => "CHANGES",
+            _ => "STATE",
+        })
+        .shrinks_to(14),
+    ];
+    if one_repo {
+        columns.extend([
+            column("").shrinks_to(12),
+            column("FOLDER").shrinks_to(14).keeps_end().optional(),
+        ]);
+    } else {
+        columns.insert(0, column("REPO").shrinks_to(14));
+    }
+    let (can, cannot) = rows.split_at(if one_repo {
+        rows.len()
+    } else {
+        copies.partition_point(|copy| copy.blocked.is_none())
+    });
+    if !can.is_empty() {
+        page.table(0, &columns, can);
+    }
+    if !cannot.is_empty() {
+        page.heading(format!("Can't {area}"));
+        columns.pop();
+        columns.push(column("WHY").shrinks_to(14));
+        page.table(0, &columns, cannot);
+    }
     let mut reasons: Vec<&str> = Vec::new();
-    for reason in copies.iter().filter_map(|copy| copy.blocked.as_deref()) {
+    for reason in copies
+        .iter()
+        .filter_map(|copy| copy.blocked.as_ref()?.as_str())
+    {
         if !reasons.contains(&reason) {
             reasons.push(reason);
         }
@@ -244,7 +299,16 @@ pub fn copies_table(page: &mut Page, current: &Value, area: &str, input: &Value)
             page.prose(2, Tone::Plain, reason, None);
         }
     }
-    Some(copies.iter().filter(|copy| copy.blocked.is_none()).count() as u64)
+    if left_out > 0 {
+        page.note(format!(
+            "{} up to date.",
+            match copies.len() {
+                0 => counted(left_out, "copy is", "copies are"),
+                _ => counted(left_out, "other copy is", "other copies are"),
+            }
+        ));
+    }
+    Some(ready)
 }
 
 fn copies(page: &mut Page, current: &Value, area: &str, input: &Value) -> Option<()> {
@@ -256,8 +320,9 @@ fn copies(page: &mut Page, current: &Value, area: &str, input: &Value) -> Option
     page.note(match area {
         "fetch" => format!("Start it with fleetfrog actions run fetch --target {target}."),
         "switch" => format!("Switch one with fleetfrog actions run switch --target {target} machine-id=<machine> path=<folder> branch=<branch>."),
+        "discard" => format!("Ask to discard one with fleetfrog actions run discard --target {target} machine-id=<machine> path=<folder>. Nothing changes until you approve it."),
         "stash" => format!("Stash one with fleetfrog actions run stash --target {target} machine-id=<machine> path=<folder>."),
-        _ => "Pull from the dashboard, under Repos, or list the copies as JSON with --input. fleetfrog actions run --help shows how.".into(),
+        _ => format!("Pull them with fleetfrog actions run pull --target {target}."),
     });
     Some(())
 }
@@ -306,6 +371,97 @@ fn clone(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
         &rows,
     );
     page.note("Clone from the dashboard, under Repos, or give the clones as JSON with --input.");
+    Some(())
+}
+
+pub fn library_question(current: &Value) -> Option<String> {
+    let versions = current["versions"].as_array()?.len() as u64;
+    Some(format!(
+        "{}, {}",
+        one_line(current["title"].as_str()?),
+        counted(versions, "version", "versions")
+    ))
+}
+
+fn library_item(page: &mut Page, current: &Value) -> Option<()> {
+    page.title(library_question(current)?);
+    page.note(format!(
+        "Ask to delete it for good with fleetfrog actions run library-item --target {}. Nothing is deleted until you approve it. To put it aside instead, use fleetfrog library archive.",
+        current["item"].as_str()?
+    ));
+    Some(())
+}
+
+fn requests(page: &mut Page, current: &Value) -> Option<()> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Request {
+        request_id: String,
+        action: String,
+        name: String,
+        machine: Option<String>,
+        state: String,
+        link: Option<String>,
+        requested_at: Option<Utc>,
+        expires_at: Option<Utc>,
+        batch_id: Option<String>,
+    }
+    let requests: Vec<Request> = read(current)?;
+    if requests.is_empty() {
+        page.title("Nothing has needed your approval in the last 7 days.");
+        return Some(());
+    }
+    for request in &requests {
+        let action = match request.action.as_str() {
+            "Discard" => "Discard changes in",
+            "DeleteLibraryItem" => "Permanently delete",
+            other => other,
+        };
+        let on = request
+            .machine
+            .as_ref()
+            .map(|machine| format!(" on {machine}"))
+            .unwrap_or_default();
+        let state = match request.state.as_str() {
+            "Waiting" => cell("waiting for you").tone(Tone::Warning),
+            "Failed" => cell("approved, but it failed").tone(Tone::Bad),
+            "Running" => cell("approved, running").tone(Tone::Warning),
+            "Done" => cell("approved and done"),
+            other => cell(other.to_lowercase()).quiet(),
+        };
+        page.line(
+            0,
+            &[
+                state,
+                cell(format!("{action} {}{on}", request.name)).strong(),
+            ],
+        );
+        let waiting = request.state == "Waiting";
+        let expires = request
+            .expires_at
+            .filter(|_| waiting)
+            .map(|at| format!("expires {}", page.screen.when(at)))
+            .unwrap_or_default();
+        page.facts(
+            2,
+            &[
+                &format!("asked {}", when(page, request.requested_at)),
+                &expires,
+            ],
+            Some(request.batch_id.as_ref().unwrap_or(&request.request_id)),
+        );
+        if let Some(link) = request.link.as_ref().filter(|_| waiting) {
+            page.link(2, link);
+        }
+    }
+    if let Some(batch) = requests
+        .iter()
+        .find_map(|request| request.batch_id.as_ref())
+    {
+        page.note(format!(
+            "See how an approved one went with fleetfrog actions batch --target {batch}."
+        ));
+    }
     Some(())
 }
 
@@ -374,7 +530,7 @@ fn live(page: &mut Page, answer: &Value) -> Option<()> {
                 "CPU",
                 cell(usage.cpu_used_share.map(percent).unwrap_or_default()),
             ),
-            ("Load over 1, 5 and 15 minutes", cell(load.join("  "))),
+            ("Load over 1, 5 and 15 minutes", cell(load.join(", "))),
             (
                 "Memory used",
                 cell(usage.memory_used_bytes.map(memory).unwrap_or_default()),
@@ -637,6 +793,36 @@ fn activity(page: &mut Page, current: &Value) -> Option<()> {
     Some(())
 }
 
+fn detail(value: &Value) -> String {
+    let amount = |key: &str| value[key].as_u64().filter(|amount| *amount > 0);
+    let mut text = match value["_tag"].as_str().unwrap_or_default() {
+        "UncommittedChanges" => match amount("files") {
+            Some(files) => return counted(files, "uncommitted file", "uncommitted files"),
+            None => "uncommitted changes".into(),
+        },
+        "UnpushedCommits" => match amount("commits") {
+            Some(commits) => return counted(commits, "unpushed commit", "unpushed commits"),
+            None => "unpushed commits".into(),
+        },
+        "NoUpstream" => "no remote branch".into(),
+        "UpstreamGone" => "remote branch deleted".into(),
+        "OperationInProgress" => format!(
+            "{} in progress",
+            one_line(value["operation"].as_str().unwrap_or("Git operation"))
+        ),
+        tag => words(tag),
+    };
+    for (key, one, many) in [("files", "file", "files"), ("commits", "commit", "commits")] {
+        if let Some(amount) = amount(key) {
+            text.push_str(&format!(", {}", counted(amount, one, many)));
+        }
+    }
+    if let Some(branch) = value["branch"].as_str() {
+        text.push_str(&format!(" ({})", one_line(branch)));
+    }
+    text
+}
+
 fn outcome(state: &Value) -> Cell {
     let outcome = &state["outcome"];
     match state["_tag"].as_str().unwrap_or_default() {
@@ -644,18 +830,6 @@ fn outcome(state: &Value) -> Cell {
         "Running" => return cell("running").tone(Tone::Warning),
         _ => {}
     }
-    let detail = |value: &Value| {
-        let mut text = words(value["_tag"].as_str().unwrap_or_default());
-        for (key, name) in [("files", "file"), ("commits", "commit")] {
-            if let Some(amount) = value[key].as_u64().filter(|amount| *amount > 0) {
-                text.push_str(&format!(", {}", counted(amount, name, &format!("{name}s"))));
-            }
-        }
-        if let Some(branch) = value["branch"].as_str() {
-            text.push_str(&format!(" ({})", one_line(branch)));
-        }
-        text
-    };
     match outcome["_tag"].as_str().unwrap_or_default() {
         "Succeeded" => cell(detail(&outcome["result"])),
         "Skipped" => cell(format!("skipped: {}", detail(&outcome["reason"]))).tone(Tone::Warning),
@@ -707,7 +881,7 @@ fn batch(page: &mut Page, current: &Value) -> Option<()> {
             column("MACHINE").shrinks_to(10),
             column("REPO").shrinks_to(14),
             column("RESULT").shrinks_to(18),
-            column("FOLDER").shrinks_to(14).optional(),
+            column("FOLDER").shrinks_to(14).keeps_end().optional(),
         ],
         &rows,
     );
@@ -722,6 +896,18 @@ fn batch(page: &mut Page, current: &Value) -> Option<()> {
 
 pub fn started(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let applied = answer["applied"].as_str()?;
+    if applied == "ApprovalRequested" {
+        let request = &answer["result"];
+        page.title("Nothing has changed yet. Review and approve it here:");
+        page.link(0, request["link"].as_str()?);
+        let expires = request["expiresAt"].as_str().and_then(Utc::parse);
+        page.note(format!(
+            "The link expires {}. Check what happened with fleetfrog actions requests --target {}.",
+            when(page, expires),
+            request["requestId"].as_str()?
+        ));
+        return Some(());
+    }
     if applied == "Rescan" {
         let target = typed(input, "target");
         page.title(format!("Asked {target} to look for repos and changes."));

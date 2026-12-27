@@ -40,9 +40,10 @@ pub struct Copy {
 #[serde(rename_all = "camelCase")]
 struct State {
     ahead: u64,
-    behind: u64,
+    behind: Option<u64>,
     conflicts: u64,
     operation: Option<String>,
+    #[serde(default)]
     stashes: u64,
     uncommitted: u64,
     unpushed_branches: Option<u64>,
@@ -100,8 +101,11 @@ pub fn work_cell(work: &[String]) -> Cell {
     cell(work.join(", ")).tone(if blocked { Tone::Bad } else { Tone::Plain })
 }
 
-fn machines(copies: &[Copy]) -> String {
+pub fn machines(copies: &[Copy]) -> String {
     let names: BTreeSet<_> = copies.iter().map(|copy| copy.machine.as_str()).collect();
+    if names.len() > 2 {
+        return counted(names.len() as u64, "machine", "machines");
+    }
     names.into_iter().collect::<Vec<_>>().join(", ")
 }
 
@@ -130,7 +134,7 @@ pub fn list(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         &[
             column("REPO").shrinks_to(16),
             column("COPIES").right(),
-            column("LOCAL WORK").shrinks_to(16),
+            column("LOCAL WORK").gives_way_to(24),
             column("MACHINES").shrinks_to(12).optional(),
         ],
         &rows,
@@ -173,7 +177,11 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             .copies
             .iter()
             .map(|copy| {
-                let behind = copy.state.as_ref().map_or(0, |state| state.behind);
+                let behind = copy
+                    .state
+                    .as_ref()
+                    .and_then(|state| state.behind)
+                    .unwrap_or(0);
                 vec![
                     cell(&copy.machine).strong(),
                     branch(copy),
@@ -199,11 +207,11 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             &[
                 column("MACHINE").shrinks_to(10),
                 column("BRANCH").shrinks_to(12),
-                column("LOCAL WORK").shrinks_to(14),
+                column("LOCAL WORK").gives_way_to(24),
                 column("TO PULL").right(),
                 column("KIND"),
                 column("STATUS"),
-                column("FOLDER").shrinks_to(14).optional(),
+                column("FOLDER").shrinks_to(14).keeps_end().optional(),
             ],
             &rows,
         );
@@ -234,8 +242,8 @@ pub fn local(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             vec![
                 cell(&repo.label).strong(),
                 cell(&copy.machine),
-                work_cell(&work([copy])),
                 branch(copy),
+                work_cell(&work([copy])),
                 seen(page, copy),
                 cell(&copy.path).quiet(),
             ]
@@ -246,10 +254,10 @@ pub fn local(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         &[
             column("REPO").shrinks_to(12),
             column("MACHINE").shrinks_to(10),
-            column("LOCAL WORK").shrinks_to(16),
-            column("BRANCH").shrinks_to(12).optional(),
+            column("BRANCH").shrinks_to(12),
+            column("LOCAL WORK").gives_way_to(24),
             column("STATUS"),
-            column("FOLDER").shrinks_to(14).optional(),
+            column("FOLDER").shrinks_to(14).keeps_end().optional(),
         ],
         &rows,
     );

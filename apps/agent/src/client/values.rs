@@ -110,7 +110,11 @@ impl Screen {
     }
 
     pub fn date(&self, at: Utc) -> String {
-        let written = day(&self.local(at)[..10]);
+        self.day(&self.local(at)[..10])
+    }
+
+    pub fn day(&self, date: &str) -> String {
+        let written = day(date);
         let year = format!(" {}", &self.local(self.now)[..4]);
         written.strip_suffix(&year).unwrap_or(&written).to_owned()
     }
@@ -123,7 +127,7 @@ impl Screen {
         let seconds = (at.millis() - self.now.millis()) / 1000;
         let distance = seconds.abs();
         let amount = match distance {
-            0..MINUTE => return "now".into(),
+            0..MINUTE => return if seconds > 0 { "now" } else { "just now" }.into(),
             MINUTE..HOUR => format!("{}m", distance / MINUTE),
             HOUR..DAY => format!("{}h", distance / HOUR),
             _ if distance < 7 * DAY => format!("{}d", distance / DAY),
@@ -162,7 +166,7 @@ mod tests {
     fn recent_times_are_relative_and_older_ones_are_local_dates() {
         let screen = plain(80);
         let when = |text| screen.when(Utc::parse(text).unwrap());
-        assert_eq!(when("2026-06-10T01:59:30Z"), "now");
+        assert_eq!(when("2026-06-10T01:59:30Z"), "just now");
         assert_eq!(when("2026-06-10T01:55:00Z"), "5m ago");
         assert_eq!(when("2026-06-10T05:00:00Z"), "in 3h");
         assert_eq!(when("2026-06-07T01:00:00Z"), "3d ago");

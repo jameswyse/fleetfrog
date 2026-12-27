@@ -1,7 +1,7 @@
 use super::super::page::{Cell, Page, cell, column};
 use super::super::values::{bar, count, counted, day, dollars, tokens};
 use super::{agent_name, read, repo_name, typed};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 const SESSIONS: usize = 5;
@@ -12,7 +12,7 @@ const BAR: usize = 16;
 struct Usage {
     from: String,
     to: String,
-    total: Group,
+    total: Option<Group>,
     groups: Vec<Group>,
     series: Option<Vec<Point>>,
     #[serde(default)]
@@ -25,10 +25,15 @@ struct Usage {
 struct Group {
     id: Option<String>,
     name: Option<String>,
+    #[serde(deserialize_with = "or_zero")]
     cost: f64,
+    #[serde(deserialize_with = "or_zero")]
     input: f64,
+    #[serde(deserialize_with = "or_zero")]
     output: f64,
+    #[serde(deserialize_with = "or_zero")]
     cache_read: f64,
+    #[serde(deserialize_with = "or_zero")]
     cache_write: f64,
     sessions: u64,
     unpriced: f64,
@@ -47,9 +52,14 @@ struct Point {
 struct Session {
     session: String,
     title: Option<String>,
+    #[serde(deserialize_with = "or_zero")]
     cost: f64,
     project_name: Option<String>,
     agent: String,
+}
+
+fn or_zero<'de, D: Deserializer<'de>>(value: D) -> Result<f64, D::Error> {
+    Ok(Option::deserialize(value)?.unwrap_or(0.0))
 }
 
 impl Group {
@@ -121,17 +131,17 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         by => by,
     };
     let dates = period(&usage.from, &usage.to);
-    if usage.groups.is_empty() {
+    let Some(total) = usage.total.filter(|_| !usage.groups.is_empty()) else {
         page.title(format!("No usage from {dates}."));
         page.note("Look at other dates with --from and --to, such as --from 2026-01-31.");
         return Some(());
-    }
-    page.title(format!("{} from {dates}", dollars(usage.total.cost)));
+    };
+    page.title(format!("{} from {dates}", dollars(total.cost)));
     page.facts(
         0,
         &[
-            &format!("{} tokens", tokens(usage.total.tokens())),
-            &counted(usage.total.sessions, "session", "sessions"),
+            &format!("{} tokens", tokens(total.tokens())),
+            &counted(total.sessions, "session", "sessions"),
         ],
         None,
     );
@@ -152,7 +162,10 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         .iter()
         .map(|group| {
             vec![
-                cell(group_name(by, group.id.as_deref(), group.name.as_deref())),
+                cell(match (by, &group.id) {
+                    ("day", Some(id)) => page.screen.day(id),
+                    (_, id) => group_name(by, id.as_deref(), group.name.as_deref()),
+                }),
                 cell(dollars(group.cost)).strong(),
                 cell(if most > 0.0 {
                     bar(group.cost / most, BAR)
@@ -173,7 +186,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     page.table(
         0,
         &[
-            column(heading(by)).shrinks_to(12),
+            column(heading(by)).gives_way_to(20),
             column("COST").right(),
             column("").optional(),
             column("TOKENS").right(),
@@ -182,7 +195,11 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         ],
         &rows,
     );
-    if let Some(series) = usage.series.as_ref().filter(|series| !series.is_empty()) {
+    if let Some(series) = usage
+        .series
+        .as_ref()
+        .filter(|series| !dated && !series.is_empty())
+    {
         page.heading("Over time");
         let rows: Vec<Vec<Cell>> = series
             .iter()
@@ -190,7 +207,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 let group = usage.groups.iter().find(|group| group.id == point.id);
                 let name = group.and_then(|group| group.name.as_deref());
                 vec![
-                    cell(day(&point.start)),
+                    cell(page.screen.day(&point.start)),
                     cell(group_name(by, point.id.as_deref(), name)),
                     cell(dollars(point.cost)).strong(),
                     cell(tokens(point.tokens)),
@@ -201,7 +218,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             0,
             &[
                 column("STARTING"),
-                column(heading(by)).shrinks_to(12),
+                column(heading(by)).gives_way_to(20),
                 column("COST").right(),
                 column("TOKENS").right(),
             ],

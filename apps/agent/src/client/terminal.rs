@@ -59,6 +59,16 @@ fn accent() -> Option<Accent> {
     })
 }
 
+pub fn plain_screen(width: usize) -> Screen {
+    Screen {
+        width,
+        accent: None,
+        truecolor: false,
+        now: Utc::now(),
+        offset: Utc::local_offset,
+    }
+}
+
 impl Screen {
     pub fn of(stream: &(impl IsTerminal + AsRawFd)) -> Option<Screen> {
         stream.is_terminal().then(|| Screen {

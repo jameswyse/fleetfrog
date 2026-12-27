@@ -128,7 +128,7 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             2,
             &[
                 column("").shrinks_to(12),
-                column("").shrinks_to(6),
+                column("").optional(),
                 column("").right(),
                 column(""),
                 column("").shrinks_to(16),

@@ -47,6 +47,50 @@ fn changes(schema: &Value, given: &Map<String, Value>, typed: &Value) -> Option<
     Some(Value::Object(patch))
 }
 
+fn expected(inputs: &Map<String, Value>) -> String {
+    let choices: Vec<String> = inputs
+        .values()
+        .filter_map(|schema| {
+            let required = schema["required"].as_array();
+            let fields = schema["properties"].as_object()?.keys().map(|key| {
+                let needed = required.is_some_and(|keys| keys.iter().any(|name| name == key));
+                if needed {
+                    format!("{} (required)", spelling(key))
+                } else {
+                    spelling(key)
+                }
+            });
+            Some(fields.collect::<Vec<_>>().join(", "))
+        })
+        .collect();
+    format!(
+        "A field is missing or doesn't fit. This takes {}.",
+        choices.join(", or ")
+    )
+}
+
+fn ready_copies(current: &Value) -> Result<Value, String> {
+    let ready: Vec<Value> = current
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|copy| copy["blocked"].is_null())
+        .map(|copy| {
+            json!({
+                "machineId": copy["machineId"],
+                "repositoryKey": copy["repositoryKey"],
+                "path": copy["path"],
+            })
+        })
+        .collect();
+    if ready.is_empty() {
+        return Err(invalid(
+            "None of these copies can be pulled. Run fleetfrog actions pull --target <target> to see why.",
+        ));
+    }
+    Ok(Value::Array(ready))
+}
+
 impl Account {
     pub async fn settings(
         &self,
@@ -71,6 +115,11 @@ impl Account {
             self.resolve("machines-show", &mut filter).await?;
             query["target"] = filter["machine"].take();
         }
+        if query["area"] == "library-item" && query["target"].is_string() {
+            let mut filter = json!({"item":query["target"]});
+            self.resolve("library-show", &mut filter).await?;
+            query["target"] = filter["item"].take();
+        }
         let area = args["area"].as_str().unwrap_or_default();
         let repo_action = matches!(
             area,
@@ -79,7 +128,35 @@ impl Account {
         if repo_action && let Some(name) = query["target"].as_str() {
             query["target"] = json!(self.action_target(area, name).await?);
         }
-        let mut page = self.call("actions-list", query.clone()).await?;
+        if query.get("target").is_none() {
+            match area {
+                "batch" => {
+                    return Err(invalid(
+                        "Choose one with --target <batch-id>. Run fleetfrog actions activity to find it.",
+                    ));
+                }
+                "library-item" => {
+                    return Err(invalid("Choose a Library item with --target <item>."));
+                }
+                _ => {}
+            }
+        }
+        let mut page = match self.call("actions-list", query.clone()).await {
+            Err(error) if !fleet && query["area"].is_string() => {
+                let all = self.call("actions-list", json!({})).await?;
+                let known = all["areas"]
+                    .as_array()
+                    .is_some_and(|areas| areas.contains(&query["area"]));
+                return Err(if known {
+                    error
+                } else {
+                    invalid(
+                        "There are no settings with that name. Run fleetfrog settings to see them all.",
+                    )
+                });
+            }
+            answer => answer?,
+        };
         if let Some(areas) = page["areas"].as_array_mut() {
             areas.retain(|a| command.fleet_areas.iter().any(|n| a == n) == fleet);
         }
@@ -128,6 +205,9 @@ impl Account {
             self.resolve("machines-show", &mut filter).await?;
             given.insert("machine-id".to_owned(), filter["machine"].take());
         }
+        if area == "pull" && !given.contains_key("targets") {
+            given.insert("targets".into(), ready_copies(&page["current"])?);
+        }
         if !fleet && given.is_empty() {
             return Err(invalid("Give at least one setting to change."));
         }
@@ -151,9 +231,7 @@ impl Account {
             changes(schema, &given, &args["input"]).map(|patch| (action, patch))
         });
         let Some((action, input)) = candidates.next() else {
-            return Err(invalid(
-                "Check the fields and required values with the list command.",
-            ));
+            return Err(invalid(&expected(inputs)));
         };
         if candidates.next().is_some() {
             return Err(invalid(
@@ -183,7 +261,7 @@ impl Account {
                     &input,
                     &json!({"machineNames":names}),
                 );
-                eprint!("{review}[y/N] ");
+                eprint!("{} [y/N] ", review.trim_end());
             }
             io::stderr()
                 .flush()

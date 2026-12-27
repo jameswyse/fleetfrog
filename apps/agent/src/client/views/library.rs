@@ -129,7 +129,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         page.table(
             0,
             &[
-                column("TITLE").shrinks_to(24),
+                column("TITLE").gives_way_to(30),
                 column("WHERE").shrinks_to(12),
                 column("KIND").optional(),
                 column("SIZE").right().optional(),
@@ -202,7 +202,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             None,
         );
     }
-    page.line(0, &[cell(&item.link).quiet()]);
+    page.link(0, &item.link);
     if item.files.len() > 1 || item.content.is_none() {
         page.heading("Files");
         let rows: Vec<Vec<Cell>> = item
@@ -249,7 +249,7 @@ pub fn saved(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     } else {
         format!("Saved {title} to the Library.")
     });
-    page.line(0, &[cell(answer["link"].as_str()?).quiet()]);
+    page.link(0, answer["link"].as_str()?);
     if let Some(left) = answer["leftOut"].as_array() {
         page.note(format!(
             "Left out {}, such as links and hidden files:",
@@ -327,8 +327,7 @@ pub fn edited(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     if let Some(folder) = input["folder"].as_str().filter(|folder| !folder.is_empty()) {
         done.push(format!("filed under {folder}"));
     }
-    page.title(format!("Updated {title}."));
-    page.facts(0, &[&done.join(", ")], None);
+    page.title(format!("Updated {title}: {}.", done.join(", ")));
     Some(())
 }
 
@@ -346,6 +345,6 @@ pub fn archived(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
 pub fn restored(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
     let link = answer["link"].as_str()?;
     page.title(format!("Restored {}.", typed(input, "item")));
-    page.line(0, &[cell(link).quiet()]);
+    page.link(0, link);
     Some(())
 }

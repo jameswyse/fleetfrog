@@ -1,11 +1,6 @@
+use super::page::clean;
 use serde_json::Value;
 use std::fmt::Write;
-
-fn clean(text: &str) -> String {
-    text.chars()
-        .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t'))
-        .collect()
-}
 
 fn label(name: &str) -> String {
     let mut text = String::new();

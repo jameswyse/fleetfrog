@@ -80,7 +80,19 @@ pub fn shorten(text: &str, room: usize) -> String {
     )
 }
 
-fn wrap(text: &str, room: usize) -> Vec<String> {
+fn shorten_start(text: &str, room: usize) -> String {
+    if width(text) <= room {
+        return text.to_owned();
+    }
+    let kept = text
+        .char_indices()
+        .map(|(at, _)| &text[at..])
+        .find(|end| !end.starts_with('\u{200d}') && width(end) < room)
+        .unwrap_or_default();
+    format!("{ELLIPSIS}{kept}")
+}
+
+pub fn wrap(text: &str, room: usize) -> Vec<String> {
     let room = room.max(1);
     let mut lines = Vec::new();
     for paragraph in text.lines() {
@@ -146,6 +158,8 @@ pub struct Column {
     right: bool,
     shrinks_to: Option<usize>,
     optional: bool,
+    keeps_end: bool,
+    gives_way: bool,
 }
 
 pub fn column(title: &'static str) -> Column {
@@ -154,6 +168,8 @@ pub fn column(title: &'static str) -> Column {
         right: false,
         shrinks_to: None,
         optional: false,
+        keeps_end: false,
+        gives_way: false,
     }
 }
 
@@ -168,10 +184,38 @@ impl Column {
         self
     }
 
+    pub fn gives_way_to(mut self, least: usize) -> Column {
+        self.gives_way = true;
+        self.shrinks_to(least)
+    }
+
+    pub fn keeps_end(mut self) -> Column {
+        self.keeps_end = true;
+        self
+    }
+
     pub fn optional(mut self) -> Column {
         self.optional = true;
         self
     }
+}
+
+fn cut(
+    columns: &[Column],
+    widths: &mut [Option<usize>],
+    mut excess: usize,
+    willing: fn(&Column) -> bool,
+) -> usize {
+    for (column, wide) in columns.iter().zip(widths).rev() {
+        if let (Some(least), Some(wide)) = (column.shrinks_to, wide.as_mut())
+            && willing(column)
+        {
+            let cut = excess.min(wide.saturating_sub(least));
+            *wide -= cut;
+            excess -= cut;
+        }
+    }
+    excess
 }
 
 fn fit(columns: &[Column], natural: &[usize], room: usize) -> Vec<Option<usize>> {
@@ -182,29 +226,26 @@ fn fit(columns: &[Column], natural: &[usize], room: usize) -> Vec<Option<usize>>
     loop {
         let shown = widths.iter().flatten().count();
         let total = widths.iter().flatten().sum::<usize>() + GAP * shown.saturating_sub(1);
-        let mut excess = total.saturating_sub(room);
         let mut fitted = widths.clone();
-        for (column, wide) in columns.iter().zip(&mut fitted).rev() {
-            if let (Some(least), Some(wide)) = (column.shrinks_to, wide.as_mut()) {
-                let cut = excess.min(wide.saturating_sub(least));
-                *wide -= cut;
-                excess -= cut;
-            }
-        }
+        let mut excess = total.saturating_sub(room);
+        excess = cut(columns, &mut fitted, excess, |column| column.gives_way);
+        excess = cut(columns, &mut fitted, excess, |column| column.optional);
         if excess == 0 {
             return fitted;
         }
-        let Some(dropped) =
+        if let Some(dropped) =
             (0..columns.len()).rfind(|&at| columns[at].optional && widths[at].is_some())
-        else {
-            for wide in fitted.iter_mut().flatten().rev() {
-                let cut = excess.min(wide.saturating_sub(4));
-                *wide -= cut;
-                excess -= cut;
-            }
-            return fitted;
-        };
-        widths[dropped] = None;
+        {
+            widths[dropped] = None;
+            continue;
+        }
+        excess = cut(columns, &mut fitted, excess, |_| true);
+        for wide in fitted.iter_mut().flatten().rev() {
+            let cut = excess.min(wide.saturating_sub(4));
+            *wide -= cut;
+            excess -= cut;
+        }
+        return fitted;
     }
 }
 
@@ -253,6 +294,12 @@ impl<'a> Page<'a> {
         self.out.push('\n');
     }
 
+    pub fn choice(&mut self, name: &str, about: &str) {
+        let name = self.screen.paint(Tone::Accent, name);
+        self.out.push_str(format!("  {name}  {about}").trim_end());
+        self.out.push('\n');
+    }
+
     pub fn heading(&mut self, text: impl AsRef<str>) {
         self.gap();
         let text = shorten(&one_line(text.as_ref()), self.screen.width);
@@ -282,6 +329,13 @@ impl<'a> Page<'a> {
             self.out.push('\n');
         }
         left_out
+    }
+
+    pub fn link(&mut self, indent: usize, link: &str) {
+        self.out.push_str(&" ".repeat(indent));
+        self.out
+            .push_str(&self.screen.paint(Tone::Accent, &one_line(link)));
+        self.out.push('\n');
     }
 
     pub fn facts(&mut self, indent: usize, facts: &[&str], kept: Option<&str>) {
@@ -356,7 +410,11 @@ impl<'a> Page<'a> {
             let mut first = true;
             for ((column, cell), wide) in columns.iter().zip(row).zip(&widths) {
                 let Some(wide) = *wide else { continue };
-                let text = shorten(&cell.text, wide);
+                let text = if column.keeps_end {
+                    shorten_start(&cell.text, wide)
+                } else {
+                    shorten(&cell.text, wide)
+                };
                 let spare = wide - width(&text);
                 if !first {
                     padding += GAP;
@@ -380,8 +438,59 @@ impl<'a> Page<'a> {
 
     pub fn note(&mut self, text: impl AsRef<str>) {
         self.gap();
-        self.prose(0, Tone::Quiet, text.as_ref(), None);
+        self.say(Tone::Quiet, text.as_ref());
     }
+
+    pub fn say(&mut self, tone: Tone, text: &str) {
+        if width(&clean(text)) <= self.screen.width {
+            self.prose(0, tone, text, None);
+            return;
+        }
+        let mut words = String::new();
+        for sentence in sentences(text) {
+            if !sentence.contains("fleetfrog ") && !sentence.contains(" --before ") {
+                if !words.is_empty() {
+                    words.push(' ');
+                }
+                words.push_str(sentence);
+                continue;
+            }
+            if !words.is_empty() {
+                self.prose(0, tone, &std::mem::take(&mut words), None);
+            }
+            self.out
+                .push_str(&self.screen.paint(tone, &one_line(sentence)));
+            self.out.push('\n');
+        }
+        if !words.is_empty() {
+            self.prose(0, tone, &words, None);
+        }
+    }
+}
+
+fn sentences(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut start = 0;
+    let mut quoted = false;
+    let mut before = ' ';
+    for (at, ch) in text.char_indices() {
+        let after = text[at + ch.len_utf8()..].chars().next().unwrap_or(' ');
+        if ch == '\'' {
+            if quoted {
+                quoted = !matches!(after, ' ' | '.' | ',');
+            } else {
+                quoted = matches!(before, ' ' | '=');
+            }
+        }
+        if !quoted && after == ' ' && ch == '.' {
+            found.push(text[start..=at].trim());
+            start = at + 1;
+        }
+        before = ch;
+    }
+    found.push(text[start..].trim());
+    found.retain(|sentence| !sentence.is_empty());
+    found
 }
 
 pub fn shell_word(text: &str) -> String {
@@ -477,7 +586,7 @@ mod tests {
             page.finish()
         };
         assert!(table(60).contains("/home/kit/orchard"));
-        assert!(table(34).contains("orchard  feature/pears  /home/ki…"));
+        assert!(table(34).contains("orchard  feature/pears  /home/kit…"));
         assert!(table(24).contains("orchard  feature/pears\n"));
         assert!(table(16).contains("orchard  featur…\n"));
     }
@@ -493,7 +602,7 @@ mod tests {
             Some(2),
         );
         assert_eq!(left, 1);
-        assert_eq!(page.finish(), "  One long sentence\n  about pears in…\n");
+        assert_eq!(page.finish(), "  One long sentence\n  about pears in th…\n");
     }
 
     #[test]
