@@ -7,6 +7,22 @@ use std::process::Stdio;
 use support::World;
 
 #[tokio::test]
+async fn a_closed_reader_does_not_fail_a_successful_update_check() {
+    let world = World::new().await;
+    world.state().target_version = Some(env!("FLEETFROG_AGENT_VERSION"));
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = world
+        .command(&["check-update"])
+        .stdout(writer)
+        .status()
+        .await
+        .unwrap();
+    assert_eq!(world.state().requests, ["TargetVersion"]);
+    assert!(status.success());
+}
+
+#[tokio::test]
 async fn released_updaters_check_the_saved_pairing_before_replacing_the_agent() {
     let world = World::new().await;
     world.write("config/agent.json", "broken pairing", 0);

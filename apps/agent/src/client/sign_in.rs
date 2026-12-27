@@ -6,7 +6,7 @@ use aws_lc_rs::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::{
     env, fs, io,
@@ -220,14 +220,18 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
         if !open_browser(&link) {
             return Err("Could not open a browser. Run `fleetfrog login --no-browser`.".into());
         }
-        eprintln!("Approve access in your browser. If it didn't open, use --no-browser.\n{link}");
+        let _ = writeln!(
+            io::stderr(),
+            "Approve access in your browser. If it didn't open, use --no-browser.\n{link}"
+        );
         timeout(Duration::from_secs(300), callback(listener, &hub, &state))
             .await
             .map_err(|_| "Sign-in timed out.")??
     } else {
-        eprintln!(
+        writeln!(
+            io::stderr(),
             "Open this link to approve access.\n{link}\nPaste the one-use code here and press Enter."
-        );
+        ).map_err(|_| CANCELLED)?;
         let line = if io::stdin().is_terminal() {
             rpassword::read_password().map_err(|_| CANCELLED)?
         } else {

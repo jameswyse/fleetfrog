@@ -10,7 +10,7 @@ mod sign_in;
 use crate::{config, runtime, service};
 use serde_json::{Value, json};
 use std::{
-    io::{self, IsTerminal},
+    io::{self, IsTerminal, Write},
     process::ExitCode,
 };
 
@@ -20,9 +20,13 @@ fn diagnostic(raw: &str, reason: &str, code: u8) -> ExitCode {
         .filter(|p| p["message"].is_string())
         .unwrap_or_else(|| json!({"reason":reason,"message":raw}));
     if io::stderr().is_terminal() {
-        eprintln!("{}", output::text(&problem["message"]).trim_end());
+        let _ = writeln!(
+            io::stderr(),
+            "{}",
+            output::text(&problem["message"]).trim_end()
+        );
     } else {
-        eprintln!("{problem}");
+        let _ = writeln!(io::stderr(), "{problem}");
     }
     ExitCode::from(
         if matches!(
@@ -46,6 +50,18 @@ fn usage_error(message: &str) -> ExitCode {
         "Invalid",
         2,
     )
+}
+
+pub fn output_status(result: io::Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+        Err(error) => report_failure(&format!("Could not write the result: {error}")),
+    }
+}
+
+pub fn output_line(value: impl std::fmt::Display) -> ExitCode {
+    output_status(writeln!(io::stdout(), "{value}"))
 }
 
 pub fn status(include_client: bool, json: bool) -> ExitCode {
@@ -85,8 +101,7 @@ pub fn status(include_client: bool, json: bool) -> ExitCode {
         }
         Err(_) => return report_failure("Could not read the machine pairing."),
     };
-    println!("{result}");
-    ExitCode::SUCCESS
+    output_line(result)
 }
 
 fn finish(answer: Result<Value, String>, json: bool) -> ExitCode {
@@ -94,11 +109,10 @@ fn finish(answer: Result<Value, String>, json: bool) -> ExitCode {
         Err(message) => report_failure(&message),
         Ok(value) => {
             if json || !io::stdout().is_terminal() {
-                println!("{value}");
+                output_line(value)
             } else {
-                print!("{}", output::text(&value));
+                output_status(write!(io::stdout(), "{}", output::text(&value)))
             }
-            ExitCode::SUCCESS
         }
     }
 }
@@ -203,7 +217,7 @@ async fn execute(
                 ids[&field.key] = input[&field.key].clone();
             }
         }
-        eprintln!("{ids}");
+        let _ = writeln!(io::stderr(), "{ids}");
     }
     let result = account.call(&command.tool, request.input).await?;
     if (name == "repos-show" && result["repositories"] == json!([]))
