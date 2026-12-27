@@ -124,9 +124,15 @@ export const undoMovesInto = Effect.fn("History.undoMovesInto")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`update history_sessions
+  const restored = yield* sql`update history_sessions
     set assigned_project=null,previous_projects=array_append(previous_projects,assigned_project)
-    where owner=${owner} and assigned_project=${project}`;
+    where owner=${owner} and assigned_project=${project}
+    returning session`.pipe(Effect.flatMap(decodeMatched));
+
+  yield* separateCodexCopies(
+    owner,
+    restored.map(({ session }) => session),
+  );
 });
 
 const scratchpad =

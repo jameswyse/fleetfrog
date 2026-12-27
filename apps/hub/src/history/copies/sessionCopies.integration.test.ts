@@ -1625,3 +1625,42 @@ test(
     }),
   ),
 );
+
+test(
+  "deleting the project shared by Codex copies restores each session to its own project list",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        reader,
+        rpc,
+        owner,
+        project,
+        otherProject,
+        original,
+        copy,
+        copyFinder,
+        create,
+        editor,
+      } = yield* copiesInSeparateProjects;
+
+      const projectId = randomUUID();
+      yield* create(projectId, editor.client, "remote:example.test/garden");
+
+      const move = (session: typeof SessionId.Type, from: string) =>
+        rpc(owner, { _tag: "Move", session, from, project: projectId });
+
+      assert.equal((yield* move(original.id, otherProject)).outcome, "Success");
+      assert.equal((yield* move(copy.id, project)).outcome, "Success");
+      yield* copyFinder.findCopies;
+      assert.match(yield* listed(reader.client), [{ session: copy.id }]);
+
+      const deletion = { _tag: "Delete", projectId, revision: 2, commandId: randomUUID() };
+      assert.equal((yield* rpc(owner, deletion)).outcome, "Success");
+      yield* copyFinder.findCopies;
+
+      const inProject = (id: string) => reader.client("Sessions", { projects: [id] });
+      assert.match((yield* inProject(otherProject)).sessions, [{ session: original.id }]);
+      assert.match((yield* inProject(project)).sessions, [{ session: copy.id }]);
+    }),
+  ),
+);
