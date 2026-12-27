@@ -129,6 +129,8 @@ Session search matches an exact phrase, so a word or two that someone probably u
 
 Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.
 
+With both **Allow reading sessions** and **Allow repo and machine actions**, pass a prompt's ordinal as `prompt` to `sessions-timeline` to see CPU and memory use across the machine while it ran. While a prompt is still running, the readings stop at its last recorded step. The answer omits `machineUsage` if there are none.
+
 Check the sample time when comparing disk and memory use on offline machines. Disk usage treats purgeable space as free.
 
 ## Items in a chat

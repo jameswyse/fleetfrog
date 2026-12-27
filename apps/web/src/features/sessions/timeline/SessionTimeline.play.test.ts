@@ -5,10 +5,11 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { windowSize } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { openPage } from "../openSessionsPage.ts";
-import { lidSession, orderedValves, pumpSession, ran } from "../testSessions.ts";
+import { lidSession, orderedValves, pumpSession, ran, studio } from "../testSessions.ts";
 
 import type { RowPlace } from "./timelineRows.ts";
 
@@ -86,6 +87,9 @@ test(
       );
 
       yield* follow(link("Timeline"));
+      yield* play
+        .expect(HtmlLocator.role("region", { name: "Machine use during this prompt" }))
+        .toBeAbsent();
       assert.equal(address(), `/sessions/${pumpSession}?at=500&view=timeline`);
       yield* play.expect(Locator.text("Ordered.")).toExist();
 
@@ -294,6 +298,35 @@ test(
       yield* told("sessions");
       assert.equal(play.root.query(partial), undefined);
       assert(play.root.query(Locator.text("About $1.50 with subagents")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a prompt shows machine averages and peaks only for available readings",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, go } = yield* openPage(AppRoute.Sessions());
+      yield* Ref.set(hub.steps, {
+        ...orderedValves,
+        machineUsage: {
+          machineId: MachineId.make(studio),
+          cpu: { average: 0.5, peak: 0.75, readings: 2 },
+          memory: { average: 0.25, peak: 0.25, readings: 1 },
+          samples: [
+            { offsetMs: 20000, cpu: 0.25, memory: null },
+            { offsetMs: 80000, cpu: 0.75, memory: 0.25 },
+          ],
+        },
+      });
+      yield* go(AppRoute.print(timelineOf(500)));
+      yield* play
+        .expect(HtmlLocator.role("region", { name: "Machine use during this prompt" }))
+        .toExist();
+      yield* play.expect(Locator.text("50% average")).toExist();
+      yield* play.expect(Locator.text("75% peak")).toExist();
+      yield* play.expect(Locator.text("1 reading")).toExist();
+      assert.equal(play.root.query(Locator.text("25% peak")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

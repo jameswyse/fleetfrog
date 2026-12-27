@@ -210,7 +210,7 @@ export const placeFamily = Effect.fnUntraced(function* (
   session: typeof SessionId.Type,
   during?: number,
 ) {
-  const { numbering } = yield* openSession(reader, session);
+  const { numbering, machine } = yield* openSession(reader, session);
   const earlierCopies = yield* readEarlierCopies(reader, session);
   const [root, ...others] = yield* readFamily(reader, session, earlierCopies);
   const isCopy = (id: string | null) => earlierCopies.some((copy) => copy === id);
@@ -297,6 +297,7 @@ export const placeFamily = Effect.fnUntraced(function* (
 
   return {
     numbering,
+    machine,
     prompts: promptRuns,
     runs,
     responses: placedResponses,

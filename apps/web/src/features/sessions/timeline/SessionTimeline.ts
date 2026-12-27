@@ -17,10 +17,17 @@ import { describeFailure, failureOf } from "../sessionFailure.ts";
 import { noText } from "../sessionList.ts";
 import { originOf } from "../sessionOrigin.ts";
 import { ReadPromptSteps, refreshReader } from "../sessionQueries.ts";
+import { machineUsage } from "./machineUsage.ts";
 import { StepDetails } from "./StepDetails.ts";
 import { splitParts } from "./timelineLabels.ts";
 import { isWithin, openedRows, rowKey, RowPlace, type TimelineRow } from "./timelineRows.ts";
-import { promptLength, rowButton, RowKeyName, timelineTable } from "./TimelineTable.ts";
+import {
+  promptLength,
+  promptScale,
+  rowButton,
+  RowKeyName,
+  timelineTable,
+} from "./TimelineTable.ts";
 import { splitTime } from "./timeSplit.ts";
 
 import type { PromptSteps } from "@fleetfrog/protocol/domain/history";
@@ -343,6 +350,8 @@ export const SessionTimeline = Html.component({
               .key("steps")
               .class("rounded-lg border border-line bg-surface")
               .children(
+                steps.machineUsage !== undefined &&
+                  machineUsage(h, steps.machineUsage, promptScale(steps)),
                 table(h, {
                   steps,
                   rows: shown,

@@ -12,6 +12,7 @@ import { buildSteps } from "./buildSteps.ts";
 import { eventTime, formatTime, later, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { promptOf, runsWithWork } from "./placeRuns.ts";
+import { readPromptMachineUsage } from "./readPromptMachineUsage.ts";
 import {
   addCosts,
   addRuns,
@@ -237,9 +238,13 @@ export const readPromptSteps = Effect.fnUntraced(function* (
     };
   };
 
+  const main = timelineRun(prompt);
+  const machineUsage = yield* readPromptMachineUsage(family.machine, prompt.at, main.end);
+
   return {
+    ...(machineUsage && { machineUsage }),
     ...(family.numbering !== undefined && { numbering: family.numbering }),
     startedAt: formatTime(prompt.at),
-    runs: [timelineRun(prompt), ...working.filter((run) => run !== prompt).map(timelineRun)],
+    runs: [main, ...working.filter((run) => run !== prompt).map(timelineRun)],
   } satisfies PromptSteps;
 });
