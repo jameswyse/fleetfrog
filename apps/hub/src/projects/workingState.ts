@@ -27,7 +27,6 @@ export function workingState({ status, worktree, github }: Checkout): WorkingSta
   const upstream = head._tag === "Branch" && !head.upstream?.gone ? head.upstream : null;
   const current = branches.items.find(({ name }) => head._tag === "Branch" && name === head.name);
   const detached = head._tag === "Detached" ? head.unpushedCommits : undefined;
-  const unpushed = branches.items.filter((branch) => unpushedCommits(branch, merged)).length;
 
   return {
     uncommitted: changed.total + untracked.total,
@@ -38,7 +37,12 @@ export function workingState({ status, worktree, github }: Checkout): WorkingSta
     behind: upstream?.behind ?? null,
     ...(worktree._tag === "Main" && {
       stashes: stashes.total,
-      unpushedBranches: branches.total > branches.items.length ? null : unpushed,
+      unpushedBranches:
+        branches.total > branches.items.length
+          ? null
+          : branches.items
+              .filter((branch) => unpushedCommits(branch, merged))
+              .map(({ name }) => name),
     }),
   };
 }

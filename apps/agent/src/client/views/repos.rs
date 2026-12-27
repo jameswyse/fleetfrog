@@ -47,16 +47,25 @@ struct State {
     stashes: u64,
     uncommitted: u64,
     #[serde(default, deserialize_with = "sent")]
-    unpushed_branches: Option<Option<u64>>,
+    unpushed_branches: Option<Option<Vec<String>>>,
 }
 
-fn sent<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<u64>>, D::Error> {
+fn sent<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<Vec<String>>>, D::Error> {
     Option::deserialize(value).map(Some)
 }
 
 pub fn work<'a>(copies: impl IntoIterator<Item = &'a Copy>) -> Vec<String> {
+    work_summary(copies, false)
+}
+
+fn copy_work(copy: &Copy) -> Vec<String> {
+    work_summary([copy], true)
+}
+
+fn work_summary<'a>(copies: impl IntoIterator<Item = &'a Copy>, show_names: bool) -> Vec<String> {
     let mut parts = Vec::new();
     let mut totals = [0; 5];
+    let mut names = Vec::new();
     let mut unreadable = 0;
     let mut uncounted = false;
     for copy in copies {
@@ -67,11 +76,18 @@ pub fn work<'a>(copies: impl IntoIterator<Item = &'a Copy>) -> Vec<String> {
         if let Some(operation) = &state.operation {
             parts.push(format!("{} in progress", operation.to_lowercase()));
         }
-        let branches = match state.unpushed_branches.flatten() {
-            Some(branches) if state.ahead.unwrap_or(0) == 0 => branches,
+        let unpushed = state.unpushed_branches.as_ref().and_then(Option::as_deref);
+        let branches = match unpushed {
+            Some(branches) if show_names => {
+                names.extend(branches.iter().map(String::as_str).filter(|name| {
+                    state.ahead.unwrap_or(0) == 0 || copy.branch.as_deref() != Some(*name)
+                }));
+                0
+            }
+            Some(branches) if state.ahead.unwrap_or(0) == 0 => branches.len() as u64,
             _ => 0,
         };
-        uncounted |= state.ahead.is_none() || state.unpushed_branches == Some(None);
+        uncounted |= state.ahead.is_none() || matches!(state.unpushed_branches, Some(None));
         for (total, value) in totals.iter_mut().zip([
             state.conflicts,
             state.uncommitted,
@@ -94,6 +110,9 @@ pub fn work<'a>(copies: impl IntoIterator<Item = &'a Copy>) -> Vec<String> {
         if value > 0 {
             parts.push(counted(value, one, many));
         }
+    }
+    if !names.is_empty() {
+        parts.push(format!("{} unpushed: {}", names.len(), names.join(", ")));
     }
     if uncounted {
         parts.push("unpushed work unknown".into());
@@ -195,7 +214,7 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
                 vec![
                     cell(&copy.machine).strong(),
                     branch(copy),
-                    work_cell(&work([copy])),
+                    work_cell(&copy_work(copy)),
                     cell(if behind > 0 {
                         count(behind)
                     } else {
@@ -217,7 +236,7 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             &[
                 column("MACHINE").shrinks_to(10),
                 column("BRANCH").shrinks_to(12),
-                column("LOCAL WORK").gives_way_to(24),
+                column("LOCAL WORK").shrinks_to(24),
                 column("TO PULL").right(),
                 column("KIND"),
                 column("STATUS"),
@@ -253,7 +272,7 @@ pub fn local(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 cell(&repo.label).strong(),
                 cell(&copy.machine),
                 branch(copy),
-                work_cell(&work([copy])),
+                work_cell(&copy_work(copy)),
                 seen(page, copy),
                 cell(&copy.path).quiet(),
             ]
@@ -265,7 +284,7 @@ pub fn local(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             column("REPO").shrinks_to(12),
             column("MACHINE").shrinks_to(10),
             column("BRANCH").shrinks_to(12),
-            column("LOCAL WORK").gives_way_to(24),
+            column("LOCAL WORK").shrinks_to(24),
             column("STATUS"),
             column("FOLDER").shrinks_to(14).keeps_end().optional(),
         ],

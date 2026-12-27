@@ -287,6 +287,19 @@ fn work_that_could_not_be_counted_is_not_none() {
 }
 
 #[test]
+fn repo_details_and_local_work_name_unpushed_branches() {
+    let mut answer = local();
+    answer["repositories"][0]["copies"][0]["branch"] = json!("main");
+    answer["repositories"][0]["copies"][0]["state"]["unpushedBranches"] =
+        json!(["main", "grafting"]);
+    for command in ["repos-show", "repos-local"] {
+        let shown = at(80, command, &answer, json!({}));
+        assert!(shown.contains("1 unpushed: grafting"), "{shown}");
+        assert!(!shown.contains("unpushed: main"), "{shown}");
+    }
+}
+
+#[test]
 fn a_waiting_request_says_what_it_would_do_at_any_width() {
     let answer = json!({"current": [{"requestId": "r", "action": "Discard",
         "name": "greenhouse-climate-controller", "machine": "potting-shed", "state": "Waiting",

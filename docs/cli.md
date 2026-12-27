@@ -34,7 +34,7 @@ fleetfrog library search 'bed drawing'
 
 `fleetfrog problems` lists the open problems in every project. Name a project to see all of its problems and their workarounds in full.
 
-Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote.
+Use a full name or an ID. Capitals don't matter. If a name matches several entries, choose an ID from the matches. From a checkout, try `fleetfrog repos show` or `fleetfrog projects show` without a name. A project lookup checks the current folder, then its Git remote. Run `fleetfrog repos local` before switching machines to see where unpushed branches and other unfinished work are still held.
 
 ## Make changes
 
