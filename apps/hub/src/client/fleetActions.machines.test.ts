@@ -374,9 +374,10 @@ test(
     Effect.gen(function* () {
       const { hub, machineId, act, review } = yield* adminClient({ updatesItself: true });
       const { tokenHash } = issueAgentToken();
+      const offlineId = MachineId.make(randomUUID());
       yield* hub.machines.create({
         ...(yield* hub.machines.find(machineId)),
-        id: MachineId.make(randomUUID()),
+        id: offlineId,
         owner: null,
         tokenHash,
         pairedAt: hub.now,
@@ -388,8 +389,13 @@ test(
       );
 
       assert(failure._tag === "InvalidAction");
-      assert.contains(failure.reason, "hasn't allowed updates");
-      assert.contains(failure.reason, "offline");
+
+      const [refused, offline] = [machineId, offlineId].map((id) =>
+        failure.reason.split("\n").find((line) => line.includes(id)),
+      );
+
+      assert.contains(refused ?? "", "hasn't allowed updates");
+      assert.contains(offline ?? "", "offline");
     }),
   ),
 );
@@ -518,7 +524,14 @@ test(
       yield* hub.machines.setArchiveFolder({ machineId, folder: "~/Archive" });
       const revision = yield* review("folders", machineId);
 
-      for (const path of ["orchard", "   ", "/orchard\0", "~/Archive/2025", "~/Archive/"]) {
+      for (const path of [
+        "orchard",
+        "   ",
+        "/orchard\0",
+        "~/Archive/2025",
+        "~/Archive/",
+        "~/Archive/../Projects",
+      ]) {
         assert.equal(
           (yield* Effect.flip(act("ChangeFolder", { machineId, change: "Add", path }, revision)))
             ._tag,

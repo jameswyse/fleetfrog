@@ -218,7 +218,10 @@ export const agentUpdateActions = Effect.gen(function* () {
     if (!restarting.length) {
       return yield* blockedAction(
         results
-          .map(({ name, skipped }) => `${name ?? "A machine"} wasn't updated. ${skipped}`)
+          .map(
+            ({ machineId, name, skipped }) =>
+              `${name === null ? machineId : `${name} (${machineId})`} wasn't updated. ${skipped}`,
+          )
           .join("\n"),
       );
     }

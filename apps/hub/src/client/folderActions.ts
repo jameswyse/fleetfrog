@@ -1,5 +1,3 @@
-import { posix } from "node:path";
-
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -26,8 +24,6 @@ import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import type { Grant } from "../approvals/approvalRequests.ts";
 import type { RecordChange } from "../settings/changeSettings.ts";
-
-const shownCopies = 10;
 
 export const ChangeFolder = Schema.Struct({
   machineId: MachineId,
@@ -117,7 +113,7 @@ function changeProblem(
     return null;
   }
 
-  const expand = (folder: string) => posix.resolve(expandHome(folder, info.homeDirectory));
+  const expand = (folder: string) => expandHome(folder, info.homeDirectory).replace(/\/+$/, "");
 
   if (archiveFolder !== null && isWithin(expand(path), expand(archiveFolder))) {
     return "Choose a folder outside the Archive folder. Adding this one would turn the Archive off.";
@@ -182,7 +178,7 @@ export const folderActions = Effect.gen(function* () {
       return {
         result: {
           filesDeleted: 0,
-          stopsTracking: { total: untracked.length, copies: untracked.slice(0, shownCopies) },
+          stopsTracking: { total: untracked.length, copies: untracked },
         },
         help: `No files were deleted. FleetFrog stops tracking these copies ${
           machine.connection._tag === "Online"
