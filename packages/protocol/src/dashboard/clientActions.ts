@@ -8,6 +8,10 @@ export const fleetCommands = [
   "stash",
   "discard",
   "rescan",
+  "inspect",
+  "disk-use",
+  "update-agent",
+  "folders",
 ] as const;
 
 export const libraryItemArea = "library-item";
@@ -22,6 +26,9 @@ export const fleetAreas = [
   "disks",
   "activity",
   "batch",
+  "inspection",
+  "inspection-files",
+  "disk-use-copies",
 ] as const;
 
 export const ActionsQuery = Schema.Struct({

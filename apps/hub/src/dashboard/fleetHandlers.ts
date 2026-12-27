@@ -10,22 +10,21 @@ import {
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
-import { changeRoots, FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
-import { FolderRequests } from "../agents/folderRequests.ts";
-import { InspectionRequests } from "../agents/inspectionRequests.ts";
+import { inspectCheckout } from "../agents/inspectCheckout.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { localWork } from "../catalogue/localWork.ts";
 import { folderSessions, withFolderSessions } from "../history/folderSessions.ts";
+import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
-import { searchedFolders } from "../machines/searchedFolders.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { changeMachineSettings } from "../settings/changeMachineSettings.ts";
@@ -48,8 +47,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const machines = yield* MachineStore;
     const offers = yield* PairingOffers;
     const audit = yield* AuditLog;
-    const folders = yield* FolderRequests;
-    const inspections = yield* InspectionRequests;
+    const createFolder = yield* createRepositoryFolder;
+    const inspect = yield* inspectCheckout;
     const diskUse = yield* DiskUseMeasurements;
     const updates = yield* AgentUpdates;
     const liveUsage = yield* LiveUsage;
@@ -220,23 +219,10 @@ export const FleetHandlers = FleetRpcs.toLayer(
       StopMeasuringDiskUse: ({ machineId }) => diskUse.stop(machineId),
       DeleteMachineGroup: (input) =>
         machineSettings.DeleteMachineGroup(input).pipe(commitMachineChange(), rpcStorage),
-      SetDiscoveryRoots: ({ machineId, ...change }) =>
-        Effect.gen(function* () {
-          const machine = yield* machines.findForChange(machineId);
-          const roots = changeRoots(machine.discoveryRoots, change);
-
-          if (Equal.equals(roots, machine.discoveryRoots)) {
-            return;
-          }
-
-          yield* machines.setDiscoveryRoots({ machineId, roots });
-          yield* recordChange({
-            _tag: "DiscoveryRootsChanged",
-            machineId,
-            machineName: machineLabel(machine),
-            roots,
-          });
-        }).pipe(commitMachineChange(sessions.reconfigure(machineId)), rpcStorage),
+      SetDiscoveryRoots: (input) =>
+        machineSettings
+          .SetDiscoveryRoots(input)
+          .pipe(commitMachineChange(sessions.reconfigure(input.machineId)), rpcStorage),
       SetSessionCollection: (update) =>
         Effect.gen(function* () {
           const machine = yield* machines.findForChange(update.machineId);
@@ -256,50 +242,12 @@ export const FleetHandlers = FleetRpcs.toLayer(
             ...update,
           });
         }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
-      CreateRepositoryFolder: ({ machineId, path }) =>
-        Effect.gen(function* () {
-          const machine = yield* machines.find(machineId);
-          const { discoveryRoots, archiveFolder } = searchedFolders(machine);
-
-          if (!discoveryRoots.includes(path) && archiveFolder !== path) {
-            return FolderOutcome.cases.Failed.make({
-              message: `${path} isn't one of ${machineLabel(machine)}'s repository folders or its Archive folder.`,
-            });
-          }
-
-          const outcome = yield* folders.create(machineId, path);
-
-          if (outcome._tag === "Created") {
-            yield* recordCompleted(
-              {
-                _tag: "RepositoryFolderCreated",
-                machineId,
-                machineName: machineLabel(machine),
-                path,
-              },
-              machineId,
-            );
-          }
-
-          return outcome;
-        }).pipe(rpcStorage),
+      CreateRepositoryFolder: (input) =>
+        createFolder(input, (event) => recordCompleted(event, input.machineId)).pipe(rpcStorage),
       ForgetCheckout: (selection) =>
         checkouts.forget(selection).pipe(Effect.andThen(feed.invalidate), rpcStorage),
-      InspectCheckout: ({ machineId, path, worktree }) =>
-        Effect.gen(function* () {
-          yield* machines.find(machineId);
-          const entries = yield* checkouts.onMachine(machineId);
-
-          if (entries.get(path)?.unavailable || (worktree && entries.get(worktree)?.unavailable)) {
-            return {
-              _tag: "Failed",
-              message:
-                "The checkout is unavailable. Reconnect the drive or check that the agent can still read the folder.",
-            } as const;
-          }
-
-          return yield* inspections.inspect({ machineId, path, worktree });
-        }).pipe(rpcStorage),
+      InspectCheckout: (selection) =>
+        machines.find(selection.machineId).pipe(Effect.andThen(inspect(selection)), rpcStorage),
       RemoveMachine: ({ machineId }) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(machineId);

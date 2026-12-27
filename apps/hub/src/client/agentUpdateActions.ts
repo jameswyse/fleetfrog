@@ -1,0 +1,221 @@
+import { Effect, Schema } from "effect";
+
+import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
+import {
+  agentBehindHub,
+  canUpdateAgent,
+  updateRefusal,
+} from "@fleetfrog/protocol/domain/agentUpdate";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import { ActivityStore } from "../activity/activityStore.ts";
+import { AgentUpdates } from "../agents/agentUpdates.ts";
+import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { isStorageError, logStorageFailure } from "../persistence/storageFailure.ts";
+import { blockedAction, matchesReview, type Reviewed } from "./gitActions.ts";
+import { revisionOf } from "./settingActions.ts";
+
+import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+
+import type { Grant } from "../approvals/approvalRequests.ts";
+import type { RecordChange } from "../settings/changeSettings.ts";
+
+export const UpdateAgent = Schema.Struct({
+  target: Schema.NonEmptyString,
+  machineIds: Schema.optionalKey(Schema.NonEmptyArray(MachineId)),
+});
+
+type RunCounts = ReadonlyMap<string, number>;
+
+function updateState(machine: Machine, hubVersion: string) {
+  const { update } = machine;
+
+  if (update?._tag === "Missing") {
+    return { state: "NotBack", version: update.version } as const;
+  }
+
+  if (!agentBehindHub(machine, hubVersion)) {
+    return { state: "UpToDate" } as const;
+  }
+
+  if (update?._tag === "Failed") {
+    return { state: "Failed", version: update.version, message: update.message } as const;
+  }
+
+  return update ? ({ state: "Updating" } as const) : ({ state: "OutOfDate" } as const);
+}
+
+function updateProblem(machine: Machine, hubVersion: string, runs: number) {
+  if (!agentBehindHub(machine, hubVersion)) {
+    return "The agent is up to date.";
+  }
+
+  if (machine.connection._tag === "Offline") {
+    return "It's offline. Reconnect it first.";
+  }
+
+  if (machine.update?._tag === "Updating") {
+    return "An update is already in progress.";
+  }
+
+  if (runs > 0) {
+    return "Repo actions are queued or running, and restarting the agent would stop them. Wait for them to finish or cancel them.";
+  }
+
+  return (
+    updateRefusal(machine) ??
+    (canUpdateAgent(machine, hubVersion) ? null : "The agent can't update right now.")
+  );
+}
+
+function updatePage({ machines, hubVersion }: Fleet, runs: RunCounts, target: string) {
+  const selected = machines.filter(
+    (machine) =>
+      machine.id === target ||
+      (target === "all" &&
+        (agentBehindHub(machine, hubVersion) || machine.update?._tag === "Missing")),
+  );
+
+  const identities = new Map(
+    selected.map(({ id, pairedAt, info, update }) => [
+      id,
+      revisionOf("agent", [pairedAt, info.agentVersion, update?._tag ?? null, update?.version]),
+    ]),
+  );
+
+  return {
+    current: {
+      hubVersion,
+      machines: selected.map((machine) => {
+        const inProgress = runs.get(machine.id) ?? 0;
+
+        return {
+          machineId: machine.id,
+          name: machineLabel(machine),
+          agentVersion: machine.info.agentVersion,
+          update: updateState(machine, hubVersion),
+          runsInProgress: inProgress,
+          blocked: updateProblem(machine, hubVersion, inProgress),
+        };
+      }),
+      ...(target === "all" && { otherMachines: machines.length - selected.length }),
+    },
+    identities,
+    revision: revisionOf("update-agent", [target, hubVersion, ...identities]),
+  };
+}
+
+export const agentUpdateActions = Effect.gen(function* () {
+  const feed = yield* FleetFeed;
+  const updates = yield* AgentUpdates;
+  const activity = yield* ActivityStore;
+
+  const page = Effect.fnUntraced(function* (caller: Grant, target: string, fresh?: boolean) {
+    const unfinished = yield* activity.unfinished({ _tag: "All" });
+    const runs = Map.groupBy(unfinished, ({ machineId }) => machineId);
+
+    return updatePage(
+      yield* feed.current(caller.role, fresh),
+      new Map([...runs].map(([machineId, { length }]) => [machineId, length])),
+      target,
+    );
+  });
+
+  const read = Effect.fnUntraced(function* (caller: Grant, target: string) {
+    const found = yield* page(caller, target);
+
+    if (target !== "all" && !found.current.machines.length) {
+      return yield* new InvalidAction({ reason: "Give a listed machine ID or all as target." });
+    }
+
+    return {
+      ...found,
+      help: "Each agent installs the hub's version and restarts, so its machine disconnects briefly. Use the same target. With all, machineIds chooses some of them. Without machineIds, all leaves out agents whose last update failed. Blocked machines are skipped.",
+    };
+  });
+
+  const run = Effect.fnUntraced(function* (
+    caller: Grant,
+    { target, machineIds }: typeof UpdateAgent.Type,
+    review: Reviewed,
+    record: RecordChange<never>,
+  ) {
+    yield* caller.fleetActions;
+    const { current, identities, revision } = yield* page(caller, target, true);
+    const reviewed = yield* review({ identities, revision });
+    const listed = new Map(current.machines.map((machine) => [machine.machineId, machine]));
+    const chosen = [...new Set(machineIds ?? listed.keys())];
+
+    if (!chosen.length || chosen.some((id) => !listed.has(id) && !reviewed.has(id))) {
+      return yield* new InvalidAction({
+        reason: "Choose machines listed in the update-agent area for this target.",
+      });
+    }
+
+    const problemWith = (id: MachineId) => {
+      const machine = listed.get(id);
+
+      if (!machine || !matchesReview(reviewed, identities, id)) {
+        return "It changed since you listed it. List it again.";
+      }
+
+      return !machineIds && target === "all" && machine.update.state === "Failed"
+        ? "Its last update failed. Check the message, then name it to try again."
+        : machine.blocked;
+    };
+
+    const start = Effect.fnUntraced(function* (machineId: MachineId) {
+      const problem = problemWith(machineId);
+
+      if (problem) {
+        return problem;
+      }
+
+      yield* record(yield* updates.start({ machineId, automatic: false })).pipe(
+        Effect.catch(logStorageFailure),
+      );
+
+      return null;
+    });
+
+    const results = yield* Effect.forEach(chosen, (machineId) =>
+      start(machineId).pipe(
+        Effect.catch((error) =>
+          (isStorageError(error) ? logStorageFailure(error) : Effect.void).pipe(
+            Effect.as("The update couldn't start. List it again."),
+          ),
+        ),
+        Effect.map((skipped) => ({
+          machineId,
+          name: listed.get(machineId)?.name ?? null,
+          skipped,
+        })),
+      ),
+    );
+
+    yield* feed.invalidate;
+
+    const restarting = results.flatMap(({ skipped, ...machine }) => (skipped ? [] : [machine]));
+    const [first] = results;
+
+    if (!restarting.length && first) {
+      return yield* blockedAction(
+        results.length === 1
+          ? `${first.name ?? "The machine"} wasn't updated. ${first.skipped}`
+          : "No agent was updated. The update-agent area says why for each machine.",
+      );
+    }
+
+    return {
+      result: {
+        version: current.hubVersion,
+        restarting,
+        skipped: results.filter(({ skipped }) => skipped),
+      },
+      help: "Each machine in restarting installs the update, restarts and reconnects. Check update-agent with each machine ID for how it went.",
+    };
+  });
+
+  return { read, run };
+});

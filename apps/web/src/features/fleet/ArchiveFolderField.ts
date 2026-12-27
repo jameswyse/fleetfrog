@@ -4,12 +4,12 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { SaveState } from "#/ui/SaveState.ts";
+import { machineAllows } from "@fleetfrog/protocol/domain/actionAvailability";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import {
-  canCreate,
   saveFolder,
   CreateFolder,
   FolderAttempt,
@@ -158,7 +158,7 @@ export const ArchiveFolderField = Html.component({
                 machineId,
                 folder,
                 create:
-                  folder !== null && canCreate(machine, "cleanup")
+                  folder !== null && machineAllows(machine, "cleanup")
                     ? { path: folder, attempt }
                     : null,
               }),
@@ -177,7 +177,7 @@ export const ArchiveFolderField = Html.component({
             }),
           }).emit(state),
         RequestedCreation: () =>
-          machine.archiveFolder && canCreate(machine, "cleanup")
+          machine.archiveFolder && machineAllows(machine, "cleanup")
             ? create(machine.archiveFolder)
             : $.model,
         FinishedCreation: ({ path, attempt: completed, creation }) =>
@@ -242,7 +242,7 @@ export const ArchiveFolderField = Html.component({
                       .class("flex flex-wrap items-center gap-x-2 text-changes")
                       .children(
                         "It doesn't exist on this machine yet.",
-                        canCreate(machine, "cleanup") &&
+                        machineAllows(machine, "cleanup") &&
                           h.button
                             .attr("type", "button")
                             .on("click", ArchiveMessage.RequestedCreation())

@@ -9,17 +9,18 @@ import { Icon } from "#/ui/Icon.ts";
 import { listEntry } from "#/ui/listEntry.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
+import { machineAllows } from "@fleetfrog/protocol/domain/actionAvailability";
 import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
 import {
   changeRoots,
   DiscoveryRootChange,
   Machine,
+  newRootProblem,
   type FolderStatus,
 } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import {
-  canCreate,
   saveFolder,
   CreateFolder,
   FolderAttempt,
@@ -53,14 +54,6 @@ function folderNote(status: FolderStatus | null | undefined, repositories: numbe
     text: status === "Missing" ? "Not found" : "Not a folder",
     problem: true,
   } satisfies FolderNote;
-}
-
-function additionProblem(path: string, paths: ReadonlyArray<string>) {
-  if (!path.startsWith("/") && !path.startsWith("~")) {
-    return "Enter a full path, or one starting with ~.";
-  }
-
-  return paths.includes(path) ? `${path} is already in the list.` : null;
 }
 
 const input = Html.ref("new-folder", "input");
@@ -170,7 +163,7 @@ function row(
         )
         .children(creating ? (creation._tag === "Creating" ? "Creating…" : "Created") : note.text),
       status === "Missing" &&
-        canCreate(machine, "git") &&
+        machineAllows(machine, "git") &&
         !creating &&
         h.button
           .attrs({ type: "button", "aria-label": "Create " + path })
@@ -252,7 +245,8 @@ export const RepositoryFolders = Html.component({
               machineId,
               action,
               path,
-              create: added !== null && canCreate(machine, "git") ? { path: added, attempt } : null,
+              create:
+                added !== null && machineAllows(machine, "git") ? { path: added, attempt } : null,
             }),
           );
 
@@ -287,7 +281,7 @@ export const RepositoryFolders = Html.component({
           }),
         SubmittedFolder: () => {
           const path = $.model.draft.trim();
-          const problem = path === "" ? "Enter a folder to add." : additionProblem(path, paths);
+          const problem = newRootProblem(path, paths);
 
           return problem === null
             ? update("Add", path)
@@ -320,7 +314,7 @@ export const RepositoryFolders = Html.component({
           }).emit(state);
         },
         RequestedCreation: ({ path }) =>
-          canCreate(machine, "git") && !$.model.saving ? create(path) : $.model,
+          machineAllows(machine, "git") && !$.model.saving ? create(path) : $.model,
         FinishedCreation: ({ path, attempt: completed, creation }) =>
           $.model.creations[path]?.attempt === completed
             ? $.evolve({

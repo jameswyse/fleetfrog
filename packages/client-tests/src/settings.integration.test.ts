@@ -1,5 +1,5 @@
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Fiber, Option, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
@@ -256,6 +256,102 @@ test(
       assert.contains(errors, "offline");
       assert.equal<number>(yield* disconnected.exitCode, 1);
       assert.match(JSON.parse(errors), { reason: "Unavailable" });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the CLI names machines for admin actions and waits for an inspection",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* installationWithMachine;
+      const owner = yield* hub.signIn("owner");
+      const { id, env } = yield* hub.grant(owner, "read");
+      const { machineId } = hub;
+      yield* hub.rpc(owner, {
+        _tag: "Update",
+        id,
+        revision: 1,
+        label: "Workshop",
+        historyRead: false,
+        projects: "all",
+        fleetActions: true,
+      });
+
+      const commands = yield* hub.agents.connect({
+        machineId,
+        capabilities: {
+          allowedTiers: ["cleanup", "update"],
+          policyReadable: true,
+          updatesItself: true,
+          measuresDiskUse: true,
+        },
+      });
+
+      yield* hub.scan("orchard");
+      yield* hub.machines.rename({ machineId, customName: "pond" });
+      yield* hub.machines.setDiscoveryRoots({ machineId, roots: ["/private-path"] });
+      yield* hub.feed.invalidate;
+
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const actions = (...args: string[]) =>
+        spawner
+          .string(cliProcess(["actions", ...args], { env }))
+          .pipe(Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))));
+
+      const inspecting = yield* actions(
+        "run",
+        "inspect",
+        "--target",
+        "orchard",
+        "machine-id=pond",
+        "path=/private-path/backend",
+        "--yes",
+      ).pipe(Effect.forkScoped);
+
+      const asked = yield* commands.pipe(
+        Stream.filter((command) => command._tag === "Inspect"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      yield* hub.agent.ReportInspection(
+        {
+          requestId: asked.requestId,
+          result: { _tag: "Failed", message: "Git can't read this repository." },
+        },
+        hub.asMachine,
+      );
+      assert.match(yield* Fiber.join(inspecting), {
+        inspectionId: Schema.is(Schema.String),
+        current: { state: "Failed", message: "Git can't read this repository." },
+      });
+
+      assert.match(yield* actions("run", "disk-use", "--target", "pond", "change=Start", "--yes"), {
+        applied: "MeasureDiskUse",
+      });
+      assert.match(yield* actions("list", "disk-use-copies", "--target", "pond"), {
+        current: { machineId, total: 0 },
+      });
+      assert.match(
+        yield* actions(
+          "run",
+          "folders",
+          "--target",
+          "pond",
+          "change=Remove",
+          "path=/private-path",
+          "--yes",
+        ),
+        { result: { filesDeleted: 0, stopsTracking: { total: 1 } } },
+      );
+      assert.match(yield* actions("list", "update-agent", "--target", "pond"), {
+        current: { machines: [{ machineId }] },
+      });
+      assert.match(yield* actions("run", "update-agent", "--target", "all", "--yes"), {
+        result: { restarting: [{ machineId, name: "pond" }] },
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
