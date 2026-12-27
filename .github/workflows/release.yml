@@ -43,6 +43,7 @@ jobs:
         id: changesets
         with:
           github-token: ${{ steps.app-token.outputs.token }}
+          push-with-git-cli: true
           version-script: sh scripts/release/version.sh
           commit-message: "chore(release): version packages"
           pr-title: "chore(release): version packages"
