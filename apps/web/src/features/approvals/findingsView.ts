@@ -30,26 +30,30 @@ const fileKinds = {
 } satisfies Record<Findings<"Discard">["files"][number]["kind"], string>;
 
 export function facts<M, R>(h: Html.H<M>, rows: ReadonlyArray<readonly [string, Child<M, R>]>) {
-  return h.dl
-    .class("grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5")
+  return h.div
+    .class("@container")
     .children(
-      rows.flatMap(([name, value]) => [
-        h.dt.class("text-ink-muted").children(name),
-        h.dd.children(value),
-      ]),
+      h.dl
+        .class("grid gap-x-4 gap-y-1.5 @min-[14rem]:grid-cols-[auto_minmax(0,1fr)]")
+        .children(
+          rows.flatMap(([name, value]) => [
+            h.dt.class("text-ink-muted").children(name),
+            h.dd.children(value),
+          ]),
+        ),
     );
 }
 
 function row<M>(h: Html.H<M>, name: Child<M>, note: string, isNew: boolean) {
   return h.li
-    .class("flex items-baseline gap-2 py-1")
+    .class("flex flex-wrap items-baseline gap-x-2 py-1")
     .children(
       name,
       isNew &&
         h.span
           .class("shrink-0 rounded bg-changes-soft px-1.5 text-xs font-medium text-changes")
           .children("New"),
-      h.span.class("shrink-0 text-xs text-ink-muted").children(note),
+      h.span.class("text-xs text-ink-muted").children(note),
     );
 }
 
@@ -76,7 +80,10 @@ const fileRows = <M>(h: Html.H<M>, { files }: Findings<"Discard">) =>
   files.map(({ path, kind, isNew }) =>
     row(
       h,
-      h.span.attr("translate", "no").class(`min-w-0 flex-1 break-all ${code}`).children(path),
+      h.span
+        .attr("translate", "no")
+        .class(`min-w-0 grow basis-28 break-all ${code}`)
+        .children(path),
       fileKinds[kind],
       isNew,
     ),
@@ -87,7 +94,7 @@ const versionRows = <M>(h: Html.H<M>, { versions }: Findings<"DeleteLibraryItem"
     row(
       h,
       h.span
-        .class("min-w-0 flex-1")
+        .class("min-w-0 grow basis-28")
         .children(
           `Version ${version}, ${file}${files > 1 ? ` and ${plural(files - 1, "more file")}` : ""}`,
         ),
