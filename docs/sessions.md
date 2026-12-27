@@ -32,11 +32,17 @@ When a message settles something, choose **Record a decision** beside its **Copy
 
 The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.
 
+For Pi, the conversation marks failed and interrupted replies, including any partial text. A fork links to its original session when you can open it.
+
+A full copy of a Codex conversation can share one row with its original. Once the messages differ, the sessions appear separately.
+
 A session takes the title its tool saved for it, including one you gave it there. Without one, its title is the start of your first message.
 
 If you use [T3 Code](https://t3.codes), sessions from its threads take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. When a thread moves to another provider, it stays one row in the list, with its earlier sessions beneath the latest one. Titles and links can take a while to appear as FleetFrog reads older sessions.
 
 From the menu on a session, you can see the files it edited, find other sessions in its folder, move it to another project or delete it. A deleted session isn't collected again.
+
+When an agent starts a session in a Claude Code scratchpad, FleetFrog can use the scratchpad's folder to identify the session that started it. If the new session has no linked folder or repository, it takes the starter's project.
 
 A folder search includes subfolders and skips linked worktrees. When FleetFrog knows the repository, it filters by that too, so you can tell apart repositories that used the same folder. Remove the repository filter to see them all. In MCP, pass `machine`, `folder` and `repository` to `sessions-list` to find a single checkout.
 

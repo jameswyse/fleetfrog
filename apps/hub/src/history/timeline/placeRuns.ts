@@ -93,10 +93,17 @@ export function copiedRuns(
   copy: FamilySession,
   prompts: readonly PromptEvent[],
   latest: readonly Run[],
+  match: "position" | "time",
 ) {
+  const runs = ownRuns(copy, prompts, undefined);
+
+  if (match === "position" && runs.length === latest.length) {
+    return runs.map(({ from }, index) => ({ from, run: latest[index] }));
+  }
+
   const sameTime = new Map(latest.map((run) => [run.at, run]));
 
-  return ownRuns(copy, prompts, undefined).map(({ from, at }) => ({
+  return runs.map(({ from, at }) => ({
     from,
     run: at === null ? undefined : sameTime.get(at),
   }));
