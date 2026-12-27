@@ -400,7 +400,10 @@ fn clone(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
         repositories,
         machines,
     } = read(current)?;
-    page.title(format!("Where {} can go", typed(input, "target")));
+    page.title(match typed(input, "target") {
+        "all" => "Where your repos can go".into(),
+        repo => format!("Where {repo} can go"),
+    });
     let rows: Vec<Vec<Cell>> = machines
         .iter()
         .map(|machine| {
@@ -427,9 +430,11 @@ fn clone(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
         ],
         &rows,
     );
+    if repositories.iter().any(|repo| repo.blocked.is_some()) {
+        page.gap();
+    }
     for repository in &repositories {
         if let Some(reason) = &repository.blocked {
-            page.gap();
             page.prose(
                 0,
                 Tone::Warning,
