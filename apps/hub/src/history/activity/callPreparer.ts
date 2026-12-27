@@ -169,7 +169,7 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
   const sql = yield* SqlClient.SqlClient;
 
   const [recording] = yield* sql`select coalesce(source_tool,'codex') as agent,
-      ${sourceOf(sql)} as source,activity_events as covered,
+      ${sourceOf(sql)} as source,greatest(activity_events,previous_activity_events) as covered,
       ${isoTime(sql, sql`started_at`)} as "startedAt"
     from history_sessions where owner=${owner} and session=${session} and not purged`.pipe(
     Effect.flatMap(decodeRecording),

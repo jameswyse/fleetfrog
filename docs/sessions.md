@@ -36,6 +36,8 @@ From the menu on a session, you can see the files it edited, find other sessions
 
 ## What's collected
 
+If you continue a session on another machine, FleetFrog still collects it from the first machine while it's paired. The hub log shows which machine tried to sync the same sessions.
+
 | Tool             | Where FleetFrog looks                                                                  |
 | ---------------- | -------------------------------------------------------------------------------------- |
 | Codex            | `~/.codex`, `CODEX_HOME` and folders such as `~/.codex-work`                           |
