@@ -125,11 +125,14 @@ export function ViewDialog<M, V extends object | string, R = never>(
   },
 ) {
   const { view, draft, onDraft, onApply, display, columnPanel: columns, reset } = options;
-  const current = draft?.view ?? view;
   const peeking = draft?.preview === true;
   const cancel = onDraft(null);
-  const toggle = onDraft({ ...editView(draft, current), preview: !peeking });
   const applied = appliedView(view, draft);
+
+  const toggle = onDraft(
+    peeking ? editView(draft, draft.view) : { initial: view, view: applied, preview: true },
+  );
+
   const wide = columns !== undefined;
 
   return DialogFrame(h, {

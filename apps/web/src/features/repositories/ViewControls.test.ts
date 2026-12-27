@@ -106,7 +106,7 @@ test(
 );
 
 test(
-  "Apply keeps a newer sort from another tab when only grouping changed",
+  "Preview and Apply keep a newer sort from another tab when only grouping changed",
   testEffect(() => {
     const changes: RepositoryLayout[] = [];
 
@@ -120,6 +120,12 @@ test(
       yield* play.click(groupByOwner);
       play.root.setProps(props);
       yield* TestHost.settle;
+      yield* play.click(HtmlLocator.role("button", { name: "Preview" }));
+      assert.match(play.root.emitted[0], {
+        _tag: "Previewed",
+        preview: { sort: "name", groupByOwner: true },
+      });
+      yield* play.click(HtmlLocator.role("button", { name: "Back to options" }));
       yield* play.click(apply);
       assert.deepEqual(changes, [{ ...layout, groupByOwner: true }]);
     }).pipe(Effect.provide(testLayer(changes)));
