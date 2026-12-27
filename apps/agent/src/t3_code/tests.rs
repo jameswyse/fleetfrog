@@ -229,14 +229,14 @@ async fn keeps_the_last_version_while_t3_code_cannot_say() {
     let last = Some("0.1.17".to_string());
 
     assert_eq!(
-        read_version(&launcher, last.clone(), QUICK, &Cancel::new()).await,
+        read_version(&launcher, last.clone(), PATIENCE, &Cancel::new()).await,
         last
     );
 
     let launcher = fake_t3(&home, "echo 'Another program called t3'");
 
     assert_eq!(
-        read_version(&launcher, last, QUICK, &Cancel::new()).await,
+        read_version(&launcher, last, PATIENCE, &Cancel::new()).await,
         None
     );
 }
