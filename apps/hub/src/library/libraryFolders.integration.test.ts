@@ -233,6 +233,48 @@ test(
 );
 
 test(
+  "a Library editor can rename a folder only when every item is editable",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, editor, reader, project, save, sql } = yield* librarySetup;
+      const folder = "Plans";
+
+      const add = (title: string) =>
+        save(contents, { to: { _tag: "New", title, project, folder } });
+
+      const first = yield* add("Pump");
+      const second = yield* add("Valve");
+      const rename = { project, folder, name: "Drawings" };
+      assert.equal(
+        (yield* Effect.flip(reader.client("RenameLibraryFolder", rename)))._tag,
+        "Denied",
+      );
+      yield* dashboard("TrashFromLibrary", { item: second.item, version: null });
+      assert.equal(
+        (yield* Effect.flip(editor.client("RenameLibraryFolder", rename)))._tag,
+        "Denied",
+      );
+      assert.equal((yield* dashboard("LibraryItem", { item: first.item })).folder, folder);
+      yield* dashboard("RestoreToLibrary", { item: second.item, version: null });
+      yield* editor.client("RenameLibraryFolder", rename);
+
+      for (const { item } of [first, second]) {
+        assert.equal((yield* dashboard("LibraryItem", { item })).folder, rename.name);
+      }
+
+      const edits = (yield* recordedEntries(sql, ["Library"])).filter(
+        ({ event }) => event._tag === "LibraryItemChanged",
+      );
+
+      assert.match(edits, [
+        { by: { viaClient: true }, detail: { folder: "Drawings" } },
+        { by: { viaClient: true }, detail: { folder: "Drawings" } },
+      ]);
+    }),
+  ),
+);
+
+test(
   "a folder rename keeps item links, pins and access, including items restored from trash",
   liveEffect(() =>
     Effect.gen(function* () {

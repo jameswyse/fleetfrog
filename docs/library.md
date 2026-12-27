@@ -32,7 +32,7 @@ When a project has a lot of items, put them in folders, such as Drawings and Rep
 
 Pin the items you open most. They come first in their project.
 
-Agents see a project's folders and pins, and can move and pin items too.
+Agents with edit access to all projects can move and pin items and rename folders. If a folder contains an item in the trash, only its owner can rename it. To rename a folder from the command line, use `fleetfrog library edit --project <project> --folder Reports --rename-folder Results`.
 
 ## Versions
 

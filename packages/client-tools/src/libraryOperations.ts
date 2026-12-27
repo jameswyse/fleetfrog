@@ -468,16 +468,44 @@ export const libraryOperations = [
     "library-edit",
     "additive",
     [],
-    "Rename a saved item, move it to another project or folder, or pin it. Only what you set changes. A folder groups items inside one project, one level deep, and exists while an item is in it. Use one from the project's libraryFolders in projects-find when it fits, and make a new one only for a kind of file the project will have several of, such as Reports or Drawings. An item has one folder. Set folder or project to an empty string to take it out of that one. Set pinned for the few items someone new to the project should open first, and unpin what no longer is.",
+    "Rename a saved item, move it to another project or folder, or pin it. To rename a whole folder, give only project, folder (its current name) and renameFolder (its new name). This moves every item together and requires edit access to all of them. Only what you set changes. A folder groups items inside one project, one level deep, and exists while an item is in it. Use one from the project's libraryFolders in projects-find when it fits, and make a new one only for a kind of file the project will have several of, such as Reports or Drawings. An item has one folder. Set folder or project to an empty string to take it out of that one. Set pinned for the few items someone new to the project should open first, and unpin what no longer is.",
     Schema.Struct({
-      ...Struct.pick(LibraryEdit.fields, ["item", "title", "pinned"]),
+      item: Schema.optionalKey(LibraryEdit.fields.item),
+      ...Struct.pick(LibraryEdit.fields, ["title", "pinned"]),
+      renameFolder: Schema.optionalKey(LibraryFolder),
       project: Schema.optionalKey(Schema.Union([ProjectId, Schema.Literal("")])),
       folder: Schema.optionalKey(Schema.Union([LibraryFolder, Schema.Literal("")])),
     }),
-    Effect.fnUntraced(function* (client, { project, folder, ...edit }, origin) {
-      const { item } = edit;
+    Effect.fnUntraced(function* (client, { item, project, folder, renameFolder, ...edit }, origin) {
+      if (renameFolder !== undefined) {
+        if (
+          !project ||
+          !folder ||
+          item !== undefined ||
+          edit.title !== undefined ||
+          edit.pinned !== undefined
+        ) {
+          return yield* invalid([
+            {
+              argument: null,
+              message: "To rename a folder, give only project, folder and renameFolder",
+            },
+          ]);
+        }
+
+        yield* client("RenameLibraryFolder", { project, folder, name: renameFolder }).pipe(
+          requestResult,
+        );
+
+        return { project, previousFolder: folder, folder: renameFolder };
+      }
+
+      if (item === undefined) {
+        return yield* invalid([{ argument: "item", message: "Give the item to edit" }]);
+      }
 
       yield* client("EditLibraryItem", {
+        item,
         ...edit,
         ...(project !== undefined && { project: project || null }),
         ...(folder !== undefined && { folder: folder || null }),
