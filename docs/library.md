@@ -28,7 +28,7 @@ A web page can use styles, images and other files saved with it, but nothing fro
 
 ## Folders and pins
 
-When a project has a lot of items, put them in folders, such as Drawings and Reports. An item is in one folder, and folders don't go inside each other. Open an item and choose **Move** to pick a folder or type a new one. A folder disappears when its last item leaves.
+When a project has a lot of items, put them in folders, such as Drawings and Reports. An item is in one folder, and folders don't go inside each other. Open an item and choose **Move** to pick a folder or type a new one. Choose **Rename folder** beside a folder heading or on an item to rename it for the whole project. Links and pins stay the same. A folder disappears when its last item leaves.
 
 Pin the items you open most. They come first in their project.
 

@@ -340,6 +340,7 @@ export const noLibrary = {
   StartLibrarySave: unexpected,
   CancelLibrarySave: unexpected,
   EditLibraryItem: unexpected,
+  RenameLibraryFolder: unexpected,
   ArchiveLibraryItem: unexpected,
   UnarchiveLibraryItem: unexpected,
   SaveLibraryPreview: unexpected,

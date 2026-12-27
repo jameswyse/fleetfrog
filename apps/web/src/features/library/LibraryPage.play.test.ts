@@ -2028,6 +2028,37 @@ test(
 );
 
 test(
+  "renaming from a folder heading moves pinned items too and leaves other projects alone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(
+        AppRoute.Library({ search: { projects: [ProjectId.make(orchard)], folders: ["Reports"] } }),
+        {
+          items: [
+            document(1, "Pump report", { folder: "Reports" }),
+            document(2, "Pinned report", { folder: "Reports", pinned: true }),
+            document(3, "Other report", { project: workshop, folder: "Reports" }),
+          ],
+        },
+      );
+
+      yield* play.click(button("Rename folder Reports"));
+      yield* play.type(field("folder-name"), "Site reports");
+      yield* play.submit(
+        Locator.tag("form").pipe(
+          Locator.inside(HtmlLocator.role("dialog", { name: /^Rename folder/u })),
+        ),
+      );
+      yield* TestHost.settle;
+      assert.equal((yield* savedCopy(hub, "Pump report")).folder, "Site reports");
+      assert.equal((yield* savedCopy(hub, "Pinned report")).folder, "Site reports");
+      assert.equal((yield* savedCopy(hub, "Other report")).folder, "Reports");
+      yield* play.expect(button("Rename folder Site reports")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an open project shows its pinned items, then its folders, or dates when it has none",
   testEffect(() =>
     Effect.gen(function* () {

@@ -532,6 +532,12 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     }),
     UnarchiveLibraryItem: ({ item }) =>
       Ref.update(archives, (all) => all.filter((archive) => archive.item !== item)),
+    RenameLibraryFolder: ({ project, folder, name }) =>
+      Ref.update(items, (all) =>
+        all.map((entry) =>
+          entry.project === project && entry.folder === folder ? { ...entry, folder: name } : entry,
+        ),
+      ),
     EditLibraryItem: Effect.fnUntraced(function* ({ item, ...edit }) {
       yield* answering.await;
       const found = (yield* Ref.get(items)).find((other) => other.item === item);

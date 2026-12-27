@@ -1,3 +1,4 @@
+import { RenameFolder } from "../folders/RenameFolder.ts";
 import { cardGrid, libraryCard } from "../libraryCard.ts";
 import { dropPlace } from "../libraryDrag.ts";
 import { libraryRow } from "../libraryRow.ts";
@@ -20,9 +21,10 @@ interface SectionFrame {
   readonly grid: boolean;
 }
 
-interface FramedSection<M> {
+interface FramedSection<M, R> {
   readonly key: string;
   readonly title: string | null;
+  readonly rename?: View.Content<M, R>;
   readonly dropAttributes?: ReturnType<typeof dropPlace>;
   readonly items: View.Children<M, never>;
 }
@@ -35,6 +37,8 @@ interface SectionOptions<M> extends Omit<SectionFrame, "grid" | "smallTiles"> {
   readonly project: typeof ProjectId.Type | null;
   readonly typed: string;
   readonly menu: Pick<RowMenu<M>, "area" | "drag">;
+  readonly owner: string;
+  readonly renamed?: (folder: string, name: string) => M;
   readonly folderOf: string | null | undefined;
 }
 
@@ -43,9 +47,9 @@ const sectionGrid =
 
 const label = "text-[0.8125rem] font-semibold text-ink-muted";
 
-function sectionsFrame<M>(
+function sectionsFrame<M, R = never>(
   h: Html.H<M>,
-  sections: ReadonlyArray<FramedSection<M>>,
+  sections: ReadonlyArray<FramedSection<M, R>>,
   { id, heading, grid, smallTiles }: SectionFrame,
 ) {
   const besideEachOther = grid && sections.some(({ title }) => title !== null);
@@ -54,7 +58,7 @@ function sectionsFrame<M>(
     ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-3"
     : cardGrid;
 
-  const listed = sections.map(({ key, title, items, dropAttributes = {} }, index) => {
+  const listed = sections.map(({ key, title, rename, items, dropAttributes = {} }, index) => {
     const titleId = `${id}-${index}`;
 
     return h.div
@@ -71,16 +75,21 @@ function sectionsFrame<M>(
       )
       .children(
         title !== null &&
-          h[heading]
+          h.div
             .key("title")
-            .attrs({ id: titleId, dir: "auto" })
             .class(
-              label +
+              "flex items-center gap-1 " +
                 (grid
-                  ? " col-span-full"
+                  ? "min-h-7 col-span-full pointer-coarse:min-h-10"
                   : " border-b border-line bg-canvas/60 px-4 py-1.5 @min-[68rem]:px-6"),
             )
-            .children(title),
+            .children(
+              h[heading]
+                .attrs({ id: titleId, dir: "auto" })
+                .class(label + " min-w-0 wrap-anywhere")
+                .children(title),
+              rename,
+            ),
         h.ul
           .key("items")
           .attrs(title === null ? { "aria-label": "Items" } : { "aria-labelledby": titleId })
@@ -115,6 +124,16 @@ export function itemSections<M>(
     sections.map(({ key, title, folder, items }) => ({
       key,
       title,
+      ...(folder &&
+        folderOf && {
+          rename: RenameFolder(h, {
+            key: JSON.stringify([folderOf, folder]),
+            props: { owner: options.owner, project: folderOf, folder, compact: true },
+            ...(options.renamed && {
+              onEmit: { Renamed: ({ name }) => options.renamed?.(folder, name) },
+            }),
+          }),
+        }),
       ...(folder !== undefined && {
         dropAttributes: dropPlace(
           { shownIn: "list", folder, ...(folderOf !== undefined && { project: folderOf }) },

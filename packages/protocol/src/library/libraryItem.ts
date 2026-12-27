@@ -267,6 +267,21 @@ export const LibraryDownload = Schema.Struct({
   expiresAt: Schema.String,
 });
 
+export const LibraryFolderRename = Schema.Struct({
+  project: Id,
+  folder: LibraryFolder,
+  name: LibraryFolder,
+});
+
+export class LibraryFolderMissing extends Schema.TaggedError<
+  LibraryFolderMissing,
+  { readonly brand: unique symbol }
+>()("LibraryFolderMissing", {}) {}
+export class LibraryFolderTaken extends Schema.TaggedError<
+  LibraryFolderTaken,
+  { readonly brand: unique symbol }
+>()("LibraryFolderTaken", {}) {}
+
 export const LibraryEdit = Schema.Struct({
   item: Id,
   title: Schema.optionalKey(Title),

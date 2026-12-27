@@ -9,6 +9,7 @@ import { LibraryFolder, LibraryItem } from "@fleetfrog/protocol/library/libraryI
 
 import { EditItem, EditOutcome } from "./EditItem.ts";
 import { MoveItemDialog, ProjectChoices } from "./MoveItemDialog.ts";
+import { RenameFolder } from "./RenameFolder.ts";
 
 const Message = UiSchema.TaggedEnum({
   Opened: {},
@@ -71,6 +72,17 @@ export const PlaceItem = Html.component({
             focusableWhenDisabled: true,
             onPress: Message.Opened(),
           }).children(Icon(h, FolderInput), "Move"),
+          place.project &&
+            place.folder &&
+            RenameFolder(h, {
+              key: JSON.stringify([place.project, place.folder]),
+              props: {
+                owner: place.owner,
+                project: place.project,
+                folder: place.folder,
+                compact: false,
+              },
+            }),
         ),
         h.p.attr("role", "alert").class("text-sm text-danger empty:hidden").children(problem),
         moving &&

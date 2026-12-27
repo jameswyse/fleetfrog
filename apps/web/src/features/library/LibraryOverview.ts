@@ -514,7 +514,18 @@ export const LibraryOverview = Html.component({
                 project,
                 typed,
                 menu: { area, drag },
+                owner: h.props.owner,
                 folderOf: onlyProject(search, project),
+                ...(search.folders?.length && {
+                  renamed: (folder, name) =>
+                    Message.Filtered({
+                      patch: {
+                        folders: search.folders?.map((value) =>
+                          value?.toLowerCase() === folder.toLowerCase() ? name : value,
+                        ),
+                      },
+                    }),
+                }),
               },
             ));
 
