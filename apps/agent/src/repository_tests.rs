@@ -2991,3 +2991,48 @@ async fn guarded_stash_leaves_a_new_file_and_the_reviewed_file_in_place() {
         ActionOutcome::Succeeded { .. }
     ));
 }
+
+#[tokio::test]
+async fn guarded_discard_leaves_unreviewed_work_and_trashes_only_what_was_reviewed() {
+    use crate::actions::git_actions::discard_changes;
+    use crate::protocol::{ActionOutcome, ReviewedChanges, SkipReason, skipped};
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    fs::write(home.path("main/notes"), "reviewed").unwrap();
+    let mut review = reviewed_head(&main).await;
+    review.changes = Some(ReviewedChanges {
+        changed: vec![],
+        untracked: vec!["notes".into()],
+    });
+    fs::write(home.path("main/later"), "new").unwrap();
+    let discard = async |review: &crate::protocol::GitGuard| {
+        let action = crate::actions::Context {
+            guard: Some(review),
+            ..context()
+        };
+        discard_changes(&main, &action).await.unwrap()
+    };
+    assert_eq!(
+        discard(&review).await,
+        skipped(SkipReason::ChangedSinceInspection)
+    );
+    assert_eq!(
+        fs::read_to_string(home.path("main/notes")).unwrap(),
+        "reviewed"
+    );
+    assert_eq!(fs::read_to_string(home.path("main/later")).unwrap(), "new");
+    fs::remove_file(home.path("main/later")).unwrap();
+    git(&main.path, &["commit", "--allow-empty", "-m", "another"]).await;
+    assert_eq!(
+        discard(&review).await,
+        skipped(SkipReason::ChangedSinceInspection)
+    );
+    review.commit = Some(git(&main.path, &["rev-parse", "HEAD"]).await);
+    assert!(matches!(
+        discard(&review).await,
+        ActionOutcome::Succeeded { .. }
+    ));
+    assert!(!std::path::Path::new(&home.path("main/notes")).exists());
+    let status = read_git_status(&main).await.unwrap();
+    assert_eq!(status.dropped_stashes.total, 1);
+}
