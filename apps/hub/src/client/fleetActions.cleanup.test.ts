@@ -286,7 +286,10 @@ test(
       const { git, copy, report, act, inspect, review, finish } = client;
       const inspectionId = yield* inspect(inspected);
       const revision = yield* review("trash", inspectionId);
-      yield* report({ ...copy, status: { _tag: "Read", git: { ...git, stashes: none } } });
+      yield* report({
+        ...copy,
+        status: { _tag: "Read", git: { ...git, stashes: none, worktrees: [] } },
+      });
       const started = yield* act("Trash", { inspectionId }, revision);
       assert.match(yield* finish({ _tag: "Skipped", reason: { _tag: "ChangedSinceInspection" } }), {
         _tag: "Trash",
@@ -299,18 +302,21 @@ test(
 );
 
 test(
-  "trash waits for a scan and an inspection that agree on the linked worktrees",
+  "trash waits for a scan that can name every stash and linked worktree",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { copy, git, report, list, act, inspect } = yield* setup;
-      yield* report({ ...copy, status: { _tag: "Read", git: { ...git, worktrees: [] } } });
+      const { copy, git, report, list, inspect } = yield* setup;
       const inspectionId = yield* inspect(inspected);
-      const page = yield* list("trash", inspectionId);
-      assert.match(page.current, { linkedWorktrees: [] });
-      assert(page.revision);
-      const failure = yield* Effect.flip(act("Trash", { inspectionId }, page.revision));
-      assert(failure._tag === "InvalidAction" && failure.unavailable);
-      assert.contains(failure.reason, "then inspect the copy again");
+
+      for (const missing of [{ worktrees: [] }, { stashes: none }]) {
+        yield* report({ ...copy, status: { _tag: "Read", git: { ...git, ...missing } } });
+        const failure = yield* Effect.flip(list("trash", inspectionId));
+        assert(failure._tag === "InvalidAction");
+        assert.contains(failure.reason, "then inspect the copy again");
+      }
+
+      yield* report(copy);
+      assert.match((yield* list("trash", inspectionId)).current, { blocked: null });
     }),
   ),
 );

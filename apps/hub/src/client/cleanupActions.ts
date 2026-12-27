@@ -288,8 +288,10 @@ const trashDeadline = ({ automation: { emptyTrashDays } }: Fleet) =>
     ? "It stays there until someone empties the Trash."
     : `FleetFrog deletes it for good after ${emptyTrashDays} days there.`;
 
-const unlistedWorktrees =
-  "The last scan and this inspection found different linked worktrees. Rescan the machine, then inspect the copy again.";
+const noStashes = { total: 0, items: [] };
+
+const scanDisagrees =
+  "The last scan and this inspection found different stashes or linked worktrees, so they can't all be named. Rescan the machine, then inspect the copy again.";
 
 function trashPage(
   fleet: Fleet,
@@ -310,15 +312,10 @@ function trashPage(
 
   const { emptyTrashDays } = fleet.automation;
   const result: InspectionResult = { _tag: "Inspected", inspection };
-  const stashes = checkout.status._tag === "Read" ? checkout.status.git.stashes.items : [];
+  const scanned = checkout.status._tag === "Read" ? checkout.status.git.stashes : noStashes;
   const worktrees = linkedWorktrees(checkout).filter(({ state }) => state === "Present");
 
-  const blocked = checkout.unavailable
-    ? unavailable
-    : (machineProblem(machine) ??
-      (worktrees.length === inspection.linkedWorktrees ? null : unlistedWorktrees));
-
-  return pageOf(
+  const page = pageOf(
     "Trash",
     id,
     `Give inspectionId to move this copy to the Trash on its machine, with everything in it and its linkedWorktrees. The inspection didn't check inside those worktrees, so inspect each one first. Stash messages are from the last scan. Nothing here is deleted, so its caches keep using disk space until the Trash is emptied. ${trashDeadline(fleet)} The restore area puts it back. Tell your person about anything only this copy has before you move it.`,
@@ -327,26 +324,36 @@ function trashPage(
         key: location(machineId, path),
         current: {
           ...copy,
-          blocked,
+          blocked: checkout.unavailable ? unavailable : machineProblem(machine),
           ...summariseInspection(result),
           ...namesInspected(result),
-          stashes: { total: inspection.stashes, messages: stashes.map(({ message }) => message) },
+          stashes: {
+            total: inspection.stashes,
+            messages: scanned.items.map(({ message }) => message),
+          },
           linkedWorktrees: worktrees.map(Struct.pick(["path", "branch"])),
           deletedForGoodAfterDays: emptyTrashDays,
         },
-        identity: [blocked, inspection.fingerprint, emptyTrashDays],
+        identity: emptyTrashDays,
       },
     ],
+  );
+
+  return (
+    page && {
+      ...page,
+      scanAgrees:
+        scanned.total === inspection.stashes && worktrees.length === inspection.linkedWorktrees,
+    }
   );
 }
 
 const resultHelp = {
-  Archive:
-    "Each finished run gives the copy's new path. To put a copy back, list the unarchive area with its machine ID.",
-  Unarchive: "Each finished run gives the copy's new path.",
+  Archive: "To put a copy back, list the unarchive area with its machine ID.",
+  Unarchive: "Each run that worked gives the copy's new path.",
   Trash:
     "The copy goes to the Trash on its machine, which holds its space, caches included, until it's emptied. To put it back, list the restore area with its machine ID.",
-  Restore: "Each finished run gives the path or branch name it went back to.",
+  Restore: "A run that restored a copy or branch gives its path or name.",
 };
 
 const choose = {
@@ -399,11 +406,15 @@ export function cleanupActions({ find }: Pick<Effect.Success<typeof checkoutInsp
       const { held, inspection } = yield* inspected(caller, target);
       const page = trashPage(fleet, held, inspection);
 
-      return page
-        ? { ...page, current: page.current[0] }
-        : yield* invalid(
-            "The copy at this path isn't the one you inspected any more. Inspect it again.",
-          );
+      if (!page) {
+        return yield* invalid(
+          "The copy at this path isn't the one you inspected any more. Inspect it again.",
+        );
+      }
+
+      const { scanAgrees, ...reviewed } = page;
+
+      return scanAgrees ? { ...reviewed, current: page.current[0] } : yield* invalid(scanDisagrees);
     }
 
     if (target === undefined) {
