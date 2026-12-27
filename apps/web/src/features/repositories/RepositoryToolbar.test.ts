@@ -16,6 +16,7 @@ import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutServic
 import { RepositoryToolbar } from "./RepositoryToolbar.ts";
 
 const props = {
+  admin: true,
   columns: defaultGridColumns,
   fleet,
   layout: defaultRepositoryLayout,
