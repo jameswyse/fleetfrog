@@ -3,6 +3,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { noticeSaying, playWithToasts } from "#/ui/testToasts.ts";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -142,7 +143,7 @@ test(
         }),
       );
 
-      const play = yield* HtmlPlay.make(Collection, { owner: "tester" }).pipe(
+      const play = yield* playWithToasts((h) => Collection(h, { props: { owner: "tester" } })).pipe(
         Effect.provide(yield* Layer.build(Layer.mergeAll(hub, sessions.ownerLayer))),
       );
 
@@ -155,9 +156,6 @@ test(
       yield* play.expect(box).toBeAbsent();
       yield* play.type(search, "shed");
       yield* play.expect(Locator.text("No matching machines")).toExist();
-      yield* play.click(HtmlLocator.role("button", { name: "Clear the search" }));
-      yield* play.expect(search).toBeFocused();
-      assert.equal(HtmlLocator.checked(play.root.get(box)), false);
       yield* write({
         _tag: "Exit",
         clientId: 0,
@@ -165,8 +163,21 @@ test(
         exit: Exit.fail(new StorageUnavailable()),
       });
       yield* TestHost.settle;
+      yield* play
+        .expect(noticeSaying(`Collect Codex sessions on studio. ${unconfirmed}`))
+        .toExist();
+      yield* play.click(HtmlLocator.role("button", { name: "Clear the search" }));
+      yield* play.expect(search).toBeFocused();
       assert.equal(HtmlLocator.checked(play.root.get(box)), true);
-      assert(play.root.query(Locator.text(unconfirmed)));
+      yield* play
+        .expect(
+          Locator.text(unconfirmed).pipe(
+            Locator.inside(
+              HtmlLocator.role("list", { name: "Session collection by machine and agent" }),
+            ),
+          ),
+        )
+        .toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

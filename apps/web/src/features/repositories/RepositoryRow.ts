@@ -148,6 +148,7 @@ export function RepositoryRow<R>(
                     .class("grid min-w-0 grid-cols-[minmax(0,max-content)]")
                     .children(
                       h.span
+                        .attr("data-select-label", "")
                         .class(
                           "pointer-fine:select-text group-hover:underline max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate",
                         )

@@ -30,12 +30,12 @@ const keepAltForSelecting = (lists: HTMLElement) =>
     Effect.sync(() => {
       const listening = new AbortController();
       const capture = { capture: true, signal: listening.signal };
-      let selecting = false;
+      let selecting: PointerEvent | undefined;
 
       lists.addEventListener(
         "pointerdown",
         (event) => {
-          selecting = event.altKey;
+          selecting = event.altKey ? event : undefined;
 
           if (selecting) {
             event.stopPropagation();
@@ -47,12 +47,25 @@ const keepAltForSelecting = (lists: HTMLElement) =>
       window.addEventListener(
         "click",
         (event) => {
+          const start = selecting;
+          selecting = undefined;
+
+          if (!start || event.detail === 0 || !event.composedPath().includes(lists)) {
+            return;
+          }
+
+          const selection = window.getSelection();
+
           if (
-            selecting &&
-            event.detail > 0 &&
-            event.composedPath().includes(lists) &&
-            lists.ownerDocument.getSelection()?.isCollapsed === false
+            selection?.isCollapsed &&
+            start.target instanceof HTMLElement &&
+            start.target.hasAttribute("data-select-label") &&
+            Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) >= 4
           ) {
+            selection.selectAllChildren(start.target);
+          }
+
+          if (selection?.isCollapsed === false) {
             event.preventDefault();
             event.stopPropagation();
           }

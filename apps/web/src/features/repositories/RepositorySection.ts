@@ -121,7 +121,7 @@ export function SectionHeader(
                   section._tag === "Owner" &&
                     HostIcon(h, gitHost(section.identity), "text-ink-muted"),
                   h.span
-                    .attr("title", title)
+                    .attrs({ title, "data-select-label": "" })
                     .class("truncate text-sm font-semibold pointer-fine:select-text")
                     .children(title),
                   h.span
