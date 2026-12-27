@@ -9,6 +9,7 @@ import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
+import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
@@ -46,7 +47,6 @@ export const UsageSummary = Html.component({
   props: Schema.Struct({
     owner: Schema.String,
     route: SummarizedRoute,
-    titleClass: Schema.String,
   }),
   model: Schema.Struct({ colors: SeriesColors }),
   message: Message,
@@ -81,7 +81,7 @@ export const UsageSummary = Html.component({
         }),
     },
     view: (h, { colors }) => {
-      const { route, titleClass } = h.props;
+      const { route } = h.props;
       const { measure: chosen } = route.search;
       const { usage } = h.queries;
 
@@ -106,9 +106,9 @@ export const UsageSummary = Html.component({
 
       const measure = period && shownMeasure(period, chosen);
 
-      return h.section.class("space-y-2 text-sm").children(
-        h.div.class("flex min-h-9 items-center gap-x-2.5 max-xs:flex-wrap").children(
-          h.h3.class(titleClass).children("Usage"),
+      return h.section.class("text-sm [&>section]:rounded-t-none").children(
+        h.div.class(`${titleHeading} flex-wrap`).children(
+          h.h3.class("text-base font-semibold").children("Usage"),
           period &&
             h.span
               .class("text-[0.8125rem] text-ink-muted tabular-nums")
@@ -138,9 +138,15 @@ export const UsageSummary = Html.component({
           }),
         unused
           ? h.p
-              .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
+              .class(`${unclippedBody} px-4 py-3 text-ink-muted`)
               .children("No usage in the last 30 days.")
-          : h.p.attr("role", "status").class("text-ink-muted empty:sr-only").children(status),
+          : h.p
+              .attr("role", "status")
+              .class(
+                "text-ink-muted empty:sr-only",
+                period === null ? `${unclippedBody} px-4 py-3` : "mt-2",
+              )
+              .children(status),
       );
     },
   })
