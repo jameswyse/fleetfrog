@@ -1,8 +1,9 @@
-use rustix::fs::{Mode, OFlags, open, openat};
+use rustix::fs::{Dir, Mode, OFlags, open, openat};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{File, Metadata};
 use std::io::Read;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -39,26 +40,27 @@ pub(super) fn with_tasks(mut file: SessionFile) -> SessionFile {
     file
 }
 
-fn files(log: &str) -> Option<Files> {
-    let generated = Path::new(log).parent()?.parent()?;
-    let tasks = generated.join("tasks");
-    if !generated.symlink_metadata().ok()?.is_dir() || !tasks.symlink_metadata().ok()?.is_dir() {
-        return None;
-    }
+fn task_directory(log: &str) -> Option<OwnedFd> {
+    let session = Path::new(log).ancestors().nth(3)?;
+    let directory = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let root = open(session, directory, Mode::empty()).ok()?;
+    let generated = openat(root, ".system_generated", directory, Mode::empty()).ok()?;
+    openat(generated, "tasks", directory, Mode::empty()).ok()
+}
 
-    let files: BTreeMap<_, _> = tasks
-        .read_dir()
+fn files(log: &str) -> Option<Files> {
+    let tasks = Path::new(log).ancestors().nth(2)?.join("tasks");
+    let files: BTreeMap<_, _> = Dir::new(task_directory(log)?)
         .ok()?
         .flatten()
         .filter_map(|entry| {
-            let name = entry.file_name();
+            let name = entry.file_name().to_str().ok()?;
             let step = name
-                .to_str()?
                 .strip_prefix("task-")?
                 .strip_suffix(".log")?
                 .parse::<u64>()
                 .ok()?;
-            Some((step, settled(entry.path().symlink_metadata().ok()?)?))
+            Some((step, settled(tasks.join(name).symlink_metadata().ok()?)?))
         })
         .collect();
     (!files.is_empty()).then_some(Files(files))
@@ -93,11 +95,7 @@ impl Recorded {
 }
 
 fn read(log: &str, step: u64, stamp: Stamp) -> Option<String> {
-    let session = Path::new(log).ancestors().nth(3)?;
-    let directory = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let root = open(session, directory, Mode::empty()).ok()?;
-    let generated = openat(root, ".system_generated", directory, Mode::empty()).ok()?;
-    let tasks = openat(generated, "tasks", directory, Mode::empty()).ok()?;
+    let tasks = task_directory(log)?;
     let flags = OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
     let file = File::from(openat(tasks, format!("task-{step}.log"), flags, Mode::empty()).ok()?);
     if settled(file.metadata().ok()?)? != stamp {
@@ -130,6 +128,28 @@ mod tests {
     use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
     use std::time::SystemTime;
+
+    #[test]
+    fn restoring_directory_access_recovers_unchanged_task_output() {
+        let home = Sandbox::new();
+        let file = antigravity::example(&home);
+        let generated = Path::new(&file.path).ancestors().nth(2).unwrap();
+        let tasks = generated.join("tasks");
+        fs::create_dir(&tasks).unwrap();
+        let task = File::create(tasks.join("task-15.log")).unwrap();
+        task.set_len(12).unwrap();
+        task.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        fs::set_permissions(generated, Permissions::from_mode(0o100)).unwrap();
+        let readable = generated.read_dir().is_ok();
+        let mut recorded = Recorded::default();
+        let blocked = with_tasks(file.clone());
+        assert_eq!(recorded.output(&blocked, 15).is_some(), readable);
+        assert!(Recorded::matches(Some(&recorded), &blocked));
+        fs::set_permissions(generated, Permissions::from_mode(0o700)).unwrap();
+        let restored = with_tasks(file);
+        assert_eq!(Recorded::matches(Some(&recorded), &restored), readable);
+        assert!(recorded.output(&restored, 15).is_some());
+    }
 
     #[test]
     fn only_a_matching_command_invalidates_the_recorded_output() {
