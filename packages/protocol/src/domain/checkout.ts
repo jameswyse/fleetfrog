@@ -62,6 +62,7 @@ export const Stash = Schema.Struct({
   index: Count,
   message: ReportedText,
   sha: Schema.NullOr(ReportedText),
+  createdAt: Schema.optionalKey(Schema.DateTimeUtc),
 });
 export type Stash = typeof Stash.Type;
 
@@ -105,6 +106,7 @@ export const GitStatus = Schema.Struct({
   droppedStashes: Capped(DroppedStash),
   worktrees: ReportedList(LinkedWorktree),
   lastFetchedAt: Schema.NullOr(Schema.DateTimeUtc),
+  lastEditedAt: Schema.optionalKey(Schema.DateTimeUtc),
 });
 export type GitStatus = typeof GitStatus.Type;
 
