@@ -178,8 +178,9 @@ async fn check_remote_locations(path: &str, common: &str) -> Result<(), GitError
             .ok()
             .flatten()
             .ok_or_else(unknown)?;
+        let remote_path = resolved.to_str().ok_or_else(unknown)?;
         let git_dir = run_git(
-            resolved.to_str().ok_or_else(unknown)?,
+            remote_path,
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
         )
         .await
@@ -194,6 +195,37 @@ async fn check_remote_locations(path: &str, common: &str) -> Result<(), GitError
             return Err(refuse(
                 "A remote points inside this checkout. Push the work to a separate repository first.",
             ));
+        }
+        let objects = git_dir
+            .join("objects")
+            .canonicalize()
+            .map_err(|_| unknown())?;
+        if objects.starts_with(path) {
+            return Err(refuse(
+                "A remote stores its Git objects inside this checkout.",
+            ));
+        }
+        if objects
+            .join("info/alternates")
+            .try_exists()
+            .map_err(|_| unknown())?
+        {
+            let counts = run_git(
+                remote_path,
+                &["-c", "core.quotePath=false", "count-objects", "-v"],
+            )
+            .await?;
+            for alternate in counts
+                .lines()
+                .filter_map(|line| line.strip_prefix("alternate: "))
+            {
+                let source = Path::new(alternate).canonicalize().map_err(|_| unknown())?;
+                if source.starts_with(path) {
+                    return Err(refuse(
+                        "A remote borrows Git objects from this checkout. Make an independent copy first.",
+                    ));
+                }
+            }
         }
     }
     Ok(())
@@ -277,12 +309,6 @@ pub(super) fn check_clone(inspection: &Inspection) -> Result<(), GitError> {
     if inspection.stashes > 0 {
         return Err(refuse("This repository has stashes."));
     }
-    if let Some(ignored) = inspection.ignored.items.first() {
-        return Err(GitError::Failed(format!(
-            "Git ignores or hides {}. Save it before removing this folder.",
-            ignored.path
-        )));
-    }
     if inspection.submodules > 0 {
         return Err(refuse("This repository has submodules."));
     }
@@ -294,7 +320,7 @@ pub(super) fn check_clone(inspection: &Inspection) -> Result<(), GitError> {
     if inspection.unpushed_commits > 0 || inspection.unpushed_tags > 0 {
         return Err(refuse("This repository has unpushed commits or tags."));
     }
-    if !inspection.nothing_unique() {
+    if inspection.changed_files > 0 || inspection.untracked_files > 0 {
         return Err(refuse(
             "This folder has uncommitted changes or untracked files.",
         ));

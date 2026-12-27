@@ -216,7 +216,7 @@ pub async fn delete_checkout(
     if inspection.fingerprint != fingerprint || changed_since {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
-    if !discard_unique_work && !inspection.nothing_unique() {
+    if context.cleanup.is_none() && !discard_unique_work && !inspection.nothing_unique() {
         return Ok(skipped(SkipReason::UniqueWork));
     }
 

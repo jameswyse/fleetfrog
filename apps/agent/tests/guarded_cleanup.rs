@@ -88,6 +88,11 @@ async fn leaves_local_branches_and_stashes_in_the_clone_and_removes_ignored_buil
     world.write("Projects/orchard/save", "shared", 0);
     world.git(MAIN, &["stash", "-u"]);
     world.write("Projects/試験/target/build", "build", 0);
+    world.write("Projects/試験/project/target/build", "nested", 0);
+    world.git(
+        TREE,
+        &["commit", "--amend", "--allow-empty", "-m", "amended"],
+    );
     let target = measure(&world, TREE).await;
     let request = remove(&world, inspect(&world, true).await);
     let mut unsafe_request = request.clone();
@@ -132,6 +137,12 @@ async fn protects_a_detached_commit_and_checks_for_replacement_folders() {
     world.git(TREE, &["switch", "topic"]);
     let request = remove(&world, inspect(&world, true).await);
     refused(&world, &first, &request, "holds some commits").await;
+    world.git(TREE, &["update-ref", "-d", "refs/worktree/local"]);
+    let request = remove(&world, inspect(&world, true).await);
+    refused(&world, &first, &request, "holds some commits").await;
+    world.git(TREE, &["reflog", "delete", "HEAD@{1}"]);
+    let request = remove(&world, inspect(&world, true).await);
+    refused(&world, &first, &request, "reflog").await;
     std::fs::rename(world.path(TREE), world.path("moved")).unwrap();
     world.git(MAIN, &["clone", ".", "../試験"]);
     refused(&world, &first, &request, "folder or repository").await;
@@ -171,6 +182,7 @@ async fn a_clone_must_have_everything_pushed_and_no_stashes() {
     world.git(MAIN, &["stash", "-u"]);
     refused(&world, &target, &request, "stashes").await;
     world.git(MAIN, &["stash", "drop"]);
+    world.write("Projects/orchard/project/target/build", "nested", 0);
     let result = run(&world, &target, &request).await;
     assert_eq!(result["result"]["_tag"], "Archived", "{result}");
     assert!(!world.path(MAIN).exists());
@@ -181,6 +193,7 @@ async fn a_clone_must_have_everything_pushed_and_no_stashes() {
 async fn rechecks_ignored_files_on_trash_and_permanent_deletion() {
     for action in ["Trash", "Delete"] {
         let mut world = start(false).await;
+        world.write("Projects/orchard/project/target/build", "nested", 0);
         let target = measure(&world, MAIN).await;
         let fingerprint = inspect(&world, false).await;
         let mut request = json!({"_tag":action,"path":world.path(MAIN),"fingerprint":fingerprint});
@@ -234,5 +247,18 @@ async fn a_remote_inside_the_checkout_is_not_an_independent_copy() {
     world.git(MAIN, &["remote", "set-url", "self", "../../alias"]);
     let request = json!({"_tag":"Delete","path":world.path(MAIN),"fingerprint":inspect(&world,false).await,"discardUniqueWork":false});
     refused(&world, &target, &request, "remote points inside").await;
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn a_shared_backup_borrows_objects_that_deletion_would_remove() {
+    let mut world = start(false).await;
+    world.git(MAIN, &["commit", "--allow-empty", "-m", "only here"]);
+    world.git(MAIN, &["clone", "--bare", "--shared", ".", "../../backup"]);
+    world.git(MAIN, &["remote", "add", "backup", "../../backup"]);
+    let target = measure(&world, MAIN).await;
+    let request = json!({"_tag":"Delete","path":world.path(MAIN),"fingerprint":inspect(&world,false).await,"discardUniqueWork":false});
+    refused(&world, &target, &request, "borrows").await;
+    world.git("backup", &["cat-file", "-e", "HEAD^{commit}"]);
     world.stop().await;
 }
