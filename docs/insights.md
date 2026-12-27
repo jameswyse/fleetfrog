@@ -8,7 +8,7 @@ To investigate a slowdown, open a time or failure to see an example in Sessions.
 
 A turn runs from a prompt to the agent's reply or stop. FleetFrog adds up turns across agents, so two agents working together for a minute can contribute two minutes. Parallel tools count once within a turn, but each tool keeps its own time. Call times can include waiting for approval. FleetFrog leaves background calls out of timing because some logs only record when they launch.
 
-Compare failures within one provider. A search with no matches can count as a failure, and some providers put a whole script into one call. The failure and refusal rates use calls with a known outcome. When a timed-out call has a recorded duration, Sessions and `fleetfrog insights failures` show how long it ran.
+Compare failures within one provider. A search with no matches can count as a failure, and some providers put a whole script into one call. The failure and refusal rates use calls with a known outcome. In the `insights-show` tool, the refusal rate is `denied / (calls - unknown)` when the report includes successful calls. When a timed-out call has a recorded duration, Sessions and `fleetfrog insights failures` show how long it ran.
 
 Model times include tools. Compare similar work, since a longer task can make a model look slower. Cost per prompt uses [estimated API prices](usage.md) and only includes prompts with complete usage for one model.
 

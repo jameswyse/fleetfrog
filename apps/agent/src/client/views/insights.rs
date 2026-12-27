@@ -23,6 +23,7 @@ struct CallCounts {
     failed: u64,
     timed_out: u64,
     denied: u64,
+    unknown: u64,
     cancelled: u64,
     repeated: u64,
     failure_rate: Option<f64>,
@@ -115,6 +116,14 @@ fn nested(name: String, depth: usize) -> Cell {
     }
 }
 
+fn refusal_rate(counts: &CallCounts) -> Option<String> {
+    let known = counts.calls.saturating_sub(counts.unknown);
+    counts
+        .failure_rate
+        .filter(|_| known > 0)
+        .map(|_| percent(counts.denied as f64 / known as f64))
+}
+
 fn call_row(group: &CallGroup, by: &str, depth: usize) -> Vec<Cell> {
     let counts = &group.counts;
     vec![
@@ -132,7 +141,9 @@ fn call_row(group: &CallGroup, by: &str, depth: usize) -> Vec<Cell> {
                 .unwrap_or_default(),
         ),
         number(counts.timed_out),
-        number(counts.denied),
+        refusal_rate(counts)
+            .map(|rate| cell(format!("{} ({rate})", counts.denied)))
+            .unwrap_or_else(|| number(counts.denied)),
         number(counts.cancelled),
         number(counts.repeated),
     ]
@@ -235,6 +246,9 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         counted(total.calls, "tool call", "tool calls"),
         count(total.failed)
     ));
+    if let Some(rate) = refusal_rate(&total) {
+        page.note(format!("Refusal rate {rate}"));
+    }
     page.gap();
     let rows: Vec<Vec<Cell>> = groups
         .iter()
