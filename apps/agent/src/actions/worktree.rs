@@ -1,9 +1,11 @@
 use super::archive::Folders;
-use super::git_actions::{delete_branches, ref_commit};
+use super::git_actions::delete_branches;
 use crate::discovery::recovery_checkout;
-use crate::git::{git_file_target, list_worktrees, read_operation};
+use crate::git::{
+    git_directories, git_file_target, linked_git_file, list_worktrees, read_operation,
+};
 use crate::inspect::{inspect_worktree, read_uncommitted_files};
-use crate::process::{GitAction, GitError, run_git_action};
+use crate::process::{GitAction, GitError, run_git, run_git_action};
 use crate::protocol::{
     ActionOutcome, ActionResult, BranchAtCommit, Operation, SkipReason, WorktreeInspection, failed,
     skipped, succeeded,
@@ -28,14 +30,67 @@ fn force_flags(inspection: &WorktreeInspection) -> &'static [&'static str] {
     }
 }
 
-async fn operation_in_progress(worktree: &str) -> Option<Operation> {
-    let marked = git_file_target(worktree).and_then(|directory| read_operation(&directory));
-    if marked.is_some() {
-        return marked;
+fn worktree_directory(common: &str, inspection: &WorktreeInspection) -> Option<String> {
+    if inspection.missing.is_none() {
+        return git_file_target(&inspection.path)?
+            .into_os_string()
+            .into_string()
+            .ok();
     }
+    let target = crate::paths::join(&inspection.path, ".git");
+    git_directories(common).into_iter().skip(1).find(|dir| {
+        linked_git_file(dir.as_ref())
+            .is_ok_and(|file| crate::paths::normalize(&file.to_string_lossy()) == target)
+    })
+}
 
-    let squash_merge_autostash = ref_commit(worktree, "MERGE_AUTOSTASH").await;
-    squash_merge_autostash.map(|_| Operation::Merge)
+async fn operation_in_progress(path: &str, directory: &str) -> Option<Operation> {
+    if let Some(operation) = read_operation(directory.as_ref()) {
+        return Some(operation);
+    }
+    if std::path::Path::new(directory)
+        .join("MERGE_AUTOSTASH")
+        .is_file()
+    {
+        return Some(Operation::Merge);
+    }
+    for (name, operation) in [
+        ("MERGE_AUTOSTASH", Operation::Merge),
+        ("CHERRY_PICK_HEAD", Operation::CherryPick),
+        ("REVERT_HEAD", Operation::Revert),
+    ] {
+        if run_git(
+            path,
+            &[
+                "--git-dir",
+                directory,
+                "show-ref",
+                "--verify",
+                "--quiet",
+                name,
+            ],
+        )
+        .await
+        .is_ok()
+        {
+            return Some(operation);
+        }
+    }
+    None
+}
+
+async fn private_tips(path: &str, directory: &str) -> Result<String, GitError> {
+    Ok(run_git(
+        path,
+        &[
+            "--git-dir",
+            directory,
+            "rev-list",
+            "--no-walk",
+            "--glob=refs/worktree/*",
+        ],
+    )
+    .await?)
 }
 
 pub async fn remove_worktree(
@@ -80,7 +135,13 @@ pub async fn remove_worktree(
             return Ok(failed(crate::inspect::nested_repository_problem(nested)));
         }
 
-        if let Some(operation) = operation_in_progress(worktree).await {
+        let Some(directory) = worktree_directory(&repository.common_directory, &inspection) else {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        };
+        if let Some(operation) = operation_in_progress(path, &directory).await {
+            if inspection.missing.is_some() {
+                return Ok(failed("Git still has an operation in progress in this missing worktree. Reconnect or restore the folder, then finish or abort the operation."));
+            }
             return Ok(skipped(SkipReason::OperationInProgress { operation }));
         }
 
@@ -116,10 +177,14 @@ pub async fn remove_worktree(
             }
         }
 
-        let saved_commits = match (&inspection.branch, &inspection.sha) {
+        let mut saved_commits = match (&inspection.branch, &inspection.sha) {
             (None, Some(sha)) => keep_detached_commits(path, sha, context).await?,
             _ => 0,
         };
+        let tips = private_tips(path, &directory).await?;
+        for sha in tips.lines() {
+            saved_commits += keep_detached_commits(path, sha, context).await?;
+        }
         let unchanged = list_worktrees(path).await?.into_iter().any(|record| {
             record.path == worktree
                 && record.sha == inspection.sha
@@ -154,6 +219,9 @@ pub async fn remove_worktree(
             if !nothing_saved_since {
                 return Ok(changed());
             }
+        }
+        if tips != private_tips(path, &directory).await? {
+            return Ok(changed());
         }
         let (stashed_files, discarded_files) = match (discard_changes, discarded) {
             (false, _) => (changed_files, 0),
