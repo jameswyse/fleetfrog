@@ -56,12 +56,15 @@ for (const [held, reason] of [
         document.body.append(draft);
       }`);
       await reload.click();
-      await expect(
-        screen.getByText("Reloading may lose changes on this page.", { exact: true }),
-      ).toBeVisible();
-      await expect(
-        screen.getByRole("button", { name: "Reload anyway", exact: true }),
-      ).toBeVisible();
+
+      const saveFirst = screen.getByText("Save or discard your changes, then reload.", {
+        exact: true,
+      });
+
+      await expect(saveFirst).toBeVisible();
+      await reload.click();
+      await expect(saveFirst).toBeVisible();
+      await expect(browser.locator("body > textarea")).toHaveValue("Unsaved");
     } finally {
       page.resolve();
 

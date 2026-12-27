@@ -2,7 +2,7 @@ import { Effect, Schema, Stream } from "effect";
 import { Command, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { Reload, ReloadUnlessEditing } from "#/app/reload.ts";
+import { ReloadUnlessEditing } from "#/app/reload.ts";
 
 import { Button, Spinner } from "./Button.ts";
 
@@ -31,7 +31,7 @@ const explainWait = Subscription.make(
 const LoadingDetail = Html.component({
   name: "LoadingDetail",
   props: Schema.Struct({ reason: LoadingReason }),
-  model: Schema.Literals(["Waiting", "Slow", "MayLoseChanges"]),
+  model: Schema.Literals(["Waiting", "Slow", "HasChanges"]),
   restore: false,
   message: Message,
 }).make({
@@ -41,13 +41,11 @@ const LoadingDetail = Html.component({
     Waited: () => "Slow" as const,
     RequestedReload: ($) =>
       $.run(
-        $.model === "MayLoseChanges"
-          ? Reload.make({}).pipe(Command.asNoop)
-          : Command.map(ReloadUnlessEditing.make({}), (reloaded) =>
-              Message.CheckedForChanges({ reloaded }),
-            ),
+        Command.map(ReloadUnlessEditing.make({}), (reloaded) =>
+          Message.CheckedForChanges({ reloaded }),
+        ),
       ),
-    CheckedForChanges: ($, { reloaded }) => (reloaded ? $.model : ("MayLoseChanges" as const)),
+    CheckedForChanges: ($, { reloaded }) => (reloaded ? $.model : ("HasChanges" as const)),
   },
   view: (h, wait) =>
     h.div
@@ -56,14 +54,12 @@ const LoadingDetail = Html.component({
         h.span
           .attr("role", "status")
           .children(
-            wait === "MayLoseChanges"
-              ? "Reloading may lose changes on this page."
+            wait === "HasChanges"
+              ? "Save or discard your changes, then reload."
               : wait === "Slow" && explanations[h.props.reason],
           ),
         wait !== "Waiting" &&
-          Button(h, { size: "compact", onPress: Message.RequestedReload() }).children(
-            wait === "Slow" ? "Reload" : "Reload anyway",
-          ),
+          Button(h, { size: "compact", onPress: Message.RequestedReload() }).children("Reload"),
       ),
 });
 
