@@ -206,7 +206,6 @@ export function localWork(
         }
 
         const trees = workingTreesOf(clone);
-        let stashSource = clone.anchor;
 
         for (const tree of trees) {
           const { git, branch, entry, path } = tree;
@@ -220,15 +219,6 @@ export function localWork(
           }
 
           const { checkout } = entry;
-
-          if (
-            (!checkout.unavailable || stashSource?.checkout.unavailable) &&
-            (!stashSource ||
-              checkout.scannedAt.epochMilliseconds >
-                stashSource.checkout.scannedAt.epochMilliseconds)
-          ) {
-            stashSource = { checkout, git };
-          }
 
           const { head, branches, lastCommit } = git;
           const time = lastCommit?.committedAt.epochMilliseconds ?? 0;
@@ -282,8 +272,8 @@ export function localWork(
         const { checkout, git } = clone.anchor;
         const path = checkout.path;
 
-        if (stashSource?.git.stashes.total) {
-          const stashes = stashSource.git.stashes;
+        if (clone.stashes.total) {
+          const { stashes } = clone;
           let newest: DateTime.Utc | undefined;
 
           for (const { createdAt } of stashes.items) {
