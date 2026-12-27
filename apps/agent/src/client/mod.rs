@@ -398,7 +398,10 @@ async fn execute(
         }
         answer => answer?,
     };
-    if name == "repos-show" && result["repositories"] == json!([]) {
+    if name == "repos-show"
+        && result["repositories"] == json!([])
+        && result["unfinishedElsewhere"].is_null()
+    {
         return Err(select::not_found("repo"));
     }
     if name == "machines-show" && result["machines"] == json!([]) {

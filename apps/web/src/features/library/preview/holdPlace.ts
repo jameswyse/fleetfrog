@@ -10,7 +10,7 @@ interface Place {
   readonly top: number;
 }
 
-function visiblePlaces(root: Element, scroller: Element): ReadonlyArray<Place> {
+export function visiblePlaces(root: Element, scroller: Element): ReadonlyArray<Place> {
   const edge = scroller.getBoundingClientRect().top;
   const position = scroller.scrollTop - edge;
 

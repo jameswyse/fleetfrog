@@ -67,6 +67,7 @@ export const CellPanel = Html.component({
 
     const header = (list?: View.Content<typeof PanelEvents.Type>) =>
       PanelHeader(h, {
+        page: true,
         focusKey: entry === undefined ? "missing" : "present",
         title: [
           h.span.class("flex min-w-0 items-center gap-1.5 text-ink-muted").children(
@@ -115,7 +116,7 @@ export const CellPanel = Html.component({
       return h.div.children(
         header(),
         h.div
-          .class("px-4 pb-6")
+          .class("mx-auto max-w-2xl px-4 py-6")
           .children(CloneSections(h, { key: machine.id, props: { fleet, repository, machine } })),
       );
     }
@@ -127,7 +128,7 @@ export const CellPanel = Html.component({
       current: tab,
       onChoose: (value) => PanelEvents.ChoseTab({ tab: value }),
       header,
-      content: h.div.class("px-4 pb-6").children(
+      content: h.div.class("px-4 pb-6 sm:px-6", tab === "about" && "mx-auto max-w-3xl").children(
         tab === "about"
           ? AboutTab(h, { repository, machine, clones })
           : WorkingTreesTab(h, {

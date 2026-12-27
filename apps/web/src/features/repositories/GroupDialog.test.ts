@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
 import { RepositoryLayoutChanged } from "@fleetfrog/protocol/dashboard/rpcs";
+import { defaultGridColumns } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import {
   defaultRepositoryLayout,
@@ -19,6 +20,7 @@ import { repository } from "../actions/testActionTargets.ts";
 import { GroupDialog } from "./GroupDialog.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { testLayoutDashboard } from "./testLayoutDashboard.ts";
+import { ViewControls } from "./ViewControls.ts";
 
 import type { Component } from "effect/ui";
 
@@ -40,8 +42,19 @@ const props = {
 const name = HtmlLocator.role("textbox", { name: "Name" });
 const create = HtmlLocator.role("button", { name: "Create group" });
 
+function editor(repositories = [repository]) {
+  return HtmlScene.start(ViewControls, {
+    opening: props,
+    layout,
+    repositories,
+    machines: [],
+    archived: 0,
+    columns: defaultGridColumns,
+  });
+}
+
 test("the group editor rejects blank or duplicate names and focuses the invalid field", () => {
-  const scene = HtmlScene.start(GroupDialog, props).loaded("layout", layout);
+  const scene = editor();
 
   for (const value of ["   ", " tools "]) {
     scene.type(name, value).click(create);
@@ -49,6 +62,44 @@ test("the group editor rejects blank or duplicate names and focuses the invalid 
     assert.match(scene.pending[0]?.command.args, { ref: { key: "Group name" } });
     scene.resolve(HtmlCommand.Focus, { found: true });
   }
+});
+
+test("the edit shortcut keeps the original group selected when its new name is taken", () => {
+  const work = { id: props.id, name: "Work", repositories: [] };
+
+  const scene = HtmlScene.start(ViewControls, {
+    opening: { ...props, name: work.name },
+    layout: { ...layout, groups: [work, other] },
+    repositories: [repository],
+    machines: [],
+    archived: 0,
+    columns: defaultGridColumns,
+  });
+
+  scene.type(name, "Tools").click(HtmlLocator.role("button", { name: "Save" }));
+  scene.resolve(HtmlCommand.Focus, { found: true });
+  scene.type(name, "Client").click(HtmlLocator.role("button", { name: "Save" }));
+  assert.match(scene.pending[0]?.command.args, {
+    edit: { groups: { next: [{ id: work.id, name: "Client" }, other] } },
+  });
+});
+
+test("unchecking a preselected repo in the shortcut leaves it in its original group", () => {
+  const scene = HtmlScene.start(ViewControls, {
+    opening: { ...props, initialMembers: [repository.key] },
+    layout,
+    repositories: [repository],
+    machines: [],
+    archived: 0,
+    columns: defaultGridColumns,
+  });
+
+  scene.type(name, "Client").click(HtmlLocator.role("checkbox", { name: /shop/ }));
+  assert(scene.query(Locator.text("In Tools")));
+  scene.click(create);
+  assert.match(scene.pending[0]?.command.args, {
+    edit: { groups: { next: [other, { id: props.id, name: "Client", repositories: [] }] } },
+  });
 });
 
 test("filtering the group list preserves pinned choices and identifies a move from another group", () => {
@@ -59,10 +110,7 @@ test("filtering the group list preserves pinned choices and identifies a move fr
     identity: { _tag: "Remote" as const, host: "github.com", path: `acme/${label}` },
   }));
 
-  const scene = HtmlScene.start(GroupDialog, {
-    ...props,
-    repositories: [repository, ...others],
-  }).loaded("layout", layout);
+  const scene = editor([repository, ...others]);
 
   const item = HtmlLocator.role("checkbox", { name: /shop/ });
   const filter = HtmlLocator.role("searchbox");
@@ -76,7 +124,7 @@ test("filtering the group list preserves pinned choices and identifies a move fr
 });
 
 test("a group being saved can't be closed until the hub answers", () => {
-  const scene = HtmlScene.start(GroupDialog, props).loaded("layout", layout);
+  const scene = editor();
   const close = HtmlLocator.role("button", { name: "Close" });
   assert(scene.query(close));
   scene.type(name, "Work").click(create);

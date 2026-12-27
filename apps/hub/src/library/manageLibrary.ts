@@ -3,6 +3,9 @@ import { SqlClient } from "effect/sql";
 
 import {
   LibraryFolderNeedsProject,
+  type LibraryFolderRename,
+  LibraryFolderMissing,
+  LibraryFolderTaken,
   LibraryItemMissing,
   LibraryOnlyVersion,
   LibraryPreviewRefused,
@@ -58,6 +61,63 @@ const lockItem = Effect.fnUntraced(function* (owner: UserId, item: string) {
   }
 
   return found;
+});
+
+export const renameFolder = Effect.fn("Library.renameFolder")(function* ({
+  project,
+  folder,
+  name,
+}: typeof LibraryFolderRename.Type) {
+  yield* projectsReady(project);
+
+  yield* transaction(
+    Effect.gen(function* () {
+      const owner = yield* libraryOwner;
+      yield* requireProject(owner, project);
+      yield* lockFolders(owner);
+
+      if ((yield* findFolder(owner, project, folder)) !== folder) {
+        return yield* new LibraryFolderMissing();
+      }
+
+      if (name === folder) {
+        return undefined;
+      }
+
+      const existing = yield* findFolder(owner, project, name);
+
+      if (existing !== null && existing !== folder) {
+        return yield* new LibraryFolderTaken();
+      }
+
+      const sql = yield* SqlClient.SqlClient;
+
+      const changed = yield* sql`update library_items set folder=${name}
+        where owner=${owner} and project_id=${project} and folder=${folder}
+        returning title, last_version>0 as saved`.pipe(
+        Effect.flatMap(
+          Schema.decodeUnknownEffect(
+            Schema.Array(Schema.Struct({ title: Schema.String, saved: Schema.Boolean })),
+          ),
+        ),
+      );
+
+      const audit = yield* AuditLog;
+
+      for (const item of changed) {
+        if (item.saved) {
+          yield* audit.recordForOwner({
+            owner,
+            by: { grant: null },
+            event: { _tag: "LibraryItemChanged" },
+            detail: { name: item.title, folder: name },
+          });
+        }
+      }
+
+      return undefined;
+    }),
+  );
 });
 
 export const editItem = Effect.fn("Library.edit")(function* ({

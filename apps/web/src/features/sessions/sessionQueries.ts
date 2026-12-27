@@ -10,6 +10,7 @@ import {
   ConversationPage,
   EventBody,
   HistoryRead,
+  LastCommand,
   EditedFiles,
   PromptSteps,
   PromptTotals,
@@ -159,6 +160,25 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
         Effect.map((page) => ({ ...page, listing })),
       );
     }),
+  );
+}
+
+export class LastSuccessfulCommand extends Query.Service<LastSuccessfulCommand>()(
+  "Sessions/lastCommand",
+  {
+    ...options,
+    args: ListedBy.fields,
+    success: Schema.Struct({ listing: ListedBy, command: Schema.NullOr(LastCommand) }),
+    ...pushed,
+    reactivityKeys: () => ["sessions"],
+  },
+) {
+  static readonly layer = this.toLayer(
+    stayRefused((listing) =>
+      read(listing.owner, (client) =>
+        client("LastSuccessfulCommand", { ...listing.filter, ...phrase(listing.text) }),
+      ).pipe(Effect.map((command) => ({ listing, command }))),
+    ),
   );
 }
 
@@ -333,6 +353,7 @@ export const refreshSessions = Command.make("Sessions/refresh", {}, () =>
   Effect.all([
     Purges.invalidate(),
     ListSessions.invalidate(),
+    LastSuccessfulCommand.invalidate(),
     ListStarted.invalidate(),
     CountSessions.invalidate(),
   ]).pipe(Effect.as(Component.noop)),

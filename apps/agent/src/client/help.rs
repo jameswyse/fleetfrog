@@ -288,7 +288,7 @@ fn detail(page: &mut Page, command: &Command) {
         }
         "library-save" => "Give --title for a new item, or --item for a new version of one.",
         "actions-list" => {
-            "Give an action to see what it would do, or a reading to see how a machine is going."
+            "Give an action or a reading. For a pull of one repo, add machine-id=<machine> to review clean working trees."
         }
         "actions-run" => "Shows what will happen and asks first.",
         "settings-list" => "Leave out the area to see them all.",

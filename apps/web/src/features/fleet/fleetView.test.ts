@@ -11,7 +11,7 @@ import {
   repository,
 } from "../actions/testActionTargets.ts";
 import { groupChoices, ungrouped } from "../overview/overviewSections.ts";
-import { countPassing, describeFleet, fleetSections } from "./fleetView.ts";
+import { countPassing, currentReadings, describeFleet, fleetSections } from "./fleetView.ts";
 import { at, cloud, fleet, homelab, machine, offline } from "./testFleet.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -126,6 +126,40 @@ test("a reading from before a machine disconnected doesn't count as current", ()
     shown([stopped, laptop], { grouped: false, sort: { by: "cpu", descending: false } }),
     [[null, ["laptop", "stopped"]]],
   );
+});
+
+test("running coding agents do not put the machine in Needs attention", () => {
+  const busy = named(1, "work", { usage: { ...usage, runningCodingAgents: 8 } });
+
+  assert.deepEqual(
+    shown([busy], { grouped: false, filters: ["attention"] }).flatMap(([, found]) => found),
+    [],
+  );
+});
+
+test("a nearly full home filesystem needs attention even when its thin pool has room", () => {
+  const pool = {
+    name: "vg/store",
+    holdsHome: false,
+    totalBytes: 1000,
+    freeBytes: 900,
+    purgeableBytes: 0,
+  };
+
+  const home = {
+    name: "/home",
+    holdsHome: true,
+    totalBytes: 100,
+    freeBytes: 5,
+    purgeableBytes: 0,
+    thinPool: pool.name,
+  };
+
+  const computer = named(1, "work", { usage: { ...usage, disks: [home, pool] } });
+  const readings = currentReadings(computer);
+  assert.deepEqual(readings.nearlyFullDisks, [home]);
+  assert.equal(readings.disk, 0.1);
+  assert.equal(currentReadings({ ...computer, diskFigure: { _tag: "FullestDisk" } }).disk, 0.95);
 });
 
 test("a disk at 90% needs attention beside a large empty one, and that filter combines with online and offline", () => {

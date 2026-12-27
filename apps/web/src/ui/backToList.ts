@@ -15,6 +15,7 @@ function listBefore(link: HTMLAnchorElement) {
 
   const isList =
     before?.url.pathname === list.pathname &&
+    before.url.searchParams.get("folders") === list.searchParams.get("folders") &&
     (tab === null || before.url.searchParams.get("tab") === tab);
 
   return isList ? before.key : undefined;

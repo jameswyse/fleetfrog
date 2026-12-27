@@ -51,18 +51,20 @@ export function GroupPanel<M>(
   h: Html.H<M>,
   options: {
     draft: GroupDraft;
-    kind: MemberKind;
+    single?: boolean;
+    nameError?: string | undefined;
     members: readonly GroupMember[];
     busy: boolean;
     onChange: (draft: GroupDraft) => M;
     onAdd: M;
     onBack: M;
     onSelect: (id: string) => M;
-    onRead: M;
-    onError: (message: string) => M;
-  },
+  } & (
+    | { kind: "repository" }
+    | { kind: Exclude<MemberKind, "repository">; onRead: M; onError: (message: string) => M }
+  ),
 ) {
-  const { draft, kind, members, busy, onChange } = options;
+  const { draft, kind, members, busy, onChange, single } = options;
   const { groups, selected, deleted, editing, builtIn, search } = draft;
   const group = groups.find((row) => row.id === selected);
   const words = memberWords[kind];
@@ -72,7 +74,9 @@ export function GroupPanel<M>(
     patch({ groups: groups.map((row) => (row.id === selected ? { ...row, ...changes } : row)) });
 
   const found = members.filter((member) =>
-    member.name.toLowerCase().includes(search.trim().toLowerCase()),
+    [member.name, member.art._tag === "Repository" ? member.art.path : ""].some((text) =>
+      text.toLowerCase().includes(search.trim().toLowerCase()),
+    ),
   );
 
   const counts = new Map<string, number>();
@@ -84,7 +88,9 @@ export function GroupPanel<M>(
   const memberList = () =>
     group &&
     h.fieldset.class("min-w-0 [&_ul]:max-h-[11.25rem]").children(
-      h.legend.class("mb-2 font-medium").children(words.title),
+      h.legend
+        .class("mb-2 font-medium")
+        .children(words.title, kind === "repository" && ` · ${counts.get(group.id) ?? 0} selected`),
       members.length === 0
         ? h.p.class("text-ink-muted").children(words.empty)
         : Checklist(h, {
@@ -104,15 +110,34 @@ export function GroupPanel<M>(
                 key: member.id,
                 checked: current === selected,
                 disabled: busy,
-                onCheck: (checked) =>
-                  patch({
-                    members: checked
-                      ? { ...draft.members, [member.id]: group.id }
-                      : Record.remove(draft.members, member.id),
-                  }),
+                onCheck: (checked) => {
+                  const movedFrom = draft.movedFrom ?? {};
+                  const target = checked ? group.id : movedFrom[member.id];
+
+                  return patch({
+                    ...(kind === "repository" && {
+                      movedFrom:
+                        checked && current !== undefined
+                          ? { ...movedFrom, [member.id]: current }
+                          : Record.remove(movedFrom, member.id),
+                    }),
+                    members:
+                      target === undefined
+                        ? Record.remove(draft.members, member.id)
+                        : { ...draft.members, [member.id]: target },
+                  });
+                },
                 content: [
                   memberArt(h, member),
-                  h.span.class("min-w-0 flex-1 font-medium wrap-anywhere").children(member.name),
+                  h.span
+                    .class("min-w-0 flex-1 font-medium wrap-anywhere")
+                    .children(
+                      member.name,
+                      member.art._tag === "Repository" &&
+                        h.span
+                          .class("block text-xs font-normal text-ink-muted")
+                          .children(member.art.path, member.art.pinned && " · Pinned"),
+                    ),
                   other &&
                     h.span
                       .class("max-w-[40%] truncate text-xs text-ink-muted")
@@ -125,86 +150,92 @@ export function GroupPanel<M>(
 
   return h.fieldset
     .disabled(busy)
-    .class("grid min-w-0 gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]")
+    .class("min-w-0", !single && "grid gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]")
     .children(
+      !single &&
+        h.div
+          .class(
+            "min-w-0 space-y-3 md:sticky md:top-0 md:self-start md:max-h-[min(29rem,calc(100dvh-15rem))] md:overflow-y-auto",
+            editing && "max-md:hidden",
+          )
+          .children(
+            Button(h, {
+              tone: "quiet",
+              onPress: options.onAdd,
+              className: "w-full border border-line",
+            })
+              .ref(newGroup)
+              .children(Icon(h, Plus), "New group"),
+            groups.length === 0
+              ? h.p.class("text-ink-muted").children("No groups yet.")
+              : SortableRows(h, {
+                  className: "space-y-2",
+                  listClass: "space-y-1",
+                  rowClass: "min-h-12 gap-1 pe-1 md:has-[[aria-current=true]]:bg-accent-soft",
+                  heading: (moving) => [
+                    moving !== null &&
+                      h.p
+                        .class("text-xs text-ink-muted")
+                        .children(
+                          `Select the handle where ${moving} should go, or use the arrow keys and Enter.`,
+                        ),
+                  ],
+                  onOrder: (order) =>
+                    patch({ groups: order.flatMap((id) => groups.filter((row) => row.id === id)) }),
+                  rows: groups.map((row) => {
+                    const name = row.name.trim() || "New group";
+                    const removed = deleted.includes(row.id);
+
+                    return {
+                      id: row.id,
+                      name,
+                      content: removed
+                        ? [
+                            h.span
+                              .class("min-w-0 flex-1 truncate text-ink-muted line-through")
+                              .children(name),
+                            Button(h, {
+                              tone: "quiet",
+                              onPress: patch({ deleted: deleted.filter((id) => id !== row.id) }),
+                            }).children(Icon(h, Undo2), "Undo"),
+                          ]
+                        : [
+                            h.button
+                              .ref(groupRow.at(row.id))
+                              .attrs({
+                                type: "button",
+                                "aria-label": row.id === builtIn?.group.id ? name : "Edit " + name,
+                                "aria-current": row.id === selected ? "true" : "false",
+                              })
+                              .class(
+                                "flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start font-medium hover:bg-fill md:aria-[current=true]:text-accent-text",
+                              )
+                              .on("click", options.onSelect(row.id))
+                              .children(
+                                groupIcon(h, row, "size-4").attr("data-color", row.color ?? "none"),
+                                h.span.class("min-w-0 flex-1 truncate").children(name),
+                                h.span
+                                  .class("text-xs font-normal text-ink-muted tabular-nums")
+                                  .children(
+                                    row.id === builtIn?.group.id
+                                      ? builtIn.count
+                                      : String(counts.get(row.id) ?? 0),
+                                  ),
+                              ),
+                          ],
+                    };
+                  }),
+                }),
+          ),
       h.div
         .class(
-          "min-w-0 space-y-3 md:sticky md:top-0 md:self-start md:max-h-[min(29rem,calc(100dvh-15rem))] md:overflow-y-auto",
-          editing && "max-md:hidden",
+          "min-w-0",
+          !single && "md:border-s md:border-line md:ps-5",
+          !editing && "max-md:hidden",
         )
         .children(
-          Button(h, {
-            tone: "quiet",
-            onPress: options.onAdd,
-            className: "w-full border border-line",
-          })
-            .ref(newGroup)
-            .children(Icon(h, Plus), "New group"),
-          groups.length === 0
-            ? h.p.class("text-ink-muted").children("No groups yet.")
-            : SortableRows(h, {
-                className: "space-y-2",
-                listClass: "space-y-1",
-                rowClass: "min-h-12 gap-1 pe-1 md:has-[[aria-current=true]]:bg-accent-soft",
-                heading: (moving) => [
-                  moving !== null &&
-                    h.p
-                      .class("text-xs text-ink-muted")
-                      .children(
-                        `Select where ${moving} should go, or use the arrow keys and Enter.`,
-                      ),
-                ],
-                onOrder: (order) =>
-                  patch({ groups: order.flatMap((id) => groups.filter((row) => row.id === id)) }),
-                rows: groups.map((row) => {
-                  const name = row.name.trim() || "New group";
-                  const removed = deleted.includes(row.id);
-
-                  return {
-                    id: row.id,
-                    name,
-                    content: removed
-                      ? [
-                          h.span
-                            .class("min-w-0 flex-1 truncate text-ink-muted line-through")
-                            .children(name),
-                          Button(h, {
-                            tone: "quiet",
-                            onPress: patch({ deleted: deleted.filter((id) => id !== row.id) }),
-                          }).children(Icon(h, Undo2), "Undo"),
-                        ]
-                      : [
-                          h.button
-                            .ref(groupRow.at(row.id))
-                            .attrs({
-                              type: "button",
-                              "aria-label": row.id === builtIn?.group.id ? name : "Edit " + name,
-                              "aria-current": row.id === selected ? "true" : "false",
-                            })
-                            .class(
-                              "flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start font-medium hover:bg-fill md:aria-[current=true]:text-accent-text",
-                            )
-                            .on("click", options.onSelect(row.id))
-                            .children(
-                              groupIcon(h, row, "size-4").attr("data-color", row.color ?? "none"),
-                              h.span.class("min-w-0 flex-1 truncate").children(name),
-                              h.span
-                                .class("text-xs font-normal text-ink-muted tabular-nums")
-                                .children(
-                                  row.id === builtIn?.group.id
-                                    ? builtIn.count
-                                    : String(counts.get(row.id) ?? 0),
-                                ),
-                            ),
-                        ],
-                  };
-                }),
-              }),
-        ),
-      h.div
-        .class("min-w-0 md:border-s md:border-line md:ps-5", !editing && "max-md:hidden")
-        .children(
-          editing &&
+          !single &&
+            editing &&
             Button(h, {
               tone: "quiet",
               onPress: options.onBack,
@@ -231,67 +262,81 @@ export function GroupPanel<M>(
                       label: "Name",
                       name: "name",
                       value: group.name,
+                      error: options.nameError,
                       disabled: busy,
                       element: h.input.ref(groupName).attrs({
                         autocomplete: "off",
+                        ...(single && { autofocus: "" }),
                         placeholder: words.exampleGroup,
                         maxlength: String(maximumGroupNameLength),
                       }),
                       onUpdate: (name) => update({ name }),
                     }),
-                    GroupColorPicker(h, {
-                      legend: "Colour",
-                      value: group.color,
-                      disabled: busy,
-                      onChoose: (color) => update({ color }),
-                    }),
-                    h.details
-                      .onMount(collapseIconPicker())
-                      .class("group/icon space-y-3")
-                      .children(
-                        h.summary
-                          .class(
-                            "flex w-fit cursor-pointer list-none items-center gap-2 rounded-md border border-line px-3 py-2 font-medium hover:bg-fill",
-                          )
-                          .children(
-                            groupIcon(h, group, "size-4").attr("data-color", group.color ?? "none"),
-                            "Icon",
-                            Icon(
-                              h,
-                              ChevronDown,
-                              "size-4 text-ink-muted group-open/icon:rotate-180",
+                    kind !== "repository" &&
+                      GroupColorPicker(h, {
+                        legend: "Colour",
+                        value: group.color,
+                        disabled: busy,
+                        onChoose: (color) => update({ color }),
+                      }),
+                    kind !== "repository" &&
+                      h.details
+                        .onMount(collapseIconPicker())
+                        .class("group/icon space-y-3")
+                        .children(
+                          h.summary
+                            .class(
+                              "flex w-fit cursor-pointer list-none items-center gap-2 rounded-md border border-line px-3 py-2 font-medium hover:bg-fill",
+                            )
+                            .children(
+                              groupIcon(h, group, "size-4").attr(
+                                "data-color",
+                                group.color ?? "none",
+                              ),
+                              "Icon",
+                              Icon(
+                                h,
+                                ChevronDown,
+                                "size-4 text-ink-muted group-open/icon:rotate-180",
+                              ),
                             ),
-                          ),
-                        LazyIconPicker(h, {
-                          key: group.id,
-                          props: {
-                            icon: group.icon,
-                            fallback: "group",
-                            uploads: kind === "project",
-                            disabled: busy,
-                          },
-                          onEmit: (event) =>
-                            event._tag === "StartedReading"
-                              ? options.onRead
-                              : event._tag === "RefusedImage"
-                                ? options.onError(event.message)
-                                : update({ icon: event.icon }),
-                          fallback: (result) => openingIconPicker(h, result),
-                        }),
-                      ),
+                          LazyIconPicker(h, {
+                            key: group.id,
+                            props: {
+                              icon: group.icon,
+                              fallback: "group",
+                              uploads: kind === "project",
+                              disabled: busy,
+                            },
+                            onEmit: (event) =>
+                              event._tag === "StartedReading"
+                                ? options.onRead
+                                : event._tag === "RefusedImage"
+                                  ? options.onError(event.message)
+                                  : update({ icon: event.icon }),
+                            fallback: (result) => openingIconPicker(h, result),
+                          }),
+                        ),
                     memberList(),
-                    h.div.class("border-t border-line pt-3").children(
-                      Button(h, {
-                        tone: "quietDanger",
-                        className: "-ms-3",
-                        onPress: patch({
-                          deleted: [...deleted, group.id],
-                          selected: null,
-                          editing: false,
-                          search: "",
-                        }),
-                      }).children("Delete group"),
-                    ),
+                    kind === "repository" &&
+                      h.p
+                        .class("text-xs text-ink-muted")
+                        .children(
+                          "Selecting a repository moves it out of its current group. Pinned repositories stay in Pinned until you unpin them.",
+                        ),
+                    !single &&
+                      h.div.class("border-t border-line pt-3").children(
+                        Button(h, {
+                          tone: "quietDanger",
+                          className: "-ms-3",
+                          onPress: patch({
+                            deleted: [...deleted, group.id],
+                            selected: null,
+                            editing: false,
+                            search: "",
+                          }),
+                        }).children("Delete group"),
+                      ),
                   ),
         ),
     );

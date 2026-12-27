@@ -303,6 +303,7 @@ fn disk(name: String, space: Space, holds_home: bool) -> Disk {
     Disk {
         name,
         holds_home,
+        thin_pool: None,
         total_bytes: space.total_bytes,
         free_bytes: space.free_bytes,
         purgeable_bytes: 0,
@@ -352,13 +353,12 @@ async fn read_linux_disks(
     let (mut disks, pools) = tokio::join!(
         async {
             let home = home_mount.map(Mount::filesystem);
-            let mut disks = if aggregate_thin_pools {
+            let pools = if aggregate_thin_pools {
                 thin::disks(&mut filesystems, home).await
             } else {
                 Vec::new()
             };
-            disks.extend(read_filesystems(filesystems, home).await);
-            disks
+            thin::combine(pools, read_filesystems(filesystems, home).await)
         },
         async {
             if has_pools() {
@@ -418,6 +418,7 @@ async fn read_mac_home() -> Vec<Disk> {
         disks.push(Disk {
             name: volume.name.unwrap_or_else(|| "Startup disk".into()),
             holds_home: true,
+            thin_pool: None,
             total_bytes: space.total_bytes,
             free_bytes: space.free_bytes,
             purgeable_bytes: volume

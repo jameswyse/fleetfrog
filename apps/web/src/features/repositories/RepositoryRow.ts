@@ -1,4 +1,4 @@
-import { CircleDashed, Pin } from "lucide";
+import { Pin } from "lucide";
 
 import { gitHost } from "#/ui/gitHost.ts";
 import { HostIcon, Icon } from "#/ui/Icon.ts";
@@ -25,7 +25,7 @@ type GridView = Html.H<typeof Message.Type>;
 
 function absentMark(h: GridView, machine: Machine) {
   return [
-    Icon(h, CircleDashed, "text-ink-muted/40"),
+    h.span.class("size-3.5 rounded-full border-[1.5px] border-dashed border-ink-muted/40"),
     h.span
       .class("sr-only")
       .children(
@@ -148,8 +148,9 @@ export function RepositoryRow<R>(
                     .class("grid min-w-0 grid-cols-[minmax(0,max-content)]")
                     .children(
                       h.span
+                        .attr("data-select-label", "")
                         .class(
-                          "group-hover:underline max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate",
+                          "pointer-fine:select-text group-hover:underline max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate",
                         )
                         .children(repository.label),
                     ),
